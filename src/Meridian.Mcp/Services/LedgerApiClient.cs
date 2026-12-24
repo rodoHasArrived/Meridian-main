@@ -32,7 +32,7 @@ public sealed class LedgerApiClient
             throw new ArgumentOutOfRangeException(nameof(maxResponseCharacters), "The response limit must be positive and cannot exceed the trial-balance tool's limit.");
         if (view is not ("entries" or "accounts" or "trial-balance" or "trial-balance/as-of" or "running-balance" or "integrity") && !view.StartsWith("symbols/", StringComparison.Ordinal))
             throw new ArgumentException("Unsupported ledger view.", nameof(view));
-        var path = $"api/workstation/runs/{Uri.EscapeDataString(runId)}/ledger/{view}";
+        var path = $"api/workstation/runs/{Uri.EscapeDataString(runId.Trim())}/ledger/{view}";
         if (query is not null)
         {
             var pairs = query.Where(pair => pair.Value is not null)
@@ -290,9 +290,15 @@ public sealed class LedgerApiClient
         finally { _signInGate.Release(); }
     }
 
+    /// <summary>
+    /// Refuses a route identifier that is blank, too long, a dot segment or contains a path
+    /// separator. Callers send the trimmed value, so the dot-segment check is made on the trimmed
+    /// value too: <c>" .."</c> would otherwise pass here and reach the URL as <c>..</c>, which
+    /// the HTTP client collapses into a different route.
+    /// </summary>
     internal static void ValidateSegment(string value, string parameter)
     {
-        if (string.IsNullOrWhiteSpace(value) || value.Length > 256 || value is "." or ".." || value.IndexOfAny(['/', '\\']) >= 0)
+        if (string.IsNullOrWhiteSpace(value) || value.Length > 256 || value.Trim() is "." or ".." || value.IndexOfAny(['/', '\\']) >= 0)
             throw new ArgumentException("A nonempty route identifier without path separators is required.", parameter);
     }
 

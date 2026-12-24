@@ -9,6 +9,7 @@ using Meridian.Storage.DirectLending;
 using Meridian.Storage.Ledger;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Tenancy;
+using Npgsql;
 
 namespace Meridian.Application.DirectLending;
 
@@ -77,7 +78,7 @@ public sealed partial class PostgresDirectLendingCommandService : IDirectLending
         var existing = await _stateStore.LoadAsync(loanId, ct).ConfigureAwait(false);
         if (existing is not null)
         {
-            return DirectLendingCommandResult<LoanContractDetailDto>.Failure(DirectLendingErrorCode.Validation, $"Loan '{loanId}' already exists.");
+            return LoanAlreadyExists(loanId);
         }
 
         var decision = DirectLendingAggregateInterop.CreateLoan(loanId, request, DateTimeOffset.UtcNow);
@@ -93,18 +94,27 @@ public sealed partial class PostgresDirectLendingCommandService : IDirectLending
             request.Terms
         });
 
-        await SaveAsync(
-            loanId,
-            expectedVersion: 0,
-            nextVersion: 1,
-            contract,
-            servicing,
-            eventType: "loan.created",
-            effectiveDate: request.EffectiveDate,
-            payload,
-            metadata,
-            ct: ct,
-            persistenceBatch: null).ConfigureAwait(false);
+        try
+        {
+            await SaveAsync(
+                loanId,
+                expectedVersion: 0,
+                nextVersion: 1,
+                contract,
+                servicing,
+                eventType: "loan.created",
+                effectiveDate: request.EffectiveDate,
+                payload,
+                metadata,
+                ct: ct,
+                persistenceBatch: null).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is PostgresException or DirectLendingCommandException)
+        {
+            if (await LostCreationRaceAsync(ex, loanId, ct).ConfigureAwait(false))
+                return LoanAlreadyExists(loanId);
+            throw;
+        }
 
         return DirectLendingCommandResult<LoanContractDetailDto>.Success(contract);
     }
@@ -1730,28 +1740,39 @@ public sealed partial class PostgresDirectLendingCommandService : IDirectLending
             eventMetadata,
             ct).ConfigureAwait(false);
 
-        await _stateStore.SaveAsync(
-            loanId,
-            expectedVersion,
-            nextVersion,
-            contract,
-            servicing,
-            eventType,
-            _options.CurrentEventSchemaVersion,
-            effectiveDate,
-            payload,
-            eventMetadata,
-            DirectLendingServiceSupport.WithOutbox(
+        try
+        {
+            await _stateStore.SaveAsync(
                 loanId,
-                eventId,
+                expectedVersion,
+                nextVersion,
+                contract,
+                servicing,
                 eventType,
+                _options.CurrentEventSchemaVersion,
                 effectiveDate,
-                servicing.ServicingRevision,
+                payload,
                 eventMetadata,
-                persistenceBatch),
-            ledgerJournalEntries,
-            eventId,
-            ct).ConfigureAwait(false);
+                DirectLendingServiceSupport.WithOutbox(
+                    loanId,
+                    eventId,
+                    eventType,
+                    effectiveDate,
+                    servicing.ServicingRevision,
+                    eventMetadata,
+                    persistenceBatch),
+                ledgerJournalEntries,
+                eventId,
+                ct).ConfigureAwait(false);
+        }
+        catch (PostgresException exception) when (exception.SqlState == PostgresErrorCodes.SerializationFailure)
+        {
+            // PostgreSQL rolled the transaction back because another caller changed the loan first.
+            // Nothing was saved, so this is the same refusal as a failed version check.
+            throw new DirectLendingCommandException(new DirectLendingCommandError(
+                DirectLendingErrorCode.ConcurrencyConflict,
+                $"Loan '{loanId}' was changed by another request. Reload it and try again."));
+        }
 
         // The authoritative state/event/ledger/outbox transaction above is the command commit
         // boundary. Asset-operations projection is deliberately dispatched by the durable

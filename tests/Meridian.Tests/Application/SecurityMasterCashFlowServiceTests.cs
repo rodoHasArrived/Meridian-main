@@ -912,6 +912,28 @@ public sealed partial class SecurityMasterCashFlowServiceTests
         projection.Schedule.Select(static row => row.PrincipalAmount).Should().Equal(0m, 100_000m);
     }
 
+    [Fact]
+    public async Task CaptureOfAMalformedLeg_RetainsTheRefusalAndReplaysIt()
+    {
+        var securityId = Guid.Parse("aaaaaaaa-1111-2222-3333-dddddddddddd");
+        var service = BuildService(
+            StoreWith(securityId, StructuredCashFlowSourceKind.CalculatedBullet),
+            SwapQueryWith(securityId, JsonSerializer.SerializeToElement(new
+            {
+                termsFormat = "flat",
+                maturityDate = "2030-01-01",
+                legs = new[] { new { legId = "pay", notional = 0m } }
+            })));
+
+        var receipt = await service.CaptureProjectionAsync(
+            securityId, StructuredCashFlowScenario.Base, new Meridian.Contracts.FixedIncome.BondCalculationContext(DateTimeOffset.UtcNow));
+
+        receipt!.Projection.Blocker!.Code.Should().Be("InvalidEconomicSchedule");
+        receipt.Projection.BlockedReason.Should().Contain("legs[0].notional");
+        receipt.Projection.Schedule.Should().BeEmpty();
+        (await service.ReplayProjectionAsync(receipt)).Blocker.Should().Be(receipt.Projection.Blocker);
+    }
+
     [Theory]
     [InlineData("USD")]
     [InlineData("EUR")]

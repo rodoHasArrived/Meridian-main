@@ -406,6 +406,12 @@ describe("strategy-screen view model", () => {
   });
 
   it("derives result table captions, empty copy, and unavailable placeholders", () => {
+    expect(buildRunTable([
+      { ...runs[1], id: "sealed", reproducibility: "sealed" },
+      { ...runs[1], id: "mutable", reproducibility: "mutable" },
+      runs[0]
+    ]).rows.map((row) => row.marketData?.label ?? null)).toEqual(["Sealed", "Mutable", null]);
+
     const runTable = buildRunTable([]);
     expect(runTable.caption).toBe("Strategy runs available for compare, diff, and detail review.");
     expect(runTable.emptyText).toContain("No strategy runs available");
@@ -605,6 +611,11 @@ describe("strategy-screen view model", () => {
 
   it("derives modal detail copy with unavailable fallback", () => {
     const detail = buildRunDetail({ ...runs[0], notes: "  " });
+    expect(detail.summaryRows).not.toContainEqual(expect.objectContaining({ label: "Market data" }));
+    expect(buildRunDetail({ ...runs[1], reproducibility: "sealed" }).summaryRows)
+      .toContainEqual(expect.objectContaining({ label: "Market data", value: expect.stringContaining("Sealed.") }));
+    expect(buildRunDetail({ ...runs[1], reproducibility: "mutable" }).summaryRows)
+      .toContainEqual(expect.objectContaining({ value: expect.stringContaining("Not reproducible by construction") }));
 
     expect(detail.dialogTitleId).toBe("strategy-run-detail-run-1-title");
     expect(detail.dialogDescriptionId).toBe("strategy-run-detail-run-1-description");

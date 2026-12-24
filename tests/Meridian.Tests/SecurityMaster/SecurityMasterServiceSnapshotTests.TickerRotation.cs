@@ -76,7 +76,7 @@ public sealed partial class SecurityMasterServiceSnapshotTests
             snapshotStore,
             store,
             new SecurityMasterAggregateRebuilder(eventStore, snapshotStore),
-            new SecurityMasterOptions { SnapshotIntervalVersions = 50, ResolveInactiveByDefault = true },
+            new SecurityMasterOptions { SnapshotIntervalVersions = 50 },
             NullLogger<SecurityMasterService>.Instance);
 
         var created = await service.CreateAsync(new CreateSecurityRequest(

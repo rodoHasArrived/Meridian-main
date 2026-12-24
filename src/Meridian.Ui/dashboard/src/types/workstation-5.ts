@@ -31,6 +31,18 @@ export interface StatementMatchAllocation {
   unitPrice?: string | null;
   transactionType?: string | null;
   externalTransactionId?: string | null;
+  /** Absent when the record was already in the comparison currency. */
+  fxConversion?: StatementFxConversion | null;
+}
+
+export interface StatementFxConversion {
+  fromCurrency: string;
+  toCurrency: string;
+  sourceAmount: string;
+  rate: string;
+  rateDate: string | null;
+  method: string | null;
+  source: string | null;
 }
 
 export interface StatementMatchResidual {

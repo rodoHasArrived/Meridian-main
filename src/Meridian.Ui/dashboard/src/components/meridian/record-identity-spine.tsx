@@ -30,11 +30,14 @@ export function useRecordWorkspaceContext(
 export function RecordIdentitySpine({
   record,
   context,
-  showName = false
+  showName = false,
+  showFacts = true
 }: {
   record: RecordIdentity;
   context: RecordWorkspaceContext | null;
   showName?: boolean;
+  /** False where the surrounding header already states the name, identifiers and status. */
+  showFacts?: boolean;
 }) {
   const { pathname } = useLocation();
   const desk = usePersonalDesk();
@@ -47,9 +50,9 @@ export function RecordIdentitySpine({
   const shortcut = origin && id ? { kind, id, label: name, workspaceHref: origin } : null;
   const pinned = shortcut && desk?.starred.some(item => recordKey(item) === recordKey(shortcut));
   return (
-    <section className="record-identity-spine" aria-label={`${kindLabels[record.kind]} identity`}>
-      {showName || !record.identifier ? <RecordName record={record} /> : null}
-      <IdentityFacts record={record} />
+    <section className={showFacts ? "record-identity-spine" : "record-identity-spine record-identity-spine--links"} aria-label={`${kindLabels[record.kind]} identity`}>
+      {showFacts && (showName || !record.identifier) ? <RecordName record={record} /> : null}
+      {showFacts ? <IdentityFacts record={record} /> : null}
       <RecordTechnicalIdentity record={record} />
       {desk && shortcut && <Button size="sm" variant="ghost" aria-pressed={Boolean(pinned)}
         onClick={() => desk.toggleRecord(shortcut)}>{pinned ? "Remove from favorites" : "Favorite this record"}</Button>}

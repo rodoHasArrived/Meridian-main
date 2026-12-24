@@ -15,7 +15,27 @@ public sealed record StatementMatchAllocation(
     string? Currency,
     string? UnitPrice = null,
     string? TransactionType = null,
-    string? ExternalTransactionId = null);
+    string? ExternalTransactionId = null)
+{
+    /// <summary>How the amount was converted; null when the record was already in the comparison currency.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public StatementFxConversion? FxConversion { get; init; }
+}
+
+/// <summary>
+/// The conversion behind an allocation amount: <paramref name="SourceAmount"/> times <paramref name="Rate"/>,
+/// rounded half-to-even to six decimals. <paramref name="RateDate"/> is the date of the quote used, and
+/// <paramref name="Source"/> names the rate table and its content revision. Date, method and source are null
+/// when the rate provider cannot state them.
+/// </summary>
+public sealed record StatementFxConversion(
+    string FromCurrency,
+    string ToCurrency,
+    string SourceAmount,
+    string Rate,
+    DateOnly? RateDate,
+    string? Method,
+    string? Source);
 
 /// <summary>Exact comparison in one unit. Numeric values are invariant decimal text throughout the read contract.</summary>
 public sealed record StatementMatchResidual(

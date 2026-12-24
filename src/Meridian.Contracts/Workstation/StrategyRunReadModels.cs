@@ -255,6 +255,24 @@ public sealed record StrategyRunSummary(
     public string? StrategyVersionSha256 { get; init; }
     public string? DataProvenanceToken { get; init; }
     public Guid? FundAccountId { get; init; }
+
+    /// <summary>One of <see cref="StrategyRunReproducibility"/> for a backtest; null for paper and live runs.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Reproducibility { get; init; }
+
+    /// <summary>Identity of the sealed working set bound into the run's input hash, when there is one.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DatasetIdentity { get; init; }
+}
+
+/// <summary>Whether a backtest's input hash fixes the market data it read.</summary>
+public static class StrategyRunReproducibility
+{
+    /// <summary>The input hash includes the identity of sealed or content-hashed market data.</summary>
+    public const string Sealed = "sealed";
+
+    /// <summary>The run read storage that can change afterwards, so it is not reproducible by construction.</summary>
+    public const string Mutable = "mutable";
 }
 
 public sealed record StrategySweepObjectiveRanking(

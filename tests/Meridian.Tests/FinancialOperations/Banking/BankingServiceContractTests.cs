@@ -5,7 +5,7 @@ using Meridian.Storage.Banking;
 
 namespace Meridian.Tests.FinancialOperations.Banking;
 
-public sealed class BankingServiceContractTests
+public sealed partial class BankingServiceContractTests
 {
     [Fact]
     public Task ConcurrentEvidenceIdentityConflict_RetainsOneCanonicalResult()

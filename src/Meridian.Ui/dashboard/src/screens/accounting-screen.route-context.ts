@@ -20,6 +20,34 @@ export function buildSecurityMasterDrillInSearch(search: string, tabId: Security
   return serialized ? `?${serialized}` : "";
 }
 
+export type SecurityMasterView = "attention" | "securities" | "tools";
+
+export const securityMasterViews: { id: SecurityMasterView; label: string; panelId: string }[] = [
+  { id: "attention", label: "Needs attention", panelId: "security-master-attention-view" },
+  { id: "securities", label: "Securities", panelId: "security-master-securities-view" },
+  { id: "tools", label: "Bonds & curves", panelId: "security-master-tools-view" }
+];
+
+export function isSecurityMasterView(value: string | null): value is SecurityMasterView {
+  return securityMasterViews.some((view) => view.id === value);
+}
+
+/** The named view, else the one an existing deep link points into, else what needs attention. */
+export function resolveSecurityMasterView(search: string, hash: string): SecurityMasterView {
+  const params = new URLSearchParams(search);
+  const requested = params.get("view");
+  if (isSecurityMasterView(requested)) return requested;
+  if (hash.startsWith("#bond-ladder")) return "tools";
+  if (hash === "#security-detail-page-title") return "securities";
+  return ["securityId", "tab", "bondAction"].some((key) => params.get(key)?.trim()) ? "securities" : "attention";
+}
+
+export function buildSecurityMasterViewSearch(search: string, view: SecurityMasterView): string {
+  const params = new URLSearchParams(search);
+  params.set("view", view);
+  return `?${params}`;
+}
+
 export function resolveExplorerSecurityId(recordId: string): string | null {
   const [recordType, securityId, ...extraSegments] = recordId.split(":");
   return (recordType === "security" || recordType === "security-instrument") && securityId && extraSegments.length === 0

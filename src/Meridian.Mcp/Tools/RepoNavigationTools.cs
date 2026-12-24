@@ -32,7 +32,7 @@ public sealed class RepoNavigationTools(RepoNavigationCatalog catalog)
         ct.ThrowIfCancellationRequested();
         var subsystems = RepoNavigationCatalog.ScoreSubsystems(root, task, targetFiles ?? []);
         var bestSubsystemId = subsystems.Count > 0 ? RepoNavigationCatalog.Text(subsystems[0].Subsystem, "id") : null;
-        var routes = RepoNavigationCatalog.ScoreRoutes(root, task, bestSubsystemId);
+        var routes = RepoNavigationCatalog.ScoreRoutes(root, task, bestSubsystemId, targetFiles ?? []);
 
         var sb = Header("Task route", root);
         if (subsystems.Count == 0 && routes.Count == 0)
@@ -64,7 +64,12 @@ public sealed class RepoNavigationTools(RepoNavigationCatalog catalog)
             sb.AppendLine(description);
         sb.AppendLine();
         List(sb, "Start projects", RepoNavigationCatalog.Strings(route, "startProjects"));
-        List(sb, "Start symbols", RepoNavigationCatalog.Strings(route, "startSymbols"));
+        List(sb, "Start paths", RepoNavigationCatalog.Strings(route, "startPaths").Select(path => $"`{path}`").ToArray());
+        // Start symbols are objects (name, path, reason) in the catalog, not strings.
+        List(sb, "Start symbols", RepoNavigationCatalog.Items(route, "startSymbols")
+            .Where(symbol => RepoNavigationCatalog.Text(symbol, "name") is not null)
+            .Select(symbol => $"`{RepoNavigationCatalog.Text(symbol, "name")}` (`{RepoNavigationCatalog.Text(symbol, "path")}`) — {RepoNavigationCatalog.Text(symbol, "reason")}")
+            .ToArray());
         List(sb, "Read first", RepoNavigationCatalog.Strings(route, "authoritativeDocs"));
         if (RepoNavigationCatalog.Text(route, "recommendedSkill") is { } skill)
             sb.AppendLine($"**Recommended skill:** `{skill}`");

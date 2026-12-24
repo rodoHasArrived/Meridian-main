@@ -115,10 +115,21 @@ public sealed partial class PostgresDirectLendingCommandService
         }
     }
 
+    /// <summary>
+    /// Two callers can both find a loan ID unused and then race to insert it. The loser gets the
+    /// refusal it would have had by arriving later, but only once the winning loan is readable.
+    /// </summary>
+    private async Task<bool> LostCreationRaceAsync(Exception exception, Guid loanId, CancellationToken ct) =>
+        (IsRetainedCommandPersistenceRace(exception)
+            || exception is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        && await _stateStore.LoadAsync(loanId, ct).ConfigureAwait(false) is not null;
+
+    private static DirectLendingCommandResult<LoanContractDetailDto> LoanAlreadyExists(Guid loanId) =>
+        DirectLendingCommandResult<LoanContractDetailDto>.Failure(DirectLendingErrorCode.Validation, $"Loan '{loanId}' already exists.");
+
     private static bool IsRetainedCommandPersistenceRace(Exception exception) => exception switch
     {
         DirectLendingCommandException { Error.Code: DirectLendingErrorCode.Conflict or DirectLendingErrorCode.ConcurrencyConflict } => true,
-        PostgresException { SqlState: PostgresErrorCodes.SerializationFailure } => true,
         // Migration 007 owns this specific per-loan command-id index. A different uniqueness
         // violation can indicate unrelated corrupt or conflicting data and must propagate.
         PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "ux_loan_event_command_id" } => true,

@@ -118,6 +118,10 @@ public sealed record WorkstationStrategyRunCard(
     public WorkstationFinancialValueDto TotalReturnValue => WorkstationFinancialValueDto.FromDecimal(TotalReturn, "TotalReturn");
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SharpeMethodology { get; init; }
+
+    /// <summary>One of <see cref="StrategyRunReproducibility"/> for a backtest; null for paper and live runs.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Reproducibility { get; init; }
 }
 
 public sealed record WorkstationModeComparisonRun(

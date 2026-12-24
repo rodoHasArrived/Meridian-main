@@ -200,15 +200,24 @@ remain ordinary journal-workbench actions. The atomic posting boundary rechecks 
 cutoff and rejects overlapping originating activity. The cutoff is a calendar date: same-day
 post-snapshot trading requires a future timestamp-cutover treatment.
 
-`Ledger:DailyReconciliation` is designed to configure `UtcHour`, `RetryMinutes` and explicit `Targets`
-containing tenant, company, fund and account identities. **The shipped host does not load this section
-today** ([settings the shipped host ignores](appsettings-schema.md#settings-the-shipped-host-ignores)),
-so no account is compared automatically; run the comparison for each account instead. The same worker
-still checks retained paper sessions once a day, with or without targets. When targets are supplied, each daily run
-reauthorizes retained ownership, uses a stable operation ID across restart, and compares through
-the existing persistent break queue. It never resolves or signs off a break. Posted cash and
-canonical lot quantities/costs are separate comparison evidence; missing or unsupported lot
-history blocks a claim of reconciliation rather than becoming a zero position.
+### Daily broker-to-ledger comparison
+
+`Ledger:DailyReconciliation` configures `UtcHour`, `RetryMinutes` and explicit `Targets` containing
+tenant, company, fund and account identities. The shipped host loads it from the config file or from
+`Ledger__DailyReconciliation__*` variables at startup. With no targets, no account is compared. The
+same worker checks retained paper sessions once a day, with or without targets, and `UtcHour` sets the
+start of both.
+
+**Listing targets starts scheduled comparisons at the next restart.** Earlier builds ignored
+this section, so check for targets that were configured earlier. An out-of-range hour or retry
+interval, or an incomplete or duplicate target, stops startup.
+
+Each daily run reauthorizes retained ownership, uses a stable operation ID across restart, and
+compares through the existing persistent break queue. It never resolves or signs off a break. It does
+not refresh the broker account first: a retained observation older than `ProviderStaleAfterMinutes`
+(30 by default) is reported as stale. Posted cash and canonical lot quantities/costs are separate
+comparison evidence; missing or unsupported lot history is shown as unavailable rather than becoming
+a zero position.
 
 A comparison reports a match only when independent evidence was compared:
 
@@ -219,13 +228,29 @@ A comparison reports a match only when independent evidence was compared:
   includes any position that was partly or fully sold, and any option, bond or crypto holding, so an
   account with one of these stays blocked and gets two review cases for it on each as-of date.
 - A break gets its own case for each as-of date, because hard close selects cases by exact date. A
-  changed amount or a break found by a later sync after its case was resolved also opens a new case. Earlier
-  cases are never edited, so a break that persists for five dates leaves five cases to resolve.
+  changed variance, or a break found by a later sync after its case was resolved, also opens a new
+  case. Earlier cases are never edited, so a break that persists for five dates leaves five cases to
+  resolve.
 
 A failed daily attempt retries against the evidence available at that time. A failed ownership or
-ledger-book read, and a journal posting that lands during the comparison, are retried too. A blocked result is final for that UTC day and is logged as a warning.
-Days on which the host was not running are not compared later: retained broker evidence is the latest
-sync, not a historical position. An operator-supplied operation ID still refuses changed evidence.
+ledger-book read, and a journal posting that lands during the comparison, are retried too. A blocked
+result is final for that UTC day and is logged as a warning. An operator-supplied operation ID still
+refuses changed evidence.
+
+These limits remain:
+
+- **A missed day is not caught up.** The worker looks only at the current UTC date, from `UtcHour`
+  to midnight. That is one hour at the default. Retained broker evidence is the latest sync, not a
+  historical position.
+- **A manually entered balance counts as independent**, whatever its true origin.
+- **Balance and broker-sync dates are not checked against each other.**
+- **A corrected corporate-action amount keeps its open case.** On the same as-of date, that case still
+  shows the earlier amount.
+
+An `UtcHour` before the market close also makes the paper-session check log a retry warning at each
+`RetryMinutes` interval until the close.
+
+### Run-ledger reads
 
 Run journal queries are available under `/api/workstation/runs/{runId}/ledger`: `entries`,
 `accounts`, `trial-balance/as-of`, `running-balance` and `symbols/{symbol}`. Paper/live reads can
