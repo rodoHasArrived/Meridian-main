@@ -204,6 +204,24 @@ public sealed class CompositeSinkBacklogTests : IDisposable
         composite.GetSinkHealthReport()[1].UndeliveredEvents.Should().Be(1);
     }
 
+    [Fact]
+    public async Task AFaultSharedByEverySink_OpensNoCircuit_SoWritesResumeAsSoonAsItClears()
+    {
+        var first = new OutageSink { FlushDown = true };
+        var second = new OutageSink { FlushDown = true };
+        await using var composite = Create(first, second, maxConsecutiveFailures: 2);
+        await AppendAsync(composite, 1, 3);
+        for (var i = 0; i < 6; i++)
+            await Assert.ThrowsAsync<AggregateException>(() => composite.FlushAsync());
+
+        composite.FailedSinkCount.Should().Be(0);
+        first.FlushDown = second.FlushDown = false;
+        await composite.FlushAsync();
+
+        first.Flushed.Should().Equal(1, 2, 3);
+        second.Flushed.Should().Equal(1, 2, 3);
+    }
+
     private CompositeSink Create(IStorageSink healthy, IStorageSink flaky, int maxConsecutiveFailures = 1) =>
         new([healthy, flaky], maxConsecutiveFailures: maxConsecutiveFailures, circuitResetTimeout: CircuitReset,
             timeProvider: _clock, backlogDirectory: Path.Combine(_root, "backlog"));
