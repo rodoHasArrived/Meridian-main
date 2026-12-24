@@ -222,7 +222,9 @@ Plaid transfer creation remains blocked unless all of these are true:
 - No earlier transfer for the payment reached Plaid, or an operator confirmed that Plaid never
   created it. A returned, failed, or cancelled transfer still counts. `Rejected` and `Blocked`
   attempts do not.
-- Plaid transfer authorization returns approved before transfer creation.
+- The payment records your own tenant and company. See [Following a transfer](#following-a-transfer).
+- Plaid transfer authorization returns approved, with an authorization id, before transfer creation.
+  Without that id nobody could look the transfer up later, so Meridian sends nothing.
 
 State the direction and account when the payment is initiated: `direction` and
 `externalBankAccountId` (the Plaid `account_id` from `GET /api/plaid/accounts`) on
@@ -252,10 +254,14 @@ These routes need `ManageDirectLending`, the same permission as requesting a tra
 `entityId` query parameter. They keep working when transfers are turned off, and none of them
 submits, repeats, or cancels a transfer.
 
-A payment that belongs to a ledger book also belongs to that book's tenant and company. When you are
-signed in to another tenant or company, these routes and the transfer request itself answer HTTP 404,
-exactly as they do for a payment that does not exist. A payment with no ledger book is not limited
-this way. This check does not cover the older payment approve and reject routes.
+These routes and the transfer request itself answer HTTP 404 unless the payment records the tenant and
+company you are signed in to. The answer is the same as for a payment that does not exist. A payment
+records its tenant and company only when it names a ledger book. So when you sign in with a tenant or
+company, a payment without a ledger book also gets HTTP 404. To send such a payment as a transfer,
+initiate a new one with `ledgerBookId`, have it approved, and request the transfer for that payment.
+If a transfer was already sent for the old payment, look it up in the Plaid dashboard first, so that
+the money is not sent twice. Where nobody signs in with a tenant or company, payments without a ledger
+book work as before. This check does not cover the older payment approve and reject routes.
 
 | Route | What it does |
 | --- | --- |
@@ -304,15 +310,17 @@ as `Submitting`. Until then Plaid may still be creating it, and Meridian refuses
    | It has the transfer | The finding is refused. Read the transfer's status instead. |
    | No clear answer: Plaid is unreachable, limits the rate, refuses the credential, or returns something unreadable | The finding is refused and the payment stays blocked. Fix the connection or wait, then try again. |
    | Not asked: the transfer was sent with different Plaid credentials | The finding is refused and the payment stays blocked. Restore the credentials it was sent with, then try again. |
+   | Not asked: the record has no authorization id, or no `clientIdDigest` | The finding is always refused and the payment stays blocked. See below. |
 
    Another Plaid client may not see the transfer, so its answer proves nothing. Each transfer record
    therefore keeps a SHA-256 digest of the client id it was sent with (`clientIdDigest`), never the id
-   itself. A new secret for the same client id is fine. Older records have no digest, so Meridian cannot
-   notice the change and still accepts "no such transfer". If you replaced the Plaid client id after such
-   a transfer was sent, look it up in the original Plaid account before you record that it was not created.
+   itself. A new secret for the same client id is fine.
 
-   A record with no authorization id cannot be looked up. Your finding is then accepted on its own, and
-   the record says that Plaid was not asked, so check the Plaid dashboard with extra care.
+   Older records may have no digest or no authorization id. Plaid's answer then cannot prove that the
+   transfer was not created, so the payment is never released. Look the transfer up in the Plaid
+   dashboard, in the account whose credentials sent it. If it exists, record `ConfirmedCreated`. If you
+   are sure that it does not, leave the old payment blocked, and initiate and approve a new payment to
+   send the money.
 
    A new request uses the same idempotency key, but Plaid forgets a key after 48 hours. After that, a
    wrong finding can move the money twice.

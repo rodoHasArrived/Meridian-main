@@ -123,12 +123,12 @@ public sealed partial class PlaidWorkstationService
             ?? throw new InvalidOperationException("This payment has no submitted transfer to resolve.");
         if (ResolutionRefusal(latest, request.Outcome, DateTimeOffset.UtcNow) is { } refusal)
             throw new InvalidOperationException(refusal);
+        if (!created && ReleaseRefusal(latest) is { } unprovable)
+            throw new InvalidOperationException(unprovable);
 
         // Plaid is asked before the journal is locked, so a slow answer holds up no other payment.
         var plaidConfirmed = await PlaidConfirmsResolutionAsync(latest, transferId, ct).ConfigureAwait(false);
-        var basis = plaidConfirmed ? "Plaid gave the same answer."
-            : created ? "Plaid could not be asked or did not answer clearly."
-            : "Plaid was not asked, because Meridian has no authorization id for it.";
+        var basis = plaidConfirmed ? "Plaid gave the same answer." : "Plaid could not be asked or did not answer clearly.";
         await _repository.AppendTransferAsync(
             pendingPaymentId,
             current =>
@@ -198,9 +198,6 @@ public sealed partial class PlaidWorkstationService
     /// </summary>
     private async Task<bool> PlaidConfirmsResolutionAsync(PlaidTransferResult latest, string? transferId, CancellationToken ct)
     {
-        if (transferId is null && string.IsNullOrWhiteSpace(latest.AuthorizationId))
-            return false;
-
         PlaidTransferObservation? observed = null;
         try
         {
@@ -257,6 +254,22 @@ public sealed partial class PlaidWorkstationService
             _ => "Plaid has confirmed this transfer, so there is nothing to resolve."
         };
 
+    /// <summary>
+    /// Why this record can never show that its transfer was not created, or null when Plaid can be asked.
+    /// Without the authorization id there is nothing to ask for, and without the digest a "no such
+    /// transfer" may come from a Plaid client other than the one that sent it.
+    /// </summary>
+    private static string? ReleaseRefusal(PlaidTransferResult latest)
+    {
+        var missing = string.IsNullOrWhiteSpace(latest.AuthorizationId) ? "the Plaid authorization id"
+            : string.IsNullOrWhiteSpace(latest.ClientIdDigest) ? "which Plaid credentials sent it"
+            : null;
+        return missing is null
+            ? null
+            : $"The record of this transfer lacks {missing}, so Plaid cannot confirm that it was not created and the payment stays blocked. " +
+              "Look the transfer up in the Plaid dashboard. If it is not there, approve a new payment to send the money.";
+    }
+
     private async Task EnsurePaymentIsAccessibleAsync(Guid pendingPaymentId, Guid entityId, PlaidTransferCaller? caller, CancellationToken ct)
     {
         if (_bankingService is null)
@@ -266,11 +279,14 @@ public sealed partial class PlaidWorkstationService
             throw new KeyNotFoundException("The payment was not found for this entity.");
     }
 
-    /// <summary>True when the payment is bound to a tenant or company that is not the caller's. An unbound payment is not.</summary>
+    /// <summary>
+    /// True unless the payment records exactly the caller's tenant and company. A payment that records
+    /// none is refused to a caller that has one, and is allowed only where the caller has none either.
+    /// </summary>
     private static bool IsBoundElsewhere(PendingPaymentDto payment, PlaidTransferCaller? caller)
     {
         static bool Differs(string? owner, string? actual)
-            => !string.IsNullOrWhiteSpace(owner) && !string.Equals(owner.Trim(), actual?.Trim(), StringComparison.OrdinalIgnoreCase);
+            => !string.Equals(owner?.Trim() ?? string.Empty, actual?.Trim() ?? string.Empty, StringComparison.OrdinalIgnoreCase);
 
         return Differs(payment.TenantId, caller?.TenantId) || Differs(payment.CompanyId, caller?.CompanyId);
     }

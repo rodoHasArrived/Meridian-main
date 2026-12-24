@@ -1083,7 +1083,8 @@ recording require `ManageDirectLending`. Malformed request bodies return `400`.
 ### Bank transfers (`/api/plaid/transfers/*`)
 
 Every route requires `ManageDirectLending`. The three payment routes take a required `entityId`
-query parameter and return `404` for a payment of another entity. None of them submits a transfer.
+query parameter and return `404` for a payment of another entity. All four return `404` for a payment
+that does not record the caller's tenant and company. The payment routes never submit a transfer.
 See [Plaid Provider Operations](../operators/plaid-provider-operations.md#following-a-transfer).
 
 | Method | Route | Description |

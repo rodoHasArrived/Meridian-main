@@ -569,8 +569,9 @@ public interface IPlaidIngestionService
 /// Creates sandbox Plaid transfers from explicit transfer requests and follows what became of them.
 /// </summary>
 /// <remarks>
-/// A payment bound to a tenant or company other than the caller's is reported exactly like a missing
-/// payment. Leaving <c>caller</c> out therefore refuses every bound payment.
+/// A payment that does not record the caller's own tenant and company is reported exactly like a missing
+/// payment, also when it records none. Leaving <c>caller</c> out therefore refuses every bound payment and
+/// is only right in a deployment without tenants.
 /// </remarks>
 public interface IPlaidTransferService
 {
