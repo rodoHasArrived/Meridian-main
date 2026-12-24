@@ -86,6 +86,13 @@ public sealed record ExecutionRealismDescriptor(
     public DateOnly? WarmupFrom { get; init; }
 
     /// <summary>
+    /// Sorted, comma-separated symbols liquidated on data end whatever the delisting policy
+    /// (<see cref="BacktestRequest.DelistedSymbols"/>); null when none.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DelistedSymbolsCanonical { get; init; }
+
+    /// <summary>
     /// Field-order-stable canonical form used for hashing and for human-readable disclosure.
     /// Each field is emitted with its name so that adding a field in a future revision cannot
     /// silently alias an existing one.
@@ -99,6 +106,9 @@ public sealed record ExecutionRealismDescriptor(
         Append(builder, nameof(DelistingPolicy), DelistingPolicy.ToString());
         Append(builder, nameof(DelistingHaircutPercent), Canonical(DelistingHaircutPercent));
         Append(builder, nameof(DelistingGraceDays), DelistingGraceDays.ToString(CultureInfo.InvariantCulture));
+        // Emitted only when present so descriptors retained before the option existed keep their form.
+        if (DelistedSymbolsCanonical is not null)
+            Append(builder, "DelistedSymbols", DelistedSymbolsCanonical);
         Append(builder, nameof(CommissionKind), CommissionKind.ToString());
         Append(builder, nameof(CommissionRate), Canonical(CommissionRate));
         Append(builder, nameof(CommissionMinimum), Canonical(CommissionMinimum));

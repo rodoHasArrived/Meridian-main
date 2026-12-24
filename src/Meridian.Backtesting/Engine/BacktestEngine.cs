@@ -326,7 +326,8 @@ public sealed partial class BacktestEngine(
             maxParticipationRate: request.MaxParticipationRate,
             conservatism: request.FillConservatism)
         { TickHistory = tickSizes };
-        var delistingMonitor = new DelistingMonitor(request.DelistingPolicy, request.DelistingHaircutPercent, request.DelistingGraceDays);
+        var delistingMonitor = new DelistingMonitor(request.DelistingPolicy, request.DelistingHaircutPercent, request.DelistingGraceDays,
+            request.DelistedSymbols);
         var participation = new BarParticipationTally();
 
         var pendingOrders = new List<Order>();
@@ -1149,6 +1150,8 @@ public sealed partial class BacktestEngine(
                     Commission = OrderCommission.CalculateIncrement(commissionModel, commissionOrder,
                         candidate.FilledQuantity, candidate.FillPrice)
                 } : candidate;
+                if (order.DecisionPrice is { } decisionPrice)
+                    fill = fill with { DecisionPrice = decisionPrice };
                 try
                 {
                     portfolio.ProcessFill(fill);
@@ -1509,7 +1512,18 @@ public sealed partial class BacktestEngine(
         {
             items.Add(new BiasDisclosureItem(
                 "delisting-policy", BiasSeverity.Warning, "Delisted positions held at stale marks",
-                "Positions in symbols whose data ends mid-run stay open and marked at the last observed price, overstating equity for delisted names."));
+                "Positions in symbols whose data ends mid-run stay open and marked at the last observed price, overstating equity for delisted names."
+                + (request.DelistedSymbols is { Count: > 0 } delisted
+                    ? $" Symbols recorded as delisted are liquidated instead: {string.Join(", ", delisted.Take(10))}{(delisted.Count > 10 ? ", …" : string.Empty)}."
+                    : string.Empty)));
+        }
+
+        if (delistingMonitor?.HeldStaleSymbols is { Count: > 0 } heldStale)
+        {
+            items.Add(new BiasDisclosureItem(
+                "delisting-held", BiasSeverity.Warning, $"{heldStale.Count} position(s) held after their data ended",
+                $"Data stopped for more than {request.DelistingGraceDays} session(s) while a position was open in: {string.Join(", ", heldStale.Take(10))}{(heldStale.Count > 10 ? ", …" : string.Empty)}. "
+                + "The positions stayed open at the last observed price, so equity may be overstated if the names were delisted."));
         }
 
         if (delistingLiquidations.Count > 0)

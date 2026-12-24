@@ -74,7 +74,8 @@ internal sealed class BacktestContext(
             TakeProfitPrice: request.TakeProfitPrice,
             StopLossPrice: request.StopLossPrice)
         {
-            TargetLotId = request.TargetLotId
+            TargetLotId = request.TargetLotId,
+            DecisionPrice = GetLastPrice(request.Symbol)
         };
 
         _pendingOrders.Add(order);

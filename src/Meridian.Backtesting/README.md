@@ -785,7 +785,21 @@ accepted partial fills rather than charging each execution as a new order.
 - `BacktestRequest.DelistingPolicy` defaults to `LiquidateAtLastPrice`: positions in symbols whose
   data goes silent for more than `DelistingGraceDays` are force-liquidated at the last observed
   price adjusted by `DelistingHaircutPercent`, instead of being marked at a stale price forever.
-  Every forced liquidation is recorded on the result.
+  Every forced liquidation is recorded on the result. `BacktestRequest.DelistedSymbols` names
+  symbols recorded as delisted. They are liquidated on data end even under `Hold`, and the list
+  is part of the realism fingerprint when given. Under `Hold`, a position kept open after its data
+  ended is named in a `delisting-held` bias warning (`Engine/DelistingMonitor.cs`, backtesting-011).
+  Strategy Builder runs hold thin names through gaps but pass the Security Master's inactive
+  names as `DelistedSymbols`. Their response and retained evidence carry the run's own bias
+  warnings and cautions (`BiasWarnings`), and the evidence review's assumptions check asks for
+  review when there are any. Items the Builder states itself or that hold for every Builder run
+  are left out: universe, in-sample, hold policy and corporate-action mode.
+- Each strategy order records `DecisionPrice`, the symbol's last price when it was placed, and its
+  fills carry it. `TcaReport.DecisionShortfall` measures the fills from those prices in basis
+  points, as the execution journal does for paper orders. Under next-bar timing that includes the
+  move from the decision bar to the fill bar. The backtest-to-paper parity check compares a paper
+  run's decision cost with that figure when the parent backtest's fills carry decision prices, and
+  with the flat slippage otherwise (`StrategyRunCostComparison.Benchmark`, backtesting-005).
 - Every `BacktestResult` carries a `BiasDisclosureReport` (fill timing, limit/stop realism,
   universe provenance/survivorship, corporate-action handling, Security Master gaps, delisting
   liquidations, in-sample caveat). UI surfaces render it as a bias-disclosure panel next to the

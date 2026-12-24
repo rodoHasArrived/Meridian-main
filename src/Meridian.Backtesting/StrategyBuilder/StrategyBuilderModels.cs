@@ -251,6 +251,15 @@ public sealed record StrategyBuilderBacktestResponse(
     IReadOnlyList<StrategyBuilderEconomicInputEvidence>? EconomicInputs = null)
 {
     internal IReadOnlyList<StrategyBuilderSecurityTermInput>? SecurityTermInputs { get; init; }
+
+    /// <summary>
+    /// The engine's warnings and cautions about this run that could flatter its result (heavy
+    /// volume participation, positions held after their data ended, discarded warm-up orders, and
+    /// similar). Null when there are none.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<BiasDisclosureItem>? BiasWarnings { get; init; }
+
     // The replay can see more bars than the journal has sessions. Never infer this from warning text.
     internal bool RepeatedSessions { get; init; }
 }

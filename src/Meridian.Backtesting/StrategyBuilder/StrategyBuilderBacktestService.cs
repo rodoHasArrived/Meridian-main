@@ -139,9 +139,14 @@ public sealed class StrategyBuilderBacktestService(
             // adjusted prices already contain them, and applying both would count income twice.
             AdjustForCorporateActions: request.CorporateActions == StrategyBuilderCorporateActionSource.AdjustedPrices,
             MaxParticipationRate: request.MaxParticipationRate,
-            // Thin instruments have multi-day gaps; a gap is not a delisting.
+            // Thin instruments have multi-day gaps; a gap is not a delisting. A name the Security
+            // Master records as inactive did stop trading, so it is liquidated when its data ends.
             DelistingPolicy: DelistingPolicy.Hold)
         {
+            DelistedSymbols = reference.Instruments
+                .Where(static card => card.Status == StrategyBuilderInstrumentStatus.Inactive)
+                .Select(static card => card.Symbol)
+                .ToArray() is { Length: > 0 } inactive ? inactive : null,
             ApplyStoredCorporateActions = request.CorporateActions == StrategyBuilderCorporateActionSource.SecurityMaster,
             BarSources = request.BarSources,
             ResearchWorkingSetId = string.IsNullOrWhiteSpace(request.WorkingSetId) ? null : request.WorkingSetId.Trim(),
@@ -291,8 +296,31 @@ public sealed class StrategyBuilderBacktestService(
             EconomicInputs: economicEvidence.Count == 0 ? null : economicEvidence)
         {
             RepeatedSessions = repeated.Length > 0,
-            SecurityTermInputs = EvaluatedTerms(reference.Instruments, strategy)
+            SecurityTermInputs = EvaluatedTerms(reference.Instruments, strategy),
+            BiasWarnings = BiasWarnings(result.BiasDisclosure)
         };
+    }
+
+    // Engine bias items the Builder reports itself or that hold for every Builder run: an explicit
+    // universe, the single-period caveat (the review has its own out-of-sample requirement), the
+    // always-on hold policy (the run-specific "delisting-held" item names what it affected) and the
+    // corporate-action mode (warned above in the Builder's own words).
+    private static readonly HashSet<string> BuilderReportedBiasCodes = new(StringComparer.Ordinal)
+    {
+        "universe", "in-sample", "delisting-policy", "corporate-actions"
+    };
+
+    /// <summary>
+    /// The engine's warnings and cautions about this run that could flatter its result, for the
+    /// review's assumptions check (backtesting-011). Null when there are none.
+    /// </summary>
+    internal static IReadOnlyList<BiasDisclosureItem>? BiasWarnings(BiasDisclosureReport? disclosure)
+    {
+        var items = (disclosure?.Items ?? [])
+            .Where(static item => item.Severity is BiasSeverity.Warning or BiasSeverity.Caution
+                && !BuilderReportedBiasCodes.Contains(item.Code))
+            .ToArray();
+        return items.Length == 0 ? null : items;
     }
 
     private static IReadOnlyList<StrategyBuilderSecurityTermInput>? EvaluatedTerms(

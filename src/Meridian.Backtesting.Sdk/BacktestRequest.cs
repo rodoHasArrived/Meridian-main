@@ -271,6 +271,16 @@ public sealed record BacktestRequest(
     public DateOnly? WarmupFrom { get; init; }
 
     /// <summary>
+    /// Symbols recorded as delisted (for example inactive in the Security Master). Whatever
+    /// <see cref="BacktestRequest.DelistingPolicy"/> says, an open position in one is liquidated once its data
+    /// has been silent for <see cref="BacktestRequest.DelistingGraceDays"/> sessions, so a run that holds thin
+    /// names through their gaps still closes a name that really stopped trading. Null (the
+    /// default) applies the policy to every symbol.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? DelistedSymbols { get; init; }
+
+    /// <summary>
     /// Problems with <see cref="WarmupFrom"/>: it must be earlier than <see cref="BacktestRequest.From"/>,
     /// and canonical corporate-action replay does not support it. Empty when the request has none.
     /// </summary>
@@ -337,7 +347,11 @@ public sealed record BacktestRequest(
         CorporateActionMode = CorporateActionMode,
         CommissionScheduleId = CommissionScheduleId,
         CommissionScheduleVersion = CommissionScheduleVersion,
-        WarmupFrom = WarmupFrom
+        WarmupFrom = WarmupFrom,
+        DelistedSymbolsCanonical = DelistedSymbols is { Count: > 0 } delisted
+            ? string.Join(",", delisted.Select(static symbol => symbol.Trim().ToUpperInvariant())
+                .Where(static symbol => symbol.Length > 0).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
+            : null
     };
 
     /// <summary>
