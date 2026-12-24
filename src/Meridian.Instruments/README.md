@@ -31,6 +31,11 @@ holdings, the shared bond model's per-100 schedules and costs, and the governed
 infeasibility is reported rather than relaxed. See
 [dedicated funding](../../docs/operators/bond-workflows.md#find-dedicated-funding-for-a-liability-shortfall).
 
+`AssetLiabilityFundingResilience` (`alm-funding-resilience-v1`) solves the breaking points of each complete
+funding ladder: cash headroom, tolerated receipt delay, tolerated growth of projected payments and reliance
+on each holding. Its levers match `AlmFundingStressDto`. See
+[headroom and tolerances](../../docs/operators/bond-workflows.md#compare-assets-with-liabilities).
+
 `LiabilityDuplicateDetector` (`alm-financing-check-v1`) compares a liability profile with recorded
 obligations supplied by the host and reports likely or possible duplicates without changing either. See
 [import and duplicate check](../../docs/operators/bond-workflows.md#import-liabilities-from-csv-and-check-for-duplicates).
@@ -39,7 +44,7 @@ obligations supplied by the host and reports likely or possible duplicates witho
 evaluation time and runs `WholeUnitAllocator` in `Meridian.Optimization`. It keeps nothing and creates no order.
 See [whole quantities for target weights](../../docs/operators/whole-unit-allocation.md).
 
-`AssetLiabilityAlternativeService` (`alm-alternatives-v1`) applies hypothetical trades, new money and
+`AssetLiabilityAlternativeService` (`alm-alternatives-v2`) applies hypothetical trades, new money and
 assumed exercises to one retained asset-liability run and passes both populations through the same
 `AssetLiabilityEngine`. It refuses a base run that no longer reproduces. See
 [portfolio alternatives](../../docs/operators/bond-workflows.md#test-portfolio-alternatives-before-deciding).

@@ -4737,9 +4737,10 @@ named by the `view` query parameter:
 - **Bonds & curves** (`tools`) holds rate-unit repair, factor drift, bond research, ladders, curves and
   provider discovery.
 
-Without `view`, `resolveSecurityMasterView` opens Securities for links that carry `securityId`, `tab` or
-`bondAction`, and Bonds & curves for `#bond-ladders`. A view mounts when first opened and then stays, so
-typed input survives a switch.
+Without `view`, `resolveSecurityMasterView` opens Bonds & curves for `#bond-ladders`,
+`#saved-bond-studies`, `#security-rate-repairs` and `rateRepair=queue`, and otherwise Securities for links
+that carry `securityId`, `tab` or `bondAction`. A view mounts when first opened and then stays, so typed
+input survives a switch.
 
 `components/meridian/security-master-review-inbox.tsx` lists
 pending Security Master workbench revisions from `listPendingSecurityMasterRevisions`. An operator

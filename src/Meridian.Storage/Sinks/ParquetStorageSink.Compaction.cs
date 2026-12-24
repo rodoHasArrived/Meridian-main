@@ -159,6 +159,9 @@ public sealed partial class ParquetStorageSink
                 previous.UnionWith(names.Split('|'));
         }
 
+        // Held for the whole merge, so retention never deletes the day file while it is being
+        // rewritten, nor deletes a rewrite it assessed before the merge.
+        await using var dayFileLock = await AcquireDayFileWriterLockAsync(dayPath, ct).ConfigureAwait(false);
         var schema = parts[0].Schema;
         var appendToExisting = File.Exists(dayPath) && await CanAppendToExistingFileAsync(dayPath, schema, ct).ConfigureAwait(false);
         var metadata = appendToExisting

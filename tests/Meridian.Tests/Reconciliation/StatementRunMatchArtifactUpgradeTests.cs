@@ -192,6 +192,38 @@ public sealed class StatementRunMatchArtifactUpgradeTests : IDisposable
     }
 
     [Fact]
+    public async Task Workflow_ArtifactRetainedByMatcherV5_ReplaysItsUnconditionalReview()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var request = Request(await WriteStatementAsync("matcher-v5.csv", "EUR"));
+        // With a book value both revisions raise the same break; only the evidence of the blank book
+        // value and the fingerprint have to be v5's.
+        var (runId, current) = await InterruptAfterMatchAsync(request, null, timeout.Token);
+        var statement = (await new JsonCanonicalStatementStore(_root, new AtomicFileWriterAdapter()).GetImportAsync(runId, timeout.Token))!;
+        var blankBook = ForeignPosition(marketValue: null);
+        var v5 = StatementRunMatcher.Match(statement.Import, statement.Rows, await blankBook.GetPopulationsAsync(null!, timeout.Token),
+            StatementToleranceProfile.Default, IdentityReconciliationFxRateProvider.Instance, "USD",
+            statement.Import.ImportedAtUtc, StatementMatcherRevision.V5);
+        var fingerprint = StatementRunComparisonEvidence.PolicyFingerprint(StatementToleranceProfile.Default,
+            current.SourceComparisonMappingFingerprint, matcher: StatementMatcherRevision.V5);
+        var retained = current with
+        {
+            CaseMatchEvidence = v5.Breaks.ToDictionary(item => item.Record.BreakId, item => item.MatchEvidence),
+            SourceComparisonPolicyFingerprint = fingerprint,
+            ExecutedTolerancePolicy = current.ExecutedTolerancePolicy! with { ComparisonPolicyFingerprint = fingerprint }
+        };
+        await WriteRetainedArtifactAsync(runId, retained, timeout.Token);
+
+        var recovered = await CreateWorkflow(populations: blankBook).CreateAsync(request, timeout.Token);
+
+        recovered.MatchArtifactSha256.Should().Be(StatementDurabilityHashing.Hash(
+            retained, StatementRunRecoveryJsonContext.Default.StatementRunMatchArtifact));
+        recovered.Breaks.Should().ContainSingle();
+        (await CreateWorkflow(populations: blankBook).PreviewMatchingAsync(recovered, timeout.Token))
+            .Should().Be(new StatementMatchingPreviewDto(1, 0, false), "today's rules have no book value to compare");
+    }
+
+    [Fact]
     public async Task Workflow_RateTableEditedWithoutChangingTheUsedRate_ReplaysAndAgrees()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -242,12 +274,12 @@ public sealed class StatementRunMatchArtifactUpgradeTests : IDisposable
             .GetImportAsync(current.RunId, ct))!;
         var populations = await ForeignPosition().GetPopulationsAsync(null!, ct);
         var matched = StatementRunMatcher.Match(statement.Import, statement.Rows, populations, StatementToleranceProfile.Default,
-            rates ?? IdentityReconciliationFxRateProvider.Instance, "USD", statement.Import.ImportedAtUtc, beforeFxEvidence: true);
+            rates ?? IdentityReconciliationFxRateProvider.Instance, "USD", statement.Import.ImportedAtUtc, StatementMatcherRevision.V4);
         matched.MatchGroups.Should().ContainSingle().Which.MatchTier.Should().Be("Exact");
         matched.GroupAllocations.Values.SelectMany(match => match.SourceAllocations)
             .Should().OnlyContain(row => row.FxConversion == null);
         var fingerprint = StatementRunComparisonEvidence.PolicyFingerprint(StatementToleranceProfile.Default,
-            current.SourceComparisonMappingFingerprint, beforeFxEvidence: true);
+            current.SourceComparisonMappingFingerprint, matcher: StatementMatcherRevision.V4);
         fingerprint.Should().NotBe(current.SourceComparisonPolicyFingerprint);
         var earlier = current with
         {
@@ -263,8 +295,8 @@ public sealed class StatementRunMatchArtifactUpgradeTests : IDisposable
         return hasNotes ? earlier : StatementRunComparisonEvidence.WithoutSkippedValueNotes(earlier);
     }
 
-    private static IInternalReconciliationPopulationProvider ForeignPosition() => new FixedPopulations(new(
-        [new InternalPortfolioPosition("i-spy", "EXT-1", "SPY", new DateOnly(2026, 5, 28), 10m, 5_500m, "internal:pos:spy")], [], []));
+    private static IInternalReconciliationPopulationProvider ForeignPosition(decimal? marketValue = 5_500m) => new FixedPopulations(new(
+        [new InternalPortfolioPosition("i-spy", "EXT-1", "SPY", new DateOnly(2026, 5, 28), 10m, marketValue, "internal:pos:spy")], [], []));
 
     private sealed class FixedPopulations(InternalReconciliationPopulations populations) : IInternalReconciliationPopulationProvider
     {

@@ -9,9 +9,9 @@ const base = {
   runId: "base-1", analysisStart: "2026-01-01", liabilityProfileId: "synthetic", liabilityProfileVersion: "v1", liabilityProfileContentSha256: "abc",
   assets: [{ securityId: "bond-a", currency: "USD", signedOriginalFace: "1000", presentValue: "1000", dv01: "0.2", hasEmbeddedOptionality: true, isCurveDiscounted: true, issues: [] }]
 } as unknown as AssetLiabilityAnalysisResult;
-const measures = { settledCash: "500", surplusIncludingCash: "225", fundingRatioIncludingCash: "1.17", netDv01: "-0.18", largestNetKeyRateDv01: "0.3", durationGap: "-1", closingLiquidity: "100", firstShortfallDate: null, largestShortfall: "0" };
+const measures = { fundingHeadroom: "50", settledCash: "500", surplusIncludingCash: "225", fundingRatioIncludingCash: "1.17", netDv01: "-0.18", largestNetKeyRateDv01: "0.3", durationGap: "-1", closingLiquidity: "100", firstShortfallDate: null, largestShortfall: "0" };
 const evaluated: AssetLiabilityAlternativesResult = {
-  runId: "alternatives-1", methodologyVersion: "alm-alternatives-v1", analysisMethodologyVersion: "alm-analysis-v5",
+  runId: "alternatives-1", methodologyVersion: "alm-alternatives-v2", analysisMethodologyVersion: "alm-analysis-v5",
   scope: { tenantId: "t", companyId: "c", accountId: "account", bookId: "book", baseCurrency: "USD" }, baseRunId: "base-1", baseGeneratedAt: "2026-01-01T00:00:00Z",
   analysisStart: "2026-01-01", horizonEnd: "2030-01-01", holdingsBatchId: "batch", holdingsContentHash: "hash", liabilityProfileId: "synthetic", liabilityProfileVersion: "v1",
   liabilityProfileContentSha256: "abc", limitations: ["Alternatives are hypothetical."], generatedAt: "2026-01-01T00:00:00Z",
@@ -19,9 +19,9 @@ const evaluated: AssetLiabilityAlternativesResult = {
     definition: { name: "Extend", trades: [] }, status: "Evaluated", isComplete: true, exercises: [], economicPositions: [], ladders: [], immunization: [], issues: [], notes: [],
     trades: [{ securityId: "bond-a", currency: "USD", faceBefore: "1000", faceAfter: "0", accruedInterest: "0", dirtyConsideration: "1000", transactionCost: "0", cashChange: "1000" }],
     currencies: [{
-      currency: "USD", base: measures, alternative: { ...measures, settledCash: "300", netDv01: "0.05", firstShortfallDate: "2027-01-01", largestShortfall: "152" },
+      currency: "USD", base: measures, alternative: { ...measures, fundingHeadroom: "-152.5", settledCash: "300", netDv01: "0.05", firstShortfallDate: "2027-01-01", largestShortfall: "152" },
       effects: [
-        { measure: "FundingShortfall", direction: "Worsened", change: "152" }, { measure: "SurplusIncludingCash", direction: "Unchanged", change: "0" },
+        { measure: "FundingShortfall", direction: "Worsened", change: "152" }, { measure: "FundingHeadroom", direction: "Worsened", change: "-202.5" }, { measure: "SurplusIncludingCash", direction: "Unchanged", change: "0" },
         { measure: "ParallelRateExposure", direction: "Improved", change: "-0.13" }, { measure: "KeyRateExposure", direction: "Unavailable", change: null }
       ]
     }],
@@ -54,6 +54,9 @@ describe("AccountAlternativesPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Evaluate alternatives" }));
 
     const table = await screen.findByRole("table", { name: "Extend USD comparison" });
+    const headroom = within(table).getByText("Funding headroom above the reserve").closest("tr")!;
+    expect(headroom.textContent).toContain("50");
+    expect(headroom.textContent).toContain("-152.5");
     expect(evaluate).toHaveBeenCalledWith("book", "account", expect.objectContaining({
       baseRunId: "base-1",
       alternatives: [{

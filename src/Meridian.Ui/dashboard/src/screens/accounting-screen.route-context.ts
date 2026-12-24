@@ -32,12 +32,15 @@ export function isSecurityMasterView(value: string | null): value is SecurityMas
   return securityMasterViews.some((view) => view.id === value);
 }
 
+// Written by the operator inbox and by the rate-repair queue itself; closing that queue keeps its hash.
+const securityMasterToolHashes = ["#saved-bond-studies", "#security-rate-repairs"];
+
 /** The named view, else the one an existing deep link points into, else what needs attention. */
 export function resolveSecurityMasterView(search: string, hash: string): SecurityMasterView {
   const params = new URLSearchParams(search);
   const requested = params.get("view");
   if (isSecurityMasterView(requested)) return requested;
-  if (hash.startsWith("#bond-ladder")) return "tools";
+  if (hash.startsWith("#bond-ladder") || securityMasterToolHashes.includes(hash) || params.get("rateRepair") === "queue") return "tools";
   if (hash === "#security-detail-page-title") return "securities";
   return ["securityId", "tab", "bondAction"].some((key) => params.get(key)?.trim()) ? "securities" : "attention";
 }

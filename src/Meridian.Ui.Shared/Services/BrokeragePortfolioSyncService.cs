@@ -201,7 +201,7 @@ public sealed partial class BrokeragePortfolioSyncService
                     ? $"Provider credentials are missing or no brokerage sync adapter is registered for provider '{link.ProviderId}'."
                     : "This connection's saved credentials are missing or could not be read. Save them on the connection, test it, then sync again.");
             if (runtime.OwnLogin is not null)
-                await RecordSyncOutcomeAsync(runtime, passportTenantId, AccountSyncFailureKindDto.CredentialMissing, ct).ConfigureAwait(false);
+                await RecordSyncOutcomeAsync(runtime, passportTenantId, ownLogin, AccountSyncFailureKindDto.CredentialMissing, ct).ConfigureAwait(false);
             await PersistFailureProjectionAsync(fundAccountId, link, status, attemptedAt, ct).ConfigureAwait(false);
             await RecordSharedSyncHistoryAsync(
                 fundAccountId,
@@ -216,6 +216,7 @@ public sealed partial class BrokeragePortfolioSyncService
 
         var warnings = new List<string>();
         var connectionFailure = AccountSyncFailureKindDto.None;
+        var localActivityFault = false;
         BrokeragePortfolioSnapshotDto? portfolio = null;
         BrokerageActivitySnapshotDto? activity = null;
         BrokerageActivitySnapshotDto? retainedActivity = null;
@@ -239,7 +240,7 @@ public sealed partial class BrokeragePortfolioSyncService
             {
                 // A provider timeout surfaces as a cancellation the caller did not ask for.
                 if (!ct.IsCancellationRequested)
-                    await RecordSyncOutcomeAsync(runtime, passportTenantId, AccountSyncFailureKindDto.Timeout, ct).ConfigureAwait(false);
+                    await RecordSyncOutcomeAsync(runtime, passportTenantId, ownLogin, AccountSyncFailureKindDto.Timeout, ct).ConfigureAwait(false);
                 throw;
             }
             catch (Exception ex)
@@ -260,12 +261,12 @@ public sealed partial class BrokeragePortfolioSyncService
                 "The brokerage connection changed during synchronization. Verify the active link and retry.");
         if (activityAdapter is not null)
         {
+            var reader = new ScopedActivityReader(activityAdapter, _timeProvider,
+                () => TryResolveBrokerRuntime(link.ProviderId, passportTenantId, out var active, link.ConnectionId) && active == runtime);
             try
             {
                 var imported = await new BrokerActivityImportService(ActivityInbox(link))
-                    .ImportWithHistoryAsync(new ScopedActivityReader(activityAdapter, _timeProvider,
-                        () => TryResolveBrokerRuntime(link.ProviderId, passportTenantId, out var active, link.ConnectionId) && active == runtime),
-                        link.ExternalAccountId, request.Since, ct).ConfigureAwait(false);
+                    .ImportWithHistoryAsync(reader, link.ExternalAccountId, request.Since, ct).ConfigureAwait(false);
                 activity = imported.Current;
                 retainedActivity = imported.Retained;
                 coveredIntervals = imported.CoveredIntervals;
@@ -276,13 +277,14 @@ public sealed partial class BrokeragePortfolioSyncService
             {
                 // A provider timeout surfaces as a cancellation the caller did not ask for.
                 if (!ct.IsCancellationRequested)
-                    await RecordSyncOutcomeAsync(runtime, passportTenantId, AccountSyncFailureKindDto.Timeout, ct).ConfigureAwait(false);
+                    await RecordSyncOutcomeAsync(runtime, passportTenantId, ownLogin, AccountSyncFailureKindDto.Timeout, ct).ConfigureAwait(false);
                 throw;
             }
             catch (Exception ex)
             {
                 warnings.Add($"Activity snapshot failed: {SanitizeProviderFailureMessage(ex)}");
-                if (connectionFailure is AccountSyncFailureKindDto.None)
+                localActivityFault = reader.IsLocalFault(ex);
+                if (connectionFailure is AccountSyncFailureKindDto.None && !localActivityFault)
                     connectionFailure = ClassifyConnectionFailure(ex);
                 LogProviderFailure("Brokerage activity sync", link.ProviderId, ex);
             }
@@ -299,7 +301,9 @@ public sealed partial class BrokeragePortfolioSyncService
                 "The brokerage connection changed during synchronization. Verify the active link and retry.");
         }
 
-        await RecordSyncOutcomeAsync(runtime, passportTenantId, connectionFailure, ct).ConfigureAwait(false);
+        // With the activity unread for a local reason, this sync neither proves nor disproves the connection.
+        if (!localActivityFault || connectionFailure is not AccountSyncFailureKindDto.None)
+            await RecordSyncOutcomeAsync(runtime, passportTenantId, ownLogin, connectionFailure, ct).ConfigureAwait(false);
         var passportScope = portfolio is null ? null
             : await BuildPassportScopeAsync(fundAccountId, passportTenantId, passportCompanyId, ct).ConfigureAwait(false);
         var raw = new BrokerageRawSyncSnapshot(

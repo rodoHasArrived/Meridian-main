@@ -1,3 +1,5 @@
+using Meridian.ProviderSdk;
+using Meridian.Execution.Sdk;
 using FluentAssertions;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Ledger;
@@ -295,6 +297,99 @@ public sealed partial class ProviderLedgerReconciliationServiceTests
         }
     }
 
+    [Theory]
+    [InlineData("dividend-aapl", false, 1)]
+    [InlineData("dividend-aapl", true, 2)]
+    [InlineData("dividend-aapl-corrected", false, 2)]
+    public async Task CorrectedDividend_GetsItsOwnCaseOnceTheSyncAcceptsIt(string correctedId, bool relink, int expectedCases)
+    {
+        var root = CreateTempRoot();
+        try
+        {
+            var (repository, cases) = CreateCaseRepository();
+            var activity = new DividendActivityAdapter();
+            await using var fixture = await CreateFixtureAsync(root, includeSecurityLookup: true, activityAdapter: activity,
+                capabilityRouter: new SelectiveCapabilityRouter(ProviderCapabilityKind.CorporateActions),
+                includeBreakQueue: true, breakQueueRepository: repository);
+            ReconciliationBreakQueueItem[] Dividends() => cases.Values
+                .Where(item => item.SourceReference!.StartsWith("dividend-aapl", StringComparison.Ordinal)).ToArray();
+            await fixture.RunReconciliationAsync(fixture.AccountId);
+            var original = Dividends().Should().ContainSingle().Subject;
+            await ResyncAsync(fixture);
+            await fixture.RunReconciliationAsync(fixture.AccountId);
+            Dividends().Should().ContainSingle("the same dividend needs no second review");
+
+            (activity.TransactionId, activity.Amount) = (correctedId, 200m);
+            if (relink)
+                (await fixture.BrokerageSync.LinkAccountAsync(fixture.AccountId, new BrokerageAccountLinkRequestDto("alpaca", "PA-LEDGER"))).Should().NotBeNull();
+            await ResyncAsync(fixture);
+            await fixture.RunReconciliationAsync(fixture.AccountId);
+            await ResyncAsync(fixture);
+            var rerun = await fixture.RunReconciliationAsync(fixture.AccountId);
+
+            Dividends().Should().HaveCount(expectedCases).And.Contain(original, "an earlier case is never edited");
+            // One link refuses changed economics under an accepted ID, so the run says its evidence is stale.
+            rerun.Breaks.Any(row => row.Code == "PROVIDER_PROJECTION_STALE").Should().Be(expectedCases == 1);
+        }
+        finally
+        {
+            DeleteTempRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task HoldingCoverageCase_IsReusedWhenOnlyTheMarketValueMoves()
+    {
+        var root = CreateTempRoot();
+        try
+        {
+            var (repository, cases) = CreateCaseRepository();
+            await using var fixture = await CreateFixtureAsync(root, includeSecurityLookup: true,
+                capabilityRouter: new SelectiveCapabilityRouter(ProviderCapabilityKind.CorporateActions),
+                portfolioAdapter: new RepricingPortfolioAdapter(), includeBreakQueue: true, breakQueueRepository: repository);
+            ReconciliationBreakQueueItem[] Coverage() => cases.Values.Where(item => item.SourceType == "provider-corporate-action").ToArray();
+            await fixture.RunReconciliationAsync(fixture.AccountId);
+            var original = Coverage().Should().ContainSingle().Subject;
+
+            await ResyncAsync(fixture);
+            await fixture.RunReconciliationAsync(fixture.AccountId);
+
+            var amount = (await fixture.RunReconciliationAsync(fixture.AccountId)).CorporateActionReadiness!.EvidenceCandidates.Single().Amount;
+            amount.Should().Be(18_850m, "the sync did move the market value");
+            Coverage().Should().ContainSingle().Which.Should().BeSameAs(original);
+        }
+        finally
+        {
+            DeleteTempRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task BreakWhoseSidesMoveTogether_OpensANewCase()
+    {
+        var root = CreateTempRoot();
+        try
+        {
+            var (repository, cases) = CreateCaseRepository();
+            var portfolio = new RepricingPortfolioAdapter { CashStep = 1_000m };
+            await using var fixture = await CreateFixtureAsync(root, includeSecurityLookup: true, internalCash: 49_900m,
+                portfolioAdapter: portfolio, includeBreakQueue: true, breakQueueRepository: repository);
+            var before = CashBreak(await fixture.RunReconciliationAsync(fixture.AccountId));
+            await ResyncAsync(fixture);
+            await RecordBalanceAsync(fixture, 50_900m, "internal-ledger");
+
+            var after = CashBreak(await fixture.RunReconciliationAsync(fixture.AccountId));
+
+            after.Variance.Should().Be(before.Variance);
+            after.ActualAmount.Should().NotBe(before.ActualAmount);
+            cases.Values.Count(item => item.SourceReference == before.BreakKey).Should().Be(2);
+        }
+        finally
+        {
+            DeleteTempRoot(root);
+        }
+    }
+
     [Fact]
     public async Task DailyTarget_RunsThroughTheRealServiceAndMatchesOwnershipIgnoringCase()
     {
@@ -338,6 +433,46 @@ public sealed partial class ProviderLedgerReconciliationServiceTests
         finally
         {
             DeleteTempRoot(root);
+        }
+    }
+
+    private sealed class DividendActivityAdapter : IBrokerageActivitySync
+    {
+        private readonly DateTimeOffset _postedAt = DateTimeOffset.UtcNow.AddDays(-2);
+
+        public string TransactionId { get; set; } = "dividend-aapl";
+
+        public decimal Amount { get; set; } = 100m;
+
+        public string ProviderId => "alpaca";
+
+        public Task<BrokerageActivitySnapshotDto> GetActivitySnapshotAsync(
+            string externalAccountId, DateTimeOffset? since = null, CancellationToken ct = default)
+            => Task.FromResult(new BrokerageActivitySnapshotDto("alpaca", externalAccountId, DateTimeOffset.UtcNow, Orders: [], Fills: [],
+                CashTransactions: [new BrokerageCashTransactionDto(TransactionId, "DIVIDEND", Amount, "USD",
+                    _postedAt, "AAPL", "AAPL dividend")]));
+    }
+
+    /// <summary>Reports a higher market value, and optionally more cash, on every sync.</summary>
+    private sealed class RepricingPortfolioAdapter : IBrokeragePortfolioSync
+    {
+        private int _syncs;
+
+        public decimal CashStep { get; init; }
+
+        public string ProviderId => "alpaca";
+
+        public Task<BrokeragePortfolioSnapshotDto> GetPortfolioSnapshotAsync(string externalAccountId, CancellationToken ct = default)
+        {
+            var step = _syncs++;
+            var cash = 50_000m + step * CashStep;
+            var marketValue = 18_750m + step * 100m;
+            return Task.FromResult(new BrokeragePortfolioSnapshotDto(
+                new BrokerageExternalAccountDto("alpaca", externalAccountId, "Provider Ledger Account", "active", "USD", DateTimeOffset.UtcNow),
+                new BrokerageBalanceSnapshotDto(cash, cash + marketValue, cash + marketValue, "USD"),
+                [new BrokeragePositionSnapshotDto("AAPL", 100m, 150m, marketValue / 100m, marketValue, marketValue - 15_000m,
+                    "Equity", "Apple Inc.", "pos-aapl", "USD")],
+                DateTimeOffset.UtcNow));
         }
     }
 

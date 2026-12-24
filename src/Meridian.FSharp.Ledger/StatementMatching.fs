@@ -27,8 +27,9 @@ type StatementPositionRow =
       Quantity: decimal
       MarketValue: Nullable<decimal>
       Price: Nullable<decimal>
-      /// The statement gives a market value that cannot be compared, for example without an FX rate.
-      /// Such a position can only be a candidate.
+      /// This side has a market value that cannot be compared, for example without an FX rate. A
+      /// statement position with one can only be a candidate, unless the internal position it is paired
+      /// with states no market value at all: then there was nothing to compare.
       ValueNotComparable: bool }
 
 /// A cash balance on the statement or in the internal book. Only a period-end balance can match.
@@ -366,9 +367,13 @@ type StatementMatching private () =
         let stage statementKey internalKey score decide =
             bestPairs left right statementKey internalKey score decide results
 
+        let valueNeedsReview statement other =
+            statements[statement].ValueNotComparable
+            && (internals[other].MarketValue.HasValue || internals[other].ValueNotComparable)
+
         let accepting score =
             stage (dated statements) (dated internals) (fun statement other ->
-                if statements[statement].ValueNotComparable then ValueNone else score statement other)
+                if valueNeedsReview statement other then ValueNone else score statement other)
 
         accepting
             (fun statement other ->
@@ -458,7 +463,7 @@ type StatementMatching private () =
                       statement
                       other with
                     OnlyValueUnavailable =
-                        row.ValueNotComparable
+                        valueNeedsReview statement other
                         && row.AsOf = internalRow.AsOf
                         && abs (row.Quantity - internalRow.Quantity) <= quantityLimit })
 

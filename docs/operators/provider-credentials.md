@@ -527,7 +527,9 @@ refused this login three hours ago.
 
 - A failure stays until the same check, or a deeper one, succeeds: a sync clears a failed sync,
   discovery or test, but a passing test does not clear a failed sync. Fix the cause, then sync again.
-- **unknown** means nothing has been read with this login yet. It is not a failure.
+- **unknown** means nothing has been read with the saved credentials yet. It is not a failure. A healthy
+  connection returns to unknown when you replace or delete its credentials: test or sync it again.
+- A problem with Meridian's own saved activity files does not change health. The sync's warnings report it.
 - Health does not expire. Read the age before relying on an old success.
 - While a connection is impaired, tenant routing prefers a healthy backup where the policy allows
   one, and refuses the connection where the policy forbids failover. Syncing it still works.

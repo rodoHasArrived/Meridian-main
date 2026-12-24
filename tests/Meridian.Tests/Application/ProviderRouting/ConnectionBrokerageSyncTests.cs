@@ -397,6 +397,135 @@ public sealed class ConnectionBrokerageSyncTests : IDisposable
         (await HealthAsync(host, "fund-2")).Status.Should().Be("healthy: last sync succeeded");
     }
 
+    [Fact]
+    public async Task UnreadableOutcomeFile_IsNeverReplaced_SoOtherConnectionsKeepTheirs()
+    {
+        await using var host = await HostAsync(null, Alpaca("fund-1", "PA-1"), Alpaca("fund-2", "PA-2"));
+        await SaveKeysAsync(host, "fund-2", "PA-2", 200m);
+        var first = await LinkAsync(host, "fund-1", "PA-1");
+        var second = await LinkAsync(host, "fund-2", "PA-2");
+        await SyncAsync(host, first);
+        var path = Path.Combine(_root, "_status", "connection-outcomes.json");
+        var before = await File.ReadAllTextAsync(path);
+
+        // Another process holds the file for a moment, as a backup or virus scanner does.
+        await using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            (await SyncAsync(host, second)).Health.Should().Be(WorkstationBrokerageSyncHealth.Healthy, "health evidence is secondary");
+            (await HealthAsync(host, "fund-1")).IsKnown.Should().BeFalse();
+        }
+
+        (await File.ReadAllTextAsync(path)).Should().Be(before);
+        (await HealthAsync(host, "fund-1")).Status.Should().Be("impaired: last sync failed (CredentialMissing)");
+        await SyncAsync(host, second);
+        (await HealthAsync(host, "fund-1")).IsHealthy.Should().BeFalse();
+        (await HealthAsync(host, "fund-2")).Status.Should().Be("healthy: last sync succeeded");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Success_StopsCounting_WhenItsCredentialsAreReplacedOrDeleted(bool replace)
+    {
+        await using var host = await HostAsync(null, Alpaca("fund-1", "PA-1"), Alpaca("fund-2", "PA-2"));
+        await SaveKeysAsync(host, "fund-1", "PA-1", 100m);
+        await SaveKeysAsync(host, "fund-2", "PA-2", 200m);
+        await SyncAsync(host, await LinkAsync(host, "fund-1", "PA-1"));
+        var account = await LinkAsync(host, "fund-2", "PA-2");
+        // The sync's success had cleared this failure, so it must not come back with the new keys.
+        _broker.Accounts.TryRemove("key-fund-2", out _);
+        await Sync(host).DiscoverAccountDiagnosticsAsync(Allow, Tenant);
+        _broker.Accounts["key-fund-2"] = ("PA-2", 200m);
+        await SyncAsync(host, account);
+        (await HealthAsync(host, "fund-2")).Status.Should().Be("healthy: last sync succeeded");
+
+        if (replace)
+            await SaveKeysAsync(host, "fund-2", "PA-2", 200m);
+        else
+            await host.GetRequiredService<IScopedProviderCredentialStore>()
+                .DeleteScopedAsync("alpaca", new ProviderCredentialScope(Tenant, "fund-2", "PA-2", "paper"));
+
+        (await HealthAsync(host, "fund-2")).IsKnown.Should().BeFalse("nothing has been read with the saved credentials");
+        (await HealthAsync(host, "fund-1")).Status.Should().StartWith("healthy", "its credentials did not change");
+        if (replace)
+        {
+            await SyncAsync(host, account);
+            (await HealthAsync(host, "fund-2")).Status.Should().Be("healthy: last sync succeeded");
+        }
+    }
+
+    [Fact]
+    public async Task SuccessWithCredentialsReplacedDuringTheSync_DoesNotCountForTheNewOnes()
+    {
+        await using var host = await HostAsync(null, Alpaca("fund-2", "PA-2"));
+        await SaveKeysAsync(host, "fund-2", "PA-2", 200m);
+        var account = await LinkAsync(host, "fund-2", "PA-2");
+        _broker.OnPositions = () => SaveKeysAsync(host, "fund-2", "PA-2", 200m);
+
+        await SyncAsync(host, account);
+        (await HealthAsync(host, "fund-2")).IsKnown.Should().BeFalse();
+
+        _broker.OnPositions = null;
+        await SyncAsync(host, account);
+        (await HealthAsync(host, "fund-2")).Status.Should().Be("healthy: last sync succeeded");
+    }
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(-5, false)]
+    public async Task RetainedOutcomeWithoutACredentialId_IsJudgedByWhenTheCredentialsWereSaved(int minutes, bool counts)
+    {
+        await using var host = await HostAsync(null, Alpaca("fund-2", "PA-2"));
+        await SaveKeysAsync(host, "fund-2", "PA-2", 200m);
+        await host.GetRequiredService<ProviderConnectionOutcomeStore>().RecordAsync(
+            new ProviderCredentialScope(Tenant, "fund-2", "PA-2", "paper"),
+            new ProviderConnectionOutcome(ProviderConnectionCheck.Sync, true, DateTimeOffset.UtcNow.AddMinutes(minutes)));
+
+        (await HealthAsync(host, "fund-2")).IsKnown.Should().Be(counts);
+    }
+
+    [Fact]
+    public async Task LocalActivityFileFault_SaysNothingAboutTheConnection()
+    {
+        await using var host = await HostAsync(null, Alpaca("fund-2", "PA-2"));
+        await SaveKeysAsync(host, "fund-2", "PA-2", 200m);
+        var account = await LinkAsync(host, "fund-2", "PA-2");
+        await SyncAsync(host, account);
+        var healthy = await HealthAsync(host, "fund-2");
+        healthy.Status.Should().Be("healthy: last sync succeeded");
+        var checkpoint = Directory.GetFiles(Path.Combine(_root, "sync", "activity-inbox"), "checkpoint.json", SearchOption.AllDirectories).Single();
+        await File.WriteAllTextAsync(checkpoint, "null");
+
+        var status = await SyncAsync(host, account);
+
+        status.Warnings.Should().Contain(warning => warning.StartsWith("Activity snapshot failed"));
+        (await HealthAsync(host, "fund-2")).Should().Be(healthy, "the damaged file is ours, not the broker's");
+
+        // A broker failure in the same sync still counts.
+        _broker.Accounts.TryRemove("key-fund-2", out _);
+        await SyncAsync(host, account);
+        (await HealthAsync(host, "fund-2")).Status.Should().Be("impaired: last sync failed (Unauthorized)");
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable, "ProviderUnavailable")]
+    [InlineData(HttpStatusCode.OK, null)]
+    public async Task ActivityReadTheBrokerFailed_StillImpairsTheConnection(HttpStatusCode code, string? kind)
+    {
+        await using var host = await HostAsync(null, Alpaca("fund-2", "PA-2"));
+        await SaveKeysAsync(host, "fund-2", "PA-2", 200m);
+        var account = await LinkAsync(host, "fund-2", "PA-2");
+        _broker.OnActivities = () => new HttpResponseMessage(code) { Content = new StringContent("not json", Encoding.UTF8, "application/json") };
+
+        await SyncAsync(host, account);
+
+        var health = await HealthAsync(host, "fund-2");
+        health.IsHealthy.Should().BeFalse();
+        health.Status.Should().StartWith("impaired: last sync failed");
+        if (kind is not null)
+            health.Status.Should().Contain(kind);
+    }
+
     // ---- Helpers ----
 
     [Theory]
@@ -571,6 +700,7 @@ public sealed class ConnectionBrokerageSyncTests : IDisposable
         public ConcurrentDictionary<string, (string Account, decimal Equity)> Accounts { get; } = new();
         public ConcurrentQueue<(string Key, string Host, HttpMethod Method)> Requests { get; } = new();
         public Func<Task>? OnPositions { get; set; }
+        public Func<HttpResponseMessage>? OnActivities { get; set; }
 
         public HttpClient CreateClient(string name) => new(this, disposeHandler: false);
 
@@ -583,6 +713,8 @@ public sealed class ConnectionBrokerageSyncTests : IDisposable
             var path = request.RequestUri.AbsolutePath;
             if (path == "/v2/positions" && OnPositions is { } change)
                 await change();
+            if (path.StartsWith("/v2/account/activities", StringComparison.Ordinal) && OnActivities is { } activities)
+                return activities();
             var equity = account.Equity.ToString(System.Globalization.CultureInfo.InvariantCulture);
             var body = path == "/v2/account"
                 ? $$"""{"id":"uuid-{{account.Account}}","account_number":"{{account.Account}}","status":"ACTIVE","currency":"USD","cash":"{{equity}}","equity":"{{equity}}","buying_power":"{{equity}}","trading_blocked":false,"account_blocked":false,"transfers_blocked":false}"""

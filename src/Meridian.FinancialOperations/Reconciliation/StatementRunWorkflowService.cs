@@ -250,12 +250,12 @@ public sealed partial class StatementRunWorkflowService(
             if (retainedArtifact is not null)
             {
                 // Evidence retained by an earlier matcher revision must be verified under that
-                // revision's rules, which accepted unconverted positions and kept no FX rates.
+                // revision's rules.
                 if (populations is not null &&
                     retainedArtifact.SourceComparisonPolicyFingerprint != expectedArtifact.SourceComparisonPolicyFingerprint)
                 {
                     expectedArtifact = BuildMatchArtifact(imported, imported.Import.ImportedBy, toleranceProfile, populations,
-                        beforeFxEvidence: true);
+                        StatementRunComparisonEvidence.EarlierRevisionOf(retainedArtifact, toleranceProfile, populations));
                     if (!StatementRunComparisonEvidence.HasSkippedValueNotes(retainedArtifact))
                         expectedArtifact = StatementRunComparisonEvidence.WithoutSkippedValueNotes(expectedArtifact);
                 }
@@ -496,7 +496,8 @@ public sealed partial class StatementRunWorkflowService(
 
             // An earlier-revision run agrees only if its own rules still reproduce it and today's
             // rules reach the same outcome. Differences in evidence detail alone do not count.
-            var earlier = BuildMatchArtifact(canonical, canonical.Import.ImportedBy, tolerance, populations, beforeFxEvidence: true);
+            var earlier = BuildMatchArtifact(canonical, canonical.Import.ImportedBy, tolerance, populations,
+                StatementRunComparisonEvidence.EarlierRevisionOf(artifact, tolerance, populations));
             return earlier.MatchCount == preview.MatchCount && earlier.Breaks.Count == preview.Breaks.Count
                 && (HashMatchArtifact(earlier) == retained.MatchArtifactSha256
                     || HashMatchArtifact(StatementRunComparisonEvidence.WithoutSkippedValueNotes(earlier)) == retained.MatchArtifactSha256);
@@ -520,7 +521,7 @@ public sealed partial class StatementRunWorkflowService(
         string importedBy,
         StatementToleranceProfile toleranceProfile,
         InternalReconciliationPopulations populations,
-        bool beforeFxEvidence = false)
+        StatementMatcherRevision matcher = StatementMatcherRevision.Current)
     {
         var baseCurrency = StatementRunMatcher.DefaultBaseCurrency;
         var matchResult = StatementRunMatcher.Match(
@@ -531,7 +532,7 @@ public sealed partial class StatementRunWorkflowService(
             _fxRateProvider,
             baseCurrency,
             imported.Import.ImportedAtUtc,
-            beforeFxEvidence);
+            matcher);
         var linkedBreaks = matchResult.Breaks
             .Select(static item => item with
             {
@@ -553,7 +554,7 @@ public sealed partial class StatementRunWorkflowService(
             MatchGroupAllocations = matchResult.GroupAllocations
         }, imported.Rows, populations, toleranceProfile, imported.Import.ExecutedMappingFingerprint,
             imported.Import.StatementPeriodEnd == default ? imported.Import.StatementDate : imported.Import.StatementPeriodEnd,
-            beforeFxEvidence);
+            matcher);
     }
 
     private async Task<StatementRunMatchArtifact> LoadVerifiedMatchArtifactAsync(
