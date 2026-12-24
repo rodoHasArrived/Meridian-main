@@ -45,6 +45,7 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IAsyncDisposable
     private readonly Meridian.Storage.Ledger.ILedgerJournalLogFactory? _ledgerJournals;
     private readonly StrategyArtifactRegistry? _artifacts;
     private readonly StrategyLiveAuthorizationService? _liveAuthorizations;
+    private readonly Func<PaperFillPricing?>? _paperFillPricing;
     private readonly CancellationTokenSource _engineCts = new();
     private readonly ConcurrentDictionary<string, ActiveRun> _activeRuns = new(StringComparer.Ordinal);
     // Cross-strategy aggregation and the portfolio-aware risk rails read the registry, so
@@ -77,7 +78,8 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IAsyncDisposable
         StrategyArtifactRegistry? artifacts = null,
         StrategyLiveAuthorizationService? liveAuthorizations = null,
         DesignerPaperExecution? designerPaper = null,
-        Meridian.Storage.Ledger.ILedgerJournalLogFactory? ledgerJournals = null)
+        Meridian.Storage.Ledger.ILedgerJournalLogFactory? ledgerJournals = null,
+        Func<PaperFillPricing?>? paperFillPricing = null)
     {
         _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
         _feed = feed ?? throw new ArgumentNullException(nameof(feed));
@@ -98,6 +100,7 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IAsyncDisposable
         _ledgerJournals = ledgerJournals;
         _artifacts = artifacts;
         _liveAuthorizations = liveAuthorizations;
+        _paperFillPricing = paperFillPricing;
     }
 
     /// <summary>Run ids owned by this engine, including restored paused runs.</summary>
@@ -301,6 +304,11 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IAsyncDisposable
             {
                 strategy = new RestoredPausedLiveStrategy(strategy, context);
             }
+            // Retained with the activation so a later promotion review can say whether paper fills
+            // could have been priced on stale quotes. A host that cannot say leaves it unrecorded.
+            if (run.RunType == RunType.Paper && _paperFillPricing?.Invoke() is { } pricing)
+                run = run.WithPaperFillPricing(pricing);
+
             var session = new LiveStrategyRunSession(
                 run,
                 strategy,

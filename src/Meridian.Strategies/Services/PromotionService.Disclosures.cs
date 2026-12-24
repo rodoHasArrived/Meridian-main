@@ -35,10 +35,12 @@ public sealed partial class PromotionService
 
         if (run.RunType != RunType.Backtest)
         {
-            var parity = DescribeFillParity(run, backtests);
+            PromotionDisclosure[] paper = run.RunType == RunType.Paper
+                ? [DescribeFillParity(run, backtests), DescribePaperFillPricing(run)]
+                : [DescribeFillParity(run, backtests)];
             var source = backtests?.FirstOrDefault(candidate => candidate.RunId == run.ParentRunId);
             if (source is null)
-                return ([parity, DescribeMissingSource(run)], null);
+                return ([.. paper, DescribeMissingSource(run)], null);
             if (source.SweepId is not null)
                 backtests = await ReadCompletedBacktestsAsync(null, run.RunId, scope, ct).ConfigureAwait(false);
 
@@ -46,7 +48,7 @@ public sealed partial class PromotionService
             // travel with the paper run.
             var note = $" Source backtest: {source.RunId}.";
             var (sourceSelection, sourceDisclosure) = AssessSelection(source, backtests, note);
-            return ([parity, .. DescribeSimulation(source, note), sourceDisclosure], sourceSelection);
+            return ([.. paper, .. DescribeSimulation(source, note), sourceDisclosure], sourceSelection);
         }
 
         var (selection, disclosure) = AssessSelection(run, backtests);
@@ -72,6 +74,33 @@ public sealed partial class PromotionService
             _logger.LogWarning(ex, "Earlier backtests could not be read for the promotion evaluation of run {RunId}.", evaluatedRunId);
             return null;
         }
+    }
+
+    /// <summary>
+    /// Whether the paper fills a live decision rests on could have been priced on stale quotes.
+    /// In-process matching with no observation age limit fills against the feed cache however old,
+    /// so its fills need acknowledging, as does a run that never recorded how it was priced.
+    /// </summary>
+    private static PromotionDisclosure DescribePaperFillPricing(StrategyRunEntry run)
+    {
+        const string code = PromotionDisclosureCodes.PaperFillPricing;
+        return run.ReadPaperFillPricing() switch
+        {
+            null => PromotionDisclosure.Create(code, true, "How paper fills were priced is not recorded",
+                "This paper run did not record whether its fills came from a broker's paper venue or from Meridian's in-process " +
+                "matcher, or what quote age that matcher allowed. Its fills may have been priced on stale quotes."),
+            { Source: PaperFillPricingSources.BrokerPaper } => PromotionDisclosure.Create(code, false,
+                "Paper fills came from the broker's paper venue",
+                "The broker's paper venue priced and filled these orders. Meridian did not set the quote age they could use."),
+            { IsUnbounded: true } => PromotionDisclosure.Create(code, true, "Paper fills could use quotes of any age",
+                "Meridian's in-process matcher priced this run with no observation age limit, so an order could fill against " +
+                "a quote or trade the market had left long before. Set PaperTrading:Gateway:MaxObservationAgeSeconds and run " +
+                "paper again for fills that only use recent quotes."),
+            { MaxObservationAgeSeconds: var seconds } => PromotionDisclosure.Create(code, false,
+                "Paper fills used recent quotes only",
+                $"Meridian's in-process matcher priced this run only from quotes and trades at most {seconds} seconds old " +
+                "when the order met them.")
+        };
     }
 
     private static PromotionDisclosure DescribeMissingSource(StrategyRunEntry run) => PromotionDisclosure.Create(
