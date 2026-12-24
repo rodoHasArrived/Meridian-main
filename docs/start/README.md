@@ -228,8 +228,8 @@ Key properties:
 - **Dated sample holdings.** The demo opens its in-memory paper book with the four seeded holdings
   and cash that setup shows. Their prices are fixed at 2 January 2026, so Portfolio marks them as
   stale. Paper trades change the book until the host restarts, which restores the seeded holdings.
-- **Read-only personal state.** Without a sign-in you can open the inbox, investigations and saved
-  preferences, but saving them or triaging an item needs a signed-in operator.
+- **Read-only personal state.** Without a sign-in you can open the inbox, but triaging an item
+  needs a signed-in operator. Investigations and preferences are kept in your browser.
 - **Relaxed local posture.** When you have not set them yourself, `--seed-demo` and `--demo` set
   `DOTNET_ENVIRONMENT=Development`, `MDC_AUTH_MODE=optional`, `MDC_ANONYMOUS_ROLE=Admin` and, with
   no `MERIDIAN_DATABASE_URL`, `MERIDIAN_USE_INMEMORY_GOVERNANCE=true`; they always set

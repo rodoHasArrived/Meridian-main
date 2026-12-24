@@ -1,4 +1,5 @@
 import { createApiErrorFromResponseBody } from "@/lib/api-errors";
+import { getOperatorPreferenceSyncStatus } from "@/lib/operator-preference-events";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { getInvestigations, resetInvestigationsCache, startInvestigation } from "@/lib/investigations";
 import { strategyDraftOwner } from "@/lib/strategy-draft-storage";
@@ -1100,6 +1101,15 @@ describe("App", () => {
     await screen.findByRole("group", { name: /Signed in as bob/ });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(mockedUseWorkstationData.mock.calls.at(-1)?.[0]?.sessionKey).not.toBe(previousSession);
+  });
+
+  it("keeps a local operator's investigations and preferences in the browser, and says why", async () => {
+    vi.mocked(authApi.getSignedInOperator).mockResolvedValueOnce({ username: "local", companyId: "demo", identity: "local", isLocalOperator: true });
+    renderWithRouter(<App />, { initialEntries: ["/trading"] });
+    await waitFor(() => expect(getOperatorPreferenceSyncStatus()).toEqual({ state: "local", reason: "no-sign-in" }));
+    await userEvent.keyboard("{Control>}k{/Control}");
+    await userEvent.click(await screen.findByText("Open investigations"));
+    expect(await screen.findByText(/in this browser.*because no one is signed in/i)).toBeInTheDocument();
   });
 
   it("keeps each operator's investigations out of the next operator's palette", async () => {

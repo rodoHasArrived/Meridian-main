@@ -100,6 +100,7 @@ import { KpiProvider } from "@/lib/kpi-context";
 import { useWorkstationData } from "@/hooks/use-workstation-data";
 import { markWorkflowPresetUsed, pinWorkflowPreset } from "@/lib/api";
 import { getOperatorScopePreference, saveOperatorScopePreference } from "@/lib/api/operator-workstation.api";
+import { showPreferencesNeedSignIn } from "@/lib/operator-preference-events";
 import { startOperatorPreferenceSync } from "@/lib/operator-preferences-sync";
 import {
   useCommandPaletteActions,
@@ -557,10 +558,12 @@ function AppShell({
   const personal = usePersonalWorkstation(preferenceOperatorKey
     ? JSON.stringify([signedInUsername, operator.companyId, session?.role, session?.environment, firstRunStatus?.workspace.id]) : null, operator.generation === 0);
   const compactRail = personal.arrangement.compact;
+  const preferencesNeedSignIn = operator.isLocalOperator || (session !== null && !signedInUsername);
   useEffect(() => {
-    if (!preferenceOperatorKey || usingDevelopmentFixtures || operator.isLocalOperator) return undefined;
-    return startOperatorPreferenceSync({ operatorKey: preferenceOperatorKey });
-  }, [preferenceOperatorKey, usingDevelopmentFixtures, operator.isLocalOperator]);
+    if (usingDevelopmentFixtures) return undefined;
+    if (preferencesNeedSignIn) return showPreferencesNeedSignIn();
+    return preferenceOperatorKey ? startOperatorPreferenceSync({ operatorKey: preferenceOperatorKey }) : undefined;
+  }, [preferenceOperatorKey, preferencesNeedSignIn, usingDevelopmentFixtures]);
   const dataProvenance = resolveWorkstationDataProvenance({
     usingDevelopmentFixtures,
     demoMode,
@@ -951,7 +954,7 @@ function AppShell({
   );
   // Kept per operator and company, like the strategy drafts.
   const investigationOwner = strategyDraftOwner(operator.username, operator.companyId);
-  const investigations = useInvestigationsSource(investigationOwner);
+  const investigations = useInvestigationsSource(investigationOwner, { localOperator: operator.isLocalOperator });
   const activeInvestigation = investigations.active;
   // An investigation page reopens in the scope it was captured with, including none selected, so
   // the scope in use at that later moment cannot fill in what this one left empty.

@@ -1,5 +1,6 @@
 // First-session check against a real host: seeds a demo in a temporary data root, serves it,
-// finishes setup in a browser, opens all seven workspaces inside a minute and reloads the page.
+// finishes setup in a browser, opens all seven workspaces inside a minute, starts an investigation
+// and reloads the page.
 // Fails on a blank workspace, any 429, any read refused with 401, or an empty Portfolio.
 //
 //   node scripts/verify-demo-session.mjs --host <path to Meridian.dll> [--port 8124] [--output <dir>]
@@ -74,6 +75,7 @@ async function verify(page) {
         if (workspace === "portfolio") await expectSampleHoldings(page);
         await capture(page, workspace);
     }
+    await startInvestigation(page);
     const elapsed = Date.now() - started;
     assert.ok(elapsed < 60_000, `Visiting seven workspaces took ${elapsed} ms; the request budget is per minute.`);
 
@@ -129,6 +131,21 @@ async function expectSampleHoldings(page) {
     for (const symbol of SAMPLE_SYMBOLS) assert.ok(text.includes(symbol), `Portfolio does not show the sample holding ${symbol}.`);
     assert.ok(!text.includes("Currency unavailable"), "Portfolio shows sample amounts without their currency.");
     assert.match(await page.locator("body").innerText(), /seeded|sample/i, "Portfolio does not say that its figures are samples.");
+}
+
+/** No one is signed in, so an investigation has to be kept, and stay listed, in this browser. */
+async function startInvestigation(page) {
+    await page.keyboard.press("Control+k");
+    await page.getByText("Open investigations", { exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Investigations" });
+    await dialog.getByText(/Saved in this browser for you only, because no one is signed in/).waitFor();
+    await dialog.getByLabel("Question").fill("Why is this break open?");
+    await dialog.getByRole("button", { name: "Start", exact: true }).click();
+    await dialog.getByText(/^Started, with/).waitFor();
+    await dialog.getByText("Why is this break open?").first().waitFor();
+    await capture(page, "investigation");
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
 }
 
 async function capture(page, name) {

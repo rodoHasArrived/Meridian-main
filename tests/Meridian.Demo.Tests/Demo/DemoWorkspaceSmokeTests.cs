@@ -202,7 +202,6 @@ public sealed class DemoWorkspaceSmokeTests : IAsyncLifetime
     [InlineData(UiApiRoutes.WorkstationOperatorPreferences)]
     [InlineData(UiApiRoutes.WorkstationOperatorScopePreference)]
     [InlineData(UiApiRoutes.WorkstationOperatorWorklists)]
-    [InlineData(UiApiRoutes.WorkstationInvestigations)]
     public async Task ReadOnlyDemoBootstrapRoutes_AcceptTheSeededLocalOperator(string route)
     {
         var response = await _client!.GetAsync(route);
@@ -229,6 +228,18 @@ public sealed class DemoWorkspaceSmokeTests : IAsyncLifetime
         using var inbox = JsonDocument.Parse(await _client.GetStringAsync("/api/workstation/operator/triage"));
         inbox.RootElement.GetProperty("persistenceAvailable").GetBoolean().Should().BeFalse();
         inbox.RootElement.GetProperty("unavailableReason").GetString().Should().StartWith("Sign in to");
+    }
+
+    [Fact]
+    public async Task DemoLocalOperator_IsNotOfferedHostInvestigationsItCouldNeverSave()
+    {
+        // A readable list tells a client to keep investigations on the host, where this operator's
+        // writes are refused. Refusing the read keeps them in the browser, where they work.
+        using var list = await _client!.GetAsync(UiApiRoutes.WorkstationInvestigations);
+        using var create = await _client.PostAsync(UiApiRoutes.WorkstationInvestigations, JsonBody("""{"question":"Why?"}"""));
+
+        list.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        create.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
 
     [Fact]

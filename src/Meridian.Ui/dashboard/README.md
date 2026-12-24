@@ -4663,7 +4663,7 @@ and scoped accessibility scans. It performs no financial commands.
 
 Run `npm run verify:demo-session -- --host <path to Meridian.dll>` to check the first session on a
 real host. It seeds a temporary demo with no credentials and no network access, finishes setup,
-opens all seven workspaces inside a minute and reloads. It fails on a blank workspace, an empty
+opens all seven workspaces inside a minute, starts an investigation and reloads. It fails on a blank workspace, an empty
 Portfolio, a refused (401) read or any 429 answer.
 
 Opening a workspace reads that workspace and the shared shell data when they are older than 30
