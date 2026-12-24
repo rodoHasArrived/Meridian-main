@@ -11,6 +11,9 @@ public sealed record StatementAccountingScope(
     Guid AccountingPeriodId,
     DateOnly AsOfDate);
 
+/// <summary>A ledger period a statement can be fetched for. Its last day is the scope's as-of date.</summary>
+public sealed record StatementAccountingPeriod(DateOnly PeriodStart, StatementAccountingScope Scope);
+
 public sealed record CanonicalStatementImport(
     string ImportId,
     string Broker,

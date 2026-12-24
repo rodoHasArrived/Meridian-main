@@ -239,6 +239,7 @@ describe("StatementFetchPanel", () => {
     await user.click(screen.getByRole("button", { name: "Edit schedule alpaca-daily" }));
     expect(screen.getByLabelText("Fund account")).toHaveValue("FUND-ALPHA-BROKERAGE");
     await user.selectOptions(screen.getByLabelText("Statement source"), "custodian");
+    await user.click(screen.getByRole("checkbox", { name: "Move to the next period automatically" }));
     await user.click(screen.getByRole("button", { name: "Save fetch schedule" }));
     await waitFor(() => expect(screen.getByText("Statement fetch schedule saved")).toBeInTheDocument());
     expect(services.upsertSchedule).toHaveBeenCalledWith(expect.objectContaining({
@@ -248,6 +249,7 @@ describe("StatementFetchPanel", () => {
       enabled: true,
       periodStart: "2026-07-01",
       periodEnd: "2026-07-31",
+      rollForward: true,
       sourceKind: "custodian"
     }));
 
