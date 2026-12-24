@@ -2,11 +2,12 @@
 
 **Status:** draft
 **Owner:** core-team
-**Reviewed:** 2026-11-25
+**Reviewed:** 2026-12-24
 
 This plan covers the remaining consumers of the entity master that
 [ADR-033](../../adr/033-entity-master-bounded-context.md) names: counterparties and fund-structure legal
-entities. ADR-033 is still **Proposed**, so nothing here starts until the owner accepts it. The plan is a
+entities. The owner accepted ADR-033 and answered this plan's open questions on 2026-12-24
+(`DEC-ENTITY-MASTER-001`). The plan is a
 working input, not a status source. Live status stays in the [roadmap registry](../../roadmap/README.md).
 
 ## Where adoption stands
@@ -80,13 +81,14 @@ securities, and linked fund-structure entities. It goes under **Data** (referenc
 a top-level navigation item. Build it from a shared read model, so the browser and WPF lanes use the same
 seam (see the [WPF alignment plan](wpf-web-ui-alignment-plan.md)).
 
-## Open decisions for the owner
+## Owner decisions (2026-12-24, `DEC-ENTITY-MASTER-001`)
 
-1. Accept or amend ADR-033, which gates all three stages.
-2. Stage 1: should an agreement with no LEI be blocked from counterparty-exposure reporting, or reported
-   as unlinked? Unlinked is proposed, matching issuer concentration.
-3. Stage 2: should the merger proposal require an independent reviewer under the Institutional profile,
-   as governed Security Master revisions do?
+1. ADR-033 is accepted, which opens all three stages.
+2. Stage 1: an agreement with no LEI is reported in an explicit **unlinked** bucket, matching issuer
+   concentration. It is not blocked from counterparty-exposure reporting.
+3. Stage 2: a merger proposal is always confirmed by someone other than its proposer, and under the
+   Institutional governance profile it needs an independent reviewer, as governed Security Master
+   revisions do.
 
 ## Validation
 

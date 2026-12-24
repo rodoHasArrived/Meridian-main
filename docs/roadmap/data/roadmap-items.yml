@@ -3698,11 +3698,11 @@ items:
     workspace:
       - Accounting
     owner_lane: Accounting and Ledger
-    status: ready_for_acceptance
+    status: accepted
     health: green
     priority: high
     evidence_posture: complete
-    status_note: "Ready for owner acceptance: development verification on PR 3674 (hosted .NET, browser, workflow and PostgreSQL integration lanes; Windows WPF run 44431011339) including post-and-deliver over PostgreSQL drafts. Synthetic evidence only; acceptance is the owner's decision."
+    status_note: "Accepted by the repository owner on 2026-12-24 (instruction to implement the 2026-12-23 intercompany proposals) on the development verification retained in docs/roadmap/snapshots/2026-11-19-w12-ic-acceptance-pack.md (hosted .NET, browser, workflow and PostgreSQL lanes; Windows WPF run 44431011339). Synthetic evidence only; no live-provider or release claim."
     decision_ids:
       - DEC-IC-ACCRUAL-001
     pr_references:
@@ -3889,11 +3889,11 @@ items:
     workspace:
       - Accounting
     owner_lane: Accounting and Ledger
-    status: ready_for_acceptance
+    status: accepted
     health: green
     priority: high
     evidence_posture: complete
-    status_note: "Ready for owner acceptance: floating-rate accrual over reviewed fixings verified on PR 3674 (hosted .NET, browser, workflow and PostgreSQL integration lanes; Windows WPF run 44431011339). Synthetic evidence only; in-arrears or averaged rates, floors and caps stay out of scope."
+    status_note: "Accepted by the repository owner on 2026-12-24 (instruction to implement the 2026-12-23 intercompany proposals) on the development verification retained in docs/roadmap/snapshots/2026-11-19-w12-ic-acceptance-pack.md (hosted .NET, browser, workflow and PostgreSQL lanes; Windows WPF run 44431011339). Synthetic evidence only; no live-provider or release claim."
     decision_ids:
       - DEC-IC-FLOAT-001
     pr_references:
@@ -3955,11 +3955,11 @@ items:
     workspace:
       - Accounting
     owner_lane: Accounting and Ledger
-    status: ready_for_acceptance
+    status: accepted
     health: green
     priority: high
     evidence_posture: complete
-    status_note: "Ready for owner acceptance: fixed management fees verified on PR 3674 (hosted .NET, browser, workflow and PostgreSQL integration lanes; Windows WPF run 44431011339). Synthetic evidence only; percentage and loan commitment or utilisation fees stay out of scope."
+    status_note: "Accepted by the repository owner on 2026-12-24 (instruction to implement the 2026-12-23 intercompany proposals) on the development verification retained in docs/roadmap/snapshots/2026-11-19-w12-ic-acceptance-pack.md (hosted .NET, browser, workflow and PostgreSQL lanes; Windows WPF run 44431011339). Synthetic evidence only; no live-provider or release claim."
     decision_ids:
       - DEC-IC-FEE-001
     pr_references:
@@ -4014,11 +4014,11 @@ items:
     workspace:
       - Accounting
     owner_lane: Accounting and Ledger
-    status: ready_for_acceptance
+    status: accepted
     health: green
     priority: medium
     evidence_posture: complete
-    status_note: "Ready for owner acceptance: periodic compounding on posted accrued interest verified on PR 3674 (hosted .NET, browser, workflow and PostgreSQL integration lanes; Windows WPF run 44431011339). Synthetic evidence only; daily compounding stays out of scope."
+    status_note: "Accepted by the repository owner on 2026-12-24 (instruction to implement the 2026-12-23 intercompany proposals) on the development verification retained in docs/roadmap/snapshots/2026-11-19-w12-ic-acceptance-pack.md (hosted .NET, browser, workflow and PostgreSQL lanes; Windows WPF run 44431011339). Synthetic evidence only; no live-provider or release claim."
     decision_ids:
       - DEC-IC-COMPOUND-001
     pr_references:
@@ -4068,11 +4068,11 @@ items:
     workspace:
       - Accounting
     owner_lane: Accounting and Ledger
-    status: ready_for_acceptance
+    status: accepted
     health: green
     priority: medium
     evidence_posture: complete
-    status_note: "Ready for owner acceptance: maker-checker accrual schedules, runner and run-now verified on PR 3674 (hosted .NET, browser, workflow and PostgreSQL integration lanes; Windows WPF run 44431011339). Synthetic evidence only; management-fee schedules stay out of scope."
+    status_note: "Accepted by the repository owner on 2026-12-24 (instruction to implement the 2026-12-23 intercompany proposals) on the development verification retained in docs/roadmap/snapshots/2026-11-19-w12-ic-acceptance-pack.md (hosted .NET, browser, workflow and PostgreSQL lanes; Windows WPF run 44431011339). Synthetic evidence only; no live-provider or release claim."
     decision_ids:
       - DEC-IC-SCHEDULE-001
     pr_references:

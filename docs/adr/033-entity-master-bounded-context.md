@@ -1,10 +1,10 @@
 # ADR-033: Entity Master as a Separate Bounded Context
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-11-25
 **Owner:** core-team
-**Reviewed:** 2026-11-25
-**Deciders:** repository owner (chose a separate entity master on 2026-11-25; acceptance of this ADR pending)
+**Reviewed:** 2026-12-24
+**Deciders:** repository owner (chose a separate entity master on 2026-11-25; accepted this ADR on 2026-12-24, DEC-ENTITY-MASTER-001)
 **Supersedes:** —
 **Superseded by:** —
 
