@@ -196,6 +196,12 @@ public sealed class DailyValuationPositionService
             return Blocked("The explicit static position override contains no open positions.");
         }
 
+        // Only the ledger can show that a sold holding has no cost left to write off.
+        if (workItem.Positions.FirstOrDefault(static position => position.Quantity == 0m) is { } empty)
+        {
+            return Blocked($"The static position override lists '{empty.Symbol}' with a quantity of zero. Remove it, or use position snapshots to release the mark of a sold holding.");
+        }
+
         var actualHash = ComputeStaticPositionHash(workItem.Positions);
         if (string.IsNullOrWhiteSpace(workItem.StaticPositionHash) ||
             !string.Equals(actualHash, workItem.StaticPositionHash, StringComparison.OrdinalIgnoreCase))

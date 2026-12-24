@@ -232,6 +232,26 @@ public sealed class DailyValuationPositionServiceTests
             .Should().Be(DailyValuationPositionService.ComputeStaticPositionHash(positions.Reverse().ToArray()));
     }
 
+    [Fact]
+    public async Task ResolveConfiguredAsync_StaticOverrideWithZeroQuantity_FailsClosed()
+    {
+        var positions = new[] { new MarkToMarketPosition("AAPL", 0m, 0m, "account-a") };
+
+        var result = await CreateService().ResolveConfiguredAsync(
+            WorkItem() with
+            {
+                Positions = positions,
+                UseStaticPositionOverride = true,
+                StaticPositionsAsOfUtc = ValuationAsOf,
+                StaticPositionHash = DailyValuationPositionService.ComputeStaticPositionHash(positions)
+            },
+            ValuationAsOf);
+
+        result.IsReady.Should().BeFalse();
+        result.Positions.Should().BeEmpty();
+        result.Blockers.Should().ContainSingle(message => message.Contains("'AAPL' with a quantity of zero", StringComparison.Ordinal));
+    }
+
     [Theory]
     [InlineData(false, "USD", "Inactive")]
     [InlineData(true, "EUR", "not valuation base currency")]
