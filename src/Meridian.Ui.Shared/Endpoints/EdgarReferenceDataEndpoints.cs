@@ -3,10 +3,12 @@ using Meridian.Application.SecurityMaster;
 using Meridian.Contracts.Api;
 using Meridian.Identity.Auth;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.Contracts.Workstation;
 using Meridian.Storage.SecurityMaster;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Meridian.Ui.Shared.Endpoints;
 
@@ -30,19 +32,33 @@ public static class EdgarReferenceDataEndpoints
             if (!HasPermission(httpContext, UserPermission.ModifySecurityMaster))
                 return EndpointHelpers.Forbidden();
 
+            if (!EndpointAuthorization.TryResolveActor(httpContext, out var actor))
+                return Results.Unauthorized();
+
             var normalizedRequest = request with
             {
+                InitiatedBy = actor,
                 MaxFilers = request.MaxFilers is > 0 and <= MaxEdgarIngestFilers
                     ? request.MaxFilers
                     : MaxEdgarIngestFilers
             };
 
-            var result = await orchestrator.IngestAsync(normalizedRequest, ct).ConfigureAwait(false);
+            // Under the Institutional profile the ingest stages new securities as governed creation drafts
+            // through the same proposal the import plan uses, in the signed-in person's name.
+            var workbench = httpContext.RequestServices.GetService<ISecurityMasterWorkbenchCommandService>();
+            Func<CreateSecurityRequest, CancellationToken, Task<Guid>>? stageDraft = workbench is null
+                ? null
+                : async (security, token) => (await workbench.ProposeSecurityCreationAsync(
+                    new ProposeSecurityCreationRequest(security, $"SEC EDGAR CIK {security.SourceRecordId}",
+                        security.Reason ?? "EDGAR reference-data ingest", actor), token).ConfigureAwait(false)).RevisionId;
+
+            var result = await orchestrator.IngestAsync(normalizedRequest, stageDraft, ct).ConfigureAwait(false);
             return Results.Json(result, jsonOptions);
         })
         .WithName("IngestEdgarSecurityMaster").RequirePermission(UserPermission.ModifySecurityMaster)
         .Accepts<EdgarIngestRequest>("application/json")
         .Produces<EdgarIngestResult>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status401Unauthorized)
         .Produces(StatusCodes.Status403Forbidden)
         .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
 

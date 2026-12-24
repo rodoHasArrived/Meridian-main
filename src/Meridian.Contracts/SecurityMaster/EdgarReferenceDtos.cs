@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Meridian.Contracts.SecurityMaster;
 
 /// <summary>
@@ -9,7 +11,16 @@ public sealed record EdgarIngestRequest(
     string? Cik = null,
     int? MaxFilers = null,
     bool DryRun = false,
-    bool IncludeFilingDocuments = false);
+    bool IncludeFilingDocuments = false)
+{
+    /// <summary>
+    /// The person or workload on whose authority the ingest runs, recorded as the author of every
+    /// security, amendment and issuer link it writes. The host sets it from the authenticated session;
+    /// it is never read from, or written to, a request body. A run that writes is refused without it.
+    /// </summary>
+    [JsonIgnore]
+    public string? InitiatedBy { get; init; }
+}
 
 /// <summary>
 /// Summary returned after an EDGAR ingest run.
@@ -28,6 +39,19 @@ public sealed record EdgarIngestResult(
 {
     /// <summary>ADR-033: securities newly linked to their issuer in the entity master (by CIK) during this run.</summary>
     public int IssuersLinked { get; init; }
+
+    /// <summary>
+    /// New securities staged as governed creation drafts because the Institutional governance profile is
+    /// in force. In a dry run, the drafts the run would stage. None of them is created until an
+    /// independent reviewer approves the draft and it is published.
+    /// </summary>
+    public int CreationDraftsStaged { get; init; }
+
+    /// <summary>New securities skipped because an earlier run's creation draft is still open.</summary>
+    public int CreationDraftsPending { get; init; }
+
+    /// <summary>New securities refused because governed creation is required and this host cannot stage drafts.</summary>
+    public int CreationsRefused { get; init; }
 }
 
 /// <summary>

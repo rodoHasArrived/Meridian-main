@@ -130,7 +130,7 @@ public sealed class SecurityMasterImportPlanner
 
         var rows = new List<SecurityMasterImportPlanRow>(sourceRows.Count);
         var refusals = new List<SecurityMasterImportParseRefusal>();
-        var seenPrimaries = new Dictionary<(SecurityIdentifierKind Kind, string Value), int>();
+        var session = new Session(this, isCsv, now);
         foreach (var source in sourceRows)
         {
             ct.ThrowIfCancellationRequested();
@@ -140,21 +140,56 @@ public sealed class SecurityMasterImportPlanner
                 continue;
             }
 
-            var request = source.Request!;
-            var index = rows.Count;
+            rows.Add(await session.ClassifyAsync(rows.Count, source.SourceRowNumber, source.Request!, stageDraft, ct).ConfigureAwait(false));
+        }
+
+        return new SecurityMasterImportPlan(rows, refusals.Select(refusal => refusal.Message).ToArray())
+        {
+            SourceRowKind = isCsv ? "csvLine" : "jsonItem",
+            ParseRefusals = refusals
+        };
+    }
+
+    /// <summary>
+    /// Starts a row-by-row classification of one file for the import itself, so an import and its plan
+    /// answer from the same rules. Rows must be offered in file order.
+    /// </summary>
+    internal Session BeginFile(bool isCsv, DateTimeOffset asOf) => new(this, isCsv, asOf);
+
+    /// <summary>
+    /// Classifies one request against the mastered records, outside any file: what a provider feed needs
+    /// to tell a security it already loaded from a new one.
+    /// </summary>
+    public Task<SecurityMasterImportPlanRow> ClassifyRequestAsync(CreateSecurityRequest request, DateTimeOffset asOf, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return ClassifyAsync(0, request, asOf, ct);
+    }
+
+    /// <summary>One file's classification: the store lookups plus the identities earlier rows already hold.</summary>
+    internal sealed class Session(SecurityMasterImportPlanner planner, bool isCsv, DateTimeOffset asOf)
+    {
+        private readonly Dictionary<(SecurityIdentifierKind Kind, string Value), int> _seenPrimaries = [];
+
+        public async Task<SecurityMasterImportPlanRow> ClassifyAsync(
+            int index,
+            int sourceRowNumber,
+            CreateSecurityRequest request,
+            Func<CreateSecurityRequest, CancellationToken, Task<Guid>>? stageDraft,
+            CancellationToken ct)
+        {
             var primary = PrimaryOf(request);
             (SecurityIdentifierKind Kind, string Value)? key = primary is null || string.IsNullOrWhiteSpace(primary.Value)
                 ? null
                 : (primary.Kind, SecurityIdentifierNormalizer.NormalizeValue(primary.Kind, primary.Value));
-            if (key.HasValue && seenPrimaries.TryGetValue(key.Value, out var firstNumber))
+            if (key.HasValue && _seenPrimaries.TryGetValue(key.Value, out var firstNumber))
             {
-                rows.Add(new(index, primary!.Value, SecurityMasterImportRowDisposition.Duplicate, null, [], [],
+                return new(index, primary!.Value, SecurityMasterImportRowDisposition.Duplicate, null, [], [],
                     $"{(isCsv ? "CSV line" : "JSON item")} {firstNumber} already carries {primary.Kind} '{primary.Value}'; this row is skipped.")
-                { SourceRowNumber = source.SourceRowNumber });
-                continue;
+                { SourceRowNumber = sourceRowNumber };
             }
 
-            var row = await ClassifyAsync(index, request, now, ct).ConfigureAwait(false);
+            var row = await planner.ClassifyAsync(index, request, asOf, ct).ConfigureAwait(false);
             if (stageDraft is not null && row.Disposition == SecurityMasterImportRowDisposition.Create)
             {
                 try
@@ -171,17 +206,11 @@ public sealed class SecurityMasterImportPlanner
             if (key is { } resolvedKey && row.Disposition is SecurityMasterImportRowDisposition.Create
                 or SecurityMasterImportRowDisposition.Unchanged or SecurityMasterImportRowDisposition.AmendProposal)
             {
-                seenPrimaries[resolvedKey] = source.SourceRowNumber;
+                _seenPrimaries[resolvedKey] = sourceRowNumber;
             }
 
-            rows.Add(row with { SourceRowNumber = source.SourceRowNumber });
+            return row with { SourceRowNumber = sourceRowNumber };
         }
-
-        return new SecurityMasterImportPlan(rows, refusals.Select(refusal => refusal.Message).ToArray())
-        {
-            SourceRowKind = isCsv ? "csvLine" : "jsonItem",
-            ParseRefusals = refusals
-        };
     }
 
     private static SecurityIdentifierDto? PrimaryOf(CreateSecurityRequest request)
