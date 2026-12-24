@@ -356,7 +356,7 @@ be different trades. Agreement does not make a price fit for valuation; see
 [Check marks before valuation](#10-check-marks-before-valuation).
 
 **Not covered:** each exact comparison is held in memory for up to seven days and is lost when the
-host restarts. Export what you need to keep. **Saved differences** outlast a restart, but hold only
+host restarts. Export what you need to keep. **Saved differences** are kept for 30 days, but hold only
 the count and largest difference for about each minute. To see whether a strategy acted on a disputed
 price, open the order in the trade journal and read its strategy decision. To ask whether a *backtest* or a *shortlist* depends on the
 provider, use the source checks in the Strategy Builder instead.

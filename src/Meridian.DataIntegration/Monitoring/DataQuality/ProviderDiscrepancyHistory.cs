@@ -32,13 +32,19 @@ public sealed class ProviderDiscrepancyHistory : IAsyncDisposable
     private readonly CancellationTokenSource _stop = new();
     private readonly Task _loop;
     private Dictionary<Key, SourceAgreementSavedDifference> _pending = [];
+    private readonly int _daysKept;
+    private readonly TimeProvider _time;
+    private DateOnly _cleanedOn;
     private int _disposed;
 
-    public ProviderDiscrepancyHistory(string directory, TimeSpan? writeInterval = null, TimeProvider? timeProvider = null)
+    public ProviderDiscrepancyHistory(string directory, int daysKept, TimeSpan? writeInterval = null, TimeProvider? timeProvider = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
+        ArgumentOutOfRangeException.ThrowIfLessThan(daysKept, 1);
         _directory = directory;
-        _loop = WriteLoopAsync(writeInterval ?? TimeSpan.FromMinutes(1), timeProvider ?? TimeProvider.System);
+        _daysKept = daysKept;
+        _time = timeProvider ?? TimeProvider.System;
+        _loop = WriteLoopAsync(writeInterval ?? TimeSpan.FromMinutes(1), _time);
     }
 
     /// <summary>Adds a difference to the current interval. Does no file work.</summary>
@@ -61,6 +67,7 @@ public sealed class ProviderDiscrepancyHistory : IAsyncDisposable
         await _fileGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            DeleteOldDays();
             Dictionary<Key, SourceAgreementSavedDifference> batch;
             lock (_pendingLock)
             {
@@ -183,6 +190,31 @@ public sealed class ProviderDiscrepancyHistory : IAsyncDisposable
         catch (OperationCanceledException)
         {
             // Disposal writes what is still pending.
+        }
+    }
+
+    /// <summary>Once a UTC day, deletes the day files past the period kept. Other files are left alone.</summary>
+    private void DeleteOldDays()
+    {
+        var today = UtcDate(_time.GetUtcNow());
+        if (_cleanedOn == today || !Directory.Exists(_directory))
+            return;
+
+        _cleanedOn = today;
+        foreach (var path in Directory.EnumerateFiles(_directory, "*.ndjson"))
+        {
+            if (!DateOnly.TryParseExact(Path.GetFileNameWithoutExtension(path), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) ||
+                day > today.AddDays(-_daysKept))
+                continue;
+
+            try
+            {
+                File.Delete(path);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Log.Warning(ex, "Could not delete the provider differences saved for {Date}", day);
+            }
         }
     }
 

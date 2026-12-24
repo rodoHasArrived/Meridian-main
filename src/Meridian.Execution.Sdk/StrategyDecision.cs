@@ -28,7 +28,7 @@ public static class StrategyDecisionTriggers
 public sealed record StrategyDecisionData(string? Source, long? Sequence, string ContentSha256)
 {
     /// <summary>
-    /// What the host's provider comparison said about this source's price when the order was placed.
+    /// Whether the other providers' latest prices agreed with this observation when the order was placed.
     /// Null when the host does not compare providers, or on an order retained before this was recorded.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -49,12 +49,11 @@ public static class StrategyDecisionAgreementStatuses
 }
 
 /// <summary>
-/// The latest provider comparison known when an order was placed. Comparison runs beside the feed,
-/// so it can be a moment older than the observation itself. It never prices, sizes, routes or
-/// admits an order.
+/// The observation's own price against the latest price of each other provider when the order was
+/// placed. It never prices, sizes, routes or admits an order.
 /// </summary>
 /// <param name="Status">One of <see cref="StrategyDecisionAgreementStatuses"/>.</param>
-/// <param name="ComparedAt">Event time of the comparison; null when there was none.</param>
+/// <param name="ComparedAt">When the other price was last seen in a comparison; null when there was none.</param>
 public sealed record StrategyDecisionAgreement(string Status, DateTimeOffset? ComparedAt = null)
 {
     /// <summary>The largest difference; null unless the price was disputed.</summary>

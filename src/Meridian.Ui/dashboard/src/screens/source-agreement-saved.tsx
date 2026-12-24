@@ -23,7 +23,7 @@ export function SourceAgreementSaved({ response }: { response: SourceAgreementRe
   return <section aria-label="Saved differences" className="space-y-2">
     <h3 className="text-sm font-semibold">Saved differences · Full UTC day</h3>
     <p className="text-xs text-muted-foreground">
-      Kept after a restart. Each row covers up to a minute for one pair and field, and shows its largest difference.
+      Kept for 30 days. Each row covers up to a minute for one pair and field, and shows its largest difference.
       {partial ? ` Showing the newest ${formatCount(saved.rows.length)} of ${formatCount(saved.rowCount)} rows. Export is unavailable for partial results.` : ""}
       {saved.unreadableRows > 0 ? ` ${formatCount(saved.unreadableRows)} saved row(s) for this day could not be read, so differences may be missing.` : ""}
     </p>

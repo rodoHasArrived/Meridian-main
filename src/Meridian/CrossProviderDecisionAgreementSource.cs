@@ -1,38 +1,59 @@
 using System.Globalization;
+using Meridian.Contracts.Domain.Models;
 using Meridian.DataIntegration.Monitoring.DataQuality;
 using Meridian.Execution.Sdk;
 using Meridian.Strategies.Live;
 
 namespace Meridian;
 
-/// <summary>Reads a strategy decision's provider agreement from the live cross-provider comparison.</summary>
+/// <summary>
+/// Compares the price a strategy is acting on with the latest price of each other provider. The
+/// live comparison may not have reached that price yet, so its last result cannot be reused: it
+/// can describe the tick before.
+/// </summary>
 internal sealed class CrossProviderDecisionAgreementSource(CrossProviderComparisonService comparisons) : IStrategyDecisionAgreementSource
 {
-    public StrategyDecisionAgreement Read(string symbol, string trigger, string source, DateTimeOffset at)
+    public StrategyDecisionAgreement Read(string symbol, string source, DateTimeOffset at, Contracts.Domain.Events.MarketEventPayload observation)
     {
-        var verdicts = comparisons.GetPriceVerdicts(
-            symbol, trigger == StrategyDecisionTriggers.Quote ? "Quote" : "Trade", source, at);
+        (string EventType, (string Field, decimal Price)[] Prices) seen = observation switch
+        {
+            Trade trade => ("Trade", [("Price", trade.Price)]),
+            BboQuotePayload quote => ("Quote", [("BidPrice", quote.BidPrice), ("AskPrice", quote.AskPrice)]),
+            _ => ("", [])
+        };
+        var verdicts = comparisons.GetPriceVerdicts(symbol, seen.EventType, source, at);
         if (verdicts.Count == 0)
             return new(StrategyDecisionAgreementStatuses.NotCompared);
 
-        var disputed = verdicts.Where(static verdict => verdict.Discrepancy is not null)
-            .MaxBy(static verdict => verdict.Discrepancy!.RelativeDifferencePercent ?? 0m);
-        if (disputed?.Discrepancy is not { } difference)
-            return new(StrategyDecisionAgreementStatuses.WithinTolerance, verdicts.Max(static verdict => verdict.At));
-
-        var (first, second) = (disputed.Value1.ToString(CultureInfo.InvariantCulture), disputed.Value2.ToString(CultureInfo.InvariantCulture));
-        var sourceIsFirst = string.Equals(difference.Provider1, source, StringComparison.OrdinalIgnoreCase);
-        return new(StrategyDecisionAgreementStatuses.Disputed, disputed.At)
+        var tolerances = comparisons.ResolvePolicy(symbol).Tolerances;
+        var tolerance = observation is BboQuotePayload ? tolerances.QuoteTolerancePercent : tolerances.PriceTolerancePercent;
+        StrategyDecisionDispute? largest = null;
+        DateTimeOffset? disputedAt = null, comparedAt = null;
+        var everyPriceCompared = true;
+        foreach (var (field, price) in seen.Prices.Where(static item => item.Price > 0m))
         {
-            Dispute = new(
-                difference.Field,
-                sourceIsFirst ? first : second,
-                sourceIsFirst ? difference.Provider2 : difference.Provider1,
-                sourceIsFirst ? second : first,
-                difference.RelativeDifferencePercent is { } percent ? Math.Round(percent, 6, MidpointRounding.ToEven) : null,
-                difference.PolicyResolution is { } policy
-                    ? trigger == StrategyDecisionTriggers.Quote ? policy.Tolerances.QuoteTolerancePercent : policy.Tolerances.PriceTolerancePercent
-                    : null)
-        };
+            var compared = false;
+            foreach (var verdict in verdicts.Where(verdict => verdict.Field == field))
+            {
+                var sourceIsFirst = string.Equals(verdict.Provider1, source, StringComparison.OrdinalIgnoreCase);
+                var (provider, other) = sourceIsFirst ? (verdict.Provider2, verdict.Value2) : (verdict.Provider1, verdict.Value1);
+                compared = true;
+                comparedAt = comparedAt > verdict.At ? comparedAt : verdict.At;
+                var percent = Math.Abs(price - other) / Math.Max(price, other) * 100m;
+                if ((double)percent <= tolerance || percent <= largest?.DifferencePercent)
+                    continue;
+                disputedAt = verdict.At;
+                largest = new(field, price.ToString(CultureInfo.InvariantCulture), provider, other.ToString(CultureInfo.InvariantCulture),
+                    Math.Round(percent, 6, MidpointRounding.ToEven), tolerance);
+            }
+
+            everyPriceCompared &= compared;
+        }
+
+        if (largest is not null)
+            return new(StrategyDecisionAgreementStatuses.Disputed, disputedAt) { Dispute = largest };
+        return comparedAt is not null && everyPriceCompared
+            ? new(StrategyDecisionAgreementStatuses.WithinTolerance, comparedAt)
+            : new(StrategyDecisionAgreementStatuses.NotCompared);
     }
 }

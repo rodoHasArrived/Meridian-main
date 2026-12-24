@@ -57,7 +57,7 @@ public sealed class DataQualityMonitoringService : IAsyncDisposable
             config.AssetClassResolver);
         if (!string.IsNullOrWhiteSpace(config.DiscrepancyHistoryDirectory))
         {
-            DiscrepancyHistory = new ProviderDiscrepancyHistory(config.DiscrepancyHistoryDirectory);
+            DiscrepancyHistory = new ProviderDiscrepancyHistory(config.DiscrepancyHistoryDirectory, config.DiscrepancyHistoryDays);
             CrossProvider.OnDiscrepancyDetected += DiscrepancyHistory.Record;
         }
 
@@ -493,6 +493,9 @@ public sealed record DataQualityMonitoringConfig
 
     /// <summary>Where differences between providers are saved; null saves none.</summary>
     public string? DiscrepancyHistoryDirectory { get; init; }
+
+    /// <summary>How many UTC days of saved differences are kept.</summary>
+    public int DiscrepancyHistoryDays { get; init; } = 30;
 
     public static DataQualityMonitoringConfig Default => new();
 }

@@ -1,4 +1,6 @@
 using FluentAssertions;
+using Meridian.Contracts.Domain.Enums;
+using Meridian.Contracts.Domain.Models;
 using Meridian.DataIntegration.Monitoring.DataQuality;
 using Meridian.Execution.Sdk;
 using Xunit;
@@ -46,7 +48,7 @@ public sealed class ProviderDiscrepancyHistoryTests : IDisposable
     [Fact]
     public async Task PendingDifference_IsReadable_AndIsNotCountedTwiceOnceWritten()
     {
-        await using var history = new ProviderDiscrepancyHistory(_directory, Never);
+        await using var history = new ProviderDiscrepancyHistory(_directory, 30, Never);
         history.Record(Difference(_now));
 
         (await history.ReadAsync("AAPL", Today, "Trade")).RowCount.Should().Be(1);
@@ -59,7 +61,7 @@ public sealed class ProviderDiscrepancyHistoryTests : IDisposable
     {
         Directory.CreateDirectory(_directory);
         await File.WriteAllTextAsync(Path.Combine(_directory, $"{Today:yyyy-MM-dd}.ndjson"), "{\"symbol\":\"AAPL\",\"fie");
-        await using var history = new ProviderDiscrepancyHistory(_directory, Never);
+        await using var history = new ProviderDiscrepancyHistory(_directory, 30, Never);
         history.Record(Difference(_now));
         await history.FlushAsync();
 
@@ -71,7 +73,7 @@ public sealed class ProviderDiscrepancyHistoryTests : IDisposable
     [Fact]
     public async Task FailedWrite_IsRetriedWithoutLosingTheCount()
     {
-        await using var history = new ProviderDiscrepancyHistory(_directory, Never);
+        await using var history = new ProviderDiscrepancyHistory(_directory, 30, Never);
         // A directory where the day's file belongs makes the write fail.
         var path = Path.Combine(_directory, $"{Today:yyyy-MM-dd}.ndjson");
         Directory.CreateDirectory(path);
@@ -85,31 +87,63 @@ public sealed class ProviderDiscrepancyHistoryTests : IDisposable
     }
 
     [Fact]
+    public async Task OnlyDayFilesPastThePeriodKept_AreDeleted()
+    {
+        Directory.CreateDirectory(_directory);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        string Day(int ago) => $"{today.AddDays(-ago):yyyy-MM-dd}.ndjson";
+        foreach (var name in new[] { Day(31), Day(30), Day(29), Day(0), "notes.ndjson" })
+            await File.WriteAllTextAsync(Path.Combine(_directory, name), "");
+        await using var history = new ProviderDiscrepancyHistory(_directory, 30, Never);
+
+        await history.FlushAsync();
+
+        Directory.EnumerateFiles(_directory).Select(Path.GetFileName).Should().BeEquivalentTo([Day(29), Day(0), "notes.ndjson"]);
+    }
+
+    [Fact]
+    public void DecisionAgreement_JudgesTheDecisionsOwnPrice_EvenBeforeTheComparisonSeesIt()
+    {
+        using var comparisons = new CrossProviderComparisonService();
+        var source = new CrossProviderDecisionAgreementSource(comparisons);
+        comparisons.RecordTrade("AAPL", "POLYGON", _now, 100m, 10m);
+        comparisons.RecordTrade("AAPL", "ALPACA", _now, 100m, 10m);
+        comparisons.RecordQuote("AAPL", "POLYGON", _now, 100m, 0m, 1m, 1m);
+        comparisons.RecordQuote("AAPL", "ALPACA", _now, 100m, 101m, 1m, 1m);
+
+        // ALPACA's bad tick has not been compared yet; its previous one agreed.
+        var disputed = source.Read("AAPL", "ALPACA", _now, TradeAt(125m));
+        disputed.Dispute.Should().Be(new StrategyDecisionDispute("Price", "125", "POLYGON", "100", 20m, 0.5));
+        source.Read("AAPL", "ALPACA", _now, new BboQuotePayload(_now, "AAPL", 100m, 1, 101m, 1, 100.5m, 1m, 1)).Status
+            .Should().Be(StrategyDecisionAgreementStatuses.NotCompared, "nobody else supplied an ask");
+    }
+
+    [Fact]
     public void DecisionAgreement_SaysDisputedWithinToleranceOrNotCompared()
     {
         using var comparisons = new CrossProviderComparisonService();
         var source = new CrossProviderDecisionAgreementSource(comparisons);
         comparisons.RecordTrade("AAPL", "ALPACA", _now, 0.00002m, 10m);
 
-        source.Read("AAPL", StrategyDecisionTriggers.Trade, "ALPACA", _now).Status
+        source.Read("AAPL", "ALPACA", _now, TradeAt(0.00002m)).Status
             .Should().Be(StrategyDecisionAgreementStatuses.NotCompared, "one source alone proves nothing");
 
         comparisons.RecordTrade("AAPL", "POLYGON", _now, 0.000025m, 10m);
-        var disputed = source.Read("AAPL", StrategyDecisionTriggers.Trade, "POLYGON", _now);
+        var disputed = source.Read("AAPL", "POLYGON", _now, TradeAt(0.000025m));
         disputed.Status.Should().Be(StrategyDecisionAgreementStatuses.Disputed);
         // 0.000005 / 0.000025 = 20%, and the exact values are kept.
         disputed.Dispute.Should().Be(new StrategyDecisionDispute("Price", "0.000025", "ALPACA", "0.00002", 20m, 0.5));
 
         comparisons.RecordTrade("AAPL", "POLYGON", _now, 0.00002m, 10m);
-        var agreed = source.Read("AAPL", StrategyDecisionTriggers.Trade, "ALPACA", _now);
+        var agreed = source.Read("AAPL", "ALPACA", _now, TradeAt(0.00002m));
         agreed.Status.Should().Be(StrategyDecisionAgreementStatuses.WithinTolerance);
         agreed.Dispute.Should().BeNull();
 
-        source.Read("AAPL", StrategyDecisionTriggers.Trade, "ALPACA", _now.AddMinutes(1)).Status
+        source.Read("AAPL", "ALPACA", _now.AddMinutes(1), TradeAt(0.00002m)).Status
             .Should().Be(StrategyDecisionAgreementStatuses.NotCompared, "an old comparison says nothing about this price");
-        source.Read("AAPL", StrategyDecisionTriggers.Trade, "IB", _now).Status
+        source.Read("AAPL", "IB", _now, TradeAt(0.00002m)).Status
             .Should().Be(StrategyDecisionAgreementStatuses.NotCompared, "other providers agreeing is not evidence about this one");
-        source.Read("AAPL", StrategyDecisionTriggers.Quote, "ALPACA", _now).Status
+        source.Read("AAPL", "ALPACA", _now, new BboQuotePayload(_now, "AAPL", 0.00002m, 1, 0.00002m, 1, 0.00002m, 0m, 1)).Status
             .Should().Be(StrategyDecisionAgreementStatuses.NotCompared);
     }
 
@@ -124,6 +158,8 @@ public sealed class ProviderDiscrepancyHistoryTests : IDisposable
         DiscrepancyHistoryDirectory = _directory,
         CrossProviderConfig = new CrossProviderConfig { ComparisonWindowSeconds = 60 }
     });
+
+    private Trade TradeAt(decimal price) => new(_now, "AAPL", price, 1, AggressorSide.Buy, 1);
 
     private static ProviderDiscrepancy Difference(DateTimeOffset at) => new(
         at, "PriceDifference", "alpaca", "polygon", "Price", "101.0000", "100.0000", 1d, DiscrepancySeverity.Medium)

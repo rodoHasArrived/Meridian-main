@@ -150,8 +150,8 @@ public sealed class LiveStrategyRunSessionDecisionTests
             Dispute = new("Price", "100", "POLYGON", "102", 1.960784m, 0.5)
         };
         var agreement = Substitute.For<IStrategyDecisionAgreementSource>();
-        agreement.Read("AAPL", ExecutionSdk.StrategyDecisionTriggers.Trade, "synthetic", EventTime).Returns(disputed);
-        agreement.Read("AAPL", ExecutionSdk.StrategyDecisionTriggers.Trade, "synthetic", EventTime.AddSeconds(1))
+        agreement.Read("AAPL", "synthetic", EventTime, Arg.Is<Trade>(static trade => trade.Price == 100m)).Returns(disputed);
+        agreement.Read("AAPL", "synthetic", EventTime.AddSeconds(1), Arg.Any<MarketEventPayload>())
             .Returns(_ => throw new InvalidOperationException("comparison unavailable"));
         using var fixture = new Fixture(static ctx => ctx.PlaceMarketOrder("AAPL", 10), agreement,
             TradeAt(0, 100m, 1), TradeAt(1, 100m, 2), TradeAt(2, 100m, 3) with { Source = null });

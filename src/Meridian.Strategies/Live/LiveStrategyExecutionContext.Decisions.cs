@@ -99,7 +99,7 @@ public sealed partial class LiveStrategyExecutionContext
 
         try
         {
-            return agreement.Read(evt.Symbol, trigger, source, evt.Timestamp);
+            return agreement.Read(evt.Symbol, source, evt.Timestamp, evt.Payload);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {

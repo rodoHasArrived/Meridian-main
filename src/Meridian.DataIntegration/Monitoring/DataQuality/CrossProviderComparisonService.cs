@@ -261,7 +261,7 @@ public sealed class CrossProviderComparisonService : IDisposable
 
                     if ((double)priceDiffPercent <= tolerances.PriceTolerancePercent)
                     {
-                        tracker.RecordVerdict(new(providers[i], providers[j], "Price", timestamp, latestP1.Price, latestP2.Price, null));
+                        tracker.RecordVerdict(new(providers[i], providers[j], "Price", timestamp, latestP1.Price, latestP2.Price));
                     }
                     else
                     {
@@ -353,7 +353,7 @@ public sealed class CrossProviderComparisonService : IDisposable
 
                     if ((double)bidDiffPercent <= tolerances.QuoteTolerancePercent)
                     {
-                        tracker.RecordVerdict(new(providers[i], providers[j], "BidPrice", timestamp, q1.BidPrice, q2.BidPrice, null));
+                        tracker.RecordVerdict(new(providers[i], providers[j], "BidPrice", timestamp, q1.BidPrice, q2.BidPrice));
                     }
                     else
                     {
@@ -385,7 +385,7 @@ public sealed class CrossProviderComparisonService : IDisposable
 
                     if ((double)askDiffPercent <= tolerances.QuoteTolerancePercent)
                     {
-                        tracker.RecordVerdict(new(providers[i], providers[j], "AskPrice", timestamp, q1.AskPrice, q2.AskPrice, null));
+                        tracker.RecordVerdict(new(providers[i], providers[j], "AskPrice", timestamp, q1.AskPrice, q2.AskPrice));
                     }
                     else
                     {
@@ -420,7 +420,7 @@ public sealed class CrossProviderComparisonService : IDisposable
         if (discrepancy.Field != "Volume" && discrepancy.Inputs is { } pair)
         {
             tracker.RecordVerdict(new(discrepancy.Provider1, discrepancy.Provider2, discrepancy.Field, discrepancy.Timestamp,
-                pair.FirstValue, pair.SecondValue, discrepancy));
+                pair.FirstValue, pair.SecondValue));
         }
 
         RaiseDiscrepancyEvent(discrepancy);
@@ -753,10 +753,8 @@ public sealed class CrossProviderComparisonService : IDisposable
 
 /// <summary>The latest check of one price field between two providers.</summary>
 /// <param name="At">Event time that prompted the check.</param>
-/// <param name="Discrepancy">The difference above tolerance; null when they were within it.</param>
 public sealed record ProviderPriceVerdict(
-    string Provider1, string Provider2, string Field, DateTimeOffset At, decimal Value1, decimal Value2,
-    ProviderDiscrepancy? Discrepancy);
+    string Provider1, string Provider2, string Field, DateTimeOffset At, decimal Value1, decimal Value2);
 
 /// <summary>
 /// Configuration for cross-provider comparison.

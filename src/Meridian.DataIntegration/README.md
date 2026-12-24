@@ -363,7 +363,7 @@ text cells use the Storage `SpreadsheetFormulaGuard` and HTML text values are HT
 `ProviderDiscrepancyHistory` saves differences between live providers to
 `{DataRoot}/_quality/provider-discrepancies/{UTC date}.ndjson`. About once a minute it writes one row
 per symbol, provider pair and field with a count and the largest difference; a crash can lose the
-last minute. Nothing deletes these files. They must not be named `.jsonl`: universe discovery, gap
+last minute. Files are deleted after 30 days (`DiscrepancyHistoryDays`). They must not be named `.jsonl`: universe discovery, gap
 analysis and exports read every such file below the data root as market data.
 
 Provider data-quality validators, analyzers, freshness SLA monitoring, report generation,
