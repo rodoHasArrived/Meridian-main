@@ -24,6 +24,13 @@ public static class SecurityIdentifierNormalizer
         => kind is SecurityIdentifierKind.ProviderSymbol;
 
     /// <summary>
+    /// Kinds whose value passes from one security to another: an exchange gives a delisted ticker to a new
+    /// listing, and a provider reuses its symbols. Only the current active holder owns such a value.
+    /// </summary>
+    public static bool IsReassigned(SecurityIdentifierKind kind)
+        => kind is SecurityIdentifierKind.Ticker || IsProviderScoped(kind);
+
+    /// <summary>
     /// Kinds that identify an issuer or legal entity rather than a standalone tradable security —
     /// per their contract in <see cref="SecurityIdentifierKind"/>, CIK names an EDGAR filer and
     /// LEI names an ISO 17442 legal entity. Distinct securities of one issuer legitimately share

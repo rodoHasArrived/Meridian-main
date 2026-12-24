@@ -335,8 +335,24 @@ their readers match in any case.
 
 A Fixed or InflationLinked bond must state `couponRate`, `0` included, or the write is refused with
 `SM_BOND_COUPON_REQUIRED`. ZeroCoupon, Floating and Step bonds need no fixed rate. Bonds stored without a
-rate stay readable and calculate as 0; the stored document keeps the rate null through later writes that
-do not replace the terms, so `MA002` still reports it. `VC004` lists stored 0% coupons for review.
+rate stay readable and calculate as 0. The stored document keeps the rate null through every later write
+that leaves the coupon type and the missing rate as they are, so `MA002` still reports it.
+
+`MA002` covers a missing fixed rate and a missing real rate. `VC004` lists stored 0% coupons for review as
+Info: 0% can be right, so it opens no exception case.
+
+A governed field edit is checked when it is staged by the same Write-mode mapping that publishes it, so an
+edit that cannot publish is refused before anyone reviews it. A coupon type and its terms are one edit,
+because neither can publish alone. Stage `assetSpecificTerms.couponStructure` with the type and the terms
+it needs:
+
+- `{"couponType":"Fixed","couponRate":4.25}` turns a ZeroCoupon bond into a fixed one.
+- `{"couponType":"ZeroCoupon"}` turns a 0% Fixed bond into a zero-coupon one and clears the rate.
+
+Stored terms the new type does not use are cleared. A stored term it does use is kept unless the edit states
+it, so a floating bond keeps its margin and day count when only the index changes. That includes a term an
+imported bond holds without a coupon type, or only in the older nested `coupon` object. State `null` to
+clear a term. A stored value that cannot be read is refused by name until the edit states it. While a coupon structure edit is open, the single coupon fields cannot be staged, and the reverse.
 
 ## Who may create a security
 

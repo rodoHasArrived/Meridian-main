@@ -1265,27 +1265,27 @@ public static partial class SecurityMasterEndpoints
             }
 
             // ?stageDrafts=true (review Priority 3) also stages a governed creation draft for every
-            // valid Create row, so the import becomes reviewable drafts instead of direct creates.
-            Func<CreateSecurityRequest, CancellationToken, Task<Guid>>? stageDraft = null;
-            if (bool.TryParse(context.Request.Query["stageDrafts"], out var stageDrafts) && stageDrafts)
+            // valid Create row, so the import becomes reviewable drafts instead of direct creates. It goes
+            // through the creation gate the import uses, which finds every draft an earlier plan left.
+            if (!bool.TryParse(context.Request.Query["stageDrafts"], out var stageDrafts) || !stageDrafts)
             {
-                if (!EndpointAuthorization.HasPermission(context, UserPermission.ModifySecurityMaster))
-                {
-                    return Results.Forbid();
-                }
-
-                var workbench = context.RequestServices.GetService<AppSecurityMaster.ISecurityMasterWorkbenchCommandService>();
-                if (workbench is null)
-                {
-                    return Results.Problem("Staging creation drafts needs the Security Master workbench.", statusCode: StatusCodes.Status501NotImplemented);
-                }
-
-                stageDraft = async (row, token) => (await workbench.ProposeSecurityCreationAsync(
-                    new ProposeSecurityCreationRequest(row, null, $"Import of {request.FileExtension} file", actor), token)
-                    .ConfigureAwait(false)).RevisionId;
+                return Results.Json(
+                    await planner.PlanAsync(request.FileContent, request.FileExtension, actor, ct).ConfigureAwait(false), jsonOptions);
             }
 
-            var plan = await planner.PlanAsync(request.FileContent, request.FileExtension, actor, stageDraft, ct).ConfigureAwait(false);
+            if (!EndpointAuthorization.HasPermission(context, UserPermission.ModifySecurityMaster))
+            {
+                return Results.Forbid();
+            }
+
+            if (context.RequestServices.GetService<AppSecurityMaster.ISecurityMasterCreationGate>() is not { } gate
+                || context.RequestServices.GetService<AppSecurityMaster.ISecurityMasterWorkbenchCommandService>() is null)
+            {
+                return Results.Problem("Staging creation drafts needs the Security Master workbench.", statusCode: StatusCodes.Status501NotImplemented);
+            }
+
+            var plan = await planner.PlanAsync(request.FileContent, request.FileExtension, actor, gate.BeginRun(),
+                new AppSecurityMaster.SecurityMasterCreationProposal(actor, $"Import of {request.FileExtension} file"), ct).ConfigureAwait(false);
             return Results.Json(plan, jsonOptions);
         })
         .WithName("PlanSecurityMasterImport").RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ModifySecurityMaster)

@@ -218,12 +218,13 @@ before. The command line reads it from the configuration file and environment va
 
 EDGAR follows the same rule; see [EDGAR reference data](edgar-reference-data.md).
 
-Under `Institutional` the summary adds three counts:
+Under `Institutional` the summary adds four counts:
 
 | Count | Meaning |
 | --- | --- |
 | Creation drafts staged | New drafts from this run. They are not part of `Imported`. |
 | Drafts awaiting review | Rows whose draft an earlier run left open. Part of `Skipped`. A rerun finds the draft by its identifiers and does not stage a second one. If the terms changed, the message lists them; discard the draft to propose the new terms. |
+| Drafts rejected before | Rows a reviewer rejected, or an operator discarded, that the source still states unchanged. Part of `Skipped`. They are staged again once the source changes. |
 | Creations refused | New securities on a host that cannot stage drafts. Part of `Failed`, with one `GovernedCreationRequired` error. |
 
 A run that stages every new row succeeds. A refused creation exits with `ValidationFailed`, and a missing

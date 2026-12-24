@@ -255,6 +255,7 @@ internal sealed partial class SecurityMasterCommands : ICliCommand
         Console.WriteLine($"  Securities created     : {result.SecuritiesCreated}");
         Console.WriteLine($"  Creation drafts staged : {result.CreationDraftsStaged}");
         Console.WriteLine($"  Drafts awaiting review : {result.CreationDraftsPending}");
+        Console.WriteLine($"  Drafts rejected before : {result.CreationDraftsRejected}");
         Console.WriteLine($"  Creations refused      : {result.CreationsRefused}");
         Console.WriteLine($"  Securities amended     : {result.SecuritiesAmended}");
         Console.WriteLine($"  Securities skipped     : {result.SecuritiesSkipped}");
@@ -526,9 +527,9 @@ internal sealed partial class SecurityMasterCommands : ICliCommand
 
         Console.WriteLine();
         PrintSummary(result.Imported, result.Skipped, result.Failed, result.ConflictsDetected, result.Errors,
-            result.DraftsStaged + result.DraftsPending + result.CreationsRefused > 0
-                ? (result.DraftsStaged, result.DraftsPending, result.CreationsRefused) : null);
-        foreach (var row in result.Rows.Where(static row => row.PendingRevisionId is not null).Take(KnownRowsShown))
+            result.DraftsStaged + result.DraftsPending + result.DraftsRejected + result.CreationsRefused > 0
+                ? (result.DraftsStaged, result.DraftsPending, result.DraftsRejected, result.CreationsRefused) : null);
+        foreach (var row in result.Rows.Where(static row => row.PendingRevisionId is not null || row.Outcome == SecurityMasterImportOutcome.DraftRejected).Take(KnownRowsShown))
             Console.WriteLine($"  Row {row.SourceRowNumber}: {row.Message}");
         foreach (var row in result.Rows.Where(static row => row.Outcome == SecurityMasterImportOutcome.AmendmentRequired).Take(KnownRowsShown))
             Console.WriteLine($"  Row {row.SourceRowNumber}: amend {row.SecurityId:D} ({string.Join(", ", row.ChangedFields ?? [])})");

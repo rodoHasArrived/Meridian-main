@@ -146,7 +146,10 @@ public enum SecurityMasterImportOutcome
     DraftPending,
 
     /// <summary>New securities need independent approval and this host cannot stage a draft; nothing was written.</summary>
-    ApprovalRequired
+    ApprovalRequired,
+
+    /// <summary>A reviewer rejected a draft that proposes exactly this row; nothing was written.</summary>
+    DraftRejected
 }
 
 /// <summary>

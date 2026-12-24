@@ -310,7 +310,7 @@ public sealed partial class SecurityMasterEditViewModel : BindableBase
             Reason: "Created via WPF UI");
 
         var result = await _creationGate.BeginRun().SubmitAsync(
-            _service, request, new(actor, "Created via WPF UI"), ct).ConfigureAwait(false);
+            _service, request, new(actor, "Created via WPF UI") { ProposeAgainAfterRejection = true }, ct).ConfigureAwait(false);
         if (result.Outcome != Meridian.Application.SecurityMaster.SecurityMasterCreationOutcome.Created)
             ReportNotCreated(result);
 

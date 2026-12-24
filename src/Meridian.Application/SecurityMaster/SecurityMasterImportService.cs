@@ -44,6 +44,9 @@ public sealed record SecurityMasterImportResult(
     /// <summary>Rows whose creation draft an earlier run left open. They are part of <see cref="Skipped"/>.</summary>
     public int DraftsPending => Rows.Count(row => row.Outcome == SecurityMasterImportOutcome.DraftPending);
 
+    /// <summary>Rows a reviewer already rejected and the file still states unchanged. They are part of <see cref="Skipped"/>.</summary>
+    public int DraftsRejected => Rows.Count(row => row.Outcome == SecurityMasterImportOutcome.DraftRejected);
+
     /// <summary>
     /// New securities refused because independent approval is required and this host cannot stage drafts.
     /// They are part of <see cref="Failed"/>.
@@ -257,6 +260,7 @@ public sealed class SecurityMasterImportService : ISecurityMasterImportService, 
                             case SecurityMasterImportOutcome.DraftStaged:
                                 break;
                             case SecurityMasterImportOutcome.DraftPending:
+                            case SecurityMasterImportOutcome.DraftRejected:
                                 skipped++;
                                 break;
                             case SecurityMasterImportOutcome.ApprovalRequired:
@@ -461,6 +465,7 @@ public sealed class SecurityMasterImportService : ISecurityMasterImportService, 
                 Message = staged.Message,
                 ChangedFields = staged.ChangedFields.Count > 0 ? staged.ChangedFields : null
             },
+            SecurityMasterCreationOutcome.DraftRejected => new(sourceRowNumber, SecurityMasterImportOutcome.DraftRejected) { Message = staged.Message },
             SecurityMasterCreationOutcome.ApprovalRequired => new(sourceRowNumber, SecurityMasterImportOutcome.ApprovalRequired) { Message = staged.Message },
             _ => new(sourceRowNumber, SecurityMasterImportOutcome.Refused, requestedId) { Message = staged.Message }
         };

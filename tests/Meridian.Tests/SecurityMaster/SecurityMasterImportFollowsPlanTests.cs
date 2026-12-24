@@ -89,6 +89,43 @@ public sealed class SecurityMasterImportFollowsPlanTests
         upserted.Should().ContainSingle();
     }
 
+    [Theory]
+    [InlineData("Swaption", """{"payerReceiver":"Payer","strike":0.0375,"expirationDate":"2027-03-15","underlyingMaturityDate":"2037-03-17","notionalAmount":25000000,"settlementType":"Physical"}""")]
+    [InlineData("StructuredNote", """{"issuer":"Meridian Bank plc","underlying":"S&P 500 Index","maturityDate":"2031-12-15"}""")]
+    [InlineData("Bond", """{"maturity":"2034-05-15","couponRate":4.25,"dayCountConvention":"30/360"}""")]
+    [InlineData("Bond", """{"assetClassTermsVersion":5,"maturity":"2034-05-15","couponRate":4.25,"dayCount":"ACT/365F","paymentFrequency":"Semi-Annual"}""")]
+    [InlineData("Bond", """{"maturity":"2034-05-15","couponType":"Step","stepSchedule":[{"stepDate":"2024-05-15","couponRate":4}]}""")]
+    [InlineData("Swap", """{"effectiveDate":"2026-03-17","maturityDate":"2036-03-17","legs":[{"legType":"Fixed","currency":"USD","payReceive":"Pay","notionalAmount":1000000,"fixedRate":4.1},{"legType":"Floating","currency":"USD","payReceive":"Receive","notionalAmount":1000000,"index":"SOFR"}]}""")]
+    public async Task AnUnchangedRowThatSpellsATermAnotherWay_IsAlreadyMastered(string assetClass, string terms)
+    {
+        var file = $$"""
+            [{"assetClass":"{{assetClass}}","commonTerms":{"displayName":"Synthetic","currency":"USD"},"assetSpecificTerms":{{terms}},"identifiers":[{"kind":"InternalCode","value":"SYN-ALIAS","isPrimary":true}]}]
+            """;
+        var (importer, _, upserted) = Compose();
+        var first = (await importer.ImportAsync(file, "json", "ops.importer")).Rows.Single();
+        first.Outcome.Should().Be(SecurityMasterImportOutcome.Created, "{0}", first.Message);
+
+        var second = (await importer.ImportAsync(file, "json", "ops.importer")).Rows.Single();
+
+        second.Outcome.Should().Be(SecurityMasterImportOutcome.AlreadyMastered, "{0}", string.Join(", ", second.ChangedFields ?? []));
+        upserted.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task AChangedTermUnderAnAlias_IsReportedUnderItsStoredName()
+    {
+        const string row = """
+            [{"assetClass":"Bond","commonTerms":{"displayName":"Synthetic","currency":"USD"},"assetSpecificTerms":{"maturity":"2034-05-15","couponRate":4.25,"dayCountConvention":"30/360"},"identifiers":[{"kind":"InternalCode","value":"SYN-ALIAS","isPrimary":true}]}]
+            """;
+        var (importer, _, _) = Compose();
+        await importer.ImportAsync(row, "json", "ops.importer");
+
+        var changed = (await importer.ImportAsync(row.Replace("30/360", "ACT/360", StringComparison.Ordinal), "json", "ops.importer")).Rows.Single();
+
+        changed.Outcome.Should().Be(SecurityMasterImportOutcome.AmendmentRequired);
+        changed.ChangedFields.Should().Equal("assetSpecificTerms.dayCount");
+    }
+
     [Fact]
     public async Task AFeedRowIsKnown_OnlyWhenOneActiveSecurityHoldsItNow()
     {

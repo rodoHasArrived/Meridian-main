@@ -15,6 +15,8 @@ internal sealed partial class SecurityMasterCommands
         public int Staged { get; set; }
         /// <summary>Drafts an earlier run left open. Part of <see cref="Skipped"/>.</summary>
         public int Pending { get; set; }
+        /// <summary>Securities a reviewer already refused and the feed still states unchanged. Part of <see cref="Skipped"/>.</summary>
+        public int Rejected { get; set; }
         /// <summary>New securities that need approval on a host that cannot stage it. Part of <see cref="Failed"/>.</summary>
         public int Refused { get; set; }
         public int Skipped { get; set; }
@@ -128,6 +130,12 @@ internal sealed partial class SecurityMasterCommands
                 if (tally.Pending <= KnownRowsShown)
                     Console.WriteLine($"  {ticker}: {result.Message}");
                 break;
+            case SecurityMasterCreationOutcome.DraftRejected:
+                tally.Rejected++;
+                tally.Skipped++;
+                if (tally.Rejected <= KnownRowsShown)
+                    Console.WriteLine($"  {ticker}: {result.Message}");
+                break;
             case SecurityMasterCreationOutcome.ApprovalRequired:
                 // One summary line covers these: the reason and the way forward are the same for each.
                 tally.Refused++;
@@ -142,11 +150,11 @@ internal sealed partial class SecurityMasterCommands
 
     private static void PrintFeedSummary(FeedTally tally, SecurityMasterCreationRun creation)
         => PrintSummary(tally.Imported, tally.Skipped, tally.Failed, null, tally.Errors,
-            creation.RequiresApproval || tally.Refused > 0 ? (tally.Staged, tally.Pending, tally.Refused) : null);
+            creation.RequiresApproval || tally.Refused > 0 ? (tally.Staged, tally.Pending, tally.Rejected, tally.Refused) : null);
 
     private static void PrintSummary(
         int imported, int skipped, int failed, int? conflictsDetected, IReadOnlyList<string> errors,
-        (int Staged, int Pending, int Refused)? approval = null)
+        (int Staged, int Pending, int Rejected, int Refused)? approval = null)
     {
         Console.WriteLine();
         Console.WriteLine("Import complete:");
@@ -155,6 +163,7 @@ internal sealed partial class SecurityMasterCommands
         {
             Console.WriteLine($"  Creation drafts staged : {drafts.Staged}");
             Console.WriteLine($"  Drafts awaiting review : {drafts.Pending}");
+            Console.WriteLine($"  Drafts rejected before : {drafts.Rejected}");
             Console.WriteLine($"  Creations refused      : {drafts.Refused}");
         }
 
