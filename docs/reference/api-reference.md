@@ -2414,10 +2414,10 @@ Source: [src/Meridian/UiServer.cs](../../src/Meridian/UiServer.cs)
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/api/connectivity/fix-drop-copy/status` | GET | `(HttpContext context) => …` | `Results.Ok` | — | [L805](../../src/Meridian/UiServer.cs#L805) |
-| `/api/system/lifecycle` | GET | `(HttpContext context) => …` | `Results.Ok` | — | [L818](../../src/Meridian/UiServer.cs#L818) |
-| `/api/system/shutdown` | POST | `async (HttpContext context) => …`<br>Body reads: `DeserializeAsync` | `Results.Json` | — | [L852](../../src/Meridian/UiServer.cs#L852) |
-| `/api/system/shutdown/{operationId}` | GET | `(string operationId, HttpContext context) => …` | `Results.Ok` | — | [L906](../../src/Meridian/UiServer.cs#L906) |
-| `/api/system/shutdown/receipts/latest` | GET | `async (HttpContext context) => …` | `Results.Ok` | — | [L927](../../src/Meridian/UiServer.cs#L927) |
+| `/api/connectivity/fix-drop-copy/status` | GET | `(HttpContext context) => …` | `Results.Ok` | — | [L815](../../src/Meridian/UiServer.cs#L815) |
+| `/api/system/lifecycle` | GET | `(HttpContext context) => …` | `Results.Ok` | — | [L828](../../src/Meridian/UiServer.cs#L828) |
+| `/api/system/shutdown` | POST | `async (HttpContext context) => …`<br>Body reads: `DeserializeAsync` | `Results.Json` | — | [L862](../../src/Meridian/UiServer.cs#L862) |
+| `/api/system/shutdown/{operationId}` | GET | `(string operationId, HttpContext context) => …` | `Results.Ok` | — | [L916](../../src/Meridian/UiServer.cs#L916) |
+| `/api/system/shutdown/receipts/latest` | GET | `async (HttpContext context) => …` | `Results.Ok` | — | [L937](../../src/Meridian/UiServer.cs#L937) |
 
 <!-- END GENERATED HTTP DECLARATION REFERENCE -->
