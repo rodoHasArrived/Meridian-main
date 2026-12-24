@@ -14254,6 +14254,42 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.FundFeePreviewDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.FundFeePreviewRunDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.FundFeeRunDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.FundFeeScheduleDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.FundFeeTermsDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.FundFeeWorkbenchDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.GeneratePrivateCapitalNoticeRequest"
     },
     {
@@ -37792,6 +37828,42 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.FundFeePreviewDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.FundFeePreviewRunDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.FundFeeRunDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.FundFeeScheduleDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.FundFeeTermsDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.FundFeeWorkbenchDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.GeneratePrivateCapitalNoticeRequest"
     },
     {
@@ -59429,6 +59501,30 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Ledger.FixedAssetWorkbenchDto",
       "target": "contract:Meridian.Contracts.Ledger.FixedAssetPositionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.FundFeePreviewDto",
+      "target": "contract:Meridian.Contracts.Ledger.FundFeePreviewRunDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.FundFeeScheduleDto",
+      "target": "contract:Meridian.Contracts.Ledger.FundFeeTermsDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.FundFeeWorkbenchDto",
+      "target": "contract:Meridian.Contracts.Ledger.FundFeeRunDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.FundFeeWorkbenchDto",
+      "target": "contract:Meridian.Contracts.Ledger.FundFeeScheduleDto"
     },
     {
       "kind": "contract-reference",
@@ -104932,6 +105028,42 @@
       "id": "contract:Meridian.Contracts.Ledger.FixedAssetWorkbenchDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.FixedAssetWorkbenchDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.FundFeePreviewDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.FundFeePreviewDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.FundFeePreviewRunDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.FundFeePreviewRunDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.FundFeeRunDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.FundFeeRunDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.FundFeeScheduleDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.FundFeeScheduleDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.FundFeeTermsDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.FundFeeTermsDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.FundFeeWorkbenchDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.FundFeeWorkbenchDto"
     },
     {
       "classification": "request",

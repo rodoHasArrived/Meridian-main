@@ -293,6 +293,69 @@ classDiagram
         +IReadOnlyList~DepreciationScheduleDto~ Schedules
         +string? SchedulingIssue
     }
+    class Meridian_Contracts_Ledger_FundFeePreviewDto["FundFeePreviewDto"] {
+        +string Currency
+        +string Fingerprint
+        +IReadOnlyList~FundFeePreviewRunDto~ Runs
+        +IReadOnlyList~string~ Warnings
+    }
+    class Meridian_Contracts_Ledger_FundFeePreviewRunDto["FundFeePreviewRunDto"] {
+        +decimal? Amount
+        +string? Basis
+        +string? Blocker
+        +string Certainty
+        +DateOnly EffectiveDate
+        +bool PeriodMissing
+        +bool Reduces
+        +DateOnly? WindowStart
+    }
+    class Meridian_Contracts_Ledger_FundFeeRunDto["FundFeeRunDto"] {
+        +decimal? Amount
+        +string? Basis
+        +DateOnly EffectiveDate
+        +string? ExpenseId
+        +Guid? JournalEntryId
+        +string? JournalStatus
+        +string Kind
+        +string? LockOwner
+        +string OccurrenceId
+        +string? PeriodId
+        +string? Reason
+        +bool Reduces
+    }
+    class Meridian_Contracts_Ledger_FundFeeScheduleDto["FundFeeScheduleDto"] {
+        +DateOnly? AccrueFrom
+        +string Cadence
+        +DateTimeOffset CreatedAtUtc
+        +string CreatedBy
+        +DateTimeOffset? EndedAtUtc
+        +string? EndedBy
+        +string? EndReason
+        +string EntityId
+        +DateOnly FirstRunOn
+        +string Kind
+        +DateOnly? LastRunOn
+        +string ScheduleId
+    }
+    class Meridian_Contracts_Ledger_FundFeeTermsDto["FundFeeTermsDto"] {
+        +decimal? AnnualAmount
+        +bool Crystallize
+        +string? ExpenseId
+        +decimal? HighWaterMark
+        +decimal? HurdleAmount
+        +decimal? RatePercent
+        +decimal? YearBasisDays
+    }
+    class Meridian_Contracts_Ledger_FundFeeWorkbenchDto["FundFeeWorkbenchDto"] {
+        +bool CanManage
+        +bool CanSetUpScheduling
+        +string Currency
+        +string FundProfileId
+        +Guid LedgerBookId
+        +IReadOnlyList~FundFeeRunDto~ Runs
+        +IReadOnlyList~FundFeeScheduleDto~ Schedules
+        +string? SchedulingIssue
+    }
     class Meridian_Contracts_Ledger_GeneratePrivateCapitalNoticeRequest["GeneratePrivateCapitalNoticeRequest"] {
         +string? CommitmentId
         +Guid OperationId
@@ -432,41 +495,6 @@ classDiagram
         +IntercompanyAccrualEvidenceDto? Evidence
         +string? EvidenceDigest
     }
-    class Meridian_Contracts_Ledger_IntercompanyAccrualRequestDto["IntercompanyAccrualRequestDto"] {
-        +DateOnly AccrualFrom
-        +DateOnly AccrualTo
-        +Guid InterestArrangementId
-        +Guid PrincipalArrangementId
-        +Guid SourceBookId
-    }
-    class Meridian_Contracts_Ledger_IntercompanyAccrualScheduleActionDto["IntercompanyAccrualScheduleActionDto"] {
-    }
-    class Meridian_Contracts_Ledger_IntercompanyAccrualScheduleDto["IntercompanyAccrualScheduleDto"] {
-        +DateOnly? ActiveFrom
-        +string? CompanyId
-        +IReadOnlyList~IntercompanyAccrualScheduleEventDto~ Events
-        +IntercompanyAccrualScheduleKindDto Kind
-        +Guid LedgerBookId
-        +Guid? PrincipalArrangementId
-        +Guid ProfileArrangementId
-        +Guid ScheduleId
-        +IntercompanyAccrualScheduleStatusDto Status
-        +string TenantId
-        +long Version
-    }
-    class Meridian_Contracts_Ledger_IntercompanyAccrualScheduleEventDto["IntercompanyAccrualScheduleEventDto"] {
-        +IntercompanyAccrualScheduleActionDto Action
-        +string Actor
-        +Guid EventId
-        +string? Reason
-        +DateTimeOffset RecordedAt
-        +Guid RequestId
-    }
-    class Meridian_Contracts_Ledger_IntercompanyAccrualScheduleJsonContext["IntercompanyAccrualScheduleJsonContext"] {
-    }
-    class Meridian_Contracts_Ledger_IntercompanyAccrualScheduleKindDto["IntercompanyAccrualScheduleKindDto"] {
-    }
-    Meridian_Contracts_Ledger_DecideIntercompanyAccrualScheduleRequest --> Meridian_Contracts_Ledger_IntercompanyAccrualScheduleActionDto
     Meridian_Contracts_Ledger_DepreciationPreviewDto --> Meridian_Contracts_Ledger_DepreciationPreviewRunDto
     Meridian_Contracts_Ledger_DepreciationPreviewRunDto --> Meridian_Contracts_Ledger_DepreciationPreviewAssetDto
     Meridian_Contracts_Ledger_ExternalGlExportPackageDto --> Meridian_Contracts_Ledger_ExternalGlExportCertificationDto
@@ -484,6 +512,10 @@ classDiagram
     Meridian_Contracts_Ledger_FixedAssetWorkbenchDto --> Meridian_Contracts_Ledger_DepreciationRunDto
     Meridian_Contracts_Ledger_FixedAssetWorkbenchDto --> Meridian_Contracts_Ledger_DepreciationScheduleDto
     Meridian_Contracts_Ledger_FixedAssetWorkbenchDto --> Meridian_Contracts_Ledger_FixedAssetPositionDto
+    Meridian_Contracts_Ledger_FundFeePreviewDto --> Meridian_Contracts_Ledger_FundFeePreviewRunDto
+    Meridian_Contracts_Ledger_FundFeeScheduleDto --> Meridian_Contracts_Ledger_FundFeeTermsDto
+    Meridian_Contracts_Ledger_FundFeeWorkbenchDto --> Meridian_Contracts_Ledger_FundFeeRunDto
+    Meridian_Contracts_Ledger_FundFeeWorkbenchDto --> Meridian_Contracts_Ledger_FundFeeScheduleDto
     Meridian_Contracts_Ledger_IntercompanyAccountBindingDto --> Meridian_Contracts_Ledger_IntercompanyAccountRoleDto
     Meridian_Contracts_Ledger_IntercompanyAccrualCompoundingEvidenceDto --> Meridian_Contracts_Ledger_IntercompanyAccrualPrincipalEvidenceDto
     Meridian_Contracts_Ledger_IntercompanyAccrualEvidenceDto --> Meridian_Contracts_Ledger_IntercompanyAccountRoleDto
@@ -492,6 +524,3 @@ classDiagram
     Meridian_Contracts_Ledger_IntercompanyAccrualPrincipalEvidenceDto --> Meridian_Contracts_Ledger_IntercompanyAccountRoleDto
     Meridian_Contracts_Ledger_IntercompanyAccrualPrincipalEvidenceDto --> Meridian_Contracts_Ledger_IntercompanyAccrualPrincipalMovementDto
     Meridian_Contracts_Ledger_IntercompanyAccrualProposalDto --> Meridian_Contracts_Ledger_IntercompanyAccrualEvidenceDto
-    Meridian_Contracts_Ledger_IntercompanyAccrualScheduleDto --> Meridian_Contracts_Ledger_IntercompanyAccrualScheduleEventDto
-    Meridian_Contracts_Ledger_IntercompanyAccrualScheduleDto --> Meridian_Contracts_Ledger_IntercompanyAccrualScheduleKindDto
-    Meridian_Contracts_Ledger_IntercompanyAccrualScheduleEventDto --> Meridian_Contracts_Ledger_IntercompanyAccrualScheduleActionDto
