@@ -72,6 +72,7 @@ export * from "./types/treasury-cash";
 export * from "./types/workstation-5";
 export * from "./types/workstation-6";
 export * from "./types/security-master-schedule";
+export type * from "./types/security-master-trust";
 export * from "./types/private-capital-performance";
 export * from "./types/workstation-7";
 export * from "./types/workstation-8";

@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/design-system/status";
 import { pluralizeCount, VALUE_STATE_LABELS } from "@/lib/format";
 import type { RecordIdentity } from "@/lib/record-workspace-context";
-import type { SecurityMasterTrustPosture } from "@/types/workstation-7";
+import type { SecurityMasterTrustPosture } from "@/types/security-master-trust";
 
 export type SecurityRecordTrust =
   | { status: "loading" }
