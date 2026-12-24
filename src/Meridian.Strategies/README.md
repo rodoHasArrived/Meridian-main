@@ -270,6 +270,10 @@ binds the exact executable artifact, account, expiry, and exposure limits. Dispa
 grant and its withdrawal state. Scoped Designer paper review retains the saved version and
 backtest input hashes with a dedicated paper session.
 
+A decision made on a trade or quote also keeps what the host's provider comparison said about that
+source: disputed (with the largest difference), within tolerance, or not compared. The comparison runs
+beside the feed, so it is the latest one known when the order was placed. It never blocks an order.
+
 Reviewed Designer paper runs observe that prepared session's defensive native portfolio, not
 the host's aggregate paper book. Each metrics observation retains one atomic account receipt;
 accepted trade or quote marks apply only to its local replay copy. Missing or closed sessions

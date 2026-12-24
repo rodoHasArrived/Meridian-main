@@ -146,6 +146,17 @@ public sealed class CrossProviderComparisonService : IDisposable
     }
 
     /// <summary>
+    /// The latest price checks of <paramref name="provider"/> against each other provider, taken
+    /// within the comparison window of <paramref name="at"/>. Volume is left out. Empty when the
+    /// provider was not compared then, which is not agreement.
+    /// </summary>
+    /// <param name="eventType"><c>Trade</c> or <c>Quote</c>.</param>
+    public IReadOnlyList<ProviderPriceVerdict> GetPriceVerdicts(string symbol, string eventType, string provider, DateTimeOffset at)
+        => _providerData.TryGetValue(GetKey(symbol, eventType), out var tracker)
+            ? tracker.GetVerdicts(provider, at, TimeSpan.FromSeconds(_config.ComparisonWindowSeconds))
+            : [];
+
+    /// <summary>
     /// Gets all providers tracking a symbol.
     /// </summary>
     public IReadOnlyList<string> GetProvidersForSymbol(string symbol, string eventType = "Trade")
@@ -248,7 +259,11 @@ public sealed class CrossProviderComparisonService : IDisposable
                     var priceDiff = Math.Abs(latestP1.Price - latestP2.Price);
                     var priceDiffPercent = priceDiff / Math.Max(latestP1.Price, latestP2.Price) * 100;
 
-                    if ((double)priceDiffPercent > tolerances.PriceTolerancePercent)
+                    if ((double)priceDiffPercent <= tolerances.PriceTolerancePercent)
+                    {
+                        tracker.RecordVerdict(new(providers[i], providers[j], "Price", timestamp, latestP1.Price, latestP2.Price, null));
+                    }
+                    else
                     {
                         var discrepancy = new ProviderDiscrepancy(
                             Timestamp: timestamp,
@@ -267,8 +282,7 @@ public sealed class CrossProviderComparisonService : IDisposable
                             RelativeDifferencePercent = priceDiffPercent
                         };
 
-                        tracker.RecordDiscrepancy(discrepancy);
-                        RaiseDiscrepancyEvent(discrepancy);
+                        Publish(tracker, discrepancy);
                     }
                 }
 
@@ -299,8 +313,7 @@ public sealed class CrossProviderComparisonService : IDisposable
                             RelativeDifferencePercent = volumeDiffPercent
                         };
 
-                        tracker.RecordDiscrepancy(discrepancy);
-                        RaiseDiscrepancyEvent(discrepancy);
+                        Publish(tracker, discrepancy);
                     }
                 }
             }
@@ -338,7 +351,11 @@ public sealed class CrossProviderComparisonService : IDisposable
                     var bidDiff = Math.Abs(q1.BidPrice - q2.BidPrice);
                     var bidDiffPercent = bidDiff / Math.Max(q1.BidPrice, q2.BidPrice) * 100;
 
-                    if ((double)bidDiffPercent > tolerances.QuoteTolerancePercent)
+                    if ((double)bidDiffPercent <= tolerances.QuoteTolerancePercent)
+                    {
+                        tracker.RecordVerdict(new(providers[i], providers[j], "BidPrice", timestamp, q1.BidPrice, q2.BidPrice, null));
+                    }
+                    else
                     {
                         var discrepancy = new ProviderDiscrepancy(
                             Timestamp: timestamp,
@@ -357,8 +374,7 @@ public sealed class CrossProviderComparisonService : IDisposable
                             RelativeDifferencePercent = bidDiffPercent
                         };
 
-                        tracker.RecordDiscrepancy(discrepancy);
-                        RaiseDiscrepancyEvent(discrepancy);
+                        Publish(tracker, discrepancy);
                     }
                 }
 
@@ -367,7 +383,11 @@ public sealed class CrossProviderComparisonService : IDisposable
                     var askDiff = Math.Abs(q1.AskPrice - q2.AskPrice);
                     var askDiffPercent = askDiff / Math.Max(q1.AskPrice, q2.AskPrice) * 100;
 
-                    if ((double)askDiffPercent > tolerances.QuoteTolerancePercent)
+                    if ((double)askDiffPercent <= tolerances.QuoteTolerancePercent)
+                    {
+                        tracker.RecordVerdict(new(providers[i], providers[j], "AskPrice", timestamp, q1.AskPrice, q2.AskPrice, null));
+                    }
+                    else
                     {
                         var discrepancy = new ProviderDiscrepancy(
                             Timestamp: timestamp,
@@ -386,12 +406,24 @@ public sealed class CrossProviderComparisonService : IDisposable
                             RelativeDifferencePercent = askDiffPercent
                         };
 
-                        tracker.RecordDiscrepancy(discrepancy);
-                        RaiseDiscrepancyEvent(discrepancy);
+                        Publish(tracker, discrepancy);
                     }
                 }
             }
         }
+    }
+
+    private void Publish(ProviderDataTracker tracker, ProviderDiscrepancy discrepancy)
+    {
+        discrepancy = discrepancy with { Symbol = tracker.Symbol };
+        tracker.RecordDiscrepancy(discrepancy);
+        if (discrepancy.Field != "Volume" && discrepancy.Inputs is { } pair)
+        {
+            tracker.RecordVerdict(new(discrepancy.Provider1, discrepancy.Provider2, discrepancy.Field, discrepancy.Timestamp,
+                pair.FirstValue, pair.SecondValue, discrepancy));
+        }
+
+        RaiseDiscrepancyEvent(discrepancy);
     }
 
     private void RaiseDiscrepancyEvent(ProviderDiscrepancy discrepancy)
@@ -482,6 +514,8 @@ public sealed class CrossProviderComparisonService : IDisposable
         private readonly Dictionary<string, List<QuoteDataPoint>> _quotesByProvider = new();
         private readonly List<ProviderDiscrepancy> _discrepancies = new();
         private readonly Dictionary<DateOnly, int> _comparisonsByUtcDate = new();
+        // Read while a strategy places an order, so it does not share the observation lock.
+        private readonly ConcurrentDictionary<(string, string, string), ProviderPriceVerdict> _verdicts = new();
 
         public ProviderDataTracker(string symbol, string eventType)
         {
@@ -541,6 +575,16 @@ public sealed class CrossProviderComparisonService : IDisposable
                 }
             }
         }
+
+        public void RecordVerdict(ProviderPriceVerdict verdict)
+            => _verdicts[(verdict.Provider1, verdict.Provider2, verdict.Field)] = verdict;
+
+        public IReadOnlyList<ProviderPriceVerdict> GetVerdicts(string provider, DateTimeOffset at, TimeSpan window)
+            => _verdicts.Values
+                .Where(verdict => (verdict.At - at).Duration() <= window &&
+                    (string.Equals(verdict.Provider1, provider, StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(verdict.Provider2, provider, StringComparison.OrdinalIgnoreCase)))
+                .ToArray();
 
         public void RecordComparison(DateTimeOffset timestamp)
         {
@@ -706,6 +750,13 @@ public sealed class CrossProviderComparisonService : IDisposable
         decimal AskSize
     );
 }
+
+/// <summary>The latest check of one price field between two providers.</summary>
+/// <param name="At">Event time that prompted the check.</param>
+/// <param name="Discrepancy">The difference above tolerance; null when they were within it.</param>
+public sealed record ProviderPriceVerdict(
+    string Provider1, string Provider2, string Field, DateTimeOffset At, decimal Value1, decimal Value2,
+    ProviderDiscrepancy? Discrepancy);
 
 /// <summary>
 /// Configuration for cross-provider comparison.

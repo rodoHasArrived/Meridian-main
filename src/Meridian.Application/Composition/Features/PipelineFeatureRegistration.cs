@@ -61,6 +61,7 @@ internal sealed class PipelineFeatureRegistration : IServiceFeatureRegistration
                 new DataQualityMonitoringConfig
                 {
                     ReportOutputDirectory = reportOutputDirectory,
+                    DiscrepancyHistoryDirectory = Path.Combine(configStore.GetDataRoot(appConfig), "_quality", "provider-discrepancies"),
                     CrossProviderPolicy = ResolveCrossProviderPolicy(appConfig),
                     AssetClassResolver = CrossProviderToleranceResolver.FromSymbolRegistry(symbolRegistry)
                 },

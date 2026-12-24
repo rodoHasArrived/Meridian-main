@@ -2632,6 +2632,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.Quality.SourceAgreementSavedDifference"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.Quality.SourceAgreementSavedHistory"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Api.Quality.SourceAgreementStatuses"
     },
     {
@@ -46853,6 +46865,18 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Api.Quality.SourceAgreementResponse",
       "target": "contract:Meridian.Contracts.Api.Quality.SourceAgreementProviderResponse"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.Quality.SourceAgreementResponse",
+      "target": "contract:Meridian.Contracts.Api.Quality.SourceAgreementSavedHistory"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.Quality.SourceAgreementSavedHistory",
+      "target": "contract:Meridian.Contracts.Api.Quality.SourceAgreementSavedDifference"
     },
     {
       "kind": "contract-reference",
@@ -93394,6 +93418,18 @@
       "id": "contract:Meridian.Contracts.Api.Quality.SourceAgreementResponse",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Api.Quality.SourceAgreementResponse"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Api.Quality.SourceAgreementSavedDifference",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.Quality.SourceAgreementSavedDifference"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Api.Quality.SourceAgreementSavedHistory",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.Quality.SourceAgreementSavedHistory"
     },
     {
       "classification": "class",

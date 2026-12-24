@@ -50,7 +50,15 @@ export interface JournalOrder {
 export interface JournalStrategyDecision {
   decisionId: string; runId: string; activationId: string; sequence: number; trigger: string; triggeredAt: string;
   triggerSymbol?: string | null;
-  data?: { source?: string | null; sequence?: number | null; contentSha256: string } | null;
+  data?: { source?: string | null; sequence?: number | null; contentSha256: string; agreement?: JournalDecisionAgreement | null } | null;
+}
+/** The provider comparison known when the order was placed. Absent on orders retained before it was recorded. */
+export interface JournalDecisionAgreement {
+  status: "disputed" | "within-tolerance" | "not-compared"; comparedAt?: string | null;
+  dispute?: {
+    field: string; sourceValue: string; otherProvider: string; otherValue: string;
+    differencePercent?: number | null; tolerancePercent?: number | null;
+  } | null;
 }
 export interface JournalSummary {
   orders: number; fills: number; realizedPnl?: number | null; commissions?: number | null;

@@ -22,6 +22,9 @@ public sealed class DataQualityMonitoringService : IAsyncDisposable
     public CrossProviderComparisonService CrossProvider { get; }
     public DataQualityReportGenerator ReportGenerator { get; }
 
+    /// <summary>Provider differences saved to disk; null when no directory is configured.</summary>
+    public ProviderDiscrepancyHistory? DiscrepancyHistory { get; }
+
     private readonly IEventMetrics _eventMetrics;
     private readonly Timer _metricsUpdateTimer;
     private readonly ConcurrentDictionary<string, SymbolHealthStatus> _healthStatus = new();
@@ -52,6 +55,11 @@ public sealed class DataQualityMonitoringService : IAsyncDisposable
             config.CrossProviderConfig,
             config.CrossProviderPolicy,
             config.AssetClassResolver);
+        if (!string.IsNullOrWhiteSpace(config.DiscrepancyHistoryDirectory))
+        {
+            DiscrepancyHistory = new ProviderDiscrepancyHistory(config.DiscrepancyHistoryDirectory);
+            CrossProvider.OnDiscrepancyDetected += DiscrepancyHistory.Record;
+        }
 
         ReportGenerator = new DataQualityReportGenerator(
             Completeness, GapAnalyzer, SequenceTracker, AnomalyDetector,
@@ -400,6 +408,8 @@ public sealed class DataQualityMonitoringService : IAsyncDisposable
         AnomalyDetector.Dispose();
         LatencyHistogram.Dispose();
         CrossProvider.Dispose();
+        if (DiscrepancyHistory is not null)
+            await DiscrepancyHistory.DisposeAsync();
 
         _healthStatus.Clear();
         _log.Information("DataQualityMonitoringService disposed");
@@ -480,6 +490,9 @@ public sealed record DataQualityMonitoringConfig
     /// <summary>Optional symbol to asset-class lookup used to select per-asset-class tolerance overrides.</summary>
     public Func<string, string?>? AssetClassResolver { get; init; }
     public string? ReportOutputDirectory { get; init; }
+
+    /// <summary>Where differences between providers are saved; null saves none.</summary>
+    public string? DiscrepancyHistoryDirectory { get; init; }
 
     public static DataQualityMonitoringConfig Default => new();
 }

@@ -355,8 +355,10 @@ ticker text, so currency, price basis and unit are not verified, and two events 
 be different trades. Agreement does not make a price fit for valuation; see
 [Check marks before valuation](#10-check-marks-before-valuation).
 
-**Not covered:** this evidence is held in memory for up to seven days and is lost when the host
-restarts. Export what you need to keep. To ask whether a *backtest* or a *shortlist* depends on the
+**Not covered:** each exact comparison is held in memory for up to seven days and is lost when the
+host restarts. Export what you need to keep. **Saved differences** outlast a restart, but hold only
+the count and largest difference for about each minute. To see whether a strategy acted on a disputed
+price, open the order in the trade journal and read its strategy decision. To ask whether a *backtest* or a *shortlist* depends on the
 provider, use the source checks in the Strategy Builder instead.
 
 **Owner:** [Operator runbook, data-quality gap procedure](../operators/operator-runbook.md).
