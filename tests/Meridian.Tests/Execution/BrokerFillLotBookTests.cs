@@ -335,6 +335,173 @@ public sealed class BrokerFillLotBookTests
     }
 
     [Fact]
+    public async Task TickerReusedAfterItsHolderWasRetired_HoldsUntilTheAccountIsDeclaredAgain()
+    {
+        await using var host = new BrokerFillLedgerHarness(Declare(Lot(10m, 1_000m, "X")));
+        var retired = Guid.NewGuid();
+        host.Tickers.Clear();
+        host.Tickers.Add(new("X", retired, Start.AddYears(-10)));
+        host.Tickers.Add(new("X", host.SecurityId, Start.AddDays(9)));
+        host.RetiredAt[retired] = Start.AddDays(-1);
+
+        await host.PostAsync(Fill(OrderSide.Sell, 10m, 160m, 240, symbol: "X"));
+        (await host.PendingAsync()).Should().ContainSingle().Which.LastFailure.Should().Contain("declared ticker X");
+
+        host.ForgetHandoff();
+        host.Options = Declare(Start.AddHours(241), Lot(10m, 1_200m, "X"));
+        await host.PostAsync(Fill(OrderSide.Sell, 10m, 160m, 242, symbol: "X"));
+        (await host.PendingAsync()).Should().BeEmpty();
+        (await host.LedgerAsync()).GetBalance(LedgerAccounts.RealizedGainFor(Account)).Should().Be(400m);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task WaitingFillWhoseTickerWasReused_StaysWithItsFirstHolder(bool holderWasKnown, bool historyRewritten)
+    {
+        await using var host = new BrokerFillLedgerHarness(Declare(Lot(10m, 1_000m, "X")));
+        host.Tickers.Clear();
+        host.Tickers.Add(new("X", host.SecurityId, Start.AddYears(-10)));
+        var newHolder = Guid.NewGuid();
+        // It needs lots it does not have, so it waits after its holder is known.
+        var waiting = Fill(OrderSide.Sell, 11m, 160m, 1, symbol: "X");
+        await using (var book = host.OpenBook())
+        {
+            if (holderWasKnown)
+                await book.Invoking(value => value.ResolveAsync(waiting, host.SecurityId)).Should().ThrowAsync<InvalidDataException>();
+            else
+                await book.HoldAsync(waiting);
+        }
+
+        host.Rename("X", "Y", Start.AddDays(1), oldTickerFrom: Start.AddYears(-10));
+        host.Tickers.Add(new("X", newHolder, Start.AddDays(1)));
+        if (historyRewritten && holderWasKnown)
+        {
+            host.Tickers.Clear();
+            host.Tickers.Add(new("X", newHolder, Start.AddYears(-10)));
+            host.Tickers.Add(new("Y", host.SecurityId, Start.AddYears(-10)));
+        }
+
+        for (var restart = 0; restart < 2; restart++)
+        {
+            await using var book = host.OpenBook();
+            await book.Invoking(value => value.ResolveAsync(waiting, newHolder))
+                .Should().ThrowAsync<InvalidDataException>().WithMessage($"*belonged to security '{host.SecurityId:D}' when it was filled*");
+        }
+
+        await using (var book = host.OpenBook())
+        {
+            // It still blocks its own security, but not the company that has the ticker now.
+            await book.Invoking(value => value.ResolveAsync(Fill(OrderSide.Sell, 1m, 160m, 48, symbol: "Y"), host.SecurityId))
+                .Should().ThrowAsync<InvalidDataException>().WithMessage($"*earlier fill '{waiting.FillId:D}'*");
+            if (!historyRewritten)
+                (await book.ResolveAsync(Fill(OrderSide.Buy, 1m, 160m, 48, symbol: "X"), newHolder)).AccountingEvidence.Should().NotBeNull();
+        }
+    }
+
+    [Fact]
+    public async Task WaitingFillWhoseTickerIsLaterRecordedToAnotherHolder_StaysPending()
+    {
+        await using var host = new BrokerFillLedgerHarness(Declare(Lot(10m, 1_000m)));
+        var waiting = Fill(OrderSide.Sell, 11m, 160m, 1);
+        await using var book = host.OpenBook();
+        await book.Invoking(value => value.ResolveAsync(waiting, host.SecurityId)).Should().ThrowAsync<InvalidDataException>();
+
+        var other = Guid.NewGuid();
+        host.Tickers.Clear();
+        host.Tickers.Add(new("AAPL", other, Start.AddYears(-10), Start.AddDays(1)));
+        host.Tickers.Add(new("AAPL", host.SecurityId, Start.AddDays(1)));
+
+        await book.Invoking(value => value.ResolveAsync(waiting, host.SecurityId))
+            .Should().ThrowAsync<InvalidDataException>().WithMessage($"*belonged to security '{other:D}'*");
+    }
+
+    [Fact]
+    public async Task WaitingFillWithAnUncertainHolder_BlocksEverySecurityThatHadItsTicker()
+    {
+        await using var host = new BrokerFillLedgerHarness(Declare(Lot(10m, 1_000m, "Y")));
+        host.Rename("X", "Y", Start.AddDays(1), oldTickerFrom: Start.AddYears(-10));
+        host.Tickers.Add(new("X", Guid.NewGuid(), Start.AddYears(-10), Start.AddDays(1)));
+        var newHolder = Guid.NewGuid();
+        host.Tickers.Add(new("X", newHolder, Start.AddDays(1)));
+        var waiting = Fill(OrderSide.Sell, 1m, 160m, 1, symbol: "X");
+        await using var book = host.OpenBook();
+
+        await book.Invoking(value => value.ResolveAsync(waiting, newHolder))
+            .Should().ThrowAsync<InvalidDataException>().WithMessage("*which one security held the ticker X when it was filled*");
+        await book.Invoking(value => value.ResolveAsync(Fill(OrderSide.Sell, 1m, 160m, 48, symbol: "Y"), host.SecurityId))
+            .Should().ThrowAsync<InvalidDataException>().WithMessage($"*earlier fill '{waiting.FillId:D}'*");
+    }
+
+    [Theory]
+    [InlineData("2026-12-01T00:30:00Z", "FB", true)] // 19:30 Eastern on November 30
+    [InlineData("2026-12-01T00:30:00Z", "META", false)]
+    [InlineData("2026-12-01T01:30:00Z", "META", true)] // 20:30 Eastern, already the December 1 session
+    [InlineData("2026-12-01T09:00:00Z", "META", true)]
+    [InlineData("2026-12-01T14:30:00Z", "META", true)]
+    public async Task OrdinaryFillAroundATickerChange_PostsUnderTheTickerOfItsTradeDate(string filledAt, string ticker, bool posts)
+    {
+        await using var host = new BrokerFillLedgerHarness(Declare(Lot(10m, 1_000m, "FB")));
+        host.Rename("FB", "META", new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero), oldTickerFrom: Start.AddYears(-10));
+        // Another company takes the old ticker the same day.
+        host.Tickers.Add(new("FB", Guid.NewGuid(), new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero)));
+
+        await host.PostAsync(Fill(OrderSide.Sell, 10m, 160m, 0, symbol: ticker) with
+        {
+            OccurredAt = DateTimeOffset.Parse(filledAt, System.Globalization.CultureInfo.InvariantCulture)
+        });
+
+        (await host.PendingAsync()).Should().HaveCount(posts ? 0 : 1);
+    }
+
+    [Fact]
+    public async Task FillFromBeforeItsSecurityWasEntered_StillPosts()
+    {
+        await using var host = new BrokerFillLedgerHarness(Declare());
+        host.Tickers.Clear();
+        host.Tickers.Add(new("AAPL", host.SecurityId, Start.AddDays(1)));
+
+        await host.PostAsync(Fill(OrderSide.Buy, 10m, 160m, 1));
+
+        (await host.PendingAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task FillUnderATickerOnlyAMergedDuplicateCarries_PostsAndIsBlockedByTheSurvivorsHeldFill()
+    {
+        await using var host = new BrokerFillLedgerHarness(Declare(Lot(10m, 1_000m)));
+        var duplicate = Guid.NewGuid();
+        host.Tickers.Add(new("DUP", duplicate, Start.AddYears(-10)));
+        host.RetiredAt[duplicate] = Start.AddDays(-1);
+        await host.MergeAsync(duplicate, host.SecurityId, at: Start.AddDays(-1));
+        var waiting = Fill(OrderSide.Sell, 11m, 160m, 2);
+        await using (var book = host.OpenBook())
+            (await book.ResolveAsync(Fill(OrderSide.Sell, 1m, 160m, 1, symbol: "DUP"), duplicate)).RealizedPnl.Should().Be(60m);
+
+        host.Options = Declare(Start.AddHours(1), Lot(9m, 900m));
+        await using var restarted = host.OpenBook();
+        await restarted.Invoking(value => value.ResolveAsync(waiting, host.SecurityId)).Should().ThrowAsync<InvalidDataException>();
+        await restarted.Invoking(value => value.ResolveAsync(Fill(OrderSide.Sell, 1m, 160m, 3, symbol: "DUP"), duplicate))
+            .Should().ThrowAsync<InvalidDataException>().WithMessage($"*earlier fill '{waiting.FillId:D}'*");
+    }
+
+    [Fact]
+    public async Task TickerChangeThatNamesNoOldTicker_HoldsWhenNoDeclaredTickerIsThisSecuritys()
+    {
+        await using var host = new BrokerFillLedgerHarness(Declare(Lot(10m, 1_000m, "X")));
+        host.Tickers.Clear();
+        host.Tickers.Add(new("X", Guid.NewGuid(), Start.AddDays(2)));
+        host.Tickers.Add(new("Y", host.SecurityId, Start.AddDays(2)));
+        host.Actions.Add(BrokerFillLedgerHarness.TickerChange(host.SecurityId, null, "Y", Start.AddDays(1), CorporateActionEventTypes.SymbolChange));
+
+        await host.PostAsync(Fill(OrderSide.Buy, 1m, 160m, 72, symbol: "Y"));
+
+        (await host.PendingAsync()).Should().ContainSingle().Which.LastFailure.Should().Contain("declared ticker X");
+    }
+
+    [Fact]
     public async Task DuplicateMergedBeforeTheDeclaration_NoLongerClaimsItsTicker()
     {
         await using var host = new BrokerFillLedgerHarness(Declare(Lot(10m, 1_000m)));
@@ -704,7 +871,7 @@ internal sealed class BrokerFillLedgerHarness : IAsyncDisposable
         Actions.Add(TickerChange(SecurityId, from, to, at, eventType));
     }
 
-    public static CorporateActionDto TickerChange(Guid securityId, string from, string to, DateTimeOffset at, string eventType)
+    public static CorporateActionDto TickerChange(Guid securityId, string? from, string to, DateTimeOffset at, string eventType)
         => new(Guid.NewGuid(), securityId, eventType,
             DateOnly.FromDateTime(at.UtcDateTime), null, null, null, null, null, null, null, null, null, null,
             Payload: JsonSerializer.SerializeToElement(new { sourceSymbol = from, successorSymbol = to }));

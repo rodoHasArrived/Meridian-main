@@ -203,7 +203,9 @@ pending, with the reason in the handoff status:
   security held that ticker at `AsOf`. While a declared ticker is unknown, this includes fills in every
   security that has no declared lots;
 - a fill in a security that had a duplicate merged into it after `AsOf`, or whose merged duplicate has
-  its own later split or similar event, or fills that already used the lots.
+  its own later split or similar event, or fills that already used the lots;
+- a waiting fill whose ticker has since passed to another company, or whose holder at the time of the
+  fill is not clear from the Security Master. It never posts to the new holder.
 
 To add a holding you left out, add its lots and restart; the waiting fills then post.
 
@@ -211,8 +213,10 @@ To clear any other hold in this list that concerns lots, tickers or merged secur
 
 1. In the Security Master, make sure every ticker you will declare names exactly one active security.
    Add missing securities and merge duplicates.
-2. Declare the whole account again, using current tickers, with an `AsOf` after its last fill and after
-   any such merge. This is also how to correct lots that fills have already used.
+2. Declare the whole account again, using current tickers. Set `AsOf` later than its last fill, later
+   than every ticker change, merge, retirement, split or similar event involved, and later than the
+   dates the corrections from step 1 take effect. This is also how to correct lots that fills have
+   already used.
 3. Restart. Later fills then post. Book fills still pending from before the new `AsOf` manually.
 
 The posting includes commission only when the broker reports it with the fill. Alpaca does not, so its
