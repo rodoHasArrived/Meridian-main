@@ -77,6 +77,10 @@ public sealed class BrokerFillLedgerPostingHostTests
                 return;
             }
 
+            // Without the merge records a merged duplicate would hold every fill in the account.
+            typeof(BrokerFillLotBook).GetField("_redirects", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(source).Should().NotBeNull();
+
             // Reaching the declaration's cutoff proves the account and instant bound from configuration.
             var covered = new TradeExecutedEvent(Guid.NewGuid(), "order", "AAPL", OrderSide.Sell, 1m, 200m, 0m, 0m, 0m,
                 DateTimeOffset.Parse("2026-12-01T04:59:59Z", System.Globalization.CultureInfo.InvariantCulture), Account);
