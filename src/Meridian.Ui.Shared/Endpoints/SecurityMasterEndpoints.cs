@@ -38,6 +38,7 @@ public static partial class SecurityMasterEndpoints
         group.AddEndpointFilter(RequireViewSecurityMasterPermission);
         MapContractualCashFlowPreview(group, jsonOptions);
         MapSecurityMasterExchangeEndpoints(group, jsonOptions);
+        MapSecurityUniverse(group, jsonOptions);
 
         /// <summary>
         /// Retrieves a security detail by its internal UUID. Returns full economic definition including terms, identifiers, and status.

@@ -3004,6 +3004,9 @@ Added by PR #3757 for the ADR-034 and ADR-033 consumers:
 - `SecurityMaster/SecurityTermsValidTime.cs`: `ISecurityTermsValidTimeReader`,
   `SecurityTermsValidTimeSegment`, `SecurityValidTimeAssertion`, and the shared rule
   (`ReadValidFrom`, `Assign`, `EconomicallyEqual`).
+- `SecurityMaster/SecurityClocks.cs`: `AppliedOn` and `KnownOn`, an experiment used only by the reads added
+  with it: `ISecurityAppliedTermsReader` (`SecurityAppliedTerms.cs`, with the replay fallback
+  `SecurityReplayTerms`) and `ISecurityUniverseReader` (`SecurityUniverse.cs`).
 - `StructuredCashFlowProjectionDto.TermsPeriods` with `StructuredCashFlowTermsPeriod`: the valid-time
   periods a period-correct schedule used; null when the terms never changed in valid time.
 - `SecurityMasterChangeHistoryItemDto` gains `ValidFromUtc`, `ValidToUtc` and

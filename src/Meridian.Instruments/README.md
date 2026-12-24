@@ -114,6 +114,9 @@ historical monitoring v1 and native forecast v2 retain their original replay rul
 Risk scenarios reuse the selected baseline request/version, and monitoring verifies each retained
 obligation's exact model evidence. Screening drops expired verified European/Bermudan exercises;
 continuous, ambiguous and unresolved calendar-adjusted rights remain conservative or unverified.
+Bond pages and screens dated in the past show the terms valid on that date, as known now, when the host has
+`ISecurityAppliedTermsReader`. Candidates come from current terms, so a bond that matched only under earlier
+terms is missing; the page and the screen's limitation say which terms were read.
 `BondOpportunityService` joins `BondScreeningService` to retained quotes and `BondWorkflowService`, so
 matching bonds can be filtered and ordered on yield, spread and duration. It calculates nothing itself and
 never chooses between providers. Studies are kept by `FileBondOpportunityStudyStore`.

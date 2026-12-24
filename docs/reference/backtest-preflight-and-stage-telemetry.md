@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-13
+**Reviewed:** 2026-12-24
 
 This document defines the contract surfaces used to validate a backtest run before replay and to report stage-aware progress during replay.
 
@@ -27,7 +27,7 @@ This document defines the contract surfaces used to validate a backtest run befo
 Namespace: `Meridian.Contracts.Backtesting`
 
 - `BacktestPreflightRequestDto`
-  - `From`, `To`, `DataRoot`, optional `Symbols`
+  - `From`, `To`, `DataRoot`, optional `Symbols`, optional `RequireTermsRecordedByEnd`
 - `BacktestPreflightReportV2Dto`
   - `IsReadyToRun`, `HasWarnings`, `Checks`, `TotalDurationMs`, `CheckedAt`, optional `SummaryMessage`
 - `BacktestPreflightCheckResultDto`
@@ -89,6 +89,22 @@ Ask before a run with any of these:
   whether a coded strategy could replay it.
 
 A symbol missing from the Security Master is replayed as plain USD shares, and the answer says so.
+
+### Securities loaded after the period
+
+A replay of 2020 can use a security that was loaded in 2026. Preflight and the engine then follow one rule:
+
+| The ticker in the replay window | Terms on the last day | Result |
+| --- | --- | --- |
+| One owner, recorded by the last day | As recorded by then | Runs |
+| One owner, recorded only later | Those that applied on that day, as known now | Runs. Preflight lists the symbol in `termsRecordedLaterSymbols`, and the run discloses `security-terms-recorded-later` |
+| One owner | None applied yet | Refused |
+| Several owners | — | Refused |
+| No owner | — | Replayed as plain shares |
+
+If the host cannot read dated terms, today's definition is used only when it was already effective on that
+day. The run evidence then says `CurrentDefinition`. Set `RequireTermsRecordedByEnd` to refuse every security
+that was recorded only later.
 Support does not mean that price history is stored.
 
 ## Engine wiring

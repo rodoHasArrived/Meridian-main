@@ -19,12 +19,22 @@ public sealed class SecurityMasterBacktestAssetEventSource(
 
     public Task<IReadOnlyList<AssetEvent>> LoadAsync(
         IReadOnlyCollection<string> symbols, DateOnly from, DateOnly through, CancellationToken ct = default)
-        => LoadResolvedAsync(symbols, from, through, ResolveAsync, actionQuery,
+        => LoadResolvedAsync(symbols, from, through, (symbol, at, token) => ResolveAsync(symbol, at, through, token), actionQuery,
             securityQuery ?? identityQuery as ISecurityMasterQueryService, ct);
 
-    private async Task<Guid?> ResolveAsync(string symbol, DateTimeOffset at, CancellationToken ct)
-        => (await identityQuery.GetByIdentifierAsync(SecurityIdentifierKind.Ticker, symbol, null, ct, at)
-            .ConfigureAwait(false))?.SecurityId;
+    private async Task<Guid?> ResolveAsync(string symbol, DateTimeOffset at, DateOnly through, CancellationToken ct)
+    {
+        var detail = await identityQuery.GetByIdentifierAsync(SecurityIdentifierKind.Ticker, symbol, null, ct, at).ConfigureAwait(false);
+        if (detail is not null)
+            return detail.SecurityId;
+
+        // Nothing was recorded by the opening date. The owner is still known, so its stored actions
+        // apply: the opening owner first, else the only one the engine would bind for the window.
+        var start = new AppliedOn(at);
+        return (await SecurityReplayTerms.FindSoleOwnerAsync(identityQuery, symbol, start, start, ct).ConfigureAwait(false)
+            ?? await SecurityReplayTerms.FindSoleOwnerAsync(identityQuery, symbol, start,
+                new(new DateTimeOffset(through, TimeOnly.MaxValue, TimeSpan.Zero)), ct).ConfigureAwait(false))?.SecurityId;
+    }
 
     // Bind the initial holding once. A later owner of the ticker must never supply
     // this holding's economics, even when the owner changes before the cutoff.
@@ -161,7 +171,9 @@ public sealed class SecurityMasterBacktestAssetEventSource(
                 var targetId = SuccessorId(action);
                 if (targetId is null || master is null)
                     throw InvalidTerms(action, "a resolvable successor security is required");
-                var target = await master.GetByIdAsOfAsync(targetId.Value, at, ct).ConfigureAwait(false);
+                var target = await master.GetByIdAsOfAsync(targetId.Value, at, ct).ConfigureAwait(false)
+                    ?? (await SecurityReplayTerms.ReadAsync(master, targetId.Value, new(at), KnownOn.Now(), ct).ConfigureAwait(false))
+                        .LastOrDefault()?.Security;
                 if (target?.SecurityId != targetId.Value)
                     throw InvalidTerms(action, "successor details are unavailable or belong to another security");
                 var targetSymbol = SuccessorTicker(action, target, at);

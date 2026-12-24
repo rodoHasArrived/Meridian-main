@@ -317,6 +317,7 @@ public sealed class BatchBacktestService : IBatchBacktestService
                 nameof(BacktestRequest.CommissionKind) => WithCommissionKind(request, ToEnum<BacktestCommissionKind>(value)),
                 nameof(BacktestRequest.AdjustForCorporateActions) => request with { AdjustForCorporateActions = ToBool(value) },
                 nameof(BacktestRequest.FailOnUnknownSymbols) => request with { FailOnUnknownSymbols = ToBool(value) },
+                nameof(BacktestRequest.RequireTermsRecordedByEnd) => request with { RequireTermsRecordedByEnd = ToBool(value) },
                 nameof(BacktestRequest.FillTiming) => request with { FillTiming = ToEnum<FillTiming>(value) },
                 nameof(BacktestRequest.FillConservatism) => request with { FillConservatism = ToEnum<FillConservatism>(value) },
                 nameof(BacktestRequest.DelistingPolicy) => request with { DelistingPolicy = ToEnum<DelistingPolicy>(value) },

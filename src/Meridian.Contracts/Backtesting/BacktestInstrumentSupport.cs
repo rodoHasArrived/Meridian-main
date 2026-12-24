@@ -70,7 +70,15 @@ public sealed record BacktestSymbolSupportDto(
     string? DisplayName = null,
     string? AssetClass = null,
     string? Currency = null,
-    bool IsInactive = false);
+    bool IsInactive = false)
+{
+    /// <summary>
+    /// Set when nothing about the security had been recorded by the assessed date, so the answer reads
+    /// the terms that applied then as known now, exactly as the engine does.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ReplayTermsRecordedLater? TermsRecordedLater { get; init; }
+}
 
 /// <summary>Backtest support by asset class and, when symbols were asked for, by symbol.</summary>
 public sealed record BacktestInstrumentSupportReportDto(
@@ -179,6 +187,10 @@ public static class BacktestInstrumentSupport
             new(BacktestPaths.CanonicalCorporateActions, BacktestSupportState.Unsupported, "Canonical replay needs a security in the Security Master.")
         ];
     }
+
+    /// <summary>A symbol whose identity stops every replay, for example an owner without terms on the date.</summary>
+    public static IReadOnlyList<BacktestPathSupportDto> ForRefusedSymbol(string reason)
+        => [.. BacktestPaths.All.Select(path => new BacktestPathSupportDto(path, BacktestSupportState.Unsupported, reason))];
 
     /// <summary>Support for a symbol the Security Master could not be asked about.</summary>
     public static IReadOnlyList<BacktestPathSupportDto> ForUnreadableSymbol()

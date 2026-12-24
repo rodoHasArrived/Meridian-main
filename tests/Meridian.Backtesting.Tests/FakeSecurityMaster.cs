@@ -7,9 +7,9 @@ namespace Meridian.Backtesting.Tests;
 /// An in-memory Security Master for strategy tests: seed securities by ticker with terms,
 /// trading parameters and corporate actions, then hand it to anything that reads the query
 /// service. Lookups ignore the as-of date, except for tickers reassigned with
-/// <see cref="Reassign"/>; no other history is modelled.
+/// <see cref="Reassign"/> and securities loaded late with <see cref="RecordedOn"/>.
 /// </summary>
-internal sealed class FakeSecurityMaster : ISecurityMasterQueryService, ISecurityMasterRuntimeStatus
+internal sealed class FakeSecurityMaster : ISecurityMasterQueryService, ISecurityMasterRuntimeStatus, ISecurityAppliedTermsReader
 {
     private readonly Dictionary<string, Guid> _tickers = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<Guid, SecurityDetailDto> _details = [];
@@ -32,7 +32,8 @@ internal sealed class FakeSecurityMaster : ISecurityMasterQueryService, ISecurit
         string currency = "USD",
         SecurityStatusDto status = SecurityStatusDto.Active,
         string? issuer = null,
-        string? cusip = null)
+        string? cusip = null,
+        string? listing = null)
     {
         var id = Guid.NewGuid();
         _tickers[ticker] = id;
@@ -42,6 +43,9 @@ internal sealed class FakeSecurityMaster : ISecurityMasterQueryService, ISecurit
         };
         if (cusip is not null)
             identifiers.Add(new SecurityIdentifierDto(SecurityIdentifierKind.Cusip, cusip, false, DateTimeOffset.MinValue));
+
+        if (listing is not null)
+            identifiers.Add(new SecurityIdentifierDto(SecurityIdentifierKind.ListingId, listing, false, DateTimeOffset.MinValue));
 
         _details[id] = new SecurityDetailDto(
             id, assetClass, status, $"{ticker} security", currency,
@@ -64,6 +68,54 @@ internal sealed class FakeSecurityMaster : ISecurityMasterQueryService, ISecurit
             _reassignments[ticker] = list = [];
         list.Add((from, id));
         return id;
+    }
+
+    private readonly Dictionary<Guid, (DateTimeOffset At, SecurityAppliedTerms[] Periods)> _recorded = [];
+
+    /// <summary>True answers ownership over a window, as the PostgreSQL store does; false supports point lookups only.</summary>
+    public bool ReportsOwners { get; set; }
+
+    /// <summary>
+    /// Says the security was loaded on <paramref name="recorded"/>: earlier as-of lookups find nothing,
+    /// and <paramref name="periods"/> are the terms that applied, oldest first.
+    /// </summary>
+    public FakeSecurityMaster RecordedOn(
+        Guid id, DateOnly recorded, params (DateOnly From, string AssetClass, object Terms, decimal? TickSize)[] periods)
+    {
+        ReportsOwners = true;
+        var at = new DateTimeOffset(recorded, TimeOnly.MinValue, TimeSpan.Zero);
+        _recorded[id] = (at, [.. periods.Select((period, index) =>
+        {
+            var from = new DateTimeOffset(period.From, TimeOnly.MinValue, TimeSpan.Zero);
+            return new SecurityAppliedTerms(
+                _details[id] with
+                {
+                    AssetClass = period.AssetClass,
+                    AssetSpecificTerms = JsonSerializer.SerializeToElement(period.Terms),
+                    Version = index + 1
+                },
+                new TradingParametersDto(id, null, period.TickSize, null, null, null, null, from), from, at);
+        })]);
+        return this;
+    }
+
+    public Task<IReadOnlyList<SecurityAppliedTerms>> GetAppliedTermsAsync(
+        Guid securityId, AppliedOn through, KnownOn knownOn, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<SecurityAppliedTerms>>(_recorded.TryGetValue(securityId, out var recorded) && recorded.At <= knownOn.Instant
+            ? [.. recorded.Periods.Where(period => period.AppliesFrom <= through.Instant)] : []);
+
+    public Task<IReadOnlyList<SecurityIdentityClaim>?> FindTickerOwnersAsync(
+        string ticker, DateTimeOffset from, DateTimeOffset through, CancellationToken ct = default)
+    {
+        if (!ReportsOwners)
+            return Task.FromResult<IReadOnlyList<SecurityIdentityClaim>?>(null);
+        if (!_tickers.TryGetValue(ticker, out var first))
+            return Task.FromResult<IReadOnlyList<SecurityIdentityClaim>?>([]);
+        var starts = _reassignments.GetValueOrDefault(ticker, []).OrderBy(static entry => entry.From)
+            .Select(static entry => (At: new DateTimeOffset(entry.From, TimeOnly.MinValue, TimeSpan.Zero), entry.Id)).Prepend((DateTimeOffset.MinValue, first)).ToArray();
+        return Task.FromResult<IReadOnlyList<SecurityIdentityClaim>?>([.. starts
+            .Where((entry, index) => entry.Item1 <= through && (index == starts.Length - 1 || starts[index + 1].Item1 > from))
+            .Select(entry => new SecurityIdentityClaim(entry.Item2, true))]);
     }
 
     /// <summary>Resolves an additional ticker to an existing security.</summary>
@@ -123,7 +175,8 @@ internal sealed class FakeSecurityMaster : ISecurityMasterQueryService, ISecurit
 
     public Task<SecurityDetailDto?> GetByIdentifierAsync(
         SecurityIdentifierKind kind, string value, string? provider, CancellationToken ct = default, DateTimeOffset? asOfUtc = null) =>
-        Task.FromResult(IsAvailable && kind == SecurityIdentifierKind.Ticker && Resolve(value, asOfUtc) is { } id ? _details[id] : null);
+        Task.FromResult(IsAvailable && kind == SecurityIdentifierKind.Ticker && Resolve(value, asOfUtc) is { } id
+            && !(_recorded.TryGetValue(id, out var recorded) && asOfUtc < recorded.At) ? _details[id] : null);
 
     private Guid? Resolve(string ticker, DateTimeOffset? asOfUtc)
     {

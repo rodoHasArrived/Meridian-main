@@ -40,6 +40,13 @@ public sealed class HistoricalSessionScheduleResolver(
             {
                 instrument = await identities.GetByIdentifierAsync(
                     SecurityIdentifierKind.Ticker, symbol, null, ct, identityAsOfUtc ?? end).ConfigureAwait(false);
+                // Loaded after the period: the only owner's listings still say where it traded.
+                if (instrument is null
+                    && await SecurityReplayTerms.FindSoleOwnerAsync(identities, symbol, new(start), new(end), ct).ConfigureAwait(false) is { } owner)
+                {
+                    instrument = (await SecurityReplayTerms.ReadAsync(identities, owner.SecurityId, new(identityAsOfUtc ?? end), KnownOn.Now(), ct)
+                        .ConfigureAwait(false)).LastOrDefault()?.Security;
+                }
             }
             catch (Exception ex) when (ex is DbException or TimeoutException)
             {
