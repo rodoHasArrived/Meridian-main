@@ -16,6 +16,18 @@
   "comment": null,
   "comments": [
     {
+      "comment": "When Meridian read the balance from the provider; null when it was not read from one.",
+      "fingerprint": "fdada198d709adb61921fa966a54a518d8df60e2aca491e39c5c5ab6f9e24ca9",
+      "object": "fund_accounts.account_balance_snapshot.fetched_at",
+      "object_type": "column"
+    },
+    {
+      "comment": "When the institution says the balance was last updated; null means it did not say.",
+      "fingerprint": "3a1be0361d846756717b27b9ef4717dbc3ad07c25ff9ffad91613c06684f4ea6",
+      "object": "fund_accounts.account_balance_snapshot.provider_balance_at",
+      "object_type": "column"
+    },
+    {
       "comment": "Scoped source bytes, immutable normalized rows and row dispositions, with recovery state for a bank statement delivery.",
       "fingerprint": "7173db0829dbac4b3b9f24b0ee7d4bf9f094d318a6b20ae0d409ec7be170018e",
       "object": "fund_accounts.bank_statement_import",
@@ -1913,7 +1925,7 @@
   "enums": [],
   "exists": true,
   "extensions": [],
-  "fingerprint": "cbaaca7153088957f536f8a8c9bb020809a89f7c820b34499e53c5ff1485a767",
+  "fingerprint": "53db583c583504fdd85d72b97a826e7942dd95a452d06ded5b9413700602910d",
   "foreign_tables": [],
   "functions": [],
   "logical_modules": [
@@ -2195,6 +2207,38 @@
           "security_labels": [],
           "type_name": "text",
           "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": "When the institution says the balance was last updated; null means it did not say.",
+          "data_type": "timestamp with time zone",
+          "default": null,
+          "fingerprint": "c089a75bb7df0cb628eed40bf85dc74844803ad4af82ceb52dc4254509eab579",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "provider_balance_at",
+          "nullable": true,
+          "ordinal_position": 15,
+          "security_labels": [],
+          "type_name": "timestamptz",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": "When Meridian read the balance from the provider; null when it was not read from one.",
+          "data_type": "timestamp with time zone",
+          "default": null,
+          "fingerprint": "9c8596ea914658bc740365af405872f0c84e7e80e27314dc368e22b4f702cabd",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "fetched_at",
+          "nullable": true,
+          "ordinal_position": 16,
+          "security_labels": [],
+          "type_name": "timestamptz",
+          "type_schema": "pg_catalog"
         }
       ],
       "comment": null,
@@ -2244,7 +2288,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "438224fca9ad4beb2abf0f56471c94c2cf41eac18f3b4512c822c79e88cc93dc",
+      "fingerprint": "ad5de2ad5b5a529584a747c69f7d9993e8a723a2be991c5908f799113fb6b89c",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -15954,6 +15998,38 @@
           "security_labels": [],
           "type_name": "text",
           "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": "When the institution says the balance was last updated; null means it did not say.",
+          "data_type": "timestamp with time zone",
+          "default": null,
+          "fingerprint": "c089a75bb7df0cb628eed40bf85dc74844803ad4af82ceb52dc4254509eab579",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "provider_balance_at",
+          "nullable": true,
+          "ordinal_position": 15,
+          "security_labels": [],
+          "type_name": "timestamptz",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": "When Meridian read the balance from the provider; null when it was not read from one.",
+          "data_type": "timestamp with time zone",
+          "default": null,
+          "fingerprint": "9c8596ea914658bc740365af405872f0c84e7e80e27314dc368e22b4f702cabd",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "fetched_at",
+          "nullable": true,
+          "ordinal_position": 16,
+          "security_labels": [],
+          "type_name": "timestamptz",
+          "type_schema": "pg_catalog"
         }
       ],
       "comment": null,
@@ -16003,7 +16079,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "438224fca9ad4beb2abf0f56471c94c2cf41eac18f3b4512c822c79e88cc93dc",
+      "fingerprint": "ad5de2ad5b5a529584a747c69f7d9993e8a723a2be991c5908f799113fb6b89c",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [

@@ -113,10 +113,10 @@ export async function loadBrokerageLinkOptions(signal: AbortSignal): Promise<Bro
 
 /**
  * Saves the link once. It is never retried and cannot be cancelled: a repeat would start another
- * activity history. The route is not in `UiApiRoutes`, so it is written out here.
+ * activity history.
  */
 export function linkBrokerageAccount(fundAccountId: string, account: LinkableBrokerAccount) {
-  return apiPostJson<BrokerageAccountLink>(`/api/fund-accounts/${encodeURIComponent(fundAccountId)}/brokerage-sync/link`, {
+  return apiPostJson<BrokerageAccountLink>(accountRoute(UI_API_ROUTES.FundAccountBrokerageSyncLink, fundAccountId), {
     providerId: account.providerId,
     externalAccountId: account.accountId,
     accountKind: account.accountKind ?? "Unknown",
