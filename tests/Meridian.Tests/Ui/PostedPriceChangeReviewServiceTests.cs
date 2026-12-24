@@ -93,12 +93,12 @@ public sealed class PostedPriceChangeReviewServiceTests : TempDirectoryTestBase
     }
 
     [Fact]
-    public async Task Read_JournalLockedByTheClose_IsNotReportedAsOpen()
+    public async Task Read_JournalLockedByTheClose_IsNotReportedAsOpenOrAsAClosedPeriod()
     {
         Posted(Journal("AAPL", 100m, 250m) with { Status = ManualJournalEntryStatusDto.CloseLocked });
         PriceIs("AAPL", 101m);
 
-        (await ReadAsync()).Changes.Single().PeriodState.Should().Be(PostedPricePeriodState.SoftClosed);
+        (await ReadAsync()).Changes.Single().PeriodState.Should().Be(PostedPricePeriodState.JournalLocked);
     }
 
     [Fact]
@@ -127,7 +127,7 @@ public sealed class PostedPriceChangeReviewServiceTests : TempDirectoryTestBase
         // The ledger refuses postings on dates another hard-closed period covers, so this is not open.
         PeriodsAre(july, quarter with { Status = "HardClosed" });
         Posted(Journal("AAPL", 100m, 250m) with { PeriodId = july.PeriodId.ToString("D") });
-        (await ReadAsync()).Changes.Single().PeriodState.Should().Be(PostedPricePeriodState.SoftClosed);
+        (await ReadAsync()).Changes.Single().PeriodState.Should().Be(PostedPricePeriodState.DateLocked);
     }
 
     [Theory]
@@ -136,7 +136,6 @@ public sealed class PostedPriceChangeReviewServiceTests : TempDirectoryTestBase
     [InlineData(ManualJournalEntryStatusDto.Posted, PostedPriceCorrectionState.Posted)]
     [InlineData(ManualJournalEntryStatusDto.CloseLocked, PostedPriceCorrectionState.Posted)]
     [InlineData(ManualJournalEntryStatusDto.Rejected, null)]
-    [InlineData(ManualJournalEntryStatusDto.Reversed, null)]
     public async Task Read_PriorPeriodAdjustmentOfTheJournal_IsNamed_OnlyWhileItStands(
         ManualJournalEntryStatusDto status, PostedPriceCorrectionState? expected)
     {
@@ -163,7 +162,7 @@ public sealed class PostedPriceChangeReviewServiceTests : TempDirectoryTestBase
         var journal = Journal("AAPL", 100m, 250m);
         var undone = Adjustment(journal, ManualJournalEntryStatusDto.Reversed);
         var undoing = Adjustment(journal, ManualJournalEntryStatusDto.Posted);
-        undoing = undoing with { PriorPeriodAdjustmentSource = undoing.PriorPeriodAdjustmentSource! with { Correction = new(undone.JournalEntryId, true, "Wrong") } };
+        undoing = undoing with { PriorPeriodAdjustmentSource = undoing.PriorPeriodAdjustmentSource! with { Correction = new(undone.JournalEntryId, true, "Wrong") }, ReversalOfJournalEntryId = undone.JournalEntryId };
         PriceIs("AAPL", 101m);
 
         Posted(journal, undone, undoing);
@@ -173,6 +172,27 @@ public sealed class PostedPriceChangeReviewServiceTests : TempDirectoryTestBase
         var routine = (await ReadAsync()).Changes.Single();
         routine.Correction!.IsPeriodEndReversal.Should().BeTrue();
         (await AcceptAsync(routine)).ChangeKey.Should().Be(routine.ChangeKey);
+    }
+
+    [Theory]
+    [InlineData(ManualJournalEntryStatusDto.Draft)]
+    [InlineData(ManualJournalEntryStatusDto.Approved)]
+    [InlineData(ManualJournalEntryStatusDto.Rejected)]
+    public async Task Read_AdjustmentWhoseReversalHasNotPosted_StillStands(ManualJournalEntryStatusDto reversal)
+    {
+        // Starting a reversal marks the adjustment Reversed at once, and a rejected reversal leaves it so.
+        PeriodIs("HardClosed");
+        var journal = Journal("AAPL", 100m, 250m);
+        var adjustment = Adjustment(journal, ManualJournalEntryStatusDto.Reversed);
+        var undoing = Adjustment(journal, reversal);
+        undoing = undoing with { PriorPeriodAdjustmentSource = undoing.PriorPeriodAdjustmentSource! with { Correction = new(adjustment.JournalEntryId, true, "Wrong") }, ReversalOfJournalEntryId = adjustment.JournalEntryId };
+        Posted(journal, adjustment, undoing);
+        PriceIs("AAPL", 101m);
+
+        var change = (await ReadAsync()).Changes.Single();
+
+        change.Correction.Should().Be(new PostedPriceCorrection(adjustment.JournalEntryId, PostedPriceCorrectionState.Posted, false, "2026-08", IsBeingUndone: true));
+        await FluentActions.Invoking(() => AcceptAsync(change)).Should().ThrowAsync<ArgumentException>().WithMessage("*already corrected*");
     }
 
     [Fact]
@@ -300,6 +320,8 @@ public sealed class PostedPriceChangeReviewServiceTests : TempDirectoryTestBase
         report.IsComplete.Should().BeFalse();
         report.Problems.Should().Contain(problem => problem.Contains("reviews could not be read"));
         report.Changes.Single().Review.Should().BeNull();
+        await FluentActions.Invoking(() => AcceptAsync(report.Changes.Single())).Should().ThrowAsync<ArgumentException>().WithMessage("*file is damaged*");
+        (await File.ReadAllTextAsync(file)).Should().Be("{", "a damaged decision is kept for repair, not overwritten");
     }
 
     private Task<PostedPriceChangeReport> ReadAsync(PostedPriceChangeReviewService? service = null, PostedPriceReviewScope? scope = null)

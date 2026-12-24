@@ -26,8 +26,10 @@ posts nothing.
 | Period | Correction |
 | --- | --- |
 | Open | No web page can value a past date again; **Run due valuation schedules** uses the schedule's next date only. An administrator reruns that date as described below. |
-| Closed | Nothing yet. Have the period reopened with approval, or locked so that a prior-period adjustment is possible. |
-| Closed and locked | **Open prior-period adjustments**. The period stays closed. |
+| Closed | Nothing yet. A closed period cannot be opened again: only a locked one can be reopened, and that returns it to closed. Ask a controller to lock it, then make a prior-period adjustment. |
+| Closed and locked | **Open prior-period adjustments**. The period stays closed. The adjustment accepts only amounts in the book's own currency. |
+| Open, posting locked | A close locked this posting. A prior-period adjustment needs the period closed and locked first. |
+| Open, date locked | Another locked period of the book covers the date, so the ledger refuses postings on it. A controller has to resolve the overlap. |
 | Unknown | Treat it as closed until the period state is confirmed. |
 
 To value a past date again, send `POST /api/ledger/journal-automation/daily-mark-to-market-intake` with `asOf` set to
@@ -39,12 +41,14 @@ A prior-period adjustment reverses the whole posted amount in a later open perio
 Once one exists, the row links to it and does not offer another:
 
 - **Correction in progress**: the adjustment is not posted yet, so the price still counts as needing review.
-- **Correction posted**: the price no longer needs review and cannot be accepted as posted.
+- **Correction posted**: the price no longer needs review and cannot be accepted as posted. This stays so while
+  someone is reversing or replacing the correction, until that change is itself posted.
 - A routine period-end reversal is linked too, but it does not correct the price. The row stays **Needs review**.
 
 If the posted price should stand, give a reason and select **Accept as posted**. Meridian keeps the reason, the
 person and the time. It changes no accounting record. The review covers those exact old and new values: if the
-source changes again, the price returns as **Needs review**. Accepting needs Manage ledger reports.
+source changes again, the price returns as **Needs review**. If it later returns to exactly the values and source
+record you accepted, your earlier review applies again. Accepting needs Manage ledger reports.
 
 ## Research that used the price
 

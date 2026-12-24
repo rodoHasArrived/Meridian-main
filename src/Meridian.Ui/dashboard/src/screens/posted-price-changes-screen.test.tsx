@@ -97,7 +97,29 @@ describe("PostedPriceChangesScreen", () => {
     await check();
     expect(within(await screen.findByRole("table", { name: "Prices changed after posting" })).getByText("Closed")).toBeInTheDocument();
     await open();
-    expect(await screen.findByText(/its period is not locked, so it cannot be corrected yet/)).toBeInTheDocument();
+    expect(await screen.findByText(/closed but not locked, so the price cannot be corrected yet. A closed period cannot be opened again/)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Open prior-period adjustments" })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    { periodState: "JournalLocked", label: "Open, posting locked", note: /a close locked this posting/ },
+    { periodState: "DateLocked", label: "Open, date locked", note: /another locked period of this book covers the same date/ }
+  ] as const)("explains an open period that cannot take the correction ($periodState)", async ({ periodState, label, note }) => {
+    mocked.getPostedPriceChanges.mockResolvedValue(report({ changes: [change({ periodState })] }));
+    await check();
+    expect(within(await screen.findByRole("table", { name: "Prices changed after posting" })).getByText(label)).toBeInTheDocument();
+    await open();
+    expect(await screen.findByText(note)).toBeInTheDocument();
+    expect(screen.queryByText(/reopened|cannot be opened again/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Open prior-period adjustments" })).not.toBeInTheDocument();
+  });
+
+  it("says a correction being reversed still counts", async () => {
+    mocked.getPostedPriceChanges.mockResolvedValue(report({ changes: [change({ periodState: "HardClosed",
+      correction: { journalEntryId: "journal-2", state: "Posted", isPeriodEndReversal: false, periodId: "2026-08", isBeingUndone: true } })] }));
+    await check();
+    await open();
+    expect(await screen.findByText(/It still counts until that is posted, so do not make another adjustment/)).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Open prior-period adjustments" })).not.toBeInTheDocument();
   });
 

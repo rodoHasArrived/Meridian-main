@@ -9,7 +9,13 @@ public enum PostedPricePeriodState
     Unknown,
     Open,
     SoftClosed,
-    HardClosed
+    HardClosed,
+
+    /// <summary>The period is open, but a close locked this journal.</summary>
+    JournalLocked,
+
+    /// <summary>The period is open, but another hard-closed period of the book covers the date, so the ledger refuses postings on it.</summary>
+    DateLocked
 }
 
 /// <summary>A person's decision to leave one exact price change as posted.</summary>
@@ -39,11 +45,15 @@ public enum PostedPriceCorrectionState
 /// The routine reversal of a period-end mark on the first day of the next period. It does not correct the
 /// price, but a second adjustment would reverse the mark twice.
 /// </param>
+/// <param name="IsBeingUndone">
+/// Someone started to reverse or rebook this adjustment. The ledger still holds it until that posts.
+/// </param>
 public sealed record PostedPriceCorrection(
     Guid JournalEntryId,
     PostedPriceCorrectionState State,
     bool IsPeriodEndReversal,
-    string? PeriodId);
+    string? PeriodId,
+    bool IsBeingUndone = false);
 
 /// <summary>One posted price the source now reports differently, or can no longer confirm.</summary>
 /// <param name="ChangeKey">Digest of the exact posted and current values. A further revision has another key.</param>

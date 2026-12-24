@@ -10,6 +10,8 @@ export const PERIOD_STATES: Record<PostedPricePeriodState, { label: string; stat
   Open: { label: "Open", status: "ready" },
   SoftClosed: { label: "Closed", status: "blocked" },
   HardClosed: { label: "Closed and locked", status: "blocked" },
+  JournalLocked: { label: "Open, posting locked", status: "blocked" },
+  DateLocked: { label: "Open, date locked", status: "blocked" },
   Unknown: { label: "Unknown", status: "warning" }
 };
 
@@ -37,9 +39,13 @@ export function correctionPath(change: PostedPriceChange, report: PostedPriceCha
   })}`;
   switch (change.periodState) {
     case "HardClosed":
-      return { label: "Open prior-period adjustments", href, note: "The period is closed and stays closed. A correction goes through a prior-period adjustment in a later open period." };
+      return { label: "Open prior-period adjustments", href, note: "The period is closed and stays closed. A correction goes through a prior-period adjustment in a later open period. It accepts only amounts in the book's own currency." };
     case "SoftClosed":
-      return { label: "Open period work", href, note: "This posting is closed but its period is not locked, so it cannot be corrected yet. Have the period reopened with approval to change it there, or locked so that a prior-period adjustment can be made." };
+      return { label: "Open period work", href, note: "This period is closed but not locked, so the price cannot be corrected yet. A closed period cannot be opened again. Ask a controller to lock it, then make a prior-period adjustment." };
+    case "JournalLocked":
+      return { label: "Open period work", href, note: "The period is open, but a close locked this posting, so it cannot be changed. A prior-period adjustment needs the period closed and locked first. Ask a controller how to proceed." };
+    case "DateLocked":
+      return { label: "Open period work", href, note: "The period is open, but another locked period of this book covers the same date, so the ledger refuses new postings on it. Ask a controller to resolve the overlapping periods." };
     case "Open":
       return { label: "Open period work", href, note: `The period is open, but no page here can value ${change.valuationDate} again. Ask an administrator to rerun the daily valuation for that date. It drafts an adjustment for approval.` };
     default:
@@ -52,6 +58,9 @@ function existingCorrection(correction: PostedPriceCorrection, report: PostedPri
   const posted = correction.state === "Posted";
   if (correction.isPeriodEndReversal) {
     return { label: "Open the period-end reversal", href, note: `A routine period-end reversal of this posting ${posted ? "is already posted" : "is already drafted"}. Another adjustment would reverse it twice.` };
+  }
+  if (correction.isBeingUndone) {
+    return { label: "Open the posted correction", href, note: "Someone has started to reverse or replace this correction. It still counts until that is posted, so do not make another adjustment." };
   }
   return posted
     ? { label: "Open the posted correction", href, note: "A prior-period adjustment has reversed this posting. It reverses the whole amount and does not post the new price." }

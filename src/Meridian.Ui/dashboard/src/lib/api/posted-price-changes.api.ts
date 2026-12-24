@@ -5,8 +5,11 @@ import { queryString } from "@/lib/endpoint-query-string";
 import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
 
 export type PostedPriceChangeKind = "PriceChanged" | "SourceChanged" | "MarkUnavailable";
-/** "Unknown" is never treated as open. */
-export type PostedPricePeriodState = "Unknown" | "Open" | "SoftClosed" | "HardClosed";
+/**
+ * "Unknown" is never treated as open. In "JournalLocked" and "DateLocked" the period is open, but a close
+ * locked the journal, or another locked period of the book covers its date.
+ */
+export type PostedPricePeriodState = "Unknown" | "Open" | "SoftClosed" | "HardClosed" | "JournalLocked" | "DateLocked";
 
 export interface PostedPriceReview {
   changeKey: string;
@@ -22,6 +25,8 @@ export interface PostedPriceCorrection {
   /** The routine next-period reversal of a period-end mark. It does not correct the price. */
   isPeriodEndReversal: boolean;
   periodId: string | null;
+  /** Someone started to reverse or rebook it. The ledger still holds it until that posts. */
+  isBeingUndone?: boolean;
 }
 
 export interface PostedPriceChange {

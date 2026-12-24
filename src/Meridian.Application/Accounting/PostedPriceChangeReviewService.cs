@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text.Json;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Ledger;
+using Meridian.FinancialOperations.FundAdministration;
 using Meridian.Storage.Ledger;
 using Microsoft.Extensions.Logging;
 
@@ -100,9 +101,18 @@ public sealed class PostedPriceChangeReviewService(
         if (FindCorrection(finding.JournalEntryId, current.PriorPeriodAdjustments) is { State: PostedPriceCorrectionState.Posted, IsPeriodEndReversal: false })
             throw new ArgumentException("A posted prior-period adjustment already corrected this price, so it no longer stands as posted.");
 
-        return await reviews.AddAsync(scope, new PostedPriceReview(
-            request.ChangeKey, request.FundProfileId, request.LedgerBookId, finding.JournalEntryId, finding.Symbol,
-            finding.ValuationDate, finding.PostedPrice, newPrice, request.Reason.Trim(), actor, _time.GetUtcNow()), ct).ConfigureAwait(false);
+        try
+        {
+            return await reviews.AddAsync(scope, new PostedPriceReview(
+                request.ChangeKey, request.FundProfileId, request.LedgerBookId, finding.JournalEntryId, finding.Symbol,
+                finding.ValuationDate, finding.PostedPrice, newPrice, request.Reason.Trim(), actor, _time.GetUtcNow()), ct).ConfigureAwait(false);
+        }
+        catch (InvalidDataException ex)
+        {
+            // Trying again cannot help, and a damaged decision is never overwritten.
+            logger.LogWarning(ex, "A damaged posted-price review blocks a new one for journal {JournalEntryId}", finding.JournalEntryId);
+            throw new ArgumentException("A review of this exact change is already saved, but its file is damaged. Ask an administrator to restore it from a backup.", ex);
+        }
     }
 
     /// <summary>Digest of the posted journal and the exact posted and current source values.</summary>
@@ -181,9 +191,9 @@ public sealed class PostedPriceChangeReviewService(
         var state = period?.Status switch
         {
             // A journal locked by the close says more than a period row that still reads as open.
-            "Open" when journal.Status == ManualJournalEntryStatusDto.CloseLocked => PostedPricePeriodState.SoftClosed,
+            "Open" when journal.Status == ManualJournalEntryStatusDto.CloseLocked => PostedPricePeriodState.JournalLocked,
             // The ledger refuses new postings on dates another hard-closed period of the book covers.
-            "Open" when covering.Any(static other => other.Status == "HardClosed") => PostedPricePeriodState.SoftClosed,
+            "Open" when covering.Any(static other => other.Status == "HardClosed") => PostedPricePeriodState.DateLocked,
             "Open" => PostedPricePeriodState.Open,
             "SoftClosed" => PostedPricePeriodState.SoftClosed,
             "HardClosed" => PostedPricePeriodState.HardClosed,
@@ -200,22 +210,25 @@ public sealed class PostedPriceChangeReviewService(
     }
 
     /// <summary>
-    /// The adjustment that reverses this journal, when one stands. A rejected or later reversed
-    /// adjustment, and the reversal of an adjustment, leave the posted price needing review.
+    /// The adjustment that reverses this journal, when one stands. A rejected adjustment, one whose own
+    /// reversal has posted, and the reversal of an adjustment leave the posted price needing review.
+    /// Starting a reversal is not enough: until it posts, the ledger still holds the adjustment.
     /// </summary>
     private static PostedPriceCorrection? FindCorrection(Guid journalEntryId, IReadOnlyList<ManualJournalEntryDraftDto> adjustments)
         => adjustments
             .Where(draft => draft.PriorPeriodAdjustmentSource is { } source
                 && source.SourceJournalEntryId == journalEntryId
                 && source.Correction is not { ReverseSides: true }
-                && draft.Status is not (ManualJournalEntryStatusDto.Rejected or ManualJournalEntryStatusDto.Reversed or ManualJournalEntryStatusDto.Rebooked))
+                && draft.Status is not ManualJournalEntryStatusDto.Rejected
+                && !(RecurringJournalSettlement.IsCorrected(draft) && RecurringJournalSettlement.CorrectionIsPosted(draft, adjustments)))
             .Select(static draft => (Draft: draft, Correction: new PostedPriceCorrection(
                 draft.JournalEntryId,
-                draft.Status is ManualJournalEntryStatusDto.Posted or ManualJournalEntryStatusDto.CloseLocked
+                draft.Status is ManualJournalEntryStatusDto.Posted or ManualJournalEntryStatusDto.CloseLocked || RecurringJournalSettlement.IsCorrected(draft)
                     ? PostedPriceCorrectionState.Posted
                     : PostedPriceCorrectionState.InProgress,
                 draft.PriorPeriodAdjustmentSource!.ReversePeriodEndMark,
-                draft.PeriodId)))
+                draft.PeriodId,
+                RecurringJournalSettlement.IsCorrected(draft))))
             .OrderByDescending(static item => item.Correction.State)
             .ThenBy(static item => item.Correction.IsPeriodEndReversal)
             .ThenByDescending(static item => item.Draft.UpdatedAtUtc)
