@@ -725,7 +725,8 @@ public sealed partial class PlaidWorkstationServiceTests
             "operator"));
         var pending = await fixture.Banking.InitiatePaymentAsync(
             fixture.EntityId,
-            new InitiatePaymentRequest(42m, DateOnly.FromDateTime(DateTime.UtcNow), "wire-1", "Plaid transfer test", "USD"));
+            new InitiatePaymentRequest(42m, DateOnly.FromDateTime(DateTime.UtcNow), "wire-1", "Plaid transfer test", "USD",
+                Direction: PaymentDirection.Credit, ExternalBankAccountId: "plaid-account-1"));
 
         var blocked = await fixture.Service.CreateSandboxTransferAsync(new PlaidTransferRequest(
             "item-1",
@@ -924,12 +925,13 @@ public sealed partial class PlaidWorkstationServiceTests
         var fixture = await PlaidFixture.CreateAsync(enableTransfers: true);
         await LinkAccountAsync(fixture);
         await SyncIdentityAsync(fixture);
-        var paymentId = await ApprovedPaymentAsync(fixture);
+        var paymentId = await ApprovedPaymentAsync(fixture, accountId: "someone-elses-account");
 
         var result = await fixture.Service.CreateSandboxTransferAsync(
             TransferRequest(fixture, paymentId) with { PlaidAccountId = "someone-elses-account" });
 
         result.Status.Should().Be(PlaidTransferStatusDto.Blocked);
+        result.Message.Should().Contain("does not belong to the requested Plaid item");
         fixture.Client.AuthorizeCalls.Should().Be(0);
     }
 
@@ -949,11 +951,15 @@ public sealed partial class PlaidWorkstationServiceTests
             SyncInvestments: false,
             SyncIdentity: true));
 
-    private static async Task<Guid> ApprovedPaymentAsync(PlaidFixture fixture)
+    private static async Task<Guid> ApprovedPaymentAsync(
+        PlaidFixture fixture,
+        PaymentDirection? direction = PaymentDirection.Credit,
+        string? accountId = "plaid-account-1")
     {
         var pending = await fixture.Banking.InitiatePaymentAsync(
             fixture.EntityId,
-            new InitiatePaymentRequest(42m, DateOnly.FromDateTime(DateTime.UtcNow), "wire-1", "Plaid transfer test", "USD"));
+            new InitiatePaymentRequest(42m, DateOnly.FromDateTime(DateTime.UtcNow), "wire-1", "Plaid transfer test", "USD",
+                Direction: direction, ExternalBankAccountId: accountId));
         await fixture.Banking.ApprovePaymentAsync(
             pending.PendingPaymentId,
             new ApprovePaymentRequest("approved", "reviewer"));

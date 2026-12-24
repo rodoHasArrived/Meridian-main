@@ -351,7 +351,12 @@ public sealed record PlaidTransferResult(
     PlaidEnvironmentDto? Environment = null,
     string? IdempotencyKey = null,
     decimal? Amount = null,
-    string? Currency = null);
+    string? Currency = null,
+    /// <summary>
+    /// Plaid transfer type sent, or refused: <c>debit</c> pulls money from the external account,
+    /// <c>credit</c> pays into it. Null on records retained before the direction was recorded.
+    /// </summary>
+    string? Direction = null);
 
 /// <summary>
 /// Values Meridian derives for a transfer authorization rather than taking from the operator:
