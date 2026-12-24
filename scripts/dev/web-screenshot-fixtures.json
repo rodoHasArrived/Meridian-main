@@ -2191,6 +2191,127 @@
         "accountingPolicyVersion": "1"
       }
     ],
+    "/api/ledger/fund-fees": {
+      "fundProfileId": "fund-alpha",
+      "ledgerBookId": "00000000-0000-0000-0000-0000000000aa",
+      "currency": "USD",
+      "canManage": true,
+      "canSetUpScheduling": false,
+      "schedulingIssue": null,
+      "schedules": [
+        {
+          "scheduleId": "fund-fee:000000000000000000000000000000aa:management-fee-accrual:20260430:1",
+          "version": 1,
+          "kind": "management-fee-accrual",
+          "entityId": "demo-entity",
+          "cadence": "Monthly",
+          "monthEnd": true,
+          "firstRunOn": "2026-04-30",
+          "lastRunOn": "2026-04-30",
+          "accrueFrom": null,
+          "terms": {
+            "ratePercent": 2.5,
+            "yearBasisDays": 365,
+            "highWaterMark": null,
+            "hurdleAmount": null,
+            "crystallize": false,
+            "annualAmount": null,
+            "expenseId": null
+          },
+          "createdBy": "demo.controller",
+          "createdAtUtc": "2026-05-04T09:10:00Z",
+          "endedBy": "demo.controller",
+          "endedAtUtc": "2026-05-04T09:05:00Z",
+          "endReason": "Rate reduced from 1 May"
+        },
+        {
+          "scheduleId": "fund-fee:000000000000000000000000000000aa:management-fee-accrual:20260531:1",
+          "version": 1,
+          "kind": "management-fee-accrual",
+          "entityId": "demo-entity",
+          "cadence": "Monthly",
+          "monthEnd": true,
+          "firstRunOn": "2026-05-31",
+          "lastRunOn": null,
+          "accrueFrom": "2026-05-01",
+          "terms": {
+            "ratePercent": 2,
+            "yearBasisDays": 365,
+            "highWaterMark": null,
+            "hurdleAmount": null,
+            "crystallize": false,
+            "annualAmount": null,
+            "expenseId": null
+          },
+          "createdBy": "demo.controller",
+          "createdAtUtc": "2026-05-04T09:10:00Z",
+          "endedBy": null,
+          "endedAtUtc": null,
+          "endReason": null
+        },
+        {
+          "scheduleId": "fund-fee:000000000000000000000000000000aa:fund-expense-accrual:20260531:1",
+          "version": 1,
+          "kind": "fund-expense-accrual",
+          "entityId": "demo-entity",
+          "cadence": "Monthly",
+          "monthEnd": true,
+          "firstRunOn": "2026-05-31",
+          "lastRunOn": null,
+          "accrueFrom": null,
+          "terms": {
+            "ratePercent": null,
+            "yearBasisDays": 365,
+            "highWaterMark": null,
+            "hurdleAmount": null,
+            "crystallize": false,
+            "annualAmount": 36500,
+            "expenseId": "audit"
+          },
+          "createdBy": "demo.controller",
+          "createdAtUtc": "2026-05-04T09:10:00Z",
+          "endedBy": null,
+          "endedAtUtc": null,
+          "endReason": null
+        }
+      ],
+      "runs": [
+        {
+          "occurrenceId": "demo-fee-202605",
+          "scheduleId": "fund-fee:000000000000000000000000000000aa:management-fee-accrual:20260531:1",
+          "kind": "management-fee-accrual",
+          "expenseId": null,
+          "effectiveDate": "2026-05-31",
+          "state": "Drafted",
+          "amount": 16986.3,
+          "reduces": false,
+          "basis": "Management fee accrual, 31/365 days; rate 0.02 on net assets 10000000.00 at 2026-04-30, accrual 2026-05-01 to 2026-05-31",
+          "journalEntryId": "demo-fee-journal",
+          "journalStatus": "Draft",
+          "periodId": "11111111-1111-1111-1111-111111111111",
+          "reason": null,
+          "lockOwner": null,
+          "reopenPath": null
+        },
+        {
+          "occurrenceId": "demo-expense-202605",
+          "scheduleId": "fund-fee:000000000000000000000000000000aa:fund-expense-accrual:20260531:1",
+          "kind": "fund-expense-accrual",
+          "expenseId": "audit",
+          "effectiveDate": "2026-05-31",
+          "state": "Drafted",
+          "amount": 3100,
+          "reduces": false,
+          "basis": "Expense accrual audit, 31/365 days; annual amount 36500.00, accrual 2026-05-01 to 2026-05-31",
+          "journalEntryId": "demo-expense-journal",
+          "journalStatus": "Posted",
+          "periodId": "11111111-1111-1111-1111-111111111111",
+          "reason": null,
+          "lockOwner": null,
+          "reopenPath": null
+        }
+      ]
+    },
     "/api/ledger/fixed-assets/depreciation": {
       "fundProfileId": "fund-alpha",
       "ledgerBookId": "00000000-0000-0000-0000-0000000000aa",
@@ -7938,6 +8059,7 @@
       "notices": [],
       "generatedAtUtc": "2026-11-03T00:00:00Z"
     },
+    "/api/workstation/operator/investigations": [],
     "/api/workstation/operator/scope-preference": {
       "defaultScope": null,
       "updatedAt": null
