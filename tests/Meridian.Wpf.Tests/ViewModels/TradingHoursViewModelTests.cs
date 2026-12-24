@@ -137,6 +137,31 @@ public sealed class TradingHoursViewModelTests
     }
 
     [Fact]
+    public void ApplyHolidayReferenceForTests_SeparatesAgreementFromWhatWasNotChecked()
+    {
+        WpfTestThread.Run(() =>
+        {
+            var viewModel = CreateSubject();
+
+            viewModel.ApplyHolidayReferenceForTests(new CalendarReferenceCheck
+            {
+                Source = "QuantConnect LEAN exchange hours",
+                Status = "Agrees",
+                ComparedThrough = "2026-12-31",
+                Differences = [new() { From = "2026-12-07", Through = "2026-12-31", Detail = "overnight differs." }]
+            });
+            viewModel.HolidayReferenceText.Should().Contain("match QuantConnect LEAN exchange hours through 2026-12-31")
+                .And.Contain("2026-12-07 to 2026-12-31: overnight differs.");
+
+            viewModel.ApplyHolidayReferenceForTests(new CalendarReferenceCheck { Source = "LEAN", Status = "NotCovered" });
+            viewModel.HolidayReferenceText.Should().StartWith("Not checked").And.NotContain("match");
+
+            viewModel.ApplyHolidayReferenceForTests(null);
+            viewModel.HolidayReferenceText.Should().BeEmpty();
+        });
+    }
+
+    [Fact]
     public void TradingHoursPageSource_BindsSessionBriefing()
     {
         var xaml = File.ReadAllText(GetRepositoryFilePath(@"src\Meridian.Wpf\Views\TradingHoursPage.xaml"));
@@ -158,6 +183,7 @@ public sealed class TradingHoursViewModelTests
         xaml.Should().Contain("{Binding IsHolidayEmptyStateVisible");
         xaml.Should().Contain("{Binding HolidayEmptyStateTitle}");
         xaml.Should().Contain("{Binding HolidayEmptyStateDetail}");
+        xaml.Should().Contain("{Binding HolidayReferenceText}");
     }
 
     private static TradingHoursViewModel CreateSubject() =>

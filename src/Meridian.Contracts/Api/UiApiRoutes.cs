@@ -1024,6 +1024,7 @@ public static class UiApiRoutes
     public const string SetupAssistantUpgradeReadiness = "/api/workstation/setup-assistant/upgrade-readiness";
     public const string SetupAssistantDataRootPreview = "/api/workstation/setup-assistant/data-root/preview";
     public const string SetupAssistantDataRoot = "/api/workstation/setup-assistant/data-root";
+    public const string SetupAssistantGeneratedPrices = "/api/workstation/setup-assistant/generated-prices";
     public const string WorkstationFeatureCapabilities = "/api/workstation/settings/feature-capabilities";
     public const string WorkstationFeatureCapabilityByKey = "/api/workstation/settings/feature-capabilities/{capabilityKey}";
     public const string WorkstationFinancialRecordExplorer = "/api/workstation/financial-record-explorers/{explorerId}";

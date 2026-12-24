@@ -368,7 +368,7 @@ public sealed class SetupAssistantUpgradeReadinessTests
         [],
         new SetupSchemaEvidence(false, false, false),
         "synthetic",
-        new SetupBrokerageEvidence("paper", false));
+        new SetupBrokerageEvidence("paper", false, new(SetupPaperOrderState.Admitted)));
 
     private static PostgresMigrationRunner Runner(
         MigrationDriftPolicy policy = MigrationDriftPolicy.Throw,
@@ -411,7 +411,7 @@ public sealed class SetupAssistantUpgradeReadinessTests
         new(
             config.CoreStore,
             new ServiceCollection().BuildServiceProvider(),
-            () => new SetupBrokerageEvidence("paper", false),
+            () => new SetupBrokerageEvidence("paper", false, new(SetupPaperOrderState.Admitted)),
             null,
             () => new PersistenceStatusSnapshot(PersistenceStatusSnapshot.None, [], []),
             TimeSpan.FromSeconds(5),
