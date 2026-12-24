@@ -119,7 +119,12 @@ row lists only the values selected from the grid.
 1. Check coverage first. Each window trains on earlier data and tests on the next period.
    Test periods cannot overlap. A step longer than the test period leaves gaps. The last
    test can be shorter. Each period starts with fresh capital, positions and indicator
-   history. Short tests can therefore miss trades.
+   history. Short tests can therefore miss trades. An API caller can set `embargoDays` on
+   the study or record request to leave that many calendar days unused between each
+   training period and its test period. Use at least the strategy's holding period or
+   longest lookback so a position or rolling series formed in training cannot carry into
+   the test. The saved record keeps the embargo, and a record with no embargo reads as
+   zero. The Strategy Builder screen does not offer the field yet.
 2. Inspect the training choices. Selection uses the highest finite training objective on
    observed trading days, keeping the first tie. Failed runs, missing scores and empty
    periods can shrink the choice set. The chart and means use only pairs with both scores
