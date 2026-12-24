@@ -475,6 +475,7 @@ public static class UiApiRoutes
     public const string SecurityMasterContracts = "/api/security-master/{securityId:guid}/contracts";
     public const string SecurityMasterOtcMasterAgreements = "/api/security-master/otc/master-agreements";
     public const string SecurityMasterOtcMasterAgreement = "/api/security-master/otc/master-agreements/{agreementId:guid}";
+    public const string SecurityMasterOtcCounterpartyConcentration = "/api/security-master/otc/counterparty-concentration";
     public const string SecurityMasterOtcCollateralAgreements = "/api/security-master/otc/collateral-agreements";
     public const string SecurityMasterOtcCollateralAgreement = "/api/security-master/otc/collateral-agreements/{collateralAgreementId:guid}";
     public const string SecurityMasterOtcNettingSets = "/api/security-master/otc/netting-sets";
@@ -1627,6 +1628,12 @@ public static class UiApiRoutes
     public const string FundStructureSetupDraftValidate = "/api/fund-structure/setup-drafts/validate";
     public const string FundStructureSetupDraftCreate = "/api/fund-structure/setup-drafts/create";
     public const string FundStructureLegalEntityProfile = "/api/fund-structure/entities/{entityId}";
+    public const string FundStructureEntityMasterLink = "/api/fund-structure/entities/{entityId:guid}/entity-master-link";
+    public const string FundStructureEntityMasterMergerProposal = "/api/fund-structure/entities/{entityId:guid}/entity-master-link/merger-proposals";
+    public const string FundStructureEntityMasterLinkProposals = "/api/fund-structure/entity-master-link-proposals";
+    public const string FundStructureEntityMasterLinkProposalConfirm = "/api/fund-structure/entity-master-link-proposals/{proposalId:guid}/confirm";
+    public const string FundStructureEntityMasterLinkProposalReject = "/api/fund-structure/entity-master-link-proposals/{proposalId:guid}/reject";
+    public const string FundStructureEntityMasterDivergence = "/api/fund-structure/entity-master-divergence";
     public const string FundStructureLedgerMappingAssignments = "/api/fund-structure/ledger-mapping-assignments";
     public const string FundStructureNavComparison = "/api/fund-structure/nav-comparison";
     public const string FundStructureNavTrend = "/api/fund-structure/nav-trend";

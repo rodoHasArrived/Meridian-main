@@ -37,6 +37,8 @@ public static class IntercompanyEntityServiceRegistration
             services.TryAddSingleton<IEntityLifecycleStore, PostgresEntityLifecycleStore>();
             services.TryAddSingleton<IIntercompanyAccountingArrangementStore, PostgresIntercompanyAccountingArrangementStore>();
             services.TryAddSingleton<IIntercompanyRateFixingStore, PostgresIntercompanyRateFixingStore>();
+            services.TryAddSingleton<IEntityMasterLinkStore>(sp => new PostgresEntityMasterLinkStore(
+                sp.GetRequiredService<FundStructureStoreOptions>(), sp.GetRequiredService<IFundScopeTenantAccessor>()));
         }
         else
         {
@@ -46,6 +48,8 @@ public static class IntercompanyEntityServiceRegistration
                 Path.Combine(Root(sp), "governance", "intercompany-accounting-arrangements")));
             services.TryAddSingleton<IIntercompanyRateFixingStore>(sp => new FileIntercompanyRateFixingStore(
                 Path.Combine(Root(sp), "governance", "intercompany-rate-fixings"), sp.GetRequiredService<IFundScopeTenantAccessor>()));
+            services.TryAddSingleton<IEntityMasterLinkStore>(sp => new FileEntityMasterLinkStore(
+                Path.Combine(Root(sp), "governance", "entity-master-links"), sp.GetRequiredService<IFundScopeTenantAccessor>()));
         }
 
         if (hasLedgerDatabase)
@@ -176,6 +180,22 @@ public static class IntercompanyEntityServiceRegistration
             sp.GetService<IIntercompanyObligationHorizonStore>() is { } horizons
                 ? new IntercompanyObligationHorizonService(horizons, sp.GetService<TimeProvider>()) : null!);
         services.TryAddSingleton<IEntityLifecycleService, EntityLifecycleService>();
+        // ADR-033 stage 2: audited entity-master links, merger proposals and the divergence report. Identity only;
+        // no posting path depends on it.
+        services.TryAddSingleton<EntityMasterLinkService>(sp =>
+            sp.GetService<Meridian.Contracts.EntityMaster.IEntityMasterStore>() is { } entityMaster
+                ? new EntityMasterLinkService(
+                    sp.GetRequiredService<IFundStructureService>(),
+                    sp.GetRequiredService<IEntityLifecycleStore>(),
+                    sp.GetRequiredService<IEntityMasterLinkStore>(),
+                    entityMaster,
+                    sp.GetRequiredService<IFundScopeTenantAccessor>(),
+                    sp.GetService<Meridian.Application.SecurityMaster.ISecurityMasterGovernanceRequirements>() is { } governance
+                        ? () => governance.Current.RequireIndependentReviewer
+                        : null,
+                    sp.GetService<TimeProvider>(),
+                    sp.GetService<Microsoft.Extensions.Logging.ILogger<EntityMasterLinkService>>())
+                : null!);
 
         if (hasLedgerDatabase)
         {
