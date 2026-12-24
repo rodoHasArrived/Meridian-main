@@ -101,11 +101,31 @@ each, so a task in these areas returns docs, a start symbol and a skill instead 
 | `ci-workflows` | Red checks, workflows, ratchets | CI governance changes require human review. |
 | `documentation` | Docs, generated docs, assistant guidance | Change the generator or source, not a generated output. |
 | `test-writing` | Missing coverage, flaky tests, fixtures | A run that executed zero tests is not evidence. |
+| `security-master` | Security identity, identifiers, asset packs, corporate-action cases | An identifier is not an identity; an announced corporate action is not a posted one. |
+| `direct-lending` | Loan and facility servicing, accruals, servicer statements | A financing liability is not economic exposure; nothing here authorizes a drawdown or repayment. |
+| `portfolio-records` | Positions, holdings, account records, broker and margin snapshots | A broker-reported balance is not a reconciled balance; a missing value is not zero. |
+| `entities-identity` | Fund structure, legal entities, roles, sessions, scoped access | A permitted role does not approve an individual action. |
+| `audit-evidence` | Evidence packets, audit hashes, compliance checks | Reading or exporting evidence approves nothing. |
+| `data-integration` | ETL, canonicalization, data quality and SLA monitoring | Report a gap as a gap. |
+| `portfolio-optimization` | Optimizer, allocation, cash-flow matching, lot relief | An optimal solution is a proposal, not an order. |
+| `operator-workflows` | Workflow definitions, operator actions, runbooks | An available step is not a permitted one. |
+| `platform-runtime` | Runtime mode, scheduling, trading calendar, cluster leases | none |
+
+Every `src/` project belongs to a subsystem, and
+`tests/scripts/test_ai_navigation_completeness.py` fails when a new one does not. Give a new
+project a `PROJECT_SEEDS` entry, or name its source-registry module in `FINANCIAL_ROUTES`.
 
 Routing is literal keyword matching. `tests/scripts/fixtures/ai-navigation-routing.json` records the
 expected subsystem and route for representative tasks, including ones that must return no route,
 and both the Python consumer and the MCP `route_task` tool are tested against it. Add a case there
-when adding a route or keyword. Lending and portfolio-record tasks still have no dedicated route.
+when adding a route or keyword; a case may list `targetFiles`.
+
+A route is chosen on its own evidence: a keyword in the task, a target file under one of the
+route's `startPaths`, or a target file under one of its start projects when the route also claims
+the chosen subsystem. Sharing a subsystem is not evidence, because several routes share one. A
+keyword-less task in such a subsystem returns the subsystem and no route. `startPaths` name the
+owning folders when the work lives inside a project several routes start from, such as
+`src/Meridian.Application/SecurityMaster`.
 
 Validate navigation changes with deterministic synthetic workspaces, current-source assertions,
 and checks that committed source edges and route payloads match the generator. Volatile timestamps

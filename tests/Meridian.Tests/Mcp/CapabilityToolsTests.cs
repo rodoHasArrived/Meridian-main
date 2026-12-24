@@ -31,7 +31,7 @@ public sealed class CapabilityToolsTests
         await tools.GetBacktestSupportAsync();
         await tools.GetBacktestSupportAsync(" AAPL,ESZ6 ");
         await tools.GetMultiAssetCoverageAsync();
-        await tools.GetMultiAssetCoverageAsync(fundAccountId: " acct-7 ", entity: "Fund I LP", assetClass: "Bond");
+        await tools.GetMultiAssetCoverageAsync(fundAccountId: " {6F1D2A8E-3C4B-4B8E-9A51-0C2D7E3F9B10} ", entity: "Fund I LP", assetClass: "Bond");
 
         handler.Requests.Should().OnlyContain(request => request.Method == HttpMethod.Get);
         handler.Requests.Should().OnlyContain(request => request.Cookie.StartsWith("mdc-session=", StringComparison.Ordinal));
@@ -44,7 +44,7 @@ public sealed class CapabilityToolsTests
             "/api/workstation/strategy/backtest-support",
             "/api/workstation/strategy/backtest-support?symbols=AAPL%2CESZ6",
             "/api/workstation/portfolio/multi-asset-coverage",
-            "/api/workstation/portfolio/multi-asset-coverage?fundAccountId=acct-7&entity=Fund%20I%20LP&assetClass=Bond");
+            "/api/workstation/portfolio/multi-asset-coverage?fundAccountId=6f1d2a8e-3c4b-4b8e-9a51-0c2d7e3f9b10&entity=Fund%20I%20LP&assetClass=Bond");
     }
 
     [Fact]
@@ -57,6 +57,23 @@ public sealed class CapabilityToolsTests
             CapabilityTools.InstrumentAvailabilityRoute,
             CapabilityTools.BacktestSupportRoute,
             CapabilityTools.MultiAssetCoverageRoute]);
+    }
+
+    [Theory]
+    [InlineData("FA-1")]
+    [InlineData("acct-7")]
+    [InlineData("00000000-0000-0000-0000-000000000000")]
+    public async Task Coverage_RefusesAFundAccountThatIsNotAGuid_WithoutCallingTheServer(string fundAccountId)
+    {
+        // The host answers 200 with no account evidence for an identifier it cannot parse, so the
+        // answer would read as coverage scoped to an account that was never looked up.
+        var handler = new RecordingHandler(HttpStatusCode.OK, "{}");
+        var tools = new CapabilityTools(CreateClient(handler));
+
+        (await Assert.ThrowsAsync<ArgumentException>(() => tools.GetMultiAssetCoverageAsync(fundAccountId: fundAccountId)))
+            .ParamName.Should().Be("fundAccountId");
+
+        handler.Requests.Should().BeEmpty();
     }
 
     [Fact]

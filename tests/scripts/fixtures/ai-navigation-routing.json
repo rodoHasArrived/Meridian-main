@@ -157,7 +157,95 @@
     "task": "lending facility drawdown interest accrual",
     "subsystem": null,
     "subsystemScore": null,
+    "route": "direct-lending",
+    "routeScore": 16
+  },
+  {
+    "task": "fix null check",
+    "targetFiles": [
+      "src/Meridian.Wpf/ViewModels/ShellViewModel.cs"
+    ],
+    "subsystem": "workstation-ui",
+    "subsystemScore": 15,
+    "route": "wpf-workflow",
+    "routeScore": 5
+  },
+  {
+    "task": "fix null check",
+    "targetFiles": [
+      "src/Meridian.Risk/RiskRule.cs"
+    ],
+    "subsystem": "execution-risk",
+    "subsystemScore": 15,
+    "route": "pre-trade-risk",
+    "routeScore": 5
+  },
+  {
+    "task": "options chain greeks pricing",
+    "targetFiles": [],
+    "subsystem": "domain-ledger-fsharp",
+    "subsystemScore": 3,
     "route": null,
     "routeScore": null
+  },
+  {
+    "task": "add a corporate action stock split adjustment",
+    "targetFiles": [],
+    "subsystem": null,
+    "subsystemScore": null,
+    "route": "security-master",
+    "routeScore": 8
+  },
+  {
+    "task": "direct lending facility drawdown accrual",
+    "targetFiles": [],
+    "subsystem": "domain-ledger-fsharp",
+    "subsystemScore": 3,
+    "route": "direct-lending",
+    "routeScore": 23
+  },
+  {
+    "task": "tidy naming",
+    "targetFiles": [
+      "src/Meridian.Application/SecurityMaster/SecurityMasterService.cs"
+    ],
+    "subsystem": "host-shell",
+    "subsystemScore": 15,
+    "route": "security-master",
+    "routeScore": 8
+  },
+  {
+    "task": "tidy naming",
+    "targetFiles": [
+      "src/Meridian.Application/Pipeline/EventPipeline.cs"
+    ],
+    "subsystem": "host-shell",
+    "subsystemScore": 15,
+    "route": null,
+    "routeScore": null
+  },
+  {
+    "task": "reconcile bank statement breaks",
+    "targetFiles": [],
+    "subsystem": "accounting-operations",
+    "subsystemScore": 6,
+    "route": "accounting-operations",
+    "routeScore": 11
+  },
+  {
+    "task": "fix portfolio position aggregation",
+    "targetFiles": [],
+    "subsystem": "portfolio-records",
+    "subsystemScore": 6,
+    "route": "portfolio-records",
+    "routeScore": 11
+  },
+  {
+    "task": "scoped access for a legal entity",
+    "targetFiles": [],
+    "subsystem": "entities-identity",
+    "subsystemScore": 6,
+    "route": "entities-identity",
+    "routeScore": 11
   }
 ]
