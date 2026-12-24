@@ -151,6 +151,102 @@ public sealed class CompositeSinkBacklogTests : IDisposable
         composite.GetSinkHealthReport()[1].UndeliveredEvents.Should().Be(1);
     }
 
+    [Fact]
+    public async Task AChildThatAcceptsAppendsButCannotFlush_OpensItsCircuitAndStopsBlockingTheOthers()
+    {
+        var healthy = new MemorySink();
+        var flaky = new OutageSink { FlushDown = true };
+        await using var composite = Create(healthy, flaky, maxConsecutiveFailures: 3);
+
+        // Appends keep succeeding between the failed flushes and must not clear the count.
+        for (var i = 1; i <= 3; i++)
+        {
+            await AppendAsync(composite, i, i);
+            await Assert.ThrowsAsync<AggregateException>(() => composite.FlushAsync());
+        }
+
+        await AppendAsync(composite, 4, 4);
+        await composite.FlushAsync();
+
+        flaky.FlushAttempts.Should().Be(3, "an open circuit is not flushed");
+        healthy.Flushed.Should().Equal(1, 2, 3, 4);
+        composite.FailedSinkCount.Should().Be(1);
+        composite.GetSinkHealthReport()[1].UndeliveredEvents.Should().Be(4);
+
+        flaky.FlushDown = false;
+        _clock.Advance(CircuitReset);
+        await composite.FlushAsync();
+
+        flaky.Flushed.Should().BeEquivalentTo([1, 2, 3, 4]).And.OnlyHaveUniqueItems();
+        composite.HealthySinkCount.Should().Be(2);
+        composite.GetSinkHealthReport()[1].UndeliveredEvents.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task AFaultSharedByEverySink_OpensNoCircuit_SoWritesResumeAsSoonAsItClears()
+    {
+        var first = new OutageSink { FlushDown = true };
+        var second = new OutageSink { FlushDown = true };
+        await using var composite = Create(first, second, maxConsecutiveFailures: 2);
+        await AppendAsync(composite, 1, 3);
+        for (var i = 0; i < 6; i++)
+            await Assert.ThrowsAsync<AggregateException>(() => composite.FlushAsync());
+
+        composite.FailedSinkCount.Should().Be(0);
+        first.FlushDown = second.FlushDown = false;
+        await composite.FlushAsync();
+
+        first.Flushed.Should().Equal(1, 2, 3);
+        second.Flushed.Should().Equal(1, 2, 3);
+    }
+
+    [Fact]
+    public async Task EventsAChildCouldNotFlush_SurviveARestart()
+    {
+        await using (var composite = Create(new MemorySink(), new OutageSink { FlushDown = true }))
+        {
+            await AppendAsync(composite, 1, 3);
+            await Assert.ThrowsAsync<AggregateException>(() => composite.FlushAsync());
+            await composite.FlushAsync();
+        }
+
+        var recovered = new OutageSink();
+        await using var restarted = Create(new MemorySink(), recovered);
+        await restarted.RecoverAsync();
+
+        recovered.Flushed.Should().BeEquivalentTo([1, 2, 3]);
+    }
+
+    [Fact]
+    public async Task AFailedProbeFlush_ReopensTheCircuitAtOnce()
+    {
+        var flaky = new OutageSink { FlushDown = true };
+        await using var composite = Create(new MemorySink(), flaky, maxConsecutiveFailures: 2);
+        await AppendAsync(composite, 1, 1);
+        await Assert.ThrowsAsync<AggregateException>(() => composite.FlushAsync());
+        await Assert.ThrowsAsync<AggregateException>(() => composite.FlushAsync());
+        composite.FailedSinkCount.Should().Be(1);
+
+        _clock.Advance(CircuitReset);
+        await AppendAsync(composite, 2, 2);
+        await Assert.ThrowsAsync<AggregateException>(() => composite.FlushAsync());
+
+        composite.FailedSinkCount.Should().Be(1, "one failed probe is enough");
+        await composite.FlushAsync();
+        composite.GetSinkHealthReport()[1].UndeliveredEvents.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task WithoutABacklog_AFlushFailureKeepsFailing_BecauseNothingRecordsTheEvents()
+    {
+        await using var composite = new CompositeSink(
+            [new MemorySink(), new OutageSink { FlushDown = true }], maxConsecutiveFailures: 1, timeProvider: _clock);
+        await AppendAsync(composite, 1, 1);
+
+        for (var i = 0; i < 3; i++)
+            await Assert.ThrowsAsync<AggregateException>(() => composite.FlushAsync());
+    }
+
     private CompositeSink Create(IStorageSink healthy, IStorageSink flaky, int maxConsecutiveFailures = 1) =>
         new([healthy, flaky], maxConsecutiveFailures: maxConsecutiveFailures, circuitResetTimeout: CircuitReset,
             timeProvider: _clock, backlogDirectory: Path.Combine(_root, "backlog"));
@@ -211,6 +307,10 @@ public sealed class CompositeSinkBacklogTests : IDisposable
 
         public long Refuses { get; init; }
 
+        public bool FlushDown { get; set; }
+
+        public int FlushAttempts { get; private set; }
+
         public List<long> Flushed => _memory.Flushed;
 
         public async ValueTask AppendAsync(MarketEvent evt, CancellationToken ct = default)
@@ -220,7 +320,11 @@ public sealed class CompositeSinkBacklogTests : IDisposable
             await _memory.AppendAsync(evt, ct);
         }
 
-        public Task FlushAsync(CancellationToken ct = default) => _memory.FlushAsync(ct);
+        public Task FlushAsync(CancellationToken ct = default)
+        {
+            FlushAttempts++;
+            return FlushDown ? Task.FromException(new IOException("synthetic flush outage")) : _memory.FlushAsync(ct);
+        }
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
