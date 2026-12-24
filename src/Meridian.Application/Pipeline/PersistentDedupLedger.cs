@@ -748,7 +748,7 @@ public sealed class PersistentDedupLedger : IDedupStore, IAsyncDisposable
 
     private static string CreateTradeKey(string prefix, Contracts.Domain.Models.Trade trade)
     {
-        if (trade.Origin is not null || trade.ExactSize.HasValue)
+        if (trade.Origin is not null || trade.ExactSize.HasValue || trade.ArrivalId is not null)
             return prefix + "native:" + trade.NativeIdentity();
         Span<byte> hashBuf = stackalloc byte[32];
         HashTradeIdentityCore(trade, hashBuf);

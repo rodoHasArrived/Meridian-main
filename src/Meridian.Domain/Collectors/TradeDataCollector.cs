@@ -272,6 +272,7 @@ public sealed partial class TradeDataCollector
             RawConditions: update.RawConditions)
         {
             ExactSize = update.ExactSize,
+            ArrivalId = update.ArrivalId,
             Origin = update.Origin
         };
 
@@ -298,7 +299,7 @@ public sealed partial class TradeDataCollector
         var stats = state.RegisterTradeAndBuildStats(trade, trade.Timestamp, symbol, trade.SequenceNumber, trade.StreamId, trade.Venue);
         _recentTrades.GetOrAdd(symbolId, _ => new RecentTradeRing(MaxRecentTrades)).Add(trade);
         _sessionStats?.OnTrade(symbol, trade.Price, trade.Quantity, trade.Timestamp, tradeDate);
-        PublishOrderFlow(stats, source, trade.Origin is not null || trade.ExactSize.HasValue ? trade.NativeIdentity() : null);
+        PublishOrderFlow(stats, source, trade.Origin is not null || trade.ExactSize.HasValue || trade.ArrivalId is not null ? trade.NativeIdentity() : null);
     }
 
     private void PublishOrderFlow(OrderFlowStatistics stats, string source, string? causeId)
