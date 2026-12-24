@@ -181,6 +181,8 @@ stay pending. Add this to the fill-posting settings and restart the host:
 - `FinancialAccountId` is the Meridian fund account the orders were placed for.
 - List every long equity lot held at `AsOf`. **A symbol you leave out is declared flat.** An empty
   `Lots` list declares an account with no holdings.
+- Use the ticker each holding had at `AsOf`. If it is renamed later, the Security Master's ticker
+  history links its lots to the new ticker.
 - `CostBasis` is the total cost of the lot, not the price per share.
 - Fills at or before `AsOf` are treated as already included and are not posted.
 - The declaration supplies cost only. It does not post an opening journal, so book the opening cash and
@@ -193,7 +195,10 @@ pending, with the reason in the handoff status:
 - options, crypto, bonds, futures and non-USD securities;
 - a fill older than a sale that has already posted;
 - a sale after a spin-off, merger, return of capital or similar event;
-- any later fill in the same account and symbol as an unresolved one.
+- any later fill in the same account and security as an unresolved one, also after a ticker change;
+- a fill that a declared ticker might belong to, because the Security Master does not show which
+  security held that ticker at `AsOf`. While a declared ticker is unknown, this includes fills in every
+  security that has no declared lots. Record the missing security or ticker history to clear them.
 
 To add a holding you left out, add its lots and restart; the waiting fills then post. To correct lots
 that fills have already used, declare the whole account again with an `AsOf` later than its last fill.

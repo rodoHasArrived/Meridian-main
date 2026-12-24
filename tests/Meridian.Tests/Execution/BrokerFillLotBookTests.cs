@@ -142,6 +142,172 @@ public sealed class BrokerFillLotBookTests
         (await host.LedgerAsync()).GetBalance(LedgerAccounts.RealizedGainFor(Account)).Should().Be(100m);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RenamedSecurity_KeepsTheLotsDeclaredUnderItsOldTicker(bool oldTickerFillFirst)
+    {
+        await using var host = new BrokerFillLedgerHarness(Declare(Lot(10m, 1_000m, "FB")));
+        host.Rename("FB", "META", Start.AddDays(1), oldTickerFrom: Start.AddYears(-10));
+
+        if (oldTickerFillFirst)
+            await host.PostAsync(Fill(OrderSide.Buy, 5m, 150m, 1, symbol: "FB"));
+        await host.PostAsync(
+            Fill(OrderSide.Buy, 5m, 150m, 47, symbol: "META"),
+            Fill(OrderSide.Sell, 10m, 160m, 48, symbol: "META"));
+
+        (await host.PendingAsync()).Should().BeEmpty();
+        // The declared shares cost 100 each; the purchases after them cost 150.
+        (await host.LedgerAsync()).GetBalance(LedgerAccounts.RealizedGainFor(Account)).Should().Be(600m);
+    }
+
+    [Fact]
+    public async Task RenamedSecurity_KeepsItsLotsWhenItWasEnteredAfterTheDeclaration()
+    {
+        await using var host = new BrokerFillLedgerHarness(Declare(Lot(10m, 1_000m, "FB")));
+        host.Rename("FB", "META", Start.AddDays(1), oldTickerFrom: Start.AddMinutes(30));
+
+        await host.PostAsync(Fill(OrderSide.Sell, 10m, 160m, 48, symbol: "META"));
+
+        (await host.PendingAsync()).Should().BeEmpty();
+        (await host.LedgerAsync()).GetBalance(LedgerAccounts.RealizedGainFor(Account)).Should().Be(600m);
+    }
+
+    [Fact]
+    public async Task RenameMissingFromTheSecurityMaster_HoldsTheFillsUntilTheOldTickerIsRecorded()
+    {
+        await using var host = new BrokerFillLedgerHarness(Declare(Lot(10m, 1_000m, "FB")));
+        host.Tickers.Clear();
+        host.Tickers.Add(new("META", host.SecurityId, Start.AddDays(1)));
+
+        await host.PostAsync(
+            Fill(OrderSide.Buy, 5m, 150m, 47, symbol: "META"),
+            Fill(OrderSide.Sell, 5m, 160m, 48, symbol: "META"));
+
+        var pending = await host.PendingAsync();
+        pending.Should().HaveCount(2);
+        pending[0].LastFailure.Should().Contain("does not show which security held the declared ticker FB");
+        (await host.LedgerAsync()).Journal.Should().BeEmpty();
+
+        host.Rename("FB", "META", Start.AddDays(1), oldTickerFrom: Start.AddYears(-10));
+        await host.PostAsync();
+
+        (await host.PendingAsync()).Should().BeEmpty();
+        (await host.LedgerAsync()).GetBalance(LedgerAccounts.RealizedGainFor(Account)).Should().Be(300m);
+    }
+
+    [Theory]
+    [InlineData("other-owner", "more shares than the known lots hold")]
+    [InlineData("owner-unknown", "declared ticker META")]
+    [InlineData("window-ignores-change", "declared ticker META")]
+    [InlineData("entered-after-change", "declared ticker META")]
+    public async Task TickerTakenOverAfterTheDeclaration_DoesNotTakeTheFormerHoldersLots(string history, string reason)
+    {
+        await using var host = new BrokerFillLedgerHarness(Declare(Lot(10m, 1_000m, "META")));
+        host.Rename("FB", "META", Start.AddDays(1), oldTickerFrom: Start.AddYears(-10));
+        switch (history)
+        {
+            case "other-owner":
+                host.Tickers.Add(new("META", Guid.NewGuid(), Start.AddYears(-5), Start.AddDays(1)));
+                break;
+            case "window-ignores-change":
+                host.Tickers.Clear();
+                host.Tickers.Add(new("META", host.SecurityId, Start.AddYears(-10)));
+                break;
+            case "entered-after-change":
+                host.Tickers.Clear();
+                host.Tickers.Add(new("META", host.SecurityId, Start.AddDays(1).AddHours(2)));
+                break;
+        }
+
+        await host.PostAsync(Fill(OrderSide.Sell, 10m, 160m, 48, symbol: "META"));
+
+        (await host.PendingAsync()).Should().ContainSingle().Which.LastFailure.Should().Contain(reason);
+        (await host.LedgerAsync()).Journal.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HeldFill_BlocksLaterFillsUnderTheNewTickerAcrossARestart(bool securityWasKnown)
+    {
+        await using var host = new BrokerFillLedgerHarness(Declare(Lot(4m, 400m, "FB"), Lot(6m, 900m, "FB")));
+        host.Rename("FB", "META", Start.AddDays(1), oldTickerFrom: Start.AddYears(-10));
+        var first = Fill(OrderSide.Sell, 4m, 110m, 1, symbol: "FB");
+        var second = Fill(OrderSide.Sell, 6m, 160m, 48, symbol: "META");
+        await using (var book = host.OpenBook())
+        {
+            if (securityWasKnown)
+            {
+                host.LookupFailure = new IOException("Security Master unavailable");
+                await book.Invoking(value => value.ResolveAsync(first, host.SecurityId)).Should().ThrowAsync<IOException>();
+                host.LookupFailure = null;
+            }
+            else
+            {
+                // Writes the record exactly as it was before the security was retained with it.
+                await book.HoldAsync(first);
+            }
+        }
+
+        await using (var book = host.OpenBook())
+        {
+            await book.Invoking(value => value.ResolveAsync(second, host.SecurityId))
+                .Should().ThrowAsync<InvalidDataException>().WithMessage($"*earlier fill '{first.FillId:D}'*");
+            (await book.ResolveAsync(first, host.SecurityId)).RealizedPnl.Should().Be(40m);
+            (await book.ResolveAsync(second, host.SecurityId)).RealizedPnl.Should().Be(60m);
+        }
+    }
+
+    [Fact]
+    public async Task HeldFillsAtTheSameInstant_ClearInAcceptanceOrderAfterLotsAreAddedAndTheHostRestarts()
+    {
+        await using var host = new BrokerFillLedgerHarness(Declare());
+        var first = Fill(OrderSide.Sell, 4m, 110m, 1);
+        var second = Fill(OrderSide.Sell, 6m, 160m, 1);
+        var third = Fill(OrderSide.Sell, 2m, 200m, 1);
+        await host.PostAsync(first, second, third);
+        await host.PostAsync();
+
+        var pending = await host.PendingAsync();
+        pending.Should().HaveCount(3);
+        pending[0].LastFailure.Should().Contain("more shares than the known lots hold");
+        pending[1].LastFailure.Should().Contain($"earlier fill '{first.FillId:D}'");
+        pending[2].LastFailure.Should().Contain($"earlier fill '{first.FillId:D}'");
+
+        host.Options = Declare(Lot(4m, 400m), Lot(6m, 900m), Lot(2m, 360m));
+        await host.PostAsync();
+
+        (await host.PendingAsync()).Should().BeEmpty();
+        var ledger = await host.LedgerAsync();
+        ledger.Journal.Should().HaveCount(3);
+        ledger.GetBalance(LedgerAccounts.RealizedGainFor(Account)).Should().Be(40m + 60m + 40m);
+    }
+
+    [Fact]
+    public async Task HoldOrder_SurvivesARestartAndALaterRecordOfTheSameHold()
+    {
+        await using var host = new BrokerFillLedgerHarness(Declare(Lot(4m, 400m), Lot(6m, 900m)));
+        var first = Fill(OrderSide.Sell, 4m, 110m, 1);
+        var second = Fill(OrderSide.Sell, 6m, 160m, 1);
+        await using (var book = host.OpenBook())
+        {
+            await book.HoldAsync(first);
+            await book.HoldAsync(second);
+            host.LookupFailure = new IOException("Security Master unavailable");
+            await book.Invoking(value => value.ResolveAsync(first, host.SecurityId)).Should().ThrowAsync<IOException>();
+            host.LookupFailure = null;
+        }
+
+        await using (var book = host.OpenBook())
+        {
+            await book.Invoking(value => value.ResolveAsync(second, host.SecurityId))
+                .Should().ThrowAsync<InvalidDataException>().WithMessage($"*earlier fill '{first.FillId:D}'*");
+            (await book.ResolveAsync(first, host.SecurityId)).RealizedPnl.Should().Be(40m);
+            (await book.ResolveAsync(second, host.SecurityId)).RealizedPnl.Should().Be(60m);
+        }
+    }
+
     [Fact]
     public async Task FillOlderThanAnAlreadyPostedSale_StaysPending()
     {
@@ -262,12 +428,12 @@ public sealed class BrokerFillLotBookTests
         Accounts = [new BrokerAccountOpeningLots { FinancialAccountId = Account, AsOf = asOf, Lots = [.. lots] }]
     };
 
-    private static BrokerOpeningLot Lot(decimal quantity, decimal cost)
-        => new() { Symbol = "AAPL", Quantity = quantity, CostBasis = cost, AcquiredAt = Start.AddYears(-1) };
+    private static BrokerOpeningLot Lot(decimal quantity, decimal cost, string symbol = "AAPL")
+        => new() { Symbol = symbol, Quantity = quantity, CostBasis = cost, AcquiredAt = Start.AddYears(-1) };
 
     // What the order processor publishes for a live fill: evidence version one, no evidence.
-    private static TradeExecutedEvent Fill(OrderSide side, decimal quantity, decimal price, int hours, decimal commission = 0m)
-        => new(Guid.NewGuid(), $"order-{hours}", "AAPL", side, quantity, price, commission, 0m, 0m, Start.AddHours(hours), Account)
+    private static TradeExecutedEvent Fill(OrderSide side, decimal quantity, decimal price, int hours, decimal commission = 0m, string symbol = "AAPL")
+        => new(Guid.NewGuid(), $"order-{hours}", symbol, side, quantity, price, commission, 0m, 0m, Start.AddHours(hours), Account)
         {
             AccountingEvidenceVersion = 1
         };
@@ -290,8 +456,17 @@ internal sealed class BrokerFillLedgerHarness : IAsyncDisposable
         Options = options;
         using var empty = JsonDocument.Parse("{}");
         var terms = empty.RootElement.Clone();
-        _securities.GetByIdAsync(SecurityId, Arg.Any<CancellationToken>()).Returns(new SecurityDetailDto(SecurityId, assetClass,
-            SecurityStatusDto.Active, "Apple", "USD", terms, terms, [], [], 1, DateTimeOffset.MinValue, null));
+        _securities.GetByIdAsync(SecurityId, Arg.Any<CancellationToken>()).Returns(_ => new SecurityDetailDto(SecurityId, assetClass,
+            SecurityStatusDto.Active, "Apple", "USD", terms, terms, [], [], 1, DateTimeOffset.MinValue, null)
+        {
+            Identifiers = [.. Tickers.Where(ticker => ticker.SecurityId == SecurityId).Select(ticker =>
+                new SecurityIdentifierDto(SecurityIdentifierKind.Ticker, ticker.Symbol, true, ticker.From, ticker.To))]
+        });
+        _securities.FindTickerOwnersAsync(Arg.Any<string>(), Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns(call => Tickers
+                .Where(ticker => ticker.Symbol == call.Arg<string>() && ticker.From <= call.ArgAt<DateTimeOffset>(2)
+                    && (ticker.To is null || ticker.To > call.ArgAt<DateTimeOffset>(1)))
+                .Select(ticker => new SecurityIdentityClaim(ticker.SecurityId, true)).Distinct().ToArray());
         _securities.GetCorporateActionsAsync(SecurityId, Arg.Any<CancellationToken>()).Returns(
             _ => LookupFailure is null ? Actions.ToArray() : throw LookupFailure);
     }
@@ -300,7 +475,20 @@ internal sealed class BrokerFillLedgerHarness : IAsyncDisposable
     public LedgerSecurityKey SecurityKey => LedgerSecurityKey.Resolved(SecurityId, "AAPL");
     public BrokerFillLotOptions Options { get; set; }
     public List<CorporateActionDto> Actions { get; } = [];
+    public List<TickerWindow> Tickers { get; } =
+        [new("AAPL", EventDrivenDecouplingTests.PassingSecurityValidationGate.SecurityId, DateTimeOffset.MinValue)];
     public Exception? LookupFailure { get; set; }
+
+    /// <summary>Records a completed ticker change of the traded security.</summary>
+    public void Rename(string from, string to, DateTimeOffset at, DateTimeOffset oldTickerFrom)
+    {
+        Tickers.Clear();
+        Tickers.Add(new(from, SecurityId, oldTickerFrom, at));
+        Tickers.Add(new(to, SecurityId, at));
+        Actions.Add(new CorporateActionDto(Guid.NewGuid(), SecurityId, CorporateActionEventTypes.SymbolChange,
+            DateOnly.FromDateTime(at.UtcDateTime), null, null, null, null, null, null, null, null, null, null,
+            Payload: JsonSerializer.SerializeToElement(new { sourceSymbol = from, successorSymbol = to })));
+    }
 
     public BrokerFillLotBook OpenBook()
         => new(BrokerFillLotBook.DirectoryFor(_root, _context.LedgerBookId), Options, _securities);
@@ -352,3 +540,5 @@ internal sealed class BrokerFillLedgerHarness : IAsyncDisposable
     private FileTradeFillLedgerJournalStore OpenJournal()
         => new(Path.Combine(_root, "journal"), _context.PostingScope, policy: null);
 }
+
+internal sealed record TickerWindow(string Symbol, Guid SecurityId, DateTimeOffset From, DateTimeOffset? To = null);

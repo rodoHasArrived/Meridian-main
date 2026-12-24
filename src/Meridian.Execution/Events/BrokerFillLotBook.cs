@@ -26,7 +26,7 @@ public interface ITradeFillLotEvidenceSource
 
     /// <summary>
     /// Records that <paramref name="fill"/> could not be resolved yet, so later fills in the same
-    /// account and symbol wait for it instead of relieving the wrong lots.
+    /// account and security wait for it instead of relieving the wrong lots.
     /// </summary>
     Task HoldAsync(TradeExecutedEvent fill, CancellationToken ct = default);
 }
@@ -44,7 +44,8 @@ public interface ITradeFillLotEvidenceSource
 /// <para>
 /// Anything that would need a guess is refused: an undeclared account, a sale larger than the known
 /// lots, short sales, other asset classes, a fill older than a sale that already took its lots, and
-/// corporate actions other than splits that may have changed quantity or basis.
+/// corporate actions other than splits that may have changed quantity or basis. Declared tickers are
+/// matched to the security that held them at the declaration instant, so a rename keeps its lots.
 /// </para>
 /// </remarks>
 public sealed class BrokerFillLotBook : ITradeFillLotEvidenceSource, IAsyncDisposable
@@ -62,7 +63,8 @@ public sealed class BrokerFillLotBook : ITradeFillLotEvidenceSource, IAsyncDispo
     private readonly WriteAheadLog _wal;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Dictionary<Guid, ResolvedBrokerFill> _resolved = [];
-    private readonly Dictionary<Guid, HeldBrokerFill> _held = [];
+    // Kept in the order fills were first held, which the write-ahead records reproduce after a restart.
+    private readonly OrderedDictionary<Guid, HeldBrokerFill> _held = [];
     private readonly Dictionary<(string Account, Guid SecurityId), BrokerLotPosition> _positions = [];
     private bool _walInitialized;
     private bool _loaded;
@@ -116,7 +118,7 @@ public sealed class BrokerFillLotBook : ITradeFillLotEvidenceSource, IAsyncDispo
             catch (Exception) when (!ct.IsCancellationRequested)
             {
                 // A failed lookup holds the fill too: a later sale must not take its lots meanwhile.
-                await HoldLockedAsync(fill, ct).ConfigureAwait(false);
+                await HoldLockedAsync(fill, securityId, ct).ConfigureAwait(false);
                 throw;
             }
 
@@ -140,7 +142,7 @@ public sealed class BrokerFillLotBook : ITradeFillLotEvidenceSource, IAsyncDispo
         {
             await EnsureLoadedAsync(ct).ConfigureAwait(false);
             if (!_resolved.ContainsKey(fill.FillId))
-                await HoldLockedAsync(fill, ct).ConfigureAwait(false);
+                await HoldLockedAsync(fill, securityId: null, ct).ConfigureAwait(false);
         }
         finally
         {
@@ -181,15 +183,21 @@ public sealed class BrokerFillLotBook : ITradeFillLotEvidenceSource, IAsyncDispo
 
         var account = opening.FinancialAccountId.Trim();
         var symbol = fill.Symbol.Trim();
-        // A declaration that already covers the held fill no longer needs it resolved first.
-        var blocker = _held.Values.FirstOrDefault(held => held.FillId != fill.FillId
-            && held.OccurredAt <= fill.OccurredAt && held.OccurredAt > opening.AsOf
+        var knownTickers = Tickers(security).Select(static ticker => ticker.Value).Append(Ticker(symbol)).ToHashSet(StringComparer.Ordinal);
+        var heldAt = _held.IndexOf(fill.FillId);
+        // A declaration that already covers the held fill no longer needs it resolved first. Fills at
+        // the same instant go in the order they were held, so they never wait for each other.
+        var blocker = _held.Values.Where((held, index) => held.FillId != fill.FillId
+            && (held.OccurredAt < fill.OccurredAt || (held.OccurredAt == fill.OccurredAt && (heldAt < 0 || index < heldAt)))
+            && held.OccurredAt > opening.AsOf
             && string.Equals(held.Account, account, StringComparison.OrdinalIgnoreCase)
-            && string.Equals(held.Symbol, symbol, StringComparison.OrdinalIgnoreCase));
+            && (held.SecurityId == securityId || string.Equals(held.Symbol, symbol, StringComparison.OrdinalIgnoreCase)
+                || (held.SecurityId is null && knownTickers.Contains(Ticker(held.Symbol))))).FirstOrDefault();
         if (blocker is not null)
-            throw Refuse(fill, $"earlier fill '{blocker.FillId:D}' in {symbol} is still unresolved");
+            throw Refuse(fill, $"earlier fill '{blocker.FillId:D}' in {blocker.Symbol} is still unresolved");
 
-        var position = CurrentPosition(account, symbol, securityId, opening);
+        var declared = await DeclaredLotsAsync(fill, securityId, knownTickers, opening, ct).ConfigureAwait(false);
+        var position = CurrentPosition(account, symbol, securityId, opening, declared);
         if (position.LastSoldAt is { } soldAt && soldAt > fill.OccurredAt)
             throw Refuse(fill, $"a later sale at {soldAt:O} has already been given its lots");
 
@@ -226,20 +234,90 @@ public sealed class BrokerFillLotBook : ITradeFillLotEvidenceSource, IAsyncDispo
         });
     }
 
-    private BrokerLotPosition CurrentPosition(
-        string account, string symbol, Guid securityId, BrokerAccountOpeningLots opening)
+    /// <summary>
+    /// The lots declared for the security, whatever ticker it had then. A declared ticker that cannot
+    /// be placed holds the fill when it may name this security, because its lots would be missed.
+    /// </summary>
+    private async Task<List<BrokerLot>> DeclaredLotsAsync(
+        TradeExecutedEvent fill, Guid securityId, HashSet<string> knownTickers, BrokerAccountOpeningLots opening, CancellationToken ct)
     {
+        var owned = new HashSet<string>(StringComparer.Ordinal);
+        var unplaced = new List<string>();
+        foreach (var ticker in opening.Lots.Select(static lot => Ticker(lot.Symbol)).Distinct(StringComparer.Ordinal))
+        {
+            var owner = await DeclaredOwnerAsync(ticker, securityId, opening.AsOf, ct).ConfigureAwait(false);
+            if (owner == securityId)
+                owned.Add(ticker);
+            else if (owner is null)
+                unplaced.Add(ticker);
+        }
+
+        if (unplaced.FirstOrDefault(ticker => owned.Count == 0 || knownTickers.Contains(ticker)) is { } unknown)
+            throw Refuse(fill, $"the Security Master does not show which security held the declared ticker {unknown} at {opening.AsOf:O}, " +
+                "so its lots may belong to this one; record that ticker's history, or declare the account again as of a later time under its current tickers");
+
         var declaredOn = ExchangeTradeDate.CalendarDate(opening.AsOf);
-        var declared = opening.Lots
-            .Where(lot => string.Equals(lot.Symbol.Trim(), symbol, StringComparison.OrdinalIgnoreCase))
+        return opening.Lots
+            .Where(lot => owned.Contains(Ticker(lot.Symbol)))
             .OrderBy(static lot => lot.AcquiredAt)
             .Select(lot => new BrokerLot(lot.AcquiredAt, declaredOn, lot.Quantity, lot.CostBasis))
             .ToList();
+    }
+
+    /// <summary>The one security that held <paramref name="ticker"/> at the declaration, or null when that is uncertain.</summary>
+    private async Task<Guid?> DeclaredOwnerAsync(string ticker, Guid securityId, DateTimeOffset asOf, CancellationToken ct)
+    {
+        var owners = await _securities.FindTickerOwnersAsync(ticker, asOf, asOf, ct).ConfigureAwait(false);
+        // A ticker's recorded start is often when it was entered, not when it was assigned. With no
+        // owner at the declaration, accept the only owner on record if this was its first ticker.
+        var enteredLater = owners is { Count: 0 };
+        if (enteredLater)
+            owners = await _securities.FindTickerOwnersAsync(ticker, DateTimeOffset.UnixEpoch, DateTimeOffset.UtcNow, ct).ConfigureAwait(false);
+        if (owners is not [{ SecurityId: var owner }])
+            return null;
+        if (!enteredLater && owner != securityId)
+            return owner;
+
+        DateOnly? enteredOn = null;
+        if (enteredLater)
+        {
+            if (await _securities.GetByIdAsync(owner, ct).ConfigureAwait(false) is not { } security
+                || Tickers(security).OrderBy(static known => known.From).ThenBy(known => known.Value != ticker).FirstOrDefault()
+                    is not { Value: not null } first
+                || first.Value != ticker || first.From <= asOf)
+                return null;
+            enteredOn = DateOnly.FromDateTime(first.From.UtcDateTime);
+        }
+
+        // A symbol change after the declaration that led to this ticker means another security held it then.
+        var declaredOn = ExchangeTradeDate.CalendarDate(asOf);
+        var actions = await _securities.GetEffectiveCorporateActionsAsync(owner, DateTimeOffset.UtcNow, ct).ConfigureAwait(false);
+        return actions.Any(action => action.ExDate > declaredOn
+                && CorporateActionTerms.From(action) is ReferenceChangeCorporateActionTerms { EventType: CorporateActionEventTypes.SymbolChange }
+                && (action.ExDate <= enteredOn
+                    || (CorporateActionPayloads.ReadString(action.Payload, CorporateActionPayloads.SuccessorSymbol) is { } successor
+                        && Ticker(successor) == ticker)))
+            ? null
+            : owner;
+    }
+
+    private static string Ticker(string symbol) => SecurityIdentifierNormalizer.NormalizeValue(SecurityIdentifierKind.Ticker, symbol);
+
+    private static IEnumerable<(string Value, DateTimeOffset From)> Tickers(SecurityDetailDto security)
+        => security.Identifiers.Where(static identifier => identifier.Kind == SecurityIdentifierKind.Ticker)
+            .Select(static identifier => (Ticker(identifier.Value), identifier.ValidFrom))
+            .Concat(security.Aliases
+                .Where(static alias => alias.IsEnabled && alias.AliasKind == nameof(SecurityIdentifierKind.Ticker))
+                .Select(static alias => (Ticker(alias.AliasValue), alias.ValidFrom)));
+
+    private BrokerLotPosition CurrentPosition(
+        string account, string symbol, Guid securityId, BrokerAccountOpeningLots opening, List<BrokerLot> declared)
+    {
         if (!_positions.TryGetValue(Key(account, securityId), out var position) || opening.AsOf > position.LastFillAt)
             return new BrokerLotPosition(opening.AsOf, declared, declared, null, null);
         if (position.DeclaredAsOf != opening.AsOf || !position.DeclaredLots.SequenceEqual(declared))
             throw new InvalidDataException(
-                $"The lot declaration for {symbol} in account '{account}' changed after fills used it. " +
+                $"The lot declaration for {symbol} in account '{account}' changed after fills used it, or the Security Master now assigns its tickers differently. " +
                 $"To correct the lots, declare the account again as of a time after {position.LastFillAt:O}.");
         return position;
     }
@@ -318,14 +396,16 @@ public sealed class BrokerFillLotBook : ITradeFillLotEvidenceSource, IAsyncDispo
         return (remaining, basis);
     }
 
-    private async Task HoldLockedAsync(TradeExecutedEvent fill, CancellationToken ct)
+    private async Task HoldLockedAsync(TradeExecutedEvent fill, Guid? securityId, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(fill.FinancialAccountId) || _held.ContainsKey(fill.FillId))
+        if (string.IsNullOrWhiteSpace(fill.FinancialAccountId)
+            || (_held.TryGetValue(fill.FillId, out var existing) && (securityId is null || existing.SecurityId == securityId)))
             return;
-        var held = new HeldBrokerFill(fill.FillId, fill.FinancialAccountId.Trim(), fill.Symbol.Trim(), fill.OccurredAt);
+        var held = new HeldBrokerFill(fill.FillId, fill.FinancialAccountId.Trim(), fill.Symbol.Trim(), fill.OccurredAt, securityId);
         await AppendAsync(JsonSerializer.Serialize(held, BrokerFillLotJsonContext.Default.HeldBrokerFill), HeldRecordType, ct)
             .ConfigureAwait(false);
-        _held.Add(held.FillId, held);
+        // Learning the security of a fill that is already held keeps its place in the order.
+        _held[held.FillId] = held;
     }
 
     private async Task AppendAsync(string payload, string recordType, CancellationToken ct)
@@ -424,7 +504,8 @@ internal sealed record ResolvedBrokerFill(
     TradeFillAccountingEvidence Evidence,
     BrokerLotPosition PositionAfter);
 
-internal sealed record HeldBrokerFill(Guid FillId, string Account, string Symbol, DateTimeOffset OccurredAt);
+/// <param name="SecurityId">Absent when the ticker had not resolved, and in records written before it was retained.</param>
+internal sealed record HeldBrokerFill(Guid FillId, string Account, string Symbol, DateTimeOffset OccurredAt, Guid? SecurityId = null);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, UseStringEnumConverter = true,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
