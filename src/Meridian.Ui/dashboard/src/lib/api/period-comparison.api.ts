@@ -84,6 +84,8 @@ interface FundAccountHeadline {
   amount: number | null;
   unavailableReason: string | null;
   observations: { asOfDate: string; accountId: string; snapshotId: string; source: string }[];
+  /** Which accounts the amount leaves out, or counts without knowing their broker link. */
+  notes?: string[] | null;
 }
 
 export async function getFundAccountHeadline(fundProfileId: string, options: ApiRequestOptions = {}) {

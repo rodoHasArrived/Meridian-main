@@ -645,6 +645,10 @@ public static partial class WorkstationServiceCollectionExtensions
             // link-local (cloud metadata) hosts — including via a host name that resolves there.
             .ConfigurePrimaryHttpMessageHandler(() =>
                 Meridian.Application.Integrations.ProviderIntegrationHttpClientTransport.CreatePublicOnlyHandler());
+        services.TryAddSingleton<Meridian.Execution.Sdk.IOrderConnectionAuthority>(sp =>
+            new Meridian.Application.ProviderRouting.ConfiguredOrderConnectionAuthority(
+                sp.GetRequiredService<ConfigStore>().CoreStore,
+                sp.GetRequiredService<ILogger<Meridian.Application.ProviderRouting.ConfiguredOrderConnectionAuthority>>()));
         services.TryAddSingleton<Meridian.Execution.Sdk.IOrderAccountPermissionSource>(sp => sp.GetRequiredService<LiveBrokeragePortfolioSyncService>());
         services.TryAddSingleton(sp => new LiveBrokeragePortfolioSyncService(
             () => sp.GetService<Meridian.Execution.Sdk.IExecutionGateway>() as Meridian.Execution.Sdk.IBrokerageGateway,
@@ -1579,6 +1583,7 @@ public static partial class WorkstationServiceCollectionExtensions
         services.TryAddSingleton<DailyValuationScheduledWorker>();
         services.TryAddEnumerable(
             ServiceDescriptor.Singleton<IHostedService, DailyValuationSchedulerHostedService>());
+        Meridian.Application.SecurityMaster.AccountingClosePriceFeedServiceCollectionExtensions.AddAccountingClosePriceFeed(services);
         services.TryAddSingleton<Meridian.FinancialOperations.FundAdministration.FileRecurringJournalStore>(sp =>
             new Meridian.FinancialOperations.FundAdministration.FileRecurringJournalStore(
                 Path.Combine(ResolveWorkstationDataDirectory(sp), "accounting", "recurring-journals")));
