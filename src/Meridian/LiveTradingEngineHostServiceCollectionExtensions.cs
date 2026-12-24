@@ -98,7 +98,10 @@ internal static class LiveTradingEngineHostServiceCollectionExtensions
             sp.GetService<Meridian.Strategies.Artifacts.StrategyArtifactRegistry>(),
             sp.GetService<Meridian.Strategies.Services.StrategyLiveAuthorizationService>(),
             designerPaper: sp.GetService<DesignerPaperExecution>(),
-            ledgerJournals: sp.GetService<Meridian.Storage.Ledger.ILedgerJournalLogFactory>()));
+            ledgerJournals: sp.GetService<Meridian.Storage.Ledger.ILedgerJournalLogFactory>(),
+            observations: sp.GetService<IStrategyRunObservationStore>()));
+        // What this host's engine is doing with a run, for the monitoring reading. Read-only.
+        services.TryAddSingleton<IStrategyRunActivitySource>(static sp => sp.GetRequiredService<LiveTradingEngine>());
         services.TryAddSingleton<IDesignerPaperReviewAuthority, RetainedDesignerPaperReviewAuthority>();
         services.TryAddSingleton<DesignerPaperExecution>();
         services.TryAddSingleton<IPromotedRunLauncher>(static sp => sp.GetRequiredService<LiveTradingEngine>());

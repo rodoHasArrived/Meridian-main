@@ -24,7 +24,7 @@ namespace Meridian.Strategies.Live;
 /// delivery-or-accounted execution-report subscription into <c>OnOrderFill</c>, closing the
 /// trading loop without allowing one slow run to block every other run.
 /// </summary>
-public sealed class LiveTradingEngine : IPromotedRunLauncher, IAsyncDisposable
+public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivitySource, IAsyncDisposable
 {
     private const string ActorId = "live-trading-engine";
 
@@ -43,6 +43,7 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IAsyncDisposable
     private readonly BrokerageConfiguration? _brokerageConfiguration;
     private readonly DesignerPaperExecution? _designerPaper;
     private readonly Meridian.Storage.Ledger.ILedgerJournalLogFactory? _ledgerJournals;
+    private readonly IStrategyRunObservationStore? _observations;
     private readonly StrategyArtifactRegistry? _artifacts;
     private readonly StrategyLiveAuthorizationService? _liveAuthorizations;
     private readonly CancellationTokenSource _engineCts = new();
@@ -77,7 +78,8 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IAsyncDisposable
         StrategyArtifactRegistry? artifacts = null,
         StrategyLiveAuthorizationService? liveAuthorizations = null,
         DesignerPaperExecution? designerPaper = null,
-        Meridian.Storage.Ledger.ILedgerJournalLogFactory? ledgerJournals = null)
+        Meridian.Storage.Ledger.ILedgerJournalLogFactory? ledgerJournals = null,
+        IStrategyRunObservationStore? observations = null)
     {
         _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
         _feed = feed ?? throw new ArgumentNullException(nameof(feed));
@@ -96,12 +98,20 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IAsyncDisposable
         _portfolioRegistry = portfolioRegistry;
         _designerPaper = designerPaper;
         _ledgerJournals = ledgerJournals;
+        _observations = observations;
         _artifacts = artifacts;
         _liveAuthorizations = liveAuthorizations;
     }
 
     /// <summary>Run ids owned by this engine, including restored paused runs.</summary>
     public IReadOnlyCollection<string> ActiveRunIds => _activeRuns.Keys.ToArray();
+
+    /// <inheritdoc/>
+    public StrategyRunActivity? ReadActivity(string runId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(runId);
+        return _activeRuns.TryGetValue(runId, out var active) ? active.Session.ReadActivity() : null;
+    }
 
     /// <summary>Owned runs awaiting explicit operator resume.</summary>
     public IReadOnlyCollection<string> PausedRunIds => _activeRuns
@@ -314,6 +324,8 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IAsyncDisposable
                 fillReportQueueCapacity: fillQueueCapacity,
                 paperOrders: paperOrders,
                 ledgerJournals: _ledgerJournals);
+
+            session.SetObservationStore(_observations);
 
             var activeRun = new ActiveRun(session, fillQueueCapacity);
             session.SetLifecycleControlGate(activeRun.ControlGate);

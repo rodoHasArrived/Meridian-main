@@ -67,6 +67,7 @@ public sealed class LedgerApiClient
         "api/workstation/runs/{runId}/review-packet",
         "api/workstation/runs/{runId}/attribution",
         "api/workstation/runs/{runId}/reviews",
+        "api/workstation/runs/{runId}/monitoring",
         "api/workstation/run-reviews/queue",
         "api/workstation/runs/{runId}/deployment-drafts",
         "api/workstation/deployment-drafts/{draftId}",

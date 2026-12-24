@@ -1,0 +1,523 @@
+using System.Globalization;
+using Meridian.Contracts.Workstation;
+using Meridian.Strategies.Interfaces;
+using Meridian.Strategies.Models;
+using Comparison = Meridian.Contracts.Workstation.StrategyRunResearchComparisonTokens;
+using Tokens = Meridian.Contracts.Workstation.StrategyRunMonitoringTokens;
+
+namespace Meridian.Strategies.Services;
+
+/// <summary>
+/// Reads a paper or live run while it runs: what its retained observations say it did, beside the
+/// backtest it descends from and the loss tolerance it was approved under, and whether the trading
+/// engine is still running it.
+/// </summary>
+/// <remarks>
+/// Derived on each read from retained observations; it keeps no state. It pauses, stops, cancels
+/// and approves nothing, and no order check or promotion reads it.
+/// </remarks>
+public sealed class StrategyRunMonitoringService(
+    IStrategyRepository repository,
+    IStrategyRunObservationStore store,
+    StrategyDeploymentDraftService? drafts = null,
+    IStrategyRunActivitySource? activity = null,
+    TimeProvider? timeProvider = null)
+{
+    /// <summary>The most observations a reading lists. The figures always use all of them.</summary>
+    public const int MaxListedObservations = 30;
+
+    /// <summary>
+    /// Whole weekdays without a sign of the run after which it is reported. One is not enough: a
+    /// day is closed by the first event of the next, and an exchange holiday passes one weekday.
+    /// </summary>
+    public const int SilentWeekdays = 2;
+
+    public const string Method =
+        "run-monitoring/1. The trading engine retains an observation when an activation begins, at each day close and " +
+        "when the activation ends. Counts and traded amounts are added across activations. Rates divide by the weekdays " +
+        "(Monday to Friday, holidays and paused days not removed) on which an activation was open. The measures and ranges are those " +
+        "of the comparison of an ended run with research. Drawdown is the largest fall between day closes; a " +
+        "fall during a day is not measured. A day is closed, and its equity priced, when " +
+        "the first market event of a later date arrives. After a restart the engine values the " +
+        "run without the holdings it already had, so drawdown is read only while each earlier activation ended in " +
+        "order with no open position or order. A return is shown only for a run with one activation. Readings do not identify a cause and are not a statistical test.";
+
+    public const string AuthorityStatement =
+        "This reading describes the run. It pauses, stops and cancels nothing, changes no limit, and is not read by " +
+        "order checks or promotions. The figures are the trading engine's, not reconciled ledger balances.";
+
+    private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
+    private readonly StrategyRunResearchComparisonService _comparisons = new(repository);
+
+    /// <summary>
+    /// The run as it reads now, or at <paramref name="asOf"/> from the observations retained by
+    /// then. Null when the run is not visible or is a backtest.
+    /// </summary>
+    public async Task<StrategyRunMonitoringDto?> GetAsync(
+        string runId, StrategyRunReadScope? scope, DateTimeOffset? asOf = null, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(runId);
+        var run = await repository.GetVisibleRunAsync(runId, scope, ct).ConfigureAwait(false);
+        return run is null || run.RunType == RunType.Backtest
+            ? null
+            : await ReadAsync(run, scope, asOf, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>The reading of a paper or live run the caller has already been given.</summary>
+    internal async Task<StrategyRunMonitoringDto> ReadAsync(
+        StrategyRunEntry run, StrategyRunReadScope? scope, DateTimeOffset? asOf, CancellationToken ct)
+    {
+        var readScope = scope ?? StrategyRunRepositoryVisibility.RetainedScopeOf(run);
+        var now = asOf ?? _time.GetUtcNow();
+        var load = await store.LoadAsync(run.RunId, ct).ConfigureAwait(false);
+        var observations = load.Observations.Where(observation => observation.ObservedAt <= now).ToArray();
+        var research = await _comparisons.FindResearchParentAsync(run, readScope, ct).ConfigureAwait(false);
+        var cited = drafts is null
+            ? null
+            : (await drafts.GetForRunAsync(run.RunId, readScope, ct).ConfigureAwait(false))?.ApprovedUnder;
+
+        var reading = Evaluate(observations, research, cited);
+        var activityReading = ReadActivity(run, readNow: asOf is null, now);
+        var findings = new List<StrategyRunMonitoringFindingDto>();
+        findings.AddRange(DateFindings(reading.Findings, observations, research, cited));
+        findings.AddRange(OperationalFindings(run, observations, load.UnreadableLines, activityReading, asOf is null, now));
+        findings.AddRange(Notes(reading, observations, research, cited));
+
+        var ordered = findings.OrderBy(static finding => SeverityRank(finding.Severity)).ToArray();
+        return new StrategyRunMonitoringDto(
+            run.RunId,
+            run.RunType.ToString(),
+            run.StrategyId,
+            run.StrategyName,
+            now,
+            activityReading,
+            Summarize(reading, ordered),
+            ordered,
+            research?.RunId,
+            research?.StrategyArtifactId is null || run.StrategyArtifactId is null
+                ? null
+                : string.Equals(run.StrategyArtifactId, research.StrategyArtifactId, StringComparison.Ordinal),
+            reading.Figures is null ? null : StrategyRunResearchComparisonService.InterimWindow(reading.Figures),
+            reading.Comparison?.Research,
+            reading.Comparison?.Measures ?? [],
+            reading.Tolerance,
+            [.. observations.Reverse().Take(MaxListedObservations)],
+            observations.Length,
+            load.UnreadableLines,
+            Method,
+            AuthorityStatement);
+    }
+
+    /// <summary>Whether a finding asks for a person: an exceeded limit, or something to look at.</summary>
+    internal static bool AsksForAttention(StrategyRunMonitoringFindingDto finding) =>
+        finding.Severity is Tokens.SeverityAct or Tokens.SeverityReview;
+
+    private static int SeverityRank(string severity) => severity switch
+    {
+        Tokens.SeverityAct => 0,
+        Tokens.SeverityReview => 1,
+        _ => 2
+    };
+
+    /// <summary>What a set of observations shows. A function of its arguments, so an earlier moment can be read again.</summary>
+    private static Reading Evaluate(
+        IReadOnlyList<StrategyRunObservationDto> observations,
+        StrategyRunEntry? research,
+        StrategyRunApprovedDeploymentDto? cited)
+    {
+        var findings = new List<StrategyRunMonitoringFindingDto>();
+        // Observations are cumulative within an activation, so the last of each carries its totals.
+        var activations = observations
+            .GroupBy(static observation => observation.ActivationId, StringComparer.Ordinal)
+            .Select(static group => group.OrderBy(static observation => observation.Sequence).Last())
+            .OrderBy(static observation => observation.ActivationStartedAt)
+            .ToArray();
+        var worked = activations.Where(static last => last.EventsProcessed > 0 || last.FillCount > 0).ToArray();
+        var wholeAccount = activations.Any(static last => last.DescribesWholeAccount);
+        var fall = MeasureFall(observations, activations, wholeAccount);
+
+        StrategyRunInterimFigures? figures = null;
+        StrategyRunInterimComparison? comparison = null;
+        if (worked.Length > 0)
+        {
+            var researchFall = research is null ? null : StrategyRunResearchComparisonService.ReadRetainedFigures(research)?.MaxDrawdownFraction;
+            figures = new StrategyRunInterimFigures(
+                worked.Min(static last => DateOnly.FromDateTime(last.ActivationStartedAt.UtcDateTime)),
+                worked.Max(static last => last.SessionDate),
+                CountActiveWeekdays(worked),
+                worked[0].StartingCapital,
+                worked.Sum(static last => last.FillCount),
+                worked.Sum(static last => last.TradedNotional),
+                worked.Sum(static last => last.FillPrincipal),
+                worked.Sum(static last => last.Commissions),
+                worked.Sum(static last => last.FillsWithReportedCommission),
+                activations is [{ DescribesWholeAccount: false, ResumesRun: false, StartingCapital: > 0m } only]
+                    ? (only.Equity - only.StartingCapital) / only.StartingCapital
+                    : null,
+                // An incompletely measured fall is a lower bound: it can show that a limit was
+                // passed and cannot show that it was not.
+                fall is { } measured && (measured.Complete || measured.Fraction > researchFall) ? measured.Fraction : null);
+            comparison = research is null ? null : StrategyRunResearchComparisonService.CompareInterim(research, figures);
+            if (comparison is not null && !wholeAccount)
+                comparison = comparison with { Measures = [.. comparison.Measures.Select(ExplainRestart)] };
+        }
+
+        foreach (var measure in comparison?.Measures ?? [])
+        {
+            if (measure.Reading is Comparison.ReadingAbove or Comparison.ReadingBelow)
+            {
+                findings.Add(new StrategyRunMonitoringFindingDto(
+                    Tokens.FindingOutsideResearchPrefix + measure.Code,
+                    Tokens.SeverityReview,
+                    $"{measure.Label} is {(measure.Reading == Comparison.ReadingAbove ? "above" : "below")} its range from research.",
+                    measure.Detail));
+            }
+        }
+
+        var tolerance = ReadTolerance(cited, activations, fall);
+        if (tolerance.Exceeded == true)
+        {
+            findings.Add(new StrategyRunMonitoringFindingDto(
+                Tokens.FindingLossToleranceExceeded,
+                Tokens.SeverityAct,
+                "The run has fallen further than the loss tolerance it was approved under.",
+                string.Create(CultureInfo.InvariantCulture,
+                    $"The largest fall between day closes is {tolerance.MaxDrawdown:0.00} and draft {tolerance.DraftId} revision {tolerance.DraftRevision} states {tolerance.LossTolerance:0.00}{(tolerance.Currency is null ? "" : " " + tolerance.Currency)}. Nothing was stopped: the tolerance is not an order limit.")));
+        }
+
+        if (activations.Length > 0 && activations[^1] is { OrdersPlaced: > 0, FillCount: 0 } latest &&
+            latest.OrdersRefused >= latest.OrdersPlaced)
+        {
+            findings.Add(new StrategyRunMonitoringFindingDto(
+                Tokens.FindingOrdersAllRefused,
+                Tokens.SeverityReview,
+                "Every order of the current activation was refused.",
+                string.Create(CultureInfo.InvariantCulture,
+                    $"{latest.OrdersPlaced} order(s) were placed since {latest.ActivationStartedAt:yyyy-MM-dd} and none was accepted. The run is evaluating and cannot trade.")));
+        }
+
+        return new Reading(activations, figures, comparison, tolerance, wholeAccount, findings);
+    }
+
+    /// <summary>The comparison explains a figure an ended run lacks; a restarted run lacks it for another reason.</summary>
+    private static StrategyRunBehaviourMeasureDto ExplainRestart(StrategyRunBehaviourMeasureDto measure) =>
+        measure switch
+        {
+            { Code: "max-drawdown", Research: not null, Observed: null } => measure with
+            {
+                Detail = "Observed: the run was restarted with open positions or orders, or did not end in order, so its later equity leaves holdings out and the fall is not measured."
+            },
+            { Code: "return-per-day", Observed: null } => measure with
+            {
+                Detail = "Observed: a return is shown only for a run with one activation."
+            },
+            _ => measure
+        };
+
+    /// <summary>
+    /// The run's largest fall between day closes. An activation begins with its own starting
+    /// equity, so each later one is read from where the run's result stood when the previous one
+    /// ended; losses spread over restarts add up. That holds only while every earlier activation
+    /// ended in order with no position and no open order: the engine values a resumed run without
+    /// what it already held or had working. Past that point the fall is a lower bound. Null when
+    /// nothing can be measured.
+    /// </summary>
+    private static Fall? MeasureFall(
+        IReadOnlyList<StrategyRunObservationDto> observations,
+        IReadOnlyList<StrategyRunObservationDto> activations,
+        bool wholeAccount)
+    {
+        if (wholeAccount || activations.Count == 0 || activations[0].ResumesRun)
+            return null;
+
+        decimal amount = 0m, fraction = 0m;
+        var opening = activations[0].StartingCapital;
+        var peak = opening;
+        for (var index = 0; index < activations.Count; index++)
+        {
+            var last = activations[index];
+            // The session's own figure stands even when a day's observation was not written.
+            amount = Math.Max(amount, last.MaxDrawdown);
+            fraction = Math.Max(fraction, last.MaxDrawdownFraction);
+            foreach (var observation in observations
+                .Where(observation => string.Equals(observation.ActivationId, last.ActivationId, StringComparison.Ordinal))
+                .OrderBy(static observation => observation.Sequence))
+            {
+                var equity = opening + (observation.Equity - observation.StartingCapital);
+                peak = Math.Max(peak, equity);
+                amount = Math.Max(amount, peak - equity);
+                if (peak > 0m)
+                    fraction = Math.Max(fraction, (peak - equity) / peak);
+            }
+
+            opening += last.Equity - last.StartingCapital;
+            var hasLater = index < activations.Count - 1;
+            if (hasLater && (last.Kind != Tokens.ObservationEnded || last.OpenPositions > 0 ||
+                last.OrdersWorking > 0 || last.OrdersAwaitingApproval > 0))
+                return new Fall(amount, fraction, Complete: false);
+        }
+
+        return new Fall(amount, fraction, Complete: true);
+    }
+
+    private static StrategyRunToleranceReadingDto ReadTolerance(
+        StrategyRunApprovedDeploymentDto? cited, IReadOnlyList<StrategyRunObservationDto> activations, Fall? fall)
+    {
+        var wording = cited?.Revision;
+        var limit = wording?.LossTolerance;
+        bool? exceeded = limit is null || fall is null
+            ? null
+            : fall.Amount > limit
+                ? true
+                : fall.Complete ? false : null;
+        return new StrategyRunToleranceReadingDto(
+            cited?.DraftId,
+            cited?.CitedRevision,
+            limit,
+            wording?.Currency,
+            wording?.PlannedCapital,
+            activations.Count == 0 ? null : activations[0].StartingCapital,
+            fall is null || (!fall.Complete && exceeded != true) ? null : fall.Amount,
+            exceeded);
+    }
+
+    /// <summary>
+    /// Dates each finding by the observation that first showed it without a break until now, so a
+    /// review recorded since can be told from one recorded before.
+    /// </summary>
+    private static IEnumerable<StrategyRunMonitoringFindingDto> DateFindings(
+        IReadOnlyList<StrategyRunMonitoringFindingDto> findings,
+        IReadOnlyList<StrategyRunObservationDto> observations,
+        StrategyRunEntry? research,
+        StrategyRunApprovedDeploymentDto? cited)
+    {
+        if (findings.Count == 0)
+            return [];
+
+        var since = findings.ToDictionary(DatingKey, _ => observations[^1].ObservedAt, StringComparer.Ordinal);
+        var unbroken = findings.Select(DatingKey).ToHashSet(StringComparer.Ordinal);
+        for (var count = observations.Count - 1; count > 0 && unbroken.Count > 0; count--)
+        {
+            var earlier = Evaluate([.. observations.Take(count)], research, cited).Findings
+                .Select(DatingKey).ToHashSet(StringComparer.Ordinal);
+            unbroken.IntersectWith(earlier);
+            foreach (var code in unbroken)
+                since[code] = observations[count - 1].ObservedAt;
+        }
+
+        return findings.Select(finding => finding with { Since = since[DatingKey(finding)] });
+    }
+
+    // A measure that moves from above its range to below it is a new condition under the same code.
+    private static string DatingKey(StrategyRunMonitoringFindingDto finding) => $"{finding.Code}|{finding.Summary}";
+
+    private StrategyRunActivityDto ReadActivity(StrategyRunEntry run, bool readNow, DateTimeOffset now)
+    {
+        if (run.EndedAt is { } ended && ended <= now)
+        {
+            return new StrategyRunActivityDto(Tokens.ActivityEnded,
+                string.Create(CultureInfo.InvariantCulture, $"The run ended on {ended:yyyy-MM-dd}."));
+        }
+
+        if (!readNow)
+            return new StrategyRunActivityDto(Tokens.ActivityUnknown, "What the trading engine was doing at an earlier moment is not retained.");
+        if (activity is null)
+            return new StrategyRunActivityDto(Tokens.ActivityUnknown, "This host has no trading engine to ask.");
+
+        if (activity.ReadActivity(run.RunId) is not { } running)
+        {
+            var reason = run.LastLifecycleEvent == StrategyRunLifecycleEventType.ActivationDeferred && !string.IsNullOrWhiteSpace(run.Reason)
+                ? $" The engine declined to start it: {run.Reason}"
+                : string.Empty;
+            return new StrategyRunActivityDto(Tokens.ActivityNotLoaded, $"The run is open and this host's trading engine is not running it.{reason}");
+        }
+
+        return new StrategyRunActivityDto(
+            running.IsPaused ? Tokens.ActivityPaused : Tokens.ActivityActive,
+            running.IsPaused
+                ? "The run is paused and evaluates nothing until it is resumed. Its open orders and positions stay as they are."
+                : running.LastMarketEventAt is { } last
+                    ? string.Create(CultureInfo.InvariantCulture, $"The run is active. Its last market event was at {last.UtcDateTime:yyyy-MM-dd HH:mm} UTC.")
+                    : "The run is active and has processed no market event since it was activated.",
+            running.ActivationStartedAt,
+            running.LastMarketEventAt,
+            running.EventsProcessed);
+    }
+
+    /// <summary>
+    /// Findings about whether the run is being run and seen. They describe a condition that lasts
+    /// until it is put right, so a review does not answer them and they carry no date.
+    /// </summary>
+    private static IEnumerable<StrategyRunMonitoringFindingDto> OperationalFindings(
+        StrategyRunEntry run,
+        IReadOnlyList<StrategyRunObservationDto> observations,
+        int unreadable,
+        StrategyRunActivityDto running,
+        bool readNow,
+        DateTimeOffset now)
+    {
+        if (unreadable > 0)
+        {
+            yield return new StrategyRunMonitoringFindingDto(Tokens.FindingObservationsUnreadable, Tokens.SeverityReview,
+                "Some of the run's observations cannot be read.",
+                string.Create(CultureInfo.InvariantCulture, $"{unreadable} stored record(s) cannot be read. The figures use the readable ones and can be incomplete."));
+        }
+
+        if (running.Status == Tokens.ActivityEnded)
+            yield break;
+
+        // A run that was only registered is about to be started; one that was active, or that the
+        // engine declined to start, is expected to be running and is not.
+        if (running.Status == Tokens.ActivityNotLoaded && run.LastLifecycleEvent is not
+                (StrategyRunLifecycleEventType.StartRequested or StrategyRunLifecycleEventType.StopRequested) &&
+            (observations.Count > 0 || run.TerminalStatus == StrategyRunStatus.Running ||
+             run.LastLifecycleEvent == StrategyRunLifecycleEventType.ActivationDeferred))
+        {
+            yield return new StrategyRunMonitoringFindingDto(Tokens.FindingNotLoaded, Tokens.SeverityReview,
+                "The run is open and is not running.",
+                $"{running.Detail} It evaluates nothing, and orders or positions it left are not being managed by it.");
+            yield break;
+        }
+
+        if (running.Status == Tokens.ActivityPaused || run.TerminalStatus == StrategyRunStatus.Paused)
+            yield break;
+
+        DateTimeOffset?[] signs =
+        [
+            running.LastMarketEventAt,
+            running.ActivationStartedAt,
+            // Nothing is processed during a pause, so the silence starts when the run was resumed.
+            run.LastLifecycleEvent == StrategyRunLifecycleEventType.Resumed ? run.LifecycleEventAtUtc : null,
+            observations.Count == 0 ? null : observations.Max(static observation => observation.LastMarketEventAt ?? observation.ActivationStartedAt)
+        ];
+        // Without an engine to ask and without an observation there is no sign to date from.
+        if (signs.Max() is not { } lastSign)
+            yield break;
+
+        var silent = CountWeekdays(DateOnly.FromDateTime(lastSign.UtcDateTime).AddDays(1), DateOnly.FromDateTime(now.UtcDateTime).AddDays(-1));
+        if (silent >= SilentWeekdays)
+        {
+            yield return new StrategyRunMonitoringFindingDto(Tokens.FindingNoRecentActivity, Tokens.SeverityReview,
+                "The run is open and has shown no activity for several weekdays.",
+                string.Create(CultureInfo.InvariantCulture,
+                    $"The last sign of it is from {lastSign.UtcDateTime:yyyy-MM-dd}, and {silent} whole weekdays have passed since. Check its market data feed{(readNow && running.Status == Tokens.ActivityActive ? "" : " and whether its host is running")}. An exchange holiday is counted as a weekday."));
+        }
+    }
+
+    private static IEnumerable<StrategyRunMonitoringFindingDto> Notes(
+        Reading reading,
+        IReadOnlyList<StrategyRunObservationDto> observations,
+        StrategyRunEntry? research,
+        StrategyRunApprovedDeploymentDto? cited)
+    {
+        if (observations.Count == 0)
+        {
+            yield return Note(Tokens.FindingNoObservations, "No observation of this run is retained.",
+                "Observations are retained when a run is activated, at each day close and when it ends. Runs from before observations were kept have none.");
+        }
+
+        if (research is null)
+        {
+            yield return Note(Tokens.FindingNoResearch, "There is no research to read the run against.",
+                "No readable backtest was found among this run's parents.");
+        }
+        else if (reading.Figures is not null && reading.Comparison is null)
+        {
+            yield return Note(Tokens.FindingNoResearch, "There is no research to read the run against.",
+                $"Backtest {research.RunId} retained no result.");
+        }
+
+        if (reading.Tolerance.LossTolerance is null)
+        {
+            yield return Note(Tokens.FindingToleranceNotStated, "No loss tolerance applies to this run.",
+                cited switch
+                {
+                    null => "The promotion that created the run cited no deployment draft, or it cannot be read here.",
+                    { Revision: null } => $"The cited draft {cited.DraftId} can no longer be read.",
+                    _ => $"The cited draft {cited.DraftId} states none."
+                });
+        }
+        else if (reading.Tolerance.Exceeded is null && observations.Count > 0)
+        {
+            yield return Note(Tokens.FindingToleranceUnmeasured, "The loss tolerance cannot be read against this run.",
+                reading.WholeAccount
+                    ? "The run's equity is its whole financial account's, so a fall in it is not this run's own."
+                    : "The run was restarted with open positions or orders, or did not end in order, and the engine's figures after that do not include them.");
+        }
+
+        if (reading.Tolerance is { PlannedCapital: { } planned, RunCapital: { } capital } && planned != capital)
+        {
+            yield return Note(Tokens.FindingCapitalDiffers, "The run did not start with the planned capital.",
+                string.Create(CultureInfo.InvariantCulture,
+                    $"The draft planned {planned:0.00} and the run started with {capital:0.00}. A promotion does not apply the planned capital. The loss tolerance is read as the amount stated, not scaled."));
+        }
+
+        if (reading.Activations.Count > 1)
+        {
+            yield return Note(Tokens.FindingRestarted, "The run has been activated more than once.",
+                string.Create(CultureInfo.InvariantCulture,
+                    $"{reading.Activations.Count} activations are observed. Fills after the last observation of an activation that did not end in order are missing."));
+        }
+    }
+
+    private static StrategyRunMonitoringFindingDto Note(string code, string summary, string detail) =>
+        new(code, Tokens.SeverityInformation, summary, detail);
+
+    private static string Summarize(Reading reading, IReadOnlyList<StrategyRunMonitoringFindingDto> findings)
+    {
+        var asking = findings.Where(AsksForAttention).Select(static finding => finding.Summary).ToArray();
+        if (asking.Length > 0)
+            return string.Join(" ", asking);
+        if (reading.Figures is null)
+            return "Nothing the run did has been observed yet.";
+
+        var read = reading.Comparison?.Measures.Count(static measure => measure.Reading == Comparison.ReadingWithin) ?? 0;
+        return read == 0
+            ? "Nothing asks for attention. No measure could be read against research yet."
+            : string.Create(CultureInfo.InvariantCulture, $"Nothing asks for attention. {read} measure(s) are within their range from research.");
+    }
+
+    /// <summary>Weekdays covered by at least one activation, each counted once. At least one.</summary>
+    private static int CountActiveWeekdays(IEnumerable<StrategyRunObservationDto> activations)
+    {
+        var weekdays = 0;
+        var next = DateOnly.MinValue;
+        foreach (var last in activations.OrderBy(static last => last.ActivationStartedAt))
+        {
+            var from = DateOnly.FromDateTime(last.ActivationStartedAt.UtcDateTime);
+            // Bars can carry an earlier date than the activation; the day itself still counts.
+            var to = last.SessionDate < from ? from : last.SessionDate;
+            weekdays += CountWeekdays(from < next ? next : from, to);
+            if (to >= next)
+                next = to.AddDays(1);
+        }
+
+        return Math.Max(1, weekdays);
+    }
+
+    /// <summary>Mondays to Fridays from <paramref name="from"/> to <paramref name="to"/>, both included; zero when the range is empty.</summary>
+    private static int CountWeekdays(DateOnly from, DateOnly to)
+    {
+        if (to < from)
+            return 0;
+        var days = to.DayNumber - from.DayNumber + 1;
+        var weekdays = days / 7 * 5;
+        for (var offset = 0; offset < days % 7; offset++)
+        {
+            if (from.AddDays(offset).DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday))
+                weekdays++;
+        }
+
+        return weekdays;
+    }
+
+    private sealed record Fall(decimal Amount, decimal Fraction, bool Complete);
+
+    private sealed record Reading(
+        IReadOnlyList<StrategyRunObservationDto> Activations,
+        StrategyRunInterimFigures? Figures,
+        StrategyRunInterimComparison? Comparison,
+        StrategyRunToleranceReadingDto Tolerance,
+        bool WholeAccount,
+        IReadOnlyList<StrategyRunMonitoringFindingDto> Findings);
+}
