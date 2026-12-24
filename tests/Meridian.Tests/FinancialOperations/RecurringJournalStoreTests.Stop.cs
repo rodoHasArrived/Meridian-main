@@ -44,6 +44,22 @@ public sealed partial class RecurringJournalStoreTests
     }
 
     [Fact]
+    public async Task Stop_SettlesALaterRunClaimedUnderAnOlderVersion_AndARestoreDoesNotReopenIt()
+    {
+        await SeedAsync();
+        await using var session = await Store().OpenSessionAsync();
+        await session.ClaimAsync("schedule-a", Date.AddMonths(1), 1, 1, At);
+        await session.RegisterScheduleAsync(Schedule(50m), Scope, [Evidence()], "controller", 1, At);
+        session.Occurrences.Single().State.Should().Be(RecurringOccurrenceState.DefinitionChanged);
+
+        await session.StopScheduleAsync("schedule-a", 2, Date, "controller", "Fee ended", At);
+        session.Occurrences.Single().State.Should().Be(RecurringOccurrenceState.NoDraftRequired);
+
+        await session.ActivateDefinitionsAsync("schedule-a", 2, 1, "controller", "Correct October", At);
+        session.Occurrences.Single().State.Should().Be(RecurringOccurrenceState.NoDraftRequired);
+    }
+
+    [Fact]
     public async Task Stop_RefusesToDropAJournal_AStaleVersion_AndADateThatIsNotARun()
     {
         await SeedAsync();

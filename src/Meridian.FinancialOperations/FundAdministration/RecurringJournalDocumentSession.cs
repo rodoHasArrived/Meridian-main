@@ -161,6 +161,9 @@ internal sealed class RecurringJournalDocumentSession(IRecurringJournalDocumentL
         var occurrences = document.Occurrences.Select(occurrence =>
         {
             var scheduleActivation = document.Activations.Last(item => item.ScheduleId is not null && Same(item.ScheduleId, occurrence.ScheduleDefinition.ScheduleId));
+            // A run after the schedule's end is settled as not needed, whichever version claimed it.
+            if (occurrence.EffectiveDate > scheduleActivation.StoppedAfter)
+                return occurrence;
             var schedule = document.Schedules.Single(item => Same(item.ScheduleId, scheduleActivation.ScheduleId!) && item.Version == scheduleActivation.ScheduleVersion);
             var templateActivation = document.Activations.Last(item => item.TemplateId is not null && Same(item.TemplateId, schedule.Schedule.TemplateId));
             var template = document.Templates.Single(item => Same(item.TemplateId, templateActivation.TemplateId!) && item.Version == templateActivation.TemplateVersion);

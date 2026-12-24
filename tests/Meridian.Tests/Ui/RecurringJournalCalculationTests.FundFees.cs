@@ -139,6 +139,26 @@ public sealed partial class RecurringJournalCalculationTests
     }
 
     [Fact]
+    public async Task FundFees_EndCannotMoveBackOnceAnotherScheduleContinuesFromIt()
+    {
+        var (service, _) = await CreateFeesAsync(Registered);
+        var input = FeeInput(FundFeeScheduleService.FundExpense) with { AnnualAmount = 36_500m, ExpenseId = "audit" };
+        var first = await RetainAsync(service, input);
+        Task<FundFeeScheduleDto?> End(FundFeeScheduleDto schedule, DateOnly? last)
+            => service.EndAsync(schedule.ScheduleId, Fund, Book, 1, last, "Terms changed", "controller", Tenant, Company, CancellationToken.None);
+        await End(first, new(2026, 3, 31));
+        var second = await RetainAsync(service, input with { FirstRunOn = new(2026, 4, 30), AccrueFrom = new(2026, 4, 1) });
+
+        await FluentActions.Awaiting(() => End(first, FebruaryEnd)).Should().ThrowAsync<InvalidOperationException>().WithMessage("*first run on 2026-04-30*leave days uncharged*");
+        await FluentActions.Awaiting(() => End(first, null)).Should().ThrowAsync<InvalidOperationException>();
+        (await End(first, new(2026, 3, 31)))!.LastRunOn.Should().Be(new DateOnly(2026, 3, 31), "repeating the same end is harmless");
+
+        // With the later schedule ended before it ever ran, nothing is left uncharged unnoticed.
+        await End(second, null);
+        (await End(first, FebruaryEnd))!.LastRunOn.Should().Be(FebruaryEnd);
+    }
+
+    [Fact]
     public async Task FundFees_StatedFirstAccrualDay_LimitsTheFirstRun_AndCannotLeaveItsPeriod()
     {
         var (service, fixture) = await CreateFeesAsync(Due(JanuaryEnd));

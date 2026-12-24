@@ -54,7 +54,7 @@ again never creates a second draft. Post or reject each fee journal before the n
 Terms cannot be edited, because a posted fee keeps the terms it was calculated with.
 
 1. **End schedule**, choose the last run to keep and give the reason. It can be brought forward later, but not
-   extended.
+   extended, and not once another schedule continues from it.
 2. **Continue with new terms**. The form starts the day after the ended schedule, so no day is charged twice
    or missed. Change what is different and preview it.
 

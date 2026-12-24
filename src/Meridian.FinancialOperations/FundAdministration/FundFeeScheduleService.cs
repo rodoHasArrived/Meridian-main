@@ -193,6 +193,13 @@ public sealed class FundFeeScheduleService(
         await using var session = await store.OpenSessionAsync(ct).ConfigureAwait(false);
         if (Find(session, scheduleId, tenant, company, fundProfileId, ledgerBookId) is not { } definition)
             return null;
+        // Once another schedule continues from this end, moving it back would leave the days between charged by neither.
+        if (ActualLastRun(session, definition) is { } currentEnd && (lastRunOn ?? definition.Schedule.AnchorDate.AddDays(-1)) < currentEnd
+            && SameFee(session, definition).Where(item => !Same(item.ScheduleId, scheduleId) && item.Schedule.AnchorDate > currentEnd
+                && ActualLastRun(session, item) is var last && (last is null || last >= item.Schedule.AnchorDate))
+                .MinBy(static item => item.Schedule.AnchorDate) is { } follower)
+            throw new InvalidOperationException($"Another schedule of this fee continues after {currentEnd:yyyy-MM-dd}, with its first run on {follower.Schedule.AnchorDate:yyyy-MM-dd}. "
+                + "An earlier end would leave days uncharged. End that schedule before its first run, then change this one.");
         // A run interrupted after its draft was saved is still only claimed in the registry.
         foreach (var later in session.Occurrences.Where(item => Same(item.ScheduleDefinition.ScheduleId, scheduleId)
                      && (lastRunOn is null || item.EffectiveDate > lastRunOn)))
@@ -423,12 +430,17 @@ public sealed class FundFeeScheduleService(
         => session.LastRunLimit(item) is not { } limit ? null
             : LastRunBefore(item.Schedule.ToSchedule(), limit, DateOnly.MaxValue) ?? item.Schedule.AnchorDate.AddDays(-1);
 
+    private static IEnumerable<RecurringScheduleDefinition> SameFee(IRecurringJournalSession session, RecurringScheduleDefinition definition)
+        => SameFee(session, definition.Scope, session.GetCurrentTemplate(definition.Schedule.TemplateId).Template.Calculation!);
+
+    private static IEnumerable<RecurringScheduleDefinition> SameFee(IRecurringJournalSession session, RecurringJournalScope scope, JournalTemplateCalculation calculation)
+        => FeeSchedules(session, scope).Where(item => session.GetCurrentTemplate(item.Schedule.TemplateId).Template.Calculation is { } other
+            && other.Kind == calculation.Kind && Same(other.Inputs.GetValueOrDefault(ExpenseIdInput), calculation.Inputs.GetValueOrDefault(ExpenseIdInput)));
+
     private async Task<IReadOnlyList<Earlier>> SameFeeAsync(IRecurringJournalSession session, Prepared prepared, CancellationToken ct)
     {
         var found = new List<Earlier>();
-        foreach (var item in FeeSchedules(session, prepared.Scope).Where(item => session.GetCurrentTemplate(item.Schedule.TemplateId).Template.Calculation is { } other
-                     && other.Kind == prepared.Calculation.Kind
-                     && Same(other.Inputs.GetValueOrDefault(ExpenseIdInput), prepared.Calculation.Inputs.GetValueOrDefault(ExpenseIdInput))))
+        foreach (var item in SameFee(session, prepared.Scope, prepared.Calculation))
         {
             var last = ActualLastRun(session, item);
             var run = session.Occurrences.FirstOrDefault(run => Same(run.ScheduleDefinition.ScheduleId, item.ScheduleId) && run.EffectiveDate == last);
