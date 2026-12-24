@@ -11,37 +11,13 @@ namespace Meridian.ReferenceData.SecurityMaster;
 /// <para>
 /// These two classification systems evolved independently: <see cref="InstrumentType"/> is
 /// used by the data-collection pipeline and provider adapters, while the security master uses
-/// F# discriminated-union asset-class names. This static lookup provides a non-breaking,
-/// read-only mapping so routing code does not need to hardcode string comparisons.
+/// F# discriminated-union asset-class names. The class-to-instrument direction is declared on
+/// <see cref="SecurityAssetClassDescriptor.InstrumentTypes"/>; the reverse direction is
+/// <see cref="InstrumentTypeDescriptor.SecurityMasterAssetClass"/>.
 /// </para>
 /// </summary>
 public static class SecurityKindMapping
 {
-    // The asset-class -> InstrumentType direction is declared on SecurityAssetClassCatalog
-    // (SecurityAssetClassDescriptor.InstrumentTypes). Only the reverse direction lives here because
-    // it is not one-to-one (several asset classes share an InstrumentType).
-    private static readonly IReadOnlyDictionary<InstrumentType, string> InstrumentTypeToAssetClass =
-        new Dictionary<InstrumentType, string>
-        {
-            [InstrumentType.Equity] = "Equity",
-            [InstrumentType.EquityOption] = "Option",
-            [InstrumentType.IndexOption] = "Option",
-            [InstrumentType.FuturesOption] = "Option",
-            [InstrumentType.Future] = "Future",
-            [InstrumentType.SingleStockFuture] = "Future",
-            [InstrumentType.Forex] = "FxSpot",
-            [InstrumentType.Commodity] = "Commodity",
-            [InstrumentType.Crypto] = "CryptoCurrency",
-            [InstrumentType.Bond] = "Bond",
-            [InstrumentType.Index] = "OtherSecurity",
-            [InstrumentType.CFD] = "Cfd",
-            [InstrumentType.Warrant] = "Warrant",
-            [InstrumentType.Swap] = "Swap",
-            [InstrumentType.DirectLoan] = "DirectLoan",
-            [InstrumentType.Repo] = "Repo",
-            [InstrumentType.Deposit] = "Deposit",
-        };
-
     private static readonly FrozenDictionary<string, string> CanonicalAssetClassLookup =
         SecurityAssetClassCatalog.AssetClasses
             .ToDictionary(static assetClass => assetClass, static assetClass => assetClass, StringComparer.OrdinalIgnoreCase)
@@ -53,24 +29,6 @@ public static class SecurityKindMapping
             .ToDictionary(static profile => profile.AssetClass, StringComparer.OrdinalIgnoreCase)
             .ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 
-    private static readonly FrozenDictionary<InstrumentType, SecurityKindCompatibilityProfile> CompatibilityProfileByInstrumentType =
-        InstrumentTypeDescriptorCatalog.All
-            .Select(BuildInstrumentTypeCompatibilityProfile)
-            .ToDictionary(static profile => profile.PrimaryInstrumentType!.Value)
-            .ToFrozenDictionary();
-
-    public static IReadOnlyList<SecurityKindCompatibilityProfile> CompatibilityProfiles { get; } =
-        SecurityAssetClassCatalog.AssetClasses
-            .Select(BuildAssetClassCompatibilityProfile)
-            .ToArray();
-
-    /// <summary>
-    /// Returns the canonical security master asset-class string for the given
-    /// <paramref name="instrumentType"/>, or <c>null</c> when no mapping exists.
-    /// </summary>
-    public static string? ToAssetClass(InstrumentType instrumentType) =>
-        InstrumentTypeToAssetClass.TryGetValue(instrumentType, out var ac) ? ac : null;
-
     /// <summary>
     /// Returns all <see cref="InstrumentType"/> values that correspond to the given
     /// security master <paramref name="assetClass"/> string.
@@ -80,17 +38,6 @@ public static class SecurityKindMapping
         CanonicalAssetClassLookup.TryGetValue(assetClass, out var canonicalAssetClass)
             ? SecurityAssetClassCatalog.GetOrDefault(canonicalAssetClass).InstrumentTypes ?? Array.Empty<InstrumentType>()
             : Array.Empty<InstrumentType>();
-
-    /// <summary>
-    /// Returns the single most-specific <see cref="InstrumentType"/> hint for a given
-    /// <paramref name="assetClass"/>, or <c>null</c> when ambiguous or unmapped.
-    /// Useful for provider subscription routing when a precise type is needed.
-    /// </summary>
-    public static InstrumentType? ToPrimaryInstrumentType(string assetClass)
-    {
-        var types = ToInstrumentTypes(assetClass);
-        return types.Count == 1 ? types[0] : null;
-    }
 
     /// <summary>
     /// Returns contract-owned operational descriptors compatible with a security master asset class.
@@ -111,12 +58,6 @@ public static class SecurityKindMapping
     }
 
     /// <summary>
-    /// Returns the descriptor for an instrument type when the catalog contains operational metadata.
-    /// </summary>
-    public static InstrumentTypeDescriptor? ToInstrumentTypeDescriptor(InstrumentType instrumentType) =>
-        InstrumentTypeDescriptorCatalog.Find(instrumentType);
-
-    /// <summary>
     /// Returns the compatibility profile for a security master asset class.
     /// </summary>
     public static SecurityKindCompatibilityProfile? GetCompatibilityProfile(string assetClass)
@@ -130,14 +71,6 @@ public static class SecurityKindMapping
             ? profile
             : null;
     }
-
-    /// <summary>
-    /// Returns the compatibility profile for an instrument type.
-    /// </summary>
-    public static SecurityKindCompatibilityProfile? GetCompatibilityProfile(InstrumentType instrumentType) =>
-        CompatibilityProfileByInstrumentType.TryGetValue(instrumentType, out var profile)
-            ? profile
-            : null;
 
     /// <summary>
     /// Normalizes an asset-class string to the canonical security master casing when it is known.
@@ -181,38 +114,36 @@ public static class SecurityKindMapping
                 $"{assetClass} maps to {instrumentTypes.Count} instrument types: {string.Join(", ", descriptorNames)}."
         };
 
+        // A class with no descriptor of its own borrows a related type's for routing (a Treasury bill
+        // routes as a bond). Its required terms are its own schema's, not the lender's: a bill or
+        // commercial paper record needs a maturity but no coupon.
+        var hasOwnDescriptor = descriptors.Any(descriptor =>
+            string.Equals(descriptor.SecurityMasterAssetClass, assetClass, StringComparison.OrdinalIgnoreCase));
+        var requiredTerms = hasOwnDescriptor
+            ? DistinctStrings(descriptors.SelectMany(static descriptor => descriptor.RequiredEconomicTerms))
+            : SecurityAssetTermsSchema.Fields(assetClass)
+                .Where(static field => field.Required)
+                .Select(static field => field.Key)
+                .ToArray();
+        var paysNoCoupon = SecurityAssetClassCatalog.GetOrDefault(assetClass).PaysNoContractualCoupon;
+        IReadOnlyList<string> WithoutUnpaidCoupons(IEnumerable<string> values)
+            => DistinctStrings(paysNoCoupon
+                ? values.Where(static value => !value.Contains("coupon", StringComparison.OrdinalIgnoreCase))
+                : values);
+
         return new SecurityKindCompatibilityProfile(
             AssetClass: assetClass,
             InstrumentTypes: instrumentTypes,
             PrimaryInstrumentType: primaryInstrumentType,
             CompatibleSecurityMasterAssetClasses: compatibleAssetClasses,
-            RequiredEconomicTerms: DistinctStrings(descriptors.SelectMany(static descriptor => descriptor.RequiredEconomicTerms)),
+            RequiredEconomicTerms: requiredTerms,
             ProviderCapabilities: DistinctStrings(descriptors.SelectMany(static descriptor => descriptor.ProviderCapabilities)),
-            LifecycleEvents: DistinctStrings(descriptors.SelectMany(static descriptor => descriptor.LifecycleEvents)),
-            ValidationRules: DistinctStrings(descriptors.SelectMany(static descriptor => descriptor.ValidationRules)),
-            LedgerBehaviorHints: DistinctStrings(descriptors.SelectMany(static descriptor => descriptor.LedgerBehaviorHints)),
+            LifecycleEvents: WithoutUnpaidCoupons(descriptors.SelectMany(static descriptor => descriptor.LifecycleEvents)),
+            ValidationRules: WithoutUnpaidCoupons(descriptors.SelectMany(static descriptor => descriptor.ValidationRules)),
+            LedgerBehaviorHints: WithoutUnpaidCoupons(descriptors.SelectMany(static descriptor => descriptor.LedgerBehaviorHints)),
             RiskModelHints: DistinctStrings(descriptors.SelectMany(static descriptor => descriptor.RiskModelHints)),
             IsAmbiguous: instrumentTypes.Count != 1,
             Summary: summary);
-    }
-
-    private static SecurityKindCompatibilityProfile BuildInstrumentTypeCompatibilityProfile(InstrumentTypeDescriptor descriptor)
-    {
-        return new SecurityKindCompatibilityProfile(
-            AssetClass: descriptor.SecurityMasterAssetClass,
-            InstrumentTypes: [descriptor.InstrumentType],
-            PrimaryInstrumentType: descriptor.InstrumentType,
-            CompatibleSecurityMasterAssetClasses: DistinctStrings(
-                [descriptor.SecurityMasterAssetClass],
-                descriptor.CompatibleSecurityMasterAssetClasses),
-            RequiredEconomicTerms: descriptor.RequiredEconomicTerms,
-            ProviderCapabilities: descriptor.ProviderCapabilities,
-            LifecycleEvents: descriptor.LifecycleEvents,
-            ValidationRules: descriptor.ValidationRules,
-            LedgerBehaviorHints: descriptor.LedgerBehaviorHints,
-            RiskModelHints: descriptor.RiskModelHints,
-            IsAmbiguous: false,
-            Summary: $"{descriptor.DisplayName} maps to Security Master {descriptor.SecurityMasterAssetClass}.");
     }
 
     private static IReadOnlyList<string> DistinctStrings(params IEnumerable<string>[] values) =>

@@ -604,7 +604,6 @@ public sealed partial class SecurityMasterViewModel : BindableBase, IDisposable
 
     private SecurityEconomicDefinitionRecord? _selectedEconomicDefinition;
 
-    private TradingParametersDto? _selectedTradingParameters;
 
     private SecurityMasterEventEnvelope? _latestHistoryEvent;
 
@@ -1349,15 +1348,7 @@ public sealed partial class SecurityMasterViewModel : BindableBase, IDisposable
                 return "Do not trust this instrument definition downstream yet. Resolve the open conflict queue first.";
             }
 
-            var missingTradingFields = GetMissingTradingParameterFields();
-            if (missingTradingFields.Count > 0)
-            {
-                return "Reference data is stable, but downstream trading readiness is incomplete.";
-            }
-
-            return _selectedEconomicDefinition is null
-                ? "Reference data is usable, but provenance details are unavailable from the workstation query surface."
-                : "Definition looks ready for downstream portfolio, ledger, reconciliation, and report-pack use.";
+            return "No open conflict is loaded. Readiness is not confirmed until the server's result loads.";
         }
     }
 
@@ -1415,15 +1406,8 @@ public sealed partial class SecurityMasterViewModel : BindableBase, IDisposable
                 return "Trading readiness appears after a security is selected.";
             }
 
-            var missingTradingFields = GetMissingTradingParameterFields();
-            if (missingTradingFields.Count == 0)
-            {
-                return _selectedTradingParameters is null
-                    ? "Trading-parameter coverage could not be confirmed."
-                    : $"Trading parameters complete as of {FormatHelpers.FormatDisplayTimestamp(_selectedTradingParameters.AsOf)}.";
-            }
-
-            return $"Trading parameters incomplete: missing {string.Join(", ", missingTradingFields)}.";
+            // The server decides which parameters a class needs (a warrant's multiplier, for example).
+            return "Trading-parameter coverage is not confirmed until the server's readiness result loads.";
         }
     }
 
@@ -1552,7 +1536,6 @@ public sealed partial class SecurityMasterViewModel : BindableBase, IDisposable
     public bool ShowReportPackAction => GetActiveConflictContextEntry()?.RoutesToReportPack == true;
 
     public bool ShowBackfillTradingParamsAction => SelectedTrustSnapshot?.TrustPosture.TradingParametersComplete == false ||
-        GetMissingTradingParameterFields().Count > 0 ||
         GetActiveConflictContextEntry()?.RequiresTradingBackfill == true;
 
     public bool ShowAnyDownstreamAction =>

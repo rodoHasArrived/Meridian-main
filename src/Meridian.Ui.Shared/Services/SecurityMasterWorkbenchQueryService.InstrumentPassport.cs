@@ -671,9 +671,14 @@ public sealed partial class SecurityMasterWorkbenchQueryService
             return null;
         }
 
-        var descriptorNames = descriptors.Select(static descriptor => descriptor.DisplayName).ToArray();
-        var displayName = primaryDescriptor?.DisplayName
-            ?? (descriptorNames.Length > 1 ? $"{assetClass} family" : assetClass);
+        var behavior = SecurityAssetClassBehavior.For(assetClass);
+        // A borrowed descriptor (a Treasury bill routing as a bond) supplies the provider route only;
+        // its name, labels and settlement text describe the class it belongs to.
+        var ownDescriptor = string.Equals(primaryDescriptor?.SecurityMasterAssetClass, assetClass, StringComparison.OrdinalIgnoreCase)
+            ? primaryDescriptor
+            : null;
+        var displayName = ownDescriptor?.DisplayName
+            ?? (hasMultipleDirectInstrumentTypes == true ? $"{assetClass} family" : assetClass);
         var instrumentType = primaryDescriptor?.InstrumentType.ToString()
             ?? (compatibility?.InstrumentTypes.Count > 0
                 ? string.Join(", ", compatibility.InstrumentTypes)
@@ -712,17 +717,19 @@ public sealed partial class SecurityMasterWorkbenchQueryService
             // is a domain label: a descriptor placeholder that names no domain family or sub-type
             // (OtherFamily, OtherSubType) is not shown as a classification (review D6).
             AssetFamily: NormalizeOptional(snapshot.EconomicDefinition.AssetFamily)
-                ?? (primaryDescriptor is null ? null : InstrumentTypeDescriptorCatalog.ResolveDomainAssetFamilyLabel(primaryDescriptor)),
+                ?? (ownDescriptor is null ? null : InstrumentTypeDescriptorCatalog.ResolveDomainAssetFamilyLabel(ownDescriptor)),
             SubType: NormalizeOptional(snapshot.EconomicDefinition.SubType)
-                ?? (primaryDescriptor is null ? null : InstrumentTypeDescriptorCatalog.ResolveDomainSubTypeLabel(primaryDescriptor)),
+                ?? (ownDescriptor is null ? null : InstrumentTypeDescriptorCatalog.ResolveDomainSubTypeLabel(ownDescriptor)),
             DefaultProviderSecurityType: SecurityMasterText(string.Join(", ", providerSecurityTypes), "n/a"),
-            IsTradeable: primaryDescriptor?.IsTradeable ?? descriptors.Any(static descriptor => descriptor.IsTradeable),
+            // What the class is and does is answered by the asset-class catalog, not by a related
+            // instrument type's descriptor (a Treasury bill routes as a bond but pays no coupon).
+            IsTradeable: behavior.IsTradeable,
             IsReferenceOnly: primaryDescriptor?.IsReferenceOnly ?? (descriptors.Count > 0 && descriptors.All(static descriptor => descriptor.IsReferenceOnly)),
-            IsDerivative: primaryDescriptor?.IsDerivative ?? descriptors.Any(static descriptor => descriptor.IsDerivative),
-            RequiresUnderlying: primaryDescriptor?.RequiresUnderlying ?? descriptors.Any(static descriptor => descriptor.RequiresUnderlying),
-            ProducesCashFlows: primaryDescriptor?.ProducesCashFlows ?? descriptors.Any(static descriptor => descriptor.ProducesCashFlows),
-            RequiresLotTracking: primaryDescriptor?.RequiresLotTracking ?? descriptors.Any(static descriptor => descriptor.RequiresLotTracking),
-            SettlementModel: primaryDescriptor?.SettlementModel ?? "Security Master reference-data settlement model is not mapped to a direct InstrumentType.",
+            IsDerivative: behavior.IsDerivative,
+            RequiresUnderlying: behavior.RequiresUnderlying,
+            ProducesCashFlows: behavior.ProducesCashFlows,
+            RequiresLotTracking: behavior.RequiresLotTracking,
+            SettlementModel: ownDescriptor?.SettlementModel ?? "Security Master reference-data settlement model is not mapped to a direct InstrumentType.",
             CompatibleSecurityMasterAssetClasses: compatibleAssetClasses,
             PreferredIdentifierKinds: preferredIdentifierKinds,
             RequiredEconomicTerms: requiredEconomicTerms,

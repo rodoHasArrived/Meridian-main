@@ -29,7 +29,7 @@ internal static class CashSweepAssetModule
                 ],
                 TermsVersion: 2,
                 TermsUpgrades: [SecurityAssetClassTermsUpgrade.Identity(fromVersion: 1, rationale: "Version 2 adds the optional governed scalar rateUnit declaration; existing values and units are unchanged.")])
-            { StampFloor = 1, AccountingOutsideSlice = true },
+            { StampFloor = 1, AccountingOutsideSlice = true, IsTradeable = false },
             Fields: [
                 OptOneOf("rateUnit", "Fraction", "Percent", "BasisPoints").WithVerbatimUndeclaredValue().Since(2),
                 Req("programName", SecurityAssetTermFieldType.String),
