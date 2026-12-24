@@ -1917,7 +1917,7 @@ export interface TreasuryLedgerContext {
 
 export interface ManualJournalEntryDraft {
   reconciliationBreakId?: string | null;
-  /** Server-retained bank evidence. A transfer names the receiving account's case as its counterpart. */
+  /** Server-retained bank evidence. A transfer names the receiving case as its counterpart. */
   bankMovement?: { counterpart?: { reconciliationBreakId?: string | null } | null } | null;
   intercompanyFx?: { amount: string | number; currency: string; rate: string | number; rateId: string | null;
     rateSetId: string; rateSetRevision: number; policyId: string; policyRevision: string; configurationHash: string } | null;
