@@ -44,6 +44,7 @@ export const WORKSTATION_ROUTE_CATALOG = {
   accountingLedger: "/accounting/ledger",
   accountingFactorPaydown: "/accounting/factor-paydown",
   accountingConsolidation: "/accounting/consolidation",
+  accountingFundFees: "/accounting/fund-fees",
   accountingFixedAssets: "/accounting/fixed-assets",
   accountingTrialBalanceLegacy: "/accounting/trial-balance",
   accountingAccountDetail: "/accounting/accounts/detail",
