@@ -67,6 +67,13 @@ public sealed class StartupOrchestrator
                 return CompleteStartup(correlationId, startupStopwatch, commandResult.Value, "command-dispatch");
             }
 
+            // Before validation creates or fills the data directory. Collector and backfill runs do not
+            // host the API, so they only record what they started with.
+            if (ctx.Deployment.Mode is DeploymentMode.Workstation or DeploymentMode.Desktop)
+                MissingConfigurationGuard.EnsureCanStart(ctx.ConfigPath);
+            else
+                MissingConfigurationGuard.RecordStart(ctx.ConfigPath);
+
             // Phase 2 — Validation
             runtimeLifecycle?.TransitionTo(RuntimeLifecycleState.Validating, "validation");
             var validationStopwatch = StartPhase(correlationId, "validation");

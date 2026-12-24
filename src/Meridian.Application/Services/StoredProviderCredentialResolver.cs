@@ -205,11 +205,11 @@ public sealed class StoredProviderCredentialResolver : IProviderCredentialResolv
         {
             return configStore.LoadRequired();
         }
-        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        catch (UI.ConfigurationFileMissingException)
         {
             if (Interlocked.Exchange(ref _missingConfigurationReported, 1) == 0)
                 LoggingSetup.ForContext<StoredProviderCredentialResolver>().Warning(
-                    "Configuration file not found at {ConfigPath}; saved and environment credentials for catalog-managed providers are not used until it exists",
+                    "Configuration file not found at {ConfigPath}; market-data and reference-data providers built from the provider catalog get no saved or environment credentials until it exists. Hosted brokerage gateways read their environment credentials separately",
                     configStore.ConfigPath);
             return null;
         }

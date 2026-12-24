@@ -123,17 +123,44 @@ dotnet run --project src/Meridian/Meridian.csproj -- --quickstart
 `config/appsettings.json.backup-<timestamp>` and replaces it with the newly detected configuration.
 It does not prove that persistence, operator authentication, or provider connectivity is ready;
 complete [operator preflight](../operators/preflight-checklist.md) before a non-demo launch.
-A configuration file is optional for a first start: when the selected path does not exist, the host
-logs a warning and runs on defaults, including the simulated `Synthetic` data source. It uses no
-saved or environment credentials for catalog-managed providers until the file exists, because the
-file records which connection owns them; create the file and restart to use them. `/readyz` stays
-not ready while the file is absent, because its configuration check requires one. A missing file
-does not relax the [persistence requirement](#persistence-and-simulation-defaults). A file that
-exists but is malformed or unreadable always stops startup; it is never replaced by defaults.
 
 Use `config/appsettings.sample.json` as the template when configuring manually. Keep local
 configuration, configuration backups, secrets, provider credentials, logs, and generated data out
 of commits.
+
+#### Starting without a configuration file
+
+A configuration file is optional for a first start. When the selected path does not exist and nothing
+shows an earlier installation, the host logs a warning and runs on defaults, including the simulated
+`Synthetic` data source. Later starts without a file are allowed too.
+
+- Market-data and reference-data providers built from the provider catalog get no saved or environment
+  credentials until the file exists, because the file records which connection owns them. The hosted
+  Alpaca and Robinhood brokerage gateways still read their own credentials from the environment.
+- Saving provider credentials or connections is refused with a message. Create the file and restart first.
+- `/readyz` stays not ready, because its configuration check requires a file.
+- The [persistence requirement](#persistence-and-simulation-defaults) is unchanged.
+
+**When the file is missing from an existing installation, the workstation and desktop hosts refuse to
+start.** The lost file may have set production posture (`ApiHost:DeploymentMode`) or credential
+ownership, and the defaults are looser. Setting posture or a data root through environment variables
+does not bypass this. Any of these counts as an existing installation:
+
+- a saved provider credential vault;
+- a backup, last-known-good, set-aside or revision file beside the configuration path;
+- a record that a host started with a file: `appsettings.json.host-started` beside it, or
+  `.started-with-configuration` in the data root when that directory is read-only;
+- saved data under the default data root or `MDC_DATA_ROOT`, unless a host that was itself running
+  without a file saved it (`.started-without-configuration` in that data root). Host logs, the seeded
+  demo workspace and the lifecycle supervisor's own files are ignored;
+- any of these places that cannot be read.
+
+To recover, restore the file at the path in the error message and start again. To start fresh on
+purpose, create a new file there from the sample, or run `--quickstart`. State the deployment mode
+again on a production host, because the new file replaces what the lost one said. Command-line tools,
+collector runs and backfills are not refused; they log a warning.
+
+A file that exists but is malformed or unreadable always stops startup; it is never replaced by defaults.
 
 ### Browser dependencies
 

@@ -1,5 +1,6 @@
 using Meridian.Core.Config;
 using Meridian.Application.Config.Credentials;
+using Meridian.Application.UI;
 using Meridian.DataIntegration.Credentials;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Configuration;
@@ -144,6 +145,10 @@ public sealed class ProviderSetupService
             try
             {
                 config = _store.LoadRequired();
+            }
+            catch (ConfigurationFileMissingException error)
+            {
+                return Failure(displayName, error.Message);
             }
             catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or JsonException)
             {
