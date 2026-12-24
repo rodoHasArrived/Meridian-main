@@ -28,16 +28,15 @@ MAX_ERRORS = 20
 MAX_WARNINGS = 10
 MAX_FAILED_TESTS = 20
 MESSAGE_LINES = 24
+MAX_ABORT_LINES = 5
 TAIL_LINES = 20
 
 _BUILT = re.compile(r"^\s*(\S+) -> \S.*\.(?:dll|exe)\s*$")
-# MSBuild's one message format: "origin(line,column): [category] error|warning [code]: text [project]".
-# The origin is a file or a tool such as CSC, and the code is optional.
+# MSBuild's diagnostic format. The origin is a file, a project or a tool ("CSC"), analyzer codes can be mixed
+# case ("xUnit1031"), and a diagnostic without a code is written "error : message".
 _DIAGNOSTIC = re.compile(
-    r"^\s*(?:\d+>)?(?P<path>\S.*?)(?:\((?P<line>\d+)(?:,\d+)*\))?\s?: (?:[\w-]+ )?(?P<kind>error|warning)"
-    r"(?: (?P<code>[A-Za-z]+\d+))?\s?: (?P<message>.*?)(?: \[[^\]]+proj(?:::[^\]]*)?\])?$")
-_COUNTED = re.compile(r"^\s*(\d+) Error\(s\)\s*$")
-MAX_ABORT_LINES = 5
+    r"^\s*(?:\d+(?::\d+)?>)?\s*(?P<path>\S.*?)(?:\((?P<line>\d+)(?:[,-]\d+)*\))?\s?: (?P<level>error|warning) "
+    r"(?:(?P<code>[A-Za-z][\w-]*\d))?: (?P<message>.*?)(?: \[[^\]]+\])?$")
 _ABORTED = re.compile(r"Test Run Aborted|test host process crashed|Testhost process .*exited", re.I)
 
 
@@ -83,9 +82,7 @@ class StepResult:
     errors: list[str] = field(default_factory=list)
     warnings: int = 0
     changed_warnings: list[str] = field(default_factory=list)
-    counted: int = 0  # errors in dotnet's own total
-    recognised: int = 0  # the same, as far as this module matched them
-    aborted: list[str] = field(default_factory=list)
+    aborted: list[str] = field(default_factory=list)  # lines that report a crashed test host, wherever they are
 
 
 def _relative(path: str, root: Path) -> str:
@@ -140,7 +137,6 @@ def run_step(name: str, command: list[str], root: Path, log: Path, *, changed: s
     changed = changed or set()
     result = StepResult(0, log, 0.0)
     seen: set[tuple] = set()
-    seen_lines: set[str] = set()
     projects: list[str] = []
     started = last_output = time.monotonic()
 
@@ -154,38 +150,31 @@ def run_step(name: str, command: list[str], root: Path, log: Path, *, changed: s
         if built := _BUILT.match(line):
             if built.group(1) not in projects:
                 projects.append(built.group(1))
-        elif name == "test":
-            # Tests print their own text, which can look like a compiler message. Failures come from the TRX.
-            if _ABORTED.search(line) and len(result.aborted) < MAX_ABORT_LINES:
-                result.aborted.append(redact(line.strip()))
-        elif match := _DIAGNOSTIC.match(line):
-            handle_diagnostic(match, line)
-        elif match := _COUNTED.match(line):
-            result.counted += int(match.group(1))
-
-    def handle_diagnostic(match: re.Match, line: str) -> None:
-        error, code = match["kind"] == "error", match["code"]
-        if error and line.strip() not in seen_lines:
-            seen_lines.add(line.strip())
-            result.recognised += 1
-        # MSB4181 only says that a task which already reported its error failed.
-        path = _relative(match["path"], root)
-        key = (match["kind"], path, match["line"], code, match["message"])
-        if key in seen or code == "MSB4181":
-            return
-        seen.add(key)
-        if not error:
-            result.warnings += 1
-            if path not in changed:
+        # Tests print their own text, which can look like a compiler message; their failures come from the TRX.
+        elif name != "test" and (match := _DIAGNOSTIC.match(line)):
+            # MSB4181 only says that a task which already reported its error failed.
+            if match["code"] == "MSB4181":
                 return
-        text = redact(f"{path}{'(' + match['line'] + ')' if match['line'] else ''}: "
-                      f"{match['kind']}{' ' + code if code else ''}: {match['message']}")
-        if not error:
-            result.changed_warnings.append(text)
-            return
-        result.errors.append(text)
-        if len(result.errors) <= MAX_ERRORS:
-            say(f"  {text}")
+            path = _relative(match["path"], root)
+            key = (match["level"], path, match["line"], match["code"], match["message"])
+            if key in seen:
+                return
+            seen.add(key)
+            place = f"{path}({match['line']})" if match["line"] else path
+            kind = f"{match['level']} {match['code']}" if match["code"] else match["level"]
+            text = redact(f"{place}: {kind}: {match['message']}")
+            if match["level"] == "error":
+                result.errors.append(text)
+                if len(result.errors) <= MAX_ERRORS:
+                    say(f"  {text}")
+            else:
+                result.warnings += 1
+                if path in changed:
+                    result.changed_warnings.append(text)
+        elif _ABORTED.search(line) and len(result.aborted) < MAX_ABORT_LINES:
+            text = redact(line.strip())
+            if text not in result.aborted:
+                result.aborted.append(text)
 
     print(f"{name}: running (full output: {_relative(str(log), root)})", flush=True)
     with log.open("wb") as sink:
@@ -232,8 +221,6 @@ def render_build_step(name: str, result: StepResult) -> list[str]:
     lines = []
     if len(result.errors) > MAX_ERRORS:
         lines.append(f"  ... {len(result.errors) - MAX_ERRORS} more error(s) in the log")
-    if result.exit_code != 0 and result.errors and result.counted > result.recognised:
-        lines.append(f"  dotnet counted {result.counted} error(s), of which {result.recognised} recognised here; the log has the rest")
     if result.changed_warnings:
         lines.append(f"  {len(result.changed_warnings)} warning(s) in files changed here:")
         lines += [f"  {text}" for text in result.changed_warnings[:MAX_WARNINGS]]
@@ -249,7 +236,7 @@ def render_build_step(name: str, result: StepResult) -> list[str]:
         counts.append(f"{len(result.errors)} error(s)")
     elsewhere = result.warnings - len(result.changed_warnings)
     if elsewhere:
-        counts.append(f"{elsewhere} warning(s) in unchanged files")
+        counts.append(f"{elsewhere} other warning(s)")
     outcome = "ok" if result.exit_code == 0 else f"FAILED (exit {result.exit_code})"
     lines.append(f"{name}: {outcome} in {result.seconds:.1f} s" + (f" - {', '.join(counts)}" if counts else ""))
     return lines
@@ -280,22 +267,27 @@ def render_test_step(result: StepResult, results_directory: Path, root: Path) ->
     if len(distinct) > MAX_FAILED_TESTS:
         lines.append(f"  ... {len(distinct) - MAX_FAILED_TESTS} more failed test(s) in the log")
     if result.exit_code != 0:
-        if result.aborted:
-            lines.append("  A test host stopped before finishing, so its results are incomplete:")
-            lines += [f"  | {line}" for line in result.aborted]
-        if result.aborted or not distinct:
-            lines.append("  Last lines:")
-            lines += [f"  | {line}" for line in tail(result.log)]
+        last = tail(result.log)
+        if not distinct or result.aborted:
+            # With several test projects, the crash can be far above the end of the log.
+            earlier = [line for line in result.aborted if line not in {text.strip() for text in last}]
+            if earlier:
+                lines.append("  Reported earlier in the log:")
+                lines += [f"  | {line}" for line in earlier]
+            lines.append("  The run ended without a complete result. Last lines:")
+            lines += [f"  | {line}" for line in last]
     # Not "ok": dotnet also exits 0 when no test ran, and the caller reports the totals next.
     outcome = "finished" if result.exit_code == 0 else f"FAILED (exit {result.exit_code})"
     lines.append(f"test: {outcome} in {result.seconds:.1f} s")
     return lines
 
 
-def tolerate_closed_pipe() -> None:
-    """Prepare the process's output for a reader that leaves early and a console that lacks a character."""
-    for stream in (sys.stdout, sys.stderr):
-        # A Windows console on code page 1252 cannot print an arrow quoted in a compiler error; without
-        # this the UnicodeEncodeError is shown instead of the error.
-        stream.reconfigure(errors="replace")
+def prepare_stdout() -> None:
+    """Keep output going when the reader stops early or the console encoding lacks a character.
+
+    A Windows console can use cp1252. An arrow in a compiler error would raise UnicodeEncodeError there and
+    replace the error with a codec message; it is written as an escape instead.
+    """
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="backslashreplace")
     sys.stdout = ClosedPipeTolerantStream(sys.stdout)

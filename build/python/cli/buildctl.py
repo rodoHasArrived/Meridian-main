@@ -2287,5 +2287,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    run_console.tolerate_closed_pipe()
+    run_console.prepare_stdout()
     sys.exit(main())
