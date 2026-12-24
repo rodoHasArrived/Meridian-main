@@ -89,7 +89,7 @@ public sealed class ProviderIntegrationCredentialTests : IDisposable
 
         var result = await service.RunRestDryRunAsync(new ProviderIntegrationRestDryRunRequestDto(
             "run", manifest.ManifestId, "connection", ProviderCapabilityKindDto.Positions, endpoint.EndpointKey,
-            new Dictionary<string, string>(), new Dictionary<string, string>(), 1, "tests", at));
+            new Dictionary<string, string>(), new Dictionary<string, string>(), "tests", at, 1));
 
         return (transport.Request!, result.Issues);
     }
