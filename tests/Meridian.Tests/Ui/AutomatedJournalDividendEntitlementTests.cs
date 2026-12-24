@@ -154,14 +154,14 @@ public sealed class AutomatedJournalDividendEntitlementTests
     }
 
     [Fact]
-    public async Task ShortBeforeTheExDate_EarnsNothingAndLeavesANote()
+    public async Task ShortBeforeTheExDate_EarnsNothingAndOwesAPaymentInLieu()
     {
         var production = await ProduceAsync(ExDate, 7, Held(At(2026, 7, 8), -1_000m));
 
         production.Events.Should().BeEmpty();
-        var note = production.Skipped.Should().ContainSingle().Subject;
-        note.IsInformational.Should().BeTrue();
-        note.Reason.Should().Contain("is short");
+        var owed = production.Skipped.Should().ContainSingle().Subject;
+        owed.IsInformational.Should().BeFalse("the fund owes its lender the dividend");
+        owed.Reason.Should().Contain("short 1000").And.Contain("payment in lieu of USD 500.00").And.Contain("2026-07-09");
     }
 
     [Theory]

@@ -35,6 +35,7 @@ const evidence = (outputHash: string) => ({
 });
 
 const calculated: ContractualCashFlowResult = {
+  resolvedContract: { streams: [{ streamId: "coupon", prepaymentAllowed: true }] },
   events: [{
     eventId: "e1", streamId: "coupon", periodId: "p1", date: "2027-01-31", accrualStart: "2026-07-31", accrualEnd: "2027-01-31",
     openingBalance: "1000000", cashInterest: "25000.123456789012", capitalizedInterest: "0", scheduledPrincipal: "0", forecastPrepayment: "0",
@@ -67,6 +68,17 @@ describe("ContractualCashFlowWorkbench", () => {
     await screen.findByText("25,000.123456789012");
     expect(screen.getByRole("button", { name: "Retain run" })).toBeEnabled();
     expect(screen.getByLabelText("Include call exercise on coupon")).toBeInTheDocument();
+  });
+
+  it("does not offer to retain a two-currency forward, which has no contract, and says why", async () => {
+    api.previewContractualCashFlows.mockResolvedValue({ ...calculated, resolvedContract: undefined });
+    render(<ContractualCashFlowWorkbench subjectKind="Security" subjectId="sec-1" subjectLabel="EUR/USD forward" />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Preview scenario" }));
+    await screen.findByText("25,000.123456789012");
+
+    expect(screen.getByRole("button", { name: "Retain run" })).toBeDisabled();
+    expect(screen.getByText(/cannot be retained: it pays two currencies/)).toBeInTheDocument();
   });
 
   it("retains a run under a client-generated identity bound to the previewed request", async () => {

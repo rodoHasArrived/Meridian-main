@@ -40,6 +40,7 @@ export type * from "./types/whole-unit-allocation";
 export * from "./types/ledger-amount-proof";
 export * from "./types/ledger-tax-results";
 export * from "./types/lifecycle";
+export * from "./types/daily-valuation-exclusions";
 export * from "./types/mark-freshness";
 export * from "./types/operator-scope-preference";
 export * from "./types/operator-preferences";

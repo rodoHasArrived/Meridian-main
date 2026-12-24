@@ -21,7 +21,15 @@ public sealed record ApproveSecurityClosePriceSetRequest(
 
 public sealed record SecurityClosePriceLineDto(
     Guid SecurityId, SecurityPriceGoldenCopyDto? Selection, IReadOnlyList<SecurityRawPriceDto> Observations,
-    SecurityClosePriceOverrideDto? Override, decimal? ClosePrice, SecurityPriceUnit Unit);
+    SecurityClosePriceOverrideDto? Override, decimal? ClosePrice, SecurityPriceUnit Unit)
+{
+    /// <summary>
+    /// The security's own currency at the evaluation cutoff, which quote currencies are read against.
+    /// Null on lines retained before it was captured; those keep the rules they were assessed with.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SecurityCurrency { get; init; }
+}
 public sealed record SecurityClosePriceBlockerDto(Guid SecurityId, string Code, string Reason);
 
 /// <summary>An immutable review input. Corrections append a contiguous linked version.</summary>
@@ -84,10 +92,14 @@ public static class SecurityClosePriceEvidence
                 Block("IncomparableUnits", "Retained source observations have unsupported or different quote units; no undeclared conversion is permitted.");
             if (line.Observations.Any(p => !SecurityPriceQuotationEvidence.EconomicallyComparable(p.Quotation, selected.Quotation)))
                 Block("IncomparableQuotationBasis", "Retained observations differ in clean/dirty quotation or settlement basis; normalize and review before close approval.");
-            if (line.Observations.Any(p => p.QuoteCurrency != selected.QuoteCurrency))
-                Block("IncomparableQuoteCurrency", "Retained observations state different quote currencies, or only some state one; no conversion is applied.");
-            if (selected.QuoteCurrency == ProviderCurrencyCodes.PenceSterling)
+            if (line.Observations.Any(p => (p.QuoteCurrency ?? line.SecurityCurrency) != (selected.QuoteCurrency ?? line.SecurityCurrency)))
+                Block("IncomparableQuoteCurrency", line.SecurityCurrency is null
+                    ? "Retained observations state different quote currencies, or only some state one; no conversion is applied."
+                    : $"Retained observations are in different quote currencies; no conversion is applied. A source that states none is read as {line.SecurityCurrency}.");
+            if (selected.QuoteCurrency == ProviderCurrencyCodes.PenceSterling && line.SecurityCurrency is null or "GBP")
                 Block("MinorUnitPrice", "The selected price is in pence (GBX). A close price is read in the major currency; record the source price in GBP.");
+            else if (line.SecurityCurrency is { } currency && SecurityPriceCurrency.Differs(selected.QuoteCurrency, currency))
+                Block(SecurityPriceCurrency.MismatchCode, $"The selected price is quoted in {selected.QuoteCurrency} and the security is in {currency}. No FX conversion is applied; record a source price in {currency}.");
             if (line.Override is { } manual && (string.IsNullOrWhiteSpace(manual.Rationale)
                 || string.IsNullOrWhiteSpace(manual.EvidenceReference) || manual.Unit != selected.Unit))
                 Block("UnsupportedOverride", "An override requires rationale, supporting evidence and the selected source's quote unit.");
@@ -142,6 +154,8 @@ public static class SecurityClosePriceEvidence
             throw new ArgumentException("A requested knowledge cutoff requires the retained creation command digest.");
         foreach (var line in snapshot.Lines)
         {
+            if (line.SecurityCurrency is { } currency && currency != ProviderCurrencyCodes.Canonicalize(currency))
+                throw new ArgumentException("A close line must retain the security's currency as its canonical code.");
             if (line.Selection is { } selection)
             {
                 if (selection.SecurityId != line.SecurityId || selection.SelectionReceiptId is null)

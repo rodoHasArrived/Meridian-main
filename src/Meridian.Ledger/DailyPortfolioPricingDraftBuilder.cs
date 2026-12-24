@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Operations;
+using Meridian.Contracts.Workstation;
 
 namespace Meridian.Ledger;
 
@@ -88,6 +89,8 @@ public static class DailyPortfolioPricingDraftBuilder
             : $"account {scope.FinancialAccountId}";
         var description = FormattableString.Invariant(
             $"Daily fair-value mark for {scope.Symbol} ({securityLabel}), {accountLabel}, fund {input.Policy.FundId}, period {input.PeriodId} as of {effectiveDate:yyyy-MM-dd}");
+        if (input.ExcludedHoldings.Count > 0)
+            description = $"{description}. {DailyValuationExcludedHoldingDto.DescribePartialCoverage(input.ExcludedHoldings)}";
 
         var journalEvent = new AutomatedJournalEvent(
             AutomatedJournalEventKind.FairValueMarkAdjustment,
@@ -162,6 +165,14 @@ public static class DailyPortfolioPricingDraftBuilder
                 .UnitFor(pricingLines[0].InstrumentType).UnitKind.ToString();
         }
 
+        if (input.ExcludedHoldings.Count > 0)
+        {
+            tags["valuation.batchCoverage"] = "Partial";
+            tags["valuation.excludedHoldingCount"] = input.ExcludedHoldings.Count.ToString(CultureInfo.InvariantCulture);
+            tags["valuation.excludedHoldings"] = string.Join(",", input.ExcludedHoldings
+                .Select(static holding => holding.Symbol).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal));
+        }
+
         tags[ValuationMarkEvidenceGuard.DigestTag] = Sha256Digest.ComputeUtf8(tags[ValuationMarkEvidenceGuard.EvidenceTag]);
 
         var metadata = new JournalEntryMetadata(
@@ -213,6 +224,21 @@ public static class DailyPortfolioPricingDraftBuilder
                     Description: FormattableString.Invariant(
                         $"Prior carrying value {Format(line.PriorCarryingValue)} for {line.Symbol}; account {(line.HasPriorCarryingValue ? "present" : "absent")}")).Normalize());
             }
+        }
+
+        foreach (var excluded in input.ExcludedHoldings)
+        {
+            evidence.Add(new JournalEvidenceReference(
+                EvidenceId: FormattableString.Invariant(
+                    $"fair-value-excluded:{excluded.SecurityId:D}:{input.PeriodId}:{fingerprint[..16]}:{index++}"),
+                Uri: excluded.EvidenceReference,
+                Kind: "valuation-exclusion",
+                SourceSystem: "daily-valuation-schedule",
+                RetainedAtUtc: excluded.AuthorizedAtUtc ?? input.AsOf,
+                RetainedBy: excluded.AuthorizedBy ?? input.Policy.ApprovedBy,
+                SubjectId: excluded.SecurityId.ToString("D"),
+                Description: FormattableString.Invariant(
+                    $"{excluded.Symbol} ({excluded.Quantity} held) is valued elsewhere and not marked in this batch: {excluded.Rationale}")).Normalize());
         }
 
         return evidence;

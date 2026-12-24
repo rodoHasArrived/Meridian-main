@@ -248,6 +248,34 @@ public sealed class ContractualCashFlowEndpointTests
     }
 
     [Fact]
+    public async Task Retaining_a_calculated_fx_forward_preview_is_a_conflict_with_the_reason()
+    {
+        var id = Guid.NewGuid();
+        var security = new SecurityDetailDto(id, "FxForward", SecurityStatusDto.Active, "EUR/USD forward", "USD",
+            JsonSerializer.SerializeToElement(new { }), JsonSerializer.Deserialize<JsonElement>("""
+                {"baseCurrency":"EUR","quoteCurrency":"USD","forwardRate":1.10,"valueDate":"2026-06-30",
+                 "notional":1000000,"settlementType":"Physical"}
+                """), [], [], 1, Request.KnowledgeCutoff, null);
+        var query = Substitute.For<ISecurityMasterQueryService>();
+        query.GetByIdAsync(id, Arg.Any<CancellationToken>()).Returns(security);
+        query.GetRecordedByIdAsOfAsync(id, Request.KnowledgeCutoff, Arg.Any<CancellationToken>()).Returns(security);
+        var runs = Substitute.For<IContractualCashFlowRunStore>();
+        var service = new ContractualCashFlowPreviewService(query, Substitute.For<ISecurityMasterCashFlowService>());
+        await using var app = await CreateApp(service, UserPermission.ModifySecurityMaster, query, runs);
+        using var client = app.GetTestClient();
+        var route = $"/api/security-master/{id}/cashflow-projections";
+
+        var preview = await (await client.PostAsJsonAsync($"{route}/preview", Request, Json)).Content.ReadFromJsonAsync<ContractualCashFlowResult>(Json);
+        preview!.IsCalculated.Should().BeTrue(string.Join(" ", preview.Blockers.Select(static blocker => blocker.Message)));
+        preview.ResolvedContract.Should().BeNull();
+        var response = await client.PostAsJsonAsync($"{route}/runs", new CreateContractualCashFlowRunRequest(Guid.NewGuid(), Request), Json);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("ContractNotRetainable").And.Contain("two currencies");
+        await runs.DidNotReceive().SaveAsync(Arg.Any<ContractualCashFlowRun>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task Compare_reads_two_retained_runs_of_the_subject_and_refuses_missing_or_identical_runs()
     {
         var id = Guid.NewGuid();

@@ -59,7 +59,8 @@ public sealed partial class SecurityMasterPricingService
                     .OrderBy(p => p.SourceId, StringComparer.Ordinal).ToArray();
             lines.Add(new(input.SecurityId, selection, observations, input.Override,
                 selection is null ? null : input.Override?.Price ?? selection.GoldenCopyPrice,
-                selection is null ? SecurityPriceUnit.Unspecified : input.Override?.Unit ?? selection.Unit));
+                selection is null ? SecurityPriceUnit.Unspecified : input.Override?.Unit ?? selection.Unit)
+            { SecurityCurrency = await SecurityCurrencyAsync(input.SecurityId, request.EvaluatedAsOf, ct).ConfigureAwait(false) });
         }
         var snapshot = new SecurityClosePriceSnapshotDto(request.RequestId ?? Guid.NewGuid(), account, book, request.ValuationDate,
             (prior?.Version ?? 0) + 1, request.CorrectsSnapshotId, request.CorrectionRationale?.Trim(),

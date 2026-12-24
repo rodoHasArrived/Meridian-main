@@ -59,6 +59,7 @@ public sealed partial class SecurityMasterPricingService : ISecurityMasterPricin
         var knowledgeAsOf = knownAt ?? DateTimeOffset.UtcNow;
         if (await _queryService.GetByIdAsync(securityId, ct).ConfigureAwait(false) is null)
             return null;
+        var securityCurrency = await SecurityCurrencyAsync(securityId, asOf, ct).ConfigureAwait(false);
 
         // No asset-class shortcuts: par, stable NAV and straight-line accretion require actual
         // economic evidence. They cannot silently override a configured market hierarchy.
@@ -100,7 +101,7 @@ public sealed partial class SecurityMasterPricingService : ISecurityMasterPricin
             .Where(p => !string.Equals(p.SourceId, selected.SourceId, StringComparison.OrdinalIgnoreCase))
             .OrderBy(p => p.SourceId, StringComparer.Ordinal)
             .Select(p => new SecurityComparisonPriceDto(p.SourceId, p.Price, p.PriceAsOf,
-                p.Unit == selected.Unit && p.QuoteCurrency == selected.QuoteCurrency && SecurityPriceQuotationEvidence.EconomicallyComparable(p.Quotation, selected.Quotation) && selected.Price != 0m
+                p.Unit == selected.Unit && (p.QuoteCurrency ?? securityCurrency) == (selected.QuoteCurrency ?? securityCurrency) && SecurityPriceQuotationEvidence.EconomicallyComparable(p.Quotation, selected.Quotation) && selected.Price != 0m
                     ? CalculateComparisonPercentage(p.Price, selected.Price) : null,
                 p.Unit)
             { Quotation = p.Quotation, QuoteCurrency = p.QuoteCurrency }).ToArray();
@@ -147,6 +148,11 @@ public sealed partial class SecurityMasterPricingService : ISecurityMasterPricin
         }
         return result;
     }
+
+    /// <summary>The currency a price that states none is read in: the security's own, as recorded at the cutoff.</summary>
+    private async Task<string?> SecurityCurrencyAsync(Guid securityId, DateTimeOffset asOf, CancellationToken ct)
+        => ProviderCurrencyCodes.Canonicalize((await _queryService.GetByIdAsOfAsync(securityId, asOf, ct).ConfigureAwait(false)
+            ?? await _queryService.GetByIdAsync(securityId, ct).ConfigureAwait(false))?.Currency);
 
     private static decimal? CalculateComparisonPercentage(decimal comparisonPrice, decimal selectedPrice)
     {

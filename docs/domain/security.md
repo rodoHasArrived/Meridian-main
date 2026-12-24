@@ -48,13 +48,21 @@ as pence, never as `GBP`. When a price is valued, a stated currency that differs
 refused with `PriceCurrencyMismatch`. The one exact conversion is pence on a GBP security, at 100 GBX to
 1 GBP, so 250 GBX values at 2.50 and the result says `MinorUnitConverted`. A currency-per-unit price
 that states no currency is read in the security's currency, as before, and says `QuoteCurrencyUnstated`.
-Prices in different currencies are not compared, and a close price in pence is blocked.
+Prices in different currencies are not compared.
+
+A close-price line keeps the security's currency, and its selected price must be in it: another currency is
+blocked with `PriceCurrencyMismatch`. Pence on a GBP security is blocked with `MinorUnitPrice`, because a close
+price is not converted; on a security held in `GBX` pence is its own currency and can be closed. A source that
+states no currency is compared as the security's currency and is shown as unstated. Snapshots retained before
+the currency was captured keep the rules they were assessed with.
 
 A quoted value of an option or warrant is contracts times the contract multiplier times the quote. A
 missing multiplier is refused (`ContractMultiplierUnavailable`). A future is refused
 (`MarginedContractNotValued`): its gains and losses are paid daily as variation margin, so its notional
-is not its market value. The daily mark multiplies quantity by price, so it refuses percent-of-par and
-contract classes with a reason; structured notes keep their own conversion. A commodity is refused unless
+is not its market value. The daily mark multiplies quantity by price, so it marks only lots counted in shares
+or units and quoted per unit. It refuses, with a reason, percent-of-par and contract classes, balances (repo,
+deposit), notionals (swaps, swaptions, caps and floors, credit default swaps), currency amounts (FX, cash
+sweeps), commitments and CFDs; structured notes keep their own conversion. A commodity is refused unless
 its record states a `contractSize` of 1: held and quoted per unit, it is marked. Any other size, or none
 recorded, is refused rather than valued as if one lot were one unit.
 
@@ -75,9 +83,11 @@ snapshot that could precede the opening agrees: those between 21:00Z that day an
 the last one before 21:00Z when the decision falls after it. If the quantities differ, that dividend is
 reported as a blocker that asks for the listing market; it is never recorded as "no draft required".
 Snapshot age counts back from the last weekday, so a Friday snapshot serves a Monday ex-date. Shares sold on
-the ex-date still accrue; shares bought on it do not. A zero or short position is recorded as a note and
-does not block the schedule. Dividends of 25% or more, due bills and payments in lieu follow other rules and
-need the reviewed workflow.
+the ex-date still accrue; shares bought on it do not. A zero position is recorded as a note and does not
+block the schedule. An account that is short owes the dividend to its lender, so the schedule keeps the month
+open and names the amount until the [payment in lieu](short-carry-charges.md#short-positions-over-an-ex-date)
+is recorded or acknowledged. Dividends of 25% or more and due bills follow other rules and need the reviewed
+workflow.
 
 A rate scenario moves only coupons that are not yet known. A floating-leg period that has already reset
 keeps its fixing in every scenario. A scenario receipt retained before this rule replays the number it
