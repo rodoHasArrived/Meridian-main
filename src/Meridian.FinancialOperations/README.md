@@ -805,7 +805,8 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
   Master before matching, so a CUSIP, ISIN, SEDOL, FIGI or OCC symbol matches the ticker the book uses. It
   reads each identifier's recorded windows once per run (`ISecurityResolver.FindClaimWindowsAsync`), at most
   5,000 reads, and retains the answers on the
-  match artifact and adds `+security-identity-v1` to the run's comparison policy. Without a Security Master
+  match artifact and adds `+security-identity-v1` to the run's comparison policy. Finding the matcher revision of a
+  retained run applies the same addition, so such a run is verified under its own rules. Without a Security Master
   the run and its fingerprint are unchanged. An identifier that is ambiguous, or could not be read, on a
   record's date is compared as text and never takes the security it named on another date. One that is
   simply unknown on that date still matches the same text, even when the other side was resolved. One recorded

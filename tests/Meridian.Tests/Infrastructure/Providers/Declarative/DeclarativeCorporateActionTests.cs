@@ -240,6 +240,35 @@ public sealed class DeclarativeCorporateActionTests : IDisposable
         dividend.Amount.Should().Be(12.5m);
     }
 
+    [Fact]
+    public async Task Fetch_CurrencyDeclaredAsPence_NeverLabelsTheAmountPounds()
+    {
+        // 12.5 pence declared as "GBp" was returned as GBP 12.50, a hundred times too large.
+        var definition = ActionsDefinition.Replace("\"currency\": \"USD\", \"historyStart\"", "\"currency\": \"GBp\", \"historyStart\"", StringComparison.Ordinal);
+
+        var result = await Activate(StubHandler.Json(Events(null, Event("CD", "2026-02-07", cash: "12.5", id: "div-1"))), definition: definition)
+            .FetchCorporateActionsAsync("ACME", SecurityId);
+
+        var dividend = result.Actions.Should().ContainSingle().Subject;
+        dividend.Currency.Should().Be("GBX");
+        dividend.Amount.Should().Be(12.5m);
+    }
+
+    [Theory]
+    [InlineData("ZAc")]
+    [InlineData("ZAr")]
+    [InlineData("ILA")]
+    public void DeclaredMinorUnitWithoutAnAcceptedCode_IsRefused(string declared)
+    {
+        var definition = ActionsDefinition.Replace("\"currency\": \"USD\", \"historyStart\"", $"\"currency\": \"{declared}\", \"historyStart\"", StringComparison.Ordinal);
+
+        var result = DeclarativeConnectorDocument.Parse(definition);
+
+        result.IsValid.Should().BeFalse();
+        result.Diagnostics.Should().ContainSingle(item =>
+            item.Path == "corporateActions.semantics.currency" && item.Code == "unsupported-minor-unit");
+    }
+
     [Theory]
     [InlineData("""{"kind":"CD","ex":"2026-02-07","id":"d","rev":"1","ticker":"ACME"}""", "missing-field")]
     [InlineData("""{"kind":"CD","ex":"2026-02-07","cash":null,"id":"d","rev":"1","ticker":"ACME"}""", "missing-field")]

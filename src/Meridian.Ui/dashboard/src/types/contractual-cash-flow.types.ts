@@ -66,6 +66,19 @@ export interface CashFlowExerciseEligibility {
   businessDayCalendarId: string | null;
 }
 
+/** The retained call or put entry an eligibility window came from; `startDate` is its identity. */
+export interface ContractualExerciseEntry {
+  side: ExerciseSide;
+  startDate: string;
+  streamId: string;
+  cleanPrice: BondDecimal | null;
+  makeWhole?: unknown;
+  partialRedemption?: string | null;
+  minimumNoticeDays?: number | null;
+  maximumNoticeDays?: number | null;
+  noticeDayType?: string | null;
+}
+
 export interface CashFlowExerciseCalculation {
   selection: SelectedCashFlowExercise;
   noticeWindow: { earliest: string | null; latest: string | null };
@@ -92,7 +105,7 @@ export interface ContractualCashFlowEvent {
   redemptionPremium: BondDecimal;
   prepaymentPenalty: BondDecimal;
   closingBalance: BondDecimal;
-  direction: "Receive" | "Pay";
+  direction: "Receive" | "Pay" | 0 | 1;
   netCash?: BondDecimal;
   /** Stated only when the projection's rows are in more than one currency (an FX forward). */
   currency?: string;
@@ -115,7 +128,10 @@ export interface ContractualCashFlowEvidence {
 
 export interface ContractualCashFlowResult {
   /** Selected fields of the authoritative contract returned with calculated results. */
-  resolvedContract?: { streams: Array<{ streamId: string; prepaymentAllowed: boolean }> } | null;
+  resolvedContract?: {
+    streams: Array<{ streamId: string; prepaymentAllowed: boolean }>;
+    exercises?: ContractualExerciseEntry[] | null;
+  } | null;
   events: ContractualCashFlowEvent[];
   exerciseEligibility: CashFlowExerciseEligibility[];
   exerciseCalculations: CashFlowExerciseCalculation[];

@@ -225,7 +225,16 @@ public sealed class StrategyFeatureModule : IDesktopFeatureModule
         services.AddSingleton(sp => new StrategyRunReviewQueueService(
             sp.GetRequiredService<IStrategyRepository>(),
             sp.GetRequiredService<IStrategyRunReviewStore>(),
-            sp.GetRequiredService<StrategyRunReviewService>()));
+            sp.GetRequiredService<StrategyRunReviewService>(),
+            monitoring: sp.GetRequiredService<StrategyRunMonitoringService>()));
+        // Reads the observations the host's trading engine retained. The desktop runs no engine, so
+        // it reports what a run did and not whether it is loaded.
+        services.AddSingleton<IStrategyRunObservationStore>(sp =>
+            new JsonlStrategyRunObservationStore(sp.GetRequiredService<WpfServices.ConfigService>().ConfiguredDataRoot));
+        services.AddSingleton(sp => new StrategyRunMonitoringService(
+            sp.GetRequiredService<IStrategyRepository>(),
+            sp.GetRequiredService<IStrategyRunObservationStore>(),
+            sp.GetRequiredService<StrategyDeploymentDraftService>()));
         // The desktop promotion gate verifies a cited deployment draft against the same store as the host.
         services.AddSingleton<IStrategyDeploymentDraftStore>(sp =>
             new JsonlStrategyDeploymentDraftStore(sp.GetRequiredService<WpfServices.ConfigService>().ConfiguredDataRoot));

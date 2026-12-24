@@ -930,6 +930,10 @@ does, then `BondExerciseNoticeWatch` lists each declared call or put window as `
 `DeadlineElapsed` or `NotStated` within a 1–366 day horizon (default 90). The route has the same tenant
 scope and `ViewSecurityMaster`/`ModifySecurityMaster` permission as analytics. Windows record no notice
 and grant no exercise authority; an elapsed deadline needs retained notice evidence.
+The operator inbox adds undecided notices from `IBondExerciseNoticeStore.ListAwaitingDecisionAsync` for
+callers with `ModifySecurityMaster`: a warning when they can decide, information when they recorded it.
+The items reuse the `SecurityMasterCoverage` kind and target the asset page. A damaged record adds its own
+warning, and `GET /api/security-master/{id}/exercise-notices` then returns `503` rather than a partial list.
 
 Capital-call intake resolves frozen call plans and approved commitment terms from durable
 private-capital authority. Legacy caller-supplied totals are consistency checks. Trusted automated
@@ -2163,6 +2167,10 @@ path-absolute local URL, falling back to `/workstation/`, and refuses requests t
 as cross-site (`Sec-Fetch-Site: cross-site`, or a foreign `Origin` when Fetch Metadata is absent)
 because sign-in is exempt from the CSRF token check.
 
+The global API throttle gives each validated login session user 600 reads per minute and a separate
+120 writes per minute, because one workstation page load issues about 60 reads. API keys and callers
+without a valid session keep 120 requests per minute per key or client address.
+
 The shared mutation and global API throttles accept `MDC_DISABLE_RATE_LIMIT=true` only in an
 explicit Development/Test host outside production, packaged and customer postures. Both resolve
 one shared bypass policy from the final host registrations; absent policy or host environment does
@@ -2965,8 +2973,10 @@ effective (non-cancelled, amendment-collapsed) Security Master dividend actions 
 ex-date into dividend-declared events priced by the quantity held when the ex-date begins to trade on
 the listing market (selling on the ex-date keeps the dividend; buying on it does not earn it; snapshot
 freshness counts back from the last weekday; without a known listing market, snapshots around the
-opening that disagree block the dividend), and
-`FeeScheduleAccrualEventProducer` accrues management/performance fees using the same conventions
+opening that disagree block the dividend). When the last snapshot before the ex-date shows nothing held
+but was taken before the previous close, and the next one shows a holding, the shares may have been
+bought in time, so the dividend is reported for investigation, not as nothing owed. The second producer,
+`FeeScheduleAccrualEventProducer`, accrues management/performance fees using the same conventions
 as `PartnershipInvestorAccountingProjector`. The dividend run also settles on pay date:
 `DividendSettlementEventProducer` reads the workbench's posted `corp-act-dividend|…` accruals —
 never a recomputed entitlement — and, once the action's pay date is inside the window and not

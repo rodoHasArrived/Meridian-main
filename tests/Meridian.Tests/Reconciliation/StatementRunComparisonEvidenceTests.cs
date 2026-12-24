@@ -72,6 +72,23 @@ public sealed class StatementRunComparisonEvidenceTests
             .Should().Be(Meridian.Contracts.Integrity.Sha256Digest.ComputeUtf8(System.Text.Json.JsonSerializer.Serialize(retained)));
     }
 
+    [Theory]
+    [InlineData(nameof(StatementMatcherRevision.V5), true)]
+    [InlineData(nameof(StatementMatcherRevision.V5), false)]
+    [InlineData(nameof(StatementMatcherRevision.V4), true)]
+    [InlineData(nameof(StatementMatcherRevision.V4), false)]
+    public void A_run_that_resolved_securities_is_recognised_under_the_revision_that_retained_it(
+        string revision, bool usedSecurityMaster)
+    {
+        var matcher = Enum.Parse<StatementMatcherRevision>(revision);
+        StatementSecurityResolution[]? resolutions = usedSecurityMaster ? [] : null;
+        var retained = StatementSecurityIdentity.Retain(StatementRunComparisonEvidence.Retain(Artifact, [Cash], Populations,
+            StatementToleranceProfile.Default, new string('a', 64), matcher: matcher), resolutions);
+
+        StatementRunComparisonEvidence.EarlierRevisionOf(retained, StatementToleranceProfile.Default, Populations)
+            .Should().Be(matcher);
+    }
+
     [Fact]
     public void Missing_or_failed_internal_population_cannot_establish_clearing_even_when_no_breaks_are_returned()
     {

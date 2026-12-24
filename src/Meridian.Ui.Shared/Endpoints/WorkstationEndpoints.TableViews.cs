@@ -219,7 +219,9 @@ public static partial class WorkstationEndpoints
         Add([UserPermission.AdminMaintenance, UserPermission.ManageDirectLending],
             "accounting-capital-command-centers", "accounting-capital-investor-accounts", "capital-account-currency-roll-forward",
             "capital-posting-by-currency", "capital-posting-sources",
-            "fund-unit-dealing-orders", "fund-unit-register-activity", "fund-unit-register-holdings", "fund-unit-register-ledger-tie");
+            "fund-unit-dealing-orders", "fund-unit-register-activity", "fund-unit-register-holdings", "fund-unit-register-ledger-tie",
+            // Mirror the unit-register ledger check and NAV bridge reads.
+            "fund-unit-register-ledger-check", "fund-nav-bridge");
         // Mirrors the fund-capital distribution, investor-statement, liquidity-ladder and class-return previews.
         Add([UserPermission.ViewLedgerReports, UserPermission.ManageLedgerReports],
             "fund-distribution-entitlements", "fund-investor-unit-statement", "fund-class-return-periods");

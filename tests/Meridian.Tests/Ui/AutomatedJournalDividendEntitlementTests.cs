@@ -1,5 +1,6 @@
 using System.Text.Json;
 using FluentAssertions;
+using Meridian.Contracts.Domain;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Ledger;
@@ -182,6 +183,82 @@ public sealed class AutomatedJournalDividendEntitlementTests
 
     private static DateTimeOffset Utc(string text)
         => DateTimeOffset.Parse(text, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal);
+
+    [Fact]
+    public async Task UsEveningSync_CountsForTheDayItDescribes()
+    {
+        // Bought on 8 July; the 21:30 New York sync is 01:30 UTC on the ex-date. The older snapshot
+        // showed nothing held, so the $500 was reported as not owed.
+        var production = await ProduceListedAsync("XNYS", ExDate,
+            Held(At(2026, 7, 7), 0m), Held(Utc(2026, 7, 9, 1, 30), 1_000m), Held(At(2026, 7, 9), 1_000m));
+
+        production.Skipped.Should().BeEmpty();
+        production.Events.Should().ContainSingle().Which.Amount.Should().Be(500m);
+    }
+
+    [Fact]
+    public async Task TokyoExDateSession_IsNotReadAsTheDayBefore()
+    {
+        // 23:30 UTC on 8 July is 08:30 in Tokyo on the ex-date: a sale booked by then is an ex-date sale.
+        var production = await ProduceListedAsync("XTKS", ExDate,
+            Held(Utc(2026, 7, 8, 7, 0), 1_000m), Held(Utc(2026, 7, 8, 23, 30), 0m));
+
+        production.Skipped.Should().BeEmpty();
+        production.Events.Should().ContainSingle().Which.Amount.Should().Be(500m);
+    }
+
+    [Theory]
+    [InlineData("XNYS", 14)]
+    // The London close is 15:35 UTC in summer.
+    [InlineData("XLON", 12)]
+    [InlineData(null, 16)]
+    public async Task NothingHeldBeforeTheLastCloseButHeldAfterwards_IsInvestigated(string? mic, int zeroHourUtc)
+    {
+        var production = await ProduceAsync(ExDate, 7, mic,
+            Held(Utc(2026, 7, 8, zeroHourUtc, 0), 0m), Held(Utc(2026, 7, 9, 20, 0), 1_000m));
+
+        production.Events.Should().BeEmpty();
+        var skip = production.Skipped.Should().ContainSingle().Subject;
+        skip.IsInformational.Should().BeFalse("the shares may have been bought before the ex-date");
+        skip.Reason.Should().Contain("uncertain").And.Contain("1000");
+    }
+
+    [Theory]
+    [InlineData(0, 1_000)]
+    [InlineData(1_000, 0)]
+    public async Task UnknownListingMarket_WithADifferentHoldingJustAfterTheUtcDay_IsInvestigated(int before, int after)
+    {
+        var production = await ProduceAsync(ExDate, 7, Held(At(2026, 7, 8), before), Held(Utc(2026, 7, 9, 1, 30), after));
+
+        production.Events.Should().BeEmpty();
+        var skip = production.Skipped.Should().ContainSingle().Subject;
+        skip.IsInformational.Should().BeFalse();
+        skip.Reason.Should().Contain("uncertain").And.Contain("primaryListingMic");
+    }
+
+    [Fact]
+    public void EveryBundledMarket_HasHoursExceptDerivatives_AndNoneClosesAfterTheFallback()
+    {
+        // The trading date of a derivatives exchange starts the evening before, so none is stated.
+        string[] derivatives = ["XCBO", "XCBT", "XCME", "XNYM", "IFUS"];
+        foreach (var mic in MicReference.Codes.Except(derivatives))
+        {
+            foreach (var date in new[] { new DateOnly(2026, 1, 15), new DateOnly(2026, 7, 15) })
+            {
+                ListingMarketDay.TryGetStart(mic, date, out var start).Should().BeTrue(mic);
+                ListingMarketDay.TryGetClose(mic, date, out var close).Should().BeTrue(mic);
+                start.Should().BeBefore(close, mic);
+                close.Should().BeOnOrBefore(ListingMarketDay.LatestClose(date), mic);
+            }
+        }
+    }
+
+    private static DateTimeOffset Utc(int year, int month, int day, int hour, int minute)
+        => new(year, month, day, hour, minute, 0, TimeSpan.Zero);
+
+    private static Task<AutomatedJournalEventProduction> ProduceListedAsync(
+        string mic, DateOnly exDate, params DividendAccrualPosition[] positions)
+        => ProduceAsync(exDate, 7, mic, positions);
 
     private static DateTimeOffset At(int year, int month, int day) => new(year, month, day, 20, 0, 0, TimeSpan.Zero);
 

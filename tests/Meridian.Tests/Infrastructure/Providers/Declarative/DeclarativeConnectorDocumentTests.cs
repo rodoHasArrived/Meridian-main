@@ -29,6 +29,14 @@ public sealed class DeclarativeConnectorDocumentTests
         spec.Revision.Should().StartWith("sha256:").And.HaveLength("sha256:".Length + 64);
     }
 
+    [Theory]
+    [InlineData("gbp", "GBP")]
+    [InlineData("GBp", "GBX")]
+    [InlineData("GBX", "GBX")]
+    public void DeclaredPence_AreNeverReadAsPounds(string declared, string expected)
+        => DeclarativeConnectorDocument.Parse(Edit("historicalBars.semantics", "currency", declared))
+            .Spec!.Currency.Should().Be(expected);
+
     public static TheoryData<string, string, object?, string> MaliciousOrInvalidEdits => new()
     {
         // path, property, value, expected diagnostic code
@@ -55,6 +63,9 @@ public sealed class DeclarativeConnectorDocumentTests
         { "historicalBars.semantics", "priceBasis", null, "undeclared-price-basis" },
         { "historicalBars.semantics", "interval", "1m", "unsupported-value" },
         { "historicalBars.semantics", "currency", "dollars", "required" },
+        { "historicalBars.semantics", "currency", "ZAc", "unsupported-minor-unit" },
+        { "historicalBars.semantics", "currency", "ZAr", "unsupported-minor-unit" },
+        { "historicalBars.semantics", "currency", "ILA", "unsupported-minor-unit" },
         { "historicalBars.semantics", "timestampMeaning", "unixSeconds", "required" },
         { "historicalBars.fields", "volume", null, "required" },
         { "rateLimit", "maxConcurrentRequests", 500, "out-of-range" },

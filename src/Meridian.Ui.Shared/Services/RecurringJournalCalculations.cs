@@ -230,7 +230,8 @@ public sealed class ManagementFeeAccrualCalculation(IRecurringJournalCalculation
                 $"Net assets were {RecurringJournalCalculationMath.Money(netAssets)} at {navDate:yyyy-MM-dd}; no management fee accrues.");
 
         var draft = FundEconomicsJournalFactory.BuildManagementFeeAccrualDraft(context.Scope.FundProfileId, netAssets,
-            annualRate, context.WindowDays, yearBasisDays, context.EffectiveDate, context.OccurredAtUtc, context.PeriodId, context.Evidence);
+            annualRate, context.WindowDays, yearBasisDays, context.EffectiveDate, context.OccurredAtUtc, context.PeriodId, context.Evidence,
+            context.Scope.Currency);
         var description = FormattableString.Invariant(
             $"{draft.Description}; rate {RecurringJournalCalculationMath.Rate(annualRate)} on net assets {RecurringJournalCalculationMath.Money(netAssets)} at {navDate:yyyy-MM-dd}, accrual {context.RequireWindowStart():yyyy-MM-dd} to {context.EffectiveDate:yyyy-MM-dd}");
         return new(RecurringJournalCalculationMath.FundLevel(draft, description), description);
@@ -238,11 +239,15 @@ public sealed class ManagementFeeAccrualCalculation(IRecurringJournalCalculation
 }
 
 /// <summary>
-/// Performance fee accrued to its cumulative amount above the high-water mark and hurdle. Net asset
-/// value before the fee is the ledger's net assets plus the performance fee already accrued and
-/// payable, and only the change from that accrued amount is drafted. Terms:
-/// <c>performanceFeeRate</c>, <c>highWaterMark</c>, <c>hurdleAmount</c>, <c>crystallize</c> (0 or 1).
-/// After a fee is crystallized and settled, register a new schedule version with the new mark.
+/// Performance fee accrued to its cumulative amount above the high-water mark and hurdle, on
+/// performance only. The fee base is the ledger's net assets at the close of the mark date plus
+/// the income earned since, so subscriptions, redemptions and distributions after the mark neither
+/// earn nor reduce a fee. Only the change from the fee already booked since the mark is drafted.
+/// Terms: <c>performanceFeeRate</c>, <c>highWaterMark</c>, <c>highWaterMarkDate</c> (yyyyMMdd, the
+/// close the mark was measured at), <c>hurdleAmount</c>, <c>crystallize</c> (0 or 1), and optionally
+/// <c>hurdleRate</c> (annual, simple, on the mark) with <c>yearBasisDays</c>.
+/// A crystallizing journal records the mark it sets, and later occurrences measure from it, so the
+/// schedule needs no new version after a crystallization.
 /// </summary>
 public sealed class PerformanceFeeAccrualCalculation(IRecurringJournalCalculationInputs inputs) : IRecurringJournalCalculation
 {
@@ -256,7 +261,9 @@ public sealed class PerformanceFeeAccrualCalculation(IRecurringJournalCalculatio
     {
         var rate = context.RequireParameter("performanceFeeRate");
         var highWaterMark = context.RequireParameter("highWaterMark");
+        var markDate = PerformanceFeeBasis.ParseDateTerm(context.RequireParameter("highWaterMarkDate"), "highWaterMarkDate");
         var hurdle = context.RequireParameter("hurdleAmount");
+        var hurdleRate = context.Parameters.GetValueOrDefault("hurdleRate");
         var crystallize = context.RequireParameter("crystallize") switch
         {
             0m => false,
@@ -267,25 +274,64 @@ public sealed class PerformanceFeeAccrualCalculation(IRecurringJournalCalculatio
             throw new InvalidOperationException("The schedule term 'performanceFeeRate' must be greater than 0 and at most 1.");
         if (highWaterMark < 0m || hurdle < 0m)
             throw new InvalidOperationException("The schedule terms 'highWaterMark' and 'hurdleAmount' cannot be negative.");
+        if (hurdleRate is < 0m or > 1m)
+            throw new InvalidOperationException("The schedule term 'hurdleRate' must be between 0 and 1.");
+        int? yearBasisDays = hurdleRate > 0m ? context.RequireYearBasisDays() : null;
 
         var fund = context.Scope.FundProfileId;
+        var currency = context.Scope.Currency;
         var ledger = await inputs.HydrateLedgerAsOfAsync(context.Scope, context.EffectiveDate, ct).ConfigureAwait(false);
-        var asOf = RecurringJournalCalculationMath.EndOfDay(context.EffectiveDate);
-        var alreadyAccrued = Math.Max(0m, ledger.GetBalanceAsOf(LedgerAccounts.PerformanceFeePayableFor(fund), asOf));
-        var navBeforeFee = RecurringJournalCalculationMath.NetAssets(ledger, context.EffectiveDate) + alreadyAccrued;
+        var mark = PerformanceFeeBasis.CurrentMark(ledger, fund, highWaterMark, markDate, context.EffectiveDate,
+            entry => IsCrystallization(entry.Metadata, fund));
+        var basis = PerformanceFeeBasis.Measure(ledger, mark, context.EffectiveDate, hurdle, hurdleRate, yearBasisDays, currency);
+        var alreadyAccrued = Math.Max(0m, basis.FeeAccruedSinceMark);
 
-        var result = FundEconomicsJournalFactory.BuildPerformanceFeeAccrualDraft(fund, navBeforeFee, highWaterMark, hurdle,
-            rate, crystallize, context.EffectiveDate, context.OccurredAtUtc, context.PeriodId, context.Evidence, alreadyAccrued);
-        var basis = FormattableString.Invariant(
-            $"net asset value before fee {RecurringJournalCalculationMath.Money(navBeforeFee)} at {context.EffectiveDate:yyyy-MM-dd}, high-water mark {RecurringJournalCalculationMath.Money(highWaterMark)}, hurdle {RecurringJournalCalculationMath.Money(hurdle)}, rate {RecurringJournalCalculationMath.Rate(rate)}, already accrued {RecurringJournalCalculationMath.Money(alreadyAccrued)}");
+        var result = FundEconomicsJournalFactory.BuildPerformanceFeeAccrualDraft(fund, basis.NavBeforeFee, mark.HighWaterMark, basis.Hurdle,
+            rate, crystallize, context.EffectiveDate, context.OccurredAtUtc, context.PeriodId, context.Evidence, alreadyAccrued, currency);
+        var money = RecurringJournalCalculationMath.Money;
+        var source = mark.JournalEntryId is { } crystallized ? $"set by journal {crystallized:D}" : "from the schedule terms";
+        var basisText = FormattableString.Invariant(
+            $"net asset value before fee {money(basis.NavBeforeFee)} at {context.EffectiveDate:yyyy-MM-dd} (net assets {money(basis.NetAssetsAtMark)} at the mark plus performance {money(basis.PerformanceSinceMark)}; capital movement {money(basis.CapitalMovementSinceMark)} excluded), high-water mark {money(mark.HighWaterMark)} at {mark.MarkDate:yyyy-MM-dd} {source}, hurdle {money(basis.Hurdle)}, rate {RecurringJournalCalculationMath.Rate(rate)}, already accrued {money(alreadyAccrued)}");
+
+        var crystallizes = crystallize && result.PerformanceFee > 0m;
         if (result.Draft is null)
+        {
+            if (crystallizes)
+                throw new InvalidOperationException(FormattableString.Invariant(
+                    $"The cumulative fee {money(result.PerformanceFee)} is already accrued, so no journal carries this crystallization. Register a new schedule version with highWaterMark {money(PerformanceFeeBasis.MarkAfterCrystallization(basis, result.PerformanceFee))} and highWaterMarkDate {context.EffectiveDate:yyyyMMdd}."));
             return RecurringJournalCalculationResult.NothingDue(
-                $"Cumulative performance fee {RecurringJournalCalculationMath.Money(result.PerformanceFee)} needs no further accrual ({basis}).");
+                $"Cumulative performance fee {money(result.PerformanceFee)} needs no further accrual ({basisText}).");
+        }
 
-        var description = crystallize
-            ? FormattableString.Invariant($"{result.Draft.Description}; {basis}; crystallized, next high-water mark {RecurringJournalCalculationMath.Money(result.NewHighWaterMark)}")
-            : FormattableString.Invariant($"{result.Draft.Description}; {basis}");
+        var description = FormattableString.Invariant($"{result.Draft.Description}; {basisText}");
+        if (crystallizes)
+            description = FormattableString.Invariant(
+                $"{description}; crystallized, next high-water mark {money(PerformanceFeeBasis.MarkAfterCrystallization(basis, result.PerformanceFee))} at {context.EffectiveDate:yyyy-MM-dd}");
         return new(RecurringJournalCalculationMath.FundLevel(result.Draft, description), description);
+    }
+
+    /// <summary>
+    /// A posted journal drafted by a crystallizing performance-fee schedule of the fund, read from
+    /// the recurring provenance it carries. Provenance that does not verify is not trusted as a mark.
+    /// </summary>
+    internal static bool IsCrystallization(JournalEntryMetadata metadata, string fundId)
+    {
+        var tags = metadata.Tags;
+        if (tags is null || !tags.TryGetValue(RecurringJournalEvidenceGuard.EvidenceTag, out var json)
+            || !Sha256Digest.FixedEquals(tags.GetValueOrDefault(RecurringJournalEvidenceGuard.DigestTag), Sha256Digest.ComputeUtf8(json)))
+            return false;
+        try
+        {
+            var evidence = RecurringJournalEvidenceGuard.Deserialize(json);
+            if (evidence is null || !string.Equals(evidence.FundProfileId?.Trim(), fundId.Trim(), StringComparison.OrdinalIgnoreCase)
+                || RecurringJournalIdentity.DeserializeTemplate(evidence.TemplateDefinitionJson).Template.Calculation?.Kind != CalculationKind)
+                return false;
+            return RecurringJournalIdentity.DeserializeSchedule(evidence.ScheduleDefinitionJson).Schedule.Parameters.GetValueOrDefault("crystallize") == 1m;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return false;
+        }
     }
 }
 
@@ -306,7 +352,7 @@ public sealed class FundExpenseAccrualCalculation : IRecurringJournalCalculation
             throw new InvalidOperationException("The schedule term 'annualAmount' must be positive.");
         var draft = FundEconomicsJournalFactory.BuildExpenseAccrualDraft(context.Scope.FundProfileId,
             context.RequireInput("expenseId"), annualAmount, context.WindowDays, context.RequireYearBasisDays(),
-            context.EffectiveDate, context.OccurredAtUtc, context.PeriodId, context.Evidence);
+            context.EffectiveDate, context.OccurredAtUtc, context.PeriodId, context.Evidence, context.Scope.Currency);
         var description = FormattableString.Invariant(
             $"{draft.Description}; annual amount {RecurringJournalCalculationMath.Money(annualAmount)}, accrual {context.RequireWindowStart():yyyy-MM-dd} to {context.EffectiveDate:yyyy-MM-dd}");
         return Task.FromResult(new RecurringJournalCalculationResult(RecurringJournalCalculationMath.FundLevel(draft, description), description));

@@ -1331,6 +1331,21 @@ erDiagram
         boolean is_client_override
         text client_confirmed_by
         timestamp_with_time_zone client_confirmed_at
+        text recorded_by
+    }
+    security_master_security_cashflow_source_history {
+        bigint history_id PK
+        uuid security_id
+        text source_kind
+        timestamp_with_time_zone last_updated_utc
+        boolean is_client_override
+        text client_confirmed_by
+        timestamp_with_time_zone client_confirmed_at
+        text recorded_by
+        timestamp_with_time_zone recorded_at
+    }
+    security_master_security_cashflow_source_history_history_id_seq {
+        text catalogued_object
     }
     security_master_security_close_price_approvals {
         uuid snapshot_id PK,FK
@@ -1631,6 +1646,7 @@ erDiagram
         text price_unit
         jsonb quotation_evidence
         numeric price_exact
+        text quote_currency
     }
     security_master_security_snapshots {
         uuid security_id PK

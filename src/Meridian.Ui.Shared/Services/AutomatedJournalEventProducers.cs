@@ -207,6 +207,19 @@ public sealed class CorporateActionDividendEventProducer
                         continue;
                     }
 
+                    // A snapshot from before the last close cannot show what was bought later that day. When it
+                    // shows nothing and the next one shows shares, they may have been bought in time.
+                    if (position.PositionAsOfUtc is { } emptyAsOf && emptyAsOf < entitlement.LastCloseUtc && position.Quantity <= 0m
+                        && datedSamples.Where(sample => sample.PositionAsOfUtc >= entitlement.CutoffUtc).MinBy(static sample => sample.PositionAsOfUtc)
+                            is { Quantity: > 0m } next)
+                    {
+                        skipped.Add(new AutomatedJournalEventProductionSkip(
+                            symbol,
+                            FormattableString.Invariant(
+                                $"The position held before ex-date {dividend.ExDate:yyyy-MM-dd} is uncertain on account {position.FinancialAccountId ?? "-"}: the snapshot at {emptyAsOf.ToUniversalTime():yyyy-MM-dd HH:mm}Z holds {position.Quantity:0.########} but was taken before the last close, and the next one at {next.PositionAsOfUtc!.Value.ToUniversalTime():yyyy-MM-dd HH:mm}Z holds {next.Quantity:0.########}, so the shares may have been bought before the ex-date. Confirm the quantity held before the ex-date.")));
+                        continue;
+                    }
+
                     var basis = position.PositionAsOfUtc is { } snapshotAsOf
                         ? FormattableString.Invariant($"in the latest snapshot before the ex-date ({snapshotAsOf.ToUniversalTime():yyyy-MM-dd HH:mm}Z)")
                         : "as supplied";

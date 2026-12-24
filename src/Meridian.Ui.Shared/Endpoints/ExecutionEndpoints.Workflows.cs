@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using Meridian.Contracts.Integrity;
 using Meridian.Execution;
+using Meridian.Execution.OrderManagement;
 using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
 using Meridian.Identity.Auth;
@@ -75,6 +76,27 @@ public static partial class ExecutionEndpoints
                 scope: WorkflowScope(context), orderId: orderId, attemptId: attemptId).ConfigureAwait(false);
             var order = orders.FirstOrDefault(entry => entry.OrderId == orderId);
             return order is null ? Results.NotFound() : Results.Json(order, ExecutionWorkflowJsonContext.Default.JournalOrder);
+        }).RequirePermission(UserPermission.ViewTrades);
+        // One order's retained life, intent to booking, with an explicit "outcome unknown" stage when the
+        // OMS holds the order as awaiting broker evidence. A read; it resolves and resends nothing.
+        group.MapGet("/orders/{orderId}/timeline", async (string orderId, Guid accountId, string? attemptId, HttpContext context) =>
+        {
+            if (await AuthorizeWorkflowRead(accountId, context, jsonOptions).ConfigureAwait(false) is { } failure)
+                return failure;
+            var journal = context.RequestServices.GetRequiredService<ExecutionJournal>();
+            var orders = await journal.OrdersAsync(accountId, take: 1, ct: context.RequestAborted,
+                scope: WorkflowScope(context), orderId: orderId, attemptId: attemptId).ConfigureAwait(false);
+            var order = orders.FirstOrDefault(entry => entry.OrderId == orderId);
+            if (order is null)
+                return Results.NotFound();
+            var awaiting = context.RequestServices.GetService<IOrderManager>() is OrderManagementSystem oms
+                ? TradingOperatorReadinessService.DescribeOrdersAwaitingBrokerEvidence(oms.GetOrdersAwaitingBrokerEvidence(accountId))
+                    .FirstOrDefault(entry => entry.OrderId == orderId)
+                : null;
+            var time = context.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
+            var timeline = OrderTimelineProjection.Project(order,
+                awaiting is null ? null : (awaiting.Uncertainty, awaiting.Detail), time.GetUtcNow());
+            return Results.Json(timeline, ExecutionWorkflowJsonContext.Default.OrderTimelineDto);
         }).RequirePermission(UserPermission.ViewTrades);
         group.MapGet("/summary", async (Guid accountId, DateTimeOffset? from, DateTimeOffset? to, HttpContext context) =>
         {

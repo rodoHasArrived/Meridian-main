@@ -71,10 +71,14 @@ public sealed class PositionSnapshotAutomatedJournalDividendPositionResolver
             workItem.EntityId.Trim());
         var periodStartUtc = new DateTimeOffset(workItem.PeriodStart.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
         // An ex-date on the first day of the period is entitled on a snapshot from before the period.
+        // The listing markets are not known here, so both ends allow for a market day that ends earlier or
+        // later than the UTC day; the producer applies each security's own cutoff.
         var historyStartUtc = DividendEntitlementCutoff
-            .For(workItem.PeriodStart, workItem.MaximumPositionAgeDays).EarliestUtc;
+            .For(workItem.PeriodStart, workItem.MaximumPositionAgeDays, listingMic: null).EarliestUtc
+            - DividendEntitlementCutoff.MarketDaySpread;
         var periodEndUtc = new DateTimeOffset(workItem.PeriodEnd.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero);
-        var historyEndUtc = evaluatedAtUtc < periodEndUtc ? evaluatedAtUtc : periodEndUtc;
+        var lastUsefulUtc = periodEndUtc + DividendEntitlementCutoff.MarketDaySpread;
+        var historyEndUtc = evaluatedAtUtc < lastUsefulUtc ? evaluatedAtUtc : lastUsefulUtc;
         if (historyEndUtc < periodStartUtc)
             return Blocked("The dividend cycle cannot resolve positions before its configured period begins.");
 

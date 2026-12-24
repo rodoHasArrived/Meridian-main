@@ -1,4 +1,5 @@
 using Meridian.Contracts.Backtesting;
+using Meridian.Domain.Events;
 using Meridian.Storage.Lifecycle;
 using Meridian.Storage.Replay;
 using Meridian.Storage.Services;
@@ -90,6 +91,7 @@ public sealed partial class BacktestEngine
         IReadOnlyList<string> replaySymbols,
         BacktestRequest request,
         IReadOnlyList<ResearchWorkingSetEntry>? verifiedPartitions,
+        StudyReplayInputs? studyInputs,
         CancellationToken ct)
     {
         var ends = new Dictionary<string, DateOnly>(StringComparer.OrdinalIgnoreCase);
@@ -100,7 +102,7 @@ public sealed partial class BacktestEngine
             return ends;
 
         var streams = await BuildSymbolStreamsAsync(
-            delisted, request with { AdjustForCorporateActions = false }, ct, verifiedPartitions: verifiedPartitions).ConfigureAwait(false);
+            delisted, request with { AdjustForCorporateActions = false }, ct, verifiedPartitions: verifiedPartitions, studyInputs: studyInputs).ConfigureAwait(false);
         foreach (var stream in streams)
         {
             await foreach (var evt in stream.WithCancellation(ct).ConfigureAwait(false))
@@ -112,5 +114,35 @@ public sealed partial class BacktestEngine
         }
 
         return ends;
+    }
+
+    /// <summary>Stored events of one source root: the study's shared bars when it holds them, otherwise a read of the files.</summary>
+    private static async IAsyncEnumerable<MarketEvent> ReadStoredEventsAsync(
+        string root,
+        IReadOnlyDictionary<string, int> symbols,
+        DateOnly from,
+        DateOnly to,
+        IReadOnlyList<ResearchWorkingSetEntry>? verifiedPartitions,
+        BacktestInputEvidence? inputEvidence,
+        StudyReplayInputs? studyInputs,
+        [EnumeratorCancellation] CancellationToken ct)
+    {
+        if (studyInputs is not null &&
+            await studyInputs.FindAsync(root, symbols, from, to, verifiedPartitions, ct).ConfigureAwait(false) is { } capture)
+        {
+            foreach (var evt in capture.Read(from, to))
+                yield return evt;
+            inputEvidence?.RecordExcluded(capture.Excluded(from, to));
+            yield break;
+        }
+
+        var replayer = new JsonlReplayer(root, symbols, from, to)
+        {
+            OrderByReceipt = true,
+            VerifiedPartitions = verifiedPartitions
+        };
+        await foreach (var evt in replayer.ReadEventsAsync(ct).ConfigureAwait(false))
+            yield return evt;
+        inputEvidence?.RecordExcluded(replayer.NonDailyBarsExcluded);
     }
 }

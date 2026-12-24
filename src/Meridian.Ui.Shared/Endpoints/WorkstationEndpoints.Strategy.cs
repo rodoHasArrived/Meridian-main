@@ -651,6 +651,30 @@ public static partial class WorkstationEndpoints
         .AddEndpointFilter(RequireStrategyRunReadAccessAsync)
         .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
 
+        // What a paper or live run has done so far. It reads retained observations and the trading
+        // engine's current activity, and pauses, stops and writes nothing.
+        group.MapGet(WorkstationSubroute(UiApiRoutes.RunsMonitoring), async (string runId, DateTimeOffset? asOf, HttpContext context) =>
+        {
+            var monitoring = context.RequestServices.GetService<StrategyRunMonitoringService>();
+            if (monitoring is null)
+                return Results.Problem("Strategy run monitoring service is not registered.", statusCode: StatusCodes.Status501NotImplemented);
+            if (asOf > (context.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System).GetUtcNow())
+                return Results.BadRequest(new { error = "asOf must not be in the future." });
+
+            var reading = await monitoring
+                .GetAsync(runId, ResolveStrategyRunReadScope(context), asOf, context.RequestAborted)
+                .ConfigureAwait(false);
+            return reading is null ? Results.NotFound() : Results.Json(reading, jsonOptions);
+        })
+        .WithName("GetRunMonitoring")
+        .Produces<StrategyRunMonitoringDto>(200)
+        .Produces(400)
+        .Produces(404)
+        .Produces(501)
+        .RequireWorkstationTenantCompanyScope()
+        .RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
+        .AddEndpointFilter(RequireStrategyRunReadAccessAsync);
+
         // Which paper and live runs need a reviewer. It reads the retained runs and reviews of the
         // caller's tenant and company and writes nothing.
         group.MapGet(WorkstationSubroute(UiApiRoutes.RunReviewQueue), async (int? maxAgeDays, int? limit, HttpContext context) =>

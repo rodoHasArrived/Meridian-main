@@ -251,9 +251,8 @@ public static partial class WorkstationServiceCollectionExtensions
             sp.GetRequiredService<ConfigStore>().CoreStore,
             sp,
             brokerage: () => sp.GetService<Meridian.Execution.Sdk.BrokerageConfiguration>() is { } brokerage
-                ? new Meridian.Application.Setup.SetupBrokerageEvidence(
-                    string.IsNullOrWhiteSpace(brokerage.Gateway) ? "paper" : brokerage.Gateway.Trim(),
-                    brokerage.LiveExecutionEnabled)
+                ? Meridian.Application.Setup.SetupBrokerageEvidence.FromGateway(
+                    brokerage, sp.GetService<Meridian.Execution.Sdk.IExecutionGateway>())
                 : null,
             completedStarterKit: async (username, ct) =>
             {
@@ -291,6 +290,10 @@ public static partial class WorkstationServiceCollectionExtensions
             sp.GetRequiredService<ConfigStore>().CoreStore,
             () => sp.GetService<StorageOptions>()?.RootPath,
             Meridian.Ui.Shared.Endpoints.PathValidation.SanitizeDataRoot));
+        services.TryAddSingleton(sp => new Meridian.Application.Setup.SetupGeneratedPricesService(
+            sp.GetRequiredService<ConfigStore>().CoreStore,
+            () => sp.GetService<Meridian.Application.Backfill.BackfillRoutingRuntime>()?.Current,
+            () => sp.GetService<Meridian.Application.Backfill.BackfillRoutingRuntime>()?.SyntheticSetOutsideFile == true));
         services.TryAddSingleton(sp => new Meridian.Application.Setup.SetupUpgradeReadinessService(
             sp.GetRequiredService<ConfigStore>().CoreStore,
             sp));
@@ -378,7 +381,8 @@ public static partial class WorkstationServiceCollectionExtensions
             sp.GetRequiredService<IStrategyRepository>(),
             sp.GetRequiredService<IStrategyRunReviewStore>(),
             sp.GetRequiredService<StrategyRunReviewService>(),
-            sp.GetService<TimeProvider>()));
+            sp.GetService<TimeProvider>(),
+            sp.GetService<StrategyRunMonitoringService>()));
         services.TryAddSingleton(sp => new StrategyRevisionAssessmentService(
             sp.GetRequiredService<IStrategyRepository>(),
             sp.GetRequiredService<StrategyVersionDiffService>(),
@@ -1609,6 +1613,8 @@ public static partial class WorkstationServiceCollectionExtensions
                 sp.GetService<Meridian.FinancialOperations.Reconciliation.IReconciliationFxRateProvider>())));
         services.TryAddSingleton<RecurringJournalRunner>();
         services.TryAddSingleton<Meridian.FinancialOperations.FundAdministration.FixedAssetDepreciationService>();
+        services.TryAddSingleton<Meridian.FinancialOperations.FundAdministration.IFundFeeCalculator>(sp => sp.GetRequiredService<RecurringJournalRunner>());
+        services.TryAddSingleton<Meridian.FinancialOperations.FundAdministration.FundFeeScheduleService>();
         services.TryAddSingleton<IRecurringJournalQueueSource>(sp => sp.GetRequiredService<RecurringJournalRunner>());
         services.TryAddSingleton<AutomatedJournalScheduledWorker>();
         services.TryAddEnumerable(
