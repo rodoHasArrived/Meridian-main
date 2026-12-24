@@ -10,23 +10,25 @@ namespace Meridian.Ui.Shared.Services;
 /// <summary>
 /// Reports what each account sync and discovery showed about the connection whose login it used.
 /// Only reads that reached the broker, or could not because the login itself is unusable, count. A
-/// refusal over scope, a changed link or a caller's cancellation says nothing about the connection.
+/// refusal over scope, a changed link, a caller's cancellation or a fault in this host's own activity
+/// files says nothing about the connection.
 /// </summary>
 public sealed partial class BrokeragePortfolioSyncService
 {
     private Task RecordSyncOutcomeAsync(
-        BrokerRuntimeScope runtime, string? tenantId, AccountSyncFailureKindDto failure, CancellationToken ct)
-        => RecordConnectionOutcomeAsync(runtime, tenantId, ProviderConnectionCheck.Sync,
+        BrokerRuntimeScope runtime, string? tenantId, IConnectionBrokerageSync? login, AccountSyncFailureKindDto failure, CancellationToken ct)
+        => RecordConnectionOutcomeAsync(runtime, tenantId, login, ProviderConnectionCheck.Sync,
             failure is AccountSyncFailureKindDto.None ? null : failure.ToString(), ct);
 
     private Task RecordDiscoveryOutcomeAsync(
-        BrokerRuntimeScope runtime, string? tenantId, BrokerageDiscoveryStatusDto status, CancellationToken ct)
-        => RecordConnectionOutcomeAsync(runtime, tenantId, ProviderConnectionCheck.Discovery,
+        BrokerRuntimeScope runtime, string? tenantId, IConnectionBrokerageSync? login, BrokerageDiscoveryStatusDto status, CancellationToken ct)
+        => RecordConnectionOutcomeAsync(runtime, tenantId, login, ProviderConnectionCheck.Discovery,
             status is BrokerageDiscoveryStatusDto.Success or BrokerageDiscoveryStatusDto.Partial ? null : status.ToString(), ct);
 
     // Health evidence is secondary: failing to retain it must not fail the read it describes.
     private async Task RecordConnectionOutcomeAsync(
-        BrokerRuntimeScope runtime, string? tenantId, ProviderConnectionCheck check, string? failureKind, CancellationToken ct)
+        BrokerRuntimeScope runtime, string? tenantId, IConnectionBrokerageSync? login,
+        ProviderConnectionCheck check, string? failureKind, CancellationToken ct)
     {
         if (runtime is not { ConnectionId: { } connectionId, ExternalAccountId: { } accountId, Environment: { } environment }
             || string.IsNullOrWhiteSpace(tenantId)
@@ -36,7 +38,8 @@ public sealed partial class BrokeragePortfolioSyncService
         try
         {
             await outcomes.RecordAsync(new ProviderCredentialScope(tenantId, connectionId, accountId, environment),
-                new ProviderConnectionOutcome(check, failureKind is null, _timeProvider.GetUtcNow(), failureKind), ct).ConfigureAwait(false);
+                new ProviderConnectionOutcome(check, failureKind is null, _timeProvider.GetUtcNow(), failureKind)
+                { CredentialGeneration = login?.CredentialGeneration }, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
