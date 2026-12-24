@@ -158,6 +158,8 @@ public sealed class BondMarketDataServiceTests : IDisposable
         };
         var result = await Service.ImportAsync("tenant-a", "operator", new([quote]));
         result.Observations[0].Input.Should().Be(quote);
+        BondMarketDataRules.Normalize(quote with { Currency = "GBp" }).Currency.Should().Be("GBX", "a quote in pence is not a quote in pounds");
+        ((Action)(() => BondMarketDataRules.Normalize(quote with { Currency = "ZAr" }))).Should().Throw<ArgumentException>().WithMessage("*minor unit*");
         var invalid = quote with { Quote = quote.Quote with { ProviderYieldConvention = null } };
         Func<Task> missingConvention = () => Service.ImportAsync("tenant-a", "operator", new([invalid]));
         await missingConvention.Should().ThrowAsync<ArgumentException>();

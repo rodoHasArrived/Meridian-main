@@ -230,6 +230,19 @@ public sealed class DeclarativeFxFixingsTests
     }
 
     [Fact]
+    public async Task ARateForPence_IsNotTheRateForPounds()
+    {
+        // The publisher's table quotes pence beside dollars. Folding the case read it as a pound rate.
+        using var handler = StubHandler.Json(Body(Row(Monday, "USD", "4.05"), Row(Monday, "GBp", "0.05")));
+        using var runtime = Runtime(handler, ("bank-key", "k"));
+        using var source = Source(runtime);
+
+        var read = () => source.GetFixingsAsync(["USD", "GBP"], Friday, Monday);
+
+        (await read.Should().ThrowAsync<InvalidDataException>()).WithMessage("*GBX, which was not requested*");
+    }
+
+    [Fact]
     public async Task RepeatedRow_Collapses_ButTwoRatesForOneDateAreRefused()
     {
         using var same = StubHandler.Json(Body(Row(Monday, "USD", "4.05"), Row(Monday, "USD", "4.0500")));
@@ -437,6 +450,7 @@ public sealed class DeclarativeFxFixingsTests
     [InlineData("\"quotation\": \"basePerCurrency\", ", "", "undeclared-quotation")]
     [InlineData("\"publishedFixing\"", "\"midQuote\"", "unsupported-value")]
     [InlineData("\"baseCurrency\": \"PLN\"", "\"baseCurrency\": \"ZLOTY\"", "required")]
+    [InlineData("\"baseCurrency\": \"PLN\"", "\"baseCurrency\": \"ZAr\"", "unsupported-minor-unit")]
     [InlineData("\"to\": \"{{endDate}}\", ", "", "unbounded-request")]
     [InlineData("\"codes\": \"{{currencies}}\"", "\"codes\": \"{{symbol}}\"", "unknown-placeholder")]
     [InlineData("\"codes\": \"{{currencies}}\"", "\"codes\": \"{{currencies}}\", \"one\": \"{{currency}}\"", "ambiguous-placeholder")]

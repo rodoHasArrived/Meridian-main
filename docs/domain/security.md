@@ -58,7 +58,9 @@ contract classes with a reason; structured notes keep their own conversion.
 
 Data providers mark minor units with a lower-case last letter. `ProviderCurrencyCodes` reads the case
 before folding it: `GBp` becomes `GBX`, and a minor unit without an accepted code (`ZAr`, `ILA`) is
-refused with a reason. Amounts are kept as the provider sent them. A dividend in pence does not match a
+refused with a reason. This covers the currency a declarative connector declares for its bars, dividends or
+fixings, a historical source requirement, and the Security Master CSV import, where a `GBp` listing is
+recorded as `GBX`. Amounts are kept as the provider sent them. A dividend in pence does not match a
 GBP accounting scope, so it is reported instead of accrued.
 
 A dividend belongs to the holder at the end of the day before the ex-date. Automated accrual reads the
