@@ -20,9 +20,10 @@ const broker = (overrides: Partial<ProviderConnectionCapabilityReport> = {}) => 
   ...overrides
 }) as ProviderConnectionCapabilityReport;
 
-const entitlement = (reportedAt: Array<string | null>, trading = "NotReported") => ({
+const entitlement = (reportedAt: Array<string | null>, trading = "NotReported", unmatched = 0) => ({
   connectionId: "alpaca-main",
   accounts: reportedAt.map((at, index) => ({ fundAccountId: `${index}`, reportedAt: at, syncedAt: "2026-12-24T11:00:00Z", freshness: "Current" })),
+  unmatchedAccounts: Array.from({ length: unmatched }, (_, index) => ({ fundAccountId: `u${index}`, providerId: "alpaca", externalAccountId: "PA000000001", reason: "Another account" })),
   capabilities: [{ capability: "OrderExecution", entitlement: trading }]
 }) as unknown as ProviderConnectionEntitlementReport;
 
@@ -97,6 +98,15 @@ describe("buildYourConnections", () => {
     expect(build({ capabilities: ok([broker()]), entitlements: { value: null, failure: "refused" } })[0]).toMatchObject({ lastGoodSync: null, syncNote: "Could not be loaded" });
   });
 
+  it("says a sync is not reported when no account is tied to the connection, never that it did not happen", () => {
+    const row = (accounts: Array<string | null>, unmatched: number) =>
+      build({ capabilities: ok([broker()]), entitlements: ok([entitlement(accounts, "NotReported", unmatched)]) })[0];
+    expect(row([], 0)).toMatchObject({ lastGoodSync: null, status: "Sync not reported", tone: "outline", syncNote: "Not reported. No synced account is tied to this connection" });
+    expect(row([], 1)).toMatchObject({ status: "Sync not reported", syncNote: "Not reported. 1 synced account does not match this connection" });
+    expect(row([null], 0)).toMatchObject({ status: "Not synced yet", syncNote: "None recorded" });
+    expect(row(["2026-12-24T10:00:00Z"], 2)).toMatchObject({ status: "Synced", syncNote: "2 synced accounts do not match this connection" });
+  });
+
   it.each([
     ["2027-01-07T12:00:00Z", "soon", "Access ends soon"],
     ["2027-01-07T12:00:01Z", "ok", "Synced"],
@@ -115,6 +125,29 @@ describe("buildYourConnections", () => {
   it("says a passed rotation date is overdue, not that access ended", () => {
     const [row] = build({ credentials: ok([credential("polygon", { rotationDueAt: "2026-12-01T00:00:00Z" })]) });
     expect(row.status).toBe("Credential rotation overdue");
+  });
+
+  it.each([
+    [{ credentialState: "Invalid", verificationState: "Failed" }, "Credentials did not work when last checked"],
+    [{ credentialState: "Partial" }, "Credentials incomplete"],
+    [{ credentialState: "Missing" }, "Credentials missing"]
+  ] as Array<[Partial<ProviderConnectionRow>, string]>)("puts credentials that do not work (%o) ahead of an overdue rotation", (state, status) => {
+    const overdue = { ...state, rotationDueAt: "2026-12-01T00:00:00Z" };
+    const [routed] = build({
+      capabilities: ok([broker()]), entitlements: ok([entitlement(["2026-12-24T10:00:00Z"])]),
+      connectionCredentials: new Map([["alpaca-main", ok([credential("alpaca", overdue)])]])
+    });
+    expect(routed).toMatchObject({ status, tone: "danger" });
+    if (state.credentialState === "Missing") return; // Never listed from saved credentials alone.
+    expect(build({ credentials: ok([credential("polygon", overdue)]) })[0]).toMatchObject({ status, tone: "danger" });
+  });
+
+  it("still puts an ended sign-in ahead of failed credentials", () => {
+    const [row] = build({
+      credentials: ok([credential("robinhood", { capability: "DataAndBrokerage", credentialState: "Invalid" })]),
+      robinhood: ok({ state: "Connected", expiresAt: "2026-12-01T00:00:00Z" } as BrokerageConnectionStatus)
+    });
+    expect(row).toMatchObject({ status: "Access has ended", tone: "danger" });
   });
 
   it("keeps the last good statement when the latest attempt failed", () => {

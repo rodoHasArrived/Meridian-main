@@ -142,6 +142,10 @@ function expiryCondition(expiry: ConnectionExpiry | null): Condition | null {
   return expiry.state === "past" ? { status: "Access has ended", tone: "danger" } : { status: "Access ends soon", tone: "warning" };
 }
 
+/** A passed end of access outranks everything else; a passed rotation reminder does not. */
+const accessEnded = (expiry: ConnectionExpiry | null): Condition | null =>
+  expiry?.state === "past" && expiry.label !== "Rotation due" ? expiryCondition(expiry) : null;
+
 function credentialsChecked(row: ProviderConnectionRow | null | undefined): Condition {
   if (!row) return { status: "Status not reported", tone: "outline" };
   if (row.credentialState === "NotRequired") return { status: "No credentials needed", tone: "outline" };
@@ -198,17 +202,27 @@ function brokerSync(entitlements: ProviderConnectionEntitlementReport | undefine
   if (!entitlements) {
     return { lastGoodSync: null, syncNote: unread ? "Could not be loaded" : NOT_REPORTED, condition: { status: "Sync status not loaded", tone: "outline" } };
   }
+  const unmatched = entitlements.unmatchedAccounts.length;
+  const unmatchedNote = unmatched ? `${formatCount(unmatched)} synced ${unmatched === 1 ? "account does" : "accounts do"} not match this connection` : null;
+  // The report leaves out a link saved before connections were recorded, so an empty list is unknown, not "never".
+  if (!entitlements.accounts.length) {
+    return {
+      lastGoodSync: null, syncNote: `${NOT_REPORTED}. ${unmatchedNote ?? "No synced account is tied to this connection"}`,
+      condition: { status: "Sync not reported", tone: "outline" }
+    };
+  }
+  const note = (text: string | null) => [text, unmatchedNote].filter(Boolean).join(". ") || null;
   const answered = entitlements.accounts.map(account => account.reportedAt).filter((at): at is string => Boolean(at)).sort((a, b) => Date.parse(a) - Date.parse(b));
   const silent = entitlements.accounts.length - answered.length;
-  if (!answered.length) return { lastGoodSync: null, syncNote: "None recorded", condition: { status: "Not synced yet", tone: "warning" } };
+  if (!answered.length) return { lastGoodSync: null, syncNote: note("None recorded"), condition: { status: "Not synced yet", tone: "warning" } };
   if (silent) {
     return {
-      lastGoodSync: answered[0], syncNote: `${formatCount(silent)} of ${formatCount(entitlements.accounts.length)} accounts have no good sync`,
+      lastGoodSync: answered[0], syncNote: note(`${formatCount(silent)} of ${formatCount(entitlements.accounts.length)} accounts have no good sync`),
       condition: { status: "Some accounts not synced", tone: "warning" }
     };
   }
   return {
-    lastGoodSync: answered[0], syncNote: answered.length > 1 ? "Oldest of its accounts" : null,
+    lastGoodSync: answered[0], syncNote: note(answered.length > 1 ? "Oldest of its accounts" : null),
     condition: entitlements.accounts.some(account => account.freshness === "Stale")
       ? { status: "Last sync is old", tone: "warning" }
       : { status: "Synced", tone: "success" }
@@ -224,7 +238,7 @@ function routedConnection(report: ProviderConnectionCapabilityReport, sources: C
   const syncs = !manifest && (kind === "Broker" || kind === "Custodian");
   const sync = syncs ? brokerSync(entitlements, sources.entitlements.failure !== null) : null;
   const condition = !report.enabled ? { status: "Turned off", tone: "outline" as const }
-    : first(expiry?.state === "past" ? expiryCondition(expiry) : null, credentialCondition(credential), expiryCondition(expiry),
+    : first(accessEnded(expiry), credentialCondition(credential), expiryCondition(expiry),
       sync?.condition ?? (manifest ? { status: "Active", tone: "outline" } : credentialsChecked(credential)));
   const scope = !manifest && report.externalAccountId && report.enabled ? `?connectionId=${encodeURIComponent(report.connectionId)}` : "";
   return {
@@ -247,7 +261,7 @@ function bankConnection(item: BankConnectionItem, accounts: BankConnectionAccoun
   const linked = status === "Linked";
   const own = accounts?.filter(account => account.itemId === item.itemId);
   const condition = first(
-    expiry?.state === "past" ? expiryCondition(expiry) : null,
+    accessEnded(expiry),
     status === "Revoked" ? { status: "The bank withdrew access", tone: "danger" } : null,
     status === "RequiresUpdate" ? { status: "The bank needs you to sign in again", tone: "danger" } : null,
     !linked ? { status: "The bank connection reported an error", tone: "danger" } : null,
@@ -296,7 +310,7 @@ function savedCredentials(row: ProviderConnectionRow, robinhood: BrokerageConnec
     trade: kind === "Broker" ? { can: NOT_REPORTED, allowed: unknown } : NO_TRADING,
     lastGoodSync: null, syncNote: NOT_REPORTED,
     expiry, ifItLapses: stops(row.affectedWorkflows),
-    ...first(expiry?.state === "past" ? expiryCondition(expiry) : null, credentialCondition(row), expiryCondition(expiry), credentialsChecked(row)),
+    ...first(accessEnded(expiry), credentialCondition(row), expiryCondition(expiry), credentialsChecked(row)),
     editHref: plaid ? BANK_SETUP_ROUTE : settingsProviderSetupRoute(row.providerId), editLabel: plaid ? "Link a bank" : "Edit"
   };
 }

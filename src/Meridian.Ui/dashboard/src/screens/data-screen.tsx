@@ -63,7 +63,7 @@ import { CoverageGapsRegion, DataQualityRegion } from "@/screens/data-screen.dat
 import { DataOverviewHub, RouteFocusCard } from "@/screens/data-screen-navigation-panels";
 import { CanonicalSymbolRegistryRegion } from "@/screens/data-screen.canonical-symbols";
 import { ProviderAccountingRegion } from "@/screens/data-screen.provider-accounting";
-import { isBankSetupLink, useBankSetupLink } from "@/screens/data-screen.bank-setup-link";
+import { useBankSetupLink } from "@/screens/data-screen.bank-setup-link";
 import { useHistoryLoadLink } from "@/screens/data-screen.history-load-link";
 import { FailoverRegion } from "@/screens/data-screen.failover";
 import { AlpacaFeedRegion } from "@/screens/data-screen.alpaca-feed";
@@ -279,7 +279,8 @@ function DataScreenContent({
     providerRoutingTrustSnapshots
   ]);
   // Provider status belongs to the header Refresh; routing evidence is re-read with it on the provider route.
-  const vm = useBankSetupLink(useHistoryLoadLink(useDataViewModel(data, pathname, undefined, providerSetupLifecycle, providerEvidence), Boolean(data)));
+  const vm = useHistoryLoadLink(useDataViewModel(data, pathname, undefined, providerSetupLifecycle, providerEvidence), Boolean(data));
+  const bankSetupLinked = useBankSetupLink(vm);
   // Remounts per-operator panels when the signed-in operator changes; never the desk-label displayName.
   const operatorUsername = useSignedInUsername();
   useOnGlobalRefresh(() => { if (vm.workstream === "providers") void onProviderRoutingRefresh?.(); });
@@ -609,7 +610,7 @@ function DataScreenContent({
         ) : null}
       </section>
 
-      {vm.providerSetupOpen ? <ProviderSetupEntry vm={vm}
+      {vm.providerSetupOpen ? bankSetupLinked ? <ProviderSetupDialog vm={vm} /> : <ProviderSetupEntry vm={vm}
         connections={providerRoutingConnections ?? []} onSaved={onProviderSetupConfigured} /> : null}
       <BackfillTriggerDialog vm={vm} onBackfillCompleted={() => void onBackfillCompleted?.("data")} />
     </div>
@@ -1260,7 +1261,7 @@ function ProviderSetupEntry({ vm, connections, onSaved }: {
   connections: readonly ProviderRoutingConnection[];
   onSaved?: (() => Promise<void> | void) | undefined;
 }) {
-  const [manual, setManual] = useState(isBankSetupLink(useLocation().search));
+  const [manual, setManual] = useState(false);
   return manual ? <ProviderSetupDialog vm={vm} /> : <ProviderConnectionTemplatesDialog
     connections={connections} onClose={vm.closeProviderSetup} onManual={() => setManual(true)} onSaved={onSaved} />;
 }
