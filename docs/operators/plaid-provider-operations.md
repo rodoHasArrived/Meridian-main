@@ -212,8 +212,9 @@ Plaid transfer creation remains blocked unless all of these are true:
 - The approved payment states a direction (`Debit` pulls money from the external account, `Credit`
   pays into it) and the external bank account, and the request matches both exactly. `direction` on
   the transfer request is the lowercase Plaid value, `debit` or `credit`.
-- The payment has no earlier `Authorized`, `Created`, or `Uncertain` transfer record. `Rejected` and
-  `Blocked` attempts do not count.
+- No earlier transfer for the payment reached Plaid, or an operator confirmed that Plaid never
+  created it. A returned, failed, or cancelled transfer still counts. `Rejected` and `Blocked`
+  attempts do not.
 - Plaid transfer authorization returns approved before transfer creation.
 
 State the direction and account when the payment is initiated: `direction` and
@@ -229,11 +230,53 @@ Each authorization carries the idempotency key `meridian-pay-{paymentId}`. Befor
 `/transfer/create` throws, times out, or is cancelled, the payment is recorded as `Uncertain` and the
 route returns HTTP 502.
 
-Meridian never retries an `Uncertain` transfer. Reconcile the authorization against Plaid transfer
-events before taking any further action for that payment.
+Meridian never retries an `Uncertain` transfer. Look it up in Plaid and
+[record what you find](#resolving-an-uncertain-transfer) before taking any further action for that
+payment.
 
 Never enable live transfers from configuration alone. Production transfer readiness requires
 separate treasury, compliance, and operational sign-off before `EnableLiveTransfers` is allowed.
+
+### Following a transfer
+
+These routes need `ManageDirectLending`, the same permission as requesting a transfer, and an
+`entityId` query parameter. They keep working when transfers are turned off, and none of them
+submits, repeats, or cancels a transfer.
+
+| Route | What it does |
+| --- | --- |
+| `GET /api/plaid/transfers/{pendingPaymentId}` | Shows the retained state and every record behind it. Contacts nobody. |
+| `POST /api/plaid/transfers/{pendingPaymentId}/status` | Reads the transfer from Plaid `/transfer/get` and retains the status with the time it was read. |
+| `POST /api/plaid/transfers/{pendingPaymentId}/resolution` | Records what an operator found about an uncertain transfer. |
+
+`state` separates `Pending`, `Posted`, `Settled`, `FundsAvailable`, `Returned`, `Failed`, and
+`Cancelled`. Plaid's own text is kept in `providerStatusText`. A status Meridian does not recognise
+shows as `UnknownProviderStatus` with that text. A returned or failed transfer keeps Plaid's reason.
+
+A returned, failed, or cancelled transfer does not free its payment: `blocksFurtherTransfers` stays
+true. To send the money again, initiate and approve a new payment. A settled transfer can still be
+returned, so keep reading it.
+
+Plaid's `TRANSFER` webhook does not say which transfer changed. Meridian retains that it arrived, in
+governed mode too, and shows `refreshNeeded` on every transfer last read before it. Meridian does not
+read the status by itself. A status read is refused when the stored credential targets another
+environment, or when Plaid's transfer has a different authorization, account, direction, or amount.
+
+### Resolving an uncertain transfer
+
+An `Uncertain` transfer has no Plaid transfer id, so Meridian cannot look it up. The same applies to
+a submission that was interrupted and shows `Submitting`; wait 15 minutes before resolving it.
+
+1. In the Plaid dashboard, find the transfer by the authorization id in the retained record.
+2. If it exists, send `{"outcome":"ConfirmedCreated","reason":"...","transferId":"..."}`. The payment
+   stays blocked. Then read its status, which checks that the id belongs to this payment. If you
+   mistyped the id, resolve it again.
+3. If it does not exist, send `{"outcome":"ConfirmedNotCreated","reason":"..."}`. This is the only
+   way a submitted payment can be used for another transfer. A new request uses the same idempotency
+   key.
+
+The reason, the signed-in operator, and the time are retained. API keys and automation cannot resolve
+a transfer. Once Plaid has reported a status, an operator finding cannot overrule it.
 
 ## Operator Checks
 

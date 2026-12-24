@@ -1226,6 +1226,17 @@ public sealed partial class PlaidWorkstationServiceTests
         public PlaidTransferAuthorizationContext? LastAuthorizationContext { get; private set; }
         public Exception? CreateTransferException { get; set; }
 
+        public int TransferReads { get; private set; }
+        public string TransferStatus { get; set; } = "pending";
+        public Func<PlaidTransferObservation, PlaidTransferObservation>? TransferObservation { get; set; }
+
+        public Task<PlaidTransferObservation> GetTransferAsync(PlaidClientCredentials credentials, string transferId, CancellationToken ct = default)
+        {
+            TransferReads++;
+            var observed = new PlaidTransferObservation(transferId, TransferStatus, "auth-1", "plaid-account-1", "credit", 42m);
+            return Task.FromResult(TransferObservation?.Invoke(observed) ?? observed);
+        }
+
         public Task<(string AuthorizationId, bool Approved, string? DecisionRationale)> AuthorizeTransferAsync(PlaidClientCredentials credentials, string accessToken, PlaidTransferRequest request, PlaidTransferAuthorizationContext context, CancellationToken ct = default)
         {
             AuthorizeCalls++;

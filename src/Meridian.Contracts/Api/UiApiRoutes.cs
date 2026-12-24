@@ -178,6 +178,9 @@ public static class UiApiRoutes
     public const string PlaidItemSync = "/api/plaid/items/{itemId}/sync";
     public const string PlaidWebhook = "/api/plaid/webhook";
     public const string PlaidSandboxTransfer = "/api/plaid/transfers/sandbox";
+    public const string PlaidTransfer = "/api/plaid/transfers/{pendingPaymentId:guid}";
+    public const string PlaidTransferStatusRead = "/api/plaid/transfers/{pendingPaymentId:guid}/status";
+    public const string PlaidTransferResolution = "/api/plaid/transfers/{pendingPaymentId:guid}/resolution";
 
     // Accounting system / external GL provider endpoints
     public const string AccountingSystemProviders = "/api/accounting-system/providers";
