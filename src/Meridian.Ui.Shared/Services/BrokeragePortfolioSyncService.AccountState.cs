@@ -217,7 +217,7 @@ public sealed partial class BrokeragePortfolioSyncService
                 visibleIds.UnionWith(ids);
                 visible.Add(new(row.ProviderId, row.AccountId, row.DisplayName, row.Status, row.Currency, row.RetrievedAt,
                     InferAccountKind(row.Metadata, row.DisplayName))
-                { ConnectionId = runtime.ConnectionId });
+                { ConnectionId = runtime.ConnectionId, Environment = runtime.Environment });
             }
 
             if (visible.Count == 0)
