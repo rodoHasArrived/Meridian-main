@@ -65,7 +65,7 @@ export function GeneratedPricesSection({ api, onChanged }: { api: GeneratedPrice
           </div>
           {message ? <p role="status" className="text-foreground">{message}</p> : null}
           {saved === false ? (
-            <>
+            <div className="flex flex-col items-start gap-3">
               <ul className="list-disc space-y-1 pl-5 text-muted-foreground" aria-label="What turning on generated prices does">
                 {state.enableConsequences.map((item) => <li key={item}>{item}</li>)}
               </ul>
@@ -73,7 +73,7 @@ export function GeneratedPricesSection({ api, onChanged }: { api: GeneratedPrice
               <Button size="sm" busy={busy} busyLabel="Saving…" disabled={busy || !acknowledged} onClick={() => void change(true, false)}>
                 Turn on generated prices
               </Button>
-            </>
+            </div>
           ) : null}
           {saved === true ? (
             <Button size="sm" variant="outline" busy={busy} busyLabel="Saving…" disabled={busy} onClick={() => void change(false, true)}>
