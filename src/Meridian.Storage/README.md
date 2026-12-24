@@ -1858,7 +1858,8 @@ periods without a ledger book are not compared.
 `LedgerPostingAccountingDate` gives the one date these checks and the policy-in-force lookup use: the UTC day
 the posting occurred on, except for automatic trade, commission and fee postings, which use the exchange trade
 date they carry. That date must match the posting command and be at most one day behind or seven days ahead of
-the UTC day, so a grant cannot be used to pick an arbitrary period.
+the UTC day, so a grant cannot be used to pick an arbitrary period. `JournalAccountingDate` in `Meridian.Ledger`
+gives the same date for a journal already retained; period-end reads select by it, not by timestamp.
 
 Ledger period close writes also fail closed for reviewed automation. `PostgresLedgerBookService`
 rejects assistant or automation-origin close requests before saving the period status, period-close
