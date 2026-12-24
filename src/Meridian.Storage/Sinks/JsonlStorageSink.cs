@@ -123,6 +123,8 @@ public sealed class JsonlStorageSink : ICheckpointedStorageSink
     private readonly Task? _retentionLoop;
     private readonly Task? _compressionLoop;
     private readonly JsonlSinkCheckpointFile? _checkpointFile;
+    private readonly JsonlSinkFileRecord? _ownFiles;
+    private readonly Func<IReadOnlyList<string>, CancellationToken, Task>? _compressClosedFiles;
     private readonly Dictionary<string, HashSet<string>> _recoveryIdentities = new(StringComparer.Ordinal);
     private readonly CancellationTokenSource _disposalCts = new();
     private readonly SemaphoreSlim _flushGate = new(1, 1);
@@ -220,7 +222,7 @@ public sealed class JsonlStorageSink : ICheckpointedStorageSink
     /// <summary>Only a sink supplied with the host disposition assessor can enforce retention.</summary>
     public JsonlStorageSink(StorageOptions options, IStoragePolicy policy, JsonlBatchOptions batchOptions,
         ILogger<JsonlStorageSink>? logger, MarketDataDispositionAssessor? dispositionAssessor,
-        string? checkpointPath = null, Func<CancellationToken, Task>? compressClosedFiles = null)
+        string? checkpointPath = null, Func<IReadOnlyList<string>, CancellationToken, Task>? compressClosedFiles = null)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _seals = new(options);
@@ -268,8 +270,12 @@ public sealed class JsonlStorageSink : ICheckpointedStorageSink
 
         if (checkpointPath is not null)
             _checkpointFile = new JsonlSinkCheckpointFile(checkpointPath);
-        if (compressClosedFiles is not null && options is { Compress: true, CompressWhenClosed: true })
-            _compressionLoop = RunCompressionLoopAsync(compressClosedFiles, _disposalCts.Token);
+        if (checkpointPath is not null && compressClosedFiles is not null && options is { Compress: true, CompressWhenClosed: true })
+        {
+            _ownFiles = new JsonlSinkFileRecord(Path.Combine(Path.GetDirectoryName(checkpointPath)!, "sink-files.json"));
+            _compressClosedFiles = compressClosedFiles;
+            _compressionLoop = RunCompressionLoopAsync(_disposalCts.Token);
+        }
     }
 
     public async ValueTask AppendAsync(MarketEvent evt, CancellationToken ct = default)
@@ -466,7 +472,7 @@ public sealed class JsonlStorageSink : ICheckpointedStorageSink
     // sweep or delete files after the owning sink has been disposed.
     // Compresses files whose period has closed. The first pass runs shortly after startup so a host
     // that is stopped every night still compresses the previous day.
-    private async Task RunCompressionLoopAsync(Func<CancellationToken, Task> compressClosedFiles, CancellationToken ct)
+    private async Task RunCompressionLoopAsync(CancellationToken ct)
     {
         var delay = TimeSpan.FromMinutes(5);
         while (true)
@@ -474,7 +480,7 @@ public sealed class JsonlStorageSink : ICheckpointedStorageSink
             try
             {
                 await Task.Delay(delay, ct).ConfigureAwait(false);
-                await compressClosedFiles(ct).ConfigureAwait(false);
+                await CompressOwnClosedFilesAsync(ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -486,6 +492,38 @@ public sealed class JsonlStorageSink : ICheckpointedStorageSink
             }
 
             delay = TimeSpan.FromHours(1);
+        }
+    }
+
+    /// <summary>
+    /// Offers for compression the files this sink wrote, in this run or an earlier one. Other files under
+    /// the root are left alone: their writers may not know about archives and would start a second,
+    /// conflicting plain file. Historical bars are left alone for that reason even when this sink wrote them.
+    /// </summary>
+    internal async Task CompressOwnClosedFilesAsync(CancellationToken ct)
+    {
+        if (_ownFiles is null)
+            return;
+        var files = (await _ownFiles.ReadPlainAsync(ct).ConfigureAwait(false))
+            .Where(static file => !file.Contains(nameof(MarketEventType.HistoricalBar), StringComparison.Ordinal))
+            .ToArray();
+        // An empty selection means "everything" to the compressor.
+        if (files.Length > 0)
+            await _compressClosedFiles!(files, ct).ConfigureAwait(false);
+    }
+
+    private async Task RecordOwnFilesAsync(CancellationToken ct)
+    {
+        if (_ownFiles is null)
+            return;
+        try
+        {
+            await _ownFiles.AddAsync(_writers.Where(static writer => writer.Value.IsValueCreated && writer.Value.Value.WrittenLength > 0)
+                .Select(static writer => Path.GetFullPath(writer.Key)), ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning(ex, "Could not record which JSONL files this sink wrote; they stay uncompressed until a later flush records them");
         }
     }
 
@@ -578,6 +616,7 @@ public sealed class JsonlStorageSink : ICheckpointedStorageSink
             if (kv.Value.IsValueCreated)
                 await kv.Value.Value.FlushAsync(ct).ConfigureAwait(false);
         }
+        await RecordOwnFilesAsync(ct).ConfigureAwait(false);
         await CloseIdleWritersAsync().ConfigureAwait(false);
     }
 
@@ -805,7 +844,8 @@ public sealed class JsonlStorageSink : ICheckpointedStorageSink
                 _path,
                 FileMode.OpenOrCreate,
                 FileAccess.ReadWrite,
-                FileShare.Read | FileShare.Delete,
+                // Other appenders may hold the file open too; JsonlSourceAppendLease orders the writes.
+                FileShare.ReadWrite | FileShare.Delete,
                 bufferSize: 64 * 1024,
                 FileOptions.Asynchronous);
 
@@ -960,7 +1000,6 @@ public sealed class JsonlStorageSink : ICheckpointedStorageSink
         // original events without joining valid JSON to a torn prefix.
         private async Task WriteAppendStreamAsync(Func<Stream, Task> write, CancellationToken ct)
         {
-            FileStream stream;
             if (_stream is null)
             {
                 _fenceLease ??= await JsonlWriteFence.EnterWriteAsync(_path, ct).ConfigureAwait(false);
@@ -974,7 +1013,6 @@ public sealed class JsonlStorageSink : ICheckpointedStorageSink
                         ReleaseWriteLeases();
                         return;
                     }
-                    stream = EnsureStream();
                 }
                 catch
                 {
@@ -982,10 +1020,9 @@ public sealed class JsonlStorageSink : ICheckpointedStorageSink
                     throw;
                 }
             }
-            else
-            {
-                stream = _stream;
-            }
+
+            await using var append = await JsonlSourceAppendLease.EnterAsync(_path, ct).ConfigureAwait(false);
+            var stream = await PositionAtEndAsync().ConfigureAwait(false);
             var startPosition = stream.Position;
             try
             {
@@ -999,6 +1036,41 @@ public sealed class JsonlStorageSink : ICheckpointedStorageSink
             {
                 stream.SetLength(startPosition);
                 stream.Position = startPosition;
+                throw;
+            }
+        }
+
+        // Call only under the append lease. Another appender may have extended the file since this
+        // stream's last write, or replaced it: a copy-and-replace append publishes a new, longer file
+        // under the same name, and bytes written to the old one would be lost.
+        private async ValueTask<FileStream> PositionAtEndAsync()
+        {
+            try
+            {
+                if (_stream is { } open)
+                {
+                    var published = new FileInfo(_path);
+                    if (published.Exists && published.Length == open.Length)
+                    {
+                        if (open.Position != open.Length)
+                        {
+                            JsonlAppendWriter.RepairTornTail(open);
+                            open.Position = open.Length;
+                        }
+
+                        return open;
+                    }
+
+                    await open.DisposeAsync().ConfigureAwait(false);
+                    _stream = null;
+                }
+
+                return EnsureStream();
+            }
+            catch
+            {
+                if (_stream is null)
+                    ReleaseWriteLeases();
                 throw;
             }
         }
@@ -1084,7 +1156,8 @@ public sealed class JsonlStorageSink : ICheckpointedStorageSink
         {
             if (!_compressed)
             {
-                await AtomicFileWriter.AppendAsync(_path, write, ct).ConfigureAwait(false);
+                await using (await JsonlSourceAppendLease.EnterAsync(_path, ct).ConfigureAwait(false))
+                    await AtomicFileWriter.AppendAsync(_path, write, ct).ConfigureAwait(false);
                 return;
             }
 

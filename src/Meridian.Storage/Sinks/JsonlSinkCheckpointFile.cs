@@ -134,4 +134,5 @@ internal sealed class JsonlSinkCheckpointFile(string path)
 }
 
 [System.Text.Json.Serialization.JsonSerializable(typeof(Dictionary<string, long>))]
+[System.Text.Json.Serialization.JsonSerializable(typeof(string[]))]
 internal sealed partial class SinkCheckpointJsonContext : System.Text.Json.Serialization.JsonSerializerContext;

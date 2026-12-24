@@ -126,7 +126,7 @@ internal sealed class PipelineFeatureRegistration : IServiceFeatureRegistration
                 sp.GetService<MarketDataDispositionAssessor>(),
                 PipelineDurabilityPaths.SinkCheckpointPath(storageOptions.RootPath, workload),
                 sp.GetService<IFileMaintenanceService>() is { } maintenance
-                    ? ct => CompressClosedFilesAsync(maintenance, logger, ct)
+                    ? (files, ct) => CompressClosedFilesAsync(maintenance, files, logger, ct)
                     : null);
         });
 
@@ -326,16 +326,17 @@ internal sealed class PipelineFeatureRegistration : IServiceFeatureRegistration
     }
 
     /// <summary>
-    /// Gzips data files whose partition period closed at least an hour ago. The hour lets late events
+    /// Gzips the live sink's own data files whose partition period closed at least an hour ago. The hour lets late events
     /// arrive while the file is still plain; one that arrives later is appended to the archive. A file
     /// whose name carries no period may still be growing, so it stays plain. The source is deleted only
     /// after its archive is verified, so no second backup copy is kept.
     /// </summary>
     private static async Task CompressClosedFilesAsync(
-        IFileMaintenanceService maintenance, Microsoft.Extensions.Logging.ILogger? logger, CancellationToken ct)
+        IFileMaintenanceService maintenance, IReadOnlyList<string> files, Microsoft.Extensions.Logging.ILogger? logger, CancellationToken ct)
     {
         var result = await maintenance.CompressAsync(new FileCompressionOptions(
             BackupBeforeCompression: false,
+            Paths: [.. files],
             MinimumQuietPeriod: TimeSpan.FromHours(1),
             OnlyClosedPeriods: true,
             RequireDatedPeriod: true), ct).ConfigureAwait(false);

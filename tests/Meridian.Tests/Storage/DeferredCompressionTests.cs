@@ -1,9 +1,13 @@
+using System.Text.Json;
 using FluentAssertions;
 using Meridian.Contracts.Domain.Enums;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Core.Config;
+using Meridian.Core.Serialization;
 using Meridian.Domain.Events;
+using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Storage;
+using Meridian.Storage.Backfill;
 using Meridian.Storage.Policies;
 using Meridian.Storage.Replay;
 using Meridian.Storage.Services;
@@ -85,6 +89,82 @@ public sealed class DeferredCompressionTests : IDisposable
 
         result.FilesCompressed.Should().Be(0);
         result.Deferred.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task TwoLiveSinksAndABarWriterOnOnePlainFile_KeepEveryRow()
+    {
+        var options = new StorageOptions { RootPath = _root, FilePrefix = BackfillBarFiles.Prefix(DataGranularity.Daily) };
+        var policy = new JsonlStoragePolicy(options);
+        var batching = new JsonlBatchOptions { BatchSize = 100_000, FlushInterval = TimeSpan.FromHours(1) };
+        var day = new DateOnly(2026, 11, 2);
+        HistoricalBar Bar(int sequence) => new("SPY", day, 1m, 2m, 0.5m, 1.5m, 10, "TEST", sequence);
+        MarketEvent Event(int sequence) => MarketEvent.HistoricalBar(Bar(sequence).ToTimestampUtc(), "SPY", Bar(sequence), "TEST", sequence);
+        await using (var first = new JsonlStorageSink(options, policy, batching))
+        await using (var second = new JsonlStorageSink(options, policy, batching))
+        {
+            var bars = new JsonlBackfillBarWriter(_root);
+            for (var round = 0; round < 40; round++)
+            {
+                await first.AppendAsync(Event(round * 3 + 1));
+                await second.AppendAsync(Event(round * 3 + 2));
+                await Task.WhenAll(
+                    Task.Run(() => first.FlushAsync()),
+                    Task.Run(() => second.FlushAsync()),
+                    Task.Run(() => bars.WriteAsync(DataGranularity.Daily, [Bar(round * 3 + 3)], "TEST")));
+            }
+        }
+
+        policy.GetPath(Event(1)).Should().Be(new JsonlBackfillBarWriter(_root).GetPath(DataGranularity.Daily, Bar(1), "TEST"),
+            "the test needs all three writers on one file");
+        var stored = File.ReadAllLines(policy.GetPath(Event(1)))
+            .Select(line => JsonSerializer.Deserialize(line, MarketDataJsonContext.Default.MarketEvent)!.Sequence);
+        stored.Order().Should().Equal(Enumerable.Range(1, 120).Select(i => (long)i));
+    }
+
+    [Fact]
+    public async Task AutomaticPass_TakesOnlyFilesTheSinkWrote_EvenAfterARestart()
+    {
+        var options = new StorageConfig().ToStorageOptions(_root, null);
+        var policy = new JsonlStoragePolicy(options);
+        var closed = new DateTimeOffset(2026, 11, 2, 15, 0, 0, TimeSpan.Zero);
+        var record = Path.Combine(_root, "_wal", "sink-checkpoint.json");
+        var offered = new List<string>();
+        Func<IReadOnlyList<string>, CancellationToken, Task> compress = (files, _) =>
+        {
+            offered.AddRange(files);
+            return Task.CompletedTask;
+        };
+        var foreign = Path.Combine(_root, "SPY", "HistoricalBar", "2026-11-02.jsonl");
+        Directory.CreateDirectory(Path.GetDirectoryName(foreign)!);
+        await File.WriteAllTextAsync(foreign, "{}\n");
+        await using (var sink = new JsonlStorageSink(options, policy, JsonlBatchOptions.Default, null, null, record, compress))
+        {
+            await sink.AppendAsync(Trade(1, closed));
+            await sink.FlushAsync();
+        }
+
+        await using (var restarted = new JsonlStorageSink(options, policy, JsonlBatchOptions.Default, null, null, record, compress))
+            await restarted.CompressOwnClosedFilesAsync(CancellationToken.None);
+
+        offered.Should().Equal(Path.GetFullPath(policy.GetPath(Trade(1, closed))));
+    }
+
+    [Fact]
+    public async Task Archive_KeepsTheAgeOfTheDataItReplaces()
+    {
+        var options = new StorageConfig().ToStorageOptions(_root, null);
+        var policy = new JsonlStoragePolicy(options);
+        var evt = Trade(1, new DateTimeOffset(2026, 11, 2, 15, 0, 0, TimeSpan.Zero));
+        await using (var sink = new JsonlStorageSink(options, policy, JsonlBatchOptions.Default))
+            await sink.AppendAsync(evt);
+        var written = new DateTime(2026, 11, 2, 21, 0, 0, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(policy.GetPath(evt), written);
+
+        (await new FileMaintenanceService(options).CompressAsync(new FileCompressionOptions(BackupBeforeCompression: false)))
+            .Errors.Should().BeEmpty();
+
+        File.GetLastWriteTimeUtc(policy.GetPath(evt) + ".gz").Should().Be(written);
     }
 
     private static MarketEvent Trade(long sequence, DateTimeOffset at) => MarketEvent.Trade(at, "SPY",

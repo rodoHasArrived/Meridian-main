@@ -411,6 +411,9 @@ public sealed partial class FileMaintenanceService
                 // Verify the actual decompressed bytes before publishing and removing the source.
                 await using (var staged = File.OpenRead(stagedPath))
                     await VerifyCompressedSourceAsync(filePath, source, staged, sourceChecksum, ct);
+                // Retention judges a file's age, and which file is oldest, by its modified time. The
+                // archive holds the same data, so compressing must not make it look new.
+                File.SetLastWriteTimeUtc(stagedPath, sourceStamp.LastWriteUtc);
                 CompressionCheckpoint?.Invoke(CompressionPublicationStage.StagedVerified);
                 ct.ThrowIfCancellationRequested();
                 await using var publication = await EnterUnsealedAsync([filePath, outputPath], ct).ConfigureAwait(false);

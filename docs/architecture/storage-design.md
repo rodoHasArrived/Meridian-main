@@ -171,6 +171,18 @@ and then hourly. Later events for a closed period are appended to its archive. A
 no date (`DatePartition: None`) stays plain, because nothing says when it stops growing. Files are
 compressed with gzip for every profile, so an open day needs its uncompressed size on disk.
 
+The pass covers only files the live sink wrote, listed in `_wal/{workload}/sink-files.json`, and never
+historical bars. Backfill writers append to plain files, and a day held both as an archive and as a
+different plain file cannot be read. An archive keeps its source's modified time, so compressing does not
+change its age for retention.
+
+`MaxTotalBytes` counts sizes on disk. Open days are now larger, so a budget sized for compressed data is
+reached sooner and the oldest eligible files are deleted earlier. Leave room for at least two uncompressed
+days when setting it.
+
+Several writers may append to one plain file, for example the live sink and a backfill. Each append holds
+the file's `.append-lock` and starts at the file's current end.
+
 ## Event pipeline
 
 Events emitted by each provider travel through a deterministic event pipeline that handles canonicalization, metadata tagging, and sink fan-out. The pipeline wires `MarketEvent` envelopes through the `EventPipelinePolicy`, `WriteAheadLog`, and the `CompositeSink` so storage tiers (JSONL, Parquet, catalog, and export services) all see the same canonicalized data.
