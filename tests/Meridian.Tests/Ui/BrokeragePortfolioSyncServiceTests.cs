@@ -244,6 +244,47 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
     }
 
     [Theory]
+    [InlineData("GBp", "GBp", "GBp")]
+    [InlineData("GBP", "GBp", "GBP")]
+    [InlineData("GBP", "GBP", "GBp")]
+    [InlineData("GBX", "GBX", "GBX")]
+    public async Task RunSyncAsync_PencePortfolioOnAPoundsBook_IsNotCaptured(string account, string balance, string position)
+    {
+        var root = CreateTempRoot();
+        try
+        {
+            var adapter = new PencePortfolioAdapter(account, balance, position);
+            var (service, services) = CreateService(root, adapter, new FixedActivityAdapter("alpaca"), includeSecurityLookup: true);
+            await using var provider = services;
+            var accounts = provider.GetRequiredService<IFundAccountService>();
+            var accountId = Guid.NewGuid();
+            await accounts.CreateAccountAsync(new CreateAccountRequest(accountId, AccountTypeDto.Brokerage,
+                "PENCE", "Pence portfolio", "GBP", DateTimeOffset.UtcNow.AddDays(-10), "tests"));
+
+            await service.RunSyncAsync(accountId, new WorkstationBrokerageSyncRunRequestDto("alpaca", "PENCE", "tests"));
+
+            (await accounts.GetLatestBalanceSnapshotAsync(accountId)).Should().BeNull("250 pence must not open the book at GBP 250");
+            (await service.GetPositionsAsync(accountId)).Should().BeEmpty();
+        }
+        finally
+        {
+            DeleteTempRoot(root);
+        }
+    }
+
+    private sealed class PencePortfolioAdapter(string account, string balance, string position) : IBrokeragePortfolioSync
+    {
+        public string ProviderId => "alpaca";
+
+        public Task<BrokeragePortfolioSnapshotDto> GetPortfolioSnapshotAsync(string externalAccountId, CancellationToken ct = default)
+            => Task.FromResult(new BrokeragePortfolioSnapshotDto(
+                BuildExternalAccount(ProviderId, externalAccountId) with { Currency = account },
+                new BrokerageBalanceSnapshotDto(0m, 250m, 0m, balance),
+                [new BrokeragePositionSnapshotDto("LSEG", 1m, 250m, 250m, 250m, 0m, "equity", Currency: position)],
+                DateTimeOffset.UtcNow));
+    }
+
+    [Theory]
     [InlineData("missing-value")]
     [InlineData("missing-currency")]
     public async Task RunSyncAsync_UnknownAccrualAllocationKeepsTheFullProviderEquityRemainder(string missing)

@@ -61,6 +61,14 @@ before folding it: `GBp` becomes `GBX`, and a minor unit without an accepted cod
 refused with a reason. Amounts are kept as the provider sent them. A dividend in pence does not match a
 GBP accounting scope, so it is reported instead of accrued.
 
+Files and statements state one currency for several amounts in a row (price, cost, value, cash). When
+that currency is a minor unit, nothing proves which amounts are in it, so the row is refused with the
+reason and never converted. This covers holdings, account-activity and lot files, onboarding opening
+balances, trial-balance and journal files, bank feeds and every statement connector. Broker portfolio
+adapters keep the unit as a label (`GBX`, or the stated `ZAr`), and a portfolio stated in a minor unit
+is not captured. Creating or amending a security with `GBp` or `ZAr` is refused with
+`currency_minor_unit`. Stored events are not checked, so they replay to the currency they always had.
+
 A dividend belongs to the holder at the end of the day before the ex-date. Automated accrual reads the
 latest position snapshot at or before that time. Snapshot age counts back from the last weekday, so a
 Friday snapshot serves a Monday ex-date. Shares sold on the ex-date still accrue; shares bought on it do

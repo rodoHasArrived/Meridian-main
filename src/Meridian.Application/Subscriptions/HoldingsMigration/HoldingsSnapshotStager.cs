@@ -210,8 +210,9 @@ public static class HoldingsSnapshotStager
         var rawCurrency = Text(HoldingsSnapshotSchema.Currency, required: true);
         if (rawCurrency is not null)
         {
-            var upper = rawCurrency.ToUpperInvariant();
-            if (upper.Length == 3 && upper.All(c => c is >= 'A' and <= 'Z'))
+            if (!ProviderCurrencyCodes.TryNormalizeMajorUnit(rawCurrency, out var upper, out var refusal))
+                Block(HoldingsSnapshotSchema.Currency, "MinorUnitCurrency", refusal!);
+            else if (upper is { Length: 3 } && upper.All(c => c is >= 'A' and <= 'Z'))
                 currency = upper;
             else
                 Block(HoldingsSnapshotSchema.Currency, "InvalidCurrency", $"'{rawCurrency}' is not an ISO 4217 alphabetic currency code.");

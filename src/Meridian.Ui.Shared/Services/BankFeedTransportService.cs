@@ -4,6 +4,7 @@ using System.Text;
 using Meridian.Contracts.Etl;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Plaid;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Integrations;
 using Meridian.Contracts.Workstation;
@@ -214,7 +215,10 @@ public sealed class BankFeedTransportService
                 if (_statements is null && schedule.MappingProfileId is null)
                 {
                     var id = BankStatementCsvImportMapper.BuildBatchId(fileBytes, accountId, bankName, schedule.StatementDate);
-                    mapped = BankStatementCsvImportMapper.Parse(fileBytes, accountId, id, schedule.StatementDate);
+                    mapped = await BankStatementCsvImportMapper.PreferRetainedAsync(_fundAccountService, accountId,
+                        BankStatementCsvImportMapper.Parse(fileBytes, accountId, id, schedule.StatementDate),
+                        () => Task.FromResult(BankStatementCsvImportMapper.Parse(
+                            fileBytes, accountId, id, schedule.StatementDate, retainedReplay: true)), ct).ConfigureAwait(false);
                 }
                 else
                 {
@@ -222,7 +226,10 @@ public sealed class BankFeedTransportService
                         throw new InvalidOperationException("Scheduled bank mappings require the statement publication store.");
                     var review = await BankStatementCsvImportMapper.ReviewAsync(_profiles, fileBytes, account, bankName,
                         schedule.StatementDate, schedule.MappingProfileId, schedule.TenantId, schedule.CompanyId, ct).ConfigureAwait(false);
-                    mapped = review.Mapping;
+                    mapped = await BankStatementCsvImportMapper.PreferRetainedAsync(_fundAccountService, accountId, review.Mapping,
+                        async () => (await BankStatementCsvImportMapper.ReviewAsync(_profiles, fileBytes, account, bankName,
+                            schedule.StatementDate, schedule.MappingProfileId, schedule.TenantId, schedule.CompanyId, ct,
+                            retainedReplay: true).ConfigureAwait(false)).Mapping, ct).ConfigureAwait(false);
                     if (mapped.BankStatement is { } summary && (summary.DriftDetected ||
                         summary.ProfileVersion != (schedule.ProfileVersion ?? 1)))
                         throw new InvalidDataException("Review the statement columns and approved profile version before retrying.");
@@ -370,11 +377,12 @@ internal static class BankStatementCsvImportMapper
 {
     internal static async Task<(BankStatementUploadPreviewDto Preview, BankStatementCsvImportMappingResult Mapping)>
         ReviewAsync(StatementMappingProfileCatalog catalog, byte[] fileBytes, AccountSummaryDto account, string bankName,
-        DateOnly? statementDate, string? profileId, string? tenantId, string? companyId, CancellationToken ct)
+        DateOnly? statementDate, string? profileId, string? tenantId, string? companyId, CancellationToken ct,
+        bool retainedReplay = false)
     {
         profileId = string.IsNullOrWhiteSpace(profileId) ? StatementBuiltInProfiles.BankCsvV1ProfileId : profileId.Trim();
         var document = new StatementSourceDocument("statement.csv", fileBytes, profileId, account.AccountCode)
-        { BankStatementDate = statementDate };
+        { BankStatementDate = statementDate, RetainedReplay = retainedReplay };
         var parse = await new CsvStatementConnector(catalog).ParseAsync(document, ct).ConfigureAwait(false);
         var summary = parse.BankStatement;
         var issues = parse.Issues.Select(i => new DataUploadValidationIssueDto(i.Severity, i.Field ?? i.Code, i.Message, i.RowNumber)).ToList();
@@ -423,6 +431,27 @@ internal static class BankStatementCsvImportMapper
             { Source = parse, BankStatement = summary, Fingerprint = parse.Fingerprint });
     }
 
+    /// <summary>
+    /// Returns <paramref name="current"/>, or the reading a file had when it was imported if current rules
+    /// refuse it and every line of that reading is already retained for the account. A re-delivery of a
+    /// retained <c>GBp</c> file then resolves to its batch. A new file is still refused.
+    /// </summary>
+    internal static async Task<BankStatementCsvImportMappingResult> PreferRetainedAsync(IFundAccountService accounts, Guid accountId,
+        BankStatementCsvImportMappingResult current, Func<Task<BankStatementCsvImportMappingResult>> readAsRetained, CancellationToken ct)
+    {
+        if (!HasErrors(current))
+            return current;
+        var replay = await readAsRetained().ConfigureAwait(false);
+        if (HasErrors(replay) || replay.Lines.Count == 0)
+            return current;
+        var retained = (await accounts.GetBankStatementLinesAsync(accountId, ct: ct).ConfigureAwait(false))
+            .Select(static line => line.LineId).ToHashSet();
+        return replay.Lines.All(line => retained.Contains(line.LineId)) ? replay : current;
+
+        static bool HasErrors(BankStatementCsvImportMappingResult result) => result.Issues.Any(static issue =>
+            string.Equals(issue.Severity, "Error", StringComparison.OrdinalIgnoreCase));
+    }
+
     private static readonly string[] RequiredFields =
     [
         "transaction_date",
@@ -446,7 +475,8 @@ internal static class BankStatementCsvImportMapper
         var legacy = BuildBatchId(fileBytes, accountId, bankName);
         if (declaredStatementDate is not { } declared)
             return legacy;
-        var implied = Parse(fileBytes, accountId, legacy).StatementDate;
+        // The earlier reading keeps rows stated in a minor unit, so a batch retained from one keeps its identity.
+        var implied = Parse(fileBytes, accountId, legacy, retainedReplay: true).StatementDate;
         return implied == declared ? legacy :
             BankStatementLineIdentity.Batch(accountId, bankName, Sha256Digest.Compute(fileBytes), declared);
     }
@@ -457,7 +487,8 @@ internal static class BankStatementCsvImportMapper
         byte[] fileBytes,
         Guid accountId,
         Guid batchId,
-        DateOnly? declaredStatementDate = null)
+        DateOnly? declaredStatementDate = null,
+        bool retainedReplay = false)
     {
         using var stream = new MemoryStream(fileBytes);
         using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
@@ -604,8 +635,15 @@ internal static class BankStatementCsvImportMapper
                 issues.Add(new DataUploadValidationIssueDto("Error", "line_sequence", "Source line sequences must be unique within a statement.", RowNumber: lineNumber));
                 continue;
             }
+            var refusal = (string?)null;
+            var stated = retainedReplay ? currencyValue.Trim().ToUpperInvariant() : null;
+            if (!retainedReplay && !ProviderCurrencyCodes.TryNormalizeMajorUnit(currencyValue, out stated, out refusal))
+            {
+                issues.Add(new DataUploadValidationIssueDto("Error", "currency", refusal!, RowNumber: lineNumber));
+                continue;
+            }
             statementRevision = revision;
-            var currency = currencyValue.Trim().ToUpperInvariant();
+            var currency = stated!;
             acceptedSequences.Add(sequence);
             lines.Add(new BankStatementLineDto(
                 LineId: BankStatementLineIdentity.Line(batchId, lineNumber, transactionDate, valueDate, amount, currency, transactionType, reference, description),

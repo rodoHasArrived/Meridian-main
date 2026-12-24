@@ -2,9 +2,11 @@ using System.Text.Json;
 using FluentAssertions;
 using Meridian.Contracts.AccountingSystem;
 using Meridian.Contracts.Ledger;
+using Meridian.Contracts.Workstation;
 using Meridian.DataIntegration.AccountingSystem.QuickBooks;
 using Meridian.FinancialOperations.AccountingSystem;
 using Meridian.FinancialOperations.Onboarding;
+using Meridian.FinancialOperations.Onboarding.OpeningBalances;
 using Meridian.Ledger;
 
 namespace Meridian.Tests.Ui;
@@ -53,6 +55,34 @@ public sealed partial class AccountingSystemIntegrationServiceTests
             mismatch == "company" ? "other-company" : OnboardingCompany);
         result.Should().BeNull();
         calls.Should().Be(1, "scope misses must not silently import current provider data");
+    }
+
+    [Theory]
+    [InlineData("GBP", true)]
+    [InlineData("GBp", false)]
+    public async Task OnboardingOpeningTrialBalance_KeepsPoundsAndRefusesPence(string currency, bool accepted)
+    {
+        var provider = new TransformingQuickBooksAccountingProvider(detail => detail with
+        {
+            TrialBalance = detail.TrialBalance.Select((line, index) => index == 0
+                ? line with { AsOfDate = OnboardingDate, Currency = currency, Debit = 250m, Credit = 0m } : line).ToArray()
+        });
+        var service = new AccountingSystemIntegrationService([provider], CreateMatchedQuickBooksFixtureLedgerStore());
+        var import = await service.ImportAsync(OnboardingImportRequest());
+        var scope = new OnboardingScopeDto(OnboardingTenant, OnboardingCompany, Guid.NewGuid().ToString(), "default-fund",
+            ExternalGlLedgerBookId, [Guid.NewGuid().ToString()], OnboardingDate, OnboardingDate);
+        var workspace = new OnboardingWorkspaceDto("opening-gl", "Opening GL", "test-owner", scope, 1, 1, default, default,
+            new([OnboardingDate], ["Balance"], 0m, 0m, 0m, 100m, ["test-reviewer"], 1, false, "Compare opening balances."),
+            [], [], [], [], [], [], new("AwaitingSources", false, 0, [], [], [], 0, 1, []), "ReadOnly");
+        var request = new ImportOnboardingOpeningBalancesRequestDto(1, OnboardingOpeningSourceKinds.GlTrialBalance, "map", "v1", [],
+            ProviderId: "quickbooks-fixture", ImportId: import.Summary.ImportId);
+
+        var read = () => new OnboardingOpeningSourceReader(service).ReadAsync(workspace, request);
+
+        if (accepted)
+            (await read()).Records.Should().Contain(record => record.Currency == "GBP" && record.Amount == 250m);
+        else
+            await read.Should().ThrowAsync<OnboardingValidationException>().WithMessage("Retained GL account*GBp*pence sterling*");
     }
 
     [Fact]

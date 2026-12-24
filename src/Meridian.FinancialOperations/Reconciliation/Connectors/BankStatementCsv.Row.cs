@@ -9,7 +9,7 @@ namespace Meridian.FinancialOperations.Reconciliation.Connectors;
 internal static partial class BankStatementCsv
 {
     private sealed class RowMapper(StatementMappingProfileDocument profile, CultureInfo culture,
-        Dictionary<Field, int> columns, IReadOnlyList<Field> required, string? externalAccount)
+        Dictionary<Field, int> columns, IReadOnlyList<Field> required, string? externalAccount, bool retainedReplay)
     {
         private readonly StatementMappingProfile _runtime = StatementMappingProfileLoader.ToRuntimeProfile(profile);
 
@@ -42,7 +42,9 @@ internal static partial class BankStatementCsv
                 statement = parsed;
             }
 
-            if (!CurrencyCodeCatalog.TryNormalizeRecognized(Get(Field.Currency), out var currency))
+            if (!StatementCurrencyReading.TryMajor(Get(Field.Currency), retainedReplay, out var major, out var refusal))
+                return Error(Field.Currency, refusal!);
+            if (!CurrencyCodeCatalog.TryNormalizeRecognized(major, out var currency))
                 return Error(Field.Currency, "Provide a recognized currency code.");
             decimal amount;
             if (columns.ContainsKey(Field.CashAmount))

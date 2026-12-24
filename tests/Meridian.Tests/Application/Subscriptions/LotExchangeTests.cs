@@ -71,6 +71,18 @@ public sealed class LotExchangeTests : IDisposable
     }
 
     [Fact]
+    public async Task MinorUnitCurrency_IsRefusedInsteadOfReadAsPounds()
+    {
+        var (service, _) = Services();
+        var stage = await Stage(service, File(Lot("L1", "2024-01-05", "10", "250", currency: "GBp")));
+
+        stage.Status.Should().Be(HoldingsStageStatus.Blocked);
+        stage.Diagnostics.Where(d => d.Severity == HoldingsDiagnosticSeverity.Blocking).Should().ContainSingle()
+            .Which.Code.Should().Be("MinorUnitCurrency");
+        stage.ControlTotals.Currencies.Should().NotContain(total => total.Currency == "GBP");
+    }
+
+    [Fact]
     public async Task Population_RefusesRepeatedLotIdsAndMixedAccountsButKeepsIdenticalUnnamedLots()
     {
         var (service, _) = Services();

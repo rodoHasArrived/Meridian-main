@@ -121,7 +121,7 @@ public sealed partial class BrokeragePortfolioSyncService
 
     private static string? CashCurrency(string? currency)
     {
-        var code = currency?.Trim().ToUpperInvariant();
+        var code = ProviderCurrencyCodes.Canonicalize(currency);
         return Iso4217Currencies.IsRecognized(code) ? code : null;
     }
 

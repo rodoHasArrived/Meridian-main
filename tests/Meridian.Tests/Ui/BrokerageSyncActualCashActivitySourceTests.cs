@@ -203,6 +203,19 @@ public sealed class BrokerageSyncActualCashActivitySourceTests
         evidence.UnavailableAccounts[Position().AccountId].Should().Contain("stale");
     }
 
+    [Theory]
+    [InlineData("GBp", "GBX")]
+    [InlineData("ZAr", "ZAr")]
+    [InlineData(" gbp ", "GBP")]
+    public async Task GetEvidenceAsync_KeepsTheStatedCurrencyUnit(string stated, string expected)
+    {
+        var evidence = await CreateSource(Projection(isStale: false,
+            Cash("coupon", "INT", 250m, "2026-06-15", "UST10") with { Currency = stated })).GetEvidenceAsync([Position()], PeriodStart, PeriodEnd);
+
+        evidence.Rows.Should().ContainSingle().Which.Currency.Should().Be(expected,
+            "250 pence is not the GBP 250 coupon that was expected");
+    }
+
     private static BrokerageSyncActualCashActivitySource CreateSource(FundAccountBrokerageSyncActivityDto projection) =>
         new((fundAccountId, _) => Task.FromResult(fundAccountId == FundAccountId ? projection : null));
 

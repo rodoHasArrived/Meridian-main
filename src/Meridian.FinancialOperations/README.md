@@ -534,6 +534,16 @@ need their own recognized currency; an event mirrored by a canonical row may rel
 proven currency. Canonical CSV and bank connectors apply the same catalog;
 BAI2 validates before converting minor units, including zero-decimal UYI and four-decimal CLF/UYW.
 Recognized units with no defined ISO minor-unit scale are refused for BAI2 integer amounts.
+Pence and other minor units (`GBp`, `GBX`, `ZAr`) are refused before the catalog check, in every
+connector and in opening-balance, trial-balance and journal files: one code covers several amounts in a
+row, so which of them are in pence cannot be proved. Nothing is converted.
+A statement file retained before this rule still resolves to its run, receipt or bank batch when the same
+bytes are sent again in the same scope. `StatementSourceDocument.RetainedReplay` selects that earlier
+reading, and it is used only after the retained result is found. No new run is created from it, and
+no bank publication unless the retained run already names its receipt.
+The statement-run matcher keeps a minor unit in the internal book apart from the major currency. Only
+those runs get a new comparison-policy fingerprint; a run retained under matcher v4, v5 or v6 replays
+under its own rules and keeps its result.
 Historical currencies remain available for statement evidence. Service-level diagnostics omit a
 source row when the connector has not retained that identity.
 

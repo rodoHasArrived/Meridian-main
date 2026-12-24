@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Meridian.Contracts.AccountingSystem;
 using Meridian.Contracts.Integrity;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.FinancialOperations.Reconciliation.Connectors;
 
 namespace Meridian.FinancialOperations.AccountingSystem.TrialBalanceExchange;
@@ -313,8 +314,13 @@ public static partial class TrialBalanceFileParser
                 $"Account type '{typeText}' is not one of {string.Join(", ", TrialBalanceFileSchema.AccountTypes)}; it is never inferred from the account name.",
                 number, TrialBalanceFileSchema.AccountType));
 
-        var currency = Cell(columns.Currency).ToUpperInvariant();
-        if (!CurrencyCode().IsMatch(currency))
+        var majorUnit = ProviderCurrencyCodes.TryNormalizeMajorUnit(Cell(columns.Currency), out var stated, out var refusal);
+        var currency = stated ?? string.Empty;
+        if (!majorUnit)
+        {
+            issues.Add(Error("INVALID_CURRENCY", refusal!, number, TrialBalanceFileSchema.Currency));
+        }
+        else if (!CurrencyCode().IsMatch(currency))
         {
             issues.Add(Error("INVALID_CURRENCY", $"Currency '{Cell(columns.Currency)}' is not a three-letter ISO 4217 code.", number, TrialBalanceFileSchema.Currency));
         }

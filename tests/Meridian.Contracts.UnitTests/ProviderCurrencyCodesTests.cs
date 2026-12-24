@@ -43,5 +43,52 @@ public sealed class ProviderCurrencyCodesTests
         code.Should().BeNull();
         refusal.Should().Contain(stated).And.Contain("minor unit");
         ProviderCurrencyCodes.Canonicalize(stated).Should().Be(stated).And.NotBe(major);
+        ProviderCurrencyCodes.TryNormalizeMajorUnit(stated, out var majorUnit, out var majorRefusal).Should().BeFalse();
+        majorUnit.Should().BeNull();
+        majorRefusal.Should().Be(refusal);
     }
+
+    [Theory]
+    [InlineData("GBp")]
+    [InlineData(" GBp ")]
+    [InlineData("GBX")]
+    [InlineData("gbx")]
+    public void PenceForSeveralAmounts_IsRefusedRatherThanConverted(string stated)
+    {
+        ProviderCurrencyCodes.TryNormalizeMajorUnit(stated, out var code, out var refusal).Should().BeFalse();
+
+        code.Should().BeNull();
+        refusal.Should().Contain(stated.Trim()).And.Contain("pence sterling").And.Contain("GBP");
+    }
+
+    [Theory]
+    [InlineData("GBP", "GBP")]
+    [InlineData(" gbp ", "GBP")]
+    [InlineData("Usd", "USD")]
+    [InlineData("nope", "NOPE")]
+    [InlineData(" ", null)]
+    [InlineData(null, null)]
+    public void OtherTextForSeveralAmounts_IsLeftToTheCallersValidation(string? stated, string? expected)
+    {
+        ProviderCurrencyCodes.TryNormalizeMajorUnit(stated, out var code, out var refusal).Should().BeTrue();
+
+        code.Should().Be(expected);
+        refusal.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("GBp", true)]
+    [InlineData(" ZAr ", true)]
+    [InlineData("USd", true)]
+    [InlineData("ILa", false)]
+    [InlineData("ZAc", false)]
+    [InlineData("ZAC", false)]
+    [InlineData("GBX", false)]
+    [InlineData("gbx", false)]
+    [InlineData("gbp", false)]
+    [InlineData("GBP", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void FoldsToMajorUnit_IsTrueOnlyWhenUpperCasingChangesTheUnit(string? stated, bool expected)
+        => ProviderCurrencyCodes.FoldsToMajorUnit(stated).Should().Be(expected);
 }

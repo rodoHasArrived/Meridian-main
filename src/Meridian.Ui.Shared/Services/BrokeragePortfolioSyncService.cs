@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.PortfolioRecords.Accounts;
 using Meridian.PortfolioRecords.FundAccounts;
 using Meridian.Contracts.FundStructure;
@@ -594,7 +595,7 @@ public sealed partial class BrokeragePortfolioSyncService
                 Cash: projection.Balance?.Cash,
                 Equity: projection.Balance?.Equity,
                 BuyingPower: projection.Balance?.BuyingPower,
-                Currency: string.IsNullOrWhiteSpace(projection.Balance?.Currency) ? null : projection.Balance!.Currency.Trim().ToUpperInvariant(),
+                Currency: ProviderCurrencyCodes.Canonicalize(projection.Balance?.Currency),
                 SyncedAt: projection.SyncedAt,
                 PositionCount: projection.Positions.Count,
                 CashTransactionCount: projection.CashTransactions.Count,
@@ -752,7 +753,7 @@ public sealed partial class BrokeragePortfolioSyncService
                     Cash: portfolio.Balance.ReportedCash,
                     Equity: portfolio.Balance.ReportedEquity,
                     BuyingPower: portfolio.Balance.ReportedBuyingPower,
-                    Currency: portfolio.Balance.Currency.Trim().ToUpperInvariant(),
+                    Currency: ProviderCurrencyCodes.Canonicalize(portfolio.Balance.Currency) ?? string.Empty,
                     MarginBalance: portfolio.Balance.MarginBalance),
             Positions: positions,
             Orders: activity?.Orders
@@ -1230,7 +1231,7 @@ public sealed partial class BrokeragePortfolioSyncService
         // when the allocation is unknown, without inferring currency or an FX conversion.
         decimal? accruedInterest = projection.Positions.All(position =>
                 position.AccruedInterest.HasValue
-                && string.Equals(position.Currency?.Trim(), projection.Balance.Currency.Trim(), StringComparison.OrdinalIgnoreCase))
+                && SameUnit(position.Currency, projection.Balance.Currency))
             ? projection.Positions.Sum(static position => position.AccruedInterest!.Value)
             : null;
         var securitiesMarketValue = equity - cash - (accruedInterest ?? 0m);
@@ -1794,7 +1795,7 @@ public sealed partial class BrokeragePortfolioSyncService
 
         if (snapshot.AccountSnapshot is { } nested && (!SameProvider(nested.ProviderId, link.ProviderId)
             || nested.AccountId != link.ExternalAccountId
-            || !string.Equals(nested.ReportedCurrency?.Trim(), snapshot.Balance.ReportedCurrency?.Trim(), StringComparison.OrdinalIgnoreCase)))
+            || !SameUnit(nested.ReportedCurrency, snapshot.Balance.ReportedCurrency)))
             throw new InvalidOperationException("The broker's nested account evidence does not match the linked account.");
         var sourceEnvironment = snapshot.Account.Metadata?.GetValueOrDefault("environment");
         var nestedEnvironment = snapshot.AccountSnapshot?.SourceAttributes?.GetValueOrDefault("environment");
@@ -1803,13 +1804,21 @@ public sealed partial class BrokeragePortfolioSyncService
 
         var accountCurrency = snapshot.Account.Currency?.Trim();
         var balanceCurrency = snapshot.Balance.ReportedCurrency?.Trim();
+        // Cash, equity and buying power share this one currency, so a minor unit is refused rather than
+        // captured into a book as a major-currency balance.
+        if (!ProviderCurrencyCodes.TryNormalizeMajorUnit(accountCurrency, out _, out var refusal)
+            || !ProviderCurrencyCodes.TryNormalizeMajorUnit(balanceCurrency, out _, out refusal))
+        {
+            throw new InvalidOperationException($"Portfolio snapshot cannot be captured. {refusal}");
+        }
+
         if (string.IsNullOrWhiteSpace(accountCurrency) || CashCurrency(balanceCurrency) is null)
         {
             throw new InvalidOperationException(
                 "Portfolio snapshot account and balance currencies are required for accounting capture.");
         }
 
-        if (!string.Equals(accountCurrency, balanceCurrency, StringComparison.OrdinalIgnoreCase))
+        if (!SameUnit(accountCurrency, balanceCurrency))
         {
             throw new InvalidOperationException(
                 $"Portfolio snapshot account currency '{accountCurrency}' does not match balance currency '{balanceCurrency}'.");
@@ -1822,13 +1831,17 @@ public sealed partial class BrokeragePortfolioSyncService
 
         var mismatchedPosition = snapshot.Positions.FirstOrDefault(position =>
             !string.IsNullOrWhiteSpace(position.Currency) &&
-            !string.Equals(position.Currency.Trim(), balanceCurrency, StringComparison.OrdinalIgnoreCase));
+            !SameUnit(position.Currency, balanceCurrency));
         if (mismatchedPosition is not null)
         {
             throw new InvalidOperationException(
                 $"Portfolio snapshot position '{mismatchedPosition.Symbol}' currency '{mismatchedPosition.Currency}' does not match balance currency '{balanceCurrency}'.");
         }
     }
+
+    /// <summary>Compares two stated codes by unit: GBp and GBP differ, usd and USD do not.</summary>
+    private static bool SameUnit(string? left, string? right)
+        => string.Equals(ProviderCurrencyCodes.Canonicalize(left), ProviderCurrencyCodes.Canonicalize(right), StringComparison.Ordinal);
 
     private string BuildProjectionPath(Guid fundAccountId)
         => Path.Combine(_options.RootDirectory, "projections", fundAccountId.ToString("N"), "current.json");

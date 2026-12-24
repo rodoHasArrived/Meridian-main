@@ -10,6 +10,7 @@ namespace Meridian.FinancialOperations.Reconciliation;
 internal enum StatementMatcherRevision
 {
     Current,
+    V6,
     V5,
     V4
 }
@@ -20,6 +21,9 @@ internal static class StatementRunComparisonEvidence
     // Changes to matching/normalization semantics must advance this token before comparisons can
     // be used to establish clearing across runs produced by the new implementation.
     private const string CurrentMatcherRevision = "statement-run-matcher-v6";
+    // v6 upper-cased GBp to GBP. Only a comparison that states such a code differs from v6, so only
+    // that one carries this suffix; every other run keeps the v6 fingerprint it already retained.
+    private const string MinorCurrencySuffix = "+minor-currency-v1";
     // v5 sent every unconverted position to review, even when the book stated no value to compare.
     private const string UnconditionalReviewRevision = "statement-run-matcher-v5";
     // v4 accepted a position on quantity alone when its value had no FX rate, and retained no rates.
@@ -28,7 +32,7 @@ internal static class StatementRunComparisonEvidence
 
     internal static string PolicyFingerprint(StatementToleranceProfile tolerance, string? mapping,
         bool legacy = false, bool? bankFeed = null,
-        StatementMatcherRevision matcher = StatementMatcherRevision.Current)
+        StatementMatcherRevision matcher = StatementMatcherRevision.Current, bool minorCurrency = false)
     {
         var revision = legacy ? PreviousMatcherRevision
             : matcher switch
@@ -39,6 +43,8 @@ internal static class StatementRunComparisonEvidence
             };
         if (bankFeed.HasValue)
             revision += bankFeed.Value ? "+booked-bank-v1" : "+statement-bank-v1";
+        if (minorCurrency && !legacy && matcher == StatementMatcherRevision.Current)
+            revision += MinorCurrencySuffix;
         return mapping is null
             ? Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(new { MatcherRevision = revision, Tolerance = tolerance }))
             : Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(new
@@ -47,11 +53,16 @@ internal static class StatementRunComparisonEvidence
 
     /// <summary>The rules an artifact was retained under. Anything older than v5 is verified as v4.</summary>
     internal static StatementMatcherRevision EarlierRevisionOf(StatementRunMatchArtifact retained,
-        StatementToleranceProfile tolerance, InternalReconciliationPopulations populations) =>
-        retained.SourceComparisonPolicyFingerprint == PolicyFingerprint(tolerance, retained.SourceComparisonMappingFingerprint,
-            bankFeed: populations.BankActivity?.FeedConnected, matcher: StatementMatcherRevision.V5)
-            ? StatementMatcherRevision.V5
+        StatementToleranceProfile tolerance, InternalReconciliationPopulations populations)
+    {
+        return RetainedUnder(StatementMatcherRevision.V6) ? StatementMatcherRevision.V6
+            : RetainedUnder(StatementMatcherRevision.V5) ? StatementMatcherRevision.V5
             : StatementMatcherRevision.V4;
+
+        bool RetainedUnder(StatementMatcherRevision revision)
+            => retained.SourceComparisonPolicyFingerprint == PolicyFingerprint(tolerance, retained.SourceComparisonMappingFingerprint,
+                bankFeed: populations.BankActivity?.FeedConnected, matcher: revision);
+    }
 
     // This is a fingerprint of the executed population, independent of query ordering and
     // unrelated new deliveries outside the accounting period. Details stay in their own stores.
@@ -185,7 +196,7 @@ internal static class StatementRunComparisonEvidence
             complete = complete && bank.Current && artifact.CaseMatchEvidence?.Values.All(match =>
                 match.BankActivity is null or { Status: "Confirmed" or "StatementOnly" or "LedgerOnly" }) == true;
         var policyFingerprint = PolicyFingerprint(tolerance, executedMappingFingerprint, bankFeed: bank?.FeedConnected,
-            matcher: matcher);
+            matcher: matcher, minorCurrency: StatementRunMatcher.StatesMinorUnit(rows, populations));
         return artifact with
         {
             BankEvidenceDigest = BankDigest(populations),

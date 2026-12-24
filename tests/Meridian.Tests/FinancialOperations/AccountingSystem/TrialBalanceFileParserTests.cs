@@ -66,6 +66,21 @@ public sealed class TrialBalanceFileParserTests
         parsed.CurrencyTotals.Should().NotContain(total => total.Debit == 150m);
     }
 
+    [Theory]
+    [InlineData("GBp")]
+    [InlineData("GBX")]
+    public void PenceTrialBalance_IsRefusedInsteadOfTotalledAsPounds(string currency)
+    {
+        var parsed = TrialBalanceFileParser.Parse(Request(File(
+            $"1000,Cash,Asset,{currency},250,,2026-01-31",
+            $"3000,Capital,Equity,{currency},,250,2026-01-31")));
+
+        parsed.HasErrors.Should().BeTrue();
+        parsed.Issues.Where(issue => issue.Code == "INVALID_CURRENCY").Should().HaveCount(2)
+            .And.OnlyContain(issue => issue.Message.Contains("pence sterling"));
+        parsed.CurrencyTotals.Should().NotContain(total => total.Currency == "GBP");
+    }
+
     [Fact]
     public void BlankAmount_IsMissingNotZero_WhileExplicitZeroIsAccepted()
     {

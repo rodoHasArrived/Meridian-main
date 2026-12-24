@@ -224,6 +224,71 @@ public sealed class StatementRunMatchArtifactUpgradeTests : IDisposable
     }
 
     [Fact]
+    public async Task Workflow_PenceBookRetainedByMatcherV6_ReplaysToTheSameResult()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        // The retained run read a 250 GBp book balance as GBP and matched it. A new run would not.
+        var close = new DateOnly(2026, 5, 28);
+        var rates = new TableReconciliationFxRateProvider([new("GBP", "USD", 1.25m, new DateOnly(2026, 5, 27))], source: "r1");
+        var book = new InternalReconciliationPopulations([],
+            [new InternalCashBalance("cash", "EXT-1", "GBp", 250m, "internal:cash", close)], []);
+        var path = Path.Combine(_root, "matcher-v6.csv");
+        Directory.CreateDirectory(_root);
+        await File.WriteAllLinesAsync(path, [Header, "EXT-1,,0,0,250,cash,2026-05-28,,GBP,,"], timeout.Token);
+        var request = Request(path) with { StatementPeriodEnd = close };
+        var act = async () => await CreateWorkflow(new ThrowOnceFaultInjector(StatementRunWorkflowFaultPoint.MatchArtifactVerified),
+            new FixedPopulations(book), rates).CreateAsync(request, timeout.Token);
+        await act.Should().ThrowAsync<InvalidOperationException>();
+        var statement = (await new JsonCanonicalStatementStore(_root, new AtomicFileWriterAdapter()).ListImportsAsync(timeout.Token)).Single();
+        var rows = (await new JsonCanonicalStatementStore(_root, new AtomicFileWriterAdapter())
+            .GetImportAsync(statement.ImportId, timeout.Token))!.Rows;
+        var current = (await new FileStatementRunMatchArtifactStore(_root, new AtomicFileWriterAdapter())
+            .GetAsync(statement.ImportId, timeout.Token))!;
+        current.MatchCount.Should().Be(0, "today's rules keep pence and pounds apart");
+        var v6 = StatementRunMatcher.Match(statement, rows, book, StatementToleranceProfile.Default, rates, "USD",
+            statement.ImportedAtUtc, StatementMatcherRevision.V6);
+        v6.MatchCount.Should().Be(1);
+        var fingerprint = StatementRunComparisonEvidence.PolicyFingerprint(StatementToleranceProfile.Default,
+            current.SourceComparisonMappingFingerprint, matcher: StatementMatcherRevision.V6);
+        fingerprint.Should().NotBe(current.SourceComparisonPolicyFingerprint, "the two results must not be compared as one policy");
+        var retained = current with
+        {
+            Breaks = [],
+            Cases = [],
+            MatchCount = 1,
+            MatchGroups = v6.MatchGroups,
+            CaseMatchEvidence = new Dictionary<string, Meridian.Contracts.Reconciliation.RetainedStatementMatchEvidence>(),
+            MatchGroupAllocations = v6.GroupAllocations,
+            SourceComparisonPolicyFingerprint = fingerprint,
+            ExecutedTolerancePolicy = current.ExecutedTolerancePolicy! with { ComparisonPolicyFingerprint = fingerprint }
+        };
+        await WriteRetainedArtifactAsync(statement.ImportId, retained, timeout.Token);
+
+        var recovered = await CreateWorkflow(populations: new FixedPopulations(book), rates: rates).CreateAsync(request, timeout.Token);
+
+        recovered.MatchArtifactSha256.Should().Be(StatementDurabilityHashing.Hash(
+            retained, StatementRunRecoveryJsonContext.Default.StatementRunMatchArtifact));
+        recovered.Breaks.Should().BeEmpty();
+        (await CreateWorkflow(populations: new FixedPopulations(book), rates: rates).PreviewMatchingAsync(recovered, timeout.Token))!
+            .MatchCount.Should().Be(0, "a fresh comparison shows the difference instead of rewriting the retained run");
+    }
+
+    [Fact]
+    public void PolicyFingerprint_RunWithoutMinorUnits_KeepsTheRetainedV6Value()
+    {
+        var retained = Meridian.Contracts.Integrity.Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(new
+        {
+            MatcherRevision = "statement-run-matcher-v6",
+            Tolerance = StatementToleranceProfile.Default,
+            ExecutedMappingFingerprint = "mapping"
+        }));
+
+        StatementRunComparisonEvidence.PolicyFingerprint(StatementToleranceProfile.Default, "mapping").Should().Be(retained);
+        StatementRunComparisonEvidence.PolicyFingerprint(StatementToleranceProfile.Default, "mapping", minorCurrency: true)
+            .Should().NotBe(retained);
+    }
+
+    [Fact]
     public async Task Workflow_RateTableEditedWithoutChangingTheUsedRate_ReplaysAndAgrees()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));

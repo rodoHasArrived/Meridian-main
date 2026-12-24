@@ -1,3 +1,4 @@
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Domain.Reconciliation;
 using System.Globalization;
 using Meridian.Contracts.Integrity;
@@ -32,6 +33,20 @@ internal static class StatementRunMatcher
         ArgumentNullException.ThrowIfNull(populations);
         ArgumentNullException.ThrowIfNull(toleranceProfile);
         ArgumentNullException.ThrowIfNull(fxRateProvider);
+
+        // Earlier revisions upper-cased every code, so GBp matched as GBP. Their retained runs replay
+        // that way; a new run keeps the unit each source stated.
+        if (revision == StatementMatcherRevision.Current && StatesMinorUnit(rows, populations))
+        {
+            rows = rows.Select(static row => row with { Currency = UnitLabel(row.Currency) }).ToArray();
+            populations = populations with
+            {
+                CashBalances = populations.CashBalances
+                    .Select(static cash => cash with { Currency = UnitLabel(cash.Currency)! }).ToArray(),
+                LedgerTransactions = populations.LedgerTransactions
+                    .Select(static transaction => transaction with { Currency = UnitLabel(transaction.Currency)! }).ToArray()
+            };
+        }
 
         // A bank statement settles in its native currency. An FX conversion must
         // never create eligible automatic or manual allocations in another currency.
@@ -186,6 +201,21 @@ internal static class StatementRunMatcher
 
         return new StatementRunMatchResult(breaks, matchCount, matchGroups, groupAllocations);
     }
+
+    /// <summary>True when upper-casing a compared currency would turn a minor unit into its major currency.</summary>
+    internal static bool StatesMinorUnit(IReadOnlyList<CanonicalStatementRow> rows, InternalReconciliationPopulations populations)
+        => rows.Any(static row => ProviderCurrencyCodes.FoldsToMajorUnit(row.Currency))
+            || populations.CashBalances.Any(static cash => ProviderCurrencyCodes.FoldsToMajorUnit(cash.Currency))
+            || populations.LedgerTransactions.Any(static transaction => ProviderCurrencyCodes.FoldsToMajorUnit(transaction.Currency));
+
+    /// <summary>
+    /// A label that survives upper-casing without becoming the major currency. Pence is GBX. Other
+    /// minor units have no accepted code, so theirs has no FX rate and the line stays an open break.
+    /// </summary>
+    private static string? UnitLabel(string? currency)
+        => !ProviderCurrencyCodes.FoldsToMajorUnit(currency) ? currency
+            : ProviderCurrencyCodes.TryNormalize(currency, out var code, out _) ? code
+            : $"MINOR-UNIT:{currency!.Trim().ToUpperInvariant()}";
 
     /// <summary>
     /// Retains one matched engine result as a durable group record. Member references are sorted so

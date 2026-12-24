@@ -318,12 +318,12 @@ public sealed class Camt053StatementConnector : IStatementConnector
                                 return Task.FromResult(EmptyResult(issues));
                             }
 
-                            var balanceAmount = TrySignedAmount(balance, accountCurrency, out var balanceValue, out var balanceCurrency);
+                            var balanceAmount = TrySignedAmount(balance, accountCurrency, document.RetainedReplay, out var balanceValue, out var balanceCurrency);
                             rowNumber++;
                             if (balanceAmount != CamtAmountResult.Ok)
                             {
                                 var (code, message) = balanceAmount == CamtAmountResult.BadCurrency
-                                    ? ("CAMT_BALANCE_BAD_CURRENCY", "Closing balance requires explicit recognized amount or account currency.")
+                                    ? ("CAMT_BALANCE_BAD_CURRENCY", "Closing balance requires explicit recognized amount or account currency. A minor unit such as GBp is not converted.")
                                     : balanceAmount == CamtAmountResult.BadDirection
                                     ? ("CAMT_BALANCE_BAD_DIRECTION",
                                         "Closing balance has a missing or unrecognized CdtDbtInd (credit/debit direction); the statement cannot be reconciled.")
@@ -395,12 +395,12 @@ public sealed class Camt053StatementConnector : IStatementConnector
                                 continue;
                             }
 
-                            var entryAmount = TrySignedAmount(entry, accountCurrency, out var entryValue, out var entryCurrency);
+                            var entryAmount = TrySignedAmount(entry, accountCurrency, document.RetainedReplay, out var entryValue, out var entryCurrency);
                             rowNumber++;
                             if (entryAmount != CamtAmountResult.Ok)
                             {
                                 var (code, message) = entryAmount == CamtAmountResult.BadCurrency
-                                    ? ("CAMT_ENTRY_BAD_CURRENCY", "Entry requires explicit recognized amount or account currency.")
+                                    ? ("CAMT_ENTRY_BAD_CURRENCY", "Entry requires explicit recognized amount or account currency. A minor unit such as GBp is not converted.")
                                     : entryAmount == CamtAmountResult.BadDirection
                                     ? ("CAMT_ENTRY_BAD_DIRECTION",
                                         "Entry has a missing or unrecognized CdtDbtInd (credit/debit direction); the statement cannot be reconciled.")
@@ -664,7 +664,9 @@ public sealed class Camt053StatementConnector : IStatementConnector
                 if (statementCount <= MaxSelectableStatements)
                 {
                     var currency = Value(element, "Ccy");
-                    invalidMetadata |= currency is not null && (currency.Length != 3 || !CurrencyCodeCatalog.IsRecognized(currency.ToUpperInvariant()));
+                    invalidMetadata |= currency is not null && (currency.Length != 3
+                        || !StatementCurrencyReading.TryMajor(currency, document.RetainedReplay, out var major, out _)
+                        || !CurrencyCodeCatalog.IsRecognized(major));
                     invalidMetadata |= element.Elements().Count(child => child.Name.LocalName == "Ccy") > 1;
                     choices[^1] = choices[^1] with { Currency = currency };
                 }
@@ -982,13 +984,15 @@ public sealed class Camt053StatementConnector : IStatementConnector
     // (BadDirection), or currency evidence is missing/invalid (BadCurrency). A manufactured amount or wrong-signed value could exact-match an internal
     // balance or transaction and leave a malformed statement apparently reconciled, so the caller must
     // reject the record instead.
-    private static CamtAmountResult TrySignedAmount(XElement element, string fallbackCurrency, out decimal signed, out string currency)
+    private static CamtAmountResult TrySignedAmount(XElement element, string fallbackCurrency, bool retainedReplay, out decimal signed, out string currency)
     {
         signed = 0m;
         var amountElement = Element(element, "Amt");
         var currencyAttribute = amountElement?.Attribute("Ccy");
-        currency = currencyAttribute is null ? fallbackCurrency.Trim().ToUpperInvariant()
-            : currencyAttribute.Value.Trim().ToUpperInvariant();
+        // ISO 20022 requires an ISO 4217 code here, so a minor unit such as GBp is invalid evidence.
+        var majorUnit = StatementCurrencyReading.TryMajor(
+            currencyAttribute is null ? fallbackCurrency : currencyAttribute.Value, retainedReplay, out var stated, out _);
+        currency = stated ?? string.Empty;
         // Amt is an unsigned magnitude; CdtDbtInd owns its direction. NumberStyles.Number
         // accepts grouping commas (even "1,25" as 125) and negative values that invert a debit.
         if (amountElement is null
@@ -1004,7 +1008,7 @@ public sealed class Camt053StatementConnector : IStatementConnector
             return CamtAmountResult.BadDirection;
         }
 
-        if (!CurrencyCodeCatalog.IsRecognized(currency))
+        if (!majorUnit || !CurrencyCodeCatalog.IsRecognized(currency))
         {
             return CamtAmountResult.BadCurrency;
         }

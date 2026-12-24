@@ -191,6 +191,22 @@ public sealed class IbFlexStatementServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Import_PenceRow_IsRefusedInsteadOfReadAsPounds()
+    {
+        // 250 GBp of cash is GBP 2.50.
+        var path = Path.Combine(_tempDir, "pence.xml");
+        await File.WriteAllTextAsync(path, SampleFlexXml.Replace("amount=\"24.00\" type=\"Dividends\" dateTime=\"20260610;120000\" currency=\"USD\"",
+            "amount=\"250\" type=\"Dividends\" dateTime=\"20260610;120000\" currency=\"GBp\"", StringComparison.Ordinal));
+
+        var validation = await _service.ValidateAsync(MakeRequest(path));
+
+        validation.IsValid.Should().BeFalse();
+        validation.Errors.Should().ContainSingle().Which.Should().Contain("GBp").And.Contain("pence sterling");
+        await Assert.ThrowsAsync<InvalidDataException>(() => _service.ImportAsync(MakeRequest(path)));
+        (await _store.ListImportsAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Import_AssignsUniqueRowChecksums()
     {
         var path = WriteFlexFile(SampleFlexXml);

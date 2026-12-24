@@ -392,6 +392,17 @@ public sealed class OnboardingShadowModeTests
         noHeader.Should().Throw<OnboardingValidationException>().WithMessage("*missing column*");
     }
 
+    [Theory]
+    [InlineData("CASH,A,GBp,,,,250,2026-01-31")]
+    [InlineData("NAV,A,GBp,,,,250,2026-01-31")]
+    [InlineData("POSITION,A,GBp,security-a,1,250,,2026-01-31")]
+    public void AdministratorPack_PenceOpeningBalance_IsRefusedInsteadOfReadAsPounds(string row)
+    {
+        var parse = () => AdministratorOpeningPackParser.Parse(Pack(row), Fixture.January, StatementIngressLimits.Default);
+
+        parse.Should().Throw<OnboardingValidationException>().WithMessage("*line 2*GBp*pence sterling*");
+    }
+
     private static byte[] Pack(params string[] rows)
         => Encoding.UTF8.GetBytes("record_type,account,currency,instrument,quantity,market_value,amount,as_of_date\n" + string.Join("\n", rows));
 

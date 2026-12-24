@@ -140,6 +140,44 @@ public sealed class BankFeedTransportServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task RunIfDueAsync_PenceFile_IsRefusedUnlessItsLinesAreAlreadyRetained()
+    {
+        var inputDirectory = Path.Combine(_root, "pence");
+        Directory.CreateDirectory(inputDirectory);
+        var file = Path.Combine(inputDirectory, "bank-statement.csv");
+        await File.WriteAllTextAsync(file, """
+            transaction_date,amount,currency,transaction_type,description
+            2026-06-02,250,GBp,Interest,Deposit interest
+            """);
+        var accounts = new InMemoryFundAccountService();
+        var account = await accounts.CreateAccountAsync(CreateBankAccountRequest());
+        var service = new BankFeedTransportService(accounts, [new LocalFileSourceReader(new EtlStagingStore(_root))]);
+        var statementDate = new DateOnly(2026, 6, 30);
+        var schedule = new BankFeedScheduleDefinition("pence", BankFeedTransportKind.LocalFile, TimeSpan.FromDays(1), null,
+            account.AccountId, "JPMorgan",
+            new EtlSourceDefinition { Kind = EtlSourceKind.Local, Location = inputDirectory, FilePattern = "*.csv" }, StatementDate: statementDate);
+        var now = DateTimeOffset.Parse("2026-07-01T01:00:00Z");
+
+        var refused = await service.RunIfDueAsync(schedule, now);
+        refused.FilesProcessed.Should().Be(0);
+        refused.Errors.Should().ContainSingle().Which.Should().Contain("pence sterling");
+        (await accounts.GetBankStatementLinesAsync(account.AccountId)).Should().BeEmpty();
+
+        // The batch an earlier version imported from the same bytes.
+        var bytes = await File.ReadAllBytesAsync(file);
+        var id = BankStatementCsvImportMapper.BuildBatchId(bytes, account.AccountId, "JPMorgan", statementDate);
+        var earlier = BankStatementCsvImportMapper.Parse(bytes, account.AccountId, id, statementDate, retainedReplay: true);
+        await accounts.IngestBankStatementAsync(new(id, account.AccountId, statementDate, "JPMorgan", null, earlier.Lines, "tests", false, 1));
+        var retained = await accounts.GetBankStatementLinesAsync(account.AccountId);
+
+        var replay = await service.RunIfDueAsync(schedule, now);
+
+        replay.Errors.Should().BeEmpty();
+        replay.ImportedBatchIds.Should().Equal(id);
+        (await accounts.GetBankStatementLinesAsync(account.AccountId)).Should().BeEquivalentTo(retained);
+    }
+
+    [Fact]
     public async Task RunIfDueAsync_SftpSchedule_ShouldUseRegisteredSftpReaderAndImportBankStatementEvidence()
     {
         var stagedPath = Path.Combine(_root, "staged", "sftp-bank-statement.csv");

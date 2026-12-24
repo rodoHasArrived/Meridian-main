@@ -29,6 +29,14 @@ public sealed record StatementSourceDocument(
     public string? StatementSelector { get; init; }
     public DateOnly? BankStatementDate { get; init; }
     public string? ExpectedBankCurrency { get; init; }
+
+    /// <summary>
+    /// Reads a minor-unit currency (<c>GBp</c>) as imports did before it was refused, so a source that is
+    /// already retained resolves to its retained result. Callers must prove that the result exists before
+    /// they use this reading. A new import never sets it.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool RetainedReplay { get; init; }
 }
 
 public enum StatementMappingConfidence

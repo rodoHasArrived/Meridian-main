@@ -66,6 +66,21 @@ public sealed class HoldingsMigrationTests : IDisposable
             .Should().Throw<InvalidOperationException>().WithMessage("*multi-currency*");
     }
 
+    [Theory]
+    [InlineData("GBp")]
+    [InlineData("GBX")]
+    [InlineData("ZAr")]
+    public void MinorUnitCurrency_IsRefusedInsteadOfReadAsPounds(string currency)
+    {
+        // 250 GBp a unit is GBP 2.50. Folding the code would open a GBP book at a cost of 250.
+        var stage = Stage(string.Join('\n', Header,
+            $"1,position,ACCT-001,2026-11-30,TICKER,LSEG,uk_equity,10,{currency},250,2500.00,,src-1"));
+
+        stage.Status.Should().Be(HoldingsStageStatus.Blocked);
+        stage.Diagnostics.Should().ContainSingle(d => d.Code == "MinorUnitCurrency").Which.Message.Should().Contain(currency);
+        stage.ControlTotals.Currencies.Should().NotContain(c => c.Currency == "GBP" || c.Currency == "ZAR");
+    }
+
     [Fact]
     public async Task ExternalProfile_TranslatesDelimiterDecimalsDatesSidesAndVocabularyExplicitly()
     {
