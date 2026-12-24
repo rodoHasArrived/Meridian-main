@@ -91,7 +91,9 @@ describe("SecurityRevisionReview", () => {
     const { service, mount, onOpenSecurity } = server({ ...edit, state: "Submitted", workflowId: "wf-1" }, bounded);
     mount();
     await open();
-    expect(onOpenSecurity).toHaveBeenCalledWith("sec-1", "rev-1");
+    // Opening the revision stays in the review; its security opens from its own button.
+    expect(onOpenSecurity).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Open security" })).toBeInTheDocument();
     const notice = await screen.findByRole("note", { name: "How long this correction applies" });
     expect(notice).toHaveTextContent("Version 4 takes over");
     expect(screen.getByText(/callSchedule/)).toBeInTheDocument();

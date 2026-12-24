@@ -157,7 +157,7 @@ try {
     report.screenshots.push(file);
   };
 
-  await navigate("/accounting/security-master");
+  await navigate("/accounting/security-master#bond-ladders");
   await page.getByRole("region", { name: "Bond reference ladders" }).waitFor();
   assert.equal(new URL(page.url()).searchParams.get("securityId"), null);
   await page.getByLabel("Issuer name", { exact: true }).fill("Synthetic Meridian");
