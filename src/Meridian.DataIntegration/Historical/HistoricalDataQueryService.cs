@@ -283,8 +283,7 @@ public sealed class HistoricalDataQueryService
         stopwatch.Stop();
         if (skipped > 0)
         {
-            _log.LogDebug("Bars query for {Symbol} reached its limit of {MaxBars} and left {SkippedFiles} later files unread",
-                query.Symbol, maxBars, skipped);
+            _log.LogDebug("Bars query reached its limit of {MaxBars} and left {SkippedFiles} later files unread", maxBars, skipped);
         }
 
         var takenAccumulators = bars
