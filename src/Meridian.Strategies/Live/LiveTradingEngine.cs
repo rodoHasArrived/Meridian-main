@@ -46,6 +46,7 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
     private readonly IStrategyRunObservationStore? _observations;
     private readonly StrategyArtifactRegistry? _artifacts;
     private readonly StrategyLiveAuthorizationService? _liveAuthorizations;
+    private readonly Func<PaperFillPricing?>? _paperFillPricing;
     private readonly CancellationTokenSource _engineCts = new();
     private readonly ConcurrentDictionary<string, ActiveRun> _activeRuns = new(StringComparer.Ordinal);
     // Cross-strategy aggregation and the portfolio-aware risk rails read the registry, so
@@ -79,6 +80,7 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
         StrategyLiveAuthorizationService? liveAuthorizations = null,
         DesignerPaperExecution? designerPaper = null,
         Meridian.Storage.Ledger.ILedgerJournalLogFactory? ledgerJournals = null,
+        Func<PaperFillPricing?>? paperFillPricing = null,
         IStrategyRunObservationStore? observations = null)
     {
         _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
@@ -101,6 +103,7 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
         _observations = observations;
         _artifacts = artifacts;
         _liveAuthorizations = liveAuthorizations;
+        _paperFillPricing = paperFillPricing;
     }
 
     /// <summary>Run ids owned by this engine, including restored paused runs.</summary>
@@ -311,6 +314,12 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
             {
                 strategy = new RestoredPausedLiveStrategy(strategy, context);
             }
+            // Retained with the activation so a later promotion review can say whether paper fills
+            // could have been priced on stale quotes or a placeholder. A host that cannot say, or a run
+            // that was active before without a record, leaves it unrecorded.
+            if (run.RunType == RunType.Paper)
+                run = run.WithPaperFillPricing(_paperFillPricing?.Invoke());
+
             var session = new LiveStrategyRunSession(
                 run,
                 strategy,
@@ -1138,7 +1147,7 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
         try
         {
             await _repository.RecordLifecycleEventAsync(
-                    run.ActivationDeferred(reason),
+                    run.WithPaperFillPricingDeferred().ActivationDeferred(reason),
                     StrategyRunLifecycleEventType.ActivationDeferred,
                     ct)
                 .ConfigureAwait(false);

@@ -59,25 +59,31 @@ public sealed class WalkForwardService : IWalkForwardService
         _runExecutor = runExecutor ?? throw new ArgumentNullException(nameof(runExecutor));
     }
 
-    /// <summary>
-    /// Splits an inclusive date range into walk-forward windows. Exposed for testability and for
-    /// UI layers that want to preview the window layout before launching a sweep.
-    /// </summary>
     /// <summary>First warm-up date for a window starting on <paramref name="windowFrom"/>; null without warm-up.</summary>
     internal static DateOnly? WarmupStart(DateOnly windowFrom, int warmupDays) =>
         warmupDays > 0 ? windowFrom.AddDays(-warmupDays) : null;
 
+    /// <summary>
+    /// Splits an inclusive date range into walk-forward windows. Exposed for testability and for
+    /// UI layers that want to preview the window layout before launching a sweep.
+    /// </summary>
+    /// <param name="embargoDays">
+    /// Calendar days left unused between each training window's end and its test window's start.
+    /// Zero (default) keeps the test window adjacent to training.
+    /// </param>
     public static IReadOnlyList<WalkForwardWindow> BuildWindows(
         DateOnly from,
         DateOnly to,
         int trainingDays,
         int testDays,
         int stepDays = 0,
-        bool anchoredTraining = false)
+        bool anchoredTraining = false,
+        int embargoDays = 0)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(trainingDays, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(testDays, 1);
         ArgumentOutOfRangeException.ThrowIfNegative(stepDays);
+        ArgumentOutOfRangeException.ThrowIfNegative(embargoDays);
         if (stepDays > 0 && stepDays < testDays)
         {
             throw new ArgumentException(
@@ -97,7 +103,9 @@ public sealed class WalkForwardService : IWalkForwardService
             var offset = index * step;
             var trainFrom = anchoredTraining ? from : from.AddDays(offset);
             var trainTo = from.AddDays(offset + trainingDays - 1);
-            var testFrom = trainTo.AddDays(1);
+            // Embargoed days sit between training and test, so the test does not start in the
+            // market conditions training ended in. Warm-up can still replay them to the strategy.
+            var testFrom = trainTo.AddDays(1 + embargoDays);
             if (testFrom > to)
                 break;
 
@@ -137,7 +145,8 @@ public sealed class WalkForwardService : IWalkForwardService
             request.TrainingDays,
             request.TestDays,
             request.StepDays,
-            request.AnchoredTraining);
+            request.AnchoredTraining,
+            request.EmbargoDays);
 
         if (windows.Count == 0)
         {
@@ -346,8 +355,9 @@ public sealed class WalkForwardService : IWalkForwardService
             new(
                 "walk-forward", BiasSeverity.Info, "Out-of-sample methodology",
                 $"Parameters were re-selected on each of {windows.Count} training windows ({request.TrainingDays}d, " +
-                $"{(request.AnchoredTraining ? "anchored" : "rolling")}) by {request.Objective} and evaluated once on the adjacent unseen " +
-                $"{request.TestDays}d test window. Stitched OOS metrics re-normalize capital at every window boundary, so " +
+                $"{(request.AnchoredTraining ? "anchored" : "rolling")}) by {request.Objective} and evaluated once on the " +
+                (request.EmbargoDays > 0 ? $"unseen {request.TestDays}d test window that starts {request.EmbargoDays}d after training ends. " :
+                    $"adjacent unseen {request.TestDays}d test window. ") + "Stitched OOS metrics re-normalize capital at every window boundary, so " +
                 "cross-window compounding and drawdowns that span a boundary are approximated.")
         };
 
