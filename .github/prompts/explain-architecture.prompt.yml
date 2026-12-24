@@ -130,7 +130,7 @@ messages:
 
       ```
       HistoricalBackfillService.RunBackfillAsync()
-        → PriorityBackfillQueue (symbol / date-range work items)
+        → BackfillRequestQueue (symbol / date-range work items)
         → BackfillWorkerService (N concurrent workers)
         → CompositeHistoricalDataProvider (fallback chain)
             ├─ Primary provider (e.g., Alpaca)

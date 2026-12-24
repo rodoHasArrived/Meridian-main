@@ -572,7 +572,7 @@ Shell implementation now shares descriptor-driven infrastructure:
 - `WorkspaceShellPageBase<TStateProvider, TViewModel>` owns dock restore/save, fallback content, and pane opening
 - `WorkspaceShellViewModelBase` carries shell command state
 - `IWorkspaceShellStateProvider` and `WorkspaceShellState` translate active run, operating-context, and preset state into declarative default panes
-- `ShellNavigationCatalog.Workspaces.cs` is the source of truth for default panes and preset layouts across `Trading`, `Portfolio`, `Accounting`, `Reporting`, `Strategy`, `Data`, and `Settings`
+- `ShellNavigationCatalog.Workspaces.cs` is the source of truth for default panes and preset layouts of `Portfolio`, `Accounting`, `Reporting`, and `Strategy`. The feature modules under `Features/Trading`, `Features/Data`, and `Features/Settings` own theirs
 
 ### `StrategyWorkspaceShellPage` (`Views/StrategyWorkspaceShellPage.xaml`)
 
