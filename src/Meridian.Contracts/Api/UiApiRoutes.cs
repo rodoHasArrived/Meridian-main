@@ -1625,6 +1625,8 @@ public static class UiApiRoutes
 
     // Fund account treasury and brokerage read-side sync endpoints
     public const string FundAccountTreasuryEvidence = "/api/fund-accounts/treasury-evidence";
+    public const string FundAccountExternalLiabilities = "/api/fund-accounts/external-liabilities";
+    public const string FundAccountExternalLiabilityTotals = "/api/fund-accounts/external-liabilities/totals";
     public const string FundAccountBrokerageSyncDiscovery = "/api/fund-accounts/brokerage-sync/discovery";
     public const string FundAccountBrokerageSyncAccounts = "/api/fund-accounts/brokerage-sync/accounts";
     public const string FundAccountBrokerageSyncStatus = "/api/fund-accounts/{accountId}/brokerage-sync/status";

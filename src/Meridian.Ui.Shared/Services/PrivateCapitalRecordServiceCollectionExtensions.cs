@@ -1,3 +1,4 @@
+using Meridian.FinancialOperations.Banking;
 using Meridian.FinancialOperations.PrivateCapital;
 using Meridian.PortfolioRecords.PrivateCapital;
 using Meridian.Storage;
@@ -24,6 +25,9 @@ public static class PrivateCapitalRecordServiceCollectionExtensions
             provider.GetService<ILedgerJournalStore>(), provider.GetService<TimeProvider>()));
         services.TryAddSingleton(provider => new FundCapitalLiquidityService(provider.GetRequiredService<FundUnitRegisterService>(),
             provider.GetService<Meridian.Ledger.IPrivateCapitalStore>()));
+        // Outside borrowing is retained in the same append-only partition; it never reaches the ledger.
+        services.TryAddSingleton(provider => new ExternalLiabilityService(
+            provider.GetRequiredService<IPrivateCapitalRecordStore>(), provider.GetService<TimeProvider>()));
         return services;
     }
 }

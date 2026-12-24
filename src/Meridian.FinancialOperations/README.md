@@ -841,6 +841,9 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
   backend-owned.
   A payment states its direction and external bank account together or states neither; both are
   fixed at initiation and are part of the bank-evidence identity when present.
+  `ExternalLiabilityService` retains dated observations of money owed to lenders outside the broker
+  in the append-only `IPrivateCapitalRecordStore` partition. It posts no journal; see
+  [External Liability Observation](../../docs/domain/external-liability-observation.md).
 
 `ConfiguredLedgerAccountResolver` can be composed without accounting configuration, but refuses
 account resolution when its host has no authoritative configuration service.
