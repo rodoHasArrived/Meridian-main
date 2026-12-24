@@ -5,6 +5,20 @@ Three sections: timing baseline (one entry per run), recommendations (by finding
 
 ## Timing baseline
 
+### 2026-12-24 (13:40Z) · main ba8e244aa3ee2b969318a77e806ec8cd06fe0303 · week 4, security override
+
+- UTC [Dec 10 13:40, Dec 24 13:40), 84 four-hour partitions (largest 956), 21,115 runs listed. Jobs read
+  for all completed Meridian CI runs since Dec 22, all IB smoke runs, 60 CI runs per event, 15 per other
+  workflow/event. Window overlaps the entry below; treat as a refresh, not a new comparison.
+- Attempt-one full green Meridian CI since Dec 22. PR n=244: both gates median 1,788s, p90 6,616, max
+  12,359; .NET 1,135 (max 1,489), browser 878 (1,277), docs/workflows 750 (1,004), integration 1,000
+  (1,330), quality 3. .NET last 133/244, integration 57. Job created to started, which includes no
+  dependency wait for lanes: 252 to 305s. Runner 3,772s per run. Push n=49: both gates 2,073s (max 5,940).
+- Runner-min since Dec 22: PR 19,625 (1,087 on cancelled runs, 5.5%), push 3,828. Not billed minutes.
+- .NET lane step by day Dec 22/23/24: 1,024/999/1,020s; browser 815/862/876; integration 910/942/963.
+- Secret Scan (n=60 each): PR job 83s, checkout 75, gitleaks 3; push 79/72/3.
+- Since #4701: .NET artifact 33.5 to 18.4 MB (n=40/35), browser 5.2 to 4.6; integrations 72.2 to 88.1.
+
 ### 2026-12-23 · main 198c2c43c95aa28df959f31244243d96c0426ea3 · week 4
 
 - UTC [Dec 10 04:40, Dec 24 04:40), 84 four-hour partitions (largest 858), 20,294 runs. Jobs read for
@@ -34,22 +48,11 @@ Three sections: timing baseline (one entry per run), recommendations (by finding
 - Secret Scan checkout: PR median 69.5s (n=60, p90 102), push 71s (n=40), job 77s. CodeQL's blobless
   history checkout: 15s (n=120, p90 19). Raw execution, not billed minutes.
 
-### 2026-12-15 · main dcd0e9d098a67b382ec172cf57ad2509b831b6cd · week 3
+### 2026-12-15 · main dcd0e9d0 · week 3 (compressed)
 
-- UTC [Dec 2 03:20, Dec 16 03:20), 14 daily REST partitions, 1,463 distinct Meridian CI PR runs
-  (706 success, 238 failure, 514 cancelled, 5 unfinished). Exclude unfinished and retries
-  (24 runs with attempt >1) from durations. 6,155 assigned jobs, 60,892.5 raw Ubuntu min,
-  11,790 on cancelled runs, 10,432.6 on 454 cancellations with later SHA same branch
-  by updated_at (supersession proxy). First failed step median 2,150s (230 failures).
-- Five green jobs and .NET lane executed n=683. Creation to first job start median 465s,
-  first finish 1,296s, quality 2,570s, both 2,645s (nearest-rank p95 13,776s, max 18,605).
-  .NET last producer 408, browser 138, docs/workflows 137. Job medians respectively
-  988/702/692s, integration 881s. Handoff 199s median, 5,331s p95, quality job 3s.
-  Both gates median 4,619s with >=10 concurrent sampled PR jobs at creation (171)
-  vs 2,255s below 10 (512). Association only. Example 49702675040. Classic checks 403.
-- Metrics schedules 8 green, 5 failed, 1 cancelled. Median successful collection 639s.
-  49215068942 API limits, 47751392348 server errors, 49465923585 cancelled after 3,615s.
-  All 1,595 unique Dec 13 UTC listings eligible at inspection (six 4h partitions).
+- UTC Dec 2-16, 1,463 PR runs. Full green n=683: both gates median 2,645s (p95 13,776), .NET 988,
+  browser 702, docs/workflows 692, integration 881. 60,892 runner-min, 11,790 on cancelled runs.
+  Gates 4,619s median with >=10 concurrent PR jobs against 2,255s below (association only).
 
 ### 2026-12-12 · main 8bd80e52 · week 2 (compressed)
 
@@ -75,6 +78,33 @@ gate 17.37 min; 56.47 runner-min; integration last 4/7. CodeQL C# median 29.05 m
 NuGet cache exact hits 7/7 (~1.24 GB, 21 s).
 
 ## Recommendations
+
+#### 2026-12-24 status updates (newest)
+
+- **cicd-optimization-020** New, security validation defect. Secret Scan passed without reading every
+  commit. The gitleaks action takes one 30-commit API page and scans first^..last with --no-merges
+  --first-parent. #4215 was green with "0 commits scanned" (run 49136476740) for 43 new commits.
+  Recomputed for 594 PRs merged Dec 10-24: 44 had unread commits, 578 of 2,230 (28 of the 44 had <=30
+  commits). 15 of 24 sampled green main push scans read 0. Fix: scan-commit-secrets.py --base/--head over
+  every non-merge commit, with --text. Replay over all 594: 0 findings, 0 errors.
+  Draft [#4742](https://github.com/rodoHasArrived/Meridian-main/pull/4742), 06b50a6943. Security owner review.
+  Measure 30 PR and 30 push scans: summary commit count above 0 for merge pushes, no git stderr failures.
+- **cicd-optimization-017** Implemented in the same draft (blob:none on range scans only). Expected ~55s
+  per scan, ~22 runner-hours per 14 days (1,459 successful runs, estimate). Not on the Meridian CI path.
+- **cicd-optimization-019** Implemented in the same draft. Fresh evidence: 44 of 77 measured PR runs saved,
+  79 runner-min in 14 days.
+- **cicd-optimization-021** New, open. The complete (nightly, release) scan lacks --text, so a
+  .gitattributes -diff entry or NUL byte hides content from it (reproduced with gitleaks 8.25.1). Measure
+  time and false positives over all history first. Security owner review.
+- **cicd-optimization-022** New, open. "Repeat and reproduce offline provider certification" adds 58s
+  (n=244) to verify-dotnet, the usual last job. It is independent evidence; owner decides whether it must
+  run on every PR. Not a removal proposal.
+- **cicd-optimization-011** Verified: .NET artifact 33.5 to 18.4 MB. **013** Early evidence: repair checkout
+  71.5s (n=40) to 13s (n=4), job 79.5 to 20s; no generating run seen since the merge. **012** Merged Dec 24,
+  awaiting the Dec 28 and Jan 4 Monday runs.
+- **cicd-optimization-014** Still open; nightly 51489720076 red. More urgent while 021 is open.
+- **003, 004, 008, 015, 016, 018, ci-health-031** Still open, not re-measured except above. #4596 open;
+  its case is stronger now that the integration artifact is 88 MB.
 
 #### 2026-12-23 status updates (take precedence over earlier entries)
 
@@ -117,7 +147,7 @@ New findings therefore start at 011. Search both places before numbering.
 - #4596 (integration coverage stored twice, 70.7 to 36 MB) is open from the workflows routine.
   It and -011 do not touch the same files except docs.
 
-#### 2026-12-23 run 2 status updates (newest)
+#### 2026-12-23 run 2 status updates
 
 - **cicd-optimization-017** New, ready to implement after #4701 closes. ci.yml Secret Scan downloads
   2.2 GB of history to scan one event's commits. Add below its `fetch-depth: 0`:
@@ -151,59 +181,18 @@ New findings therefore start at 011. Search both places before numbering.
   "Script worker exited before returning a result", 50952132018); other nights passed. Cause unknown.
 - **cicd-optimization-014, 015, 016, 003, 004, 008, ci-health-031** Still open, unchanged.
 
-#### 2026-12-15 status updates
+#### 2026-12-15 status updates (compressed)
 
-- **ci-health-016** Changed. Draft #4405 reuses complete terminal listings while retaining
-  all attempt details, jobs and final bounded recheck. Reject null or mismatched metadata.
-  Seven subsequent complete UTC windows after merge should compare requests per run,
-  errors, retries and durations. Revert if matched exports lose attempts or change attribution.
-- **cicd-optimization-008** New. Baseline meridian-ci.yml lines 445–446 use combined success
-  when docs or workflow output is empty. Extracted shell returned 0 with either/both absent
-  and otherwise green env, 1 for explicit failure, skip or combined cancellation.
-  No hosted false green established. Owner review before requiring explicit success for
-  both outputs, preserving combined checks and testing failure, skip and cancellation.
-- **cicd-optimization-006** Verified improvement in checkout after #4167. PR checkout
-  median 73s (401 prior) to 11.5s (34 recent first-attempt successes, max 15s).
-  Latest 55 completed before sampling, from Dec 15 21:43Z, example 49702842834.
-  Seven failures in artifact verification, none at revision resolution, six cancelled,
-  eight skipped. No causal queue or billing claim.
-- **cicd-optimization-007** Implemented, awaiting measurement. #4315 removed target
-  triggers (called 006 in some comments). Latest 100 each Dec 15 00:00–Dec 16 03:20 UTC
-  repair 21 successes/79 skipped, publisher 31 successes/67 skipped/2 cancelled.
-  Verify coverage against eligible stale PRs. **003, 004, ci-health-031** still open.
-  Latest 55 completed main pushes 25 success/2 failure/28 cancelled, no assigned
-  cancellation time. Nightly CI 9 failures/4 cancelled/1 green, #4387 open.
-  Two readiness certificate failures, two installer rehearsals skipped and two
-  certification successes. Keep separate signing and release review.
+- **cicd-optimization-008** New. quality-gate treats an empty docs or workflow output as the combined job
+  result. Extracted shell returned 0 with either absent and otherwise green env. No hosted false green.
+  Owner review before requiring explicit success for both outputs.
+- **cicd-optimization-006** Verified: PR checkout 73s (401) to 11.5s (34) after #4167.
+- **ci-health-016** #4405 reuses terminal listings; **007** #4315 removed blocked triggers. Both verified.
 
-#### 2026-12-12 status updates (take precedence over earlier entries)
+#### 2026-12-12 status updates (compressed)
 
-- **cicd-optimization-006** New. schema-control.yml PR depth 2, manual depth 0. Keep exact
-  base and merge candidate and fail closed. Comparable docs depth 2 checkout median 11s
-  (119 runs). Potential ~62s/PR, ~414 raw min at 401 runs if comparable, off gate path.
-  Human workflow review required. Draft only. Measure 30+ post-merge first-attempt successes
-  and all failed resolutions, revert if valid event bases unavailable.
-- **cicd-optimization-003** Changed. Last dependency to gate start median 3s, p90 4,134s,
-  max 6,313s (48721522805) since #4053. Preserve aggregator. Capacity needs owner decision.
-  **cicd-optimization-004** Changed. PR waste 14.6% vs prior 12.7%, batch pushes locally.
-  **ci-health-031** Changed. Pending main cancellations returned. Do not cancel active main.
-- **cicd-optimization-002** Verified improvement. Integration median 1,134s (206 PRs before
-  #3947) to 855s (249 after Dec 6 05:37:14Z). Nine post-cutoff integration failure logs
-  showed six compiler and three NU1109 errors, no observed isolation regression.
-- **cicd-optimization-005** / **ci-health-014** Verified timeout recovery. Eight nights
-  cancelled at 615–616s then six completed 1,103–1,476s with commit-secret-scan artifacts
-  (47734702596 through 48918444062). Only first green. Five scan failures need security
-  triage, last two verify-full also failed. **cicd-optimization-001** Superseded by #4051
-  no-build C# analysis, last day 23 PR successes median 1,493s.
-- **ci-health-016** Changed. Metrics failed 5/14 nights. Confirmed API limits 46578609736,
-  46812811600, 48932627275 (6,071 requests last). Preserve #3933 retry checks, replay-test
-  reducing latest-run metadata calls before changing completeness logic.
-- **cicd-optimization-007** New here. Public repo pull_request_target restriction in annotations
-  48942226649 and 48937302908. Generated Repair / Publisher 1,079 / 224 startup failures.
-  workflow_run paths each 183 successes. Owner decision on trusted default-branch dispatch
-  for label use cases. Do not relax policy. Readiness failed signing prerequisites twice
-  (47781074447 elapsed 92m03 for 67s execution), two certifications successful, two installer
-  rehearsals skipped. No delivery speed claim.
+- **cicd-optimization-002** Verified (#3947): integration 1,134s (206) to 855s (249).
+  **005 / ci-health-014** Verified timeout recovery. **001** Superseded by #4051 no-build C# analysis.
 
 - **ci-health-016** — Batch retry verification in the CI metrics collector. ci-metrics.yml. First
   raised by ci-health; implemented via PR #3933 (merged). Status: implemented on main, awaiting
@@ -236,6 +225,18 @@ New findings therefore start at 011. Search both places before numbering.
 
 ## Run log
 
+### 2026-12-24 · week 4 · secret-scan completeness (manual firing, security override)
+
+Draft [#4742](https://github.com/rodoHasArrived/Meridian-main/pull/4742) at 06b50a6943: 020, 017, 019. Examined ci.yml, ibapi-smoke, meridian-ci,
+windows-desktop-build, generated-repair. Compared Dec 23 entries. ci-health, slow-tests, flaky-fix and
+generated-repair read; dev-pace.md absent. Validation: replay over 594 PRs, blobless end-to-end runs with real gitleaks, 24 unit tests and four
+mutants, verify-docs passed. verify-workflows exit 1: 252 modules passed; the two known container failures
+(38 assertions) are identical on unmodified main. Hosted Secret Scan skips drafts, so its first run is when
+#4742 is marked ready. .NET, browser and integration lanes not run locally.
+Independent automated review found the binary-marked-file gap, fixed before publication; 021 is its
+remainder. Gotcha: the post-merge git hook starts its own regen, so a local ff merge takes minutes.
+Next run: week 1 focus, then measure 012, 013, 017, 020.
+
 ### 2026-12-23 run 2 · week 4 · advisory and release workflows (manual firing)
 
 No new PR: draft #4701 from the previous run is open, and only one is allowed. Did an independent read
@@ -258,14 +259,9 @@ history twice, found only against the real remote and now covered by a test. Hos
 Not run: verify-dotnet and verify-browser lanes, Provider Validation itself (no dispatch allowed).
 Deferred: 003, 004, 008, 014, 015, 016, ci-health-031.
 
-### 2026-12-15 · week 3 · reliability, security and validation correctness
+### 2026-12-15 · week 3 (compressed)
 
-Draft [#4405](https://github.com/rodoHasArrived/Meridian-main/pull/4405) eaacd378ef75e323bc4d37dd1be93aa1b6a97822.
-ci-health-016 follow-up. Synthetic 100-run replay 308 → 208 GETs, identical except
-collection times and request count. 103 Python tests, py_compile, hygiene, regen,
-pre-push and isolated verify-docs passed (local promtool absent, conditional skips).
-No local full gate, hosted validation pending at write. Human governance review required.
-No workflow changes. CI health read, dev-pace.md absent in branch directory.
+ci-health-016 follow-up #4405, merged Dec 16. Synthetic replay 308 to 208 GETs with identical output.
 
 ### 2026-12-12 · draft #4167 follow-up (compressed)
 
