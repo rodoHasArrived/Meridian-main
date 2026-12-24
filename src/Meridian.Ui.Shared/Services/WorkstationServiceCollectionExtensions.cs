@@ -1579,6 +1579,7 @@ public static partial class WorkstationServiceCollectionExtensions
         services.TryAddSingleton<DailyValuationScheduledWorker>();
         services.TryAddEnumerable(
             ServiceDescriptor.Singleton<IHostedService, DailyValuationSchedulerHostedService>());
+        Meridian.Application.SecurityMaster.AccountingClosePriceFeedServiceCollectionExtensions.AddAccountingClosePriceFeed(services);
         services.TryAddSingleton<Meridian.FinancialOperations.FundAdministration.FileRecurringJournalStore>(sp =>
             new Meridian.FinancialOperations.FundAdministration.FileRecurringJournalStore(
                 Path.Combine(ResolveWorkstationDataDirectory(sp), "accounting", "recurring-journals")));
