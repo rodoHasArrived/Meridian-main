@@ -132,21 +132,34 @@ between concurrently running execution hosts. Account/environment mismatch fails
 ### When the broker never received the order
 
 A timeout, a server error (`5xx`) or a conflict answer (`409`) does not say whether the broker has the
-order, so Meridian keeps it as unconfirmed. This applies to Alpaca and Robinhood. If the broker never received
-it, recovery finds nothing to confirm, and **new orders for that fund account stay refused, including
-orders that would close a position**. Meridian has no action yet that records "confirmed not at the
-broker". Cancelling the unconfirmed order in Meridian or restarting the host does not clear it. What
-you can do today:
+order, so Meridian keeps it as unconfirmed. This applies to Alpaca and Robinhood. Until the order is
+confirmed, **new orders for that fund account stay refused, including orders that would close a
+position**. If the broker never received it, there is nothing to confirm. Meridian has no action yet
+that records "confirmed not at the broker". Cancelling the unconfirmed order in Meridian or restarting
+the host does not clear it.
 
-1. Do not send the order again. Look for it on the broker's own site or app, by symbol, side, quantity
-   and time.
-2. If it is there, choose **Synchronize and reconcile**. Meridian picks the order up and the block
-   clears once everything else agrees.
-3. If it is not there, wait a few minutes and synchronize again, because a broker's order list can lag.
-4. If it is still missing, the account stays blocked in Meridian. You can still cancel its other
-   working orders here. Place any urgent order, such as closing a position, directly with the broker.
-5. Keep a record of what the broker showed and when. Do not edit or delete the files under `execution`:
-   that also removes the protection against sending other orders twice.
+At either broker, do not send the order again. Look for it on the broker's own site or app, by symbol,
+side, quantity and time. What you can do next depends on the broker.
+
+**Alpaca**
+
+1. If the order is there, choose **Synchronize and reconcile**. Meridian picks the order up and the
+   block clears once everything else agrees.
+2. If it is not there, wait a few minutes and synchronize again, because a broker's order list can lag.
+3. If it is still missing, the account stays blocked in Meridian.
+
+**Robinhood**
+
+**Synchronize and reconcile** works only for Alpaca and fails for Robinhood. Meridian cannot recover the
+order, even when Robinhood has it, and the account stays blocked either way. If the order is there, it can
+still fill: watch it, or cancel it, directly at Robinhood.
+
+**While the account is blocked**, at either broker:
+
+- You can still cancel its other working orders in Meridian. Place any urgent order, such as closing a
+  position, directly with the broker.
+- Keep a record of what the broker showed and when. Do not edit or delete the files under `execution`:
+  that also removes the protection against sending other orders twice.
 
 Run deterministic regression fixtures before using a paper account:
 
