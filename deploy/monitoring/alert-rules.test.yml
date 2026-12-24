@@ -344,8 +344,10 @@ tests:
   - interval: 1m
     name: Drop-rate rules stay silent on a clean pipeline
     input_series:
-      - series: "mdc_drop_rate_percent"
+      - series: "mdc_events_dropped_total"
         values: "0+0x30"
+      - series: "mdc_events_published_total"
+        values: "0+60000x30"
     alert_rule_test:
       - eval_time: 20m
         alertname: MeridianHighDropRate
@@ -357,8 +359,10 @@ tests:
   - interval: 1m
     name: MeridianUnhealthy escalates above MeridianHighDropRate
     input_series:
-      - series: "mdc_drop_rate_percent"
-        values: "9+0x30"
+      - series: "mdc_events_dropped_total"
+        values: "0+5400x30"
+      - series: "mdc_events_published_total"
+        values: "0+54600x30"
     alert_rule_test:
       # 9% crosses both the 1% warning and the 5% unhealthy threshold; the
       # shorter `for` on MeridianUnhealthy means it is pending first.
@@ -375,6 +379,34 @@ tests:
               probable_causes: "Storage sink blocking (slow disk I/O), pipeline queue at capacity, too many subscriptions for processing capacity"
               immediate_mitigation: "1. Check /api/backpressure for queue utilization. 2. Monitor disk I/O latency. 3. Consider reducing symbol subscriptions. 4. Check EventPipeline channel capacity."
 
+  - interval: 1m
+    name: A drop burst after a long clean run is seen, and clears once it stops
+    input_series:
+      # One clean day first: as a lifetime average the same burst stays below 0.1%.
+      - series: "mdc_events_dropped_total"
+        values: "0+0x1440 6000+6000x14 90000+0x60"
+      - series: "mdc_events_published_total"
+        values: "0+60000x1540"
+    alert_rule_test:
+      - eval_time: 1435m
+        alertname: MeridianUnhealthy
+        exp_alerts: []
+      - eval_time: 1454m
+        alertname: MeridianUnhealthy
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              incident_priority: P2
+            exp_annotations:
+              summary: "Meridian reports unhealthy"
+              description: "More than 5% of events have been dropped for 2 minutes."
+              runbook_url: "docs/operators/operator-runbook.md#unhealthy-status"
+              probable_causes: "Provider disconnected, storage write failures, pipeline backpressure, dependency timeout"
+              immediate_mitigation: "1. Check /health/detailed for specific failing checks. 2. Review recent error logs. 3. Verify provider connectivity."
+      - eval_time: 1480m
+        alertname: MeridianUnhealthy
+        exp_alerts: []
+
   # --- Coverage for the remaining deployed alerts -----------------------------
   # validate-monitoring-deployment.py fails if any non-disabled alert lacks a
   # positive case here. A green promtool run only exercises the cases present,
@@ -382,8 +414,10 @@ tests:
   - interval: 1m
     name: MeridianUnhealthy fires on a sustained high drop rate
     input_series:
-      - series: "mdc_drop_rate_percent"
-        values: "9+0x30"
+      - series: "mdc_events_dropped_total"
+        values: "0+5400x30"
+      - series: "mdc_events_published_total"
+        values: "0+54600x30"
     alert_rule_test:
       - eval_time: 20m
         alertname: MeridianUnhealthy

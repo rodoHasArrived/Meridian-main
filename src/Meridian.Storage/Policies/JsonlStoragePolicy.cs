@@ -98,7 +98,8 @@ public sealed class JsonlStoragePolicy : IStoragePolicy
 
     private string GetExtension()
     {
-        if (!_options.Compress)
+        // Files that are compressed only after they close are written, and so named, as plain JSONL.
+        if (!_options.Compress || _options.CompressWhenClosed)
             return ".jsonl";
 
         return _options.CompressionCodec switch

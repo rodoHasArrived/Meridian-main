@@ -133,7 +133,7 @@ internal sealed class StorageFeatureRegistration : IServiceFeatureRegistration
         {
             var configStore = sp.GetRequiredService<ConfigStore>();
             var config = configStore.Load();
-            var compressionEnabled = config.Compress ?? false;
+            var compressionEnabled = config.Compress;
             var dataRoot = configStore.GetDataRoot(config);
 
             return config.Storage?.ToStorageOptions(dataRoot, compressionEnabled)

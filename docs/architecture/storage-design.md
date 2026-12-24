@@ -160,9 +160,39 @@ Storage profiles are optional presets that map to existing storage options witho
 
 Profiles are applied by `StorageProfilePresets.ApplyProfile` and only adjust the options shown above unless the caller explicitly overrides them. The default profile when none is specified is **Research**.
 
+A profile's compression applies only when the configuration leaves `Compress` unset. `"Compress": false`
+turns compression off under every profile.
+
+Compressed market data is written as plain `.jsonl` while its partition period is open. Appending to a
+gzip file safely means replacing the whole file, which made each small batch cost as much as the file was
+large. The live host gzips a file once its period has closed and it has been quiet for an hour, verifies
+the archive against the source, and only then deletes the source. A pass runs five minutes after startup
+and then hourly. Later events for a closed period are appended to its archive. A file whose path carries
+no date (`DatePartition: None`) stays plain, because nothing says when it stops growing. Files are
+compressed with gzip for every profile, so an open day needs its uncompressed size on disk.
+
 ## Event pipeline
 
 Events emitted by each provider travel through a deterministic event pipeline that handles canonicalization, metadata tagging, and sink fan-out. The pipeline wires `MarketEvent` envelopes through the `EventPipelinePolicy`, `WriteAheadLog`, and the `CompositeSink` so storage tiers (JSONL, Parquet, catalog, and export services) all see the same canonicalized data.
+
+### Checkpoints
+
+A batch is durable once its write-ahead log records are flushed, before any of it reaches storage. The
+pipeline then hands the batch to the sink and, once a second or every 20,000 events, makes the whole
+window durable in this order: flush the data files, commit the event identities, commit the log. Nothing
+is acknowledged in the log before the data and identities it covers are on disk.
+
+A crash inside a window leaves events that are in the log and may or may not be in a data file. Recovery
+asks the sink, which reads each affected file from its length at the last checkpoint
+(`_wal/{workload}/sink-checkpoint.json`), and appends only the events that are missing. That file only
+shortens the read: without it recovery reads the affected files from the start and reaches the same
+result. Nothing is ever truncated to a recorded length, because another writer, such as a backfill, may
+have appended to the same file.
+
+`Pipeline:CheckpointIntervalMilliseconds` sets the interval; `0` restores a flush and commit for every
+batch. Checkpoints need a sink that can answer the recovery question, which is the JSONL sink alone. A
+composite sink, for example with Parquet enabled, keeps flushing every batch. While a sink is failing,
+the consumer stops at 80,000 uncommitted events and producers see the full queue.
 
 ## Storage services
 

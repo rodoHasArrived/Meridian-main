@@ -43,7 +43,9 @@ groups:
       # Sustained proportional loss while the process is still scraping.
       # Freshness has separate symbol-level SLA alerts; process health tracks pipeline drops.
       - alert: MeridianUnhealthy
-        expr: mdc_drop_rate_percent > 5
+        expr: |
+          100 * sum(rate(mdc_events_dropped_total[5m]))
+            / (sum(rate(mdc_events_dropped_total[5m])) + sum(rate(mdc_events_published_total[5m]))) > 5
         for: 2m
         labels:
           severity: warning
@@ -57,15 +59,19 @@ groups:
 
   - name: mdc_pipeline
     rules:
-      # Proportional drop rate (gauge, 0-100) exceeds the SLO-ING-002 critical threshold.
+      # Share of the last five minutes' events that were dropped exceeds the SLO-ING-002 critical
+      # threshold. mdc_drop_rate_percent is not used: it averages over the life of the process, so a
+      # new burst hardly moves it and an old one keeps it high.
       - alert: MeridianHighDropRate
-        expr: mdc_drop_rate_percent > 1
+        expr: |
+          100 * sum(rate(mdc_events_dropped_total[5m]))
+            / (sum(rate(mdc_events_dropped_total[5m])) + sum(rate(mdc_events_published_total[5m]))) > 1
         for: 5m
         labels:
           severity: warning
           incident_priority: P2
         annotations:
-          summary: "High pipeline event drop rate ({{ $value }}%)"
+          summary: "High pipeline event drop rate ({{ $value | humanize }}%)"
           description: "More than 1% of events have been dropped over the last 5 minutes."
           runbook_url: "docs/operators/operator-runbook.md#high-drop-rate"
           probable_causes: "Storage sink blocking (slow disk I/O), pipeline queue at capacity, too many subscriptions for processing capacity"

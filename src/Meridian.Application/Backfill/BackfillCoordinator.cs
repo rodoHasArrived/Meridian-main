@@ -353,7 +353,7 @@ public sealed partial class BackfillCoordinator : IDisposable
             foreach (var symbol in normalizedSymbols)
                 tracker.RegisterSymbol(symbol, request.From, request.To);
 
-            var compressionEnabled = cfg.Compress ?? false;
+            var compressionEnabled = cfg.Compress;
             var baseStorageOptions = cfg.Storage?.ToStorageOptions(dataRoot, compressionEnabled)
                 ?? StorageProfilePresets.CreateFromProfile(null, dataRoot, compressionEnabled);
             var storageOpt = CreateStorageOptionsForRequest(baseStorageOptions, request);

@@ -103,7 +103,7 @@ public enum JsonlWriteMode : byte
 [StorageSink("jsonl", "JSONL Storage",
     Description = "Writes market events to newline-delimited JSON files (.jsonl / .jsonl.gz).",
     EnabledByDefault = true)]
-public sealed class JsonlStorageSink : IStorageSink
+public sealed class JsonlStorageSink : ICheckpointedStorageSink
 {
     // Counted for failed writes to the JSONL files, whatever triggered them (size, periodic,
     // explicit or disposal flush, or an unbatched append). Cancellation during shutdown is not a
@@ -121,6 +121,9 @@ public sealed class JsonlStorageSink : IStorageSink
     private readonly MarketDataRetentionSweep? _retention;
     private readonly Timer? _flushTimer;
     private readonly Task? _retentionLoop;
+    private readonly Task? _compressionLoop;
+    private readonly JsonlSinkCheckpointFile? _checkpointFile;
+    private readonly Dictionary<string, HashSet<string>> _recoveryIdentities = new(StringComparer.Ordinal);
     private readonly CancellationTokenSource _disposalCts = new();
     private readonly SemaphoreSlim _flushGate = new(1, 1);
     private int _disposed;
@@ -216,7 +219,8 @@ public sealed class JsonlStorageSink : IStorageSink
 
     /// <summary>Only a sink supplied with the host disposition assessor can enforce retention.</summary>
     public JsonlStorageSink(StorageOptions options, IStoragePolicy policy, JsonlBatchOptions batchOptions,
-        ILogger<JsonlStorageSink>? logger, MarketDataDispositionAssessor? dispositionAssessor)
+        ILogger<JsonlStorageSink>? logger, MarketDataDispositionAssessor? dispositionAssessor,
+        string? checkpointPath = null, Func<CancellationToken, Task>? compressClosedFiles = null)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _seals = new(options);
@@ -234,7 +238,7 @@ public sealed class JsonlStorageSink : IStorageSink
         // Cache factory delegates once to avoid closure allocation on every GetOrAdd call.
         // The Lazy wrapper ensures WriterState.Create (which opens a FileStream) is called
         // at most once per unique path, preventing file handle leaks under concurrent access.
-        var compress = _options.Compress;
+        var compress = _options.Compress && !_options.CompressWhenClosed;
         var batchSize = _batchOptions.BatchSize;
         // A gzip member has no cheap, reliable in-place recovery point after a torn write.
         // Keep compressed day files behind the atomic replacement boundary so a crash cannot
@@ -261,6 +265,11 @@ public sealed class JsonlStorageSink : IStorageSink
 
         if (_retention is not null)
             _retentionLoop = RunRetentionLoopAsync(_disposalCts.Token);
+
+        if (checkpointPath is not null)
+            _checkpointFile = new JsonlSinkCheckpointFile(checkpointPath);
+        if (compressClosedFiles is not null && options is { Compress: true, CompressWhenClosed: true })
+            _compressionLoop = RunCompressionLoopAsync(compressClosedFiles, _disposalCts.Token);
     }
 
     public async ValueTask AppendAsync(MarketEvent evt, CancellationToken ct = default)
@@ -455,6 +464,76 @@ public sealed class JsonlStorageSink : IStorageSink
 
     // Await each sweep and drain it on shutdown. An async timer callback could overlap the next
     // sweep or delete files after the owning sink has been disposed.
+    // Compresses files whose period has closed. The first pass runs shortly after startup so a host
+    // that is stopped every night still compresses the previous day.
+    private async Task RunCompressionLoopAsync(Func<CancellationToken, Task> compressClosedFiles, CancellationToken ct)
+    {
+        var delay = TimeSpan.FromMinutes(5);
+        while (true)
+        {
+            try
+            {
+                await Task.Delay(delay, ct).ConfigureAwait(false);
+                await compressClosedFiles(ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Compressing closed JSONL files failed; they stay readable as plain files and are retried");
+            }
+
+            delay = TimeSpan.FromHours(1);
+        }
+    }
+
+    /// <inheritdoc />
+    public SinkCheckpoint CaptureCheckpoint()
+    {
+        var lengths = new Dictionary<string, long>(StringComparer.Ordinal);
+        foreach (var (path, writer) in _writers)
+        {
+            if (writer.IsValueCreated && writer.Value.WrittenLength is > 0 and var length)
+                lengths[Path.GetFullPath(path)] = length;
+        }
+
+        return new SinkCheckpoint(lengths);
+    }
+
+    /// <inheritdoc />
+    public Task SaveCheckpointAsync(SinkCheckpoint checkpoint, CancellationToken ct = default) =>
+        _checkpointFile?.SaveAsync(checkpoint, ct) ?? Task.CompletedTask;
+
+    /// <inheritdoc />
+    public async ValueTask<bool> HoldsSinceCheckpointAsync(
+        MarketEvent evt, Func<MarketEvent, string?> identity, CancellationToken ct = default)
+    {
+        if (_checkpointFile is null || identity(evt) is not { } key)
+            return false;
+
+        // The writer is looked up by the same spelling the append path uses; a second writer for one
+        // file would keep its own position and overwrite the first one's bytes.
+        var target = await _seals.WritablePathAsync(_policy.GetPath(evt), ct).ConfigureAwait(false);
+        if (!_recoveryIdentities.TryGetValue(target, out var stored))
+        {
+            stored = await _checkpointFile.ReadIdentitiesAsync(Path.GetFullPath(target), identity, ct).ConfigureAwait(false);
+            _recoveryIdentities[target] = stored;
+        }
+
+        if (!stored.Contains(key))
+            return false;
+
+        // The crash may have left these bytes only in the operating system's cache. Recovery is about
+        // to acknowledge them, so the next flush has to force the file to disk.
+        await _writers.GetOrAdd(target, _writerFactory).Value.RequireFsyncAsync(ct).ConfigureAwait(false);
+        return true;
+    }
+
+    /// <inheritdoc />
+    public void EndRecovery() => _recoveryIdentities.Clear();
+
     private async Task RunRetentionLoopAsync(CancellationToken ct)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(15));
@@ -519,6 +598,11 @@ public sealed class JsonlStorageSink : IStorageSink
         if (_retentionLoop != null)
         {
             await _retentionLoop.ConfigureAwait(false);
+        }
+
+        if (_compressionLoop != null)
+        {
+            await _compressionLoop.ConfigureAwait(false);
         }
 
         // 3. Final flush — guaranteed no concurrent timer flushes after timer disposal
@@ -678,6 +762,27 @@ public sealed class JsonlStorageSink : IStorageSink
         }
 
         public long FsyncCount => Interlocked.Read(ref _fsyncCount);
+
+        private long _writtenLength;
+
+        /// <summary>End of the last complete write to the plain file; 0 before the first one.</summary>
+        public long WrittenLength => Interlocked.Read(ref _writtenLength);
+
+        /// <summary>Makes the next flush fsync the plain file although this process has not written to it.</summary>
+        public async Task RequireFsyncAsync(CancellationToken ct)
+        {
+            await _gate.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                // Archives are replaced atomically and are already on disk.
+                if (!_copyOnWrite && File.Exists(_path))
+                    await WriteAppendStreamAsync(static _ => Task.CompletedTask, ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                _gate.Release();
+            }
+        }
 
         public bool HasOpenHandle => _stream is not null;
 
@@ -887,6 +992,7 @@ public sealed class JsonlStorageSink : IStorageSink
                 await write(stream).ConfigureAwait(false);
                 await stream.FlushAsync(ct).ConfigureAwait(false);
                 _dirtySinceFsync = true;
+                Interlocked.Exchange(ref _writtenLength, stream.Position);
                 _lastWriteUtc = DateTimeOffset.UtcNow;
             }
             catch

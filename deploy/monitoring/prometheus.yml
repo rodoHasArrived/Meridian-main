@@ -9,6 +9,13 @@ global:
 rule_files:
   - /etc/prometheus/alert-rules.yml
 
+# Firing alerts go to Alertmanager, which delivers them. Its receiver is configured in
+# deploy/monitoring/alertmanager.yml or the file ALERTMANAGER_CONFIG_FILE names.
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ['alertmanager:9093']
+
 scrape_configs:
   # Meridian metrics
   - job_name: 'meridian'
