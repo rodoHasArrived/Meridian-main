@@ -6,7 +6,7 @@ module_id: SRC-UI-DASHBOARD
 path: src/Meridian.Ui/dashboard
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-12-14
+last_reviewed: 2026-12-24
 ---
 
 # src/Meridian.Ui/dashboard
@@ -229,6 +229,26 @@ the Passport editor. The Security Master exception queue links findings that nam
 (`security-master-finding-links.ts`: MA001 maturity, MA002 coupon), so "missing coupon" opens the coupon
 field ready for a governed edit (review Priority 3).
 
+The Security Master record header lists the snapshot's `validationReport` (`security-validation-issues.tsx`):
+each issue, its suggested action, and the same field link for a term the editor can select. Fields it
+cannot select are named without a link.
+
+## Browsing the Security Master
+
+A blank search lists every active security by name, optionally one asset class (`SecurityBrowseControls`).
+Pages hold 25 rows; one more is requested, so the status line says "Showing the first 25 … There are more"
+instead of calling a full page the total. "Load more securities" reads the next page.
+
+## Contract notices and revision usage
+
+`SecurityContractNoticesPanel` reads `GET /api/security-master/contract-notices` when opened and always shows
+which dates are covered, which are not, and which call or put schedules could not be read. The list can be
+limited to the account in the operating scope.
+
+`SecurityRevisionUsagePanel`, under the change history, reads
+`GET /api/security-master/{securityId}/revisions/{version}/usage` for a chosen version. The untraced record
+kinds are always shown beside the result.
+
 ## Structured credit factor drift
 
 The Accounting screen's Security Master area mounts `SecurityFactorDriftPanel`
@@ -283,7 +303,11 @@ fields come from the served asset-class schema and are pre-checked with the shar
 the review step shows `buildEconomicSummary` (`security-economic-summary.ts`), a plain-language term
 sheet that names each rate's unit, reads spreads in basis points, and flags a rate whose unit the record
 does not declare instead of guessing. The Data screen's Security Master coverage card offers "New
-security", and a "Master this" proposal can be staged prefilled. Staging creates nothing canonical: the
+security", and a "Master this" proposal can be staged prefilled. The picker comes from the served
+asset-class registry: only classes that support schema-driven creation and whose required terms all have a
+control (a swap's legs do not). A refusal's structured issues are shown on the fields they name.
+"Start a similar security" on a selected record copies its terms (`createDraftFormFromSimilar`); the name,
+identifiers, every date and any price stay blank, and a copied value is marked until it is edited. Staging creates nothing canonical: the
 draft is submitted, approved (independently under the Institutional profile) and published from the
 review inbox.
 

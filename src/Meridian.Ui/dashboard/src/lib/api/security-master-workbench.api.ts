@@ -10,6 +10,7 @@
 
 import { apiGetJson, apiPostJson } from "@/lib/api";
 import { isApiError } from "@/lib/api-errors";
+import type { SecurityValidationIssue } from "@/types/security-master-trust";
 import {
   securityMasterWorkbenchApproveEndpoint,
   securityMasterWorkbenchCorrectionWindowEndpoint,
@@ -267,6 +268,23 @@ export function proposeSecurityCreation(
 ): Promise<SecurityMasterEditResult> {
   // The server binds the proposer from the session; an empty actor keeps the body well-formed.
   return apiPostJson<SecurityMasterEditResult>(securityMasterWorkbenchCreateEndpoint(), { ...input, actor: "" }, { signal });
+}
+
+/** The structured reasons a creation was refused, or none when the failure carried only a message. */
+export function readSecurityCreationIssues(error: unknown): SecurityValidationIssue[] {
+  if (!isApiError(error) || !error.responseBody) return [];
+  try {
+    const body = JSON.parse(error.responseBody) as { issues?: unknown };
+    return Array.isArray(body.issues) ? body.issues.filter(isValidationIssue) : [];
+  } catch {
+    return [];
+  }
+}
+
+function isValidationIssue(value: unknown): value is SecurityValidationIssue {
+  const issue = value as Partial<SecurityValidationIssue> | null;
+  return typeof issue === "object" && issue !== null
+    && typeof issue.code === "string" && typeof issue.message === "string" && Array.isArray(issue.affectedFields);
 }
 
 export function updateSecurityField(

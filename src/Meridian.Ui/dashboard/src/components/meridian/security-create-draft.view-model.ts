@@ -7,13 +7,24 @@
 import type { SecurityAssetClassDefinition, SecurityAssetTermFieldDefinition } from "@/lib/api/security-master-schema.api";
 import type { ProposeSecurityCreationInput } from "@/lib/api/security-master-workbench.api";
 import type { SecurityMasterDraftProposal } from "@/types";
+import type { SecurityInstrumentTerms } from "@/types/security-instrument-terms";
+import type { SecurityValidationIssue } from "@/types/security-master-trust";
 import { buildSchemaFieldGroups, validateSchemaFieldValue } from "./security-passport-schema-fields.view-model";
 
-/** Asset classes offered in the picker; the served schema supplies each one's term fields. */
-export const CREATE_DRAFT_ASSET_CLASSES = [
-  "Equity", "Bond", "DirectLoan", "Swap", "Deposit", "Repo", "TreasuryBill", "CommercialPaper",
-  "CertificateOfDeposit", "MoneyMarketFund", "FxSpot", "Future", "Option", "OtherSecurity"
-] as const;
+/** The required terms this form has no control for: a list or nested block, such as a swap's legs. */
+export function unenterableRequiredTerms(definition: SecurityAssetClassDefinition): string[] {
+  return definition.fields.filter((field) => field.required && !field.scalarEditable).map((field) => field.label);
+}
+
+/**
+ * The classes the picker offers, from the served registry: a create form can be built from the term
+ * schema, and every required term has a control. Anything else would be a dead end after filling a form.
+ */
+export function creatableAssetClasses(definitions: readonly SecurityAssetClassDefinition[]): string[] {
+  return definitions
+    .filter((definition) => definition.supportsSchemaDrivenCreate === true && unenterableRequiredTerms(definition).length === 0)
+    .map((definition) => definition.assetClass);
+}
 
 export interface CreateDraftIdentifier {
   kind: string;
@@ -31,6 +42,12 @@ export interface CreateDraftForm {
   effectiveFrom: string;
   justification: string;
   evidenceReference: string;
+  /** Fields whose value came from another security and has not been edited since ("term:couponRate"). */
+  copied?: string[];
+  /** What the source records that this form could not or should not copy. */
+  notCopied?: string[];
+  /** The security the form was started from. */
+  startedFrom?: string;
 }
 
 export function emptyCreateDraftForm(today = new Date().toISOString().slice(0, 10)): CreateDraftForm {
@@ -59,6 +76,91 @@ export function createDraftFormFromCoverageDraft(draft: SecurityMasterDraftPropo
     identifiers: identifiers.length > 0 ? identifiers : [{ kind: "Ticker", value: draft.symbol }],
     justification: `Mastering ${draft.symbol}, active in market data but not yet in the Security Master (${draft.provenance}).`
   };
+}
+
+/** Terms that describe one issue, not its kind: never carried to another security. */
+const ISSUE_SPECIFIC_TERMS = new Set([
+  "cusip", "isin", "currentFactor", "inflationBaseIndexValue", "inflationIndexRatio", "currentIndexRate"
+]);
+
+function isIssueSpecific(field: SecurityAssetTermFieldDefinition): boolean {
+  return field.editor === "Date" || ISSUE_SPECIFIC_TERMS.has(field.key) || /price$/i.test(field.key);
+}
+
+/**
+ * Prefills the form from a security of the same kind. The name, identifiers, every date and any price
+ * are left blank; each copied value is marked until the operator edits it. Values stay the source's own
+ * text, so no number is rounded on the way.
+ */
+export function createDraftFormFromSimilar(
+  source: SecurityInstrumentTerms,
+  sourceName: string,
+  schema: SecurityAssetClassDefinition,
+  today?: string
+): CreateDraftForm {
+  const recorded = new Map(
+    source.fields
+      .filter((field) => field.state === "Present" && field.path === `/assetSpecificTerms/${field.key}`)
+      .map((field) => [field.key, field])
+  );
+  const terms: Record<string, string> = {};
+  const notCopied: string[] = [];
+  for (const field of [...schema.fields].sort((a, b) => a.order - b.order)) {
+    const value = recorded.get(field.key);
+    if (!value) continue;
+    if (!field.scalarEditable) {
+      if (value.children.length > 0) notCopied.push(field.label);
+    } else if (isIssueSpecific(field) || !value.valueText?.trim()) {
+      notCopied.push(field.label);
+    } else {
+      terms[field.key] = value.valueText.trim();
+    }
+  }
+
+  return {
+    ...emptyCreateDraftForm(today),
+    assetClass: schema.assetClass,
+    currency: source.currency,
+    identifiers: [{ kind: schema.preferredIdentifierKinds?.[0] ?? "Isin", value: "" }],
+    terms,
+    justification: `Started from ${sourceName}, version ${source.version}.`,
+    copied: ["currency", ...Object.keys(terms).map((key) => `term:${key}`)],
+    notCopied,
+    startedFrom: sourceName
+  };
+}
+
+/** The form after an edit: a field the operator changed is no longer marked as copied. */
+export function markEdited(form: CreateDraftForm, field: string): CreateDraftForm {
+  return form.copied?.includes(field) ? { ...form, copied: form.copied.filter((copied) => copied !== field) } : form;
+}
+
+/** The form field a server issue belongs on, or null when the form does not show that field. */
+export function createDraftFieldKey(affectedField: string, schema: SecurityAssetClassDefinition | null): string | null {
+  const path = affectedField.replace(/^commonTerms\./, "");
+  if (path === "displayName" || path === "currency" || path === "justification" || path === "assetClass" || path === "effectiveFrom") return path;
+  if (path === "identifiers" || path.startsWith("identifiers.") || path.startsWith("primaryIdentifier")) return "identifiers";
+  const term = /^assetSpecificTerms\.([A-Za-z0-9]+)/.exec(path)?.[1];
+  return term && termFields(schema).some((field) => field.key === term) ? `term:${term}` : null;
+}
+
+export interface CreateDraftRefusal {
+  /** Issues by form field, each shown on that field. */
+  byField: Record<string, SecurityValidationIssue[]>;
+  /** Issues about nothing this form shows. */
+  general: SecurityValidationIssue[];
+}
+
+/** Places each server issue on the fields it names. */
+export function placeRefusal(issues: readonly SecurityValidationIssue[], schema: SecurityAssetClassDefinition | null): CreateDraftRefusal {
+  const byField: Record<string, SecurityValidationIssue[]> = {};
+  const general: SecurityValidationIssue[] = [];
+  for (const issue of issues) {
+    const keys = new Set(issue.affectedFields.map((field) => createDraftFieldKey(field, schema)).filter((key) => key !== null));
+    if (keys.size === 0) general.push(issue);
+    for (const key of keys) (byField[key] ??= []).push(issue);
+  }
+  return { byField, general };
 }
 
 function termFields(schema: SecurityAssetClassDefinition | null): SecurityAssetTermFieldDefinition[] {
