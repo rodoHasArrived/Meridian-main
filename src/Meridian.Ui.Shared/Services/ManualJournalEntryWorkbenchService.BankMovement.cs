@@ -66,7 +66,7 @@ public sealed partial class ManualJournalEntryWorkbenchService
         {
             var record = byReference[entry.EvidenceReference];
             var sameTransaction = string.Equals(entry.ExternalTransactionId, movement.ExternalTransactionId, StringComparison.OrdinalIgnoreCase);
-            if (!sameTransaction && !SameCash(entry, record) || !await IsStandingAsync(record, entry.NetAmount).ConfigureAwait(false))
+            if (!sameTransaction && !SameCash(entry, record) || !await IsStandingAsync(record).ConfigureAwait(false))
                 continue;
             issues.Add(Issue(BankMovementDuplicate, AccountingConfigurationValidationSeverityDto.Critical, sameTransaction
                     ? $"Posted journal {record.Entry.JournalEntryId:D} already records bank transaction {movement.ExternalTransactionId}."
@@ -86,7 +86,7 @@ public sealed partial class ManualJournalEntryWorkbenchService
                     source.Metadata with { FinancialAccountId = account })
             };
             if (LedgerJournalInternalTransactionSource.ProjectPosted([attributed], query).FirstOrDefault(entry => SameCash(entry, record)) is not { } entry ||
-                !await IsStandingAsync(record, entry.NetAmount).ConfigureAwait(false))
+                !await IsStandingAsync(record).ConfigureAwait(false))
                 continue;
             issues.Add(Issue("manual-je.bank-movement-possible-duplicate", AccountingConfigurationValidationSeverityDto.Warning,
                 $"Posted journal {record.Entry.JournalEntryId:D} moves the same cash amount on {entry.TradeDate:yyyy-MM-dd} but names no bank account.",
@@ -106,11 +106,12 @@ public sealed partial class ManualJournalEntryWorkbenchService
             record.Entry.Lines.Any(line => line.Account.Name == cashAccountName);
 
         // A workbench reversal carries only its source journal, so its lines decide whether it cancels one.
-        async Task<bool> IsStandingAsync(LedgerJournalEntryRecord record, decimal net)
+        async Task<bool> IsStandingAsync(LedgerJournalEntryRecord record)
         {
-            if (net != signed && record.SourceJournalEntryId is { } sourceId &&
-                (await _journalStore.QueryAsync(new LedgerJournalEntryQuery(LedgerBookId: bookId, JournalEntryId: sourceId), ct).ConfigureAwait(false))
-                    .Any(source => source.Entry.JournalEntryId == sourceId && Cancels(record, source)))
+            // A reversal is not a movement of its own, whichever way the original was signed. Reversing a
+            // reversal is: it puts the original back.
+            if (await FindReversedAsync(record).ConfigureAwait(false) is { } reversed &&
+                await FindReversedAsync(reversed).ConfigureAwait(false) is null)
                 return false;
             var children = await _journalStore.QueryAsync(new LedgerJournalEntryQuery(LedgerBookId: bookId,
                 SourceJournalEntryId: record.Entry.JournalEntryId), ct).ConfigureAwait(false);
@@ -124,6 +125,11 @@ public sealed partial class ManualJournalEntryWorkbenchService
             }
             return true;
         }
+
+        async Task<LedgerJournalEntryRecord?> FindReversedAsync(LedgerJournalEntryRecord record) =>
+            record.SourceJournalEntryId is not { } sourceId ? null
+                : (await _journalStore.QueryAsync(new LedgerJournalEntryQuery(LedgerBookId: bookId, JournalEntryId: sourceId), ct).ConfigureAwait(false))
+                    .FirstOrDefault(source => source.Entry.JournalEntryId == sourceId && Cancels(record, source));
 
         static bool Cancels(LedgerJournalEntryRecord correction, LedgerJournalEntryRecord original)
         {

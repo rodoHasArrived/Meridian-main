@@ -204,6 +204,29 @@ public sealed class BankJournalDraftTests : IDisposable
             .ValidationIssues.Should().NotContain(issue => issue.Code == "manual-je.bank-movement-duplicate");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task JournalPostedElsewhereAndReversed_FreesTheDraftWhicheverWayItWasSigned(bool wrongSign)
+    {
+        var s = await StartAsync();
+        var draft = (await s.Adjustments.PrepareAsync(s.Scope, await s.RequestAsync("Expenses:Bank fees"), "preparer")).Draft;
+        await s.AppendCashAsync("same id");
+        if (wrongSign)
+            s.Posted[0] = s.Reversal(s.Posted[0]) with { SourceJournalEntryId = null };
+        (await CodesAsync()).Should().Contain("manual-je.bank-movement-duplicate");
+
+        s.Posted.Add(s.Reversal(s.Posted[0]));
+        (await CodesAsync()).Should().NotContain(code => code.StartsWith("manual-je.bank-movement"));
+
+        // Reversing the reversal puts the original back.
+        s.Posted.Add(s.Reversal(s.Posted[1]));
+        (await CodesAsync()).Should().Contain("manual-je.bank-movement-duplicate");
+
+        async Task<string[]> CodesAsync() => (await s.Workbench.ValidateDraftAsync(new(draft, "preparer", LedgerBookId: draft.LedgerBookId)))
+            .ValidationIssues.Select(issue => issue.Code).ToArray();
+    }
+
     [Fact]
     public async Task Resave_KeepsTheRetainedMovementAllowsOffsetSplitsAndBlocksChangedBankTerms()
     {
@@ -322,6 +345,19 @@ public sealed class BankJournalDraftTests : IDisposable
 
         public async Task<ManualJournalEntryDraftDto> ApproveAsync(ManualJournalEntryDraftDto submitted) =>
             (await Workbench.ApplyLifecycleActionAsync(Action(submitted, JournalEntryLifecycleActionDto.Approve, "reviewer"))).JournalEntry;
+
+        /// <summary>The opposite entry as the workbench posts it: same bank reference, linked only by its source.</summary>
+        public LedgerJournalEntryRecord Reversal(LedgerJournalEntryRecord original)
+        {
+            var id = Guid.NewGuid();
+            var entry = original.Entry;
+            return original with
+            {
+                SourceJournalEntryId = entry.JournalEntryId,
+                Entry = new JournalEntry(id, entry.Timestamp, entry.Description, entry.Lines.Select(line => new LedgerEntry(
+                    Guid.NewGuid(), id, line.Timestamp, line.Account, line.Credit, line.Debit, line.Description)).ToArray(), entry.Metadata)
+            };
+        }
 
         /// <summary>Posts cash the way another path would, without a workbench draft.</summary>
         public Task AppendCashAsync(string kind)
