@@ -41,6 +41,27 @@ Reductions with bracket or other child orders are not admitted. Repricing a work
 as a reduction, because the order counts against itself: it is refused and trips the breaker. Cancel it and
 submit a new close instead.
 
+`Rules/DailyLossLimitRule.cs` enforces an account daily loss limit before routing, bound from the
+`Risk:DailyLossLimit:MaxDailyLoss` host setting (unset by default, which approves; a non-positive
+value fails composition). Once the loss since the trading-day anchor reaches the limit, orders that
+open or increase exposure are refused with `DAILY_LOSS_LIMIT_REACHED`, and orders the operator
+controls confirm only reduce a position are admitted with `DAILY_LOSS_REDUCTION_ADMITTED`. It is an
+Error rule, not Critical: the limit lifts at the day boundary, and a breaker trip would outlive it.
+With the limit set, a day that cannot be measured refuses opening orders as unmeasurable
+(`DAILY_LOSS_UNMEASURABLE`). The workstation measures it with
+`Meridian.Ui.Shared.Services.PortfolioDailyPnlSource`: the trading day is the US/Eastern date the
+daily-loss alert uses, and the day's P&L is the change in equity since the anchor, so commissions,
+fees and financing charged to cash count. The paper book is re-marked at the live reference prices
+before it is valued (its stored prices move only on its own fills); the broker projection
+(`INonCumulativePnlPortfolioState`) is read at the equity the broker reports. The anchor is taken at
+the first measurement that day; `DailyPnlAnchorSampler` measures once a minute while a limit is set,
+so a host running across midnight anchors at the start of the day. It is persisted in
+`<snapshot-name>.daily-pnl-anchor.json` beside the risk-rule snapshot with the book's identity: a
+restart keeps the day's loss for the same book, and a fresh in-memory paper book is re-anchored
+rather than measured against the book it replaced. An unset limit is listed under
+`controls.inactiveControls` (not required for live). Per-run loss limits are not enforced: orders
+carry no run identity at this seam.
+
 `RequiredLiveLimitsRule` refuses live orders while the order-notional or gross-exposure limit is unset,
 except confirmed reductions. Paper orders are unaffected. Trading readiness lists every limit that is
 unset and checks nothing under `controls.inactiveControls`.
@@ -72,8 +93,8 @@ This layer owns risk decision logic and reusable rules. It should stay independe
 
 ## Key folders and files
 
-- `Rules/` - individual risk rules: position limit, drawdown circuit breaker, order-rate
-  throttle, the order-entry fat-finger gate, the price collar, the bracket child-limb price
+- `Rules/` - individual risk rules: position limit, drawdown circuit breaker, the daily loss
+  limit, order-rate throttle, the order-entry fat-finger gate, the price collar, the bracket child-limb price
   gate, the portfolio-aware gross-exposure, symbol-concentration, and order-notional gates, and
   `AccountEntitlementRule` (priority -90), which refuses short, option and margin-dependent orders
   the synchronized brokerage account is not entitled to. An unreported or stale permission is
@@ -147,9 +168,15 @@ routes from metadata are price-checked by `Rules/BracketChildLimbRule.cs` (Prior
 the same shared limbs and fat-finger band over each child leg as the exit order it becomes — the
 opposite side of the entry — and additionally refuses a take-profit/stop-loss pair that cannot
 bracket the market. That rule is deliberately price-sanity only: the limbs reserve no notional or
-gross-exposure capacity, because under one-cancels-other semantics at most one exit executes and
-reserving both would double-count the position the parent's reservation already carries.
-Reservation-aware OCO arithmetic remains future work on the roadmap row.
+gross-exposure capacity at the parent's check, because they need none there. A bracket or OTO exit
+is the mirror side of the parent and executes no more than the parent filled, so every position
+reachable through the parent and an exit lies between the book the order found and the book the
+parent's own check projected, and the gross-exposure and concentration rules already bounded the
+larger of the two. An exit can re-open what a covering parent closed, but never past the book the
+order found. Once acknowledged, the OMS registers the exits as working orders and the exposure
+snapshot reserves them (both siblings, no OCO netting) for every later order.
+`BracketChildLegExposureTests` pins these facts. The bound assumes fill-bounded exits; full-size
+exits left working against a partially filled, cancelled covering parent are not modelled.
 
 Both thresholds are read as a single `FatFingerThresholds` value rather than two accessors, so an
 evaluation cannot straddle a two-field configuration update and observe a pair that never existed.

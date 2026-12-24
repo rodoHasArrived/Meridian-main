@@ -714,6 +714,27 @@ public static partial class WorkstationServiceCollectionExtensions
             FirstRunDefaults = RiskRuleFirstRunDefaults.Conservative
         });
         services.TryAddSingleton<RiskRuleRuntimeService>();
+        // Pre-trade daily loss limit (Risk:DailyLossLimit). Unset by default, so the rule approves
+        // until a host configures a limit; a non-positive limit fails composition rather than
+        // arming a rail that cannot fire. The trading-day anchor lives beside the risk-rule
+        // snapshot so a restart mid-day keeps measuring from the same starting P&L, and records
+        // which book it was taken from so a fresh in-memory paper book is not measured against
+        // the anchor of the book it replaced.
+        services.TryAddSingleton(_ =>
+        {
+            var dailyLoss = new Meridian.Risk.Rules.DailyLossLimitOptions();
+            configuration.HostConfiguration?.GetSection(Meridian.Risk.Rules.DailyLossLimitOptions.SectionName).Bind(dailyLoss);
+            return dailyLoss.Validate();
+        });
+        services.TryAddSingleton<Meridian.Risk.Rules.IDailyPnlSource>(sp => new PortfolioDailyPnlSource(
+            sp.GetService<Meridian.Execution.Models.IPortfolioState>,
+            sp.GetService<Meridian.Risk.IPortfolioExposureProvider>(),
+            PortfolioDailyPnlSource.AnchorPathBeside(sp.GetRequiredService<RiskRuleRuntimeOptions>().SnapshotPath),
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<PortfolioDailyPnlSource>>(),
+            sp.GetService<TimeProvider>()));
+        // Measures the day once a minute while a limit is set, so the anchor is taken as the day
+        // begins rather than at the first order; exits at once when the limit is unset.
+        services.AddHostedService<DailyPnlAnchorSampler>();
         // Cross-strategy portfolio aggregation: the registry tracks every active run's
         // portfolio; the host paper portfolio is pre-registered so the aggregate surface
         // (and the exposure feed below) reflects the workstation book even before
@@ -786,7 +807,7 @@ public static partial class WorkstationServiceCollectionExtensions
         // guardrails (thresholds sourced live from RiskRuleRuntimeService and the operator
         // controls, so the dashboard and the enforcement can never disagree) plus any additional
         // IRiskRule registrations a host contributes. Rules run in registration order: drawdown
-        // circuit breaker, order-rate throttle, the position-limit back-stop (position
+        // circuit breaker, daily loss limit, order-rate throttle, the position-limit back-stop (position
         // limits are also enforced upstream by the operator-controls gate with its
         // manual-override semantics), then the portfolio-aware gross-exposure,
         // symbol-concentration, and order-notional rules fed from the aggregate portfolio.
@@ -807,6 +828,14 @@ public static partial class WorkstationServiceCollectionExtensions
             var rules = new List<Meridian.Risk.IRiskRule>
             {
                 new DrawdownGuardrailRule(runtime),
+                // Account daily loss limit, beside the drawdown breaker it complements: it refuses
+                // opening orders once the day's loss reaches the configured limit, admits confirmed
+                // reductions through the same close-only test, and lifts at the day boundary.
+                new Meridian.Risk.Rules.DailyLossLimitRule(
+                    sp.GetRequiredService<Meridian.Risk.Rules.IDailyPnlSource>(),
+                    sp.GetRequiredService<Meridian.Risk.Rules.DailyLossLimitOptions>(),
+                    runtime.IsConfirmedReduction,
+                    sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Meridian.Risk.Rules.DailyLossLimitRule>>()),
                 orderRateThrottle,
                 CreateRequiredLiveLimitsRule(sp, runtime),
             };
@@ -843,9 +872,9 @@ public static partial class WorkstationServiceCollectionExtensions
             // Directly behind the parent price bands (Priority -8): bracket take-profit/stop-loss
             // child prices ride in metadata past both parent price rules, so this focused rule
             // runs the same fat-finger band over each child limb before dispatch. Price sanity
-            // only — the limbs reserve no notional or exposure capacity (one-executes exit legs
-            // close the parent's position; see the rule's remarks), and reservation-aware OCO
-            // arithmetic remains future work.
+            // only — fill-bounded exit limbs cannot take the book past what the parent's own
+            // exposure checks admitted, and once registered as working orders the exposure
+            // snapshot reserves them for later orders (see the rule's remarks).
             rules.Add(new Meridian.Risk.Rules.BracketChildLimbRule(
                 exposureProvider,
                 () => runtime.FatFingerThresholds,

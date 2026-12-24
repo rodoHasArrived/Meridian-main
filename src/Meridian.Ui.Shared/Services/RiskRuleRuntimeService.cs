@@ -387,6 +387,22 @@ public sealed partial class RiskRuleRuntimeService
             Add("FatFinger", "No maximum order quantity or price deviation is set.");
         if (PriceCollarThresholds is not { CollarPercent: > 0m })
             Add("PriceCollar", "No price collar is set.");
+        // Reported only where the host composes the rule, so a host without it is not told to set it.
+        // A limit that fails validation also fails composition of the rule; reading it here must not
+        // take the readiness surface down with it.
+        Meridian.Risk.Rules.DailyLossLimitOptions? dailyLoss;
+        try
+        {
+            dailyLoss = Resolve<Meridian.Risk.Rules.DailyLossLimitOptions>();
+        }
+        catch (InvalidOperationException)
+        {
+            dailyLoss = null;
+            Add("DailyLossLimit", "The configured daily loss limit is not enforceable, so the rule is not running.");
+        }
+
+        if (dailyLoss is { MaxDailyLoss: null })
+            Add("DailyLossLimit", "No daily loss limit is set.");
         return inactive;
     }
 
@@ -1975,6 +1991,7 @@ public sealed record RiskRuleRuntimeSnapshot(
 
 [JsonSerializable(typeof(RiskRuleRuntimeSnapshot))]
 [JsonSerializable(typeof(DrawdownHighWaterMarkSnapshot))]
+[JsonSerializable(typeof(DailyPnlAnchorSnapshot))]
 internal sealed partial class RiskRuleRuntimeSnapshotJsonContext : JsonSerializerContext
 {
 }
