@@ -202,5 +202,65 @@ public sealed partial class SecurityMasterViewModelTests
             }
         });
     }
+
+    [Theory]
+    [InlineData(SecurityMasterGovernanceProfile.Institutional)]
+    [InlineData(SecurityMasterGovernanceProfile.Standard)]
+    public void LocalImport_FollowsTheGovernanceProfile(SecurityMasterGovernanceProfile profile)
+    {
+        using var env = new DesktopAuthenticationSessionTests.EnvironmentVariableScope()
+            .Set("MDC_USERS", DesktopAuthenticationSessionTests.HashedDesktopAdminUsersJson())
+            .Set("MDC_USERNAME", null)
+            .Set("MDC_PASSWORD_HASH", null)
+            .Set("MDC_AUTH_MODE", null)
+            .Set("MDC_ANONYMOUS_ROLE", null);
+        var session = DesktopAuthenticationSessionTests.CreateSession("Production");
+        session.SignIn("desktop-admin", "pw").Succeeded.Should().BeTrue();
+        WpfTestThread.Run(async () =>
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            var path = Path.Combine(Path.GetTempPath(), $"securities-{Guid.NewGuid():N}.csv");
+            var securityService = Substitute.For<ISmService>();
+            securityService.CreateAsync(Arg.Any<CreateSecurityRequest>(), Arg.Any<CancellationToken>())
+                .Returns(call => CreateSecurityDetail(call.Arg<CreateSecurityRequest>().SecurityId) with { Version = 1 });
+            var importer = new SecurityMasterImportService(securityService, new SecurityMasterCsvParser(),
+                NullLogger<SecurityMasterImportService>.Instance,
+                creationGate: new SecurityMasterCreationGate(GovernanceRequirements(profile)));
+            using var viewModel = CreateViewModel(CreateNavigationService(), new StubWorkstationSecurityMasterApiClient(),
+                importService: importer, authenticationSession: session);
+            try
+            {
+                await File.WriteAllTextAsync(path, "Ticker,Name,AssetClass,Currency\nSYN,Synthetic equity,Equity,USD", timeout.Token);
+                await viewModel.ImportSelectedFileAsync(path, timeout.Token);
+
+                viewModel.ImportTotal.Should().Be(1);
+                if (profile == SecurityMasterGovernanceProfile.Institutional)
+                {
+                    viewModel.ImportImported.Should().Be(0);
+                    viewModel.ImportFailed.Should().Be(1);
+                    viewModel.ImportResultSummary.Should().Contain("1 new securities need independent approval and were not created")
+                        .And.Contain("GovernedCreationRequired").And.Contain("stageDrafts=true");
+                    await securityService.DidNotReceive().CreateAsync(Arg.Any<CreateSecurityRequest>(), Arg.Any<CancellationToken>());
+                }
+                else
+                {
+                    viewModel.ImportImported.Should().Be(1);
+                    viewModel.ImportResultSummary.Should().NotContain("approval");
+                }
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+        });
+    }
+
+    internal static ISecurityMasterGovernanceRequirements GovernanceRequirements(SecurityMasterGovernanceProfile profile)
+    {
+        var requirements = Substitute.For<ISecurityMasterGovernanceRequirements>();
+        requirements.Current.Returns(SecurityMasterGovernanceRequirements.Evaluate(
+            new SecurityMasterWorkbenchOptions { GovernanceProfile = profile }, isProductionComposition: false));
+        return requirements;
+    }
 }
 #endif
