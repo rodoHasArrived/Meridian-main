@@ -55,10 +55,11 @@ The desktop does not stage drafts. Its import and its **Create** form refuse new
 submit, approve and publish the drafts. Rows that are already mastered still import as before.
 
 Running an import again is safe: an open draft is found by its identifiers and reported as `DraftPending`.
-A draft counts as awaiting review until it is published or discarded.
+A draft counts as awaiting review until it is published or discarded. A plan with `stageDrafts=true` finds
+the same drafts: the row keeps `Create`, and `pendingRevisionId` names the draft that is already open.
 
 A rejection stands. A later import, plan or provider feed does not stage the same proposal again until the
-row states something else; it reports `DraftRejected`. To propose the unchanged
+row states something else; it reports `DraftRejected` (a plan reports `Refused`). To propose the unchanged
 security again, use the single **Create** form.
 
 ## Common refusals

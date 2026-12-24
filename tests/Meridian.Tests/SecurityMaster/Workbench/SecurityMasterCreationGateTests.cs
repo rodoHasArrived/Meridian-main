@@ -143,6 +143,30 @@ public sealed class SecurityMasterCreationGateTests
         (await OpenDraftsAsync(harness)).Should().BeEmpty();
     }
 
+    // POST import/plan?stageDrafts=true stages through the same run, so it sees every open draft.
+    [Fact]
+    public async Task PlanThatStagesDrafts_FindsItsDraft_BehindMoreThanOnePageOfOlderDrafts()
+    {
+        var harness = new Harness();
+        await SeedOlderDraftsAsync(harness);
+        const string file = "Ticker,Name,AssetClass,Currency\nLATE,Late listing,Equity,USD\nSYNR,Rejected listing,Equity,USD\n";
+        var planner = new SecurityMasterImportPlanner(new SecurityMasterCsvParser(), harness.Store, new SecurityMasterCreateValidator(harness.Canonical.Service));
+        var proposal = new SecurityMasterCreationProposal(Author, "Import of csv file");
+
+        var first = await planner.PlanAsync(file, "csv", Author, Gate(harness).BeginRun(), proposal);
+        await RejectAsync(harness, first.Rows[1].PendingRevisionId!.Value);
+        var second = await planner.PlanAsync(file, "csv", Author, Gate(harness).BeginRun(), proposal);
+
+        first.Rows.Should().OnlyContain(row => row.Disposition == SecurityMasterImportRowDisposition.Create && row.PendingRevisionId != null && row.Message == null);
+        second.Rows[0].Disposition.Should().Be(SecurityMasterImportRowDisposition.Create);
+        second.Rows[0].PendingRevisionId.Should().Be(first.Rows[0].PendingRevisionId);
+        second.Rows[0].Message.Should().Contain("already awaiting approval");
+        second.Rows[1].Disposition.Should().Be(SecurityMasterImportRowDisposition.Refused);
+        second.Rows[1].PendingRevisionId.Should().BeNull();
+        second.Rows[1].Message.Should().Contain("rejected");
+        (await OpenDraftsAsync(harness)).Should().HaveCount(1006);
+    }
+
     private static Task RejectAsync(Harness harness, Guid revisionId)
         => harness.Revisions.TransitionAsync(revisionId, SecurityMasterRevisionStateDto.Draft, SecurityMasterRevisionStateDto.Rejected, "ops.reviewer");
 

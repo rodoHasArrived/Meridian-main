@@ -55,8 +55,8 @@ public sealed record SecurityMasterImportPlanRow(
     public IReadOnlyList<SecurityValidationIssueDto> Issues { get; init; } = [];
 
     /// <summary>
-    /// The governed creation draft staged for this <c>Create</c> row when the plan was asked to stage
-    /// drafts; null otherwise.
+    /// The governed creation draft staged for this <c>Create</c> row, or one an earlier run left open, when
+    /// the plan was asked to stage drafts; null otherwise.
     /// </summary>
     public Guid? PendingRevisionId { get; init; }
 }
@@ -110,12 +110,41 @@ public sealed class SecurityMasterImportPlanner
     /// staged as a governed creation draft and carries its <c>PendingRevisionId</c>; a draft the staging
     /// refuses turns the row into <c>Refused</c>. Nothing else is written.
     /// </summary>
-    public async Task<SecurityMasterImportPlan> PlanAsync(
+    public Task<SecurityMasterImportPlan> PlanAsync(
         string fileContent,
         string fileExtension,
         string actor,
         Func<CreateSecurityRequest, CancellationToken, Task<Guid>>? stageDraft,
         CancellationToken ct = default)
+        => PlanCoreAsync(fileContent, fileExtension, actor, stageDraft is null
+            ? null
+            : async (row, token) => new SecurityMasterCreationResult(SecurityMasterCreationOutcome.DraftStaged, null)
+            { RevisionId = await stageDraft(row, token).ConfigureAwait(false) }, ct);
+
+    /// <summary>
+    /// Plans the file and stages every <c>Create</c> row through <paramref name="run"/>, which knows every
+    /// open and rejected draft. A row whose draft is still open keeps its <c>Create</c> disposition, carries
+    /// that draft's id and says so; a row a reviewer rejected, or the staging refuses, becomes <c>Refused</c>.
+    /// </summary>
+    public Task<SecurityMasterImportPlan> PlanAsync(
+        string fileContent,
+        string fileExtension,
+        string actor,
+        SecurityMasterCreationRun run,
+        SecurityMasterCreationProposal proposal,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+        ArgumentNullException.ThrowIfNull(proposal);
+        return PlanCoreAsync(fileContent, fileExtension, actor, (row, token) => run.StageAsync(row, proposal, token), ct);
+    }
+
+    private async Task<SecurityMasterImportPlan> PlanCoreAsync(
+        string fileContent,
+        string fileExtension,
+        string actor,
+        Func<CreateSecurityRequest, CancellationToken, Task<SecurityMasterCreationResult>>? stageDraft,
+        CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(actor);
         var now = DateTimeOffset.UtcNow;
@@ -178,7 +207,7 @@ public sealed class SecurityMasterImportPlanner
             int index,
             int sourceRowNumber,
             CreateSecurityRequest request,
-            Func<CreateSecurityRequest, CancellationToken, Task<Guid>>? stageDraft,
+            Func<CreateSecurityRequest, CancellationToken, Task<SecurityMasterCreationResult>>? stageDraft,
             CancellationToken ct)
         {
             var primary = PrimaryOf(request);
@@ -197,7 +226,13 @@ public sealed class SecurityMasterImportPlanner
             {
                 try
                 {
-                    row = row with { PendingRevisionId = await stageDraft(request, ct).ConfigureAwait(false) };
+                    var staged = await stageDraft(request, ct).ConfigureAwait(false);
+                    row = staged.Outcome switch
+                    {
+                        SecurityMasterCreationOutcome.DraftStaged => row with { PendingRevisionId = staged.RevisionId },
+                        SecurityMasterCreationOutcome.DraftPending => row with { PendingRevisionId = staged.RevisionId, Message = staged.Message },
+                        _ => row with { Disposition = SecurityMasterImportRowDisposition.Refused, Message = staged.Message }
+                    };
                 }
                 catch (ArgumentException refusal)
                 {
