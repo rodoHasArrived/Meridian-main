@@ -125,6 +125,8 @@ export type ProviderCapabilityConfigurationState =
   | "NotProductionReady"
   | "ConnectionDisabled"
   | "BoundButNotSupported"
+  /** Every binding names an account the connection does not list, has turned off or cannot use for orders. */
+  | "BoundToUnavailableAccount"
   | "NotRouted"
   /** Read with the account and only reported: nothing is routed by it. */
   | "ReportedOnly"
@@ -297,7 +299,9 @@ export type ProviderInstitutionBackupOutcome =
   | "PrimaryDoesNotOfferCapability"
   | "BackupDisabled"
   | "BackupDoesNotOfferCapability"
-  | "BackupNotProductionReady";
+  | "BackupNotProductionReady"
+  | "PrimaryAccountUnavailable"
+  | "BackupAccountUnavailable";
 
 export interface ProviderInstitutionConnection {
   connectionId: string;

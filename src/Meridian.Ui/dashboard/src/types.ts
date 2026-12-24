@@ -75,6 +75,7 @@ export * from "./types/security-master-schedule";
 export type * from "./types/security-master-trust";
 export * from "./types/private-capital-performance";
 export * from "./types/workstation-7";
+export type * from "./types/provider-route-preview.types";
 export * from "./types/workstation-8";
 export * from "./types/workstation-corporate-actions";
 

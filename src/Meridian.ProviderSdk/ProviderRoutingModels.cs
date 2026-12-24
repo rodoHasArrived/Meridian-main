@@ -404,6 +404,12 @@ public sealed record ProviderRouteDecision(
     string? FailoverForConnectionId = null)
 {
     /// <summary>
+    /// The one external account of the connection the binding names, or null when the binding is for the
+    /// connection as a whole. A backup carries the account of the binding it backs up.
+    /// </summary>
+    public string? ExternalAccountId { get; init; }
+
+    /// <summary>
     /// True for a backup that exists only to stand in for <see cref="FailoverForConnectionId"/> at the
     /// same institution. It is never selected while that primary is healthy.
     /// </summary>
