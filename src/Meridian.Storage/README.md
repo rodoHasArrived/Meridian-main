@@ -1860,6 +1860,11 @@ audit-head write lock. An open overlapping period therefore cannot add activity 
 close has finalized; date the entry outside the closed range or use a governed reopen. Legacy
 periods without a ledger book are not compared.
 
+`LedgerPostingAccountingDate` gives the one date these checks and the policy-in-force lookup use: the UTC day
+the posting occurred on, except for automatic trade, commission and fee postings, which use the exchange trade
+date they carry. That date must match the posting command and be at most one day behind or seven days ahead of
+the UTC day, so a grant cannot be used to pick an arbitrary period.
+
 Ledger period close writes also fail closed for reviewed automation. `PostgresLedgerBookService`
 rejects assistant or automation-origin close requests before saving the period status, period-close
 event, or operator inbox sign-off work item so period locks remain human-approved accounting
