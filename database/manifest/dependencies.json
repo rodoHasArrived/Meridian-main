@@ -4246,6 +4246,54 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Banking.ExternalFacilityKind"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Banking.ExternalLiabilityCurrencyTotalDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Banking.ExternalLiabilityFacilityDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Banking.ExternalLiabilityListDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Banking.ExternalLiabilityObservationDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Banking.ExternalLiabilitySource"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Banking.ExternalLiabilityTotalsDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Banking.ExternalRateBasis"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Banking.IBankTransactionSource"
     },
     {
@@ -4270,7 +4318,19 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Banking.PaymentDirection"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Banking.PendingPaymentDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Banking.RecordExternalLiabilityRequest"
     },
     {
       "kind": "contract-set-member",
@@ -17290,13 +17350,67 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Plaid.PlaidTransferCaller"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Plaid.PlaidTransferLifecycleDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Plaid.PlaidTransferNotFoundException"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Plaid.PlaidTransferObservation"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Plaid.PlaidTransferProviderStatusDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Plaid.PlaidTransferRequest"
     },
     {
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Plaid.PlaidTransferResolutionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Plaid.PlaidTransferResolutionOutcomeDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Plaid.PlaidTransferResolutionRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Plaid.PlaidTransferResult"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Plaid.PlaidTransferStateDto"
     },
     {
       "kind": "contract-set-member",
@@ -32752,6 +32866,54 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:banking-contracts",
+      "target": "contract:Meridian.Contracts.Banking.ExternalFacilityKind"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:banking-contracts",
+      "target": "contract:Meridian.Contracts.Banking.ExternalLiabilityCurrencyTotalDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:banking-contracts",
+      "target": "contract:Meridian.Contracts.Banking.ExternalLiabilityFacilityDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:banking-contracts",
+      "target": "contract:Meridian.Contracts.Banking.ExternalLiabilityListDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:banking-contracts",
+      "target": "contract:Meridian.Contracts.Banking.ExternalLiabilityObservationDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:banking-contracts",
+      "target": "contract:Meridian.Contracts.Banking.ExternalLiabilitySource"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:banking-contracts",
+      "target": "contract:Meridian.Contracts.Banking.ExternalLiabilityTotalsDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:banking-contracts",
+      "target": "contract:Meridian.Contracts.Banking.ExternalRateBasis"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:banking-contracts",
       "target": "contract:Meridian.Contracts.Banking.IBankTransactionSource"
     },
     {
@@ -32776,7 +32938,19 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:banking-contracts",
+      "target": "contract:Meridian.Contracts.Banking.PaymentDirection"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:banking-contracts",
       "target": "contract:Meridian.Contracts.Banking.PendingPaymentDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:banking-contracts",
+      "target": "contract:Meridian.Contracts.Banking.RecordExternalLiabilityRequest"
     },
     {
       "kind": "contract-set-member",
@@ -48675,6 +48849,54 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Banking.ExternalLiabilityFacilityDto",
+      "target": "contract:Meridian.Contracts.Banking.ExternalLiabilityObservationDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Banking.ExternalLiabilityListDto",
+      "target": "contract:Meridian.Contracts.Banking.ExternalLiabilityFacilityDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Banking.ExternalLiabilityObservationDto",
+      "target": "contract:Meridian.Contracts.Banking.ExternalFacilityKind"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Banking.ExternalLiabilityObservationDto",
+      "target": "contract:Meridian.Contracts.Banking.ExternalLiabilitySource"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Banking.ExternalLiabilityObservationDto",
+      "target": "contract:Meridian.Contracts.Banking.ExternalRateBasis"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Banking.ExternalLiabilityTotalsDto",
+      "target": "contract:Meridian.Contracts.Banking.ExternalLiabilityCurrencyTotalDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Banking.ExternalLiabilityTotalsDto",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerFinancingCurrencyDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Banking.InitiatePaymentRequest",
+      "target": "contract:Meridian.Contracts.Banking.PaymentDirection"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Banking.PendingPaymentDto",
       "target": "contract:Meridian.Contracts.Banking.PaymentApprovalStatus"
     },
@@ -48683,6 +48905,30 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Banking.PendingPaymentDto",
       "target": "contract:Meridian.Contracts.Banking.PaymentApproverSeparationDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Banking.PendingPaymentDto",
+      "target": "contract:Meridian.Contracts.Banking.PaymentDirection"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Banking.RecordExternalLiabilityRequest",
+      "target": "contract:Meridian.Contracts.Banking.ExternalFacilityKind"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Banking.RecordExternalLiabilityRequest",
+      "target": "contract:Meridian.Contracts.Banking.ExternalLiabilitySource"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Banking.RecordExternalLiabilityRequest",
+      "target": "contract:Meridian.Contracts.Banking.ExternalRateBasis"
     },
     {
       "kind": "contract-reference",
@@ -62871,8 +63117,62 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Plaid.PlaidTransferLifecycleDto",
+      "target": "contract:Meridian.Contracts.Plaid.PlaidEnvironmentDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Plaid.PlaidTransferLifecycleDto",
+      "target": "contract:Meridian.Contracts.Plaid.PlaidTransferResolutionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Plaid.PlaidTransferLifecycleDto",
+      "target": "contract:Meridian.Contracts.Plaid.PlaidTransferResult"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Plaid.PlaidTransferLifecycleDto",
+      "target": "contract:Meridian.Contracts.Plaid.PlaidTransferStateDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Plaid.PlaidTransferResolutionDto",
+      "target": "contract:Meridian.Contracts.Plaid.PlaidTransferResolutionOutcomeDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Plaid.PlaidTransferResolutionRequest",
+      "target": "contract:Meridian.Contracts.Plaid.PlaidTransferResolutionOutcomeDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Plaid.PlaidTransferResolutionRequest",
+      "target": "contract:Meridian.Contracts.Workstation.OperationsActionOriginDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Plaid.PlaidTransferResult",
       "target": "contract:Meridian.Contracts.Plaid.PlaidEnvironmentDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Plaid.PlaidTransferResult",
+      "target": "contract:Meridian.Contracts.Plaid.PlaidTransferProviderStatusDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Plaid.PlaidTransferResult",
+      "target": "contract:Meridian.Contracts.Plaid.PlaidTransferResolutionDto"
     },
     {
       "kind": "contract-reference",
@@ -78478,6 +78778,18 @@
       "label": "",
       "source": "database:banking.ck_pending_payments_currency_remediation on banking.pending_payments",
       "target": "database:banking.pending_payments.currency_remediation_reason"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:banking.ck_pending_payments_transfer_terms on banking.pending_payments",
+      "target": "database:banking.pending_payments.direction"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:banking.ck_pending_payments_transfer_terms on banking.pending_payments",
+      "target": "database:banking.pending_payments.external_bank_account_id"
     },
     {
       "kind": "normal",
@@ -95010,6 +95322,54 @@
       "label": "Meridian.Contracts.Banking.BankTransactionSeedResultDto"
     },
     {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Banking.ExternalFacilityKind",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Banking.ExternalFacilityKind"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Banking.ExternalLiabilityCurrencyTotalDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Banking.ExternalLiabilityCurrencyTotalDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Banking.ExternalLiabilityFacilityDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Banking.ExternalLiabilityFacilityDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Banking.ExternalLiabilityListDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Banking.ExternalLiabilityListDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Banking.ExternalLiabilityObservationDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Banking.ExternalLiabilityObservationDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Banking.ExternalLiabilitySource",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Banking.ExternalLiabilitySource"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Banking.ExternalLiabilityTotalsDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Banking.ExternalLiabilityTotalsDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Banking.ExternalRateBasis",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Banking.ExternalRateBasis"
+    },
+    {
       "classification": "service_contract",
       "id": "contract:Meridian.Contracts.Banking.IBankTransactionSource",
       "kind": "contract-type",
@@ -95034,10 +95394,22 @@
       "label": "Meridian.Contracts.Banking.PaymentApproverSeparationDto"
     },
     {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Banking.PaymentDirection",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Banking.PaymentDirection"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.Banking.PendingPaymentDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Banking.PendingPaymentDto"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Banking.RecordExternalLiabilityRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Banking.RecordExternalLiabilityRequest"
     },
     {
       "classification": "request",
@@ -108054,16 +108426,70 @@
       "label": "Meridian.Contracts.Plaid.PlaidTransferAuthorizationContext"
     },
     {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Plaid.PlaidTransferCaller",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Plaid.PlaidTransferCaller"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Plaid.PlaidTransferLifecycleDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Plaid.PlaidTransferLifecycleDto"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Plaid.PlaidTransferNotFoundException",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Plaid.PlaidTransferNotFoundException"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Plaid.PlaidTransferObservation",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Plaid.PlaidTransferObservation"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Plaid.PlaidTransferProviderStatusDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Plaid.PlaidTransferProviderStatusDto"
+    },
+    {
       "classification": "request",
       "id": "contract:Meridian.Contracts.Plaid.PlaidTransferRequest",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Plaid.PlaidTransferRequest"
     },
     {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Plaid.PlaidTransferResolutionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Plaid.PlaidTransferResolutionDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Plaid.PlaidTransferResolutionOutcomeDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Plaid.PlaidTransferResolutionOutcomeDto"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Plaid.PlaidTransferResolutionRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Plaid.PlaidTransferResolutionRequest"
+    },
+    {
       "classification": "result",
       "id": "contract:Meridian.Contracts.Plaid.PlaidTransferResult",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Plaid.PlaidTransferResult"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Plaid.PlaidTransferStateDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Plaid.PlaidTransferStateDto"
     },
     {
       "classification": "enum",
@@ -123184,6 +123610,11 @@
       "label": "banking.ck_pending_payments_currency_remediation on banking.pending_payments"
     },
     {
+      "id": "database:banking.ck_pending_payments_transfer_terms on banking.pending_payments",
+      "kind": "database-object",
+      "label": "banking.ck_pending_payments_transfer_terms on banking.pending_payments"
+    },
+    {
       "id": "database:banking.fk_bank_transactions_pending_payment on banking.bank_transactions",
       "kind": "database-object",
       "label": "banking.fk_bank_transactions_pending_payment on banking.bank_transactions"
@@ -123218,6 +123649,16 @@
       "id": "database:banking.pending_payments.currency_remediation_reason",
       "kind": "database-object",
       "label": "banking.pending_payments.currency_remediation_reason"
+    },
+    {
+      "id": "database:banking.pending_payments.direction",
+      "kind": "database-object",
+      "label": "banking.pending_payments.direction"
+    },
+    {
+      "id": "database:banking.pending_payments.external_bank_account_id",
+      "kind": "database-object",
+      "label": "banking.pending_payments.external_bank_account_id"
     },
     {
       "id": "database:banking.pending_payments.ledger_book_id",
