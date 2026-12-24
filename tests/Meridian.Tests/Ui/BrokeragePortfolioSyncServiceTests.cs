@@ -264,7 +264,8 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
             var status = await service.RunSyncAsync(accountId, new WorkstationBrokerageSyncRunRequestDto("alpaca", "PENCE", "tests"));
 
             status.Health.Should().Be(WorkstationBrokerageSyncHealth.Degraded);
-            status.LastError.Should().Contain("minor unit such as pence").And.Contain("sync again");
+            status.LastError.Should().Contain("minor unit such as pence").And.Contain("sync again")
+                .And.Contain("still appear in other views");
             (await accounts.GetLatestBalanceSnapshotAsync(accountId)).Should().BeNull("250 pence must not open the book at GBP 250");
             (await service.GetPositionsAsync(accountId)).Should().BeEmpty();
         }

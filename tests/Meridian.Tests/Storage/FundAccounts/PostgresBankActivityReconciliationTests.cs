@@ -10,6 +10,50 @@ namespace Meridian.Tests.Storage.FundAccounts;
 public sealed partial class PostgresFinancialSyncStoreTests
 {
     [FundAccountDatabaseFact]
+    public Task AMajorUnitReissueOfARefusedPenceStatement_CountsAsTheClose() => ReissueAsync(refusedRevision: 1, counts: true);
+
+    [FundAccountDatabaseFact]
+    public Task ANewerRefusedPenceRevision_StillWithholdsTheClose() => ReissueAsync(refusedRevision: 2, counts: false);
+
+    private async Task ReissueAsync(int refusedRevision, bool counts)
+    {
+        var request = await MappedAsync("bank");
+        var target = request.Accounts.Single();
+        await using var db = new NpgsqlConnection(fixture.Options.ConnectionString);
+        await db.OpenAsync();
+        await using var cmd = new NpgsqlCommand(
+            $"UPDATE {fixture.Options.Schema}.account_definition SET institution='Bank' WHERE account_id=@id", db);
+        cmd.Parameters.AddWithValue("id", target.AccountId);
+        await cmd.ExecuteNonQueryAsync();
+        var account = (await Store().GetAccountAsync(target.AccountId))!;
+        var scope = StatementAccountScope.From(account, request.Scope.TenantId, request.Scope.CompanyId);
+        async Task<StatementPublicationRun> Publish(int revision, decimal amount, string unit)
+        {
+            var bytes = System.Text.Encoding.UTF8.GetBytes($"amount,currency\n{amount},{unit}\n");
+            var digest = Sha256Digest.Compute(bytes);
+            var batch = Guid.NewGuid();
+            var line = new BankStatementLineDto(Guid.NewGuid(), batch, target.AccountId, Date, Date, amount, "USD",
+                "transaction", "Credit", "R1", amount, 1, revision, Date, false);
+            var plan = new StatementPublicationPlan(scope, "Bank", batch, Date, revision, "test", "bank", 1,
+                digest, digest, digest, null, null, new(1, 1), [new(1, StatementSourceOutcome.Movement, digest, line, "t2")],
+                amount, 0, line.ClosingBalance);
+            var staged = await Store().StageStatementAsync(plan, bytes, "Upload", "operator", default);
+            return await Store().PublishStatementAsync(scope, staged.RunId, staged.Version, "operator", null, default);
+        }
+
+        var refused = await Publish(refusedRevision, 250m, "USd");
+        refused.FailureCode.Should().Be(StatementSourceCurrency.MinorUnitFailure);
+        var reissue = await Publish(1, 2.50m, "USD");
+        reissue.Status.Should().Be(StatementPublicationStatus.Published);
+        await ExecuteAsync(request, R1);
+
+        var activity = await Store().ReadBankActivityAsync(scope, reissue.SourceDigest, Date, Date, reissue.ReceiptId, default);
+
+        activity!.Current.Should().Be(counts);
+        activity.Movements.Single().Amount.Should().Be(2.50m);
+    }
+
+    [FundAccountDatabaseFact]
     public async Task BankInputs_AreScopedToTheSourceAndCurrentPostedRevision_AndOlderStatementsLoseAuthority()
     {
         var request = await MappedAsync("bank");

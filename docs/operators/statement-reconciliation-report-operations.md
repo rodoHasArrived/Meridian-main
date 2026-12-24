@@ -239,7 +239,7 @@ delivery to compare the source digest and receipt with your records.
 | Published | Keep the receipt and batch IDs. Resume any interrupted reconciliation separately. |
 | Review only | Repair quarantined rows or review the complete file again. Excluded rows prevent the bank statement from completing matching. |
 | Conflict | Verify the prior statement with the bank. An actual correction requires a new statement revision. |
-| Conflict, minor unit | The retained file states pence or another minor unit, so nothing was published. Ask the bank for a statement in the account currency. |
+| Conflict, minor unit | The retained file states pence or another minor unit, so nothing was published. Ask the bank for a statement in the account currency. The reissue can use the same date and revision. |
 
 The history endpoint is `GET /api/workstation/data/uploads/bank-statements/{accountId}/publications`.
 It accepts `offset` and `limit` (up to 100). To recover a staged or retryable delivery,

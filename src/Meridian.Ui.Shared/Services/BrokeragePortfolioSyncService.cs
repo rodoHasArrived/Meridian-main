@@ -1859,7 +1859,8 @@ public sealed partial class BrokeragePortfolioSyncService
     /// <summary>A portfolio refused because it states a minor unit. The message is fixed text, safe to show.</summary>
     private sealed class MinorUnitPortfolioException(string reason) : InvalidOperationException(
         $"{reason} No balance or position was taken in, because the amounts could be read 100 times too large. "
-        + "Earlier figures for this account are not shown, since they may have been read that way. "
+        + "Earlier synced figures are withdrawn here, since they may have been read that way. "
+        + "Balances already saved from this feed still appear in other views, so check them before relying on them. "
         + "Set the broker feed to report major currency units, then sync again.");
 
     /// <summary>Compares two stated codes by unit: GBp and GBP differ, usd and USD do not.</summary>

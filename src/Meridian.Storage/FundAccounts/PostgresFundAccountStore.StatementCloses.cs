@@ -54,6 +54,10 @@ public sealed partial class PostgresFundAccountStore
                   AND NOT (i.status='ReviewOnly' AND EXISTS (
                       SELECT FROM headers h WHERE h.statement_date=i.statement_date AND h.status='Published'
                       AND h.source_digest=i.source_digest AND h.statement_revision=i.statement_revision))
+                  -- A bank reissues a refused pence statement under the same date and revision.
+                  AND NOT (i.failure_code='{StatementSourceCurrency.MinorUnitFailure}' AND EXISTS (
+                      SELECT FROM headers h WHERE h.statement_date=i.statement_date AND h.status='Published'
+                      AND h.statement_revision=i.statement_revision))
             ), ranked AS (
                 SELECT *,rank() OVER (PARTITION BY statement_date ORDER BY statement_revision DESC) AS authority,
                     count(*) OVER (PARTITION BY statement_date,statement_revision) AS contenders
