@@ -177,10 +177,12 @@ public sealed class ProviderInstitutionRelationshipService
         var accounts = !stated
             ? []
             : members
-                .Where(connection => NormalizeOptional(connection.ExternalAccountId) is not null)
-                .GroupBy(connection => (Account: connection.ExternalAccountId!.Trim(),
-                    Environment: NormalizeOptional(connection.CredentialEnvironment)?.ToLowerInvariant()
-                        ?? (connection.ConnectionMode is ProviderConnectionMode.Paper ? "paper" : null)))
+                .SelectMany(connection => ProviderConnectionAccounts.Of(connection)
+                    .Select(account => (Account: account.ExternalAccountId.Trim(), Connection: connection)))
+                .GroupBy(row => (row.Account,
+                    Environment: NormalizeOptional(row.Connection.CredentialEnvironment)?.ToLowerInvariant()
+                        ?? (row.Connection.ConnectionMode is ProviderConnectionMode.Paper ? "paper" : null)),
+                    row => row.Connection)
                 // An explicit shared label cannot reconcile contradictory paper and live modes.
                 .SelectMany(group =>
                 {

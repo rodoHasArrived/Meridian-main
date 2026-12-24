@@ -191,7 +191,8 @@ public sealed class ProviderConnectionCapabilityService
                     certification.ExpiresAt,
                     Expired: certification.ExpiresAt is { } expires && expires <= now),
             Capabilities: rows,
-            Notes: notes);
+            Notes: notes)
+        { Accounts = connection.Accounts };
     }
 
     private static (string State, string Reason) Describe(

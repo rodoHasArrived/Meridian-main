@@ -10,8 +10,18 @@ export interface CreateOwnedProviderConnectionRequest {
     connectionMode?: string;
     enabled?: boolean;
     description?: string;
+    /** Every account the login reaches, including externalAccountId. On an update, leaving it out keeps the retained list. */
+    accounts?: ProviderConnectionAccount[];
   };
   environment: string;
+}
+
+/** One external account a connection's login reaches. */
+export interface ProviderConnectionAccount {
+  externalAccountId: string;
+  displayName: string | null;
+  /** False stops account sync for this account only. It does not change order routing. */
+  enabled: boolean;
 }
 
 export interface BindProviderRuntimeCredentialRequest {
@@ -255,6 +265,8 @@ export interface ProviderConnectionCapabilityReport {
   enabled: boolean;
   productionReady: boolean;
   externalAccountId: string | null;
+  /** The accounts this login reaches when more than one was listed. Absent or null for a one-account connection. */
+  accounts?: ProviderConnectionAccount[] | null;
   /** Null when no certification was retained. */
   certification: ProviderConnectionCertificationSummary | null;
   capabilities: ProviderConnectionCapabilityRow[];

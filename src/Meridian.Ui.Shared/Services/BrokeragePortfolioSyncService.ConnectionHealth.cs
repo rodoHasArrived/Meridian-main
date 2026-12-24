@@ -11,7 +11,8 @@ namespace Meridian.Ui.Shared.Services;
 /// Reports what each account sync and discovery showed about the connection whose login it used.
 /// Only reads that reached the broker, or could not because the login itself is unusable, count. A
 /// refusal over scope, a changed link, a caller's cancellation or a fault in this host's own activity
-/// files says nothing about the connection.
+/// files says nothing about the connection. A sync is recorded for the account it read, and a discovery for
+/// the login, which is held under the connection's own account.
 /// </summary>
 public sealed partial class BrokeragePortfolioSyncService
 {
