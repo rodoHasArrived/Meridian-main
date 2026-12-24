@@ -1003,7 +1003,7 @@ public static partial class WorkstationEndpoints
                     schedule.AccountingScope.AccountingPeriodId,
                     schedule.AccountingScope.AsOfDate));
 
-    private static bool IsStatementFetchScheduleOwnedBy(
+    internal static bool IsStatementFetchScheduleOwnedBy(
         StatementFetchSchedule schedule,
         WorkstationTenantContext tenant)
         => !string.IsNullOrWhiteSpace(schedule.TenantId)
