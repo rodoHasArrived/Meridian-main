@@ -73,8 +73,9 @@ public static partial class WorkstationEndpoints
         {
             if (!await records.DeleteAsync(scope.FundAccountId, recordId, ct).ConfigureAwait(false))
                 return NoScenarioRecord();
+            // A deleted id was 32 hexadecimal characters. Logged as a GUID it can carry no other text; the account is left out.
             context.RequestServices.GetService<ILoggerFactory>()?.CreateLogger("Meridian.HoldingsScenarioRecords")
-                .LogInformation("Kept holdings scenario {RecordId} of account {FundAccountId} deleted by {Actor}", recordId, scope.FundAccountId, ResolveCurrentActor(context));
+                .LogInformation("Kept holdings scenario {RecordId} deleted by {Actor}", Guid.ParseExact(recordId, "N"), ResolveCurrentActor(context));
             return Results.NoContent();
         }))
         .WithName("DeletePortfolioScenarioRecord")
