@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Ledger;
+using Meridian.FinancialOperations.FundAdministration;
 using Meridian.FinancialOperations.PrivateCapital;
 using Meridian.Ledger;
 using Microsoft.AspNetCore.Builder;
@@ -138,6 +139,37 @@ public static partial class LedgerEndpoints
                     Results.Json(await service.BuildAsync(scope, request, context.RequestAborted).ConfigureAwait(false), json)))
             .WithName("BuildFundUnitRegisterLiquidity").Produces<FundCapitalLiquidityFromRecords>()
             .DeclareNonMutating("Ladders retained register and commitment records against the supplied bank balance; nothing is called, posted, paid or retained."));
+
+        CapitalRead(app.MapGet(UiApiRoutes.LedgerPrivateCapitalUnitRegisterLedgerValuation,
+            (Guid ledgerBookId, string shareClassId, DateOnly valuationDate, HttpContext context) =>
+                ExecuteUnitRegisterAsync(context, ledgerBookId, async (scope, service, _) =>
+                    Results.Json(await service.ReadLedgerValuationAsync(scope, shareClassId, valuationDate, context.RequestAborted).ConfigureAwait(false), json)))
+            .WithName("GetFundUnitRegisterLedgerValuation").Produces<FundLedgerValuation>());
+
+        CapitalRead(app.MapGet(UiApiRoutes.LedgerPrivateCapitalUnitRegisterLedgerCheck,
+            (Guid ledgerBookId, decimal? tolerance, HttpContext context) =>
+                ExecuteUnitRegisterAsync(context, ledgerBookId, async (scope, service, _) =>
+                    Results.Json(await service.CheckLedgerValuationsAsync(scope, tolerance, context.RequestAborted).ConfigureAwait(false), json)))
+            .WithName("CheckFundUnitRegisterLedgerValuations").Produces<FundLedgerValuationCheck>());
+
+        CapitalRead(app.MapGet(UiApiRoutes.LedgerPrivateCapitalNavBridge,
+            (Guid ledgerBookId, DateOnly from, DateOnly to, HttpContext context) =>
+                ExecuteUnitRegisterAsync<FundNavReviewService>(context, ledgerBookId, async (scope, service, _) =>
+                    Results.Json(await service.BridgeAsync(scope, from, to, context.RequestAborted).ConfigureAwait(false), json)))
+            .WithName("GetFundNavBridge").Produces<NavMovementBridgeResult>());
+
+        CapitalRead(app.MapGet(UiApiRoutes.LedgerPrivateCapitalShadowNav,
+            (Guid ledgerBookId, Guid shadowLedgerBookId, DateOnly asOf, decimal? navTolerance, decimal? accountTolerance, HttpContext context) =>
+                ExecuteUnitRegisterAsync<FundNavReviewService>(context, ledgerBookId, async (scope, service, _) =>
+                {
+                    // The shadow book is authorized under the same rules as the book it checks.
+                    var (shadow, _, refusal) = await ResolvePrivateCapitalScopeAsync(context, shadowLedgerBookId).ConfigureAwait(false);
+                    if (refusal is not null)
+                        return refusal;
+                    return Results.Json(await service.CompareShadowAsync(scope, shadow!, asOf, navTolerance ?? 0m, accountTolerance ?? 0m,
+                        context.RequestAborted).ConfigureAwait(false), json);
+                }))
+            .WithName("CompareFundShadowNav").Produces<ShadowNavValidationReport>());
     }
 
     private static Task<IResult> ExecuteUnitRegisterAsync(HttpContext context, Guid bookId,

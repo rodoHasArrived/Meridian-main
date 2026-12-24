@@ -211,26 +211,32 @@ public sealed partial class FundUnitRegisterService(
         ArgumentNullException.ThrowIfNull(input);
         var state = await LoadAsync(scope, shareClassId, null, ct).ConfigureAwait(false);
         var (statement, opening, closing) = state.BuildStatement(input);
-        return new(opening, closing, statement, state.StatementBlockers(input, statement));
+        var ledger = await LedgerStatementBlockersAsync(PrivateCapitalAuthorityRules.NormalizeScope(scope), shareClassId, input.PeriodEnd, ct).ConfigureAwait(false);
+        return new(opening, closing, statement, [.. state.StatementBlockers(input, statement), .. ledger]);
     }
 
-    /// <summary>Keeps a statement as evidence. It is not published, and a later correction never changes it.</summary>
-    public Task<FundUnitRegisterView> RetainStatementAsync(PrivateCapitalScopeDto scope, string shareClassId,
+    /// <summary>
+    /// Keeps a statement as evidence. It is not published, and a later correction never changes it.
+    /// With a configured ledger, a dealing in the period whose valuation no longer agrees with the
+    /// ledger blocks it, so a statement is never retained on a price the books have since moved away from.
+    /// </summary>
+    public async Task<FundUnitRegisterView> RetainStatementAsync(PrivateCapitalScopeDto scope, string shareClassId,
         RetainFundUnitStatementRequest request, string actor, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
         var input = request.Statement ?? throw new ArgumentException("A statement needs its period.", nameof(request));
         if (input.PeriodEnd > Today.AddDays(1))
             throw new ArgumentException("A statement cannot be retained for a period that has not ended.", nameof(request));
-        return MutateAsync(scope, shareClassId, request.CommandId, request.ExpectedRevision, actor, request.Rationale,
+        var ledger = await LedgerStatementBlockersAsync(PrivateCapitalAuthorityRules.NormalizeScope(scope), shareClassId, input.PeriodEnd, ct).ConfigureAwait(false);
+        return await MutateAsync(scope, shareClassId, request.CommandId, request.ExpectedRevision, actor, request.Rationale,
             FundUnitRegisterEventKind.StatementRetained, input, (state, _, item) =>
             {
                 var (statement, opening, closing) = state!.BuildStatement(input);
-                var blockers = state.StatementBlockers(input, statement);
-                if (blockers.Count > 0)
+                var blockers = state.StatementBlockers(input, statement).Concat(ledger).ToArray();
+                if (blockers.Length > 0)
                     throw new InvalidOperationException("The statement cannot be retained yet. " + string.Join(" ", blockers));
                 return item with { Statement = new(request.CommandId, input, opening, closing, statement) };
-            }, ct);
+            }, ct).ConfigureAwait(false);
     }
 
     public async Task<FundUnitRegisterStatementComparison?> GetStatementAsync(PrivateCapitalScopeDto scope, string shareClassId,

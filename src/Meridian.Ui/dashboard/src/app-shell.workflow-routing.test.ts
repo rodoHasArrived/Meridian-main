@@ -54,6 +54,15 @@ describe("operator attention routes", () => {
     expect(actionLabelForOperatorWorkItem(item)).toBe("Review bond study");
   });
 
+  it("opens an undecided exercise notice on its security's cash-flow scenarios", () => {
+    const securityId = "a5216409-4871-4df4-90e2-5188d155c329";
+    const notice = workItem({ workItemId: "exercise-notice-1", kind: "SecurityMasterCoverage", auditReference: "notice-1", workspace: "Accounting",
+      targetRoute: `/portfolio/asset-detail?securityId=${securityId}&tab=cash-flow-scenarios`, targetPageTag: "SecurityMaster" });
+    expect(routeForOperatorWorkItem(notice)).toBe(`/portfolio/asset-detail?securityId=${securityId}&tab=cash-flow-scenarios`);
+    expect(actionLabelForOperatorWorkItem(notice)).toBe("Review exercise notice");
+    expect(actionLabelForOperatorWorkItem(workItem({ kind: "SecurityMasterCoverage" }))).toBe("Open Security Master");
+  });
+
   it("opens a run that needs a reviewer in its detail, and the queue itself when the item names no run", () => {
     const named = workItem({ kind: "StrategyRunReview", runId: "paper-1", targetRoute: "/api/workstation/runs/paper-1/reviews" });
     expect(routeForOperatorWorkItem(named)).toBe("/strategy/promotions?runId=paper-1");
