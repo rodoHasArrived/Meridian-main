@@ -245,8 +245,9 @@ def link_patterns(root: Path) -> list[tuple[re.Pattern, str]]:
 def compile_overrides(root: Path) -> tuple[dict[str, str], set[str], list[str]]:
     """({file: project directory that compiles it via a linked Compile Include}, {files removed from their
     directory's project}, warnings). Meridian.Storage.Accounting compiles src/Meridian.Storage/Ledger/** and
-    other folders that Meridian.Storage removes, so directory ownership alone names the wrong project."""
-    expand = _first_ring()._expand
+    other folders that Meridian.Storage removes, so directory ownership alone names the wrong project.
+    Meridian.Contracts and Meridian.Contracts.Workflows share an imported @(Item) list for the same purpose."""
+    ring = _first_ring()
     linked: dict[str, str] = {}
     removed: set[str] = set()
     warnings: list[str] = []
@@ -259,15 +260,29 @@ def compile_overrides(root: Path) -> tuple[dict[str, str], set[str], list[str]]:
             tree = ET.parse(project)
         except (ET.ParseError, OSError):
             continue
+        relative = project.relative_to(root).as_posix()
+        items: dict[str, set[str]] | None = None
+
+        def expand(spec: str) -> set[str]:
+            nonlocal items
+            reference = ring._ITEM_REFERENCE.match(spec.strip())
+            if reference is None:
+                return ring._expand(root, project.parent, spec, warnings, relative)
+            if items is None:
+                items = ring.manifest_items(root, project, src, warnings)
+            if reference.group(1) not in items:
+                warnings.append(f"{relative} references @({reference.group(1)}) with no definition found; "
+                                "compile ownership it implies is not evaluated.")
+            return items.get(reference.group(1), set())
+
         for element in tree.iter():
             if element.tag.split("}")[-1] != "Compile":
                 continue
-            relative = project.relative_to(root).as_posix()
             if element.get("Remove"):
-                removed |= expand(root, project.parent, element.get("Remove"), warnings, relative)
+                removed |= expand(element.get("Remove"))
             include = element.get("Include")
-            if include and (include.startswith("..") or include.startswith("$(")):
-                for file in expand(root, project.parent, include, warnings, relative):
+            if include and include.startswith(("..", "$(", "@(")):
+                for file in expand(include):
                     if not file.startswith(directory + "/"):
                         linked[file] = directory
     return linked, removed, warnings

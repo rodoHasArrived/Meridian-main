@@ -17,6 +17,7 @@ tests, automation, docs, design-system assets, and generated artifacts.
 | `src/Meridian.Setup/` | Active source code | Consumer executable payload installation, repair, and uninstall |
 | `src/Meridian.Application/` | Active source code | Application workflows, commands, orchestration, configuration |
 | `src/Meridian.Contracts/` | Active source code | Shared DTOs, API routes, workstation payloads, accounting/private-capital records, Security Master typed schedules, open-lot factor-paydown instructions, report-pack/report-writer contracts, and identity-facing payloads |
+| `src/Meridian.Contracts.Workflows/` | Active source code | Links the contract files under `src/Meridian.Contracts/` that only accounting, reporting, application, and UI projects use |
 | `src/Meridian.Connectivity.Fix/` | Active source code | Read-only FIX 4.4 drop copy on QuickFIX/n: admits execution reports, journals them and serves fills to the brokerage activity seam |
 | `src/Meridian.Core/` | Active source code | Core config, exceptions, logging, serialization |
 | `src/Meridian.Domain/` | Active source code | Domain events, collectors, market abstractions |
