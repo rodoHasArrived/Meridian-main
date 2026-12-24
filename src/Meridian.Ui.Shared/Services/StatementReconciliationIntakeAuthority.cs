@@ -40,6 +40,13 @@ public sealed record StatementReconciliationIntakeReceipt(
 /// </summary>
 public interface IStatementReconciliationIntakeAuthority
 {
+    /// <summary>
+    /// The one open ledger period in the same book that starts the day after <paramref name="current"/>
+    /// ends, or null. The caller must already hold an authorized scope.
+    /// </summary>
+    Task<StatementAccountingPeriod?> FindNextOpenPeriodAsync(StatementAccountingScope current, CancellationToken ct = default)
+        => Task.FromResult<StatementAccountingPeriod?>(null);
+
     Task<StatementAccountingScope> ResolveAccountingScopeAsync(
         StatementReconciliationIntakeScopeRequest request,
         CancellationToken ct = default);
@@ -130,6 +137,20 @@ public sealed partial class StatementReconciliationIntakeAuthority : IStatementR
         _breakQueue = breakQueue;
         _canonicalStatements = canonicalStatements;
         _matchArtifacts = matchArtifacts;
+    }
+
+    public async Task<StatementAccountingPeriod?> FindNextOpenPeriodAsync(StatementAccountingScope current, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(current);
+        EnsureConfigured();
+        var start = current.AsOfDate.AddDays(1);
+        var next = (await _ledgerBooks!.ListPeriodsAsync(new LedgerPeriodQuery(LedgerBookId: current.LedgerBookId), ct).ConfigureAwait(false))
+            .Where(period => period.StartDate == start && period.Status == LedgerPeriodStatusDto.Open)
+            .DistinctBy(static period => period.PeriodId)
+            .ToArray();
+        return next.Length == 1
+            ? new(start, current with { AccountingPeriodId = next[0].PeriodId, AsOfDate = next[0].EndDate })
+            : null;
     }
 
     public async Task<StatementAccountingScope> ResolveAccountingScopeAsync(

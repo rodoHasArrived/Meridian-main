@@ -49,6 +49,13 @@ public sealed record StatementFetchIngestionCommand(
 /// </summary>
 public interface IStatementFetchIngestionAuthority
 {
+    /// <summary>
+    /// The open ledger period that starts the day after <paramref name="command"/>'s ends, for the same
+    /// authorized account and book. Null when there is none, or the authority cannot look one up.
+    /// </summary>
+    Task<StatementAccountingPeriod?> FindNextPeriodAsync(StatementFetchAuthorizationCommand command, CancellationToken ct = default)
+        => Task.FromResult<StatementAccountingPeriod?>(null);
+
     Task<StatementAccountingScope> AuthorizeAsync(
         StatementFetchAuthorizationCommand command,
         CancellationToken ct = default);
@@ -79,12 +86,44 @@ public sealed class StatementFetchScheduleRunner(
         foreach (var schedule in schedules.Where(schedule => schedule.IsDue(nowUtc)))
         {
             ct.ThrowIfCancellationRequested();
-            await RunScheduleCoreAsync(schedule, nowUtc, ct).ConfigureAwait(false);
+            await RunScheduleCoreAsync(await RollForwardAsync(schedule, ct).ConfigureAwait(false), nowUtc, ct).ConfigureAwait(false);
             ran++;
         }
 
         return ran;
     }
+
+    // Moves an opted-in schedule to the next open ledger period. Until that period exists, or when it
+    // cannot be read, the schedule keeps its current one; the run then reauthorizes whichever it has.
+    private async Task<StatementFetchSchedule> RollForwardAsync(StatementFetchSchedule schedule, CancellationToken ct)
+    {
+        if (!schedule.ReadyToRollForward || ingestionAuthority is null)
+            return schedule;
+        try
+        {
+            EnsureAuthoritativeScope(schedule);
+            using var tenantAuthority = FundScopeTenantAuthority.Enter(schedule.TenantId!, "statement-fetch-scheduler");
+            var next = await ingestionAuthority.FindNextPeriodAsync(AuthorizationFor(schedule), ct).ConfigureAwait(false);
+            return next is null
+                ? schedule
+                : await scheduleStore.UpsertAsync(schedule with
+                {
+                    PeriodStart = next.PeriodStart,
+                    PeriodEnd = next.Scope.AsOfDate,
+                    AccountingScope = next.Scope
+                }, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger?.LogWarning("Statement fetch schedule {ScheduleId} could not move to its next period; failure type {FailureType}",
+                schedule.ScheduleId, ex.GetType().Name);
+            return schedule;
+        }
+    }
+
+    private static StatementFetchAuthorizationCommand AuthorizationFor(StatementFetchSchedule schedule)
+        => new(schedule.TenantId!, schedule.CompanyId!, schedule.FundAccountId, schedule.ExternalAccountId,
+            schedule.SourceInstitution, schedule.PeriodStart!.Value, schedule.PeriodEnd!.Value, schedule.AccountingScope!);
 
     /// <summary>Runs one schedule immediately (operator "Run now"), due or not.</summary>
     public async Task<StatementImportCommitResultDto?> RunScheduleAsync(
@@ -139,17 +178,7 @@ public sealed class StatementFetchScheduleRunner(
             }
 
             var authorizedScope = await ingestionAuthority
-                .AuthorizeAsync(
-                    new StatementFetchAuthorizationCommand(
-                        schedule.TenantId!,
-                        schedule.CompanyId!,
-                        schedule.FundAccountId,
-                        schedule.ExternalAccountId,
-                        schedule.SourceInstitution,
-                        schedule.PeriodStart!.Value,
-                        schedule.PeriodEnd!.Value,
-                        schedule.AccountingScope!),
-                    ct)
+                .AuthorizeAsync(AuthorizationFor(schedule), ct)
                 .ConfigureAwait(false);
             if (!AccountingScopesEqual(authorizedScope, schedule.AccountingScope!))
             {

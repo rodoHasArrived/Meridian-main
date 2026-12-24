@@ -25,8 +25,23 @@ public sealed record StatementFetchSchedule(
     string? CompanyId = null,
     DateOnly? PeriodStart = null,
     DateOnly? PeriodEnd = null,
-    StatementAccountingScope? AccountingScope = null)
+    StatementAccountingScope? AccountingScope = null,
+    bool RollForward = false)
 {
+    /// <summary>
+    /// Days after a period ends before a rolling schedule leaves it, so late and corrected activity
+    /// for the period is still fetched into it.
+    /// </summary>
+    public const int RollForwardAfterDays = 3;
+
+    /// <summary>
+    /// True when this schedule follows the ledger into its next period and has already fetched the
+    /// current one successfully after it settled.
+    /// </summary>
+    public bool ReadyToRollForward =>
+        RollForward && PeriodEnd is { } end && end < DateOnly.MaxValue.AddDays(-RollForwardAfterDays)
+        && LastRunAtUtc is { } ran && DateOnly.FromDateTime(ran.UtcDateTime) >= end.AddDays(RollForwardAfterDays);
+
     public DateTimeOffset? NextDueAtUtc =>
         !Enabled ? null : (LastAttemptAtUtc ?? LastRunAtUtc)?.AddHours(Math.Max(1, CadenceHours));
 

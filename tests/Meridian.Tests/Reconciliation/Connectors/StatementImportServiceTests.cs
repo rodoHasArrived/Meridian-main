@@ -1761,6 +1761,44 @@ public sealed partial class StatementImportServiceTests : IDisposable
         (await runner.RunDueSchedulesAsync(now.AddHours(25))).Should().Be(1);
     }
 
+    [Theory]
+    [InlineData(true, 2, false)]  // Too soon: corrections for June can still arrive.
+    [InlineData(true, 3, true)]
+    [InlineData(false, 3, false)] // The default keeps the exact period it was saved with.
+    public async Task ScheduleRunner_RollsToTheNextOpenPeriod_OnlyWhenAskedAndSettled(bool rollForward, int daysAfterEnd, bool moves)
+    {
+        var scheduleStore = new FileStatementFetchScheduleStore(_root);
+        var june = CreateScopedSchedule("rolling", new DateOnly(2026, 6, 1), new DateOnly(2026, 6, 30)) with { RollForward = rollForward };
+        await scheduleStore.UpsertAsync(june);
+        var july = june.AccountingScope! with { AccountingPeriodId = Guid.NewGuid(), AsOfDate = new DateOnly(2026, 7, 31) };
+        var ingestion = new RecordingStatementFetchIngestionAuthority(_service) { NextPeriod = new(new DateOnly(2026, 7, 1), july) };
+        var runner = new StatementFetchScheduleRunner(scheduleStore, _service, ingestion);
+        var settled = new DateTimeOffset(2026, 6, 30, 6, 0, 0, TimeSpan.Zero).AddDays(daysAfterEnd);
+
+        (await runner.RunDueSchedulesAsync(settled)).Should().Be(1);
+        ingestion.LastCommand!.PeriodEnd.Should().Be(new DateOnly(2026, 6, 30), "June is fetched before it is left");
+        (await runner.RunDueSchedulesAsync(settled.AddHours(48))).Should().Be(1);
+
+        var saved = (await scheduleStore.ListAsync()).Single();
+        saved.PeriodEnd.Should().Be(moves ? new DateOnly(2026, 7, 31) : new DateOnly(2026, 6, 30));
+        ingestion.LastCommand!.AccountingScope.Should().Be(moves ? july : june.AccountingScope);
+        saved.RollForward.Should().Be(rollForward);
+    }
+
+    [Fact]
+    public async Task ScheduleRunner_WithNoNextPeriod_KeepsTheOneItHas()
+    {
+        var scheduleStore = new FileStatementFetchScheduleStore(_root);
+        await scheduleStore.UpsertAsync(CreateScopedSchedule("rolling", new DateOnly(2026, 6, 1), new DateOnly(2026, 6, 30)) with { RollForward = true });
+        var runner = new StatementFetchScheduleRunner(scheduleStore, _service, new RecordingStatementFetchIngestionAuthority(_service));
+        var settled = new DateTimeOffset(2026, 7, 5, 6, 0, 0, TimeSpan.Zero);
+
+        await runner.RunDueSchedulesAsync(settled);
+        await runner.RunDueSchedulesAsync(settled.AddHours(48));
+
+        (await scheduleStore.ListAsync()).Single().PeriodEnd.Should().Be(new DateOnly(2026, 6, 30));
+    }
+
     [Fact]
     public async Task ScheduleRunner_ReauthorizationFailure_BlocksProviderAccessAndIngestion()
     {
@@ -2088,6 +2126,11 @@ public sealed partial class StatementImportServiceTests : IDisposable
         public StatementFetchAuthorizationCommand? LastAuthorizationCommand { get; private set; }
         public StatementFetchIngestionCommand? LastCommand { get; private set; }
         public string? AuthorizationTenant { get; private set; }
+        public StatementAccountingPeriod? NextPeriod { get; init; }
+
+        public Task<StatementAccountingPeriod?> FindNextPeriodAsync(StatementFetchAuthorizationCommand command, CancellationToken ct = default)
+            => Task.FromResult(NextPeriod);
+
         public string? IngestionTenant { get; private set; }
 
         public Task<StatementAccountingScope> AuthorizeAsync(
