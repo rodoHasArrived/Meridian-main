@@ -132,7 +132,8 @@ public sealed class OrderConnectionAuthorityTests : IDisposable
 
         (refusal?.ReasonCode).Should().Be(refused ? Disabled : null);
         if (refused)
-            refusal!.Reason.Should().Contain("disabled or retired").And.Contain("still be cancelled");
+            refusal!.Reason.Should().Contain("disabled or retired").And.Contain("still be cancelled")
+                .And.Contain("may belong to another organization on this host");
     }
 
     [Theory]
@@ -146,7 +147,7 @@ public sealed class OrderConnectionAuthorityTests : IDisposable
     }
 
     // An Interactive Brokers session that reaches several accounts names none of them, and an order can
-    // choose any, so a login that lists an account must not override that account's own connection.
+    // choose any, so every account that still has an enabled connection must itself allow orders.
     [Theory]
     [InlineData("own-disabled", true)]
     [InlineData("own-enabled", false)]
@@ -154,7 +155,10 @@ public sealed class OrderConnectionAuthorityTests : IDisposable
     [InlineData("own-disabled-but-not-listed", false)]
     [InlineData("disabled-live-and-read-only-for-one-account", true)]
     [InlineData("disabled-live-and-read-only-for-different-accounts", false)]
-    public async Task GatewayThatReachesSeveralAccounts_IsStoppedByTheOwnConnectionOfAListedAccount(string setup, bool refused)
+    [InlineData("disabled-live-and-a-read-only-login-that-also-lists-another-account", true)]
+    [InlineData("disabled-live-login-and-a-read-only-login-that-share-a-listed-account", true)]
+    [InlineData("disabled-brokerage-and-enabled-data-for-different-accounts", false)]
+    public async Task GatewayThatReachesSeveralAccounts_IsStoppedByAnyAccountInUseThatRefusesOrders(string setup, bool refused)
     {
         var login = Connection("login") with { Accounts = [new("PA-1"), new("PA-2")] };
         var own = Connection("own", "PA-2") with { Enabled = false };
@@ -166,6 +170,11 @@ public sealed class OrderConnectionAuthorityTests : IDisposable
             "own-retired" => new([login]) { RetiredConnections = [own with { RetiredAt = DateTimeOffset.UtcNow }] },
             "own-disabled-but-not-listed" => new([Connection("login"), own]),
             "disabled-live-and-read-only-for-one-account" => new([own, readOnly]),
+            "disabled-live-and-a-read-only-login-that-also-lists-another-account" => new([own, readOnly with { Accounts = [new("PA-2"), new("PA-3")] }]),
+            "disabled-live-login-and-a-read-only-login-that-share-a-listed-account" => new(
+                [login with { Enabled = false }, readOnly with { ExternalAccountId = "PA-3", Accounts = [new("PA-2"), new("PA-3")] }]),
+            "disabled-brokerage-and-enabled-data-for-different-accounts" => new(
+                [own, Connection("data", "PA-3") with { ConnectionType = ProviderConnectionType.DataVendor }]),
             _ => new ProviderConnectionsConfig([own, readOnly with { ExternalAccountId = "PA-3" }])
         });
 
@@ -173,7 +182,7 @@ public sealed class OrderConnectionAuthorityTests : IDisposable
 
         (refusal?.ReasonCode).Should().Be(refused ? Disabled : null);
         if (refused)
-            refusal!.Reason.Should().Contain("does not say which account");
+            refusal!.Reason.Should().Contain("does not say which account").And.Contain("may belong to another organization on this host");
     }
 
     [Theory]

@@ -498,16 +498,24 @@ account the running order gateway is connected to.
     does not stop orders by itself; disable it instead.
   - **An account that has its own connection.** If the connection whose external account is this account
     is disabled, another login that only lists the account does not keep its orders going. If its own
-    connection was retired, the login that lists it does.
+    connection was retired, an enabled login that lists it can take over. A `ReadOnly` login cannot take
+    over from a `Paper` or `Live` connection, so save the login with `connectionMode` `Paper` or `Live`
+    **before** you retire the account's own connection. Retiring cannot be undone.
   - **Connection type.** An enabled connection that is not of type `Brokerage` counts only when no
     current `Brokerage` connection names the account.
+- **Connections of every tenant on the host count**, because the host has one order gateway. A connection
+  another organization saved for the same account can stop your orders, or keep them going after you
+  disable yours. You cannot see or change it, so the refusal says it may belong to someone else. Ask
+  whoever runs the host to check the saved connections.
 - The connection's type does not matter for stopping orders. `live` and `production` mean the same
   environment, as do `paper` and `sandbox`; any other label is treated as a possible match.
-- If the gateway does not say which account it reached, orders stop when a connection it could be using
-  is disabled and none is enabled. An Interactive Brokers login with several accounts never says which.
-  There, one listed account whose own connection is disabled stops new orders for **all** of the login's
-  accounts, because Meridian cannot tell which account an order would use. Enable that connection, or
-  retire it if the login has replaced it.
+- If the gateway does not say which account it reached, Meridian checks every account it could have
+  reached. An Interactive Brokers login with several accounts never says which. Orders stop for **all**
+  of them when no connection is enabled, or when one account still has an enabled connection but the
+  rules above refuse its orders. Examples are an account whose own connection is disabled while a login
+  lists it, and an account whose `Live` connection is disabled while a `ReadOnly` one stays enabled. An
+  account whose connections are all off does not stop the others. To clear it, enable the disabled
+  connection, or replace it as described above.
 - A connection with no external account cannot be matched, so disabling it does not stop orders. A
   gateway that no connection names keeps running on provider-wide credentials.
 - If the connection settings cannot be read, or their file is missing, new live orders are refused until they can. An order
@@ -528,7 +536,8 @@ the upgrade these setups refuse new orders, closing orders included. Check for t
 | The account's only connection is disabled or retired, even if you turned it off only to stop syncing. | Enable it. If it was retired, add a new connection in the same mode. Where one login lists several accounts, turn off the single account to stop only its sync. |
 | A `Paper` or `Live` connection for the account is disabled or retired, and the one still enabled is `ReadOnly` (the default) or `Research`. | Save the enabled connection with `connectionMode` `Paper` or `Live`, or enable the other one. |
 | A disabled `Brokerage` connection shares the account with an enabled connection of another type. | Enable the brokerage connection, or retire it and check the mode of the one that is left. |
-| The account's own connection is disabled, and another enabled login lists the account. | Enable the account's own connection, or retire it so the other login takes over. |
+| The account's own connection is disabled, and another enabled login lists the account. | Enable the account's own connection. To let the other login take over instead, first save that login with `connectionMode` `Paper` or `Live`, then retire the account's own connection. Retiring cannot be undone. |
+| An Interactive Brokers login reaches several accounts, and one that still has an enabled connection is in one of the setups above. | Correct that account. Until then, new orders are refused for every account of the login. |
 | A live host has no settings file, or cannot read it. | Restore the file. Orders resume without a restart. |
 
 #### Syncing several logins at one broker
@@ -574,6 +583,9 @@ one connection per account. Send the list with the connection to
 }
 ```
 
+- The example leaves out `connectionMode`, so a new connection is saved as `ReadOnly`. Send `Paper` or
+  `Live` if this login is to replace a `Paper` or `Live` connection for one of its accounts. Otherwise new
+  orders are refused once that connection is turned off.
 - Include the connection's own `externalAccountId`. It identifies the login and cannot change later.
 - Link each fund account to `ib-main` and to its own account number. Each one syncs, and succeeds or
   fails, separately.

@@ -793,7 +793,9 @@ Once a connection whose mode passes `ProviderConnectionCapabilitySupport.ModeAll
 the account, current or retired, only such connections can allow its orders; when none does, the mode is
 ignored, because `ReadOnly` is the default. A disabled connection whose `ExternalAccountId` is the
 account is not overridden by a login that only lists it. A gateway that names no account, such as an
-Interactive Brokers login with several, is judged for every account it could have reached.
+Interactive Brokers login with several, is judged for every account it could have reached: at least one
+must have an enabled connection, and every one that has must allow orders. Accounts whose connections are
+all off do not count there. The rule ignores `TenantId`, because the host has one order gateway.
 
 `SharedResiliencePolicies` retries only read-only HTTP methods (GET, HEAD, OPTIONS, TRACE). A POST,
 PUT, PATCH or DELETE is sent once, because a lost response does not prove the first attempt was

@@ -40,24 +40,38 @@ public static class OrderConnectionRules
             return OrderConnectionState.NotConfigured;
 
         // One group when the gateway names its account; otherwise one for each account it could have reached.
-        var accounts = claims.GroupBy(static claim => claim.Match is ProviderRuntimeAccountMatch.Same ? string.Empty : claim.Account.Trim(),
-            StringComparer.OrdinalIgnoreCase).ToArray();
-        if (AnyEnabled(claims.Select(static claim => claim.Connection))
-            && accounts.Any(static account => Allow(account.Select(static claim => claim.Connection)))
-            && !accounts.Any(IsOffAtItsOwnConnection))
+        // An order can go to any of them, so every account with an enabled connection must allow orders.
+        // One whose connections are all off does not stop a gateway that may never reach it.
+        var inUse = claims.GroupBy(static claim => claim.Match is ProviderRuntimeAccountMatch.Same ? string.Empty : claim.Account.Trim(),
+                StringComparer.OrdinalIgnoreCase)
+            .Where(static account => account.Any(static claim => claim.Connection is { IsRetired: false, Enabled: true })).ToArray();
+        if (inUse.Length > 0 && inUse.All(AllowsOrders))
             return OrderConnectionState.Enabled;
         return claims.Any(static claim => claim.Match is ProviderRuntimeAccountMatch.Same)
             ? OrderConnectionState.Disabled : OrderConnectionState.DisabledAccountUnconfirmed;
     }
 
     /// <summary>
-    /// Whether the connections that name one account allow orders. Once one of them has, or had, a mode
+    /// Whether one account allows orders: the connections that name it must, and so must its own current
+    /// ones, because a login that only lists the account does not undo what was decided for it. A
+    /// retired own connection no longer decides, so a login that lists the account can replace it.
+    /// </summary>
+    private static bool AllowsOrders(IEnumerable<AccountClaim> account)
+    {
+        var claims = account.ToArray();
+        var own = claims.Where(static claim => !claim.Connection.IsRetired
+            && string.Equals(claim.Account, claim.Connection.ExternalAccountId, StringComparison.Ordinal)).ToArray();
+        return Allow(claims) && (own.Length == 0 || Allow(own));
+    }
+
+    /// <summary>
+    /// Whether these connections allow orders. Once one of them has, or had, a mode
     /// that allows orders, only those decide: an enabled read-only connection does not replace a live
     /// one that was turned off. ReadOnly is the default mode, so when none allows orders any may.
     /// </summary>
-    private static bool Allow(IEnumerable<ProviderConnectionConfig> connections)
+    private static bool Allow(AccountClaim[] claims)
     {
-        var named = connections.ToArray();
+        var named = claims.Select(static claim => claim.Connection).ToArray();
         var ordering = named.Where(static connection => ProviderConnectionCapabilitySupport.ModeAllowsInstructions(connection.ConnectionMode)).ToArray();
         return AnyEnabled(named) && (ordering.Length == 0 || AnyEnabled(ordering));
     }
@@ -70,20 +84,6 @@ public static class OrderConnectionRules
         var current = connections.Where(static connection => !connection.IsRetired).ToArray();
         var brokerage = current.Where(static connection => connection.ConnectionType is ProviderConnectionType.Brokerage).ToArray();
         return (brokerage.Length > 0 ? brokerage : current).Any(static connection => connection.Enabled);
-    }
-
-    /// <summary>
-    /// True when the account's own connection is turned off and only another login that lists the
-    /// account is enabled. Listing an account does not undo what was decided for it. A retired own
-    /// connection no longer decides, so a login that lists the account can replace it.
-    /// </summary>
-    private static bool IsOffAtItsOwnConnection(IEnumerable<AccountClaim> account)
-    {
-        var current = account.Where(static claim => !claim.Connection.IsRetired).ToArray();
-        var own = current.Where(static claim => string.Equals(claim.Account, claim.Connection.ExternalAccountId, StringComparison.Ordinal))
-            .Select(static claim => claim.Connection).ToArray();
-        return own.Length > 0 && !Allow(own)
-            && current.Any(claim => claim.Connection.Enabled && !own.Contains(claim.Connection));
     }
 
     /// <summary>One account a connection names, and whether the gateway is connected to it.</summary>

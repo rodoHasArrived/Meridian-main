@@ -20,14 +20,15 @@ public sealed class ConfiguredOrderConnectionAuthority(
         ArgumentNullException.ThrowIfNull(gateway);
         try
         {
+            // Connections of every tenant count, so the reasons must not send the reader to one they cannot see.
             // A missing file must not read as "no connections", which would let every order through.
             return OrderConnectionRules.Evaluate(store.LoadRequired().ProviderConnections, gateway.GatewayId,
                     (gateway as IBrokerageSyncEnvironment)?.SyncEnvironment, account => MatchAccount(gateway, account)) switch
             {
                 OrderConnectionState.Disabled => new(DisabledCode,
-                    $"New orders are stopped: the {gateway.BrokerDisplayName} connection that decides orders for this account is disabled or retired. Working orders can still be cancelled. Enable it, or add an enabled brokerage connection in Paper or Live mode for the account, to trade again."),
+                    $"New orders are stopped: a {gateway.BrokerDisplayName} connection that decides orders for this account is disabled or retired. It may belong to another organization on this host and not appear in your list. Working orders can still be cancelled. To trade again, enable it, or add an enabled brokerage connection in Paper or Live mode for the account."),
                 OrderConnectionState.DisabledAccountUnconfirmed => new(DisabledCode,
-                    $"New orders are stopped: a {gateway.BrokerDisplayName} connection this gateway could be using is disabled or retired, and the gateway does not say which account it reached. Working orders can still be cancelled."),
+                    $"New orders are stopped: a {gateway.BrokerDisplayName} connection this gateway could be using is disabled or retired, and the gateway does not say which account it reached. That connection may belong to another organization on this host and not appear in your list. Working orders can still be cancelled."),
                 _ => null
             };
         }
