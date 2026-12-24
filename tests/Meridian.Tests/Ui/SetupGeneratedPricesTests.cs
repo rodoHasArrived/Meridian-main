@@ -19,6 +19,7 @@ using Xunit;
 using BackfillCoordinator = Meridian.Application.Backfill.BackfillCoordinator;
 using BackfillRequest = Meridian.Application.Backfill.BackfillRequest;
 using ConfigStore = Meridian.Application.UI.ConfigStore;
+using EffectiveConfigurationResolver = Meridian.Application.UI.EffectiveConfigurationResolver;
 
 namespace Meridian.Tests.Ui;
 
@@ -179,7 +180,7 @@ public sealed class SetupGeneratedPricesTests
         await app.StopAsync();
     }
 
-    private static async Task<string> WriteConfigAsync(string root, string extra = "")
+    internal static async Task<string> WriteConfigAsync(string root, string extra = "")
     {
         var path = Path.Combine(root, "appsettings.json");
         Directory.CreateDirectory(Path.Combine(root, "data"));
@@ -188,10 +189,12 @@ public sealed class SetupGeneratedPricesTests
     }
 
     /// <summary>The real factory, registry and routing runtime over one configuration file.</summary>
-    private static async Task<ServiceProvider> StartAsync(string path)
+    internal static async Task<ServiceProvider> StartAsync(string path)
     {
         var store = new ConfigStore(path);
-        var factory = new ProviderFactory(store.Load(), new NoCredentials());
+        // A host builds its adapters from the prepared configuration: the file, then its overlay and environment.
+        var prepared = EffectiveConfigurationResolver.Resolve(store.Load(), path, new ConfigEnvironmentOverride()).Effective;
+        var factory = new ProviderFactory(prepared, new NoCredentials());
         var registry = new ProviderRegistry();
         await factory.CreateAndRegisterAllAsync(registry);
         var host = new ServiceCollection()
@@ -199,7 +202,8 @@ public sealed class SetupGeneratedPricesTests
             .AddSingleton(factory)
             .AddSingleton(registry)
             .AddSingleton<BackfillRoutingRuntime>()
-            .AddSingleton(sp => new SetupGeneratedPricesService(store, () => sp.GetRequiredService<BackfillRoutingRuntime>().Current))
+            .AddSingleton(sp => new SetupGeneratedPricesService(store, () => sp.GetRequiredService<BackfillRoutingRuntime>().Current,
+                () => sp.GetRequiredService<BackfillRoutingRuntime>().SyntheticSetOutsideFile))
             .BuildServiceProvider();
         await host.GetRequiredService<BackfillRoutingRuntime>().StartAsync(CancellationToken.None);
         return host;
@@ -210,5 +214,44 @@ public sealed class SetupGeneratedPricesTests
         public ICredentialContext CreateContext(Type providerType, IReadOnlyDictionary<string, string?>? configuredValues = null) => this;
         public string? Get(string name) => null;
         public bool IsConfigured(string name) => false;
+    }
+}
+
+/// <summary>Generated prices turned on by <c>MDC_SYNTHETIC_MODE</c> rather than the saved file.</summary>
+[Collection("IdentityEnvironment")]
+public sealed class SetupGeneratedPricesEnvironmentTests
+{
+    [Theory]
+    [InlineData("")]
+    [InlineData(""", "Backfill": { "Providers": { "Synthetic": { "Enabled": true, "Priority": 50 } } }""")]
+    public async Task TurnedOnByTheEnvironment_StaysOnThroughOtherSaves_AndIsNotOfferedAsASwitch(string file)
+    {
+        using var environment = new Meridian.Tests.Identity.EnvironmentVariableScope().Set("MDC_SYNTHETIC_MODE", "true");
+        using var artifacts = TestArtifactDirectory.Create(nameof(TurnedOnByTheEnvironment_StaysOnThroughOtherSaves_AndIsNotOfferedAsASwitch));
+        var path = await SetupGeneratedPricesTests.WriteConfigAsync(artifacts.RootPath, file);
+        await using var host = await SetupGeneratedPricesTests.StartAsync(path);
+        var runtime = host.GetRequiredService<BackfillRoutingRuntime>();
+        var service = host.GetRequiredService<SetupGeneratedPricesService>();
+
+        runtime.Current!.Providers.Should().Contain(entry => entry.ProviderId == "synthetic", "the environment variable forces the source on");
+        service.Get().Should().Match<SetupGeneratedPricesDto>(state => state.RunningEnabled == true && state.SetOutsideFile);
+
+        // An unrelated routing save rebuilds the snapshot from the file and must not drop the source.
+        await host.GetRequiredService<ConfigStore>().UpdateAsync(config => config with
+        {
+            Backfill = (config.Backfill ?? new BackfillConfig()) with
+            {
+                Providers = (config.Backfill?.Providers ?? new BackfillProvidersConfig()) with { Stooq = new StooqConfig(Priority: 3) }
+            }
+        });
+        runtime.Current!.Providers.Should().Contain(entry => entry.ProviderId == "synthetic");
+
+        var before = await File.ReadAllBytesAsync(path);
+        var saved = service.Get().SavedEnabled == true;
+        var result = await service.UpdateAsync(new(!saved, saved, AcknowledgeConsequences: true));
+        result.Applied.Should().BeFalse();
+        result.Message.Should().Contain("environment");
+        (await File.ReadAllBytesAsync(path)).Should().Equal(before);
+        runtime.Current!.Providers.Should().Contain(entry => entry.ProviderId == "synthetic");
     }
 }

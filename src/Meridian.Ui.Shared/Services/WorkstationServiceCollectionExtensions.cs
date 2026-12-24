@@ -292,7 +292,8 @@ public static partial class WorkstationServiceCollectionExtensions
             Meridian.Ui.Shared.Endpoints.PathValidation.SanitizeDataRoot));
         services.TryAddSingleton(sp => new Meridian.Application.Setup.SetupGeneratedPricesService(
             sp.GetRequiredService<ConfigStore>().CoreStore,
-            () => sp.GetService<Meridian.Application.Backfill.BackfillRoutingRuntime>()?.Current));
+            () => sp.GetService<Meridian.Application.Backfill.BackfillRoutingRuntime>()?.Current,
+            () => sp.GetService<Meridian.Application.Backfill.BackfillRoutingRuntime>()?.SyntheticSetOutsideFile == true));
         services.TryAddSingleton(sp => new Meridian.Application.Setup.SetupUpgradeReadinessService(
             sp.GetRequiredService<ConfigStore>().CoreStore,
             sp));

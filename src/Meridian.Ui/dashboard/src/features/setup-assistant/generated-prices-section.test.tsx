@@ -8,6 +8,7 @@ import { GeneratedPricesSection, type GeneratedPricesApi } from "./generated-pri
 const off: SetupGeneratedPricesDto = {
   savedEnabled: false,
   runningEnabled: false,
+  setOutsideFile: false,
   summary: "Generated prices are off.",
   realSources: ["Stooq"],
   enableConsequences: ["Generated prices are made up for demonstration.", "Real sources are also active (Stooq)."]
@@ -51,6 +52,16 @@ describe("GeneratedPricesSection", () => {
 
     expect(await screen.findByText("Restart needed")).toBeInTheDocument();
     expect(screen.queryByText("On")).not.toBeInTheDocument();
+  });
+
+  it("shows a source turned on by the environment as on, with no switch that could not work", async () => {
+    renderWithRouter(<GeneratedPricesSection onChanged={vi.fn()} api={api({
+      load: vi.fn().mockResolvedValue({ ...off, runningEnabled: true, setOutsideFile: true, summary: "Turned on by the environment." })
+    })} />);
+
+    expect(await screen.findByText("On")).toBeInTheDocument();
+    expect(screen.getByText("Turned on by the environment.")).toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 
   it("offers no switch when the configuration could not be read", async () => {

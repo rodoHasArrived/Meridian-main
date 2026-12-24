@@ -890,10 +890,18 @@ public static class SetupAssistantPlanner
                         null, null, [SetupBrokerageEvidence.PaperOrdersKey], requiresRestart: true, PaperTradingDocumentation));
 
             case SetupPaperOrderState.LiveSwitchOn:
+                // Switching live execution off alone would leave a named broker mismatched with the paper gateway.
+                var isPaperGateway = evidence.Brokerage.Gateway.Equals("paper", StringComparison.OrdinalIgnoreCase);
                 return (SetupPrerequisiteStatus.Invalid,
                     $"Orders are simulated here, but live execution is switched on, so the host refuses every order.{refusal}",
-                    Remediate($"For paper trading, set {SetupBrokerageEvidence.LiveExecutionKey} to false in the host configuration and restart. {unchanged}",
-                        null, null, [SetupBrokerageEvidence.LiveExecutionKey], requiresRestart: true, PaperTradingDocumentation));
+                    Remediate(isPaperGateway
+                            ? $"For paper trading, set {SetupBrokerageEvidence.LiveExecutionKey} to false in the host configuration and restart. {unchanged}"
+                            : $"For paper trading, set {SetupBrokerageEvidence.GatewayKey} to paper, {SetupBrokerageEvidence.LiveExecutionKey} to false and {SetupBrokerageEvidence.PaperOrdersKey} to true in the host configuration, then restart. {unchanged}",
+                        null, null,
+                        isPaperGateway
+                            ? [SetupBrokerageEvidence.LiveExecutionKey]
+                            : [SetupBrokerageEvidence.GatewayKey, SetupBrokerageEvidence.LiveExecutionKey, SetupBrokerageEvidence.PaperOrdersKey],
+                        requiresRestart: true, PaperTradingDocumentation));
 
             case SetupPaperOrderState.GatewayMismatch:
                 return (SetupPrerequisiteStatus.Invalid,

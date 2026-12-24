@@ -126,7 +126,7 @@ describe("SetupAssistantPanel", () => {
 
   it("reads the generated price setting only when opened, and refreshes the plan after a change", async () => {
     const user = userEvent.setup();
-    const state = { savedEnabled: true, runningEnabled: true, summary: "Generated prices are on.", realSources: [], enableConsequences: [] };
+    const state = { savedEnabled: true, runningEnabled: true, setOutsideFile: false, summary: "Generated prices are on.", realSources: [], enableConsequences: [] };
     const generatedPrices = {
       load: vi.fn().mockResolvedValue(state),
       update: vi.fn().mockResolvedValue({ applied: true, message: "Generated prices are off.", state: { ...state, savedEnabled: false, runningEnabled: false } })

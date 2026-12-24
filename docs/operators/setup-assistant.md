@@ -125,7 +125,8 @@ store generated bars when they return none, so choose a single source to prevent
 bars keep their synthetic label, and **Turn off generated prices** does not delete them.
 
 This saves `Backfill:Providers:Synthetic:Enabled` in the host configuration file and keeps the
-seed, priority and every other setting. It needs the `ManageProviders` and `ModifyConfig`
+seed, priority and every other setting. When `MDC_SYNTHETIC_MODE` or an overlay configuration file
+turns the source on, it stays on: the assistant says so and offers no switch. Saving needs the `ManageProviders` and `ModifyConfig`
 permissions.
 
 ## What paper trading needs

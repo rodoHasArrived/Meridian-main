@@ -51,7 +51,7 @@ export function GeneratedPricesSection({ api, onChanged }: { api: GeneratedPrice
     }
   }
 
-  const saved = state?.savedEnabled ?? null;
+  const saved = state && !state.setOutsideFile ? state.savedEnabled : null;
   return (
     <section aria-label="Generated prices" className="space-y-2 text-sm">
       {error ? <p role="alert" className="text-destructive">{error}</p> : null}
@@ -88,7 +88,7 @@ export function GeneratedPricesSection({ api, onChanged }: { api: GeneratedPrice
 
 function presentRunning(state: SetupGeneratedPricesDto): { status: "info" | "ready" | "action"; label: string } {
   if (state.runningEnabled === null) return { status: "info", label: "Not reported" };
-  if (state.savedEnabled !== null && state.savedEnabled !== state.runningEnabled) return { status: "action", label: "Restart needed" };
+  if (!state.setOutsideFile && state.savedEnabled !== null && state.savedEnabled !== state.runningEnabled) return { status: "action", label: "Restart needed" };
   return state.runningEnabled ? { status: "ready", label: "On" } : { status: "info", label: "Off" };
 }
 

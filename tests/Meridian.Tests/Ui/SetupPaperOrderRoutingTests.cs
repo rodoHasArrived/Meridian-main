@@ -74,6 +74,26 @@ public sealed class SetupPaperOrderRoutingTests
     }
 
     [Fact]
+    public void SimulatedBrokerGatewayWithLiveExecutionOn_NamesEveryKeyThatMustChange()
+    {
+        // An Interactive Brokers build that simulates: turning live execution off alone leaves a mismatch.
+        var evidence = new SetupBrokerageEvidence("ib", true, new(SetupPaperOrderState.LiveSwitchOn, "refused"));
+
+        var remediation = Build(evidence).Prerequisites.Single(item => item.Id == "paper-order-routing").Remediation!;
+
+        remediation.ConfigurationKeys.Should().Equal(
+            SetupBrokerageEvidence.GatewayKey, SetupBrokerageEvidence.LiveExecutionKey, SetupBrokerageEvidence.PaperOrdersKey);
+        remediation.Summary.Should().Contain("Gateway to paper");
+        var followed = SetupBrokerageEvidence.FromConfiguration(new BrokerageConfiguration
+        {
+            Gateway = "paper",
+            LiveExecutionEnabled = false,
+            BrokerFlows = { ["paper"] = new BrokerFlowFlags { PaperOrderFlowEnabled = true } }
+        });
+        followed.PaperOrders!.State.Should().Be(SetupPaperOrderState.Admitted, "following the step must make paper trading work");
+    }
+
+    [Fact]
     public void GateThatCannotBeAsked_IsUnverified_NotReady()
     {
         var evidence = SetupBrokerageEvidence.FromGateway(new BrokerageConfiguration(), gateway: null);

@@ -201,6 +201,8 @@ export interface SetupGeneratedPricesDto {
   savedEnabled: boolean | null;
   /** What the running host's next load can use; null when the host does not report it. */
   runningEnabled: boolean | null;
+  /** An environment variable or overlay file turns them on; the saved switch cannot change that. */
+  setOutsideFile: boolean;
   summary: string;
   realSources: string[];
   enableConsequences: string[];

@@ -21,13 +21,16 @@ public sealed class SetupGeneratedPricesService
 
     private readonly ConfigStore _configStore;
     private readonly Func<BackfillRoutingSnapshot?> _routing;
+    private readonly Func<bool> _setOutsideFile;
 
     /// <param name="configStore">The host configuration store.</param>
     /// <param name="routing">The routing the running host uses for its next load, or <see langword="null"/> when it has none.</param>
-    public SetupGeneratedPricesService(ConfigStore configStore, Func<BackfillRoutingSnapshot?> routing)
+    /// <param name="setOutsideFile">Whether an environment variable or overlay file turns generated prices on for this host.</param>
+    public SetupGeneratedPricesService(ConfigStore configStore, Func<BackfillRoutingSnapshot?> routing, Func<bool>? setOutsideFile = null)
     {
         _configStore = configStore ?? throw new ArgumentNullException(nameof(configStore));
         _routing = routing ?? throw new ArgumentNullException(nameof(routing));
+        _setOutsideFile = setOutsideFile ?? (static () => false);
     }
 
     /// <summary>Reads the saved switch and what the running host uses. Changes nothing.</summary>
@@ -48,8 +51,10 @@ public sealed class SetupGeneratedPricesService
         var real = routing?.Providers.Where(entry => !entry.Provider.IsSimulated)
             .Select(entry => entry.Provider.DisplayName).ToArray() ?? [];
 
+        var setOutsideFile = _setOutsideFile();
         var summary = (saved, running) switch
         {
+            _ when setOutsideFile => "Generated prices are on because this host's environment or an overlay configuration file turns them on. Change them there and restart.",
             (null, _) => "The host configuration could not be read, so generated prices cannot be changed here.",
             (true, true) => "Generated prices are on. Load them from Backfills with the Synthetic source.",
             (false, false) => "Generated prices are off.",
@@ -58,7 +63,7 @@ public sealed class SetupGeneratedPricesService
             (false, null) => "Generated prices are saved as off. This host does not report its historical sources."
         };
 
-        return new SetupGeneratedPricesDto(saved, running, summary, real, Consequences(routing, real));
+        return new SetupGeneratedPricesDto(saved, running, setOutsideFile, summary, real, Consequences(routing, real));
     }
 
     /// <summary>
@@ -70,6 +75,12 @@ public sealed class SetupGeneratedPricesService
         ArgumentNullException.ThrowIfNull(request);
         if (request.Enabled && !request.AcknowledgeConsequences)
             return new(false, "Acknowledge what generated prices do before turning them on.", Get());
+
+        if (_setOutsideFile())
+        {
+            var fixedState = Get();
+            return new(false, fixedState.Summary, fixedState);
+        }
 
         try
         {

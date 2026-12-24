@@ -19,6 +19,8 @@ public sealed class BackfillRoutingRuntime(ConfigStore store, IServiceProvider s
         .Append(SyntheticMarketDataConfig.ProviderId)
         .ToDictionary(id => ProviderIdentity.NormalizeId(id), id => id, StringComparer.Ordinal);
 
+    private static readonly string SyntheticId = ProviderIdentity.NormalizeId(SyntheticMarketDataConfig.ProviderId);
+
     private readonly object _gate = new();
     private BackfillRoutingSnapshot? _current;
     private BackfillConfig? _applied;
@@ -27,11 +29,18 @@ public sealed class BackfillRoutingRuntime(ConfigStore store, IServiceProvider s
     private BackfillRoutingAdmission? _admission;
     private IDisposable? _attachment;
     private bool _disposed;
+    private bool _syntheticSetOutsideFile;
 
     public string Name => "Historical backfill routing";
     public bool ReconcilePendingPaths => true;
     public BackfillRoutingSnapshot? Current => Volatile.Read(ref _current);
     public BackfillRoutingAdmission? Admission => _admission;
+
+    /// <summary>
+    /// True when an environment variable or overlay file turns generated prices on for this host.
+    /// The saved switch cannot turn them off then, so they stay in every routing snapshot.
+    /// </summary>
+    public bool SyntheticSetOutsideFile => Volatile.Read(ref _syntheticSetOutsideFile);
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
@@ -53,6 +62,9 @@ public sealed class BackfillRoutingRuntime(ConfigStore store, IServiceProvider s
                 owned = [.. owned, .. active];
             }
 
+            // The registry holds what the host's prepared configuration enabled, not just the saved file.
+            _syntheticSetOutsideFile = active.Any(provider => ProviderId(provider) == SyntheticId)
+                && IsSyntheticSetOutsideFile(config);
             _owned = owned.ToArray();
             _available = active.Concat(_owned).DistinctBy(ProviderId).ToArray();
         }
@@ -146,11 +158,27 @@ public sealed class BackfillRoutingRuntime(ConfigStore store, IServiceProvider s
                 providers.Add(new BackfillRoutingProvider(provider, provider.Priority));
                 continue;
             }
-            var option = ReadRoute(options, catalogId);
+            var option = _syntheticSetOutsideFile && ProviderId(provider) == SyntheticId
+                ? (Enabled: true, provider.Priority)
+                : ReadRoute(options, catalogId);
             if (option.Enabled)
                 providers.Add(new BackfillRoutingProvider(provider, option.Priority));
         }
         return new BackfillRoutingSnapshot(providers, settings, admission, DateTimeOffset.UtcNow);
+    }
+
+    private bool IsSyntheticSetOutsideFile(AppConfig saved)
+    {
+        if (saved.Backfill?.Providers?.Synthetic is not { Enabled: true } synthetic)
+            return true;
+
+        // The file also turns it on. Ask what the other layers would do if it did not.
+        var switchedOff = saved with
+        {
+            Backfill = saved.Backfill with { Providers = saved.Backfill.Providers with { Synthetic = synthetic with { Enabled = false } } }
+        };
+        return EffectiveConfigurationResolver.Resolve(switchedOff, store.ConfigPath, new ConfigEnvironmentOverride())
+            .Effective.Backfill?.Providers?.Synthetic?.Enabled == true;
     }
 
     /// <summary>
