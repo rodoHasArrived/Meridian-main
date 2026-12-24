@@ -575,6 +575,53 @@ public sealed class AlertRunbookRegistry
             }
         });
 
+        Register(new AlertRunbookEntry
+        {
+            AlertName = "MeridianHostCrashLoop",
+            Severity = "critical",
+            IncidentPriority = "P1",
+            Summary = "Meridian host is crash looping",
+            RunbookUrl = "docs/operators/operator-runbook.md#host-crash-loop",
+            SloId = "SLO-AV-001",
+            ProbableCauses = new[]
+            {
+                "Unhandled exception",
+                "Out of memory",
+                "Exhausted data root",
+                "Incompatible configuration or database",
+                "Native fault"
+            },
+            ImmediateActions = new[]
+            {
+                "Read the exit code in lifecycle-supervisor.log",
+                "Read the last Fatal line in <data-root>/_logs",
+                "Capture the diagnostics bundle before restarting again"
+            },
+            RollbackCriteria = "The host stays Ready for 15 minutes with no new unexpected exit"
+        });
+
+        Register(new AlertRunbookEntry
+        {
+            AlertName = "MeridianBackfillFailing",
+            Severity = "warning",
+            IncidentPriority = "P2",
+            Summary = "Backfills are failing",
+            RunbookUrl = "docs/operators/operator-runbook.md#backfill-failing",
+            ProbableCauses = new[]
+            {
+                "Provider outage or rejected credentials",
+                "Exhausted provider quota",
+                "Data root not writable",
+                "Invalid schedule symbols"
+            },
+            ImmediateActions = new[]
+            {
+                "Read the backfill execution history for the failed run and its per-symbol error",
+                "Check provider connectivity and credentials",
+                "Rerun the affected range once the cause is fixed"
+            }
+        });
+
         _log.LogInformation("Registered {Count} alert-runbook entries", _entries.Count);
     }
 

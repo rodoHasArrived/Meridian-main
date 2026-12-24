@@ -107,7 +107,7 @@ public sealed class ProviderConnectionRuntimeService(
             }
             else if (source.ReadBrokerage(family, connection.ExternalAccountId) is { } facts)
             {
-                paths.Add(DescribeAccountSync(config, connection, family, facts));
+                paths.Add(DescribeAccountSync(config, connection, family, MatchSyncAccount(connection, family, facts)));
                 paths.Add(DescribeOrderRouting(connection, family, facts));
             }
             else
@@ -207,6 +207,16 @@ public sealed class ProviderConnectionRuntimeService(
     }
 
     // The same checks brokerage sync makes before it reads an account.
+    // One login may be connected to a listed account other than the connection's own. Orders are still
+    // described by the connection's own account, because the order path knows no other.
+    private ProviderBrokerageRuntimeFacts MatchSyncAccount(
+        ProviderConnectionConfig connection, string family, ProviderBrokerageRuntimeFacts facts)
+        => facts.SyncAccount is ProviderRuntimeAccountMatch.Different && connection.Accounts is { } listed
+            && listed.Any(account => account.Enabled
+                && source!.ReadBrokerage(family, account.ExternalAccountId)?.SyncAccount is ProviderRuntimeAccountMatch.Same)
+                ? facts with { SyncAccount = ProviderRuntimeAccountMatch.Same }
+                : facts;
+
     private ProviderConnectionRuntimePathDto DescribeAccountSync(
         AppConfig config, ProviderConnectionConfig connection, string family, ProviderBrokerageRuntimeFacts facts)
     {

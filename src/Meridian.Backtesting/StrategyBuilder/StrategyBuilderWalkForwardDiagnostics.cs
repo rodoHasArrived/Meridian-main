@@ -73,7 +73,7 @@ public sealed record StrategyBuilderWalkForwardDiagnostics(
     {
         if (Basis != (hasRules ? StrategyBuilderObjective.RuleContribution : StrategyBuilderObjective.NetPnl)
             || string.IsNullOrWhiteSpace(assumptions.WorkingSetId) != string.IsNullOrWhiteSpace(DatasetIdentity)
-            || study.Parameters is null || study.TrainingDays < 1 || study.TestDays < 1 || study.StepDays < 0
+            || study.Parameters is null || study.TrainingDays < 1 || study.TestDays < 1 || study.StepDays < 0 || study.EmbargoDays < 0
             || Windows is not { Count: > 0 } || Windows.Count != study.Windows)
             return false;
 
@@ -82,15 +82,16 @@ public sealed record StrategyBuilderWalkForwardDiagnostics(
             var row = Windows[i];
             var offset = (long)i * (study.StepDays == 0 ? study.TestDays : study.StepDays);
             var start = assumptions.From.DayNumber + offset;
+            var testStart = start + study.TrainingDays + study.EmbargoDays;
             if (row is null || row.Index != i || row.TestFrom > row.TestTo
                 || row.TrainFrom.DayNumber != (study.AnchoredTraining ? assumptions.From.DayNumber : start)
-                || row.TestFrom.DayNumber != start + study.TrainingDays
-                || row.TestTo.DayNumber != Math.Min(start + study.TrainingDays + study.TestDays - 1, assumptions.To.DayNumber)
+                || row.TestFrom.DayNumber != testStart
+                || row.TestTo.DayNumber != Math.Min(testStart + study.TestDays - 1, assumptions.To.DayNumber)
                 || (row.SelectedParameters is null) != (row.TrainObjective is null)
                 || (row.SelectedParameters is { } selected && (selected.Count != study.Parameters.Count
                     || study.Parameters.Any(range => range?.Name is null || range.Values is null
                         || !selected.TryGetValue(range.Name, out var value) || !range.Values.Contains(value))))
-                || row.TestFrom.DayNumber != row.TrainTo.DayNumber + 1
+                || row.TestFrom.DayNumber != row.TrainTo.DayNumber + 1 + study.EmbargoDays
                 || (i > 0 && row.TestFrom <= Windows[i - 1].TestTo)
                 || row.Status != StatusOf(row.SelectedParameters, row.TradingDays, hasRules, row.RuleContribution)
                 || (row.TradingDays > 0) != row.NetPnl.HasValue

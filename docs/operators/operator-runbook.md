@@ -89,7 +89,11 @@ OS out-of-memory reaper.
 
 1. Check the per-user lifecycle supervisor state and the most recent lifecycle receipts under
    `%LOCALAPPDATA%\Meridian\service\receipts` — a receipt records why the last transition ended.
-2. Read `%LOCALAPPDATA%\Meridian\service\logs\lifecycle-supervisor.log` for the exit reason.
+2. Read `%LOCALAPPDATA%\Meridian\service\logs\lifecycle-supervisor.log`. After a crash one line
+   starts `Meridian host exited unexpectedly` and gives the exit code, uptime and last readiness.
+   The session receipt under `<data-root>\runtime\lifecycle\receipts` carries the same message
+   and `hostExitCode`. An unhandled .NET exception is also the last `Fatal` entry in
+   `<data-root>\_logs`.
 3. Check disk space and memory — an exhausted data root and an OOM kill both present as a crash.
 4. Restart through the supervisor, then watch the first two minutes of the log for a repeat.
 
@@ -104,6 +108,32 @@ one full scrape interval.
 
 **Escalate if:** the process crashes again within 10 minutes of restart. Two crashes is a
 recurring fault, not a transient one — capture the diagnostics bundle before the third restart.
+
+## Host Crash Loop
+
+Alert: `MeridianHostCrashLoop` — severity critical, priority P1, objective
+[SLO-AV-001](./service-level-objectives.md#slo-av-001).
+
+The host process ended without a requested shutdown at least three times in about ten minutes. The
+count comes from the lifecycle supervisor, which keeps it across its own restarts in
+`<data-root>\runtime\lifecycle\metrics\meridian_supervisor.prom`. The alert works only when
+windows_exporter serves that directory and Prometheus scrapes it; see
+[Supervisor metrics](../reference/lifecycle-control-plane.md#supervisor-metrics).
+
+**Probable causes:** unhandled exception; out of memory; exhausted data root; incompatible
+configuration or database; native fault.
+
+**Immediate actions**
+
+1. Read the `Meridian host exited unexpectedly` lines in
+   `%LOCALAPPDATA%\Meridian\service\logs\lifecycle-supervisor.log`. The same exit code each time
+   points to one cause. `0xE0434352` is an unhandled .NET exception and `0xC0000005` a native fault.
+2. Read the last `Fatal` entry in `<data-root>\_logs` for the exception.
+3. Compare uptimes. Crashes at the same age suggest startup work or a timer; varying ages suggest
+   load or memory.
+4. Capture the [diagnostics bundle](#diagnostics-bundle) before restarting again.
+
+**Resolved when:** the host stays `Ready` for 15 minutes with no new unexpected exit.
 
 ## Unhealthy Status
 
@@ -629,6 +659,29 @@ issues.
 2. `GET /api/sla/metrics` for the trend — a slow decline and a step change have different causes.
 3. Evaluate provider health across all active providers, not just the primary.
 
+## Backfill Failing
+
+Alert: `MeridianBackfillFailing` — severity warning, priority P2.
+
+At least one backfill failed or threw in the last six hours (`mdc_backfill_runs_total` with outcome
+`failed` or `error`). The `source` label is `scheduled` for runs a schedule started and `on_demand`
+for the rest. A run also counts as failed when any of its symbols failed, or when a scheduled run
+was cut off at its maximum duration.
+
+**Probable causes:** provider outage or rejected credentials; exhausted provider quota; data root
+not writable; invalid schedule symbols.
+
+**Immediate actions**
+
+1. Open the backfill execution history and read the failed run's error and per-symbol results.
+2. For `error`, read the `Error executing scheduled backfill` or `Backfill error` entry in
+   `<data-root>/_logs`.
+3. Check provider connectivity, credentials and quota.
+4. Fix the cause, then rerun the affected range.
+
+**Resolved when:** a rerun of the same range succeeds. The alert clears by itself six hours after
+the last failure, so a cleared alert does not show that the gap was filled.
+
 ## Reconciliation Unbooked Fills
 
 Alert: `MeridianReconciliationUnbookedFills` — severity critical, priority P1.
@@ -736,10 +789,10 @@ applies these changes when the file changes, but the UI cannot see that process 
 
 | Alert | Owning lane |
 | --- | --- |
-| `MeridianDown`, `MeridianUnhealthy` | Runtime Host |
+| `MeridianDown`, `MeridianHostCrashLoop`, `MeridianUnhealthy` | Runtime Host |
 | `MeridianHighDropRate`, `MeridianPipelineBackpressure`, `MeridianHighProviderLatency` | Provider Platform |
 | `MeridianNoEventsPublished`, `MeridianLowDataQuality`, `MeridianDataFreshnessViolation`, `MeridianSlaComplianceLow` | Provider Platform |
-| `MeridianProviderDisconnected` | Provider Platform |
+| `MeridianProviderDisconnected`, `MeridianBackfillFailing` | Provider Platform |
 | `MeridianReconciliationUnbookedFills`, `MeridianReconciliationDegraded`, `MeridianReconciliationBreaksOpen` | Accounting |
 | `MeridianStorageWriteErrors`, `MeridianDirectoryFsyncFailures` | Storage |
 

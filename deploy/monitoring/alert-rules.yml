@@ -13,7 +13,8 @@
 # Every `expr` below must reference a series the exporter actually emits
 # (src/Meridian.Application/Monitoring/PrometheusMetrics.cs and the storage
 # counters in src/Meridian.Storage/Archival/WriteAheadLog.cs and
-# src/Meridian.Storage/Sinks/JsonlStorageSink.cs), and every
+# src/Meridian.Storage/Sinks/JsonlStorageSink.cs, and the supervisor textfile in
+# src/Meridian.LifecycleSupervisor/LifecycleSupervisorMetrics.cs), and every
 # `runbook_url` must resolve to a heading in the active operator runbook.
 # `build/scripts/ci/validate-observability-contract.py` fails the build when
 # either stops being true: an alert on an unexported series is a permanently
@@ -39,6 +40,23 @@ groups:
           probable_causes: "Process crashed, host unreachable, port blocked, OOM killed"
           immediate_mitigation: "1. Check process status (systemctl status meridian). 2. Check system logs (journalctl -u meridian). 3. Restart service if crashed. 4. Check disk space and memory."
           rollback_criteria: "Health endpoint returns 200 within 30 seconds of restart"
+
+      # The host keeps dying. The counter comes from the lifecycle supervisor's textfile, scraped
+      # through windows_exporter, so it does not carry job="meridian". The 12m range is ten minutes
+      # plus room for the sample before the first crash: over exactly 10m, three crashes spread
+      # across the window would lose that baseline and count as two.
+      - alert: MeridianHostCrashLoop
+        expr: sum by (instance) (increase(mdc_supervisor_host_unexpected_exits_total[12m])) >= 3
+        labels:
+          severity: critical
+          incident_priority: P1
+        annotations:
+          summary: "Meridian host is crash looping on {{ $labels.instance }}"
+          description: "The host process ended unexpectedly at least three times in about ten minutes."
+          runbook_url: "docs/operators/operator-runbook.md#host-crash-loop"
+          probable_causes: "Unhandled exception, out of memory, exhausted data root, incompatible configuration or database, native fault"
+          immediate_mitigation: "1. Read the exit code in lifecycle-supervisor.log. 2. Read the last Fatal line in <data-root>/_logs. 3. Capture the diagnostics bundle before restarting again."
+          rollback_criteria: "The host stays Ready for 15 minutes with no new unexpected exit"
 
       # Sustained proportional loss while the process is still scraping.
       # Freshness has separate symbol-level SLA alerts; process health tracks pipeline drops.
@@ -397,6 +415,23 @@ groups:
           runbook_url: "docs/operators/operator-runbook.md#sla-compliance"
           probable_causes: "Multiple provider degradations, systematic processing delays, infrastructure issues"
           immediate_mitigation: "1. Review /api/sla/violations for affected symbols. 2. Check /api/sla/metrics for trends. 3. Evaluate provider health across all active providers."
+
+  - name: mdc_backfill
+    rules:
+      # A backfill failed or threw. Schedules may run once a day, so this counts over six hours
+      # instead of using a rate. The exporter publishes the failure series at zero from start-up;
+      # without that baseline the first failure would have no increase.
+      - alert: MeridianBackfillFailing
+        expr: sum by (source) (increase(mdc_backfill_runs_total{outcome=~"failed|error"}[6h])) > 0
+        labels:
+          severity: warning
+          incident_priority: P2
+        annotations:
+          summary: "Backfills are failing ({{ $labels.source }})"
+          description: "At least one {{ $labels.source }} backfill failed or threw in the last 6 hours; the affected history may have gaps."
+          runbook_url: "docs/operators/operator-runbook.md#backfill-failing"
+          probable_causes: "Provider outage or rejected credentials, exhausted provider quota, data root not writable, invalid schedule symbols"
+          immediate_mitigation: "1. Read the backfill execution history for the failed run and its per-symbol error. 2. Check provider connectivity and credentials. 3. Rerun the affected range once the cause is fixed."
 
   - name: mdc_reconciliation
     rules:

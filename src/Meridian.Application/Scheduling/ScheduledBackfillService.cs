@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using Meridian.Application.Backfill;
+using Meridian.Application.Monitoring;
 using Meridian.Contracts.Coordination;
 using Meridian.Infrastructure.Adapters.Core;
 using Microsoft.Extensions.Logging;
@@ -313,7 +315,7 @@ public sealed class ScheduledBackfillService : IAsyncDisposable
                 else
                 {
                     // No executions queued, wait a bit
-                    await Task.Delay(TimeSpan.FromSeconds(5), ct);
+                    await Task.Delay(_options.PollInterval, ct);
                 }
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -351,6 +353,9 @@ public sealed class ScheduledBackfillService : IAsyncDisposable
     {
         await _executionLock.WaitAsync(ct);
         var jobLeaseHeld = false;
+        var runStarted = Stopwatch.GetTimestamp();
+        // Stands when an exception ends the run before an outcome is known.
+        var outcome = PrometheusMetrics.BackfillOutcome.Error;
 
         try
         {
@@ -359,6 +364,7 @@ public sealed class ScheduledBackfillService : IAsyncDisposable
                 var current = _scheduleManager.GetSchedule(schedule.ScheduleId);
                 if (current is null || (!current.Enabled && execution.Trigger is ExecutionTrigger.Scheduled or ExecutionTrigger.CatchUp))
                 {
+                    outcome = PrometheusMetrics.BackfillOutcome.Rejected;
                     execution.Status = ExecutionStatus.Skipped;
                     execution.ErrorMessage = "The schedule was deleted or disabled before the execution started.";
                     execution.CompletedAt = DateTimeOffset.UtcNow;
@@ -383,6 +389,7 @@ public sealed class ScheduledBackfillService : IAsyncDisposable
 
             if (symbols.Count == 0)
             {
+                outcome = PrometheusMetrics.BackfillOutcome.Rejected;
                 execution.Status = ExecutionStatus.Skipped;
                 execution.ErrorMessage = "No symbols configured for backfill";
                 _logger.LogWarning("Skipping execution {ExecutionId}: no symbols", execution.ExecutionId);
@@ -417,6 +424,7 @@ public sealed class ScheduledBackfillService : IAsyncDisposable
                     execution.CompletedAt = DateTimeOffset.UtcNow;
                     _logger.LogInformation("No gaps detected, skipping backfill");
                     await _scheduleManager.RecordExecutionAsync(schedule, execution, ct);
+                    outcome = PrometheusMetrics.BackfillOutcome.Succeeded;
                     ExecutionCompleted?.Invoke(this, execution);
                     return;
                 }
@@ -443,6 +451,7 @@ public sealed class ScheduledBackfillService : IAsyncDisposable
                 var jobLease = await _ownershipService.TryAcquireJobAsync(job.JobId, ct).ConfigureAwait(false);
                 if (!jobLease.Acquired)
                 {
+                    outcome = PrometheusMetrics.BackfillOutcome.Rejected;
                     execution.Status = ExecutionStatus.Skipped;
                     execution.ErrorMessage = $"Job lease is owned by {jobLease.CurrentOwner}";
                     execution.CompletedAt = DateTimeOffset.UtcNow;
@@ -534,11 +543,21 @@ public sealed class ScheduledBackfillService : IAsyncDisposable
                 execution.Statistics.GapsFilled);
 
             await _scheduleManager.RecordExecutionAsync(schedule, execution, ct);
+            outcome = execution.Status switch
+            {
+                ExecutionStatus.Completed => PrometheusMetrics.BackfillOutcome.Succeeded,
+                // A run cut off at MaxExecutionDuration is recorded as cancelled, but nobody asked for that.
+                ExecutionStatus.Cancelled when completed => PrometheusMetrics.BackfillOutcome.Cancelled,
+                _ => PrometheusMetrics.BackfillOutcome.Failed
+            };
             ExecutionCompleted?.Invoke(this, execution);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error executing scheduled backfill {ExecutionId}", execution.ExecutionId);
+            outcome = ex is OperationCanceledException && ct.IsCancellationRequested
+                ? PrometheusMetrics.BackfillOutcome.Cancelled
+                : PrometheusMetrics.BackfillOutcome.Error;
 
             execution.Status = ExecutionStatus.Failed;
             execution.ErrorMessage = ex.Message;
@@ -550,6 +569,12 @@ public sealed class ScheduledBackfillService : IAsyncDisposable
         }
         finally
         {
+            PrometheusMetrics.RecordBackfillRun(
+                execution.Trigger is ExecutionTrigger.Scheduled or ExecutionTrigger.CatchUp
+                    ? PrometheusMetrics.BackfillSource.Scheduled
+                    : PrometheusMetrics.BackfillSource.OnDemand,
+                outcome,
+                Stopwatch.GetElapsedTime(runStarted));
             try
             {
                 if (_ownershipService is not null)
@@ -589,7 +614,7 @@ public sealed class ScheduledBackfillService : IAsyncDisposable
                 return false;
             }
 
-            await Task.Delay(TimeSpan.FromSeconds(5), ct);
+            await Task.Delay(_options.PollInterval, ct);
         }
 
         return false;
@@ -681,6 +706,11 @@ public sealed record ScheduledBackfillOptions
     /// How often to check for due schedules.
     /// </summary>
     public TimeSpan ScheduleCheckInterval { get; init; } = TimeSpan.FromMinutes(1);
+
+    /// <summary>
+    /// How often to look for queued executions and for the end of the running job. Shortened by tests.
+    /// </summary>
+    internal TimeSpan PollInterval { get; init; } = TimeSpan.FromSeconds(5);
 
     /// <summary>
     /// Maximum duration for a single execution.
