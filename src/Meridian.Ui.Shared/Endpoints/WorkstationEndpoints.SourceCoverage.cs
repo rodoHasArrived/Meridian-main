@@ -103,8 +103,8 @@ public static partial class WorkstationEndpoints
                 if (!HasReconciliationMutationPermission(context))
                     return EndpointHelpers.Forbidden();
                 var schedule = await service.BackfillTargetAsync(current, action.ExceptionId, ct);
-                var result = await context.RequestServices.GetRequiredService<StatementFetchScheduleRunner>().BackfillAsync(schedule, ct);
-                return result == null ? Results.Conflict("Delivery refused. Review retained schedule evidence.") : Results.Ok(result);
+                var (result, refusal) = await context.RequestServices.GetRequiredService<StatementFetchScheduleRunner>().BackfillAsync(schedule, ct);
+                return result == null ? Results.Conflict(refusal) : Results.Ok(result);
             }
             if (string.IsNullOrWhiteSpace(action.Rationale))
                 return Results.BadRequest("A reason for accepting the exception is required.");

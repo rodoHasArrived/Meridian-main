@@ -49,6 +49,7 @@ public static partial class LedgerEndpoints
         MapPrivateCapitalEndpoints(app, jsonOptions);
         MapFundUnitRegisterEndpoints(app, jsonOptions);
         MapPostedPeriodComparisonEndpoints(app, jsonOptions);
+        MapPostedPriceChangeEndpoints(app);
         MapExecutionJournalLineageEndpoint(app, jsonOptions);
         MapBasisReconciliationEndpoint(app, jsonOptions);
         MapEconomicEventCoverageEndpoint(app, jsonOptions);

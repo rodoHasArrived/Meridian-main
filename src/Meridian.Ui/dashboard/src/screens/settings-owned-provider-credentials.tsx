@@ -6,10 +6,11 @@ import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { describeApiError } from "@/lib/api-errors";
 import { deleteProviderCredentials, getProviderConnections, getProviderRoutingConnections, putProviderCredentials, verifyDraftProviderConnection, verifyProviderConnection } from "@/lib/api";
-import { credentialOwnershipKey, ownedCredentialConnections, supportsProviderDraft } from "@/lib/provider-credential-scope";
+import { credentialOwnershipKey, hasBrokerageAccounts, ownedCredentialConnections, supportsProviderDraft } from "@/lib/provider-credential-scope";
 import type { ProviderConnectionRow, ProviderRoutingConnection, SessionInfo } from "@/types";
 import type { SettingsProviderConnectionRow } from "./settings-screen.view-model";
 import { ProviderOwnershipPanel } from "./settings-provider-ownership-panel";
+import { ConnectionAccountsPanel } from "./settings-connection-accounts-panel";
 import { ConnectionCapabilitiesPanel } from "./settings-connection-capabilities-panel";
 import { InstitutionRelationshipPanel } from "./settings-institution-relationship-panel";
 import { Select } from "@/components/ui/select";
@@ -262,8 +263,10 @@ export function OwnedProviderCredentialPanel({ row, session, requestedConnection
       ? <Button variant="outline" size="sm" className="w-fit" onClick={openCreateForm}>Create a connection</Button> : null}
     <div className="text-xs text-muted-foreground" aria-label={`${row.displayName} readiness checks`}>Readiness checks. Provider overview: <span>Verification freshness: {row.freshnessStatus === "delayed" ? "Delayed" : row.freshnessStatus === "stale" ? "Stale" : row.freshnessStatus === "current" ? "Current" : "Not reported"}</span>. Selected connection: {editor.status ? `${editor.status.credentialState} · ${editor.status.verificationState}` : "Select a current owned connection; provider-wide readiness does not authorize credential changes."}</div>
     <p className="text-xs text-muted-foreground">Impact summary: {row.affectedWorkflowsLabel}. Changes apply only to the selected retained connection.</p>
+    {showOwnership && (selected?.connectionType === "Brokerage" || hasBrokerageAccounts(row.providerId))
+      ? <ConnectionAccountsPanel displayName={row.displayName} connection={selected ?? null} onChanged={async () => { await refreshOwnership(); await onRefresh?.(); }} /> : null}
     {showOwnership ? <ConnectionCapabilitiesPanel displayName={row.displayName} connection={selected ?? null} /> : null}
     {showOwnership ? <InstitutionRelationshipPanel displayName={row.displayName} connection={selected ?? null} /> : null}
-    {showOwnership ? <ProviderOwnershipPanel providerId={row.providerId} displayName={row.displayName} connection={selected ?? null} onChanged={async () => { await refreshOwnership(); await onRefresh?.(); }} /> : null}
+    {showOwnership ? <ProviderOwnershipPanel providerId={row.providerId} displayName={row.displayName} credentialFields={row.credentialFields} connection={selected ?? null} onChanged={async () => { await refreshOwnership(); await onRefresh?.(); }} /> : null}
   </section>;
 }

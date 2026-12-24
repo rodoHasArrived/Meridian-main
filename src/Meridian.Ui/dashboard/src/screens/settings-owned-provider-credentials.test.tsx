@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { OwnedProviderCredentialPanel } from "./settings-owned-provider-credentials";
@@ -18,7 +18,8 @@ const ownership = vi.hoisted(() => ({
   createOwnedProviderConnection: vi.fn(), bindProviderRuntimeCredential: vi.fn(), previewProviderCredentialMigration: vi.fn(), migrateProviderCredential: vi.fn(),
   rollbackProviderCredential: vi.fn(), getProviderRuntimeCredentialStatus: vi.fn(), applyProviderRuntimeCredential: vi.fn(), finalizeProviderCredentialMigration: vi.fn(),
   getProviderConnectionCapabilities: vi.fn(), getProviderConnectionEntitlements: vi.fn(), getBrokerReportedAccountStates: vi.fn(),
-  getProviderInstitutionRelationships: vi.fn(), setProviderConnectionInstitution: vi.fn()
+  getProviderInstitutionRelationships: vi.fn(), setProviderConnectionInstitution: vi.fn(),
+  discoverProviderConnectionAccounts: vi.fn(), setProviderConnectionAccounts: vi.fn(), lookUpProviderAccount: vi.fn()
 }));
 vi.mock("@/lib/api/provider-ownership.api", () => ownership);
 const session = { displayName: "Operator", role: "Admin", environment: "paper", activeWorkspace: "settings", commandCount: 0 } as SessionInfo;
@@ -168,7 +169,7 @@ describe("owned provider credential editor", () => {
     render(<OwnedProviderCredentialPanel row={row} session={session} />);
     await screen.findByText(/No owned connection is available/);
     expect(screen.getByRole("button", { name: "Save Alpaca credentials" })).toBeDisabled();
-    expect(screen.getAllByRole("option")).toHaveLength(1);
+    expect(within(screen.getByLabelText("Alpaca owned connection")).getAllByRole("option")).toHaveLength(1);
     expect(api.getProviderConnections).not.toHaveBeenCalled();
     expect(api.putProviderCredentials).not.toHaveBeenCalled();
   });

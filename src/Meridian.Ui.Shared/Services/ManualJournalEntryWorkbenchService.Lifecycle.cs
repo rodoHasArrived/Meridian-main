@@ -777,7 +777,7 @@ public sealed partial class ManualJournalEntryWorkbenchService
         await ValidateAgreementDraftAsync(draft, lines, chartByPath, issues, ct).ConfigureAwait(false);
 
         await ValidateBankMovementAsync(draft with { Lines = lines, TreasuryContext = treasuryContext },
-            draft.BankMovement is { } movement ? chartByPath.GetValueOrDefault(movement.CashAccountPath)?.AccountName : null, issues, ct).ConfigureAwait(false);
+            path => chartByPath.GetValueOrDefault(path)?.AccountName, issues, ct).ConfigureAwait(false);
 
         var totalDebits = lines.Where(line => line.Side == AccountingTemplateLineSideDto.Debit).Sum(line => line.Amount);
         var totalCredits = lines.Where(line => line.Side == AccountingTemplateLineSideDto.Credit).Sum(line => line.Amount);

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Meridian.Contracts.Ledger;
 using Meridian.Ledger;
 
@@ -43,7 +44,12 @@ public sealed record ValuationMarkCorrectionFinding(
     string? CurrentEvidenceReference,
     string? CurrentSource,
     decimal? PriceDifference,
-    string Detail);
+    string Detail)
+{
+    /// <summary>The posted journal the mark was read from, for callers in this process. Not part of the wire contract.</summary>
+    [JsonIgnore]
+    public ManualJournalEntryDraftDto? PostedJournal { get; init; }
+}
 
 /// <summary>Result of re-checking posted valuation marks against their source.</summary>
 public sealed record ValuationMarkCorrectionReport(
@@ -51,7 +57,15 @@ public sealed record ValuationMarkCorrectionReport(
     int PostedMarkCount,
     int UnchangedCount,
     IReadOnlyList<ValuationMarkCorrectionFinding> Findings,
-    IReadOnlyList<string> Unreadable);
+    IReadOnlyList<string> Unreadable)
+{
+    /// <summary>
+    /// The prior-period adjustments in the journals this check read. They carry no mark evidence, so
+    /// they never supersede a finding here. For callers in this process; not part of the wire contract.
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlyList<ManualJournalEntryDraftDto> PriorPeriodAdjustments { get; init; } = [];
+}
 
 /// <summary>
 /// Detects price corrections after the fact: re-resolves the source price for each posted
@@ -183,7 +197,10 @@ public sealed class ValuationMarkCorrectionService
             unchanged++;
         }
 
-        return new ValuationMarkCorrectionReport(_time.GetUtcNow(), latest.Length, unchanged, findings, unreadable);
+        return new ValuationMarkCorrectionReport(_time.GetUtcNow(), latest.Length, unchanged, findings, unreadable)
+        {
+            PriorPeriodAdjustments = [.. drafts.Where(static draft => draft.PriorPeriodAdjustmentSource is not null)]
+        };
     }
 
     private static string Format(DateOnly? date)
@@ -210,5 +227,6 @@ public sealed class ValuationMarkCorrectionService
             quote?.EvidenceReference,
             quote?.Source,
             quote is null ? null : quote.Price - mark.Price,
-            detail);
+            detail)
+        { PostedJournal = draft };
 }

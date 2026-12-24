@@ -30,10 +30,13 @@ public sealed class IntercompanyAccrualPreviewService(IBusinessDayCalendarSource
         // Any compounding day makes the whole window a v3 computation and any floating day a v2 one; an all-simple,
         // all-fixed window stays exactly v1. A day that is both floating and compounding is refused below.
         var terms0 = (input.Authority ?? []).Select(item => item.LegalRevision?.Terms?.Terms?.StructuredTerms).ToArray();
+        // A floating day under a declared index floor or cap makes the window v4; unbounded floating windows stay v2.
         var rule = terms0.Any(item => item?.Compounding is { } compounding && compounding != IntercompanyCompoundingDto.Simple)
             ? IntercompanyAccrualRules.CompoundingRuleVersion
-            : terms0.Any(item => item?.RateBasis == IntercompanyRateBasisDto.Floating)
-                ? IntercompanyAccrualRules.FloatingRuleVersion : IntercompanyAccrualRules.RuleVersion;
+            : terms0.Any(item => item?.RateBasis == IntercompanyRateBasisDto.Floating && (item.IndexFloor is not null || item.IndexCap is not null))
+                ? IntercompanyAccrualRules.BoundedFloatingRuleVersion
+                : terms0.Any(item => item?.RateBasis == IntercompanyRateBasisDto.Floating)
+                    ? IntercompanyAccrualRules.FloatingRuleVersion : IntercompanyAccrualRules.RuleVersion;
         IntercompanyAccrualPreviewDto Unavailable(string reason) => new(IntercompanyAccrualRules.StatusUnavailable,
             rule, agreementId, currency, input.AccrualFrom, input.AccrualTo, null, null,
             ScheduleGenerator.KernelVersion, [], [], [reason]);
@@ -116,8 +119,8 @@ public sealed class IntercompanyAccrualPreviewService(IBusinessDayCalendarSource
                 {
                     if (Fixing(input, terms, calendar, period.AccrualStart) is not { } found)
                         return Unavailable(FixingRefusal(terms, calendar, period.AccrualStart));
-                    pin = found;
-                    rate = found.IndexRate + found.SpreadBps / 10_000m;
+                    pin = found with { IndexFloor = terms.IndexFloor, IndexCap = terms.IndexCap };
+                    rate = IntercompanyAccrualRules.AnnualRate(pin);
                 }
                 foreach (var principal in input.Principal!)
                 {

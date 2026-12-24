@@ -1,6 +1,8 @@
 // Pure editor state for the sleeve rebalance plan. Text is turned into the host's request or a list
 // of what to fix; the host re-validates and does all sizing and cash arithmetic.
 import type { ExecutionBlotterSnapshot } from "@/types/execution-blotter.types";
+import { formatTimestamp } from "@/lib/format";
+import type { BrokerReportedAccountState } from "@/types/provider-ownership.types";
 import type { SleeveRebalancePlanRequest } from "@/types/sleeve-rebalance";
 
 export interface RebalancePlanForm {
@@ -36,6 +38,28 @@ export const EMPTY_REBALANCE_PLAN_FORM: RebalancePlanForm = {
   countSaleProceeds: false,
   sellUntargeted: false
 };
+
+/**
+ * Settled cash for the account the blotter shows, or nothing and why. Reported cash can include sales
+ * that have not settled, so it never stands in. Every key of a broker position starts with its fund account.
+ */
+export function settledCashFromBroker(
+  blotter: ExecutionBlotterSnapshot, reports: readonly BrokerReportedAccountState[] | null, currency: string
+): { text: string; note: string } {
+  const blank = (reason: string) => ({ text: "", note: `Settled cash is left empty: ${reason} Enter it if you know it.` });
+  if (!blotter.isBrokerBacked) return blank("the simulated book does not separate settled from unsettled cash.");
+  if (reports === null) return blank("the broker's account report could not be read.");
+  const owners = new Set(blotter.positions.map(position => position.positionKey.split("/")[0].replace(/-/g, "").toLowerCase()));
+  const matches = reports.filter(report => owners.size === 0 || owners.has(report.fundAccountId.replace(/-/g, "").toLowerCase()));
+  if (matches.length !== 1 || owners.size > 1) return blank("the broker report for this account could not be identified.");
+  const report = matches[0];
+  if (report.settledCash == null || !report.reportedAt) return blank("the broker did not report it.");
+  const wanted = currency.trim().toUpperCase();
+  if (report.currency?.trim().toUpperCase() !== wanted) {
+    return blank(`the broker reports in ${report.currency?.trim() || "an unknown currency"} and the plan is in ${wanted || "no currency"}.`);
+  }
+  return { text: String(report.settledCash), note: `Settled cash is what the broker reported on ${formatTimestamp(report.reportedAt)}.` };
+}
 
 export type ParsedRebalancePlan =
   | { ok: true; request: SleeveRebalancePlanRequest }

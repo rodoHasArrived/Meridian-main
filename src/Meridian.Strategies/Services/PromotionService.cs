@@ -34,6 +34,7 @@ public sealed partial class PromotionService
     private readonly IPaperReviewPromotionEvidence? _paperReviews;
     private readonly IDeploymentDraftPromotionEvidence? _deploymentDrafts;
     private readonly IWalkForwardReportStore? _walkForwardReports;
+    private readonly IStrategyBuilderTrialCounts? _builderTrials;
 
     public PromotionService(
         IStrategyRepository repository,
@@ -49,7 +50,8 @@ public sealed partial class PromotionService
         ScopedStrategyDesignStore? scopedDesigns = null,
         IPaperReviewPromotionEvidence? paperReviews = null,
         IDeploymentDraftPromotionEvidence? deploymentDrafts = null,
-        IWalkForwardReportStore? walkForwardReports = null)
+        IWalkForwardReportStore? walkForwardReports = null,
+        IStrategyBuilderTrialCounts? builderTrials = null)
     {
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _promoter = promoter ?? throw new ArgumentNullException(nameof(promoter));
@@ -65,6 +67,7 @@ public sealed partial class PromotionService
         _paperReviews = paperReviews;
         _deploymentDrafts = deploymentDrafts;
         _walkForwardReports = walkForwardReports;
+        _builderTrials = builderTrials;
     }
 
     /// <summary>
@@ -116,7 +119,7 @@ public sealed partial class PromotionService
         }
 
         if (await CheckRevisionProvenanceAsync(run, ct).ConfigureAwait(false) is { } revisionBlocker)
-            return PromotionEvaluationResult.NotReady(runId, revisionBlocker);
+            return await DescribeRefusedRunAsync(run, revisionBlocker, ct).ConfigureAwait(false);
 
         if (run.RunType == RunType.Live)
         {
@@ -997,8 +1000,8 @@ public sealed partial class PromotionService
 
     private async Task<string?> CheckRevisionProvenanceAsync(StrategyRunEntry run, CancellationToken ct)
     {
-        if (run.StrategyId.StartsWith(StrategyArtifact.ComposedResearchPrefix, StringComparison.Ordinal))
-            return "Composed economic research artifacts cannot be promoted without an approved execution adapter.";
+        if (run.IsResearchOnly)
+            return StrategyRunEntry.ResearchOnlyReason;
         if (DesignerStrategyVersion.Read(run) is null)
         {
             // Without an artifact the promoted run cannot be tied to the revision that was tested.
