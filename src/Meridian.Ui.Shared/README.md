@@ -775,7 +775,10 @@ unproven FX/price conventions, later activity relative to the broker cutoff, and
 populations are blocked comparisons. These results join the existing retained break queue, tolerance,
 aging and casework workflow. The new comparison does not imply historical lot replay.
 An unavailable posted line blocks the run, and institution-reported balances (brokerage sync, Plaid)
-never act as the internal ledger. See
+never act as the internal ledger. On one as-of date, a later sync reuses an open case while the
+amounts are unchanged: both sides of a complete break, or the amount of a dividend or other event. A
+break with only one known side, and a holding's corporate-action coverage case, are reused even if
+their figures move. See
 [when a comparison may report a match](../../docs/reference/ledger-journal-store.md).
 
 `Ledger:DailyReconciliation` configures the comparison-only background clock: `UtcHour` (default 23),
