@@ -395,6 +395,9 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
             ReconciliationBreakId = existing is null
                 ? (trustedAutomatedIntake ? NormalizeOptional(request.Draft.ReconciliationBreakId) : null)
                 : existing.ReconciliationBreakId,
+            // What the first reviewer saw and attached stays with the journal.
+            EvidenceAttachments = relinked ? existing!.EvidenceAttachments : request.Draft.EvidenceAttachments,
+            LifecycleTransitions = relinked ? existing!.LifecycleTransitions : request.Draft.LifecycleTransitions,
             BankMovement = existing is null || relinked
                 ? (trustedAutomatedIntake ? request.Draft.BankMovement : null)
                 : existing.BankMovement,
@@ -493,6 +496,15 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
             PreparedBy = RequireText(request.Actor, nameof(request.Actor)),
             EvidenceLinks = MergeEvidenceLinks(normalizedDraft.EvidenceLinks, request.EvidenceLinks)
         };
+        if (relinked)
+            saved = saved with
+            {
+                EvidenceLinks = MergeEvidenceLinks(existing!.EvidenceLinks, saved.EvidenceLinks),
+                LifecycleTransitions = [.. existing.LifecycleTransitions, new($"manual-je-transition-{Guid.NewGuid():N}", existing.Status, saved.Status,
+                    JournalEntryLifecycleActionDto.Relink, saved.PreparedBy, now,
+                    $"Now settles {saved.BankMovement!.SettlementId}. The rejected version settled {existing.BankMovement!.SettlementId}.",
+                    NormalizeOptional(request.CorrelationId))]
+            };
         saved = ClearManualJournalReviewMetadataForEditableDraft(saved);
 
         await PersistMutationAsync([saved], ["manual-je.save-draft"], request.Actor, request.CorrelationId,

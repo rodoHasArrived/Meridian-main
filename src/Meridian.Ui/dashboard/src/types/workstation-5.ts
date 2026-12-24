@@ -719,7 +719,7 @@ export type AccountingEconomicComponentId =
   | "component.fee"
   | "component.withholdingTax";
 export type AllocationRuleBasis = "FixedPercent" | "InvestorCommitment" | "CapitalAccountBalance" | "StrategyWeight" | "CustomFormula";
-export type JournalEntryLifecycleAction = "Validate" | "Submit" | "Approve" | "Reject" | "Post" | "Reverse" | "Rebook" | "LockAfterClose";
+export type JournalEntryLifecycleAction = "Validate" | "Submit" | "Approve" | "Reject" | "Post" | "Reverse" | "Rebook" | "LockAfterClose" | "Relink";
 export type PrivateCapitalFundEventLedgerReadiness =
   | "Blocked"
   | "EvidenceMissing"
