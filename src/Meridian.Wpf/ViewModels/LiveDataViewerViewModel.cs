@@ -14,6 +14,7 @@ using Meridian.Ui.Services;
 using Meridian.Wpf.Contracts;
 using Meridian.Wpf.Models;
 using WpfServices = Meridian.Wpf.Services;
+using BrushRegistry = Meridian.Wpf.Services.BrushRegistry;
 
 namespace Meridian.Wpf.ViewModels;
 
@@ -24,14 +25,14 @@ namespace Meridian.Wpf.ViewModels;
 public sealed class LiveDataViewerViewModel : BindableBase, IPageActivationLifetime, IDisposable
 {
     // P1: Static cached brushes — avoids allocating a new SolidColorBrush per market event.
-    private static readonly SolidColorBrush BrushTrade = new(Color.FromRgb(63, 185, 80));
-    private static readonly SolidColorBrush BrushQuote = new(Color.FromRgb(88, 166, 255));
-    private static readonly SolidColorBrush BrushEventOther = new(Color.FromRgb(139, 148, 158));
-    private static readonly SolidColorBrush BrushBuy = new(Color.FromRgb(63, 185, 80));
-    private static readonly SolidColorBrush BrushSell = new(Color.FromRgb(244, 67, 54));
-    private static readonly SolidColorBrush BrushConnected = new(Color.FromRgb(63, 185, 80));
-    private static readonly SolidColorBrush BrushReconnecting = new(Color.FromRgb(255, 193, 7));
-    private static readonly SolidColorBrush BrushDisconnected = new(Color.FromRgb(139, 148, 158));
+    private static readonly SolidColorBrush BrushTrade = BrushRegistry.Success;
+    private static readonly SolidColorBrush BrushQuote = BrushRegistry.Info;
+    private static readonly SolidColorBrush BrushEventOther = BrushRegistry.MutedText;
+    private static readonly SolidColorBrush BrushBuy = BrushRegistry.Success;
+    private static readonly SolidColorBrush BrushSell = BrushRegistry.Error;
+    private static readonly SolidColorBrush BrushConnected = BrushRegistry.Success;
+    private static readonly SolidColorBrush BrushReconnecting = BrushRegistry.Warning;
+    private static readonly SolidColorBrush BrushDisconnected = BrushRegistry.MutedText;
 
     private readonly HttpClient _httpClient = new();
     private readonly WpfServices.StatusService _statusService;

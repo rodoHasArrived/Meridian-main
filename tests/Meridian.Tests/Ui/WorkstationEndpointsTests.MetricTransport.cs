@@ -257,10 +257,10 @@ public sealed partial class WorkstationEndpointsTests
         metrics.GetProperty("sharpeRatioDelta").GetDouble().Should().Be(1.2d);
 
         using var csv = await client.PostAsJsonAsync("/api/workstation/tables/strategy-runs/export",
-            new WorkstationTableExportRequest(["run-id", "pnl", "return", "sharpe", "drawdown"]));
+            new WorkstationTableExportRequest(["run-id", "pnl", "return", "sharpe", "drawdown", "reproducibility"]));
         csv.EnsureSuccessStatusCode();
         var export = await csv.Content.ReadFromJsonAsync<WorkstationTableExportDto>(ServerJsonOptions);
-        export!.Csv.Should().Contain("partial,,0.05,1.2,,");
+        export!.Csv.Should().Contain("partial,,0.05,1.2,,mutable,");
     }
 
     private static StrategyRunEntry WithUsdSnapshots(StrategyRunEntry run)

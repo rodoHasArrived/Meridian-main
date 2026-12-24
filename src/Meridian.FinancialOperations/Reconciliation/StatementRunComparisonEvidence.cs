@@ -11,13 +11,16 @@ internal static class StatementRunComparisonEvidence
 {
     // Changes to matching/normalization semantics must advance this token before comparisons can
     // be used to establish clearing across runs produced by the new implementation.
-    private const string CurrentMatcherRevision = "statement-run-matcher-v4";
+    private const string CurrentMatcherRevision = "statement-run-matcher-v5";
+    // v4 accepted a position on quantity alone when its value had no FX rate, and retained no rates.
+    private const string BeforeFxEvidenceRevision = "statement-run-matcher-v4";
     private const string PreviousMatcherRevision = "statement-run-matcher-v3";
 
     internal static string PolicyFingerprint(StatementToleranceProfile tolerance, string? mapping,
-        bool legacy = false, bool? bankFeed = null)
+        bool legacy = false, bool? bankFeed = null, bool beforeFxEvidence = false)
     {
-        var revision = legacy ? PreviousMatcherRevision : CurrentMatcherRevision;
+        var revision = legacy ? PreviousMatcherRevision
+            : beforeFxEvidence ? BeforeFxEvidenceRevision : CurrentMatcherRevision;
         if (bankFeed.HasValue)
             revision += bankFeed.Value ? "+booked-bank-v1" : "+statement-bank-v1";
         return mapping is null
@@ -67,17 +70,36 @@ internal static class StatementRunComparisonEvidence
     /// recorded, so older retained bytes still verify. The retained artifact is never rewritten.
     /// </summary>
     internal static StatementRunMatchArtifact WithoutSkippedValueNotes(StatementRunMatchArtifact artifact)
+        => ProjectEvidence(artifact, StatementMatchEvidenceBuilder.WithoutSkippedValueNote);
+
+    /// <summary>
+    /// Drops the rate table's content revision for comparison only. Any edit to the table changes it,
+    /// including quotes this run never used; the rate, its date and its method still have to agree.
+    /// </summary>
+    internal static StatementRunMatchArtifact WithoutFxSource(StatementRunMatchArtifact artifact)
+    {
+        return ProjectEvidence(artifact, static match => match with
+        {
+            SourceAllocations = match.SourceAllocations.Select(Strip).ToArray(),
+            LedgerAllocations = match.LedgerAllocations.Select(Strip).ToArray()
+        });
+
+        static StatementMatchAllocation Strip(StatementMatchAllocation row) =>
+            row.FxConversion is { } fx ? row with { FxConversion = fx with { Source = null } } : row;
+    }
+
+    private static StatementRunMatchArtifact ProjectEvidence(StatementRunMatchArtifact artifact,
+        Func<RetainedStatementMatchEvidence, RetainedStatementMatchEvidence> project)
     {
         return artifact with
         {
-            CaseMatchEvidence = Strip(artifact.CaseMatchEvidence),
-            MatchGroupAllocations = Strip(artifact.MatchGroupAllocations)
+            CaseMatchEvidence = Project(artifact.CaseMatchEvidence),
+            MatchGroupAllocations = Project(artifact.MatchGroupAllocations)
         };
 
-        static IReadOnlyDictionary<string, RetainedStatementMatchEvidence>? Strip(
+        IReadOnlyDictionary<string, RetainedStatementMatchEvidence>? Project(
             IReadOnlyDictionary<string, RetainedStatementMatchEvidence>? rows) =>
-            rows?.ToDictionary(static p => p.Key,
-                static p => StatementMatchEvidenceBuilder.WithoutSkippedValueNote(p.Value), StringComparer.Ordinal);
+            rows?.ToDictionary(static p => p.Key, p => project(p.Value), StringComparer.Ordinal);
     }
 
     internal static bool HasSkippedValueNotes(StatementRunMatchArtifact artifact) =>
@@ -116,7 +138,8 @@ internal static class StatementRunComparisonEvidence
 
     public static StatementRunMatchArtifact Retain(StatementRunMatchArtifact artifact,
         IReadOnlyList<CanonicalStatementRow> rows, InternalReconciliationPopulations populations,
-        StatementToleranceProfile tolerance, string? executedMappingFingerprint = null, DateOnly? effectiveDate = null)
+        StatementToleranceProfile tolerance, string? executedMappingFingerprint = null, DateOnly? effectiveDate = null,
+        bool beforeFxEvidence = false)
     {
         var kinds = rows.Select(row => row.ActivityType.Trim().ToLowerInvariant() switch
         {
@@ -137,7 +160,8 @@ internal static class StatementRunComparisonEvidence
         if (bank is not null)
             complete = complete && bank.Current && artifact.CaseMatchEvidence?.Values.All(match =>
                 match.BankActivity is null or { Status: "Confirmed" or "StatementOnly" or "LedgerOnly" }) == true;
-        var policyFingerprint = PolicyFingerprint(tolerance, executedMappingFingerprint, bankFeed: bank?.FeedConnected);
+        var policyFingerprint = PolicyFingerprint(tolerance, executedMappingFingerprint, bankFeed: bank?.FeedConnected,
+            beforeFxEvidence: beforeFxEvidence);
         return artifact with
         {
             BankEvidenceDigest = BankDigest(populations),

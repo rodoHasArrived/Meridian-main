@@ -72,14 +72,21 @@ public sealed partial class LiveStrategyExecutionContext
                 ? new StrategyDecisionData(
                     MarketDataSources.IsMissing(evt.Source) ||
                         string.Equals(evt.Source, MarketDataSources.Unknown, StringComparison.OrdinalIgnoreCase) ? null : evt.Source,
-                    evt.Sequence > 0 ? evt.Sequence : null,
+                    // A quote whose provider sent no sequence carries Meridian's own per-process counter.
+                    evt.Sequence > 0 && evt.Payload is not BboQuotePayload { IsProviderSequence: false } ? evt.Sequence : null,
                     HashObservation(evt.Payload))
                 : null
         };
     }
 
+    /// <summary>
+    /// Leaves out a trade's canonical conditions: storage derives them from the raw ones after the
+    /// strategy has seen the trade, so including them would make the stored copy hash differently.
+    /// </summary>
     internal static string HashObservation(MarketEventPayload payload) => Sha256Digest.ComputeUtf8(
-        JsonSerializer.Serialize(payload, StrategyDecisionJsonContext.Default.MarketEventPayload));
+        JsonSerializer.Serialize(
+            payload is Trade { CanonicalConditions: not null } trade ? trade with { CanonicalConditions = null } : payload,
+            StrategyDecisionJsonContext.Default.MarketEventPayload));
 }
 
 [JsonSerializable(typeof(MarketEventPayload))]

@@ -88,11 +88,23 @@ public static class ColorPalette
     /// <summary>Card background.</summary>
     public static readonly ArgbColor CardBackground = ChartBackground;
 
+    /// <summary>Primary text ink — ConsoleTextPrimary #20252B.</summary>
+    public static readonly ArgbColor PrimaryText = new(255, 32, 37, 43);
+
+    /// <summary>Control and card border — ConsoleBorderColor #D2CDC3.</summary>
+    public static readonly ArgbColor Border = new(255, 210, 205, 195);
+
     /// <summary>Muted text ink.</summary>
     public static readonly ArgbColor MutedText = ChartAxis;
 
     /// <summary>Inverse chrome text — TopBarText #F1EFEA; never for paper cards or plot wells.</summary>
     public static readonly ArgbColor LightText = new(255, 241, 239, 234);
+
+    /// <summary>Price up on the always-dark ticker and quote windows — SignalPositiveColor #48BB78.</summary>
+    public static readonly ArgbColor DarkSurfacePositive = new(255, 72, 187, 120);
+
+    /// <summary>Price down on the always-dark ticker and quote windows — SignalNegativeVividColor #F85149.</summary>
+    public static readonly ArgbColor DarkSurfaceNegative = new(255, 248, 81, 73);
 
     /// <summary>20% success wash — ConsoleAccentGreenAlpha20.</summary>
     public static readonly ArgbColor SuccessBackground = new(51, Success.R, Success.G, Success.B);
@@ -105,6 +117,12 @@ public static class ColorPalette
 
     /// <summary>20% information wash — ConsoleAccentBlueAlpha20.</summary>
     public static readonly ArgbColor InfoBackground = new(51, Info.R, Info.G, Info.B);
+
+    /// <summary>10% secondary-accent wash — ConsoleAccentPurpleAlpha10.</summary>
+    public static readonly ArgbColor SecondaryBackground = new(26, 47, 100, 138);
+
+    /// <summary>20% neutral wash of the muted text ink.</summary>
+    public static readonly ArgbColor NeutralBackground = new(51, MutedText.R, MutedText.G, MutedText.B);
 
     /// <summary>Gets the color for a notification type.</summary>
     public static ArgbColor GetNotificationColor(NotificationType type) => type switch
