@@ -45,6 +45,11 @@ public interface IDirectLendingStateStore
 
     Task<IReadOnlyDictionary<Guid, IReadOnlyList<LoanEventLineageDto>>> GetHistoriesAsync(IReadOnlyCollection<Guid> loanIds, CancellationToken ct = default);
 
+    /// <summary>
+    /// Writes a rebuilt loan state and its projections. Fails with
+    /// <see cref="DirectLendingErrorCode.ConcurrencyConflict"/>, changing nothing, when the store
+    /// already holds a newer version than <paramref name="aggregateVersion"/>.
+    /// </summary>
     Task SaveStateAsync(
         Guid loanId,
         long aggregateVersion,

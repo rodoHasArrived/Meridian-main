@@ -109,6 +109,10 @@ public interface IDirectLendingOperationsStore
 
     Task<IReadOnlyList<ProjectedCashFlowDto>> GetProjectedCashFlowsAsync(Guid projectionRunId, CancellationToken ct = default);
 
+    /// <summary>
+    /// Creates a journal or replaces one that is not posted yet. A posted journal is never changed:
+    /// the call returns the retained one instead of <paramref name="entry"/>.
+    /// </summary>
     Task<JournalEntryDto> SaveJournalEntryAsync(JournalEntryDto entry, CancellationToken ct = default);
 
     Task<IReadOnlyList<JournalEntryDto>> GetJournalEntriesAsync(Guid loanId, CancellationToken ct = default);

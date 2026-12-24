@@ -58,15 +58,27 @@ public sealed partial class PostgresDirectLendingQueryService : IDirectLendingQu
 
     public async Task<LoanAggregateSnapshotDto?> RebuildStateFromHistoryAsync(Guid loanId, CancellationToken ct = default)
     {
-        var history = await _stateStore.GetHistoryAsync(loanId, ct).ConfigureAwait(false);
-        var rebuilt = _rebuilder.Rebuild(loanId, history);
-        if (rebuilt is null)
+        const int maximumAttempts = 3;
+        for (var attempt = 1; ; attempt++)
         {
-            return null;
-        }
+            var history = await _stateStore.GetHistoryAsync(loanId, ct).ConfigureAwait(false);
+            var rebuilt = _rebuilder.Rebuild(loanId, history);
+            if (rebuilt is null)
+            {
+                return null;
+            }
 
-        await _stateStore.SaveStateAsync(loanId, rebuilt.AggregateVersion, rebuilt.Contract, rebuilt.Servicing, ct).ConfigureAwait(false);
-        return new LoanAggregateSnapshotDto(rebuilt.LoanId, rebuilt.AggregateVersion, rebuilt.Contract, rebuilt.Servicing);
+            try
+            {
+                await _stateStore.SaveStateAsync(loanId, rebuilt.AggregateVersion, rebuilt.Contract, rebuilt.Servicing, ct).ConfigureAwait(false);
+                return new LoanAggregateSnapshotDto(rebuilt.LoanId, rebuilt.AggregateVersion, rebuilt.Contract, rebuilt.Servicing);
+            }
+            catch (DirectLendingCommandException exception) when (
+                exception.Error.Code == DirectLendingErrorCode.ConcurrencyConflict && attempt < maximumAttempts)
+            {
+                // A posting committed after the history was read. Rebuild from the longer history.
+            }
+        }
     }
 
     public Task<IReadOnlyList<LoanEventLineageDto>> GetHistoryAsync(Guid loanId, CancellationToken ct = default)
@@ -222,7 +234,18 @@ public sealed partial class PostgresDirectLendingQueryService : IDirectLendingQu
             return null;
         }
 
-        await _stateStore.SaveStateAsync(loanId, rebuilt.AggregateVersion, rebuilt.Contract, rebuilt.Servicing, ct).ConfigureAwait(false);
+        try
+        {
+            await _stateStore.SaveStateAsync(loanId, rebuilt.AggregateVersion, rebuilt.Contract, rebuilt.Servicing, ct).ConfigureAwait(false);
+        }
+        catch (DirectLendingCommandException exception) when (exception.Error.Code == DirectLendingErrorCode.ConcurrencyConflict)
+        {
+            // Another request stored this or a newer version after the first read. Answer with it.
+            if (await _stateStore.LoadAsync(loanId, ct).ConfigureAwait(false) is { } current)
+                return current;
+            throw;
+        }
+
         return rebuilt;
     }
 

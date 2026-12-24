@@ -802,7 +802,7 @@ public sealed class DirectLendingPostgresIntegrationTests
         }
     }
 
-    private static CreateLoanRequest BuildCreateRequest() =>
+    internal static CreateLoanRequest BuildCreateRequest() =>
         new(
             LoanId: Guid.NewGuid(),
             FacilityName: "Fabrikam Senior Secured Loan",

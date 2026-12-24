@@ -493,13 +493,23 @@ public sealed partial class PostgresDirectLendingStateStore : IDirectLendingStat
             set aggregate_version = excluded.aggregate_version,
                 contract_json = excluded.contract_json,
                 servicing_json = excluded.servicing_json,
-                updated_at = excluded.updated_at;
+                updated_at = excluded.updated_at
+            where {Qualified("loan_state")}.aggregate_version <= excluded.aggregate_version;
             """;
         command.Parameters.AddWithValue("loan_id", loanId);
         command.Parameters.AddWithValue("aggregate_version", nextVersion);
         command.Parameters.AddWithValue("contract_json", JsonSerializer.Serialize(contract, JsonOptions));
         command.Parameters.AddWithValue("servicing_json", JsonSerializer.Serialize(servicing, JsonOptions));
-        await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+
+        // A rebuild reads the history before it writes, so a posting can commit in between. This row
+        // is written first and in the same transaction as every projection, so refusing here keeps
+        // all of them at the newer version.
+        if (await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false) == 0)
+        {
+            throw new DirectLendingCommandException(new DirectLendingCommandError(
+                DirectLendingErrorCode.ConcurrencyConflict,
+                $"Loan '{loanId}' already has a version newer than {nextVersion}. Reload it and try again."));
+        }
     }
 
     private async Task<Guid> AppendEventAsync(

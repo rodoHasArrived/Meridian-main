@@ -388,8 +388,10 @@ public sealed partial class PostgresDirectLendingStateStore
                     description = excluded.description,
                     recorded_at = excluded.recorded_at,
                     posted_at = excluded.posted_at,
-                    status = excluded.status;
+                    status = excluded.status
+                where {Qualified("journal_entry")}.status <> @posted_status;
                 """;
+            insert.Parameters.AddWithValue("posted_status", JournalEntryStatus.Posted.ToString());
             insert.Parameters.AddWithValue("journal_entry_id", entry.JournalEntryId);
             insert.Parameters.AddWithValue("loan_id", (object?)entry.LoanId ?? DBNull.Value);
             insert.Parameters.AddWithValue("accounting_date", entry.AccountingDate);
@@ -401,7 +403,14 @@ public sealed partial class PostgresDirectLendingStateStore
             insert.Parameters.AddWithValue("recorded_at", entry.RecordedAt.UtcDateTime);
             insert.Parameters.AddWithValue("posted_at", (object?)entry.PostedAt?.UtcDateTime ?? DBNull.Value);
             insert.Parameters.AddWithValue("status", entry.Status.ToString());
-            await insert.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            if (await insert.ExecuteNonQueryAsync(ct).ConfigureAwait(false) == 0)
+            {
+                // An outbox delivery whose lease expired can arrive after its draft was posted.
+                // A posted journal is final: keep its header and lines, and answer with them.
+                await transaction.RollbackAsync(ct).ConfigureAwait(false);
+                return await GetJournalEntryAsync(entry.JournalEntryId, ct).ConfigureAwait(false)
+                    ?? throw new InvalidOperationException($"Posted journal '{entry.JournalEntryId}' could not be read back.");
+            }
         }
 
         await using (var delete = connection.CreateCommand())

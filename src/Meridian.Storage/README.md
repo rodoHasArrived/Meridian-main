@@ -1965,6 +1965,8 @@ cash transactions, allocations, fees, projected cash flows, workflow audit, jour
 records, servicer reports, outbox records, and checkpoints use that connection and schema unless a
 legacy `MERIDIAN_DIRECT_LENDING_*` override is explicitly supplied.
 
+A rebuilt loan state is refused with a concurrency conflict when the store already holds a newer
+version, and a posted direct-lending journal is never replaced by a late or repeated draft.
 Direct-lending saves can include projected journals in the loan transaction.
 For a remittance, the same transaction validates and consumes the current claim, applies
 the loan change and persists the event, journal, outbox and owner-unique receipt. A failed
