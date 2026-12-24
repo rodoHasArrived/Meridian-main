@@ -13,6 +13,8 @@ export interface FundFeeTerms {
   ratePercent: number | null;
   yearBasisDays: number | null;
   highWaterMark: number | null;
+  /** The close the mark was measured at. */
+  highWaterMarkDate: string | null;
   hurdleAmount: number | null;
   crystallize: boolean;
   annualAmount: number | null;
@@ -76,6 +78,8 @@ export interface FundFeeScheduleInput extends FundFeeBookScope {
   ratePercent: number | null;
   yearBasisDays: number | null;
   highWaterMark: number | null;
+  /** The close the mark was measured at. */
+  highWaterMarkDate: string | null;
   hurdleAmount: number | null;
   crystallize: boolean;
   annualAmount: number | null;

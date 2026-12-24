@@ -152,7 +152,7 @@ if (-not $SkipSecretScan) {
             -Arguments @("detect", "--source", ".", "--config", ".gitleaks.toml", "--no-banner")
     }
     else {
-        Write-Warning "gitleaks is not installed locally; CI still runs gitleaks/gitleaks-action."
+        Write-Warning "gitleaks is not installed locally; CI's Secret Scan still runs gitleaks."
     }
 }
 
