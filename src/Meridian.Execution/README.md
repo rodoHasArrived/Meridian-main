@@ -297,7 +297,8 @@ sandbox accounts; only in-process paper execution can omit it. At the configured
 limit, fully processed fills and definitive rejections without a broker identity become compact
 durable tombstones before their full state and sidecars are removed. These identities remain
 reserved across restart and duplicate callbacks cannot be adopted as new external fills. Version 1
-and 2 recovery files remain readable; new writes use version 3. Active orders, ambiguous
+and 2 recovery files remain readable; new writes use version 3, which older builds refuse (see
+[rolling back](../../docs/operators/operator-runbook.md#rolling-back-a-host-with-retained-broker-orders)). Active orders, ambiguous
 outcomes, pending fill handoffs, and cancelled/expired orders retain their complete evidence for
 recovery and may exceed the display-cache limit. The permanent minimal identity index is not expired.
 

@@ -757,6 +757,34 @@ For problems that did not arrive as an alert:
 | Backfill gaps remain after recovery | [Provider Backfill Operations](./provider-backfill-operations.md) |
 | Need to review what a cancel-all or kill-switch sweep did | [Cancel-all incident review](#cancel-all-incident-review) |
 
+## Rolling back a host with retained broker orders
+
+The broker recovery state is `<data-root>/execution/<gateway>/broker-orders.json` plus the
+`broker-orders.json.journal-<number>` file it names. The snapshot is version 3. A build that reads only
+versions 1 and 2 refuses it and does not start with that gateway. The refusal is deliberate: the older
+build cannot read the journal, which may hold orders the snapshot does not.
+
+**There is no supported way to convert the state back to version 2.** Do not work around the refusal:
+
+- **Do not change the version number in the file.** The older build would start without every order that
+  is only in the journal.
+- **Do not move, rename or delete the file.** The older build would start with no retained orders.
+- **Do not restore an older copy of the snapshot.** It is missing everything recorded since.
+
+In each case an order the broker already accepted can be unknown to the host, and its client order ID
+could be used again.
+
+**Immediate actions**
+
+1. Go back to the newer build. It reads its own state and versions 1 and 2.
+2. If the newer build cannot run, keep broker order submission stopped and copy the snapshot and every
+   journal file together, from a stopped host.
+3. Escalate. Resume on an older build only after every open and recent order has been checked at the
+   broker, and record who accepted the loss of the retained identities.
+
+**Before upgrading,** stop the host and copy the recovery directory. That copy is safe to restore only if no
+broker order was submitted, filled or changed after the upgrade.
+
 ## Cancel-all incident review
 
 Every OMS cancel-all sweep (including kill-switch sweeps) is assigned an incident ID and its
