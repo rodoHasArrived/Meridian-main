@@ -79,6 +79,8 @@ explains the other paths.
 | `PaperTrading:StockSplits` | Applies Security Master splits to open paper positions | Off. Mergers, spin-offs and dividends are not applied |
 | `PaperTrading:FuturesSettlement` | Daily variation-margin settlement of paper futures | Off. It also needs a mark price source. A pass settles at most the last 5 closed days per position |
 | `Strategies:CoveredCall` | Limits for covered-call backtests | 3 concurrent runs, 80 strikes per expiration, results cached for 30 minutes |
+| `Risk:DailyLossLimit` | Pre-trade daily loss limit: `MaxDailyLoss` in the book's reporting currency, measured as the change in account equity (live marks, net of costs) since the trading-day anchor | Unset, so the rule approves every order. When set, orders that open or increase exposure are refused with `DAILY_LOSS_LIMIT_REACHED` once the loss reaches the limit; confirmed reductions still pass. Must be positive |
+| `Strategies:Promotion:CoolingOff` | Wait between a strategy artifact's latest change and a live promotion approval | `LivePeriod` is 24 hours; `0` disables it; at most 90 days. Paper approvals are unaffected. A live approval inside the window is refused with `PROMOTION_COOLING_OFF` |
 
 ### Accounting, reconciliation and reporting
 
@@ -100,6 +102,7 @@ explains the other paths.
 | `Plaid:FinancialSync:Bindings` | Which tenant and account each linked bank item belongs to | None. An incomplete binding is refused. See [Plaid provider operations](../operators/plaid-provider-operations.md) |
 | `DataSources:Sources:nyse:NYSE`, or `NYSE` | NYSE connection options | — |
 | `ProviderQuotas:AlphaVantage`, `ProviderQuotas:TwelveData` | Request budgets for your vendor plan | Free-plan limits. See [Provider administrator budgets](../operators/provider-backfill-operations.md#provider-administrator-budgets) |
+| `ProviderDiscrepancyRetention` | Durable retention of live cross-provider price disagreements and the window an order's dispatch annotation consults | On; 7 days of files, 200,000 records per UTC day, at most one record per symbol, field and provider pair each 1,000 ms, a 60 second dispute window. Records past the caps are dropped and counted. Evidence only: no order is refused because of a dispute |
 | `DataQuery` | Limits for the SQL query workbench | On; 10,000 rows, 30 seconds, 512 MB, 2 threads. Results are kept for 30 minutes |
 | `DataReplacementCost` | Rate card for the estimated cost of rebuying stored data | List-price assumptions last checked on 2026-07-01, not a quote |
 | `QuantLab`, `QuantScript` | Script execution in the browser, and its worker limits | `QuantLab:Enabled` is `false` and production postures refuse it. In `QuantScript`, `EnableUnsafeScripts` is `false`; that check is advisory and is **not** a sandbox |
