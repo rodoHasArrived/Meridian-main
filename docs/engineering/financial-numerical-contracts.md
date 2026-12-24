@@ -75,10 +75,17 @@ Saved asset and liability runs are not recalculated and stay readable. Comparing
 correction with one saved after it can report such a loan as a liability revision, although its terms
 did not change. The builder version is the same in both.
 
-`ArrangementAmortizedCostPreview` refuses a schedule when the last period would have to absorb more
-than one minor unit for each period, plus one. It takes that unit from the shared rule. Until December
-2026 it used 0.01 for CLF and UYW instead of 0.0001, so it could show a schedule in those currencies
-that it would refuse in any other.
+`ArrangementAmortizedCostPreview` discounts the later payments at full precision to get the carrying
+amount on each payment date, then rounds it once to the shared minor unit. A period's interest is the
+closing amount plus cash less the opening amount, so rounding does not build up. Each period is checked
+against the yield to within about two minor units at ordinary yields. A loan at par with one coupon and
+no deferred fee stays at its contractual principal and amortizes nothing.
+
+Until December 2026 it rounded each period's interest and rolled the rounded balance forward. That
+compounds rounding at the loan's yield, in every currency. Most loans moved by a few minor units, but
+a long loan at a high rate could end whole currency units out. The last period absorbed it, or the
+schedule was refused with `ScheduleDoesNotReconcile`. The yield and the totals are the same under both
+methods. Rows can differ, and previews are never saved.
 
 ## Percentage-of-par quotation
 

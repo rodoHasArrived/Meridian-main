@@ -3,7 +3,7 @@
 // Trading ticket uses) what the order would do, binds the preview to one client order id, and
 // lets the operator acknowledge only a current, submittable preview. Split from
 // live-quotes-screen.quick-trade.ts (ADR-017 no-new-god-file ratchet).
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { isOrderImpactForDraft, type ServerOrderPreview } from "@/lib/api/execution-workflows.api";
 import type { OrderSubmitRequest } from "@/types";
@@ -128,5 +128,8 @@ export function useQuickTradePreview({
               : !preview.canSubmit ? "Execution controls would refuse this order. Review the failed checks."
                 : null);
 
-  return { preview, loading, error, expired, clientOrderId, blockedReason, renew };
+  return useMemo(
+    () => ({ preview, loading, error, expired, clientOrderId, blockedReason, renew }),
+    [blockedReason, clientOrderId, error, expired, loading, preview, renew]
+  );
 }
