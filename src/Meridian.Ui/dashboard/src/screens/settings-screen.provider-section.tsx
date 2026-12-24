@@ -18,6 +18,7 @@ import type { FeatureCapabilitySettingsResponse, ProviderIntegrationQuarantinedR
 import { ArrowRight, MonitorCheck, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { ConnectionLastWorkedPanel } from "./settings-connection-last-worked-panel";
 import { ManifestConnectionsPanel } from "./settings-manifest-connections-panel";
 import { OwnedProviderCredentialPanel } from "./settings-owned-provider-credentials";
 import type { ProviderOpenApiImportState, ProviderRuntimeEvidenceState, ProviderRuntimePhase } from "./settings-provider-integration";
@@ -817,7 +818,10 @@ export function SettingsProviderSection({ requestedConnectionId, vm, showProvide
             )}
           </section>
         ))}
-        {showProviderSetupControls && inlineProviderManagementEnabled && session && !scopedSetup ? <ManifestConnectionsPanel /> : null}
+        {showProviderSetupControls && inlineProviderManagementEnabled && session && !scopedSetup ? <>
+          <ConnectionLastWorkedPanel />
+          <ManifestConnectionsPanel />
+        </> : null}
         </div>
       </CardContent>
     </Card>
