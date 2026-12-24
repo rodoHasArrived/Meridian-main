@@ -176,7 +176,8 @@ public sealed partial class BacktestEngine(
             {
                 ResearchWorkingSet = workingSetEvidence,
                 ProviderProvenance = ResearchProviderProvenance.Create(request, startedUtc, DateTimeOffset.UtcNow,
-                    preflightEnabled: backtestPreflightService is not null, corporateActionsApplied: false)
+                    preflightEnabled: backtestPreflightService is not null, corporateActionsApplied: false,
+                    datasetIdentity: workingSetEvidence?.DatasetIdentity)
             };
             return await AttachCoverageAsync(empty, inputEvidence, ct).ConfigureAwait(false);
         }
@@ -530,7 +531,8 @@ public sealed partial class BacktestEngine(
             ProviderProvenance = ResearchProviderProvenance.Create(request, startedUtc, DateTimeOffset.UtcNow, sourceCounts,
                 preflightEnabled: backtestPreflightService is not null,
                 corporateActionsApplied: rawCanonical || portfolioActionAccounting ||
-                    (request.AdjustForCorporateActions && corporateActionAdjustment is not null))
+                    (request.AdjustForCorporateActions && corporateActionAdjustment is not null),
+                datasetIdentity: workingSetEvidence?.DatasetIdentity)
         };
         return await AttachCoverageAsync(result, inputEvidence, ct, securityInputs).ConfigureAwait(false);
     }

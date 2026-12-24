@@ -230,7 +230,7 @@ public sealed class StrategyBuilderEvidenceService(
                     var response = await research.WalkForwardAsync(
                         new StrategyBuilderWalkForwardRequest(
                             backtest, request.Parameters, request.TrainingDays, request.TestDays, request.StepDays,
-                            request.AnchoredTraining, request.Objective), ct).ConfigureAwait(false);
+                            request.AnchoredTraining, request.Objective, request.EmbargoDays), ct).ConfigureAwait(false);
                     error = response.Windows switch
                     {
                         null => response.Error ?? "The walk-forward study produced no result.",
@@ -251,7 +251,7 @@ public sealed class StrategyBuilderEvidenceService(
                                 response.Windows.Count(window => window.Test is { Summary.TradingDays: > 0 }),
                                 response.OutOfSampleNetPnl, response.OutOfSampleRuleContribution, response.OutOfSampleClosedTrades,
                                 response.OutOfSampleWinRate, response.MeanTrainObjective, response.MeanTestObjective)
-                            { Diagnostics = response.Diagnostics }
+                            { Diagnostics = response.Diagnostics, EmbargoDays = request.EmbargoDays }
                         };
                     }
 

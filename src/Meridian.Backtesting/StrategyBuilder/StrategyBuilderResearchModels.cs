@@ -288,6 +288,7 @@ public sealed record StrategyBuilderSweepResponse(
 /// <param name="StepDays">Calendar days between windows; 0 means the test length.</param>
 /// <param name="AnchoredTraining">When true, every training period starts at the window's start.</param>
 /// <param name="Objective">What training selects on and testing reports.</param>
+/// <param name="EmbargoDays">Calendar days left unused between each training period and its test period.</param>
 public sealed record StrategyBuilderWalkForwardRequest(
     StrategyBuilderBacktestRequest? Backtest,
     IReadOnlyList<StrategyBuilderParameterRange>? Parameters,
@@ -295,7 +296,8 @@ public sealed record StrategyBuilderWalkForwardRequest(
     int TestDays,
     int StepDays = 0,
     bool AnchoredTraining = false,
-    StrategyBuilderObjective Objective = StrategyBuilderObjective.RuleContribution);
+    StrategyBuilderObjective Objective = StrategyBuilderObjective.RuleContribution,
+    int EmbargoDays = 0);
 
 /// <summary>One train-then-test step.</summary>
 /// <param name="Index">Position in the walk.</param>

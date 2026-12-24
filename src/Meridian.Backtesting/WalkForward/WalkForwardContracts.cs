@@ -55,6 +55,14 @@ public sealed class WalkForwardRequest
     /// </summary>
     public bool AnchoredTraining { get; init; }
 
+    /// <summary>
+    /// Calendar days left unused between each training window's end and its test window's start
+    /// (an embargo). Use at least the strategy's holding period or longest signal lookback so a
+    /// position or rolling series formed in training does not carry into the test window. Zero
+    /// (default) keeps the windows adjacent.
+    /// </summary>
+    public int EmbargoDays { get; init; }
+
     /// <summary>Ranking metric for training-window parameter selection.</summary>
     public WalkForwardObjective Objective { get; init; } = WalkForwardObjective.SharpeRatio;
 

@@ -282,15 +282,16 @@ public sealed partial class StrategyBuilderResearchService(StrategyBuilderBackte
         var (grid, gridError) = BuildGrid(backtest.Definition!, request.Parameters);
         if (gridError is not null)
             return new StrategyBuilderWalkForwardResponse(validation, request.Objective, Error: gridError);
-        if (request.TrainingDays < 1 || request.TestDays < 1 || request.StepDays < 0)
-            return new StrategyBuilderWalkForwardResponse(validation, request.Objective, Error: "Training and test periods must be at least one day, and the step cannot be negative.");
+        if (request.TrainingDays < 1 || request.TestDays < 1 || request.StepDays < 0 || request.EmbargoDays < 0)
+            return new StrategyBuilderWalkForwardResponse(validation, request.Objective, Error: "Training and test periods must be at least one day, and the step and embargo cannot be negative.");
         if (request.StepDays > 0 && request.StepDays < request.TestDays)
             return new StrategyBuilderWalkForwardResponse(validation, request.Objective, Error: "A step shorter than the test period would make test periods overlap and count days twice.");
         if (backtest.To < backtest.From)
             return new StrategyBuilderWalkForwardResponse(validation, request.Objective, Error: "The end date is before the start date.");
 
         var windows = WalkForwardService.BuildWindows(
-            backtest.From, backtest.To, request.TrainingDays, request.TestDays, request.StepDays, request.AnchoredTraining);
+            backtest.From, backtest.To, request.TrainingDays, request.TestDays, request.StepDays, request.AnchoredTraining,
+            request.EmbargoDays);
         if (windows.Count == 0)
             return new StrategyBuilderWalkForwardResponse(validation, request.Objective, Error: "The window is too short for one training period followed by a test period.");
         if ((long)windows.Count * (grid.Count + 1) > MaxWalkForwardRuns)
