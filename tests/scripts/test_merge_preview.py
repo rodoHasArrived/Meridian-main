@@ -99,6 +99,16 @@ class MergePreviewTests(unittest.TestCase):
         self.assertEqual(report["mergePreview"]["checks"][0]["origin"], "base")
         self.assertEqual(checks[0]["status"], "attention")
 
+    def test_new_violation_is_reported_even_when_the_base_already_fails_the_check(self):
+        self.write("src/Ledger/Mine.cs", "// x\n" * 12)
+        self.commit("a second long file")
+        self.on_main("src/Ledger/Posting.cs", "// x\n" * 12)
+        report, checks = self.checks()
+        item = report["mergePreview"]["checks"][0]
+        self.assertEqual((item["origin"], item["baseAlsoFails"]), ("branch", True))
+        self.assertEqual(item["lines"], ["- NEW god file: src/Ledger/Mine.cs"])
+        self.assertEqual(checks[0]["status"], "blocked")
+
     def test_break_on_the_branch_alone(self):
         self.write("src/Ledger/Posting.cs", "// x\n" * 12)
         self.commit("too long")

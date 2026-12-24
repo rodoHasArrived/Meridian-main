@@ -125,6 +125,23 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual(triage.compare_step(own, other(file="src/Other/File.cs")), "different")
         self.assertIsNone(triage.compare_step(own, None))
 
+    def test_partly_shared_findings_are_not_the_same_failure(self):
+        own = {"kind": "finding", "lines": ["FAILED:", "- src/A.cs is too long", "- src/Mine.cs is too long"]}
+        self.assertEqual(triage.compare_step(own, {"kind": "finding", "lines": ["FAILED:", "- src/A.cs is too long"]}), "different")
+        self.assertEqual(triage.compare_step({**own, "lines": own["lines"][:2]}, own), "same")
+
+    def test_control_characters_cannot_disguise_a_log_line(self):
+        text = "a\x1b]0;title\x07b\rc\x08d\x9b2Je\u202ef\x1b[31mg\tz"
+        self.assertEqual(triage.printable(text), "abcd2Jefg\tz")
+        self.assertEqual(ci.redact("x\r\x1b]0;t\x07y\nz", {}), "xy\nz")
+
+    def test_a_forks_main_is_not_this_repositorys_main(self):
+        fork = {"id": 2, "head_branch": "main", "event": "pull_request", "created_at": "2026-12-23T00:00:00Z"}
+        near = {"id": 3, "head_branch": "claude/b", "created_at": "2026-12-23T01:00:00Z"}
+        own = {"id": 9, "headBranch": "claude/mine", "createdAt": "2026-12-23T01:00:00Z"}
+        self.assertEqual([r["id"] for r in triage.candidate_runs([fork, near], own, 5)], [3, 2])
+        self.assertNotEqual(triage.branch_label(fork), "main")
+
     def test_verdicts(self):
         main = {"conclusion": "success", "createdAt": "2026-12-24T00:00:00Z"}
         on_main = [{"branch": "main", "createdAt": "2026-12-23T00:00:00Z"}]
@@ -159,8 +176,8 @@ class FakeClient:
                 {"id": 11, "head_branch": "main", "created_at": "2026-12-23T11:00:00Z"},
                 {"id": 12, "head_branch": "claude/other", "created_at": "2026-12-23T13:00:00Z"}]}
         if "branch=main" in path:
-            return {"workflow_runs": [{"id": 90, "conclusion": "cancelled", "head_sha": "c" * 40, "created_at": "2026-12-24T02:00:00Z"},
-                                      {"id": 91, "conclusion": self.main_now, "head_sha": "a" * 40, "created_at": "2026-12-24T01:00:00Z"}]}
+            return {"workflow_runs": [{"id": 90, "head_branch": "main", "conclusion": "cancelled", "head_sha": "c" * 40, "created_at": "2026-12-24T02:00:00Z"},
+                                      {"id": 91, "head_branch": "main", "conclusion": self.main_now, "head_sha": "a" * 40, "created_at": "2026-12-24T01:00:00Z"}]}
         if "/jobs?" in path:
             return {"jobs": [job(int(path.split("/runs/")[1].split("/")[0]))]}
         raise AssertionError(path)
@@ -288,6 +305,17 @@ class ExplainAndCompareTests(unittest.TestCase):
                 path.write_text(content, encoding="utf-8")
             report = ci.analyse(ci.collect_dir(Path(tmp)), self.root, fresh=True)
         self.assertIn("error CS0246", report["steps"][0]["diagnostic"]["lines"][0])
+
+    def test_slow_downloads_are_reported_not_raised(self):
+        client = ci.GitHub.__new__(ci.GitHub)
+        client.repo, client._overlap = "synthetic/meridian", mock.Mock(_redact=lambda text: text)
+        client._source = mock.Mock(gh="gh-fake", token=None)
+        with mock.patch.object(ci.subprocess, "run", side_effect=ci.subprocess.TimeoutExpired("gh", 1)):
+            with self.assertRaises(ci.GitHubUnavailable):
+                client.job_log(5)
+            with self.assertRaises(ci.GitHubUnavailable):
+                client.download(5, self.root / "a.zip")
+        self.assertFalse((self.root / "a.zip").exists())
 
     def test_token_is_not_forwarded_to_the_log_host(self):
         client = ci.GitHub.__new__(ci.GitHub)

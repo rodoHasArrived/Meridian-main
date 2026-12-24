@@ -36,8 +36,24 @@ _BENIGN = re.compile(r"stale-warning|\bpassed\b|\b0 (?:failed|error)|(?:failures
 _BULLET = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+\S")
 
 
+# What remains after ANSI colour codes: other control characters and text-direction overrides, which
+# could make a log line look like this tool's own output in a terminal.
+_CONTROL = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]")
+
+
+def printable(text: str) -> str:
+    """Text without terminal control sequences; tabs and newlines stay."""
+    return _CONTROL.sub("", _ANSI.sub("", text))
+
+
 def strip_line(line: str) -> str:
-    return _ANSI.sub("", _TIMESTAMP.sub("", line)).rstrip()
+    return printable(_TIMESTAMP.sub("", line)).rstrip()
+
+
+def branch_label(run: dict) -> str:
+    """The run's branch; a pull request from a fork's own `main` is not this repository's `main`."""
+    name = str(run.get("head_branch"))
+    return "main (pull request)" if name == "main" and run.get("event") == "pull_request" else name
 
 
 def step_section(log: str, name: str, known_steps: set[str] | frozenset[str] = frozenset(),
@@ -203,9 +219,16 @@ def compare_step(own: dict, other: dict | None) -> str | None:
     if own["kind"] == "compile":
         def keys(diagnostic: dict) -> set[tuple]:
             return {(e["path"], e["code"], e["message"]) for e in diagnostic["errors"]}
-        return "same" if keys(own) & keys(other) else "different"
-    shared = {_normal(line) for line in own["lines"] if is_specific(line)} & {_normal(line) for line in other["lines"]}
-    return "same" if shared else "different"
+        return "same" if keys(own) <= keys(other) else "different"
+    # Every finding must recur: one shared finding would hide those only this run has.
+    named = {_normal(line) for line in own["lines"] if is_specific(line)}
+    return "same" if named and named <= {_normal(line) for line in other["lines"]} else "different"
+
+
+def new_findings(lines: list[str], known: list[str]) -> list[str]:
+    """The findings in `lines` that `known` does not have, ignoring counts."""
+    seen = {_normal(line) for line in known}
+    return [line for line in lines if _normal(line) not in seen]
 
 
 def is_specific(line: str) -> bool:
@@ -223,12 +246,12 @@ def candidate_runs(runs: list[dict], own: dict, limit: int) -> list[dict]:
             continue
         if run.get("head_branch") == own.get("headBranch"):
             continue
-        pool.append((run.get("head_branch") != "main", abs(created - moment), run))
+        pool.append((branch_label(run) != "main", abs(created - moment), run))
     pool.sort(key=lambda item: item[:2])
     chosen: list[dict] = []
     per_branch: dict[str, int] = {}
     for _, _, run in pool:
-        branch = str(run.get("head_branch"))
+        branch = branch_label(run)
         if per_branch.get(branch, 0) >= (3 if branch == "main" else 1):
             continue
         per_branch[branch] = per_branch.get(branch, 0) + 1
