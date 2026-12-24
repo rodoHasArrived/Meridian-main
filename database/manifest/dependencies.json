@@ -30040,6 +30040,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunActivityDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StrategyRunApprovedDeploymentDto"
     },
     {
@@ -30239,6 +30245,30 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StrategyRunMode"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunMonitoringDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunMonitoringFindingDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunMonitoringTokens"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunObservationDto"
     },
     {
       "kind": "contract-set-member",
@@ -30461,6 +30491,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StrategyRunTimelineProjection"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunToleranceReadingDto"
     },
     {
       "kind": "contract-set-member",
@@ -76323,6 +76359,42 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyRunMonitoringDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunActivityDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyRunMonitoringDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunBehaviourMeasureDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyRunMonitoringDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunBehaviourWindowDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyRunMonitoringDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunMonitoringFindingDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyRunMonitoringDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunObservationDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyRunMonitoringDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunToleranceReadingDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StrategyRunPortfolioStudyDto",
       "target": "contract:Meridian.Contracts.Workstation.StrategyRunPortfolioCashDto"
     },
@@ -76499,6 +76571,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StrategyRunReviewQueueDto",
       "target": "contract:Meridian.Contracts.Workstation.StrategyRunReviewQueueItemDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyRunReviewQueueItemDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunMonitoringFindingDto"
     },
     {
       "kind": "contract-reference",
@@ -120769,6 +120847,12 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRunActivityDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRunActivityDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.StrategyRunApprovedDeploymentDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.StrategyRunApprovedDeploymentDto"
@@ -120970,6 +121054,30 @@
       "id": "contract:Meridian.Contracts.Workstation.StrategyRunMode",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.StrategyRunMode"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRunMonitoringDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRunMonitoringDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRunMonitoringFindingDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRunMonitoringFindingDto"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRunMonitoringTokens",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRunMonitoringTokens"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRunObservationDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRunObservationDto"
     },
     {
       "classification": "record",
@@ -121192,6 +121300,12 @@
       "id": "contract:Meridian.Contracts.Workstation.StrategyRunTimelineProjection",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.StrategyRunTimelineProjection"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRunToleranceReadingDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRunToleranceReadingDto"
     },
     {
       "classification": "record",
