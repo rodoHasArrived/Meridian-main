@@ -6,6 +6,7 @@ using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using AppBackfillRequest = Meridian.Application.Backfill.BackfillRequest;
+using BackfillCoordinator = Meridian.Application.Backfill.BackfillCoordinator;
 using Meridian.Contracts.Backfill;
 
 namespace Meridian.Ui.Shared.Endpoints;

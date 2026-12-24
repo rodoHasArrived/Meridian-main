@@ -41,7 +41,15 @@ public enum ProviderCapabilityKind : byte
     MarginAndFinancing = 24,
 
     /// <summary>Stock-borrow or lending terms as the institution reports them. Declared and reported only; nothing is routed by it.</summary>
-    SecuritiesBorrow = 25
+    SecuritiesBorrow = 25,
+
+    TaxLots = 26,
+    Documents = 27,
+
+    /// <summary>Asks the institution to price or check an order without placing it.</summary>
+    OrderPreview = 28,
+    OrderCancellation = 29,
+    OrderStatus = 30
 }
 
 /// <summary>
@@ -90,7 +98,12 @@ public static class ProviderSafetyModes
             ProviderCapabilityKind.AccountPositions or
             ProviderCapabilityKind.CashTransactions or
             ProviderCapabilityKind.BankStatements or
-            ProviderCapabilityKind.PnLStream ||
+            ProviderCapabilityKind.PnLStream or
+            ProviderCapabilityKind.TaxLots or
+            ProviderCapabilityKind.Documents or
+            ProviderCapabilityKind.OrderPreview or
+            ProviderCapabilityKind.OrderCancellation or
+            ProviderCapabilityKind.OrderStatus ||
             IsReportedOnly(capability);
 
     /// <summary>
@@ -323,12 +336,18 @@ public sealed record ProviderSafetyPolicy(
             ProviderCapabilityKind.PnLStream or
             ProviderCapabilityKind.SettlementStatus or
             ProviderCapabilityKind.MarginAndFinancing or
-            ProviderCapabilityKind.SecuritiesBorrow
+            ProviderCapabilityKind.SecuritiesBorrow or
+            ProviderCapabilityKind.TaxLots or
+            ProviderCapabilityKind.Documents or
+            ProviderCapabilityKind.OrderPreview or
+            ProviderCapabilityKind.OrderCancellation or
+            ProviderCapabilityKind.OrderStatus
                 => new ProviderSafetyPolicy(
                     capability,
                     ProviderSafetyMode.NoAutomaticFailover,
                     RequireExplicitBinding: true,
-                    RequireProductionReady: capability is ProviderCapabilityKind.OrderExecution or ProviderCapabilityKind.BankStatements),
+                    RequireProductionReady: capability is ProviderCapabilityKind.OrderExecution or
+                        ProviderCapabilityKind.OrderCancellation or ProviderCapabilityKind.BankStatements),
 
             ProviderCapabilityKind.ReconciliationFeed
                 => new ProviderSafetyPolicy(

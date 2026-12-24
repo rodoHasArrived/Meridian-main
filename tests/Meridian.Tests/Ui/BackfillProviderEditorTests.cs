@@ -7,7 +7,7 @@ using Meridian.Application.Scheduling;
 using Meridian.Tests.Application.Backfill;
 using BackfillRoutingRuntime = Meridian.Application.Backfill.BackfillRoutingRuntime;
 using WorkstationBackfillQueue = Meridian.Application.Backfill.WorkstationBackfillQueue;
-using CoreCoordinator = Meridian.Application.Backfill.BackfillCoordinator;
+using BackfillCoordinator = Meridian.Application.Backfill.BackfillCoordinator;
 using CoreStore = Meridian.Application.UI.ConfigStore;
 using Meridian.Identity;
 using Meridian.Identity.Auth;
@@ -238,14 +238,13 @@ public sealed class BackfillProviderEditorTests
             });
             builder.Services.AddSingleton<BackfillRoutingRuntime>();
             builder.Services.AddHostedService(sp => sp.GetRequiredService<BackfillRoutingRuntime>());
-            builder.Services.AddSingleton(sp => new CoreCoordinator(sp.GetRequiredService<CoreStore>(),
+            builder.Services.AddSingleton(sp => new BackfillCoordinator(sp.GetRequiredService<CoreStore>(),
                 sp.GetRequiredService<ProviderRegistry>(), routingRuntime: sp.GetRequiredService<BackfillRoutingRuntime>()));
-            builder.Services.AddSingleton(sp => new BackfillCoordinator(sp.GetRequiredService<CoreCoordinator>()));
             builder.Services.AddSingleton(new BackfillExecutionHistory(Path.Combine(root, "queue.json")));
             builder.Services.AddSingleton<WorkstationBackfillQueue>();
         }
         else
-            builder.Services.AddSingleton<BackfillCoordinator>();
+            builder.Services.AddSingleton(_ => new BackfillCoordinator(new CoreStore(path)));
         var app = builder.Build();
         app.Use(async (context, next) =>
         {

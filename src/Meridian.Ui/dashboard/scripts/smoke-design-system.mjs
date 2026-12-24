@@ -34,13 +34,30 @@ const report = { sourceRoot, url: base, browser: "Chromium / Playwright", eviden
 await mkdir(output, { recursive: true });
 const browser = await chromium.launch(chromiumLaunchOptions());
 const pendingResponses = [];
-let fixtureServer = false;
-// Known gaps observed on the unchanged fixture-only baseline. A live server is
-// never allowed this exception; successful fixture-provenance headers prove scope.
-const knownFixtureGaps = new Set([
-  // Large composite projections with no synthetic fixture yet (issue #3510).
-  "/api/workstation/operations/financial-operations-command-center"
-]);
+// Prove the server is fixture-only before any page loads: the shell's first request is the operator
+// check, and synthetic support data must never be offered to a connected server.
+const provenance = await fetch(new URL("/api/risk/escalations", origin));
+let fixtureServer = provenance.headers.get("x-meridian-dev-fixture") === "true";
+// Requests the fixture server may leave unanswered, each with its reason. Any other 501 fails the
+// run. A live server is never allowed this exception; fixture-provenance headers prove scope.
+const hostOnly = "Reports the running host's own state; a sample would read as a real one.";
+const knownFixtureGaps = [
+  ["GET", /^\/api\/workstation\/operations\/financial-operations-command-center$/,
+    "Composite of close, continuity, reconciliation and reporting decisions; a sample would have to invent cross-domain readiness."],
+  ["GET", /^\/api\/config\/changes$/, `Saved-versus-applied settings. ${hostOnly}`],
+  ["GET", /^\/api\/health\/events$/, `Service alerts. ${hostOnly}`],
+  ["GET", /^\/api\/quality\/drops$/, `Dropped-event counters. ${hostOnly}`],
+  ["GET", /^\/api\/providers\/capabilities$/, `Capabilities declared by the installed providers. ${hostOnly}`],
+  ["GET", /^\/api\/workstation\/setup-assistant(\/page-readiness)?$/, `Setup and page readiness. ${hostOnly}`],
+  ["GET", /^\/api\/security-master\/corporate-actions\/calendar$/,
+    "Election deadlines for the current week, read as one retained revision; a sample could be mistaken for a real deadline."],
+  ["GET", /^\/api\/workstation\/accounting\/receipt-queue\/runs$/,
+    "Retained cash receipts for one ledger book; its client never accepts sample evidence."],
+  ["POST", /^\/api\/workstation\/operator\/visits\/[^/]+$/,
+    "Records a visit. Fixtures never answer a write."]
+];
+const gapReasonFor = (method, pathname) =>
+  knownFixtureGaps.find(([gapMethod, pattern]) => gapMethod === method && pattern.test(pathname))?.[2];
 // Paths that have a fixture. A 501 on one of these is a regression, never an accepted gap.
 const servedFixturePaths = [
   "/api/workstation/operator/scope-preference", "/api/risk/escalations",
@@ -48,6 +65,10 @@ const servedFixturePaths = [
   "/api/providers/capability-matrix", "/api/security-master/corporate-actions/inbox",
   "/api/security-master/quality-report/latest", "/api/workstation/reconciliation/queue-status",
   "/api/workstation/reconciliation/cases", "/api/workstation/reconciliation/break-queue/taxonomy",
+  "/api/portfolio/cash-ladder", "/api/portfolio/classifications", "/api/portfolio/watch-conditions",
+  "/api/portfolio/classifications/sample-sleeves/exposure",
+  "/api/providers/instrument-availability",
+  "/api/ledger/close-management/period-plan/79f1f386-0bb1-4aef-9a85-fb9d6de8e1f6",
   "/api/workstation/reconciliation/statement-runs/run-42/validation",
   "/api/workstation/reconciliation/statement-runs/run-42/breaks"
 ];
@@ -75,17 +96,16 @@ async function monitor(page) {
     if (!isCanceledApiRequest(request)) report.assetFailures.push(`${request.url()}: ${request.failure()?.errorText}`);
   });
   page.on("response", response => {
+    if (response.headers()["x-meridian-smoke-forced-error"] === "true") return;
     if (response.headers()["x-meridian-dev-fixture"] === "true") fixtureServer = true;
     if (response.status() < 400) return;
     pendingResponses.push((async () => {
       const url = new URL(response.url());
-      const body = await response.json().catch(() => null);
-      const declaredFixtureGap = body?.mode === "fixture-only" && body?.title === "Development fixture unavailable";
-      const baselineFixtureGap = fixtureServer && (knownFixtureGaps.has(url.pathname) || /^\/api\/ledger\/close-management\/period-plan\/[^/]+$/.test(url.pathname));
+      const gapReason = fixtureServer && gapReasonFor(response.request().method(), url.pathname);
       if (response.status() === 501 && fixtureServer && hasFixture(response.request().method(), url.pathname)) {
         report.assetFailures.push(`Fixture regression: ${response.request().method()} ${url.pathname} returned 501`);
-      } else if (url.pathname.startsWith("/api/") && response.status() === 501 && (declaredFixtureGap || baselineFixtureGap)) {
-        report.fixtureLimitations.push({ method: response.request().method(), path: url.pathname });
+      } else if (response.status() === 501 && gapReason) {
+        report.fixtureLimitations.push({ method: response.request().method(), path: url.pathname, reason: gapReason });
       } else report.assetFailures.push(`HTTP ${response.status()}: ${response.url()}`);
     })());
   });
@@ -110,9 +130,8 @@ async function portfolioProofRecord(page) {
   await ready(page, "Portfolio");
   await page.getByRole("region", { name: "Portfolio workbench context", exact: true })
     .getByRole("heading", { name: "Holdings", exact: true }).waitFor();
-  const summary = page.getByText("Retained run records and evidence · separate from current holdings", { exact: true });
-  const disclosure = summary.locator("xpath=parent::details");
-  if (await disclosure.getAttribute("open") === null) await summary.click();
+  // Retained run records are a separate source from the live holdings shown first.
+  await page.getByLabel("Position source", { exact: true }).selectOption("retained");
   const explorer = page.getByRole("region", { name: "Portfolio Explorer", exact: true });
   await explorer.getByRole("heading", { name: "Portfolio Explorer", exact: true }).waitFor();
   await explorer.getByText("Demo portfolio data and Mean Reversion FX evidence are ready for review.", { exact: true }).waitFor();
@@ -205,6 +224,60 @@ async function scan(page, label) {
   }
 }
 
+async function cashLadder(theme) {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, colorScheme: theme, reducedMotion: "reduce" });
+  await monitor(page);
+  await page.addInitScript(({ key, theme }) => localStorage.setItem(key, theme), { key: appearanceKey, theme });
+  await page.goto(`${base}/portfolio/cash-ladder`);
+  const screen = page.getByTestId("cash-ladder-screen");
+  await screen.getByRole("group", { name: /^Portfolio cash ladder: stacked projected flows/ }).waitFor();
+  await page.waitForLoadState("networkidle");
+  const liquidity = screen.getByRole("region", { name: "Daily liquidity", exact: true });
+  assert.match(await liquidity.innerText(), /121,500/, "The populated ladder shows its projected minimum cash");
+  assert.equal(await screen.getByText("Cash ladder unavailable").count(), 0, "A populated ladder shows no error state");
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "Cash ladder: page-level horizontal overflow");
+  const computed = await tokens(page, theme);
+  await screen.getByRole("group", { name: /^Portfolio cash ladder: stacked projected flows/ }).scrollIntoViewIfNeeded();
+  report.checks.push({ case: `cash-ladder-populated-${theme}`, computed, screenshot: await screenshot(page, `after-cash-ladder-${theme}-1440`) });
+  await Promise.all(pendingResponses);
+  await page.close();
+}
+
+async function portfolioTools(theme) {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, colorScheme: theme, reducedMotion: "reduce" });
+  await monitor(page);
+  await page.addInitScript(({ key, theme }) => localStorage.setItem(key, theme), { key: appearanceKey, theme });
+  await page.goto(`${base}/portfolio`);
+  await ready(page, "Portfolio");
+  await page.getByText("Largest holding above 60%").first().waitFor();
+  const scheme = page.locator("select").filter({ has: page.locator("option[value='sample-sleeves']") });
+  await scheme.waitFor();
+  const computed = await tokens(page, theme);
+  await scheme.scrollIntoViewIfNeeded();
+  report.checks.push({ case: `portfolio-tools-populated-${theme}`, computed, screenshot: await screenshot(page, `after-portfolio-tools-${theme}-1440`) });
+  await Promise.all(pendingResponses);
+  await page.close();
+}
+
+async function cashLadderError() {
+  // The ladder has a fixture, so its failure treatment is reached by forcing one response. The
+  // header marks that response as deliberate; every other failure on the page still fails the run.
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, colorScheme: "light", reducedMotion: "reduce" });
+  await monitor(page);
+  await page.route(url => url.pathname === "/api/portfolio/cash-ladder", route => route.fulfill({
+    status: 501, contentType: "application/json", headers: { "x-meridian-smoke-forced-error": "true" },
+    body: JSON.stringify({ title: "Synthetic smoke failure", status: 501 })
+  }));
+  await page.goto(`${base}/portfolio/cash-ladder`);
+  const screen = page.getByTestId("cash-ladder-screen");
+  await screen.getByText("Cash ladder unavailable").first().waitFor();
+  assert.equal(await screen.getByRole("group", { name: /^Portfolio cash ladder: stacked projected flows/ }).count(), 0, "A failed ladder draws no chart");
+  assert.equal(await screen.getByRole("region", { name: "Daily liquidity", exact: true }).count(), 0, "A failed ladder states no liquidity figure");
+  report.checks.push({ case: "cash-ladder-error-state", screenshot: await screenshot(page, "after-cash-ladder-error-1440") });
+  await Promise.all(pendingResponses);
+  await page.close();
+}
+
 async function nativeAccounting(page) {
   await page.goto(`${base}/accounting/reconciliation`);
   await ready(page, "Accounting");
@@ -279,13 +352,10 @@ try {
       await ready(page, "Trading");
       const computed = await tokens(page, theme);
       const loadedFonts = await fonts(page);
-      const emptyAction = page.getByRole("button", { name: "Choose account", exact: true });
-      const emptyInk = await emptyAction.evaluate(element => {
-        const probe = document.createElement("span"); probe.style.color = "var(--brand-axis)"; document.body.appendChild(probe);
-        const expected = getComputedStyle(probe).color; probe.remove();
-        return { actual: getComputedStyle(element).backgroundColor, expected };
-      });
-      assert.equal(emptyInk.actual, emptyInk.expected, "Empty-state actions use structural ink rather than brand signal");
+      // The account is chosen in the scope bar, so the recovery row states the gap without its own
+      // action. The structural-ink rule for filled actions is asserted on the Accounting page below.
+      await page.getByRole("status", { name: "Brokerage recovery readiness", exact: true }).waitFor();
+      await page.getByText("Account required to trade", { exact: true }).waitFor();
       const tradingScreenshot = await screenshot(page, `after-${theme}-${width}`);
       await page.goto(`${base}/accounting`);
       await ready(page, "Accounting");
@@ -371,12 +441,17 @@ try {
   report.checks.push({ case: "command-palette-keyboard", screenshot: await screenshot(page, "after-preferences-1440") });
   await nativeAccounting(page);
   await page.close();
+  await cashLadder("light");
+  await cashLadder("dark");
+  await portfolioTools("light");
+  await portfolioTools("dark");
+  await cashLadderError();
   await Promise.all(pendingResponses);
   report.fixtureLimitations = [...new Map(report.fixtureLimitations.map(item => [`${item.method} ${item.path}`, item])).values()];
   const expected501s = report.consoleErrors.filter(item => item.text.includes("501 (Not Implemented)"));
   report.unexpectedConsoleErrors = report.consoleErrors.filter(item => !expected501s.includes(item));
   report.accessibilityViolations = report.accessibility.reduce((sum, result) => sum + result.violations.length, 0);
-  assert.equal(report.checks.length, 22, "All twenty-two workstation cases ran");
+  assert.equal(report.checks.length, 27, "All twenty-seven workstation cases ran");
   assert.deepEqual(report.exceptions, [], "No application exceptions");
   assert.deepEqual(report.assetFailures, [], "No missing/failed assets or unexpected API errors");
   assert.deepEqual(report.unexpectedConsoleErrors, [], "No unexpected console errors");

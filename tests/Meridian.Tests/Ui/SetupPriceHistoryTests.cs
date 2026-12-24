@@ -15,6 +15,7 @@ using Meridian.Contracts.Workstation;
 using Meridian.Core.Config;
 using Meridian.Core.Serialization;
 using Meridian.Domain.Events;
+using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Storage;
 using Meridian.Storage.Policies;
 using Meridian.Storage.Services;
@@ -138,40 +139,68 @@ public sealed class SetupPriceHistoryTests
         Research(await service.GetAsync("operator")).HasRegressed.Should().BeTrue();
     }
 
-    [Fact]
-    public async Task ScheduledBackfillBars_WhichReplayRejects_AreNeverCountedAsUsable()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ScheduledBackfillBars_AreCounted_AndABacktestReadsThem(bool retiredForm)
     {
-        using var artifacts = TestArtifactDirectory.Create(nameof(ScheduledBackfillBars_WhichReplayRejects_AreNeverCountedAsUsable));
+        using var artifacts = TestArtifactDirectory.Create(nameof(ScheduledBackfillBars_AreCounted_AndABacktestReadsThem) + retiredForm);
         var root = artifacts.RootPath;
-        await StoredBars.WriteScheduledBackfillAsync(root, "AAPL");
-        SetupPriceHistoryInspector.Inspect(root).State.Should().Be(SetupPriceHistoryState.OtherMarketDataOnly);
-
-        // Readable bars beside them do not help that instrument: replay fails on the first bad file.
-        await StoredBars.WriteAsync(root, "SPY", "stooq", 5);
         await StoredBars.WriteScheduledBackfillAsync(root, "SPY");
-        SetupPriceHistoryInspector.Inspect(root).State.Should().Be(SetupPriceHistoryState.OtherMarketDataOnly);
-        (await RunAsync(root)).Error.Should().Contain("Malformed JSONL record", "this is why setup excludes the file; if replay learns to read it, count it");
+        if (retiredForm)
+        {
+            // Earlier versions stored the bare bar.
+            var bar = new HistoricalBar("SPY", StoredBars.First, 100m, 101m, 99m, 100m, 1_000_000, "stooq", 1);
+            await File.WriteAllTextAsync(
+                Directory.EnumerateFiles(root, "bar_daily_*.jsonl", SearchOption.AllDirectories).Single(),
+                JsonSerializer.Serialize(bar, MarketDataJsonContext.Default.HistoricalBar) + "\n");
+        }
 
-        // An instrument with its own readable directory is unaffected.
-        await StoredBars.WriteAsync(root, "MSFT", "stooq", 5);
         var history = SetupPriceHistoryInspector.Inspect(root);
+
         history.State.Should().Be(SetupPriceHistoryState.DailyBarsStored);
-        history.ExampleSymbols.Should().Equal("MSFT");
-        history.UnreplayableSymbols.Should().Equal("AAPL", "SPY");
+        history.ExampleSymbols.Should().Equal("SPY");
+        history.BarSources.Should().Equal("stooq");
+        history.UnreplayableSymbols.Should().BeEmpty();
+        (await RunAsync(root)).Error.Should().BeNull("setup counts only what a backtest can read");
     }
 
     [Fact]
-    public async Task OneScheduledBackfill_BreaksInstrumentsThatReplayReadsFromTheSharedRoot()
+    public async Task WeeklyScheduledBars_AreNotDailyHistory_AndABacktestFindsNone()
     {
-        using var artifacts = TestArtifactDirectory.Create(nameof(OneScheduledBackfill_BreaksInstrumentsThatReplayReadsFromTheSharedRoot));
+        using var artifacts = TestArtifactDirectory.Create(nameof(WeeklyScheduledBars_AreNotDailyHistory_AndABacktestFindsNone));
         var root = artifacts.RootPath;
-        await StoreByPolicyAsync(root, FileNamingConvention.ByDate, CompressionCodec.Gzip, count: 5);
-        SetupPriceHistoryInspector.Inspect(root).ExampleSymbols.Should().Equal("SPY");
-
-        await StoredBars.WriteScheduledBackfillAsync(root, "AAPL");
+        await StoredBars.WriteScheduledBackfillAsync(root, "SPY", DataGranularity.Weekly);
 
         SetupPriceHistoryInspector.Inspect(root).State.Should().Be(SetupPriceHistoryState.OtherMarketDataOnly);
-        (await RunAsync(root)).Error.Should().Contain("Malformed JSONL record");
+        (await RunAsync(root)).Error.Should().StartWith("No stored daily bars for SPY");
+    }
+
+    [Fact]
+    public async Task ScheduledBackfill_DoesNotAffectInstrumentsReadFromTheSharedRoot()
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(ScheduledBackfill_DoesNotAffectInstrumentsReadFromTheSharedRoot));
+        var root = artifacts.RootPath;
+        await StoreByPolicyAsync(root, FileNamingConvention.ByDate, CompressionCodec.Gzip, count: 5);
+        await StoredBars.WriteScheduledBackfillAsync(root, "AAPL");
+
+        SetupPriceHistoryInspector.Inspect(root).ExampleSymbols.Should().Equal("AAPL", "SPY");
+        (await RunAsync(root)).Error.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task BarsOutsideAnInstrumentsOwnFolder_AreNamedAsNotReadable()
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(BarsOutsideAnInstrumentsOwnFolder_AreNamedAsNotReadable));
+        var root = artifacts.RootPath;
+        await StoreByPolicyAsync(root, FileNamingConvention.ByDate, CompressionCodec.Gzip, count: 5);
+        await StoredBars.WriteScheduledBackfillAsync(root, "SPY", DataGranularity.Weekly);
+
+        var history = SetupPriceHistoryInspector.Inspect(root);
+
+        history.State.Should().Be(SetupPriceHistoryState.OtherMarketDataOnly);
+        history.UnreplayableSymbols.Should().Equal("SPY");
+        (await RunAsync(root)).Error.Should().StartWith("No stored daily bars for SPY", "the engine reads only the SPY folder once it exists");
     }
 
     /// <summary>

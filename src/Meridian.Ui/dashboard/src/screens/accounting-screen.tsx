@@ -1,10 +1,9 @@
-import { BookCheck, Landmark, Network, RefreshCcw, Search, ShieldCheck, WalletCards } from "lucide-react";
+import { BookCheck, Landmark, Network, Search, ShieldCheck, WalletCards } from "lucide-react";
 import { useSignedInUsername } from "@/hooks/use-signed-in-username";
-import { SecurityMasterReviewInboxPanel } from "@/components/meridian/security-master-review-inbox";
-import { SecurityMasterHeldAmendmentsPanel } from "@/components/meridian/security-master-held-amendments";
-import { SecurityMasterExceptionQueuePanel } from "@/components/meridian/security-master-exception-queue";
+import { SecurityRecordHeader, type SecurityRecordTrust } from "@/components/meridian/security-record-header";
+import { SecurityMasterAttentionView } from "@/components/meridian/security-master-attention-view";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { SecurityConflictReview, type SecurityConflictDecision } from "./accounting-security-conflict-review";
+import { SecurityMasterConflictsPanel } from "./accounting-screen.security-conflicts-panel";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "@/styles/accounting-screen.css";
 import { selectCurrentDailyValuationSchedule, useAccountingCloseSources } from "./accounting-screen.close-sources";
@@ -83,7 +82,7 @@ import { AccountingSystemReconciliationPanel, mergeExternalGlExportPackage } fro
 import { AccountingCaseWorkbenchSection } from "@/screens/accounting-screen.case-workbench";
 import { CaseInspector } from "./case-inspector";
 import { AccountingCloseLanding, AccountingPeriodPreparation } from "./accounting-screen.close-landing";
-import { isSecurityMasterDrillInTabId, resolveSecurityMasterDrillInTab, buildSecurityMasterDrillInSearch, resolveExplorerSecurityId, parseCloseWorkflowQuery } from "./accounting-screen.route-context";
+import { isSecurityMasterDrillInTabId, resolveSecurityMasterDrillInTab, buildSecurityMasterDrillInSearch, isSecurityMasterView, resolveSecurityMasterView, buildSecurityMasterViewSearch, securityMasterViews, resolveExplorerSecurityId, parseCloseWorkflowQuery } from "./accounting-screen.route-context";
 import { SecurityRateRepairQueueRegion } from "@/screens/security-master-rate-repair-queue";
 import { SecurityFactorDriftPanel } from "@/components/meridian/security-factor-drift-panel";
 import { AccountingConfigurationPanel } from "@/screens/accounting-screen.configuration-panel";
@@ -132,7 +131,6 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null, sec
   const reconciliationViewState = useReconciliationViewState(workstream === "reconciliation" || workstream === "exceptions" || taskMode.id === "close-cockpit");
   const reconciliation = useAccountingReconciliationViewModel(data, workstream, undefined, accountingSystemReconciliation, workstream === "reconciliation" || workstream === "exceptions" ? reconciliationViewState : undefined);
   const resolveDialog = useReconciliationResolveDialogViewModel(reconciliation.resolveBreak);
-  const [conflictDecision, setConflictDecision] = useState<SecurityConflictDecision | null>(null);
   const selectedReconciliation = reconciliation.selectedReconciliation;
   const selectedReconciliationDetail = reconciliation.detailView;
   const cashFlow = useAccountingCashFlowViewModel(data?.cashFlow ?? null, pathname, workstream);
@@ -146,13 +144,31 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null, sec
   const securityMaster = useSecurityMasterViewModel(workstream === "security-master");
   const selectSecurityById = securityMaster.selectSecurity;
   const requestedSecurityId = new URLSearchParams(search).get("securityId")?.trim() || null;
+  const securityMasterView = resolveSecurityMasterView(search, hash);
+  // Switching view is not a scope change, so it must not reset the curve and discovery tools.
+  const securityToolsScopeKey = JSON.stringify([buildSecurityMasterViewSearch(search, "tools"), operatorIdentity, session?.role, session?.environment]);
+  // A view mounts when first opened and then stays, so its queues, ladder and typed input survive a switch.
+  const [openedSecurityMasterViews, setOpenedSecurityMasterViews] = useState(() => new Set([securityMasterView]));
+  if (!openedSecurityMasterViews.has(securityMasterView)) {
+    setOpenedSecurityMasterViews(new Set([...openedSecurityMasterViews, securityMasterView]));
+  }
   const selectSecurityWithRoute = useCallback((securityId: string, replace = false) => {
+    if (requestedSecurityId === securityId && securityMasterView === "securities") {
+      void selectSecurityById(securityId);
+      return;
+    }
     const next = new URLSearchParams(search);
     if (requestedSecurityId && requestedSecurityId !== securityId) next.delete("bondAction");
     next.set("securityId", securityId);
-    if (requestedSecurityId === securityId) void selectSecurityById(securityId);
-    else navigate({ pathname, search: `?${next}`, hash }, { replace });
-  }, [hash, navigate, pathname, requestedSecurityId, search, selectSecurityById]);
+    if (securityMasterView === "securities") {
+      navigate({ pathname, search: `?${next}`, hash }, { replace });
+      return;
+    }
+    // Chosen from another view: open the record itself, which sits below the explorer.
+    next.set("view", "securities");
+    navigate({ pathname, search: `?${next}`, hash: "#security-detail-page-title" }, { replace });
+  }, [hash, navigate, pathname, requestedSecurityId, search, securityMasterView, selectSecurityById]);
+  const openSecurityRecord = useCallback((securityId: string) => selectSecurityWithRoute(securityId), [selectSecurityWithRoute]);
   const [observedFixingSelection, setObservedFixingSelection] = useState<{ securityId: string; receipts: BondObservedFixingReceipt[] } | null>(null);
   const observedFixingReceiptIds = useMemo(() => observedFixingSelection?.securityId === securityMaster.selectedSecurityId
     ? observedFixingSelection.receipts.map(receipt => receipt.receiptId) : [], [observedFixingSelection, securityMaster.selectedSecurityId]);
@@ -162,7 +178,7 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null, sec
     const selectedRow = ladderScroll.current[0]?.element;
     // The shell and local restoration must target the same row, regardless of effect timing.
     const returnHash = selectedRow instanceof HTMLElement && selectedRow.id ? `#${encodeURIComponent(selectedRow.id)}` : "#bond-ladders";
-    navigate({ pathname, search: buildSecurityMasterDrillInSearch(search, "reference"), hash: returnHash },
+    navigate({ pathname, search: buildSecurityMasterViewSearch(buildSecurityMasterDrillInSearch(search, "reference"), "tools"), hash: returnHash },
       { replace: true, preventScrollReset: true });
     requestAnimationFrame(() => {
       for (const position of ladderScroll.current)
@@ -173,11 +189,12 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null, sec
   };
   const selectSecurityFromExplorer = useCallback((recordId: string) => {
     const securityId = resolveExplorerSecurityId(recordId);
-    if (!securityId) return;
+    // An explorer that finishes loading behind another view must not pull the operator back to it.
+    if (!securityId || (requestedSecurityId === null && securityMasterView !== "securities")) return;
     // The explorer selects its default row on mount. Synchronize that initial selection
     // without adding a Back destination that would immediately select and push it again.
     selectSecurityWithRoute(securityId, requestedSecurityId === null);
-  }, [requestedSecurityId, selectSecurityWithRoute]);
+  }, [requestedSecurityId, securityMasterView, selectSecurityWithRoute]);
   useEffect(() => {
     if (workstream === "security-master" && requestedSecurityId) {
       void selectSecurityById(requestedSecurityId);
@@ -273,6 +290,13 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null, sec
   const registryDetail = securityMaster.identity?.securityId === securityMaster.selectedSecurityId ? securityMaster.identity : null;
   const registryRecord = instrumentRecordIdentity(selectedSecurityEntry, registryDetail);
   const registryRecordContext = useRecordWorkspaceContext(registryRecord, { securityId: securityMaster.selectedSecurityId }, "#security-detail-page-title");
+  // The previous security's snapshot stays until the next one arrives; never show it under the new name.
+  const recordTrustPosture = securityMaster.trustSnapshot?.securityId.toLowerCase() === securityMaster.selectedSecurityId?.toLowerCase()
+    ? securityMaster.trustSnapshot?.trustPosture
+    : null;
+  const securityRecordTrust: SecurityRecordTrust = recordTrustPosture
+    ? { status: "ready", posture: recordTrustPosture }
+    : { status: securityMaster.trustSnapshotLoading ? "loading" : "unavailable" };
   const securityMasterActiveTab = resolveSecurityMasterDrillInTab(search);
   const bondAction = new URLSearchParams(search).get("bondAction");
   const focusedBondAction = useRef<string | null>(null);
@@ -1412,6 +1436,86 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null, sec
 
       {/* --- Security Master panel (shown when security-master workstream is active) --- */}
       {sectionVisibility.showSecurityMaster && (
+        <section className="space-y-4" aria-label="Security Master">
+          <section className="panel-surface-strong space-y-3 p-4" aria-labelledby="security-master-search-heading">
+            <h2 id="security-master-search-heading" className="flex items-center gap-2 text-sm font-semibold text-foreground">
+              <Search className="h-4 w-4 text-primary" aria-hidden="true" />
+              Security search
+            </h2>
+            <Input
+              id="security-master-search"
+              type="text"
+              value={securityMaster.query}
+              onChange={(e) => securityMaster.updateQuery(e.target.value)}
+              placeholder="Search securities…"
+              aria-controls={securityMaster.hasResults ? "security-master-results" : undefined}
+              aria-describedby="security-master-search-help security-master-search-status"
+              aria-invalid={securityMaster.searchErrorText ? true : undefined}
+              aria-label="Search securities"
+              className="w-full text-sm"
+            />
+            <p id="security-master-search-help" className="sr-only">Search by ticker, ISIN, CUSIP, FIGI, or display name.</p>
+            <span className="sr-only" aria-live="polite">{securityMaster.statusAnnouncement}</span>
+            {securityMaster.searchStatusText && (
+              <p
+                id="security-master-search-status"
+                role={securityMaster.searching ? "status" : undefined}
+                className="text-sm text-muted-foreground"
+              >
+                {securityMaster.searchStatusText}
+              </p>
+            )}
+            {securityMaster.searchErrorText && (
+              <div role="alert" className="rounded-lg border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">
+                <div>{securityMaster.searchErrorText}</div>
+                {securityMaster.searchErrorDetails.length > 0 ? (
+                  <ul className="mt-2 list-disc space-y-1 pl-5 text-xs leading-5">
+                    {securityMaster.searchErrorDetails.map((detail) => (
+                      <li key={detail}>{detail}</li>
+                    ))}
+                  </ul>
+                ) : null}
+              </div>
+            )}
+
+            {securityMaster.hasResults && (
+              <DenseDataTable
+                columns={securityResultColumns}
+                rows={securityMaster.resultRows}
+                getRowId={(row) => row.rowId}
+                getRowAriaLabel={(row) => row.ariaLabel}
+                getRowSelectAriaLabel={(row) => row.selectAriaLabel}
+                getRowAriaControls={(row) => row.detailPanelId}
+                getRowAriaExpanded={(row) => row.isExpanded}
+                onRowSelect={(row) => selectSecurityWithRoute(row.securityId)}
+                selectedRowId={securityMaster.selectedSecurityId ? `security-result-${securityMaster.selectedSecurityId}` : null}
+                emptyText={securityMaster.searchStatusText ?? "No Security Master results returned."}
+                ariaLabel={securityMaster.resultsTableLabel}
+                tableId="security-master-results"
+                caption={securityMaster.searchStatusText}
+              />
+            )}
+          </section>
+          <Tabs
+            aria-label="Security Master views"
+            tabs={securityMasterViews}
+            value={securityMasterView}
+            onValueChange={(value) => {
+              if (isSecurityMasterView(value)) navigate({ pathname, search: buildSecurityMasterViewSearch(search, value) }, { preventScrollReset: true });
+            }}
+          >
+            <TabPanel>
+              {openedSecurityMasterViews.has("attention") ? (
+                <SecurityMasterAttentionView
+                  reviewEnabled={securityMasterReviewEnabled}
+                  conflicts={{ value: securityMaster.pageView.conflictMetric.value, detail: securityMaster.pageView.conflictMetric.detail }}
+                  conflictsPanel={<SecurityMasterConflictsPanel securityMaster={securityMaster} />}
+                  onOpenSecurity={openSecurityRecord}
+                />
+              ) : null}
+            </TabPanel>
+            <TabPanel>
+              {openedSecurityMasterViews.has("securities") ? (
         <FinancialRecordExplorerShell
           compact
           explorerLabel="Financial Record Explorer"
@@ -1482,299 +1586,23 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null, sec
           onSelectRecord={selectSecurityFromExplorer}
         >
         <section className="space-y-6">
-          <SecurityRateRepairQueueRegion key={JSON.stringify([session?.displayName, session?.role, session?.environment])} />
-          <SecurityFactorDriftPanel />
-          <BondOpportunityResearch key={journalSessionIdentity ?? "operator-unresolved"}
-            savedFiltersScope={journalSessionIdentity ?? undefined} />
-          <div id="bond-ladders" className="scroll-mt-6">
-            <BondReferenceLadderPanel onSelectSecurity={(securityId) => {
-              ladderScroll.current = [];
-              let element: Element | null = document.activeElement;
-              while (element) {
-                ladderScroll.current.push({ element, top: element.scrollTop, left: element.scrollLeft });
-                element = element.parentElement;
-              }
-              setLadderReturnAvailable(true);
-              const next = new URLSearchParams(search);
-              next.set("securityId", securityId);
-              next.set("tab", "evidence");
-              next.delete("bondAction");
-              if (requestedSecurityId === securityId) void selectSecurityById(securityId);
-              navigate({ pathname, search: `?${next}`, hash: "#security-detail-page-title" }, { preventScrollReset: true });
-            }} />
-          </div>
-          <section className="panel-surface-strong space-y-4 p-5" aria-label={securityMaster.pageView.ariaLabel}>
-            <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-              <div className="max-w-3xl">
-                <div className={eyebrowClassName(securityMaster.pageView.eyebrow)}>{securityMaster.pageView.eyebrow}</div>
-                <h2 className="mt-2 text-2xl font-semibold tracking-normal text-foreground">{securityMaster.pageView.title}</h2>
-                <p className="mt-2 text-sm leading-6 text-muted-foreground">{securityMaster.pageView.description}</p>
-              </div>
-              <Button variant="outline" size="sm" asChild className="shrink-0">
-                <a href="#security-master-search" aria-label="Jump to Security Master search">
-                  <Search className="h-3.5 w-3.5" aria-hidden="true" />
-                  Search securities
-                </a>
-              </Button>
-            </div>
-            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-              {securityMaster.pageView.metrics.map((metric) => (
-                <div key={metric.id} className="rounded-lg border border-border/60 bg-secondary/25 p-4">
-                  <div className={cn("text-xs font-semibold text-muted-foreground", usesTrackedCaps(metric.label) && "type-label--caps")}>{metric.label}</div>
-                  <div
-                    className={cn(
-                      "mt-2 min-w-0 break-words font-mono text-lg font-semibold tabular-nums",
-                      metric.tone === "success" ? "text-success" : metric.tone === "warning" ? "text-warning" : "text-foreground"
-                    )}
-                  >
-                    {metric.value}
-                  </div>
-                  <p className="mt-2 text-xs leading-5 text-muted-foreground">{metric.detail}</p>
-                </div>
-              ))}
-            </div>
-          </section>
-
-          <div className="grid gap-4" aria-label="Security Master market inputs and discovery">
-            <details className="rounded border border-border p-4" onToggle={(event) => setCurvesOpen(event.currentTarget.open)}>
-              <summary className="cursor-pointer font-semibold">Curves: definitions, pillars and historical versions</summary>
-              {curvesOpen ? <div className="mt-4"><SecurityCurveWorkbench key={JSON.stringify([search, operatorIdentity, session?.role, session?.environment])} /></div> : null}
-            </details>
-            <details className="rounded border border-border p-4" onToggle={(event) => setBondDiscoveryOpen(event.currentTarget.open)}>
-              <summary className="cursor-pointer font-semibold">Discover provider bonds and stage candidate imports</summary>
-              {bondDiscoveryOpen ? <div className="mt-4"><BondDiscoveryPanel key={JSON.stringify([search, operatorIdentity, session?.role, session?.environment])} /></div> : null}
-            </details>
-          </div>
-
-          <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(24rem,0.8fr)]">
-          {/* Search panel */}
-          <Card className="panel-surface">
-            <CardHeader>
-              <div className="eyebrow-label">Security Master</div>
-              <CardTitle className="flex items-center gap-2">
-                <Search className="h-5 w-5 text-primary" />
-                Security search
-              </CardTitle>
-              <CardDescription>
-                Search by ticker, ISIN, CUSIP, FIGI, or display name. Results show classification and economic definition from the Security Master.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="space-y-2">
-                <label htmlFor="security-master-search" className="text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground">
-                  Search securities
-                </label>
-                <Input
-                  id="security-master-search"
-                  type="text"
-                  value={securityMaster.query}
-                  onChange={(e) => securityMaster.updateQuery(e.target.value)}
-                  placeholder="Search securities…"
-                  aria-controls={securityMaster.hasResults ? "security-master-results" : undefined}
-                  aria-describedby="security-master-search-help security-master-search-status"
-                  aria-invalid={securityMaster.searchErrorText ? true : undefined}
-                  className="w-full text-sm"
-                />
-                <p id="security-master-search-help" className="text-xs text-muted-foreground">
-                  Search by ticker, ISIN, CUSIP, FIGI, or display name.
-                </p>
-              </div>
-
-              <span className="sr-only" aria-live="polite">{securityMaster.statusAnnouncement}</span>
-              {securityMaster.searchStatusText && (
-                <p
-                  id="security-master-search-status"
-                  role={securityMaster.searching ? "status" : undefined}
-                  className="text-sm text-muted-foreground"
-                >
-                  {securityMaster.searchStatusText}
-                </p>
-              )}
-              {securityMaster.searchErrorText && (
-                <div role="alert" className="rounded-lg border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">
-                  <div>{securityMaster.searchErrorText}</div>
-                  {securityMaster.searchErrorDetails.length > 0 ? (
-                    <ul className="mt-2 list-disc space-y-1 pl-5 text-xs leading-5">
-                      {securityMaster.searchErrorDetails.map((detail) => (
-                        <li key={detail}>{detail}</li>
-                      ))}
-                    </ul>
-                  ) : null}
-                </div>
-              )}
-
-              {securityMaster.hasResults && (
-                <DenseDataTable
-                  columns={securityResultColumns}
-                  rows={securityMaster.resultRows}
-                  getRowId={(row) => row.rowId}
-                  getRowAriaLabel={(row) => row.ariaLabel}
-                  getRowSelectAriaLabel={(row) => row.selectAriaLabel}
-                  getRowAriaControls={(row) => row.detailPanelId}
-                  getRowAriaExpanded={(row) => row.isExpanded}
-                  onRowSelect={(row) => selectSecurityWithRoute(row.securityId)}
-                  selectedRowId={securityMaster.selectedSecurityId ? `security-result-${securityMaster.selectedSecurityId}` : null}
-                  emptyText={securityMaster.searchStatusText ?? "No Security Master results returned."}
-                  ariaLabel={securityMaster.resultsTableLabel}
-                  tableId="security-master-results"
-                  caption={securityMaster.searchStatusText}
-                />
-              )}
-            </CardContent>
-          </Card>
-
-          {/* Conflicts panel */}
-          <Card className="panel-surface">
-            <CardHeader>
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                <div className="min-w-0">
-                  <CardTitle className="flex flex-wrap items-center gap-2">
-                    <ShieldCheck className="h-5 w-5 text-primary" />
-                    Identifier conflicts
-                    {securityMaster.openConflictCount !== null && securityMaster.openConflictCount > 0 && (
-                      <StatusBadge status="action" dot={false} label={securityMaster.conflictCountLabel} />
-                    )}
-                  </CardTitle>
-                  <CardDescription className="mt-2">
-                    Identifier ambiguities detected when multiple providers map the same identifier to different securities.
-                  </CardDescription>
-                </div>
-                {securityMaster.conflictRefreshCommand.visible && <Button
-                  type="button" variant="outline" size="sm"
-                  busy={securityMaster.conflictRefreshCommand.busy}
-                  busyLabel={securityMaster.conflictRefreshCommand.busyLabel}
-                  disabled={securityMaster.conflictRefreshCommand.disabled}
-                  disabledReason={securityMaster.conflictRefreshCommand.disabledReason}
-                  aria-label={securityMaster.conflictRefreshCommand.ariaLabel}
-                  aria-describedby={securityMaster.conflictRefreshCommand.feedbackText ? securityMaster.conflictRefreshCommand.feedbackId : undefined}
-                  onClick={() => void securityMaster.refreshConflicts()}
-                  className="shrink-0"
-                >
-                  <RefreshCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                  {securityMaster.conflictRefreshCommand.label}
-                </Button>}
-              </div>
-            </CardHeader>
-            <CardContent>
-              {securityMaster.conflictRefreshCommand.feedbackText && (
-                <p
-                  id={securityMaster.conflictRefreshCommand.feedbackId}
-                  role="status"
-                  className="mb-3 rounded-lg border border-warning/30 bg-warning/10 px-4 py-3 text-sm text-warning"
-                >
-                  {securityMaster.conflictRefreshCommand.feedbackText}
-                </p>
-              )}
-              {securityMaster.conflictsLoading && <p role="status" className="text-sm text-muted-foreground">Loading conflicts…</p>}
-              {securityMaster.conflictsErrorText && (
-                <div role="alert" className="mb-3 rounded-lg border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">
-                  <div>{securityMaster.conflictsErrorText}</div>
-                  {securityMaster.conflictsErrorDetails.length > 0 && (
-                    <ul className="mt-2 list-disc pl-5">
-                      {securityMaster.conflictsErrorDetails.map((detail) => (
-                        <li key={detail}>{detail}</li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              )}
-              <SecurityConflictReview
-                decision={conflictDecision}
-                resolve={securityMaster.resolveConflict}
-                onClose={() => setConflictDecision(null)}
-              />
-              {securityMaster.conflictActionErrorText && (
-                <div role="alert" className="mb-3 rounded-lg border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">
-                  <div>{securityMaster.conflictActionErrorText}</div>
-                  {securityMaster.conflictActionErrorDetails.length > 0 && (
-                    <ul className="mt-2 list-disc pl-5">
-                      {securityMaster.conflictActionErrorDetails.map((detail) => (
-                        <li key={detail}>{detail}</li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              )}
-              {!securityMaster.conflictsLoading && securityMaster.conflicts !== null && !securityMaster.hasConflicts && (
-                <p className="text-sm text-muted-foreground">{securityMaster.conflictEmptyText}</p>
-              )}
-              {securityMaster.hasConflicts && (
-                <div className="space-y-3" aria-label={securityMaster.conflictSectionAriaLabel}>
-                  {securityMaster.conflictRows.map((conflict) => (
-                    <div
-                      key={conflict.conflictId}
-                      role="group"
-                      aria-label={conflict.ariaLabel}
-                      className={cn(
-                        "rounded-lg border p-4",
-                        conflict.statusTone === "warning" ? "border-warning/40 bg-warning/5" : "border-border/60 bg-secondary/20"
-                      )}
-                    >
-                      <div className="flex flex-wrap items-start justify-between gap-3">
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <span className="text-sm font-semibold">{conflict.fieldLabel}</span>
-                            <StatusBadge status={conflict.statusTone === "warning" ? "action" : "info"} dot={false} label={conflict.statusLabel} />
-                          </div>
-                          <div className="mt-2 grid gap-1 text-xs text-muted-foreground">
-                            <span><span className="font-semibold text-foreground">Provider A:</span> {conflict.providerASummary}</span>
-                            <span><span className="font-semibold text-foreground">Provider B:</span> {conflict.providerBSummary}</span>
-                            <span className="font-mono text-xs">{conflict.detectedLabel}</span>
-                          </div>
-                        </div>
-                        {conflict.actions.length > 0 && (
-                          <div className="flex flex-wrap gap-2">
-                            {conflict.actions.map((action) => (
-                              <Button
-                                key={action.resolution}
-                                size="sm"
-                                variant={action.variant}
-                                disabled={action.disabled}
-                                disabledReason={action.disabledReason}
-                                aria-label={action.ariaLabel}
-                                onClick={() => setConflictDecision({ conflict, action })}
-                              >
-                                {action.label}
-                              </Button>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                      {conflict.resolutionStatusText && (
-                        <p role="status" className="mt-3 text-xs text-muted-foreground">{conflict.resolutionStatusText}</p>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </CardContent>
-          </Card>
-          </div>
-
           {securityMaster.selectedSecurityId && (
             <section className="panel-surface-strong space-y-4 p-5" aria-labelledby="security-detail-page-title">
-              <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
-                <div className="min-w-0">
-                  <div className={eyebrowClassName(securityMaster.pageView.detailEyebrow)}>{securityMaster.pageView.detailEyebrow}</div>
-                  <h2 id="security-detail-page-title" className="mt-2 text-xl font-semibold tracking-normal text-foreground">
-                    {securityMaster.pageView.detailTitle}
-                  </h2>
-                  <p className={cn("mt-1 break-words text-xs text-muted-foreground", usesTrackedCaps(securityMaster.pageView.detailSubtitle) && "uppercase tracking-[0.08em]")}>
-                    {securityMaster.pageView.detailSubtitle}
-                  </p>
-                  <p className="mt-2 max-w-4xl text-sm leading-6 text-muted-foreground">
-                    {securityMaster.pageView.detailDescription}
-                  </p>
-                </div>
-                <Badge variant={securityMaster.pageView.detailStatusBadgeVariant} dot className="w-fit shrink-0">
-                  {securityMaster.pageView.detailStatusLabel}
-                </Badge>
-              </div>
-              {registryRecord ? <RecordIdentitySpine record={registryRecord} context={registryRecordContext} /> : null}
-              <ToolbarStrip
-                ariaLabel={securityMaster.pageView.detailToolbarAriaLabel}
-                items={securityMaster.pageView.detailSections}
-              />
+              <SecurityRecordHeader
+                titleId="security-detail-page-title"
+                record={registryRecord}
+                version={registryDetail?.version ?? selectedSecurityEntry?.economicDefinition.version ?? null}
+                currency={selectedSecurityEntry?.economicDefinition.currency ?? null}
+                statusLabel={securityMaster.pageView.detailStatusLabel}
+                statusVariant={securityMaster.pageView.detailStatusBadgeVariant}
+                trust={securityRecordTrust}
+                onReviewConflicts={() => navigate(
+                  { pathname, search: buildSecurityMasterDrillInSearch(search, "passport"), hash },
+                  { replace: true, preventScrollReset: true }
+                )}
+              >
+                {registryRecord ? <RecordIdentitySpine record={registryRecord} context={registryRecordContext} showFacts={false} /> : null}
+              </SecurityRecordHeader>
               <Tabs
                 aria-label="Security Master selected record drill-ins"
                 tabs={securityMasterDrillInTabs}
@@ -1888,23 +1716,6 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null, sec
                       view={securityMaster.referenceDataWorkbenchView}
                       onSelect={securityMaster.selectReferenceDataEndpoint}
                     />
-                    {securityMasterReviewEnabled ? (
-                      <>
-                        <SecurityMasterReviewInboxPanel
-                          onOpenSecurity={(securityId) => void securityMaster.selectSecurity(securityId)}
-                        />
-                        <SecurityMasterHeldAmendmentsPanel
-                          onOpenSecurity={(securityId) => void securityMaster.selectSecurity(securityId)}
-                        />
-                        <SecurityMasterExceptionQueuePanel
-                          onOpenSecurity={(securityId) => void securityMaster.selectSecurity(securityId)}
-                        />
-                      </>
-                    ) : (
-                      <p className="rounded-md border border-border p-3 text-xs leading-5 text-muted-foreground" role="note" data-testid="security-master-review-switched-off">
-                        Security Master review queues are switched off. Turn on the Security master feature capability in Settings to review them here.
-                      </p>
-                    )}
                   </div>
                 </TabPanel>
                 <TabPanel>
@@ -2021,8 +1832,76 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null, sec
               </Tabs>
             </section>
           )}
+
+          <section className="panel-surface-strong space-y-4 p-5" aria-label={securityMaster.pageView.ariaLabel}>
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+              <div className="max-w-3xl">
+                <div className={eyebrowClassName(securityMaster.pageView.eyebrow)}>{securityMaster.pageView.eyebrow}</div>
+                <h2 className="mt-2 text-2xl font-semibold tracking-normal text-foreground">{securityMaster.pageView.title}</h2>
+                <p className="mt-2 text-sm leading-6 text-muted-foreground">{securityMaster.pageView.description}</p>
+              </div>
+            </div>
+            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+              {securityMaster.pageView.metrics.map((metric) => (
+                <div key={metric.id} className="rounded-lg border border-border/60 bg-secondary/25 p-4">
+                  <div className={cn("text-xs font-semibold text-muted-foreground", usesTrackedCaps(metric.label) && "type-label--caps")}>{metric.label}</div>
+                  <div
+                    className={cn(
+                      "mt-2 min-w-0 break-words font-mono text-lg font-semibold tabular-nums",
+                      metric.tone === "success" ? "text-success" : metric.tone === "warning" ? "text-warning" : "text-foreground"
+                    )}
+                  >
+                    {metric.value}
+                  </div>
+                  <p className="mt-2 text-xs leading-5 text-muted-foreground">{metric.detail}</p>
+                </div>
+              ))}
+            </div>
+          </section>
         </section>
         </FinancialRecordExplorerShell>
+              ) : null}
+            </TabPanel>
+            <TabPanel>
+              {openedSecurityMasterViews.has("tools") ? (
+                <div className="space-y-6">
+                  <SecurityRateRepairQueueRegion key={JSON.stringify([session?.displayName, session?.role, session?.environment])} />
+                  <SecurityFactorDriftPanel />
+                  <BondOpportunityResearch key={journalSessionIdentity ?? "operator-unresolved"}
+                    savedFiltersScope={journalSessionIdentity ?? undefined} />
+                  <div id="bond-ladders" className="scroll-mt-6">
+                    <BondReferenceLadderPanel onSelectSecurity={(securityId) => {
+                      ladderScroll.current = [];
+                      let element: Element | null = document.activeElement;
+                      while (element) {
+                        ladderScroll.current.push({ element, top: element.scrollTop, left: element.scrollLeft });
+                        element = element.parentElement;
+                      }
+                      setLadderReturnAvailable(true);
+                      const next = new URLSearchParams(search);
+                      next.set("view", "securities");
+                      next.set("securityId", securityId);
+                      next.set("tab", "evidence");
+                      next.delete("bondAction");
+                      if (requestedSecurityId === securityId) void selectSecurityById(securityId);
+                      navigate({ pathname, search: `?${next}`, hash: "#security-detail-page-title" }, { preventScrollReset: true });
+                    }} />
+                  </div>
+                  <div className="grid gap-4" aria-label="Security Master market inputs and discovery">
+                    <details className="rounded border border-border p-4" onToggle={(event) => setCurvesOpen(event.currentTarget.open)}>
+                      <summary className="cursor-pointer font-semibold">Curves: definitions, pillars and historical versions</summary>
+                      {curvesOpen ? <div className="mt-4"><SecurityCurveWorkbench key={securityToolsScopeKey} /></div> : null}
+                    </details>
+                    <details className="rounded border border-border p-4" onToggle={(event) => setBondDiscoveryOpen(event.currentTarget.open)}>
+                      <summary className="cursor-pointer font-semibold">Discover provider bonds and stage candidate imports</summary>
+                      {bondDiscoveryOpen ? <div className="mt-4"><BondDiscoveryPanel key={securityToolsScopeKey} /></div> : null}
+                    </details>
+                  </div>
+                </div>
+              ) : null}
+            </TabPanel>
+          </Tabs>
+        </section>
       )}
 
       {sectionVisibility.showReconciliationActions && workstream !== "reconciliation" ? (

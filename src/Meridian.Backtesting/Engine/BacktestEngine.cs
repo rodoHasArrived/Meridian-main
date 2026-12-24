@@ -365,7 +365,7 @@ public sealed partial class BacktestEngine(
         var splitDetector = new UnexplainedSplitDetector(
             (resolvedAssetEvents ?? []).Concat(canonicalActions?.PriceEffects() ?? []),
             symbol => resolvedIdentities.GetValueOrDefault(symbol)?.AssetClass is not { } assetClass
-                || StrategyBuilder.StrategyBuilderReferenceService.ShareLikeAssetClasses.Contains(assetClass));
+                || BacktestInstrumentSupport.IsShareSized(assetClass));
 
         var projections = new Dictionary<string, StreamingMark>(StringComparer.OrdinalIgnoreCase);
         await foreach (var received in MultiSymbolMergeEnumerator.MergeAsync(streams, ct, symbolOrder))
@@ -418,8 +418,8 @@ public sealed partial class BacktestEngine(
                     continue;
             }
             var reprice = action == StreamAction.Replace;
-            inputEvidence.Observe(evt, reprice);
-            if (UpdateLastPrice(portfolio, evt))
+            inputEvidence.Observe(evt, reprice, projection.MarksPrice);
+            if (projection.MarksPrice && UpdateLastPrice(portfolio, evt, projection.BookMidpoint))
                 ctx.MarkAvailable(evt.EffectiveSymbol);
             // A revision updates the mark at receipt. It cannot create another fill,
             // a second strategy callback or an additional independent observation.
@@ -578,11 +578,11 @@ public sealed partial class BacktestEngine(
         // backtest over a long history no longer sorts and merges events it would discard. The
         // date filter below stays, with the same UTC-date rule, for injected sources.
         sourceFactory ??= (root, symbols, token) =>
-            new JsonlReplayer(root, symbols, request.From, request.To)
+            ReadStoredEventsAsync(new JsonlReplayer(root, symbols, request.From, request.To)
             {
                 OrderByReceipt = true,
                 VerifiedPartitions = verifiedPartitions
-            }.ReadEventsAsync(token);
+            }, inputEvidence, token);
         var sourceSymbols = new Dictionary<string, Dictionary<string, int>>(
             OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         for (var rank = 0; rank < replaySymbols.Count; rank++)
@@ -616,6 +616,14 @@ public sealed partial class BacktestEngine(
             streams.Add(source);
         }
         return Task.FromResult<IReadOnlyList<IAsyncEnumerable<MarketEvent>>>(streams);
+    }
+
+    private static async IAsyncEnumerable<MarketEvent> ReadStoredEventsAsync(
+        JsonlReplayer replayer, BacktestInputEvidence? inputEvidence, [EnumeratorCancellation] CancellationToken ct)
+    {
+        await foreach (var evt in replayer.ReadEventsAsync(ct).ConfigureAwait(false))
+            yield return evt;
+        inputEvidence?.RecordExcluded(replayer.NonDailyBarsExcluded);
     }
 
     /// <summary>
@@ -967,7 +975,7 @@ public sealed partial class BacktestEngine(
         return set;
     }
 
-    private static bool UpdateLastPrice(SimulatedPortfolio portfolio, MarketEvent evt)
+    private static bool UpdateLastPrice(SimulatedPortfolio portfolio, MarketEvent evt, decimal? bookMidpoint)
     {
         decimal? price = evt.Payload switch
         {
@@ -975,6 +983,7 @@ public sealed partial class BacktestEngine(
             BboQuotePayload { IsTwoSided: true } bbo => bbo.MidPrice ?? (bbo.BidPrice + bbo.AskPrice) / 2m,
             AggregateBarPayload aggregate => aggregate.Close,
             HistoricalBar bar => bar.Close,
+            LOBSnapshot => bookMidpoint,
             _ => null
         };
         if (price is not > 0m)
@@ -1262,7 +1271,10 @@ public sealed partial class BacktestEngine(
         {
             EngineMetadata = (result.EngineMetadata ?? new BacktestEngineMetadata("MeridianNative")) with
             {
-                InputCoverage = coverage
+                InputCoverage = coverage,
+                CoverageWarnings = evidence.ExclusionWarnings is { Count: > 0 } excluded
+                    ? [.. result.EngineMetadata?.CoverageWarnings ?? [], .. excluded]
+                    : result.EngineMetadata?.CoverageWarnings
             },
             BiasDisclosure = result.BiasDisclosure! with
             {
@@ -1757,8 +1769,7 @@ public sealed partial class BacktestEngine(
         foreach (var (symbol, security) in definitions)
         {
             var convention = LotQuantity.UnitFor(security.AssetClass, security.AssetSpecificTerms);
-            if (convention.UnitKind is not (SecurityLotUnitKind.Shares or SecurityLotUnitKind.Units or SecurityLotUnitKind.FaceValue)
-                || convention.Multiplier != 1m)
+            if (!BacktestInstrumentSupport.CanPriceLot(convention.UnitKind, convention.Multiplier))
             {
                 throw new NotSupportedException($"Native backtesting cannot price '{symbol}' ({security.AssetClass}) with lot unit {convention.UnitKind} and multiplier {convention.Multiplier}. A compatible asset pricing model is required.");
             }

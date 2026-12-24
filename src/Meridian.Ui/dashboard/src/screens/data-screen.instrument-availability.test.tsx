@@ -63,6 +63,36 @@ describe("instrument availability", () => {
     expect(unsupported.action).toBeNull();
   });
 
+  it("shows which backtests can price the type, with the reason beside each", () => {
+    const base = report();
+    base.instrumentTypes[0].backtesting = [
+      { path: "NativeReplay", state: "SupportedWithLimits", reason: "Accrued interest is not modelled." },
+      { path: "StrategyDefinition", state: "Unsupported", reason: "It can trade only shares and funds." }
+    ];
+    const panel: InstrumentAvailabilityViewModel = {
+      instrumentType: "Equity", setInstrumentType: vi.fn(), loading: false, error: null,
+      model: buildInstrumentAvailabilityModel(base), refresh: vi.fn()
+    };
+
+    render(<MemoryRouter><InstrumentAvailabilityRegion panel={panel} instrumentTypes={[]} /></MemoryRouter>);
+
+    const rows = within(screen.getByRole("list", { name: "Equity backtest support" })).getAllByRole("listitem");
+    expect(rows.map((row) => row.textContent)).toEqual([
+      expect.stringMatching(/Coded strategy.*Supported with limits.*Accrued interest is not modelled\./),
+      expect.stringMatching(/Strategy Builder.*Unsupported.*It can trade only shares and funds\./)
+    ]);
+  });
+
+  it("says nothing about backtests when the host does not report them", () => {
+    const model = buildInstrumentAvailabilityModel(report())!;
+    expect(model.backtesting).toEqual([]);
+
+    render(<MemoryRouter><InstrumentAvailabilityRegion
+      panel={{ instrumentType: "Equity", setInstrumentType: vi.fn(), loading: false, error: null, model, refresh: vi.fn() }}
+      instrumentTypes={[]} /></MemoryRouter>);
+    expect(screen.queryByText("Backtests that can price it")).toBeNull();
+  });
+
   it("returns no model when the report has no instrument", () => {
     expect(buildInstrumentAvailabilityModel({ ...report(), instrumentTypes: [] })).toBeNull();
   });

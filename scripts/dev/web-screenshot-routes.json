@@ -420,15 +420,19 @@
       "name": "web-accounting-security-master",
       "path": "/accounting/security-master",
       "docLabel": "Accounting — Security Master",
-      "waitForText": "Security & Instrument Explorer",
+      "waitForText": "Needs attention",
       "requiredApiRoutes": [
         "/api/workstation/accounting",
         "/api/accounting-system/providers",
         "/api/accounting-system/import/latest",
-        "/api/accounting-system/reconciliation/latest"
+        "/api/accounting-system/reconciliation/latest",
+        "/api/security-master/workbench/revisions",
+        "/api/security-master/exception-cases",
+        "/api/security-master/held-amendments"
       ],
       "waitForTexts": [
-        "Security Master command deck"
+        "Maturity differs between trustee-file and bloomberg",
+        "Identifier conflicts"
       ]
     },
     {

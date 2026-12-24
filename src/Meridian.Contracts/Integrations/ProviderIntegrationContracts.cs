@@ -843,6 +843,9 @@ public interface IProviderIntegrationManifestStore
 
     Task<ProviderConnectionDto?> GetConnectionAsync(string connectionId, CancellationToken ct = default);
 
+    /// <summary>Every retained connection, whatever its state.</summary>
+    Task<IReadOnlyList<ProviderConnectionDto>> ListConnectionsAsync(CancellationToken ct = default);
+
     Task SaveRawPayloadAsync(RawIngestionPayloadDto payload, CancellationToken ct = default);
 
     Task<RawIngestionPayloadDto?> GetRawPayloadAsync(string syncRunId, string payloadId, CancellationToken ct = default);

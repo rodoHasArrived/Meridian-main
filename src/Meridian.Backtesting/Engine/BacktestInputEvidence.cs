@@ -4,6 +4,7 @@ using Meridian.Contracts.Domain.Models;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Operations;
 using Meridian.Domain.Events;
+using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Ledger;
 using Meridian.Platform.Scheduling;
 using Meridian.Storage.Backfill;
@@ -34,6 +35,22 @@ internal sealed class BacktestInputEvidence(string dataRoot, HistoricalSessionSc
     private IReadOnlyList<MarketDataInputEvidence> _currentInputs = [];
     private MarketEvent? _currentEvent;
     private JournalEvidenceReference? _currentEvidence;
+
+    /// <summary>One sentence per instrument and granularity of stored bars the replay left out.</summary>
+    public IReadOnlyList<string> ExclusionWarnings => _exclusions;
+
+    private readonly List<string> _exclusions = [];
+    private readonly SortedSet<string> _excludedSymbols = new(StringComparer.OrdinalIgnoreCase);
+
+    public void RecordExcluded(IEnumerable<NonDailyBarExclusion> exclusions)
+    {
+        foreach (var row in exclusions)
+        {
+            _excludedSymbols.Add(row.Symbol);
+            _exclusions.Add(FormattableString.Invariant(
+                $"{row.Bars} {row.Granularity.ToDisplayName()} bars stored for {row.Symbol} were left out: the replay reads daily bars."));
+        }
+    }
 
     public async IAsyncEnumerable<MarketEvent> VerifyAsync(
         IAsyncEnumerable<MarketEvent> events, [EnumeratorCancellation] CancellationToken ct)
@@ -99,9 +116,28 @@ internal sealed class BacktestInputEvidence(string dataRoot, HistoricalSessionSc
             if (item.Payload is not AggregateBarPayload)
                 order.Add((item with { BackfillRevisionId = null }, null));
         }
-        foreach (var item in order)
-            yield return item.Key is { } key ? selected[key] : item.Item;
+        // The same bar can be stored by a scheduled backfill and by another load of the same source.
+        // An identical copy is one observation; different values or sources stay separate, because
+        // choosing between them is the caller's decision.
+        var resolved = order.Select(item => item.Key is { } key ? selected[key] : item.Item).ToArray();
+        var seen = resolved.Length > 1
+            ? resolved.Where(static item => item.BackfillRevisionId is not null).Select(BarContent).OfType<BarIdentity>().ToHashSet()
+            : [];
+        foreach (var item in resolved)
+        {
+            if (resolved.Length > 1 && item.BackfillRevisionId is null && BarContent(item) is { } content && !seen.Add(content))
+                continue;
+            yield return item;
+        }
     }
+
+    private sealed record BarIdentity(string Symbol, string Source, DateOnly Session, decimal Open, decimal High,
+        decimal Low, decimal Close, long Volume, HistoricalPriceBasis Basis, bool? IsAdjusted);
+
+    private static BarIdentity? BarContent(MarketEvent item) => item.Payload is HistoricalBar bar
+        ? new(item.EffectiveSymbol.ToUpperInvariant(), SourceLabel(item.Source), bar.SessionDate, bar.Open, bar.High,
+            bar.Low, bar.Close, bar.Volume, bar.PriceBasis, bar.IsAdjusted)
+        : null;
 
     public void InvalidatePrice(string symbol)
     {
@@ -109,7 +145,7 @@ internal sealed class BacktestInputEvidence(string dataRoot, HistoricalSessionSc
         _lastPriceEvidence.Remove(symbol);
     }
 
-    public void Observe(MarketEvent item, bool revision = false)
+    public void Observe(MarketEvent item, bool revision = false, bool marksPrice = true)
     {
         _currentEvent = item;
         _currentEvidence = null;
@@ -182,7 +218,7 @@ internal sealed class BacktestInputEvidence(string dataRoot, HistoricalSessionSc
         input = MarketDataInputEvidenceTags.ForObservation(input, date ??
             (item.Payload as Trade)?.Origin?.TradingDate ?? DateOnly.FromDateTime(item.Timestamp.UtcDateTime));
         _currentInputs = MarketDataInputEvidenceTags.Freeze([input])!;
-        if (item.Payload is HistoricalBar or Trade or BboQuotePayload { IsTwoSided: true } or AggregateBarPayload)
+        if (marksPrice && item.Payload is (HistoricalBar or Trade or BboQuotePayload { IsTwoSided: true } or AggregateBarPayload or LOBSnapshot))
         {
             _lastPriceInputs[symbol] = (item.Timestamp, _currentInputs);
             // A later unstamped mark cannot inherit evidence from a previous backfilled price.
@@ -236,7 +272,8 @@ internal sealed class BacktestInputEvidence(string dataRoot, HistoricalSessionSc
                 ? _sourceCounts.OrderBy(static item => item.Key.Symbol, StringComparer.Ordinal)
                     .ThenBy(static item => item.Key.Source, StringComparer.Ordinal)
                     .Select(static item => new BacktestSourceCount(item.Key.Symbol, item.Key.Source, item.Value)).ToArray()
-                : null
+                : null,
+            NonDailyBarSymbols = _excludedSymbols.ToArray()
         };
     }
 

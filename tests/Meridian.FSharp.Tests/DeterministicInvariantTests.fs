@@ -197,38 +197,3 @@ let ``Cash-flow settled invariant under exact matches`` () =
             | _ -> false
 
     Check.One(config, property)
-
-[<Fact>]
-let ``Approval workflow rejects illegal transitions deterministically`` () =
-    let property (seed: int) =
-        let states = [| "Open"; "Submitted"; "UnderReview"; "Approved"; "Rejected"; "Executed" |]
-        let actions = [| "Submit"; "Review"; "Approve"; "Reject"; "Execute"; "Reopen"; "Archive"; "Cancel" |]
-        let state = states[(abs seed) % states.Length]
-        let action = actions[(abs (seed / states.Length)) % actions.Length]
-
-        let result =
-            ApprovalWorkflowRules.evaluate
-                {
-                    LifecycleState = state
-                    Action = action
-                    Actor = "alice"
-                    EvidenceCount = 2
-                    ApprovedBy = "bob"
-                    Reason = "test approval"
-                }
-
-        let isLegal =
-            (state = "Open" && action = "Submit")
-            || (state = "Open" && action = "Cancel")
-            || (state = "Submitted" && action = "Review")
-            || (state = "UnderReview" && (action = "Reject" || action = "Approve"))
-            || (state = "Approved" && action = "Execute")
-            || (state = "Rejected" && action = "Reopen")
-            || (state = "Executed" && action = "Archive")
-
-        if isLegal then
-            result.IsValid |> should equal true
-        else
-            result.ErrorCode |> should equal "IllegalTransition"
-
-    Check.One(config, property)

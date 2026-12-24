@@ -23,7 +23,7 @@ synthetic source.
 | The database-free goal therefore promised something no host can do. | `minimal-offline` selected `historical-research` and described "backtesting on bundled synthetic data". No bars are bundled. |
 | The default configuration has no offline price source. | `ProviderFactory.CreateSyntheticBackfillProvider` needs `Backfill:Providers:Synthetic:Enabled`; selecting `DataSource: Synthetic` does not enable it. |
 | Following the database step on a new database stopped the host. | `SecurityMasterTermsCapabilityVerifier` refuses startup until an operator activates the terms capability floor. The step said only "restart; the host applies its bundled migrations". |
-| Bars from deployment-scheduled backfills break a backtest. | `JsonlBackfillBarWriter` stores bare `HistoricalBar` records; `JsonlReplayer` accepts market events only and fails with "Malformed JSONL record". It validates each record before filtering by symbol, so in the default by-date layout one such file breaks every instrument. `SetupPriceHistoryTests` pins both. |
+| Bars from deployment-scheduled backfills break a backtest. | `JsonlBackfillBarWriter` stores bare `HistoricalBar` records; `JsonlReplayer` accepts market events only and fails with "Malformed JSONL record". It validates each record before filtering by symbol, so in the default by-date layout one such file breaks every instrument. Fixed after this review: scheduled backfills store market events, and replay reads the earlier files in place. |
 | A saved market data source was judged as if it were running. | `SetupAssistantService` read `DataSource` from the saved file. `ConfigStore.GetChangeStatus` already knew the change was pending. |
 | An added capability could not be removed. | The progress endpoint accepts a shorter list; the panel only ever added to it. |
 
@@ -49,7 +49,7 @@ a limit, a failure or a timeout yields **Unverified**, never "none stored" and n
 | Rank | Smallest useful improvement | Owner | Accept / reject |
 | --- | --- | --- | --- |
 | 1 | Decide whether research over instruments outside Security Master may run, labelled ungoverned. `StrategyBuilderBacktestRequest.RequireSecurityMaster` defaults to false, but the preflight gate refuses the run anyway. | Product owner, backtesting | One documented rule / two rules that disagree |
-| 2 | Store scheduled-backfill bars as market events, and read or convert the files already stored. | Storage | A backtest runs over them / existing files are rewritten without a receipt |
+| 2 | Done: scheduled-backfill bars are stored as market events, and files already stored are read in place. | Storage | A backtest runs over them / existing files are rewritten without a receipt |
 | 3 | Give a new, empty Security Master database a reviewed first-activation path. | Security Master rollout owner | A new installation starts without hand-written SQL / an existing fleet's gate is bypassed |
 | 4 | Let an operator enable the Synthetic historical source from Settings. | Backfill provider settings | Works without a file edit / enabled by default beside real sources |
 | 5 | Verify that the configured brokerage gateway routes to simulation before calling paper trading ready. | Execution registration | Live routing removes the claim / setup changes routing |

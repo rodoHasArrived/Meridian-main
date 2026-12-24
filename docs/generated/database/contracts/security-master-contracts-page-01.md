@@ -2,7 +2,7 @@
 
 # `security-master-contracts` data objects - page 1 of 9
 
-Objects 1-80 of 696. References crossing pages remain available in the dependency manifest.
+Objects 1-80 of 695. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -522,8 +522,6 @@ classDiagram
         +string ToState
         +Guid TransitionId
     }
-    class Meridian_Contracts_SecurityMaster_CorporateActionCaseTransitionPolicy["CorporateActionCaseTransitionPolicy"] {
-    }
     class Meridian_Contracts_SecurityMaster_CorporateActionCaseTransitionResultDto["CorporateActionCaseTransitionResultDto"] {
         +CorporateActionProcessingCaseDto Case
         +bool Replayed
@@ -614,6 +612,20 @@ classDiagram
         +CorporateActionCashDividendEligibilityDto Eligibility
         +CorporateActionCaseAccountingProjectionDto Projection
     }
+    class Meridian_Contracts_SecurityMaster_CorporateActionCashDividendWorkspaceDto["CorporateActionCashDividendWorkspaceDto"] {
+        +string Actor
+        +CorporateActionCashDividendAttestationDto? Attestation
+        +string Availability
+        +IReadOnlyList~string~ Blockers
+        +decimal BookCalendarMonthGrossLimitUsd
+        +bool CanAdministerDeclaration
+        +bool CanAttestAccounting
+        +bool CanBindAccountingRoles
+        +bool CanPostAttestedAccounting
+        +CorporateActionProcessingCaseDto Case
+        +string Confirmation
+        +CashDividendAttestationDeclarationDto? Declaration
+    }
     Meridian_Contracts_SecurityMaster_AcceptCorporateActionSourceProposalRequestDto --> Meridian_Contracts_SecurityMaster_CorporateActionCaseScopeDto
     Meridian_Contracts_SecurityMaster_AddCorporateActionEvidenceRequestDto --> Meridian_Contracts_SecurityMaster_CorporateActionCaseScopeDto
     Meridian_Contracts_SecurityMaster_ApproveCorporateActionCaseAccountingRequestDto --> Meridian_Contracts_SecurityMaster_CorporateActionAccountingDecisionAuthorityDto
@@ -654,4 +666,9 @@ classDiagram
     Meridian_Contracts_SecurityMaster_CorporateActionCashDividendPostingResultDto --> Meridian_Contracts_SecurityMaster_CorporateActionCashDividendPostingDto
     Meridian_Contracts_SecurityMaster_CorporateActionCashDividendPreviewDto --> Meridian_Contracts_SecurityMaster_CorporateActionCaseAccountingProjectionDto
     Meridian_Contracts_SecurityMaster_CorporateActionCashDividendPreviewDto --> Meridian_Contracts_SecurityMaster_CorporateActionCashDividendEligibilityDto
+    Meridian_Contracts_SecurityMaster_CorporateActionCashDividendWorkspaceDto --> Meridian_Contracts_SecurityMaster_CashDividendAttestationDeclarationDto
+    Meridian_Contracts_SecurityMaster_CorporateActionCashDividendWorkspaceDto --> Meridian_Contracts_SecurityMaster_CorporateActionCaseScopeDto
+    Meridian_Contracts_SecurityMaster_CorporateActionCashDividendWorkspaceDto --> Meridian_Contracts_SecurityMaster_CorporateActionCashDividendAttestationDto
+    Meridian_Contracts_SecurityMaster_CorporateActionCashDividendWorkspaceDto --> Meridian_Contracts_SecurityMaster_CorporateActionCashDividendPostingDto
+    Meridian_Contracts_SecurityMaster_CorporateActionCashDividendWorkspaceDto --> Meridian_Contracts_SecurityMaster_CorporateActionCashDividendPreviewDto
 ```

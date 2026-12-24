@@ -1,4 +1,5 @@
 using Meridian.Contracts.Api;
+using Meridian.Contracts.Integrations;
 using Meridian.Core.Config;
 using Meridian.ProviderSdk;
 using static Meridian.Contracts.Text.TextPrimitives;
@@ -23,6 +24,9 @@ public sealed class ProviderInstitutionRelationshipService
     internal const string NotStatedNote =
         "These connections state no institution. They are listed together for convenience only: nothing treats them as one counterparty, and none can be a same-institution backup.";
 
+    internal const string ManifestNote =
+        "Connections marked as set up through an integration manifest import records on their own path. Provider routing never selects them, and they cannot be backups.";
+
     internal const string BackupNote =
         "A backup that the policy allows is still used only when it is enabled, offers the capability and matches the request's own scope.";
 
@@ -30,21 +34,24 @@ public sealed class ProviderInstitutionRelationshipService
     private readonly IProviderFamilyCatalogService _catalog;
     private readonly TimeProvider _time;
     private readonly ProviderConnectionRuntimeService? _runtime;
+    private readonly IProviderIntegrationManifestStore? _manifests;
 
     public ProviderInstitutionRelationshipService(
         UI.ConfigStore store,
         IProviderFamilyCatalogService catalog,
         TimeProvider? timeProvider = null,
-        ProviderConnectionRuntimeService? runtime = null)
+        ProviderConnectionRuntimeService? runtime = null,
+        IProviderIntegrationManifestStore? manifests = null)
     {
         _store = store;
         _catalog = catalog;
         _time = timeProvider ?? TimeProvider.System;
         _runtime = runtime;
+        _manifests = manifests;
     }
 
     /// <summary>Reports every institution relationship retained for the authorized tenant.</summary>
-    public Task<IReadOnlyList<ProviderInstitutionRelationshipDto>> GetRelationshipsForTenantAsync(
+    public async Task<IReadOnlyList<ProviderInstitutionRelationshipDto>> GetRelationshipsForTenantAsync(
         string tenantId,
         CancellationToken ct = default)
     {
@@ -61,8 +68,9 @@ public sealed class ProviderInstitutionRelationshipService
             .Select(group => group.Single())
             .Where(connection => string.Equals(connection.TenantId, tenant, StringComparison.Ordinal))
             .ToArray();
-        if (connections.Length == 0)
-            return Task.FromResult<IReadOnlyList<ProviderInstitutionRelationshipDto>>([]);
+        var manifests = await ManifestConnectionReports.ReadAsync(_manifests, tenant, connections.Length > 0, ct).ConfigureAwait(false);
+        if (connections.Length == 0 && manifests is not { Count: > 0 })
+            return [];
 
         var byId = connections.ToDictionary(connection => connection.ConnectionId, StringComparer.OrdinalIgnoreCase);
         var bindings = ProviderRoutingConfigExtensions.GetEffectiveBindings(cfg)
@@ -89,25 +97,41 @@ public sealed class ProviderInstitutionRelationshipService
             return adapter;
         }
 
-        var relationships = connections
+        var manifestReports = (manifests ?? [])
+            .Select(connection => ManifestConnectionReports.Build(connection, policies, configuredPolicies))
+            .OrderBy(report => report.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(report => report.ConnectionId, StringComparer.Ordinal)
+            .ToArray();
+        var groups = connections
             .GroupBy(connection => ProviderInstitutionIdentity.NormalizeKey(connection.InstitutionId), StringComparer.Ordinal)
+            .Select(group => (group.Key, Members: group.ToArray()))
+            .ToList();
+        // A manifest names a provider, not an institution, so its connections join the group that states none.
+        if (manifestReports.Length > 0 && groups.All(group => group.Key is not null))
+            groups.Add((null, []));
+
+        var relationships = groups
             .Select(group =>
             {
                 ct.ThrowIfCancellationRequested();
-                return Build(group.Key, group.ToArray(), byId, bindings, policies, configuredPolicies, retired, GetAdapter, now,
+                var relationship = Build(group.Key, group.Members, group.Key is null ? manifestReports : [], byId, bindings, policies, configuredPolicies, retired, GetAdapter, now,
                     connection => _runtime?.Describe(cfg, connection));
+                return manifests is null
+                    ? relationship with { Notes = [.. relationship.Notes, ManifestConnectionReports.UnreadableNote] }
+                    : relationship;
             })
             // Stated institutions by name; the group that states none goes last.
             .OrderBy(relationship => relationship.InstitutionStated ? 0 : 1)
             .ThenBy(relationship => relationship.InstitutionLabel, StringComparer.OrdinalIgnoreCase)
             .ThenBy(relationship => relationship.InstitutionKey, StringComparer.Ordinal)
             .ToArray();
-        return Task.FromResult<IReadOnlyList<ProviderInstitutionRelationshipDto>>(relationships);
+        return relationships;
     }
 
     private static ProviderInstitutionRelationshipDto Build(
         string? key,
         ProviderConnectionConfig[] members,
+        IReadOnlyList<ProviderConnectionCapabilityReportDto> manifestReports,
         IReadOnlyDictionary<string, ProviderConnectionConfig> ownedById,
         IReadOnlyList<ProviderBindingConfig> enabledBindings,
         IReadOnlyDictionary<ProviderCapabilityKind, ProviderSafetyPolicy> policies,
@@ -143,6 +167,10 @@ public sealed class ProviderInstitutionRelationshipService
                 NormalizeOptional(connection.CredentialEnvironment),
                 ProviderInstitutionIdentity.NormalizeLabel(connection.InstitutionId),
                 describeRuntime(connection)))
+            .Concat(manifestReports.Select(report => new ProviderInstitutionConnectionDto(
+                report.ConnectionId, report.DisplayName, report.ProviderFamilyId, report.ConnectionType, report.ConnectionMode,
+                report.Enabled, report.ProductionReady, ExternalAccountId: null, CredentialEnvironment: null)
+            { Source = report.Source }))
             .ToArray();
 
         // Without a stated institution two equal account numbers are not known to be one account.
@@ -171,10 +199,12 @@ public sealed class ProviderInstitutionRelationshipService
                 .ToArray();
 
         var capabilitySources = new SortedDictionary<ProviderCapabilityKind, List<ProviderInstitutionCapabilitySourceDto>>();
-        foreach (var connection in members)
+        var reports = members
+            .Select(connection => ProviderConnectionCapabilityService.BuildReport(
+                connection, getAdapter(connection.ProviderFamilyId), enabledBindings, policies, configuredPolicies, certification: null, now))
+            .Concat(manifestReports);
+        foreach (var report in reports)
         {
-            var report = ProviderConnectionCapabilityService.BuildReport(
-                connection, getAdapter(connection.ProviderFamilyId), enabledBindings, policies, configuredPolicies, certification: null, now);
             foreach (var row in report.Capabilities)
             {
                 // A connection that does not offer a capability is not a source of it.
@@ -185,7 +215,8 @@ public sealed class ProviderInstitutionRelationshipService
                 if (!capabilitySources.TryGetValue(capability, out var sources))
                     capabilitySources[capability] = sources = [];
                 sources.Add(new ProviderInstitutionCapabilitySourceDto(
-                    connection.ConnectionId, NormalizeOptional(connection.ExternalAccountId), row.Support, row.State));
+                    report.ConnectionId, NormalizeOptional(report.ExternalAccountId), row.Support, row.State)
+                { Source = report.Source });
             }
         }
 
@@ -238,6 +269,8 @@ public sealed class ProviderInstitutionRelationshipService
         var notes = new List<string> { ScopeNote };
         if (!stated)
             notes.Add(NotStatedNote);
+        if (manifestReports.Count > 0)
+            notes.Add(ManifestNote);
         if (backups.Length > 0)
             notes.Add(BackupNote);
 

@@ -5,8 +5,11 @@ using System.Text;
 using Meridian.Contracts.Domain.Enums;
 using Meridian.Contracts.Domain.Models;
 using System.Text.Json;
+using Meridian.Core.Logging;
 using Meridian.Core.Serialization;
 using Meridian.Domain.Events;
+using Meridian.Infrastructure.Adapters.Core;
+using Meridian.Storage.Backfill;
 using Meridian.Storage.Lifecycle;
 
 namespace Meridian.Storage.Replay;
@@ -125,6 +128,19 @@ public sealed class JsonlReplayer
     /// <summary>A sealed read uses only the exact scope checked before strategy initialization.</summary>
     public IReadOnlyList<ResearchWorkingSetEntry>? VerifiedPartitions { get; init; }
 
+    /// <summary>
+    /// Also replays <see cref="HistoricalBar"/> records from files whose name declares a non-daily
+    /// granularity (<c>bar_weekly_*</c>, <c>bar_1min_*</c>). The payload has no granularity, so
+    /// callers would take them for daily bars; only raw inspection should set this.
+    /// </summary>
+    public bool IncludeNonDailyBars { get; init; }
+
+    /// <summary>
+    /// In-scope bars the last read left out because their file is not daily. Complete before the
+    /// first event is returned; every exclusion is also logged.
+    /// </summary>
+    public IReadOnlyList<NonDailyBarExclusion> NonDailyBarsExcluded { get; private set; } = [];
+
     public async IAsyncEnumerable<MarketEvent> ReadEventsAsync(
         [EnumeratorCancellation] CancellationToken ct = default)
     {
@@ -174,6 +190,8 @@ public sealed class JsonlReplayer
         var lifecycle = EffectiveObservations ? new TradeLifecycle() : null;
         var originals = EffectiveObservations || OrderByReceipt ? new NativeTradeIndex() : null;
         var replayCompleted = false;
+        var excluded = new Dictionary<(string Symbol, DataGranularity Granularity), long>();
+        NonDailyBarsExcluded = [];
 
         await ReplayIoAdmissions.WaitAsync(ct).ConfigureAwait(false);
         var admissionHeld = true;
@@ -191,6 +209,7 @@ public sealed class JsonlReplayer
             for (var fileIndex = 0; fileIndex < files.Count; fileIndex++)
             {
                 ct.ThrowIfCancellationRequested();
+                var nonDaily = IncludeNonDailyBars ? null : BackfillBarFiles.DeclaredNonDaily(files[fileIndex]);
                 await foreach (var record in ReadFileAsync(files[fileIndex], ct).ConfigureAwait(false))
                 {
                     // Validate every source record before filtering by the requested symbols.
@@ -216,10 +235,26 @@ public sealed class JsonlReplayer
                         item = item with { Timestamp = item.ReceivedAtUtc };
                     if (!IsInWindow(item))
                         continue;
+                    if (nonDaily is { } granularity && item.Payload is HistoricalBar)
+                    {
+                        var key = (item.EffectiveSymbol.ToUpperInvariant(), granularity);
+                        excluded[key] = excluded.GetValueOrDefault(key) + 1;
+                        continue;
+                    }
                     chunk.Add(record with { Event = item, FileIndex = fileIndex });
                     if (chunk.Count == _sortRunRecordLimit)
                         await FlushRunAsync(chunk, runs, spoolDirectory, ct).ConfigureAwait(false);
                 }
+            }
+
+            NonDailyBarsExcluded = excluded
+                .Select(static pair => new NonDailyBarExclusion(pair.Key.Symbol, pair.Key.Granularity, pair.Value))
+                .OrderBy(static row => row.Symbol, StringComparer.Ordinal).ThenBy(static row => row.Granularity).ToArray();
+            foreach (var row in NonDailyBarsExcluded)
+            {
+                LoggingSetup.ForContext<JsonlReplayer>().Warning(
+                    "Left {Bars} {Granularity} bars of {Symbol} out of replay of {Path}: they are not daily bars",
+                    row.Bars, row.Granularity, row.Symbol, _path);
             }
 
             if (chunk.Count > 0)
@@ -522,7 +557,15 @@ public sealed class JsonlReplayer
         try
         {
             var utf8 = buffer[..StrictUtf8.GetBytes(line, buffer)];
-            RequireEnvelopeFields(utf8);
+            if (!HasEnvelopeFields(utf8))
+            {
+                // Scheduled backfills used to store bars without an envelope. Those files are read as
+                // they are; anything else without the envelope stays malformed.
+                return StoredMarketEventJson.TryReadBareBar(utf8.ToArray(), out var bar)
+                    ? bar
+                    : throw new JsonException("Missing required persisted event fields.");
+            }
+
             return JsonSerializer.Deserialize<MarketEvent>(utf8, MarketDataJsonContext.HighPerformanceOptions);
         }
         finally
@@ -532,11 +575,11 @@ public sealed class JsonlReplayer
         }
     }
 
-    private static void RequireEnvelopeFields(ReadOnlySpan<byte> utf8)
+    private static bool HasEnvelopeFields(ReadOnlySpan<byte> utf8)
     {
         var reader = new Utf8JsonReader(utf8);
         if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
-            return;
+            return true;
 
         var seen = 0;
         while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
@@ -546,8 +589,7 @@ public sealed class JsonlReplayer
             reader.Skip();
         }
 
-        if (seen != (1 << RequiredEnvelopeFields.Length) - 1)
-            throw new JsonException("Missing required persisted event fields.");
+        return seen == (1 << RequiredEnvelopeFields.Length) - 1;
     }
 
     private static int RequiredEnvelopeFieldBit(ref Utf8JsonReader reader)

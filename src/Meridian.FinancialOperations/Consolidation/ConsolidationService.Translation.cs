@@ -18,10 +18,10 @@ public sealed partial class ConsolidationService
         var reserveBinding = bindings.Single(x => !x.IsArchived && x.Role == IntercompanyAccountRoleDto.TranslationReserve);
         if (!string.Equals(policy.TranslationReserveAccount, reserveBinding.AccountPath, StringComparison.Ordinal))
             throw new InvalidOperationException("The FX policy reserve account must match the approved translation-reserve binding.");
+        var facts = (context.Configuration.HistoricalFacts ?? []).ToLookup(f => (f.LedgerBookId, f.JournalEntryId, f.LineId));
         var input = source.Select(x =>
         {
-            var fact = context.Configuration.HistoricalFacts?.SingleOrDefault(f => f.LedgerBookId == x.LedgerBookId &&
-                f.JournalEntryId == x.JournalEntryId && f.LineId == x.LineId);
+            var fact = facts[(x.LedgerBookId, x.JournalEntryId, x.LineId)].SingleOrDefault();
             return new ConsolidationFxSourceLineDto(x.LedgerBookId, x.JournalEntryId, x.LineId, x.EntityId,
                 x.AccountPath, x.AccountType!, x.Currency!, x.Debit, x.Credit, x.EffectiveDate,
                 fact?.HistoricalDate, fact?.OpeningTranslatedSignedAmount);

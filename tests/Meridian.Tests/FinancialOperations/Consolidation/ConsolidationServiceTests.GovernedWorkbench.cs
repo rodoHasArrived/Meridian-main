@@ -127,6 +127,46 @@ public sealed partial class ConsolidationServiceTests
         Assert.All(final.Balances, balance => Assert.Equal(0m, balance.ProposedEliminations));
     }
 
+    [Fact]
+    public async Task V4_EachFeeTransactionIsEliminatedAgainstItsOwnPostedBalanceOnly()
+    {
+        var fixture = await GovernedWorkbench("w10-v4", withIncome: true);
+        var pending = await fixture.Bridge.CreateDraftAsync(fixture.Request, "maker", null, null);
+        await ApproveAndPost(fixture.Workbench, (await fixture.Drafts.GetAsync(Fixture.Profile, Assert.Single(pending.Drafts).JournalEntryId))!);
+        // Transaction one (25) is now eliminated. Two (40) is posted by both parties; three (60) only by the creditor.
+        AddFee(Fixture.FirstBookId, "fee-transaction-two", 40m, 10);
+        AddFee(Fixture.SecondBookId, "fee-transaction-two", 40m, 11);
+        AddFee(Fixture.FirstBookId, "fee-transaction-three", 60m, 12);
+
+        var changed = await fixture.Bridge.CreateDraftAsync(fixture.Request, "maker", null, null);
+
+        var correction = (await fixture.Drafts.GetAsync(Fixture.Profile, Assert.Single(changed.Drafts, row => row.Status == "Draft").JournalEntryId))!;
+        Assert.Equal(4, correction.Lines.Count);
+        Assert.All(correction.Lines, line => Assert.Equal(40m, line.Amount));
+        Assert.Equal(["fee-transaction-two", "fee-transaction-two"], correction.Lines
+            .Where(line => line.AccountPath is "Revenue:Group Fees" or "Expense:Group Fees").Select(line => line.Dimensions!.IntercompanyTransactionId));
+        await ApproveAndPost(fixture.Workbench, correction);
+        var settled = await fixture.Bridge.GetAsync(fixture.Request, null, null);
+        Assert.All(settled.Balances, balance => Assert.Equal(0m, balance.ProposedEliminations));
+        // Only the one-sided transaction stays in consolidated revenue.
+        Assert.Equal(60m, Assert.Single(settled.Balances, balance => balance.AccountPath == "Revenue:Group Fees").ConsolidatedBalance);
+        Assert.Equal(0m, Assert.Single(settled.Balances, balance => balance.AccountPath == "Expense:Group Fees").ConsolidatedBalance);
+
+        void AddFee(Guid book, string transaction, decimal amount, long sequence)
+        {
+            var original = fixture.Engine.Records[book].Single(record => record.Entry.Description == "Synthetic fee"
+                && record.Entry.Lines[0].Dimensions!.IntercompanyTransactionId == "fee-transaction-one");
+            var id = Guid.NewGuid();
+            fixture.Engine.Records[book].Add(original with
+            {
+                GlobalSequence = sequence,
+                Entry = new(id, original.Entry.Timestamp, "Synthetic fee", original.Entry.Lines.Select(line => new LedgerEntry(Guid.NewGuid(), id,
+                    line.Timestamp, line.Account, line.Debit == 0m ? 0m : amount, line.Credit == 0m ? 0m : amount, line.Description,
+                    line.Dimensions! with { IntercompanyTransactionId = transaction }, line.Currency)).ToArray(), original.Entry.Metadata)
+            });
+        }
+    }
+
     private static async Task<GovernedWorkbenchFixture> GovernedWorkbench(string version, bool withIncome = false)
     {
         var rates = new ConsolidationFxRateSetDto(Guid.NewGuid(), 1, "tenant-test", "company-test",

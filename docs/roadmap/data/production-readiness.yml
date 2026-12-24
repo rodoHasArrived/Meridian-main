@@ -100,7 +100,7 @@ items:
   title: Make production evidence durable and authoritative.
   status: implementation_complete
   release_status: open
-  remaining_gate: Retain retention/access-revocation exercises and same-commit hosted durability evidence.
+  remaining_gate: Retain the retention, access-revocation and paging test results with same-commit hosted durability evidence.
   decision_ids: []
   evidence_links: []
   pr_references: []
@@ -133,7 +133,7 @@ items:
   title: Harden provider and statement ingress.
   status: implementation_complete
   release_status: open
-  remaining_gate: Preserve the recorded bounded implementation grade and Alpaca pre-scan qualifications; bounded converters remain open. Retain ingress certification for the release commit.
+  remaining_gate: Retain ingress certification for the release commit.
   decision_ids: []
   evidence_links: []
   pr_references: []

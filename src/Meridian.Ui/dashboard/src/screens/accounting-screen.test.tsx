@@ -4,6 +4,7 @@ import { axe } from "jest-axe";
 import { useEffect } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ApiError } from "@/lib/api-errors";
+import * as reviewQueueApi from "@/lib/api/security-master-review-queues.api";
 import * as api from "@/lib/api";
 import * as bondReferenceApi from "@/lib/api/bond-reference.api";
 import * as approvalCollaboration from "@/lib/approval-collaboration";
@@ -105,6 +106,17 @@ vi.mock("@/lib/ledger-reports-api", () => ({
   getLedgerPeriodTrialBalance: vi.fn().mockResolvedValue([]),
   getLedgerPeriodPnlSummary: vi.fn().mockResolvedValue(null),
   getLedgerPeriodJournalEntries: vi.fn().mockResolvedValue([])
+}));
+
+vi.mock("@/lib/api/security-master-review-queues.api", async () => ({
+  ...await vi.importActual<typeof import("@/lib/api/security-master-review-queues.api")>("@/lib/api/security-master-review-queues.api"),
+  listSecurityMasterExceptionCases: vi.fn().mockResolvedValue([]),
+  listSecurityMasterHeldAmendments: vi.fn().mockResolvedValue([])
+}));
+
+vi.mock("@/lib/api/security-master-workbench.api", async () => ({
+  ...await vi.importActual<typeof import("@/lib/api/security-master-workbench.api")>("@/lib/api/security-master-workbench.api"),
+  listPendingSecurityMasterRevisions: vi.fn().mockResolvedValue([])
 }));
 
 vi.mock("@/lib/api/recurring-journals.api", () => ({
@@ -657,6 +669,7 @@ const approvalWorkflowDetail: OperationsContinuityWorkflow = {
 const securityTrustSnapshot: SecurityMasterTrustSnapshot = {
   securityId: "sec-1",
   retrievedAtUtc: "2026-05-21T15:00:00Z",
+  trustPosture: { tone: "Blocked", trustScore: 65, summary: "Trust is blocked by 1 open conflict.", openConflictCount: 1 },
   scheduleBook: {
     supportsCashflowSchedule: true,
     supportsFactorHistory: true,
@@ -5327,7 +5340,7 @@ describe("AccountingScreen", () => {
   });
 
   it("adapts the hero copy for security-master deep links", async () => {
-    await renderAccountingScreen(data, "/accounting/security-master");
+    await renderAccountingScreen(data, "/accounting/security-master?view=securities");
 
     expect(screen.getByRole("heading", { name: "Security & Instrument Explorer" })).toBeInTheDocument();
     expect(screen.getByLabelText("Explorer scope")).toHaveTextContent("Accounting");
@@ -5392,7 +5405,7 @@ describe("AccountingScreen", () => {
       selectedRecord: selectedRow.detail
     });
 
-    await renderAccountingScreen(data, "/accounting/security-master");
+    await renderAccountingScreen(data, "/accounting/security-master?view=securities");
 
     await waitFor(() => expect(api.getSecurityIdentity).toHaveBeenCalledWith("sec-dev-001"));
     const commandDeck = screen.getByRole("region", { name: "Security Master command deck" });
@@ -5438,7 +5451,7 @@ describe("AccountingScreen", () => {
     vi.mocked(api.searchSecurities).mockResolvedValueOnce([{ securityId: bondId, displayName: "Reviewed corporate bond", status: "Active", classification: { assetClass, subType: "Corporate", primaryIdentifierKind: "Cusip", primaryIdentifierValue: "123456AB1" }, economicDefinition: { currency: "USD", version: 7, effectiveFrom: "2026-01-01T00:00:00Z", effectiveTo: null, subType: "Corporate", assetFamily: "FixedIncome", issuerType: "Corporate" } }]);
     vi.mocked(api.getSecurityDetail).mockImplementation(async (securityId) => ({ securityId, displayName: securityId === bondId ? "Reviewed corporate bond" : "Apple Inc.", status: "Active", classification: { assetClass: securityId === bondId ? assetClass : "Equity", subType: "Corporate", primaryIdentifierKind: "Cusip", primaryIdentifierValue: "123456AB1" }, economicDefinition: { currency: "USD", version: 7, effectiveFrom: "2026-01-01T00:00:00Z", effectiveTo: null, subType: "Corporate", assetFamily: "FixedIncome", issuerType: "Corporate" } }));
     vi.mocked(api.getSecurityIdentity).mockImplementation(async (securityId) => ({ securityId, displayName: securityId === bondId ? "Reviewed corporate bond" : "Apple Inc.", assetClass: securityId === bondId ? assetClass : "Equity", status: "Active", version: 7, effectiveFrom: "2026-01-01T00:00:00Z", effectiveTo: null, identifiers: [], aliases: [] }));
-    await renderAccountingScreen(data, "/accounting/security-master");
+    await renderAccountingScreen(data, "/accounting/security-master?view=securities");
     await waitFor(() => expect(api.getSecurityIdentity).toHaveBeenCalledWith("sec-dev-001"));
     await user.type(screen.getByPlaceholderText("Search securities…"), "bond");
     const row = await screen.findByRole("row", { name: /Reviewed corporate bond/ }, { timeout: SECURITY_MASTER_SEARCH_TIMEOUT_MS });
@@ -5475,7 +5488,7 @@ describe("AccountingScreen", () => {
     const row = { ...explorer.rows[0], recordId: `security-instrument:${securityId}`, detail: { ...explorer.rows[0].detail, recordId: `security-instrument:${securityId}` } };
     vi.mocked(api.getFinancialRecordExplorer).mockResolvedValueOnce({ ...explorer, rows: [row], selectedRecord: row.detail });
     renderWithRouter(<><AccountingScreen data={data} /><AccountingHistoryProbe /></>, {
-      initialEntries: ["/portfolio", "/accounting/security-master?fundAccountId=fund-alpha&tab=reference#bond-ladders"]
+      initialEntries: ["/portfolio", "/accounting/security-master?fundAccountId=fund-alpha&tab=reference&view=securities#bond-ladders"]
     });
     const route = () => new URL(screen.getByLabelText("Accounting route").textContent!, "https://meridian.test");
     await waitFor(() => expect(route().searchParams.get("securityId")).toBe(securityId));
@@ -5500,7 +5513,7 @@ describe("AccountingScreen", () => {
     const second = { ...first, recordId: `security-instrument:${secondId}`, label: "Second instrument", cells: first.cells.map(cell => cell.columnId === "name" ? { ...cell, displayValue: "Second instrument" } : cell), detail: { ...first.detail, recordId: `security-instrument:${secondId}`, title: "Second instrument" } };
     vi.mocked(api.getFinancialRecordExplorer).mockResolvedValueOnce({ ...explorer, rows: [first, second], selectedRecord: first.detail });
     renderWithRouter(<><AccountingScreen data={data} /><AccountingHistoryProbe /></>, {
-      initialEntries: [`/accounting/security-master?securityId=${firstId}&fundAccountId=fund-alpha&tab=reference#bond-ladders`]
+      initialEntries: [`/accounting/security-master?securityId=${firstId}&fundAccountId=fund-alpha&tab=reference&view=securities#bond-ladders`]
     });
     const route = () => new URL(screen.getByLabelText("Accounting route").textContent!, "https://meridian.test");
     const grid = await screen.findByRole("grid", { name: "Security & Instrument Explorer records" });
@@ -5534,7 +5547,7 @@ describe("AccountingScreen", () => {
     vi.mocked(api.getSecurityIdentity).mockResolvedValueOnce({ securityId: bondId, displayName: bond.displayName, assetClass: "Bond", status: "Active", version: 7, effectiveFrom: "2026-01-01T00:00:00Z", effectiveTo: null, identifiers: [], aliases: [] });
     const issuerPage = vi.spyOn(bondReferenceApi, "getBondIssuerLadderPage").mockResolvedValueOnce({ items: [{ securityId: bondId, displayName: bond.displayName, currency: "USD", issuerName: "Synthetic issuer", seniority: null, primaryIdentifier: "123456AB1", lifecycle: null, version: 7 }], nextCursor: null });
     try {
-      renderWithRouter(<><AccountingScreen data={data} /><AccountingRouteProbe /></>, { initialEntries: ["/accounting/security-master?fundAccountId=fund-alpha"] });
+      renderWithRouter(<><AccountingScreen data={data} /><AccountingRouteProbe /></>, { initialEntries: ["/accounting/security-master?fundAccountId=fund-alpha&view=tools"] });
       await user.type(screen.getByLabelText("Issuer name", { exact: true }), "Synthetic issuer");
       await user.click(screen.getByRole("button", { name: "Load ladder" }));
       const row = await screen.findByRole("button", { name: bond.displayName });
@@ -5649,7 +5662,6 @@ describe("AccountingScreen", () => {
     expect(securityRow).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("tab", { name: /^Identity\b/i })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("heading", { name: "Security search" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: /Identifier conflicts/i })).toBeInTheDocument();
     expect(await screen.findByText(/Identity drill-in · Apple Inc\./i)).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Security identity detail for Apple Inc." })).toBeInTheDocument();
     expect(screen.getByRole("table", { name: "Identifiers for Apple Inc." })).toBeInTheDocument();
@@ -5707,21 +5719,72 @@ describe("AccountingScreen", () => {
   });
 
   it("replaces the Security Master review queues with a note when the Security master switch is off", async () => {
-    const user = userEvent.setup();
-
     renderWithRouter(<AccountingScreen data={data} securityMasterReviewEnabled={false} />, {
-      initialEntries: ["/accounting/security-master?tab=reference"]
+      initialEntries: ["/accounting/security-master"]
     });
     await waitForAsyncEffects();
 
-    enterAppleSecuritySearch();
-    await user.click(await findAppleSecuritySearchRow());
-
-    expect(await screen.findByRole("heading", { name: "Multi-asset reference data" })).toBeInTheDocument();
     expect(screen.getByTestId("security-master-review-switched-off")).toHaveTextContent(
       "Security Master review queues are switched off"
     );
+    expect(screen.getByRole("heading", { name: /Identifier conflicts/i })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Open exceptions/ })).not.toBeInTheDocument();
+    expect(reviewQueueApi.listSecurityMasterExceptionCases).not.toHaveBeenCalled();
   });
+
+  it("lands on outstanding work without choosing a security, and opens a case's record from its queue", async () => {
+    const user = userEvent.setup();
+    vi.mocked(reviewQueueApi.listSecurityMasterExceptionCases).mockResolvedValueOnce([{
+      row: {
+        caseId: "case-1", caseKey: "case-1", category: "Conflict", ruleCode: "conflict", securityId: "sec-case", severity: "High",
+        title: "Maturity differs between sources", detail: "Two sources disagree.", status: "Open", assignee: null,
+        openedAt: "2026-12-22T00:00:00Z", lastSeenAt: "2026-12-22T00:00:00Z", slaDueAt: "2026-12-23T00:00:00Z", closedAt: null, closedReason: null
+      },
+      slaBreached: true, ageHours: 30
+    }]);
+    vi.mocked(reviewQueueApi.listSecurityMasterHeldAmendments).mockRejectedValueOnce(new Error("Held queue offline"));
+    vi.mocked(api.getSecurityIdentity).mockClear();
+    renderWithRouter(<><AccountingScreen data={data} /><AccountingHistoryProbe /></>, {
+      initialEntries: ["/accounting/security-master?fundAccountId=fund-alpha"]
+    });
+    const route = () => new URL(screen.getByLabelText("Accounting route").textContent!, "https://meridian.test");
+
+    expect(await screen.findByRole("button", { name: "Open exceptions 1 1 past SLA." })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Changes in review 0 Nothing is awaiting action." })).toBeInTheDocument();
+    // A queue that could not be read is never counted as empty.
+    expect(await screen.findByRole("button", { name: /^Held amendments Not available/ })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Needs attention" })).toHaveAttribute("aria-selected", "true");
+    expect(api.getSecurityIdentity).not.toHaveBeenCalled();
+    expect(route().searchParams.get("securityId")).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: /^Open exceptions/ }));
+    expect(document.getElementById("security-master-exceptions")).toHaveFocus();
+
+    await user.click(within(screen.getByLabelText("Security Master exception queue")).getByRole("button", { name: "Open security" }));
+    await waitFor(() => expect(api.getSecurityIdentity).toHaveBeenCalledWith("sec-case"));
+    expect(screen.getByRole("tab", { name: "Securities" })).toHaveAttribute("aria-selected", "true");
+    expect(route().searchParams.get("fundAccountId")).toBe("fund-alpha");
+    expect(route().hash).toBe("#security-detail-page-title");
+
+    await user.click(screen.getByRole("button", { name: "History back" }));
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Needs attention" })).toHaveAttribute("aria-selected", "true"));
+  });
+
+  it("does not leave the landing view when the explorer finishes loading behind it", async () => {
+    const user = userEvent.setup();
+    const explorer = await api.getFinancialRecordExplorer("security-instrument");
+    let finishExplorer!: (value: typeof explorer) => void;
+    vi.mocked(api.getFinancialRecordExplorer).mockImplementationOnce(() => new Promise((resolve) => { finishExplorer = resolve; }));
+    const row = { ...explorer.rows[0], recordId: "security-instrument:sec-dev-001", detail: { ...explorer.rows[0].detail, recordId: "security-instrument:sec-dev-001" } };
+    await renderAccountingScreen(data, "/accounting/security-master?view=securities");
+    await user.click(screen.getByRole("tab", { name: "Needs attention" }));
+    finishExplorer({ ...explorer, rows: [row], selectedRecord: row.detail });
+    await waitForAsyncEffects();
+    expect(screen.getByRole("tab", { name: "Needs attention" })).toHaveAttribute("aria-selected", "true");
+
+    await user.click(screen.getByRole("tab", { name: "Securities" }));
+    await waitFor(() => expect(api.getSecurityIdentity).toHaveBeenCalledWith("sec-dev-001"));
+  });;
 
   it("falls back to the Security Master identity tab for invalid tab deep links", async () => {
     const user = userEvent.setup();
@@ -5822,8 +5885,11 @@ describe("AccountingScreen", () => {
     const identityReferences = screen.getByText("Identity record references").closest("details");
     expect(identityReferences).not.toHaveAttribute("open");
     expect(within(identityReferences!).getByText("sec-1")).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Security detail page" })).toHaveTextContent("Equity · Active");
-    expect(screen.getByRole("toolbar", { name: "Security detail sections for Apple Inc." })).toHaveTextContent("Schedules");
+    const record = screen.getByRole("region", { name: "Apple Inc." });
+    expect(await within(record).findByText("Trust is blocked by 1 open conflict.")).toBeInTheDocument();
+    expect(within(record).getAllByText("Trust", { selector: "dt" })[0].parentElement).toHaveTextContent("Blocked65 of 100");
+    await user.click(within(record).getByRole("button", { name: "Review 1 open conflict" }));
+    expect(screen.getByRole("tab", { name: /^Passport/ })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByText("Security details")).toBeInTheDocument();
     expect(await screen.findByText("2 hidden overrides")).toBeInTheDocument();
     expect(screen.queryByText("Coupon Rate (%)")).not.toBeInTheDocument();
@@ -5982,9 +6048,11 @@ describe("AccountingScreen", () => {
     await renderAccountingScreen(data, "/accounting/security-master");
 
     expect(await screen.findByRole("group", { name: /Identifier conflict conflict-1/i })).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Securities" }));
     const conflictSummary = within(screen.getByLabelText("Explorer summary")).getByText("Open conflicts").parentElement;
     expect(conflictSummary).toHaveTextContent("1");
     expect(screen.getByLabelText("Applied explorer filters")).toHaveTextContent("1 open");
+    await user.click(screen.getByRole("tab", { name: "Needs attention" }));
     expect(screen.getByText("Bloomberg → security sec-1")).toBeInTheDocument();
     expect(screen.getByText("Refinitiv → security sec-2")).toBeInTheDocument();
 
@@ -6081,6 +6149,8 @@ describe("AccountingScreen", () => {
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Conflict API offline");
     expect(within(alert).getByText("Meridian service returned 503. Open diagnostics for technical details.")).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Securities" }));
+    await user.click(screen.getByRole("tab", { name: "Needs attention" }));
     const retry = screen.getByRole("button", { name: "Retry loading Security Master identifier conflicts" });
     expect(retry).toHaveTextContent("Retry conflicts");
     const summary = within(screen.getByLabelText("Explorer summary")).getByText("Open conflicts").parentElement;

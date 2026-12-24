@@ -36,6 +36,27 @@ public sealed class PostgresBankingIntegrityTests : IAsyncLifetime
     }
 
     [BankingDatabaseFact]
+    public async Task CompetingReviews_MatchSharedServiceContract()
+    {
+        var (_, service) = await CreateServiceAsync("banking_reviews", CancellationToken.None);
+        await BankingServiceContractTests.AssertCompetingReviewsAsync(service);
+    }
+
+    [BankingDatabaseFact]
+    public async Task EvidenceRacingApproval_MatchesSharedServiceContract()
+    {
+        var (_, service) = await CreateServiceAsync("banking_race", CancellationToken.None);
+        await BankingServiceContractTests.AssertEvidenceRacingApprovalAsync(service);
+    }
+
+    [BankingDatabaseFact]
+    public async Task UnknownPaymentsAndEvidenceKinds_MatchSharedServiceContract()
+    {
+        var (_, service) = await CreateServiceAsync("banking_kinds", CancellationToken.None);
+        await BankingServiceContractTests.AssertUnknownPaymentsAndEvidenceKindsAsync(service);
+    }
+
+    [BankingDatabaseFact]
     public async Task Migration003_ShouldPreserveGenericRowsAndLeaveLegacyPaymentCurrencyUnresolved()
     {
         var options = CreateOptions("banking_legacy");

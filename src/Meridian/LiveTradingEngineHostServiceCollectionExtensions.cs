@@ -266,7 +266,11 @@ internal sealed class LiveTradingMarketEventTap : IMarketEventPublisher
         }
 
         PokeEvaluationTriggers(symbol);
-        _hub.Publish(new LiveMarketEvent(signal.Timestamp, symbol, signal.Payload));
+        _hub.Publish(new LiveMarketEvent(signal.Timestamp, symbol, signal.Payload)
+        {
+            Source = signal.Source,
+            Sequence = signal.Sequence
+        });
         return true;
     }
 

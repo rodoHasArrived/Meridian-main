@@ -822,6 +822,12 @@ and loan accounting use the same rules for their earlier checks, but give closin
 soft-close exception. Period close, governed reopen, and the daily accrual check use them too.
 Approval evidence, error messages, locking, and storage stay in C#.
 
+### Workflow transitions
+
+`WorkflowTransitions.fs` holds which step may follow which for journal approvals, ledger report packs, operator report packs and corporate-action cases. An unknown state has no legal step. `WorkflowTransitionVocabularyTests` fails when a C# state is added or renamed without updating its table.
+
+The ledger and operator report-pack lifecycles are separate on purpose: only the ledger one can archive a pack at any stage or restate it more than once, and only the operator one has review, rejection and return to draft. Roles, evidence, stored-conflict checks and persistence stay in C#. Reconciliation cases use `ReconciliationCaseWorkflow.fs`.
+
 ### Reconciliation
 
 `Reconciliation.reconcilePayment` and `Reconciliation.reconcileEventStream` compare projected cash flows to actual `CashLedgerEvent` values:
@@ -840,6 +846,22 @@ Each `ReconciliationResult` carries a `ReconciliationStatus`:
 | `CurrencyMismatch` | Currencies differ |
 | `TimingMismatch` | Settlement outside the tolerance window |
 | `MissingActual` | Expected flow has no corresponding event |
+
+### Shared matching decisions (ReconciliationMatching)
+
+`ReconciliationMatchKernel` in `Meridian.FinancialOperations` calls the F# `ReconciliationMatching` for two decisions used by both matching engines, bank activity and book receipts:
+
+- `SelectAssignment` walks pairs ordered best-first and takes each one whose members are all still free.
+- `FindSplit` finds two or more same-sign amounts that add up to a target: smallest difference first, then fewest legs, then lowest ids. A unique search reports a second qualifying split, or too many candidates, as ambiguous.
+
+### Cross-source matching (SnapshotMatching)
+
+`ReconciliationMatchingEngine` compares positions and cash from several sources. The F# `SnapshotMatching` decides which rows match, in this order: exact, scored pairs within tolerance, splits, then (cash only) shared references as a hint. Rows of one source never match each other, and the first tolerance that allows a pair governs it.
+
+- Position score: quantity 50%, market value 30%, price 20%, each as a share of its tolerance. Lower is better.
+- Cash score: amount 70%, posting time 30%, less 0.2 when the rows share a reference. A settlement window of a day or longer also counts business days.
+
+`ReconciliationMatchingEngine` supplies the rows and the calendar, and records matches, breaks and evidence. `PositionTolerance` and `CashTolerance` also back the tolerance rules used by `StatementMatchingEngine`.
 
 ### Matching rules (ReconciliationRules)
 

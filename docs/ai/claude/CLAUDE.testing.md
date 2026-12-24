@@ -127,7 +127,6 @@ tests/Meridian.Tests/           # 134 C# test files
 │   │   ├── BackfillWorkerServiceTests.cs
 │   │   ├── CompositeHistoricalDataProviderTests.cs
 │   │   ├── HistoricalProviderContractTests.cs
-│   │   ├── PriorityBackfillQueueTests.cs
 │   │   ├── RateLimiterTests.cs
 │   │   └── ScheduledBackfillTests.cs
 │   ├── Commands/                          # 8 files

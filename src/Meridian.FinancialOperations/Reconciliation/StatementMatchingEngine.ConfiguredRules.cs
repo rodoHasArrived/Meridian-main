@@ -13,6 +13,7 @@ public sealed partial class StatementMatchingEngine
             MatchStage(request.StatementPositions, request.InternalPositions, statements, internalItems,
                 PositionIdentityPartition, PositionIdentityPartition,
                 (statement, position) => SamePositionIdentity(statement, position)
+                    && (request.AcceptUncomparedMarketValue || statement.MarketValueNotCompared is null)
                     && rule.Allows(position.Quantity, statement.Quantity,
                         ComparableValue(position.MarketValue, statement.MarketValue),
                         ComparableValue(statement.MarketValue, position.MarketValue),

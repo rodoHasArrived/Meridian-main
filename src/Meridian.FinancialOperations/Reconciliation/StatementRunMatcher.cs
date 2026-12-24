@@ -24,7 +24,8 @@ internal static class StatementRunMatcher
         StatementToleranceProfile toleranceProfile,
         IReconciliationFxRateProvider fxRateProvider,
         string baseCurrency,
-        DateTimeOffset createdAtUtc)
+        DateTimeOffset createdAtUtc,
+        bool beforeFxEvidence = false)
     {
         ArgumentNullException.ThrowIfNull(import);
         ArgumentNullException.ThrowIfNull(rows);
@@ -92,7 +93,8 @@ internal static class StatementRunMatcher
             ToEngineTolerance(toleranceProfile))
         {
             StatementPeriodStart = import.StatementPeriodStart == default ? null : import.StatementPeriodStart,
-            StatementPeriodEnd = statementPeriodEnd == default ? null : statementPeriodEnd
+            StatementPeriodEnd = statementPeriodEnd == default ? null : statementPeriodEnd,
+            AcceptUncomparedMarketValue = beforeFxEvidence
         });
 
         if (populations.BankActivity is { } bank)
@@ -102,7 +104,7 @@ internal static class StatementRunMatcher
         var breaks = new List<StatementRunBreak>();
         var matchGroups = new List<StatementRunMatchGroupRecord>();
         var groupAllocations = new Dictionary<string, RetainedStatementMatchEvidence>(StringComparer.Ordinal);
-        var matchEvidence = new StatementMatchEvidenceBuilder(normalizedBase);
+        var matchEvidence = new StatementMatchEvidenceBuilder(normalizedBase, retainFxConversion: !beforeFxEvidence);
         var matchCount = 0;
         var breakOrdinal = 0;
         // With no retained internal ledger transactions, every statement movement is structurally
@@ -124,7 +126,7 @@ internal static class StatementRunMatcher
                 // bought between coupons). That is a distinct break on the matched position.
                 if (result.Kind == StatementMatchKind.Position
                     && TryBuildAccruedInterestBreak(import.ImportId, result, rowByEvidence,
-                        accruedTolerance, fxRateProvider, normalizedBase, createdAtUtc, ref breakOrdinal) is { } accruedBreak)
+                        accruedTolerance, fxRateProvider, normalizedBase, createdAtUtc, !beforeFxEvidence, ref breakOrdinal) is { } accruedBreak)
                 {
                     breaks.Add(accruedBreak);
                 }
@@ -267,6 +269,7 @@ internal static class StatementRunMatcher
         IReconciliationFxRateProvider fxRateProvider,
         string baseCurrency,
         DateTimeOffset createdAtUtc,
+        bool retainFxConversion,
         ref int breakOrdinal)
     {
         if (result.BrokerEvidenceReference is not { } brokerEvidence
@@ -329,7 +332,10 @@ internal static class StatementRunMatcher
             Status: "Open");
         var evidence = StatementMatchEvidenceBuilder.AccruedInterest(engineResult, row, internalPosition,
             converted ? custodianAccrued : statedAccrued, converted ? baseCurrency : sourceCurrency,
-            baseCurrency, breakCode == StatementAccruedInterestReconciliation.VarianceBreakCode);
+            baseCurrency, breakCode == StatementAccruedInterestReconciliation.VarianceBreakCode,
+            retainFxConversion && converted
+                ? DescribeConversion(statedAccrued, sourceCurrency, baseCurrency, row.TradeDate, fxRateProvider)
+                : null);
         return new StatementRunBreak(record, engineResult, row, evidence);
     }
 
@@ -355,8 +361,8 @@ internal static class StatementRunMatcher
             && (statedValue is null || quotedValue == 0m || Math.Abs(statedValue.Value - quotedValue) <= 0.01m);
 
         // Market value can only be compared in the base currency. When the row is foreign and no FX
-        // rate is available, drop the market value to null so the engine matches on quantity alone
-        // rather than comparing incomparable-currency amounts.
+        // rate is available, drop the market value to null rather than compare incomparable-currency
+        // amounts, and say why, so the engine offers the pair for review instead of accepting it.
         decimal? marketValue = fxRateProvider.TryConvert(marketValueSource, row.Currency, baseCurrency, row.TradeDate, out var convertedMarketValue)
             ? convertedMarketValue
             : null;
@@ -373,6 +379,9 @@ internal static class StatementRunMatcher
             MarketValueNotCompared = marketValue is null
                 ? DescribeMissingRate(row.Currency, baseCurrency, row.TradeDate)
                 : null,
+            FxConversion = marketValue is null
+                ? null
+                : DescribeConversion(marketValueSource, row.Currency, baseCurrency, row.TradeDate, fxRateProvider),
             // With a stated market value the quoted price may be per 100 face rather than per unit,
             // so the engine derives the comparable unit price from value and quantity instead.
             Price = marketValue is null || !isUnitPrice
@@ -396,7 +405,7 @@ internal static class StatementRunMatcher
         string baseCurrency)
     {
         var sourceCurrency = NormalizeCurrency(row.Currency, baseCurrency);
-        var (comparisonCurrency, amount) = ToBaseCurrency(row.CashAmount, sourceCurrency, baseCurrency, row.TradeDate, fxRateProvider);
+        var (comparisonCurrency, amount, conversion) = ToBaseCurrency(row.CashAmount, sourceCurrency, baseCurrency, row.TradeDate, fxRateProvider);
         // A cash balance is a closing balance only when it is dated at the run's closing period. Keep the
         // source as-of date for evidence and mark an out-of-period row ineligible for matching. This
         // prevents a stale cash row from reconciling if a faulty internal source happens to return the
@@ -409,7 +418,7 @@ internal static class StatementRunMatcher
             evidence,
             row.TradeDate,
             IsForStatementPeriodEnd: row.TradeDate == statementPeriodEnd)
-        { ComparisonCurrency = comparisonCurrency };
+        { ComparisonCurrency = comparisonCurrency, FxConversion = conversion };
     }
 
     private static NormalizedStatementTransaction MapTransaction(
@@ -420,7 +429,7 @@ internal static class StatementRunMatcher
         string baseCurrency)
     {
         var netAmountSource = row.CashAmount != 0m ? row.CashAmount : row.Price * row.Quantity;
-        var (currency, amount) = ToBaseCurrency(netAmountSource, row.Currency, baseCurrency, row.TradeDate, fxRateProvider);
+        var (currency, amount, conversion) = ToBaseCurrency(netAmountSource, row.Currency, baseCurrency, row.TradeDate, fxRateProvider);
         return new NormalizedStatementTransaction(
             evidence,
             string.IsNullOrWhiteSpace(row.ExternalTransactionId) ? null : row.ExternalTransactionId,
@@ -434,7 +443,8 @@ internal static class StatementRunMatcher
             amount,
             evidence)
         {
-            Price = NormalizePrice(row.Price, row.Currency, baseCurrency, row.TradeDate, fxRateProvider)
+            Price = NormalizePrice(row.Price, row.Currency, baseCurrency, row.TradeDate, fxRateProvider),
+            FxConversion = conversion
         };
     }
 
@@ -445,8 +455,8 @@ internal static class StatementRunMatcher
         DateOnly asOf)
     {
         var sourceCurrency = NormalizeCurrency(cash.Currency, baseCurrency);
-        var (comparisonCurrency, amount) = ToBaseCurrency(cash.Balance, sourceCurrency, baseCurrency, asOf, fxRateProvider);
-        return cash with { Currency = sourceCurrency, Balance = amount, ComparisonCurrency = comparisonCurrency };
+        var (comparisonCurrency, amount, conversion) = ToBaseCurrency(cash.Balance, sourceCurrency, baseCurrency, asOf, fxRateProvider);
+        return cash with { Currency = sourceCurrency, Balance = amount, ComparisonCurrency = comparisonCurrency, FxConversion = conversion };
     }
 
     private static InternalLedgerTransaction NormalizeInternalTransaction(
@@ -454,11 +464,12 @@ internal static class StatementRunMatcher
         IReconciliationFxRateProvider fxRateProvider,
         string baseCurrency)
     {
-        var (currency, amount) = ToBaseCurrency(transaction.NetAmount, transaction.Currency, baseCurrency, transaction.TradeDate, fxRateProvider);
+        var (currency, amount, conversion) = ToBaseCurrency(transaction.NetAmount, transaction.Currency, baseCurrency, transaction.TradeDate, fxRateProvider);
         return transaction with
         {
             Currency = currency,
             NetAmount = amount,
+            FxConversion = conversion,
             Price = transaction.Price is { } price
                 ? NormalizePrice(price, transaction.Currency, baseCurrency, transaction.TradeDate, fxRateProvider)
                 : null
@@ -471,7 +482,7 @@ internal static class StatementRunMatcher
     /// currency so the engine's currency-identity check surfaces it as a break instead of matching
     /// across incompatible currencies.
     /// </summary>
-    private static (string Currency, decimal Amount) ToBaseCurrency(
+    private static (string Currency, decimal Amount, StatementFxConversion? Conversion) ToBaseCurrency(
         decimal amount,
         string? currency,
         string baseCurrency,
@@ -480,8 +491,27 @@ internal static class StatementRunMatcher
     {
         var from = string.IsNullOrWhiteSpace(currency) ? baseCurrency : currency.Trim().ToUpperInvariant();
         return fxRateProvider.TryConvert(amount, from, baseCurrency, asOf, out var converted)
-            ? (baseCurrency, converted)
-            : (from, amount);
+            ? (baseCurrency, converted, DescribeConversion(amount, from, baseCurrency, asOf, fxRateProvider))
+            : (from, amount, null);
+    }
+
+    /// <summary>Retains the rate behind a conversion so a reviewer can recompute it; null when nothing was converted.</summary>
+    private static StatementFxConversion? DescribeConversion(decimal amount, string? currency, string baseCurrency,
+        DateOnly asOf, IReconciliationFxRateProvider fxRateProvider)
+    {
+        var from = NormalizeCurrency(currency, baseCurrency);
+        if (string.Equals(from, baseCurrency, StringComparison.Ordinal)
+            || !fxRateProvider.TryGetRate(from, baseCurrency, asOf, out var rate))
+        {
+            return null;
+        }
+
+        // Never attach the date or source of a rate other than the one the amount was converted at.
+        var resolved = fxRateProvider.TryResolveRate(from, baseCurrency, asOf, out var resolution) && resolution.Rate == rate
+            ? resolution
+            : null;
+        return new StatementFxConversion(from, baseCurrency, amount.ToString(CultureInfo.InvariantCulture),
+            rate.ToString(CultureInfo.InvariantCulture), resolved?.RateDate, resolved?.Method, resolved?.Source);
     }
 
     private static decimal? NormalizePrice(decimal price, string? currency, string baseCurrency,
@@ -499,6 +529,12 @@ internal static class StatementRunMatcher
 
     private static bool IsToleranceBreached(StatementMatchResult result)
     {
+        // An unavailable comparison cannot be shown to be inside tolerance, so it is not reported as such.
+        if (result.BreakCode == StatementMatchingEngine.PositionValueUnavailableBreakCode)
+        {
+            return true;
+        }
+
         if (result.Variance.Quantity is { } quantityVariance
             && Math.Abs(quantityVariance) > (result.Tolerance.Quantity ?? 0m))
         {

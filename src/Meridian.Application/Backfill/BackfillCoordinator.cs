@@ -34,8 +34,7 @@ namespace Meridian.Application.Backfill;
 /// <summary>
 /// Coordinates backfill operations using providers from <see cref="ProviderRegistry"/>.
 /// All providers are resolved through the registry, which is populated during DI setup.
-/// Owns execution, provider discovery, and preview estimation; the
-/// <c>Meridian.Ui.Shared.Services.BackfillCoordinator</c> is a thin read-model façade over this type.
+/// Owns execution, provider discovery, and preview estimation for UI endpoints and non-UI callers alike.
 /// </summary>
 [ImplementsAdr("ADR-001", "Uses ProviderRegistry for unified provider discovery")]
 public sealed partial class BackfillCoordinator : IDisposable

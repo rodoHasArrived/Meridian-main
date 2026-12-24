@@ -56,7 +56,6 @@ public static class HttpClientNames
     public const string CredentialValidation = "credential-validation";
     public const string ConnectivityTest = "connectivity-test";
     public const string DailySummaryWebhook = "daily-summary-webhook";
-    public const string OAuthTokenRefresh = "oauth-token-refresh";
     public const string CredentialTesting = "credential-testing";
     public const string PortfolioImport = "portfolio-import";
     public const string IBClientPortal = "ib-client-portal";
@@ -375,15 +374,6 @@ public static class HttpClientConfiguration
             .ConfigureHttpClient(client =>
             {
                 client.Timeout = SharedResiliencePolicies.ShortTimeout;
-            })
-            .AddSharedResiliencePolicy();
-
-        // OAuth token refresh client
-        services.AddHttpClient(HttpClientNames.OAuthTokenRefresh)
-            .ConfigureHttpClient(client =>
-            {
-                client.Timeout = SharedResiliencePolicies.DefaultTimeout;
-                client.DefaultRequestHeaders.Add("User-Agent", "Meridian/1.6.1");
             })
             .AddSharedResiliencePolicy();
 
@@ -745,15 +735,6 @@ public static class HttpClientConfiguration
                 client.Timeout = SharedResiliencePolicies.ShortTimeout;
             })
             .AddSharedResiliencePolicyTracked(HttpClientNames.DailySummaryWebhook, onStateChanged);
-
-        // OAuth token refresh client
-        services.AddHttpClient(HttpClientNames.OAuthTokenRefresh)
-            .ConfigureHttpClient(client =>
-            {
-                client.Timeout = SharedResiliencePolicies.DefaultTimeout;
-                client.DefaultRequestHeaders.Add("User-Agent", "Meridian/1.6.1");
-            })
-            .AddSharedResiliencePolicyTracked(HttpClientNames.OAuthTokenRefresh, onStateChanged);
 
         // Credential testing client
         services.AddHttpClient(HttpClientNames.CredentialTesting)

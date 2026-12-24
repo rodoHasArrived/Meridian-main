@@ -44,6 +44,13 @@ export interface JournalOrder {
   createdAt: string; updatedAt: string; events: JournalEvent[];
   /** The reason the operator gave when submitting; null when none was given. */
   rationale?: string | null;
+  strategyDecision?: JournalStrategyDecision | null;
+}
+/** One call of a strategy. Orders with the same decisionId were placed in the same call. */
+export interface JournalStrategyDecision {
+  decisionId: string; runId: string; activationId: string; sequence: number; trigger: string; triggeredAt: string;
+  triggerSymbol?: string | null;
+  data?: { source?: string | null; sequence?: number | null; contentSha256: string } | null;
 }
 export interface JournalSummary {
   orders: number; fills: number; realizedPnl?: number | null; commissions?: number | null;

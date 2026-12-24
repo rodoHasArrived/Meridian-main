@@ -300,10 +300,19 @@ public sealed partial class PostgresDirectLendingStateStore : IDirectLendingStat
     {
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.Serializable, ct).ConfigureAwait(false);
-        await UpsertStateAsync(connection, transaction, loanId, aggregateVersion, contract, servicing, ct).ConfigureAwait(false);
-        await UpsertNormalizedProjectionAsync(connection, transaction, loanId, aggregateVersion, contract, servicing, ct).ConfigureAwait(false);
-        await MaybeInsertSnapshotAsync(connection, transaction, loanId, aggregateVersion, contract, servicing, forceSnapshot: true, ct).ConfigureAwait(false);
-        await transaction.CommitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await UpsertStateAsync(connection, transaction, loanId, aggregateVersion, contract, servicing, ct).ConfigureAwait(false);
+            await UpsertNormalizedProjectionAsync(connection, transaction, loanId, aggregateVersion, contract, servicing, ct).ConfigureAwait(false);
+            await MaybeInsertSnapshotAsync(connection, transaction, loanId, aggregateVersion, contract, servicing, forceSnapshot: true, ct).ConfigureAwait(false);
+            await transaction.CommitAsync(ct).ConfigureAwait(false);
+        }
+        catch (PostgresException exception) when (exception.SqlState == PostgresErrorCodes.SerializationFailure)
+        {
+            throw new DirectLendingCommandException(new DirectLendingCommandError(
+                DirectLendingErrorCode.ConcurrencyConflict,
+                $"Loan '{loanId}' was changed by another request. Reload it and try again."));
+        }
     }
 
     public async Task SaveAsync(

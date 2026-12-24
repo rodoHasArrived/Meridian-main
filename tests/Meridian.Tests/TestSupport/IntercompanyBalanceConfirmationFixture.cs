@@ -37,25 +37,30 @@ internal sealed class IntercompanyBalanceConfirmationFixture : IDisposable
     public ILedgerJournalStore Journals { get; } = Substitute.For<ILedgerJournalStore>();
     public IFundProfileTenancyRegistry Registry { get; } = Substitute.For<IFundProfileTenancyRegistry>();
 
-    public static async Task<IntercompanyBalanceConfirmationFixture> CreateAsync()
+    public static async Task<IntercompanyBalanceConfirmationFixture> CreateAsync(bool approveOtherProfile = false)
     {
         var fixture = new IntercompanyBalanceConfirmationFixture();
-        await fixture.InitializeAsync();
+        await fixture.InitializeAsync(approveOtherProfile);
         return fixture;
     }
 
-    private async Task InitializeAsync()
+    private async Task InitializeAsync(bool approveOtherProfile)
     {
         var start = new DateTimeOffset(2026, 5, 1, 0, 0, 0, TimeSpan.Zero);
         var resolved = IntercompanyArrangementTestData.Create(Profile, Guid.NewGuid(), IntercompanyAccountingTemplateKindDto.Loan, Lender, Borrower, "USD",
             [new(Lender, LenderBook, "a-recv", "a-pay"), new(Borrower, BorrowerBook, "b-recv", "b-pay")], Guid.NewGuid(), start);
         var arrangements = new InMemoryIntercompanyAccountingArrangementStore();
-        var approved = resolved.Arrangement;
-        var draft = approved with { Version = 1, Status = IntercompanyAccountingArrangementStatusDto.Draft, ApprovedBy = null, ApprovedAt = null };
-        await arrangements.AppendAsync(Tenant, 0, new(Guid.NewGuid(), new string('a', 64), IntercompanyAccountingArrangementActionDto.Create, "preparer", start, null, draft));
-        await arrangements.AppendAsync(Tenant, 1, new(Guid.NewGuid(), new string('b', 64), IntercompanyAccountingArrangementActionDto.Submit, "preparer", start, null,
-            draft with { Version = 2, Status = IntercompanyAccountingArrangementStatusDto.Submitted }));
-        await arrangements.AppendAsync(Tenant, 2, new(Guid.NewGuid(), new string('c', 64), IntercompanyAccountingArrangementActionDto.Approve, "reviewer", start, null, approved));
+        await ApproveAsync(resolved.Arrangement);
+        if (approveOtherProfile)
+            await ApproveAsync(resolved.Arrangement with { ArrangementId = OtherProfile, RevisionId = Guid.NewGuid() });
+        async Task ApproveAsync(IntercompanyAccountingArrangementDto approved)
+        {
+            var draft = approved with { Version = 1, Status = IntercompanyAccountingArrangementStatusDto.Draft, ApprovedBy = null, ApprovedAt = null };
+            await arrangements.AppendAsync(Tenant, 0, new(Guid.NewGuid(), new string('a', 64), IntercompanyAccountingArrangementActionDto.Create, "preparer", start, null, draft));
+            await arrangements.AppendAsync(Tenant, 1, new(Guid.NewGuid(), new string('b', 64), IntercompanyAccountingArrangementActionDto.Submit, "preparer", start, null,
+                draft with { Version = 2, Status = IntercompanyAccountingArrangementStatusDto.Submitted }));
+            await arrangements.AppendAsync(Tenant, 2, new(Guid.NewGuid(), new string('c', 64), IntercompanyAccountingArrangementActionDto.Approve, "reviewer", start, null, approved));
+        }
         Registry.ResolveAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(callInfo => { var fund = callInfo.ArgAt<string>(0); return Owners.GetValueOrDefault(fund); });
         Journals.GetLedgerBookAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
@@ -91,9 +96,11 @@ internal sealed class IntercompanyBalanceConfirmationFixture : IDisposable
         public decimal Lender { get; set; } = 1_000_000m;
         public decimal Borrower { get; set; } = -1_000_000m;
         public bool Available { get; set; } = true;
+        public List<(string? Company, Guid? Book)> Reads { get; } = [];
 
         public Task<IntercompanyBalanceScheduleDto> GetAsync(string? tenantId, string? companyId, string? fundProfileId, Guid? ledgerBookId, DateOnly asOf, CancellationToken ct = default)
         {
+            Reads.Add((companyId, ledgerBookId));
             var lender = ledgerBookId == LenderBook;
             var (entity, counterparty, amount) = lender ? (IntercompanyBalanceConfirmationFixture.Lender, IntercompanyBalanceConfirmationFixture.Borrower, Lender)
                 : (IntercompanyBalanceConfirmationFixture.Borrower, IntercompanyBalanceConfirmationFixture.Lender, Borrower);
