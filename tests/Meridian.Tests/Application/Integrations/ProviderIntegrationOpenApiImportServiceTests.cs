@@ -43,6 +43,37 @@ public sealed class ProviderIntegrationOpenApiImportServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ImportAsync_CursorShownInBothDirections_IsDeclared_AndNotSentAsAPlaceholder()
+    {
+        var document = PositionsOpenApiDocument().Replace("\"updated_since\"", "\"cursor\"", StringComparison.Ordinal);
+
+        var result = await Import(document);
+
+        var endpoint = result.Manifest.Endpoints.Should().ContainSingle().Which;
+        endpoint.Pagination.CursorPath.Should().Be("$.nextCursor");
+        endpoint.Pagination.CursorParam.Should().Be("cursor");
+        endpoint.Query.Should().NotContainKey("cursor");
+        result.Issues.Should().NotContain(issue => issue.Code == "openapi.pagination.unconfirmed");
+    }
+
+    [Theory]
+    [InlineData("nextCursor", "next_page_url")]
+    [InlineData("nextCursor", "nextCursor")]
+    public async Task ImportAsync_PagingNotShown_IsReported_AndTheEndpointCannotRun(string from, string to)
+    {
+        // The second case has a next-cursor field but no parameter that sends it back.
+        var result = await Import(PositionsOpenApiDocument().Replace(from, to, StringComparison.Ordinal));
+
+        result.Issues.Should().ContainSingle(issue => issue.Code == "openapi.pagination.unconfirmed");
+        ProviderIntegrationPaginationSupport.DescribeUnsupported(result.Manifest.Endpoints.Single())
+            .Should().NotBeNull("a guessed cursor would read page one and accept it as everything");
+    }
+
+    private Task<ProviderIntegrationOpenApiImportResultDto> Import(string document)
+        => new ProviderIntegrationOpenApiImportService(new FileProviderIntegrationManifestStore(testRoot))
+            .ImportAsync(CreateRequest(openApiDocumentJson: document));
+
+    [Fact]
     public async Task ImportAsync_ReimportAdvancesFromSelectedCurrentVersionAndPreservesHistory()
     {
         var store = new FileProviderIntegrationManifestStore(testRoot);
