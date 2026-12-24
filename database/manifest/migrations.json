@@ -1675,6 +1675,15 @@
       "sha256": "fc80004c0e4303e07d143b57fda987ca26d841903303c83211fddfe55cf82221"
     },
     {
+      "filename": "V_ledger_095__consolidation_v5_book_slots.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_095__consolidation_v5_book_slots.sql",
+      "schema": "ledger",
+      "sha256": "09a3d3a0a2c2553b235b4173d528285fe95f1df27c0496e1d71e3b49c384ec70"
+    },
+    {
       "filename": "001_fund_structure.sql",
       "immutable": true,
       "migration_set_id": "fund-structure",
@@ -2153,7 +2162,7 @@
     }
   ],
   "findings": [],
-  "fingerprint": "40d1bdcea9c2417d3e553a64ee12394c183029577fc57d4963c26501e20737ee",
+  "fingerprint": "283efefdfc783cdab27d268ed5bd58bde063092a034de6c2b5d4fdcc8e3feb11",
   "format": "meridian.migration-manifest.v1",
   "migration_sets": [
     {
@@ -2461,9 +2470,9 @@
   ],
   "summary": {
     "errors": 0,
-    "files": 239,
+    "files": 240,
     "migration_sets": 13,
-    "waivers": 69,
+    "waivers": 70,
     "warnings": 0
   },
   "waivers": [
@@ -2816,6 +2825,13 @@
       "reason": "Requires human schema/storage review. The lexical TRUNCATE match declares only a BEFORE TRUNCATE rejection trigger protecting the new, append-only intercompany settlement records (ADR-039). The migration executes no TRUNCATE command and removes no table, column, row or retained fact. PostgreSQL regression coverage (PostgresIntercompanySettlementStoreTests.RetainedRecordsCannotBeRewrittenInTheDatabase) attempts update, delete and truncate and verifies refusal. Preserve this rejection trigger and the UPDATE/DELETE protection. This exact path/rule exception is technical review, not a claim of independent human approval.",
       "review_after": "2027-06-24",
       "rule_id": "migration-truncate"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_095__consolidation_v5_book_slots.sql",
+      "reason": "Requires human schema/storage review. Functional, row-preserving index replacement following V_ledger_066: drops only ux_ledger_books_fund_node_basis and ux_ledger_books_consolidation_name and recreates both in the same migration transaction with one more excluded policy pair, consolidation-v5/w10-v5. Ordinary source/entity and Fund/Primary books keep their per-fund/node/basis uniqueness, and every existing row satisfies both new predicates. No table, column, book, journal, overlay or receipt is removed or rewritten; a failed creation rolls back the drop. PostgreSQL regression coverage: ConsolidationBookCreationTests.PartialUniqueIndexPermitsOnlyExactFundPrimaryConsolidationPolicyPairs. This exact path/rule exception is technical review, not a claim of independent human approval.",
+      "review_after": "2027-06-24",
+      "rule_id": "migration-drop-object"
     },
     {
       "category": "destructive_changes",

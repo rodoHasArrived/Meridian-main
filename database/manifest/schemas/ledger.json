@@ -6065,7 +6065,7 @@
   "enums": [],
   "exists": true,
   "extensions": [],
-  "fingerprint": "d93b5b865cd09ceea5ac6a8969e0f8f974f16aca23d92db7bcc14d6bf0ace7a0",
+  "fingerprint": "b616c34870d98126b0cabcd0ca37045a2aa7d6bf26b3ee4a2cd68c6616952507",
   "foreign_tables": [],
   "functions": [
     {
@@ -29830,7 +29830,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "830d3276253c28b9808dfa858b025f6852fd1f0feda70d79af02063a1e6a92f0",
+      "fingerprint": "aac720d365f208a6526929b64dd72238e298ae21c1c31399c018183481850dff",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -29949,9 +29949,9 @@
         },
         {
           "comment": null,
-          "definition": "CREATE UNIQUE INDEX ux_ledger_books_consolidation_name ON ledger.ledger_books USING btree (fund_profile_id, fund_structure_node_id, accounting_basis, lower(display_name)) WHERE ((fund_structure_node_kind = 'Fund'::text) AND (accounting_basis = 'Primary'::text) AND (((accounting_policy_id = 'consolidation-v1'::text) AND (accounting_policy_version = 'w10-v1'::text)) OR ((accounting_policy_id = 'consolidation-v2'::text) AND (accounting_policy_version = 'w10-v2'::text)) OR ((accounting_policy_id = 'consolidation-v3'::text) AND (accounting_policy_version = 'w10-v3'::text)) OR ((accounting_policy_id = 'consolidation-v4'::text) AND (accounting_policy_version = 'w10-v4'::text))))",
+          "definition": "CREATE UNIQUE INDEX ux_ledger_books_consolidation_name ON ledger.ledger_books USING btree (fund_profile_id, fund_structure_node_id, accounting_basis, lower(display_name)) WHERE ((fund_structure_node_kind = 'Fund'::text) AND (accounting_basis = 'Primary'::text) AND (((accounting_policy_id = 'consolidation-v1'::text) AND (accounting_policy_version = 'w10-v1'::text)) OR ((accounting_policy_id = 'consolidation-v2'::text) AND (accounting_policy_version = 'w10-v2'::text)) OR ((accounting_policy_id = 'consolidation-v3'::text) AND (accounting_policy_version = 'w10-v3'::text)) OR ((accounting_policy_id = 'consolidation-v4'::text) AND (accounting_policy_version = 'w10-v4'::text)) OR ((accounting_policy_id = 'consolidation-v5'::text) AND (accounting_policy_version = 'w10-v5'::text))))",
           "expression": "lower(display_name)",
-          "fingerprint": "6293605bf6b079d2b450385a67d259af0a6a7c63c203a87c902cb1e8e88dcc0f",
+          "fingerprint": "af620ce6dabea90b4042563b3f03f866784d95c440020cb627e09b1003276959",
           "included_columns": [],
           "is_replica_identity": false,
           "key_columns": [
@@ -29965,7 +29965,7 @@
           "name": "ux_ledger_books_consolidation_name",
           "options": [],
           "owner": "meridian",
-          "predicate": "fund_structure_node_kind = 'Fund'::text AND accounting_basis = 'Primary'::text AND (accounting_policy_id = 'consolidation-v1'::text AND accounting_policy_version = 'w10-v1'::text OR accounting_policy_id = 'consolidation-v2'::text AND accounting_policy_version = 'w10-v2'::text OR accounting_policy_id = 'consolidation-v3'::text AND accounting_policy_version = 'w10-v3'::text OR accounting_policy_id = 'consolidation-v4'::text AND accounting_policy_version = 'w10-v4'::text)",
+          "predicate": "fund_structure_node_kind = 'Fund'::text AND accounting_basis = 'Primary'::text AND (accounting_policy_id = 'consolidation-v1'::text AND accounting_policy_version = 'w10-v1'::text OR accounting_policy_id = 'consolidation-v2'::text AND accounting_policy_version = 'w10-v2'::text OR accounting_policy_id = 'consolidation-v3'::text AND accounting_policy_version = 'w10-v3'::text OR accounting_policy_id = 'consolidation-v4'::text AND accounting_policy_version = 'w10-v4'::text OR accounting_policy_id = 'consolidation-v5'::text AND accounting_policy_version = 'w10-v5'::text)",
           "primary": false,
           "ready": true,
           "security_labels": [],
@@ -29974,9 +29974,9 @@
         },
         {
           "comment": null,
-          "definition": "CREATE UNIQUE INDEX ux_ledger_books_fund_node_basis ON ledger.ledger_books USING btree (fund_profile_id, fund_structure_node_id, accounting_basis) WHERE (NOT ((fund_structure_node_kind = 'Fund'::text) AND (accounting_basis = 'Primary'::text) AND (((accounting_policy_id = 'consolidation-v1'::text) AND (accounting_policy_version = 'w10-v1'::text)) OR ((accounting_policy_id = 'consolidation-v2'::text) AND (accounting_policy_version = 'w10-v2'::text)) OR ((accounting_policy_id = 'consolidation-v3'::text) AND (accounting_policy_version = 'w10-v3'::text)) OR ((accounting_policy_id = 'consolidation-v4'::text) AND (accounting_policy_version = 'w10-v4'::text)))))",
+          "definition": "CREATE UNIQUE INDEX ux_ledger_books_fund_node_basis ON ledger.ledger_books USING btree (fund_profile_id, fund_structure_node_id, accounting_basis) WHERE (NOT ((fund_structure_node_kind = 'Fund'::text) AND (accounting_basis = 'Primary'::text) AND (((accounting_policy_id = 'consolidation-v1'::text) AND (accounting_policy_version = 'w10-v1'::text)) OR ((accounting_policy_id = 'consolidation-v2'::text) AND (accounting_policy_version = 'w10-v2'::text)) OR ((accounting_policy_id = 'consolidation-v3'::text) AND (accounting_policy_version = 'w10-v3'::text)) OR ((accounting_policy_id = 'consolidation-v4'::text) AND (accounting_policy_version = 'w10-v4'::text)) OR ((accounting_policy_id = 'consolidation-v5'::text) AND (accounting_policy_version = 'w10-v5'::text)))))",
           "expression": null,
-          "fingerprint": "5d2b3e92743a2d6c188f71e41240944de0f63958f39cc64b94d90589af788d9b",
+          "fingerprint": "47052bb4ffc30aaf62dd920697ea8acfb3cae2bf5805b761f5fe899aa1dd5a2d",
           "included_columns": [],
           "is_replica_identity": false,
           "key_columns": [
@@ -29989,7 +29989,7 @@
           "name": "ux_ledger_books_fund_node_basis",
           "options": [],
           "owner": "meridian",
-          "predicate": "NOT (fund_structure_node_kind = 'Fund'::text AND accounting_basis = 'Primary'::text AND (accounting_policy_id = 'consolidation-v1'::text AND accounting_policy_version = 'w10-v1'::text OR accounting_policy_id = 'consolidation-v2'::text AND accounting_policy_version = 'w10-v2'::text OR accounting_policy_id = 'consolidation-v3'::text AND accounting_policy_version = 'w10-v3'::text OR accounting_policy_id = 'consolidation-v4'::text AND accounting_policy_version = 'w10-v4'::text))",
+          "predicate": "NOT (fund_structure_node_kind = 'Fund'::text AND accounting_basis = 'Primary'::text AND (accounting_policy_id = 'consolidation-v1'::text AND accounting_policy_version = 'w10-v1'::text OR accounting_policy_id = 'consolidation-v2'::text AND accounting_policy_version = 'w10-v2'::text OR accounting_policy_id = 'consolidation-v3'::text AND accounting_policy_version = 'w10-v3'::text OR accounting_policy_id = 'consolidation-v4'::text AND accounting_policy_version = 'w10-v4'::text OR accounting_policy_id = 'consolidation-v5'::text AND accounting_policy_version = 'w10-v5'::text))",
           "primary": false,
           "ready": true,
           "security_labels": [],
@@ -63894,7 +63894,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "830d3276253c28b9808dfa858b025f6852fd1f0feda70d79af02063a1e6a92f0",
+      "fingerprint": "aac720d365f208a6526929b64dd72238e298ae21c1c31399c018183481850dff",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -64013,9 +64013,9 @@
         },
         {
           "comment": null,
-          "definition": "CREATE UNIQUE INDEX ux_ledger_books_consolidation_name ON ledger.ledger_books USING btree (fund_profile_id, fund_structure_node_id, accounting_basis, lower(display_name)) WHERE ((fund_structure_node_kind = 'Fund'::text) AND (accounting_basis = 'Primary'::text) AND (((accounting_policy_id = 'consolidation-v1'::text) AND (accounting_policy_version = 'w10-v1'::text)) OR ((accounting_policy_id = 'consolidation-v2'::text) AND (accounting_policy_version = 'w10-v2'::text)) OR ((accounting_policy_id = 'consolidation-v3'::text) AND (accounting_policy_version = 'w10-v3'::text)) OR ((accounting_policy_id = 'consolidation-v4'::text) AND (accounting_policy_version = 'w10-v4'::text))))",
+          "definition": "CREATE UNIQUE INDEX ux_ledger_books_consolidation_name ON ledger.ledger_books USING btree (fund_profile_id, fund_structure_node_id, accounting_basis, lower(display_name)) WHERE ((fund_structure_node_kind = 'Fund'::text) AND (accounting_basis = 'Primary'::text) AND (((accounting_policy_id = 'consolidation-v1'::text) AND (accounting_policy_version = 'w10-v1'::text)) OR ((accounting_policy_id = 'consolidation-v2'::text) AND (accounting_policy_version = 'w10-v2'::text)) OR ((accounting_policy_id = 'consolidation-v3'::text) AND (accounting_policy_version = 'w10-v3'::text)) OR ((accounting_policy_id = 'consolidation-v4'::text) AND (accounting_policy_version = 'w10-v4'::text)) OR ((accounting_policy_id = 'consolidation-v5'::text) AND (accounting_policy_version = 'w10-v5'::text))))",
           "expression": "lower(display_name)",
-          "fingerprint": "6293605bf6b079d2b450385a67d259af0a6a7c63c203a87c902cb1e8e88dcc0f",
+          "fingerprint": "af620ce6dabea90b4042563b3f03f866784d95c440020cb627e09b1003276959",
           "included_columns": [],
           "is_replica_identity": false,
           "key_columns": [
@@ -64029,7 +64029,7 @@
           "name": "ux_ledger_books_consolidation_name",
           "options": [],
           "owner": "meridian",
-          "predicate": "fund_structure_node_kind = 'Fund'::text AND accounting_basis = 'Primary'::text AND (accounting_policy_id = 'consolidation-v1'::text AND accounting_policy_version = 'w10-v1'::text OR accounting_policy_id = 'consolidation-v2'::text AND accounting_policy_version = 'w10-v2'::text OR accounting_policy_id = 'consolidation-v3'::text AND accounting_policy_version = 'w10-v3'::text OR accounting_policy_id = 'consolidation-v4'::text AND accounting_policy_version = 'w10-v4'::text)",
+          "predicate": "fund_structure_node_kind = 'Fund'::text AND accounting_basis = 'Primary'::text AND (accounting_policy_id = 'consolidation-v1'::text AND accounting_policy_version = 'w10-v1'::text OR accounting_policy_id = 'consolidation-v2'::text AND accounting_policy_version = 'w10-v2'::text OR accounting_policy_id = 'consolidation-v3'::text AND accounting_policy_version = 'w10-v3'::text OR accounting_policy_id = 'consolidation-v4'::text AND accounting_policy_version = 'w10-v4'::text OR accounting_policy_id = 'consolidation-v5'::text AND accounting_policy_version = 'w10-v5'::text)",
           "primary": false,
           "ready": true,
           "security_labels": [],
@@ -64038,9 +64038,9 @@
         },
         {
           "comment": null,
-          "definition": "CREATE UNIQUE INDEX ux_ledger_books_fund_node_basis ON ledger.ledger_books USING btree (fund_profile_id, fund_structure_node_id, accounting_basis) WHERE (NOT ((fund_structure_node_kind = 'Fund'::text) AND (accounting_basis = 'Primary'::text) AND (((accounting_policy_id = 'consolidation-v1'::text) AND (accounting_policy_version = 'w10-v1'::text)) OR ((accounting_policy_id = 'consolidation-v2'::text) AND (accounting_policy_version = 'w10-v2'::text)) OR ((accounting_policy_id = 'consolidation-v3'::text) AND (accounting_policy_version = 'w10-v3'::text)) OR ((accounting_policy_id = 'consolidation-v4'::text) AND (accounting_policy_version = 'w10-v4'::text)))))",
+          "definition": "CREATE UNIQUE INDEX ux_ledger_books_fund_node_basis ON ledger.ledger_books USING btree (fund_profile_id, fund_structure_node_id, accounting_basis) WHERE (NOT ((fund_structure_node_kind = 'Fund'::text) AND (accounting_basis = 'Primary'::text) AND (((accounting_policy_id = 'consolidation-v1'::text) AND (accounting_policy_version = 'w10-v1'::text)) OR ((accounting_policy_id = 'consolidation-v2'::text) AND (accounting_policy_version = 'w10-v2'::text)) OR ((accounting_policy_id = 'consolidation-v3'::text) AND (accounting_policy_version = 'w10-v3'::text)) OR ((accounting_policy_id = 'consolidation-v4'::text) AND (accounting_policy_version = 'w10-v4'::text)) OR ((accounting_policy_id = 'consolidation-v5'::text) AND (accounting_policy_version = 'w10-v5'::text)))))",
           "expression": null,
-          "fingerprint": "5d2b3e92743a2d6c188f71e41240944de0f63958f39cc64b94d90589af788d9b",
+          "fingerprint": "47052bb4ffc30aaf62dd920697ea8acfb3cae2bf5805b761f5fe899aa1dd5a2d",
           "included_columns": [],
           "is_replica_identity": false,
           "key_columns": [
@@ -64053,7 +64053,7 @@
           "name": "ux_ledger_books_fund_node_basis",
           "options": [],
           "owner": "meridian",
-          "predicate": "NOT (fund_structure_node_kind = 'Fund'::text AND accounting_basis = 'Primary'::text AND (accounting_policy_id = 'consolidation-v1'::text AND accounting_policy_version = 'w10-v1'::text OR accounting_policy_id = 'consolidation-v2'::text AND accounting_policy_version = 'w10-v2'::text OR accounting_policy_id = 'consolidation-v3'::text AND accounting_policy_version = 'w10-v3'::text OR accounting_policy_id = 'consolidation-v4'::text AND accounting_policy_version = 'w10-v4'::text))",
+          "predicate": "NOT (fund_structure_node_kind = 'Fund'::text AND accounting_basis = 'Primary'::text AND (accounting_policy_id = 'consolidation-v1'::text AND accounting_policy_version = 'w10-v1'::text OR accounting_policy_id = 'consolidation-v2'::text AND accounting_policy_version = 'w10-v2'::text OR accounting_policy_id = 'consolidation-v3'::text AND accounting_policy_version = 'w10-v3'::text OR accounting_policy_id = 'consolidation-v4'::text AND accounting_policy_version = 'w10-v4'::text OR accounting_policy_id = 'consolidation-v5'::text AND accounting_policy_version = 'w10-v5'::text))",
           "primary": false,
           "ready": true,
           "security_labels": [],
