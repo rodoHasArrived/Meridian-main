@@ -61,13 +61,7 @@ public sealed class ProviderInstitutionRelationshipService
 
         var cfg = _store.Load();
         var section = ProviderRoutingConfigExtensions.GetSection(cfg);
-        // As in the connection list: an identifier configured more than once has no single owner.
-        var connections = (section.Connections ?? [])
-            .GroupBy(connection => connection.ConnectionId, StringComparer.OrdinalIgnoreCase)
-            .Where(group => group.Count() == 1)
-            .Select(group => group.Single())
-            .Where(connection => string.Equals(connection.TenantId, tenant, StringComparison.Ordinal))
-            .ToArray();
+        var connections = ManifestConnectionLinkService.OwnedBy(cfg, tenant);
         var manifests = await ManifestConnectionReports.ReadAsync(_manifests, tenant, connections.Length > 0, ct).ConfigureAwait(false);
         if (connections.Length == 0 && manifests is not { Count: > 0 })
             return [];
@@ -98,7 +92,7 @@ public sealed class ProviderInstitutionRelationshipService
         }
 
         var manifestReports = (manifests ?? [])
-            .Select(connection => ManifestConnectionReports.Build(connection, policies, configuredPolicies))
+            .Select(connection => ManifestConnectionReports.Build(connection, byId, policies, configuredPolicies))
             .OrderBy(report => report.DisplayName, StringComparer.OrdinalIgnoreCase)
             .ThenBy(report => report.ConnectionId, StringComparer.Ordinal)
             .ToArray();
@@ -106,15 +100,19 @@ public sealed class ProviderInstitutionRelationshipService
             .GroupBy(connection => ProviderInstitutionIdentity.NormalizeKey(connection.InstitutionId), StringComparer.Ordinal)
             .Select(group => (group.Key, Members: group.ToArray()))
             .ToList();
-        // A manifest names a provider, not an institution, so its connections join the group that states none.
-        if (manifestReports.Length > 0 && groups.All(group => group.Key is not null))
+        // A manifest names a provider, not an institution. A linked connection takes the institution of
+        // the routed connection it is linked to; the others join the group that states none.
+        var manifestGroups = manifestReports.ToLookup(report => report.RoutingConnectionId is { } linked
+            ? ProviderInstitutionIdentity.NormalizeKey(byId[linked].InstitutionId)
+            : null);
+        if (manifestGroups[null].Any() && groups.All(group => group.Key is not null))
             groups.Add((null, []));
 
         var relationships = groups
             .Select(group =>
             {
                 ct.ThrowIfCancellationRequested();
-                var relationship = Build(group.Key, group.Members, group.Key is null ? manifestReports : [], byId, bindings, policies, configuredPolicies, retired, GetAdapter, now,
+                var relationship = Build(group.Key, group.Members, manifestGroups[group.Key].ToArray(), byId, bindings, policies, configuredPolicies, retired, GetAdapter, now,
                     connection => _runtime?.Describe(cfg, connection));
                 return manifests is null
                     ? relationship with { Notes = [.. relationship.Notes, ManifestConnectionReports.UnreadableNote] }
@@ -170,7 +168,7 @@ public sealed class ProviderInstitutionRelationshipService
             .Concat(manifestReports.Select(report => new ProviderInstitutionConnectionDto(
                 report.ConnectionId, report.DisplayName, report.ProviderFamilyId, report.ConnectionType, report.ConnectionMode,
                 report.Enabled, report.ProductionReady, ExternalAccountId: null, CredentialEnvironment: null)
-            { Source = report.Source }))
+            { Source = report.Source, RoutingConnectionId = report.RoutingConnectionId }))
             .ToArray();
 
         // Without a stated institution two equal account numbers are not known to be one account.

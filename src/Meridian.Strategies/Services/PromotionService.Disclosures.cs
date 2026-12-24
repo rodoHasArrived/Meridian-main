@@ -26,6 +26,21 @@ public sealed partial class PromotionService
         "manifestHashes", "engineVersion", CostAndFillPresetParameterKeys.PresetName
     };
 
+    /// <summary>
+    /// Why a run selected from several variants is held back, or null. Only a computed deflated
+    /// Sharpe probability below <paramref name="floor"/> holds it; a single variant or a probability
+    /// that could not be computed leaves the decision to the other rules and the disclosure.
+    /// </summary>
+    internal static string? SelectionHold(PromotionSelectionAssessment? selection, double? floor)
+    {
+        if (floor is not { } minimum || selection is not { TrialCount: > 1, DeflatedSharpeProbability: { } probability }
+            || probability >= minimum)
+            return null;
+
+        return string.Create(CultureInfo.InvariantCulture,
+            $"The run was chosen from {selection.TrialCount} recorded variants. The probability that its true Sharpe ratio beats the best that many variants would show by chance is {probability * 100d:0}% (deflated Sharpe), below the {minimum * 100d:0}% the promotion criteria require.");
+    }
+
     private async Task<(IReadOnlyList<PromotionDisclosure> Disclosures, PromotionSelectionAssessment? Selection)> BuildDisclosuresAsync(
         StrategyRunEntry run, StrategyRunReadScope? scope, CancellationToken ct)
     {
@@ -129,7 +144,10 @@ public sealed partial class PromotionService
         var sameBar = request.FillTiming == FillTiming.SameBar;
         var noCommission = request.CommissionKind == BacktestCommissionKind.Free ||
             (request.CommissionKind is BacktestCommissionKind.PerShare or BacktestCommissionKind.Percentage &&
-                request.CommissionRate == 0m && request.CommissionMinimum == 0m);
+                request.CommissionRate == 0m && request.CommissionMinimum == 0m) ||
+            // Some broker schedules charge nothing for some instruments, so what the run paid decides.
+            (request.CommissionKind == BacktestCommissionKind.BrokerSchedule &&
+                run.ObservedFillCount > 0 && run.Metrics.Metrics.TotalCommissions == 0m);
         // An order-book replay pays the recorded spread, so it needs no slippage assumption.
         var noSlippage = request.SlippageBasisPoints == 0m && request.DefaultExecutionModel != ExecutionModel.OrderBook;
         // Ledger differences have a disclosure of their own whenever the run retained them.
