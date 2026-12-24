@@ -764,6 +764,7 @@ UI-side health monitoring service:
 | `/api/provider-routing/institutions` | GET | The tenant's connections grouped by the institution each one states: accounts reached, capability by connection, and the router's decision for every backup a binding lists. Each connection carries the same `runtime` answer. No institution is contacted |
 | `/api/provider-routing/connection-entitlements` | GET | For each owned connection and capability: what the adapter declares, what configuration would route, and what the institution last reported for the linked accounts (trading and account blocks, with times and whether each report is past the sync's staleness limit). Needs credential administration and trade viewing. Retained sync evidence only; it authorizes nothing and order admission does not read it |
 | `/api/provider-routing/connections/{connectionId}/institution` | PUT | States, corrects or clears the institution label on one owned connection; nothing else on the connection changes |
+| `/api/provider-routing/connections/{connectionId}/accounts` | PUT | Replaces the list of accounts one owned connection reaches, when the caller names the list it replaces; credentials, bindings and order routing do not change |
 | `/api/provider-routing/bindings` | GET | Capability bindings used by the routing engine |
 | `/api/provider-routing/trust-snapshots` | GET | Trust-score snapshots for configured routing connections |
 | `/api/provider-routing/preview` | POST | Deterministic route preview for a requested provider capability |
@@ -794,6 +795,11 @@ Robinhood adapter is configured for the whole host. Account
 discovery uses the same source: it returns one outcome per connection and labels each account with
 the connection that listed it.
 
+This source is the only connection-scoped read path. There is no general factory by capability, because
+nothing else may use one: [ADR-023](../adr/023-host-wide-provider-credential-ownership.md) fixes one
+credential owner per market-data family when providers are built, never per request, so historical bars
+cannot be read with a chosen connection's credentials until a decision changes that.
+
 One login can reach several accounts, as an Interactive Brokers session does.
 `ProviderConnectionConfig.Accounts` lists them, and each can be turned off; a connection without the
 list has one account, its `ExternalAccountId`. That account stays the login's identity: vault records,
@@ -803,6 +809,9 @@ scope for the one account its fund-account link names, so an unlisted or turned-
 before the broker is asked, and changing one account does not discard a read of another. A list that is
 edited by hand into something invalid refuses every account. Failover under `SameInstitutionOnly`
 requires both connections to list the same accounts.
+`ProviderConnectionService.SetAccountsForTenantAsync` is how the browser and desktop screens replace the
+list. The caller sends the list it was shown, and a different retained list refuses the change, so a stale
+screen cannot turn an account back on.
 
 A binding targets the whole connection, or one of its accounts when it sets `ExternalAccountId`. The
 route decision and the preview then carry that account, and a backup must reach it too.

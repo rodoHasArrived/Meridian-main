@@ -181,13 +181,42 @@ public sealed class ProviderConnectionService
     /// which connections count as one institution, so it is a configuration change and not a display
     /// preference. Returns null when the tenant owns no such connection.
     /// </summary>
-    public async Task<ProviderConnectionDto?> SetInstitutionForTenantAsync(
+    public Task<ProviderConnectionDto?> SetInstitutionForTenantAsync(
         string connectionId, string tenantId, string? institutionId, CancellationToken ct = default)
+    {
+        var label = ProviderInstitutionIdentity.ValidateLabel(institutionId);
+        return ChangeOwnedAsync(connectionId, tenantId, "institution", existing =>
+            string.Equals(existing.InstitutionId, label, StringComparison.Ordinal) ? existing : existing with { InstitutionId = label }, ct);
+    }
+
+    /// <summary>
+    /// Replaces the list of accounts a connection the tenant owns reaches, and changes nothing else: not the
+    /// account its credentials are held under, its bindings or its order routing. Refused with
+    /// <see cref="ProviderConnectionAccountsChangedException"/> when <paramref name="expected"/> is not the
+    /// retained list, so a stale editor cannot turn an account back on. Returns null when the tenant owns no
+    /// such connection.
+    /// </summary>
+    public Task<ProviderConnectionDto?> SetAccountsForTenantAsync(string connectionId, string tenantId,
+        IReadOnlyList<ProviderConnectionAccountDto> accounts, IReadOnlyList<ProviderConnectionAccountDto> expected, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(accounts);
+        ArgumentNullException.ThrowIfNull(expected);
+        return ChangeOwnedAsync(connectionId, tenantId, "account list", existing =>
+        {
+            // The raw list is compared, not a cleaned one, so a damaged list can be replaced by who saw it.
+            if (!expected.SequenceEqual(existing.Accounts ?? ProviderConnectionAccounts.Of(existing)))
+                throw new ProviderConnectionAccountsChangedException();
+            var next = ProviderConnectionAccounts.Validate(accounts, existing.ExternalAccountId);
+            return existing.Accounts is { } retained && next.SequenceEqual(retained) ? existing : existing with { Accounts = next };
+        }, ct);
+    }
+
+    private async Task<ProviderConnectionDto?> ChangeOwnedAsync(string connectionId, string tenantId, string what,
+        Func<ProviderConnectionConfig, ProviderConnectionConfig> change, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionId);
         ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
         var tenant = tenantId.Trim();
-        var label = ProviderInstitutionIdentity.ValidateLabel(institutionId);
 
         return await _store.UpdateRequiredAsync(cfg =>
         {
@@ -196,13 +225,13 @@ public sealed class ProviderConnectionService
             var matches = connections
                 .Where(c => string.Equals(c.ConnectionId, connectionId.Trim(), StringComparison.OrdinalIgnoreCase))
                 .ToArray();
-            // A retired connection is evidence; its label is part of what was retained.
+            // A retired connection is evidence; what it stated is part of what was retained.
             if (matches.Length == 0)
             {
                 if (IsRetiredIdentity(section, connectionId) && (section.RetiredConnections ?? []).Any(c =>
                     string.Equals(c.ConnectionId, connectionId.Trim(), StringComparison.OrdinalIgnoreCase) &&
                     string.Equals(c.TenantId, tenant, StringComparison.Ordinal)))
-                    throw new InvalidOperationException("The connection was retired. Its retained institution cannot be changed.");
+                    throw new InvalidOperationException($"The connection was retired. Its retained {what} cannot be changed.");
                 return (cfg, (ProviderConnectionDto?)null);
             }
 
@@ -213,10 +242,10 @@ public sealed class ProviderConnectionService
             if (matches.Length > 1)
                 throw new InvalidOperationException("Connection ownership is ambiguous.");
             var existing = matches[0];
-            if (string.Equals(existing.InstitutionId, label, StringComparison.Ordinal))
+            var next = change(existing);
+            if (ReferenceEquals(next, existing))
                 return (cfg, ProviderRoutingMapper.ToDto(existing));
 
-            var next = existing with { InstitutionId = label };
             connections[connections.IndexOf(existing)] = next;
             return (cfg with { ProviderConnections = section with { Connections = connections.ToArray() } },
                 ProviderRoutingMapper.ToDto(next));
@@ -332,3 +361,7 @@ public sealed class ProviderConnectionService
         }, ct).ConfigureAwait(false);
     }
 }
+
+/// <summary>The retained account list is not the one the operator was editing.</summary>
+public sealed class ProviderConnectionAccountsChangedException()
+    : InvalidOperationException("The account list changed since it was loaded. Reload it before saving.");

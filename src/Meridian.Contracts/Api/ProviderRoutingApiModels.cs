@@ -479,6 +479,15 @@ public sealed record ProviderConnectionCapabilityEntitlementDto(
 /// <param name="InstitutionId">The institution as the operator names it. Null or blank clears the label.</param>
 public sealed record SetProviderConnectionInstitutionRequest(string? InstitutionId);
 
+/// <summary>
+/// Replaces the list of accounts one owned connection reaches. <paramref name="ExpectedAccounts"/> is the list
+/// the operator was shown (for a connection without a list, its own account alone); a different retained list
+/// refuses the change.
+/// </summary>
+public sealed record SetProviderConnectionAccountsRequest(
+    ProviderConnectionAccountDto[]? Accounts,
+    ProviderConnectionAccountDto[]? ExpectedAccounts);
+
 /// <summary>Request to link a manifest connection to a routed connection, or to remove the link.</summary>
 /// <param name="RoutingConnectionId">The routed connection. Null or blank removes the link.</param>
 public sealed record SetManifestConnectionLinkRequest(string? RoutingConnectionId);

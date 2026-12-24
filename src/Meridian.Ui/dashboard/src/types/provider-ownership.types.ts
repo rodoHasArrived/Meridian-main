@@ -391,6 +391,12 @@ export interface ManifestConnectionLink {
   changedAt: string;
 }
 
+export interface SetProviderConnectionAccountsRequest {
+  accounts: ProviderConnectionAccount[];
+  /** The list the operator was shown. A different retained list refuses the change. */
+  expectedAccounts: ProviderConnectionAccount[];
+}
+
 export interface SetProviderConnectionInstitutionRequest {
   /** Null or blank clears the label. */
   institutionId: string | null;

@@ -530,7 +530,11 @@ one connection per account. Send the list with the connection to
 - An account that is not on the list is refused, even when the login reaches it.
 - Existing connections have no list and work as before, with one account.
 
-The browser and desktop screens do not edit the list yet.
+To edit the list on screen, select the owned connection and open **Accounts this login reaches** in provider
+settings (browser), or under **Ownership administration** on the credential page (desktop). Add or remove
+accounts, name them, turn sync on or off, then save. If someone else changed the list first, the save is
+refused: reload and edit again. A binding that names an account you turn off or remove is skipped. The API is `PUT /api/provider-routing/connections/{connectionId}/accounts`,
+with the new `accounts` and the `expectedAccounts` they replace.
 
 A binding can send a capability to one listed account instead of the whole connection. Set
 `externalAccountId` on the binding in the host configuration, spelled exactly as the connection lists it:

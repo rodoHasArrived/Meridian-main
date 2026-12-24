@@ -800,6 +800,53 @@ public sealed class ProviderRoutingEndpointsTests
         (await response.Content.ReadAsStringAsync()).Should().Contain("InstitutionLabelInvalid");
     }
 
+    [Fact]
+    public async Task SetAccounts_ReplacesOnlyTheListTheOperatorSaw()
+    {
+        await using var app = await CreateAppAsync(
+            UserPermission.ManageCredentials | UserPermission.ManageProviders | UserPermission.ModifyConfig);
+        var store = await SaveInstitutionFixtureAsync(app);
+        var client = app.GetTestClient();
+        ProviderConnectionConfig Retained(string id) => store.Load().ProviderConnections!.Connections!.Single(connection => connection.ConnectionId == id);
+        Task<HttpResponseMessage> Put(string id, object? accounts, object? expected) => client.PutAsync(
+            UiApiRoutes.ProviderRoutingConnectionAccounts.Replace("{connectionId}", id), JsonContent(new { accounts, expectedAccounts = expected }));
+        var before = Retained("second-account");
+        object[] own = [new { externalAccountId = "U-200" }];
+        object[] two = [new { externalAccountId = "U-200", enabled = true }, new { externalAccountId = " U-201 ", displayName = "Fund B", enabled = false }];
+
+        (await Put("second-account", two, own)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var after = Retained("second-account");
+        after.Accounts.Should().Equal(new ProviderConnectionAccountDto("U-200"), new ProviderConnectionAccountDto("U-201", "Fund B", false));
+        (after with { Accounts = before.Accounts }).Should().BeEquivalentTo(before, options => options.ComparingRecordsByMembers());
+
+        // A second editor still showing the one-account view cannot overwrite it.
+        var stale = await Put("second-account", own, own);
+        stale.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await stale.Content.ReadAsStringAsync()).Should().Contain("ConnectionAccountsChanged");
+        var withoutOwn = await Put("second-account", new object[] { new { externalAccountId = "U-201" } }, after.Accounts);
+        withoutOwn.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await withoutOwn.Content.ReadAsStringAsync()).Should().Contain("must include the connection's own external account");
+        (await Put("second-account", own, null)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await Put("foreign", own, own)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        Retained("second-account").Accounts.Should().Equal(after.Accounts);
+        Retained("foreign").Accounts.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task SetAccounts_WithoutConfigurationAdministration_IsForbidden()
+    {
+        await using var app = await CreateAppAsync(UserPermission.ManageCredentials | UserPermission.ManageProviders);
+        var store = await SaveInstitutionFixtureAsync(app);
+        object[] own = [new { externalAccountId = "U-100" }];
+
+        var response = await app.GetTestClient().PutAsync(UiApiRoutes.ProviderRoutingConnectionAccounts.Replace("{connectionId}", "gateway"),
+            JsonContent(new { accounts = own, expectedAccounts = own }));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        store.Load().ProviderConnections!.Connections!.Single(connection => connection.ConnectionId == "gateway").Accounts.Should().BeNull();
+    }
+
     private static async Task<ApplicationConfigStore> SaveInstitutionFixtureAsync(WebApplication app)
     {
         var store = app.Services.GetRequiredService<ApplicationConfigStore>();

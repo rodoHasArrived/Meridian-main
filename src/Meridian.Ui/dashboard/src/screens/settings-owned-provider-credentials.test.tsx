@@ -18,7 +18,8 @@ const ownership = vi.hoisted(() => ({
   createOwnedProviderConnection: vi.fn(), bindProviderRuntimeCredential: vi.fn(), previewProviderCredentialMigration: vi.fn(), migrateProviderCredential: vi.fn(),
   rollbackProviderCredential: vi.fn(), getProviderRuntimeCredentialStatus: vi.fn(), applyProviderRuntimeCredential: vi.fn(), finalizeProviderCredentialMigration: vi.fn(),
   getProviderConnectionCapabilities: vi.fn(), getProviderConnectionEntitlements: vi.fn(), getBrokerReportedAccountStates: vi.fn(),
-  getProviderInstitutionRelationships: vi.fn(), setProviderConnectionInstitution: vi.fn()
+  getProviderInstitutionRelationships: vi.fn(), setProviderConnectionInstitution: vi.fn(),
+  setProviderConnectionAccounts: vi.fn()
 }));
 vi.mock("@/lib/api/provider-ownership.api", () => ownership);
 const session = { displayName: "Operator", role: "Admin", environment: "paper", activeWorkspace: "settings", commandCount: 0 } as SessionInfo;

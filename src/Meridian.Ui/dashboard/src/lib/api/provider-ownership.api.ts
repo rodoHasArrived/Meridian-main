@@ -15,6 +15,7 @@ import type {
   ProviderInstitutionRelationship,
   ManifestConnectionLink,
   SetManifestConnectionLinkRequest,
+  SetProviderConnectionAccountsRequest,
   SetProviderConnectionInstitutionRequest,
   ProviderCredentialStoreStatus,
   ProviderRuntimeCredentialApplicationStatus,
@@ -116,6 +117,12 @@ export function getProviderInstitutionRelationships(options: ApiRequestOptions =
 export function setProviderConnectionInstitution(connectionId: string, request: SetProviderConnectionInstitutionRequest, options: ApiRequestOptions = {}) {
   return apiPutJson<ProviderRoutingConnection>(
     connectionRoute(UI_API_ROUTES.ProviderRoutingConnectionInstitution, connectionId), request, strict(options));
+}
+
+/** Replaces the list of accounts one owned connection reaches. Credentials, bindings and order routing do not change. */
+export function setProviderConnectionAccounts(connectionId: string, request: SetProviderConnectionAccountsRequest, options: ApiRequestOptions = {}) {
+  return apiPutJson<ProviderRoutingConnection>(
+    connectionRoute(UI_API_ROUTES.ProviderRoutingConnectionAccounts, connectionId), request, strict(options));
 }
 
 /** Links a manifest connection to a routed connection, or removes the link. It changes no import state, credential or route. */
