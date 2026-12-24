@@ -1580,6 +1580,9 @@ public static partial class SecurityMasterEndpoints
             is not (null or AppSecurityMaster.NullSecurityMasterDataQualityService))
             MapQualityReportEndpoints(group, jsonOptions);
 
+        if (app.Services.GetService<ISecurityContractNoticeService>() is not null)
+            MapContractNoticeEndpoints(group, jsonOptions);
+
         if (app.Services.GetService<ISecurityMasterStructuredCreditReclassificationService>()
             is not (null or AppSecurityMaster.NullSecurityMasterStructuredCreditReclassificationService))
             MapStructuredCreditReclassificationEndpoints(group, jsonOptions);

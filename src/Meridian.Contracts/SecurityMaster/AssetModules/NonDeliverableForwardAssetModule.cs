@@ -36,7 +36,7 @@ internal static class NonDeliverableForwardAssetModule
                 Req("settlementCurrency", SecurityAssetTermFieldType.String),
                 Opt("notional", SecurityAssetTermFieldType.Decimal, "notionalAmount"),
                 Opt("forwardRate", SecurityAssetTermFieldType.Decimal, "rate"),
-                Req("fixingDate", SecurityAssetTermFieldType.Date),
+                Req("fixingDate", SecurityAssetTermFieldType.Date).GivesNotice(SecurityNoticeDateRole.Fixing),
                 Req("valueDate", SecurityAssetTermFieldType.Date, "settlementDate", "maturityDate"),
                 Opt("fixingSource", SecurityAssetTermFieldType.String).AsOperational()
             ],

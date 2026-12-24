@@ -66,7 +66,8 @@ public static class SecurityAssetClassCatalog
             SecurityIdentifierKind.Figi,
             SecurityIdentifierKind.ProviderSymbol,
             SecurityIdentifierKind.InternalCode
-        ]);
+        ])
+    { IsTradeable = false };
 
     private static readonly IReadOnlyList<SecurityAssetClassDescriptor> Descriptors =
     SecurityAssetClassModules.All.Select(static module => module.Descriptor).ToArray();
@@ -642,6 +643,13 @@ public sealed record SecurityAssetClassDescriptor(
     /// the carrying-value accretion rather than to coupon accrual, so the projection pays principal only.
     /// </summary>
     public bool PaysNoContractualCoupon { get; init; }
+
+    /// <summary>
+    /// Whether holdings are bought and sold in a market. Loans, deposits, sweeps, commitments and
+    /// private holdings are originated or transferred by agreement; a profile-backed record says
+    /// nothing about its market, so it does not claim one.
+    /// </summary>
+    public bool IsTradeable { get; init; } = true;
 
     /// <summary>
     /// The routing keys this class owns: its canonical name, its <see cref="Aliases"/> and its

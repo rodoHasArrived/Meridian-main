@@ -602,6 +602,9 @@ public static class UiApiRoutes
     public const string SecurityMasterQualityReportRun = "/api/security-master/quality-report/run";
     public const string SecurityMasterQualityReportLatest = "/api/security-master/quality-report/latest";
 
+    // Contract dates that need attention in the next 1-180 days (read-only)
+    public const string SecurityMasterContractNotices = "/api/security-master/contract-notices";
+
     // Structured-credit reclassification report (ADR-022, report first)
     public const string SecurityMasterStructuredCreditReclassificationReport = "/api/security-master/structured-credit-reclassification/report";
 
