@@ -39,9 +39,9 @@ describe("ConsolidationFigures", () => {
     expect(screen.queryByText("Run P&L")).toBeNull();
   });
 
-  it("does not call an older host's combined figures account figures", () => {
+  it("keeps the reported P&L of a retained report row that carries no run balances", () => {
     render(<ConsolidationFigures row={{ ...row, strategyRuns: undefined }} />);
-    expect(screen.queryByRole("group", { name: "Fund accounts" })).toBeNull();
-    expect(screen.getByRole("group", { name: "Fund accounts and strategy runs combined" })).toHaveTextContent("adds 2 strategy runs into these figures");
+    expect(accounts().getByText("Cash").nextSibling).toHaveTextContent("$4,750");
+    expect(screen.getByText(/Run balances are not available\. Reported P&L: \$95/)).toBeVisible();
   });
 });
