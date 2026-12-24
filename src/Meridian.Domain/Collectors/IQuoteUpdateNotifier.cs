@@ -1,7 +1,7 @@
 namespace Meridian.Domain.Collectors;
 
 /// <summary>
-/// Signals that a symbol's in-memory quote state changed, so out-of-band consumers
+/// Signals that a symbol's in-memory quote, trade, or depth state changed, so out-of-band consumers
 /// (for example the browser workstation's quote-stream fan-out) can react without
 /// polling. Implementations MUST be non-blocking and exception-safe: this runs on
 /// the market-data ingestion path and must never stall or fail it.
@@ -13,6 +13,18 @@ public interface IQuoteUpdateNotifier
     /// normalized symbol carried by the stored payload.
     /// </summary>
     void NotifyQuoteChanged(string symbol);
+
+    /// <summary>Called after a symbol's recent trades changed, including a correction or cancellation.</summary>
+    void NotifyTradeChanged(string symbol)
+    {
+        // Optional signal: a consumer that shows quotes only has nothing to do.
+    }
+
+    /// <summary>Called after a symbol's order book changed, became stale, or was reset.</summary>
+    void NotifyDepthChanged(string symbol)
+    {
+        // Optional signal: a consumer that shows quotes only has nothing to do.
+    }
 }
 
 /// <summary>

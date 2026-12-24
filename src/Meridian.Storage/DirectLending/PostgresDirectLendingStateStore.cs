@@ -302,6 +302,11 @@ public sealed partial class PostgresDirectLendingStateStore : IDirectLendingStat
         await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.Serializable, ct).ConfigureAwait(false);
         try
         {
+            // The caller rebuilt this state from an earlier read of the event log. An event committed
+            // since then is not in it, and saving it would take the served balance backwards.
+            if (await LoadLatestEventVersionAsync(connection, transaction, loanId, ct).ConfigureAwait(false) > aggregateVersion)
+                throw LoanChanged(loanId);
+
             await UpsertStateAsync(connection, transaction, loanId, aggregateVersion, contract, servicing, ct).ConfigureAwait(false);
             await UpsertNormalizedProjectionAsync(connection, transaction, loanId, aggregateVersion, contract, servicing, ct).ConfigureAwait(false);
             await MaybeInsertSnapshotAsync(connection, transaction, loanId, aggregateVersion, contract, servicing, forceSnapshot: true, ct).ConfigureAwait(false);
@@ -309,10 +314,23 @@ public sealed partial class PostgresDirectLendingStateStore : IDirectLendingStat
         }
         catch (PostgresException exception) when (exception.SqlState == PostgresErrorCodes.SerializationFailure)
         {
-            throw new DirectLendingCommandException(new DirectLendingCommandError(
-                DirectLendingErrorCode.ConcurrencyConflict,
-                $"Loan '{loanId}' was changed by another request. Reload it and try again."));
+            throw LoanChanged(loanId);
         }
+    }
+
+    private static DirectLendingCommandException LoanChanged(Guid loanId)
+        => new(new DirectLendingCommandError(
+            DirectLendingErrorCode.ConcurrencyConflict,
+            $"Loan '{loanId}' was changed by another request. Reload it and try again."));
+
+    private async Task<long> LoadLatestEventVersionAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, Guid loanId, CancellationToken ct)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = $"select coalesce(max(aggregate_version), 0) from {Qualified("loan_event")} where loan_id = @loan_id;";
+        command.Parameters.AddWithValue("loan_id", loanId);
+        return (long)(await command.ExecuteScalarAsync(ct).ConfigureAwait(false) ?? 0L);
     }
 
     public async Task SaveAsync(

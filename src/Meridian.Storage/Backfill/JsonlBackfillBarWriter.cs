@@ -28,16 +28,12 @@ public sealed class JsonlBackfillBarWriter(string dataRoot) : IBackfillBarWriter
         ct.ThrowIfCancellationRequested();
         var events = bars.Select(bar => MarketEvent.HistoricalBar(
             bar.ToTimestampUtc(), bar.Symbol, bar, ResolveSource(bar.Source), bar.SequenceNumber)).ToArray();
-        var policy = new JsonlStoragePolicy(new StorageOptions
-        {
-            RootPath = dataRoot,
-            NamingConvention = FileNamingConvention.BySymbol,
-            DatePartition = DatePartition.Daily,
-            FilePrefix = BackfillBarFiles.Prefix(granularity)
-        });
-        var path = policy.GetPath(events[0]);
+        var path = GetPath(granularity, events[0]);
         var lines = events.Select(evt => JsonSerializer.Serialize(evt, MarketDataJsonContext.HighPerformanceOptions));
-        await AtomicFileWriter.AppendLinesAsync(path, lines, ct).ConfigureAwait(false);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        // The append copies the file and replaces it, so nothing else may append meanwhile.
+        await using (await JsonlSourceAppendLease.EnterAsync(path, ct).ConfigureAwait(false))
+            await AtomicFileWriter.AppendLinesAsync(path, lines, ct).ConfigureAwait(false);
         return path;
 
         string ResolveSource(string? source) =>
@@ -45,4 +41,15 @@ public sealed class JsonlBackfillBarWriter(string dataRoot) : IBackfillBarWriter
                 ? fallbackSource
                 : source;
     }
+
+    internal string GetPath(DataGranularity granularity, HistoricalBar bar, string source) => GetPath(granularity,
+        MarketEvent.HistoricalBar(bar.ToTimestampUtc(), bar.Symbol, bar, source, bar.SequenceNumber));
+
+    private string GetPath(DataGranularity granularity, MarketEvent evt) => new JsonlStoragePolicy(new StorageOptions
+    {
+        RootPath = dataRoot,
+        NamingConvention = FileNamingConvention.BySymbol,
+        DatePartition = DatePartition.Daily,
+        FilePrefix = BackfillBarFiles.Prefix(granularity)
+    }).GetPath(evt);
 }

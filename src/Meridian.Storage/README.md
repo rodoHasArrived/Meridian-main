@@ -1545,8 +1545,9 @@ lookup paths, and evidence trails those layers rely on.
   timestamp with ordinal file and physical-line tie-breakers, or explicit symbol ranks for grouped
   backtests. Every source event requires a valid persisted envelope and a payload matching its event
   type before symbol filtering. Replay
-  takes an exclusive closed-capture lease; active writers report unavailable input instead of false
-  corruption at a partial tail. Same-process readers of a source serialize preparation. Owner-only
+  takes an exclusive closed-capture lease; an unknown active writer reports unavailable input instead of
+  false corruption at a partial tail. The live JSONL sink keeps the current file open, so a file it holds
+  (its `.write-lock` is taken) is read as it stood when opened, up to its last complete line. Same-process readers of a source serialize preparation. Owner-only
   Unix spools retain one final run, read in bounded UTF-8 pages by offset without duplicate page
   files. Handles and admission close before each public yield. Atomic preparation admission keeps
   merge reader/writer use bounded. Sorting still scans the capture before first yield. Each spool
@@ -1864,7 +1865,8 @@ periods without a ledger book are not compared.
 `LedgerPostingAccountingDate` gives the one date these checks and the policy-in-force lookup use: the UTC day
 the posting occurred on, except for automatic trade, commission and fee postings, which use the exchange trade
 date they carry. That date must match the posting command and be at most one day behind or seven days ahead of
-the UTC day, so a grant cannot be used to pick an arbitrary period.
+the UTC day, so a grant cannot be used to pick an arbitrary period. `JournalAccountingDate` in `Meridian.Ledger`
+gives the same date for a journal already retained; period-end reads select by it, not by timestamp.
 
 Ledger period close writes also fail closed for reviewed automation. `PostgresLedgerBookService`
 rejects assistant or automation-origin close requests before saving the period status, period-close

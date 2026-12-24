@@ -203,7 +203,7 @@ public sealed class SetupReadinessCommandTests
         environment.GetProperty("existingInstallationSignals").EnumerateArray().Select(item => item.GetString())
             .Should().Contain("The data directory already contains Meridian data.");
         json.RootElement.GetProperty("blockedCapabilityIds").EnumerateArray().Select(item => item.GetString())
-            .Should().Equal("security-master");
+            .Should().Equal(["security-master", "paper-execution"], "this configuration does not switch on paper orders, so a host started from it refuses them");
         json.RootElement.GetProperty("selectedCapabilityIds").EnumerateArray().Select(item => item.GetString())
             .Should().Contain(["market-data-collection", "security-master", "paper-execution"]);
         // Personal deferrals belong to the operator's own plan; the installation view does not apply them.
@@ -219,19 +219,23 @@ public sealed class SetupReadinessCommandTests
 
         // The real constructor path reads the Execution:Brokerage section the host binds.
         var brokerage = SetupReadinessCommand.ReadBrokerage(configPath);
-        brokerage.Should().Be(new SetupBrokerageEvidence("paper", true));
+        brokerage!.Gateway.Should().Be("paper");
+        brokerage.LiveExecutionEnabled.Should().BeTrue();
+        brokerage.PaperOrders!.State.Should().Be(SetupPaperOrderState.LiveSwitchOn);
 
         var (result, output, _) = await RunAsync(configPath, ["--setup-readiness", "--setup-profile", "custom", "--setup-capabilities", "paper-execution,live-execution", "--json"]);
 
-        result.ExitCode.Should().Be(0, "governed authority is outside setup and never fails or passes a setup check");
+        result.ExitCode.Should().Be(ErrorCode.ConfigurationInvalid.ToExitCode(),
+            "the paper gateway with live execution on refuses every order; governed authority itself never affects the exit code");
         using var json = JsonDocument.Parse(output);
         json.RootElement.GetProperty("governedCapabilityIds").EnumerateArray().Select(item => item.GetString())
             .Should().Equal("live-execution");
-        json.RootElement.GetProperty("outcomeDetail").GetString().Should().Contain("setup never grants trading authority");
+        json.RootElement.GetProperty("blockedCapabilityIds").EnumerateArray().Select(item => item.GetString())
+            .Should().Equal("paper-execution");
         var plan = json.RootElement.GetProperty("plan");
         Capability(plan, "live-execution").GetProperty("status").GetString().Should().Be("RestrictedByAuthorization");
         Capability(plan, "live-execution").GetProperty("firstUseRoute").ValueKind.Should().Be(JsonValueKind.Null);
-        Capability(plan, "paper-execution").GetProperty("status").GetString().Should().Be("Ready");
+        Capability(plan, "paper-execution").GetProperty("status").GetString().Should().Be("ConfigurationInvalid");
         plan.GetProperty("plan").EnumerateArray().Select(step => step.GetProperty("prerequisiteId").GetString())
             .Should().NotContain("live-execution-authority", "governed authority is never a setup step");
     }
@@ -428,7 +432,7 @@ public sealed class SetupReadinessCommandTests
         [],
         null,
         "synthetic",
-        new SetupBrokerageEvidence("paper", false));
+        new SetupBrokerageEvidence("paper", false, new(SetupPaperOrderState.Admitted)));
 
     private static JsonElement Capability(JsonElement plan, string id) =>
         plan.GetProperty("capabilities").EnumerateArray().Single(item => item.GetProperty("id").GetString() == id);

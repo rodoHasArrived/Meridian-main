@@ -68,7 +68,7 @@ public enum FailurePolicy : byte
 /// counted. Redelivery is at least once and does not preserve order relative to newer events.
 /// </para>
 /// </summary>
-public sealed class CompositeSink : IRecoverableStorageSink
+public sealed class CompositeSink : IRecoverableStorageSink, IRecoveredEventSink
 {
     // Redelivery runs inside a flush, which the pipeline's consumer waits for.
     private static readonly TimeSpan RedeliveryBudget = TimeSpan.FromSeconds(5);
@@ -316,6 +316,8 @@ public sealed class CompositeSink : IRecoverableStorageSink
         {
             if (_deliveries is not null)
                 await RecordDeliveriesAsync(evt, outcomes, earlier, ct).ConfigureAwait(false);
+            else if (earlier is not null && _appendProgress.Remove(evt))
+                Interlocked.Decrement(ref _interruptedAppends);
             return;
         }
 
@@ -536,6 +538,48 @@ public sealed class CompositeSink : IRecoverableStorageSink
         {
             _flushGate.Release();
         }
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// A run that stored to JSONL alone can crash with an open checkpoint window and restart with a
+    /// second sink configured. Each child that can answer is asked on its own.
+    /// </remarks>
+    public async ValueTask<bool> HoldsSinceCheckpointAsync(
+        MarketEvent evt, Func<MarketEvent, string?> identity, CancellationToken ct = default)
+    {
+        bool[]? held = null;
+        for (var i = 0; i < _sinks.Count; i++)
+        {
+            if (_sinks[i] is IRecoveredEventSink child &&
+                await child.HoldsSinceCheckpointAsync(evt, identity, ct).ConfigureAwait(false))
+            {
+                (held ??= new bool[_sinks.Count])[i] = true;
+            }
+        }
+
+        if (held is null)
+            return false;
+
+        // Held is not yet flushed: if the child's circuit opens first, the event must be recorded.
+        for (var i = 0; _deliveries is not null && i < held.Length; i++)
+        {
+            if (held[i])
+                _deliveries[i].Accepted(evt);
+        }
+
+        if (Array.TrueForAll(held, static stored => stored))
+            return true;
+
+        RememberInterruptedAppend(evt, held, earlier: null);
+        return false;
+    }
+
+    /// <inheritdoc />
+    public void EndRecovery()
+    {
+        foreach (var child in _sinks.OfType<IRecoveredEventSink>())
+            child.EndRecovery();
     }
 
     private async Task FlushChildAsync(int i, CancellationToken ct)

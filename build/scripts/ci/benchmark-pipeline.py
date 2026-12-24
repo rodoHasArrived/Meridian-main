@@ -135,8 +135,13 @@ def main(argv=None):
                     else profile['runnerLabel'], commands={}, errors=[])
     env = os.environ.copy()
     env.update(profile['environment'])
+    # MSBuild reads environment variables as properties. BenchmarkDotNet runs its own generated
+    # build and accepts no properties from here, so the environment is what keeps restore, the
+    # initial build and the generated build on the same project graph.
+    env.update(profile['buildProperties'])
     env['MERIDIAN_BENCH_HISTORY_ROOT'] = str(directory / 'history')
     manifest['runtimeEnvironment'] = profile['environment']
+    manifest['buildProperties'] = profile['buildProperties']
 
     def persist():
         write_json(directory / 'run.json', manifest)
@@ -145,8 +150,16 @@ def main(argv=None):
         result = run_command(argv, directory / (log or f'{name}.log'), timeout, env, cwd=cwd)
         manifest['commands'][name] = result
         persist()
-        print(f'{name}: exit {result["exitCode"]}; evidence: {directory}', flush=True)
+        status = result['error'] if result['timedOut'] else f'exit {result["exitCode"]}'
+        print(f'{name}: {status}; evidence: {directory}', flush=True)
         return result['exitCode'] == 0
+
+    def failure(label, name, setting):
+        # A command stopped at its limit is a slow host or a grown build, not a compile error.
+        if manifest['commands'][name]['timedOut']:
+            return (f'{label} timed out after {profile[setting]} s (profile limit {setting}). '
+                    f'The process was stopped at the limit; see {name}.log for its progress.')
+        return f'{label} failed.'
 
     persist()
     try:
@@ -167,11 +180,11 @@ def main(argv=None):
             raise ValueError('Unable to record .NET runtime information.')
         if not command('restore', ['dotnet', 'restore', PROJECT, '-p:EnableWindowsTargeting=true'],
                        profile['buildTimeoutSeconds']):
-            raise ValueError('Benchmark restore failed.')
+            raise ValueError(failure('Benchmark restore', 'restore', 'buildTimeoutSeconds'))
         if not command('build', ['dotnet', 'build', PROJECT, '-c', profile['configuration'],
                                  '--no-restore', '-p:EnableWindowsTargeting=true'],
                        profile['buildTimeoutSeconds']):
-            raise ValueError('Benchmark build failed.')
+            raise ValueError(failure('Benchmark build', 'build', 'buildTimeoutSeconds'))
         command('benchmark', ['dotnet', '--fx-version', profile['runtimeVersion'], str(ROOT / ASSEMBLY),
                               '--filter', profile['benchmarkClass'] + '.*',
                               '--job', profile['job'], '--launchCount', str(profile['launchCount']),
@@ -182,6 +195,8 @@ def main(argv=None):
                               '--memory', '--exporters', 'fulljson', '--export-budgets',
                               '--artifacts', str(directory / 'bdn')], profile['benchmarkTimeoutSeconds'],
                 cwd=ROOT / Path(PROJECT).parent)
+        if manifest['commands']['benchmark']['exitCode'] != 0:
+            raise ValueError(failure('Benchmark execution', 'benchmark', 'benchmarkTimeoutSeconds'))
     except (OSError, ValueError, KeyError) as exc:
         manifest['errors'].append(str(exc))
 
