@@ -82,6 +82,47 @@ public sealed class TreasuryAccountScopeTests
     }
 
     [Fact]
+    public void WithoutReportTimes_TheLatestBalanceCounts_WhateverTheAccountIds()
+    {
+        var old = Account(400_000m) with { AccountId = Guid.Parse("00000000-0000-0000-0000-000000000001"), LastSnapshotDate = new DateOnly(2026, 12, 1) };
+        var today = Account(500_000m) with { AccountId = Guid.Parse("ffffffff-0000-0000-0000-000000000001") };
+
+        var scope = Resolve([old, today],
+            State(old, "U-1", "live", Reported) with { ReportedAt = null }, State(today, "U-1", "live", Reported) with { ReportedAt = null });
+
+        scope.Counted.Should().Equal(today);
+    }
+
+    [Fact]
+    public void OnTheSameDay_TheBalanceOfTheLinkInForce_ComesBeforeAnEarlierLinks()
+    {
+        var frozen = Account(400_000m) with { AccountId = Guid.Parse("00000000-0000-0000-0000-000000000001") };
+        var synced = Account(500_000m) with { AccountId = Guid.Parse("ffffffff-0000-0000-0000-000000000001") };
+        var states = new[] { frozen, synced }.ToDictionary(static account => account.AccountId,
+            static account => State(account, "U-1", "live", Reported) with { ReportedAt = null });
+
+        var scope = TreasuryAccountScope.Resolve([frozen, synced],
+            new TreasuryAccountEvidence(states, states, new HashSet<Guid>()) { EarlierLink = new HashSet<Guid> { frozen.AccountId } });
+
+        scope.Counted.Should().Equal(synced);
+    }
+
+    [Fact]
+    public void ARepeatOfAPaperAccount_IsNeverSaidToBeCounted()
+    {
+        var unstated = Account(10m) with { AccountCode = "UNSTATED" };
+        var paper = Account(10m) with { AccountCode = "PAPER" };
+        var bank = Account(40m, AccountTypeDto.Bank);
+
+        var scope = Resolve([unstated, paper, bank],
+            State(unstated, "PA-1", null, Reported.AddHours(-1)), State(paper, "PA-1", "paper", Reported));
+
+        scope.Counted.Should().Equal(bank);
+        scope.Notes.Should().Equal("2 paper or test account(s) are left out of the totals: UNSTATED, PAPER.");
+        scope.LeftOut.Values.Should().OnlyContain(static reason => reason == "Paper or test balance, kept apart from real money.");
+    }
+
+    [Fact]
     public void APaperAccountLinkedTwice_IsLeftOutAsPaperBothTimes()
     {
         var first = Account(10m) with { AccountCode = "P-1" };

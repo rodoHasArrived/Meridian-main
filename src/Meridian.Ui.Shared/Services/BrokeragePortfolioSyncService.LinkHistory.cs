@@ -289,6 +289,10 @@ public sealed partial class BrokeragePortfolioSyncService
         {
             var current = await LoadLinkAsync(fundAccountId, ct).ConfigureAwait(false)
                 ?? (await LoadProjectionAsync(fundAccountId, ct).ConfigureAwait(false))?.Link;
+            // A balance that names the current link needs no history, so a damaged record cannot drop it.
+            if (current is not null && WasReadThrough(snapshot, current, beforeAnyRelink: false))
+                return new(current);
+
             var history = await LoadLinkHistoryAsync(fundAccountId, ct).ConfigureAwait(false);
             if (current is null && history.Count == 0)
                 return null;
@@ -302,12 +306,12 @@ public sealed partial class BrokeragePortfolioSyncService
                 && earlier.ExternalAccountId == current.ExternalAccountId && earlier.ConnectionId == current.ConnectionId
                 && earlier.Environment == current.Environment;
             // An earlier link that states no environment cannot say whether its balance was real money.
-            return new(sameAccount || earlier?.Environment is not null ? earlier : null);
+            return new(sameAccount || earlier?.Environment is not null ? earlier : null) { IsEarlierLink = true };
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException or UnauthorizedAccessException)
         {
             _logger.LogWarning("The link behind a retained broker balance could not be read. Failure type {FailureType}", ex.GetType().Name);
-            return new(null);
+            return new(null) { IsUnreadable = true };
         }
     }
 
@@ -513,5 +517,15 @@ public sealed partial class BrokeragePortfolioSyncService
         => Path.Combine(_options.RootDirectory, "links", $"{fundAccountId:N}", "history");
 }
 
-/// <param name="Link">Null when the balance is an earlier link's and retained history cannot say which, or in what environment.</param>
-internal sealed record BrokerBalanceOrigin(WorkstationBrokerageAccountLinkDto? Link);
+/// <param name="Link">
+/// Null when the balance is an earlier link's and retained history cannot say which, or in what environment,
+/// and when the link records could not be read.
+/// </param>
+internal sealed record BrokerBalanceOrigin(WorkstationBrokerageAccountLinkDto? Link)
+{
+    /// <summary>The balance was read through a link that has since been replaced.</summary>
+    public bool IsEarlierLink { get; init; }
+
+    /// <summary>The retained link records could not be read, so nothing is known about the balance's link.</summary>
+    public bool IsUnreadable { get; init; }
+}

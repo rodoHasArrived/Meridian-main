@@ -137,6 +137,28 @@ public sealed class LinkedAccountMoneyTests : IDisposable
         (await ReadAsync(FundX)).CashFinancing.TotalCash.Should().Be(500m, "both rows still show account U-1's balance");
     }
 
+    [Theory]
+    [InlineData(false, 140, null)]
+    [InlineData(true, 40, "1 account(s) are left out of the totals, because their saved broker link records could not be read: X-BROKER.")]
+    public async Task ADamagedLinkRecord_OnlyAffectsABalanceTheCurrentLinkDidNotRead(bool relinked, int expectedCash, string? note)
+    {
+        var bank = await CreateAsync(FundX, "X-BANK", AccountTypeDto.Bank);
+        await _accounts.RecordBalanceSnapshotAsync(new(bank, Day, "USD", 40m, "bank"));
+        var broker = await CreateAsync(FundX, "X-BROKER", AccountTypeDto.Brokerage);
+        await RecordAsync(broker, await LinkAsync(broker, "U-1", "live"), 100m);
+        if (relinked)
+            await LinkAsync(broker, "U-2", "live");
+        await File.WriteAllTextAsync(Path.Combine(_root, "links", $"{broker:N}", "history", "damaged.json"), "{ not json");
+
+        var cash = (await ReadAsync(FundX)).CashFinancing;
+
+        cash.TotalCash.Should().Be(expectedCash);
+        if (note is null)
+            cash.Highlights.Should().NotContain(static line => line.Contains("left out"));
+        else
+            cash.Highlights.Should().Contain(note).And.NotContain(static line => line.Contains("not synced yet"));
+    }
+
     [Fact]
     public async Task ASavedAgainLinkAndAnEarlySnapshot_AreNotMistakenForAnotherAccount()
     {

@@ -55,6 +55,7 @@ They have no operator route and do not represent a broker's margin.
    `UNSPECIFIED`, not as USD.
    Treasury and cross-fund totals count a broker account once when it is linked to two fund accounts,
    and leave paper or test balances out once any real balance exists. A note names the accounts left out.
+   When the two links hold balances from different days, the later one counts.
    The current accounts view on the Reporting screen lists every account, adds the same ones as the
    treasury total and says beside each other account why it is left out.
    A cross-fund row decides this from its own accounts. When one broker account is linked in two funds,
@@ -63,6 +64,9 @@ They have no operator route and do not represent a broker's margin.
    After you link a fund account to another broker account, its last balance stays the old link's until
    the new one syncs. If the old link was paper, that balance is still treated as paper. If the old
    link did not state whether it was paper or live, the balance is left out until the new link syncs.
+   A balance that came through the link in force always counts by that link. If it did not, and the saved
+   link records cannot be read, the balance is left out and the note says so; syncing the current link
+   replaces it.
    Broker cash is already net of a margin debit when the broker reports negative cash, so do not take
    the margin balance off it again. Cross-fund rows give fund accounts and strategy runs side by side
    and never add them.

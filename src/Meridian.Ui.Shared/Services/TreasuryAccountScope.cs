@@ -11,8 +11,9 @@ namespace Meridian.Ui.Shared.Services;
 /// <remarks>
 /// Only the totals are narrowed: every account stays listed, and each one left out is named in a note.
 /// What counts as the same broker account is <see cref="BrokerFinancingCapacity"/>'s rule. The row that
-/// stands for it here is the latest report among the links that have a balance, because a row without
-/// one would drop the money.
+/// stands for it here is the one with the latest balance, because a row without one would drop the money
+/// and a row with an older one would put it back in time. Between balances of the same day, one read
+/// through the account's current link comes first, then the latest report.
 /// </remarks>
 public static class TreasuryAccountScope
 {
@@ -32,6 +33,8 @@ public static class TreasuryAccountScope
         var states = new Dictionary<Guid, BrokerReportedAccountStateDto>();
         var balances = new Dictionary<Guid, BrokerReportedAccountStateDto>();
         var unsynced = new HashSet<Guid>();
+        var unreadable = new HashSet<Guid>();
+        var earlierLink = new HashSet<Guid>();
         if (brokerageSync is not null)
         {
             foreach (var account in accounts.Where(static account => TreasuryMarginBasis.CanCarryMargin(account.AccountType)))
@@ -45,10 +48,12 @@ public static class TreasuryAccountScope
                 // classified by the link it was read through and not by the one in force.
                 if (await brokerageSync.GetBalanceOriginAsync(account.AccountId, ct).ConfigureAwait(false) is not { } origin)
                     continue;
+                if (origin.IsEarlierLink)
+                    earlierLink.Add(account.AccountId);
                 if (origin.Link is not { } link)
                 {
                     balances.Remove(account.AccountId);
-                    unsynced.Add(account.AccountId);
+                    (origin.IsUnreadable ? unreadable : unsynced).Add(account.AccountId);
                 }
                 else if (state is null || state.LinkId != link.LinkId || state.ExternalAccountId != link.ExternalAccountId)
                 {
@@ -57,7 +62,7 @@ public static class TreasuryAccountScope
             }
         }
 
-        return new TreasuryAccountEvidence(states, balances, unsynced);
+        return new TreasuryAccountEvidence(states, balances, unsynced) { Unreadable = unreadable, EarlierLink = earlierLink };
     }
 
     /// <param name="nameOf">How a note names an account; its account code by default.</param>
@@ -70,22 +75,26 @@ public static class TreasuryAccountScope
         var countedAs = new Dictionary<Guid, FundAccountSummary>();
         foreach (var links in GroupByBrokerAccount(accounts, evidence))
         {
-            var observed = links.Where(static link => TreasuryCashBasis.HasObservation(link.Account)).ToArray();
-            var candidates = observed.Length > 0 ? observed : links;
-            var stands = BrokerFinancingCapacity.Representative(candidates.Select(static link => link.State));
+            // A link without a balance has no snapshot date, so it only stands when none has one.
+            var latest = links.Max(static link => link.Account.LastSnapshotDate);
+            var candidates = links.Where(link => link.Account.LastSnapshotDate == latest).ToArray();
+            var current = candidates.Where(link => !evidence.EarlierLink.Contains(link.Account.AccountId)).ToArray();
+            var stands = BrokerFinancingCapacity.Representative((current.Length > 0 ? current : candidates).Select(static link => link.State));
             var standsFor = links.First(link => ReferenceEquals(link.State, stands)).Account;
             foreach (var link in links.Where(link => !ReferenceEquals(link.State, stands)))
                 countedAs[link.Account.AccountId] = standsFor;
         }
 
         var distinct = accounts
-            .Where(account => !evidence.Unsynced.Contains(account.AccountId) && !countedAs.ContainsKey(account.AccountId))
+            .Where(account => !evidence.Unsynced.Contains(account.AccountId) && !evidence.Unreadable.Contains(account.AccountId)
+                && !countedAs.ContainsKey(account.AccountId))
             .ToArray();
         var hasRealBalance = distinct.Any(account => TreasuryCashBasis.HasObservation(account) && !IsTest(account));
         var counted = hasRealBalance ? distinct.Where(account => !IsTest(account)).ToArray() : distinct;
 
         var leftOut = new Dictionary<Guid, string>();
         var unsynced = new List<string>();
+        var unreadable = new List<string>();
         var duplicates = new List<string>();
         var test = new List<string>();
         foreach (var account in accounts)
@@ -94,6 +103,11 @@ public static class TreasuryAccountScope
             {
                 leftOut[account.AccountId] = "Balance read through an earlier broker link. The new link has not synced yet.";
                 unsynced.Add(nameOf(account));
+            }
+            else if (evidence.Unreadable.Contains(account.AccountId))
+            {
+                leftOut[account.AccountId] = "The saved broker link records could not be read, so the link behind this balance is unknown.";
+                unreadable.Add(nameOf(account));
             }
             else if (hasRealBalance && IsTest(account))
             {
@@ -107,11 +121,13 @@ public static class TreasuryAccountScope
             }
         }
 
-        var notes = new List<string>(3);
+        var notes = new List<string>(4);
         if (duplicates.Count > 0)
             notes.Add($"{Number(duplicates.Count)} account(s) repeat a broker account that is already counted and are left out of the totals: {string.Join(", ", duplicates)}.");
         if (unsynced.Count > 0)
             notes.Add($"{Number(unsynced.Count)} account(s) hold a balance from an earlier broker link and are left out of the totals, because the new link has not synced yet: {string.Join(", ", unsynced)}.");
+        if (unreadable.Count > 0)
+            notes.Add($"{Number(unreadable.Count)} account(s) are left out of the totals, because their saved broker link records could not be read: {string.Join(", ", unreadable)}.");
         if (test.Count > 0)
             notes.Add($"{Number(test.Count)} paper or test account(s) are left out of the totals: {string.Join(", ", test)}.");
         else if (!hasRealBalance && distinct.Any(account => TreasuryCashBasis.HasObservation(account)))
@@ -119,8 +135,13 @@ public static class TreasuryAccountScope
 
         return new TreasuryAccountScopeResult(counted, evidence.States, notes, leftOut);
 
+        // Links to one broker account are all paper or all real, as the link that stands for it says.
+        // Otherwise a repeat could be reported as counted elsewhere when nothing is counted.
         bool IsTest(FundAccountSummary account)
-            => account.IsTestBalance || evidence.Balances.TryGetValue(account.AccountId, out var state) && IsTestEnvironment(state.Environment);
+        {
+            var standsFor = countedAs.GetValueOrDefault(account.AccountId, account);
+            return standsFor.IsTestBalance || evidence.Balances.TryGetValue(standsFor.AccountId, out var state) && IsTestEnvironment(state.Environment);
+        }
     }
 
     /// <summary>
@@ -172,7 +193,14 @@ public static class TreasuryAccountScope
 internal sealed record TreasuryAccountEvidence(
     IReadOnlyDictionary<Guid, BrokerReportedAccountStateDto> States,
     IReadOnlyDictionary<Guid, BrokerReportedAccountStateDto> Balances,
-    IReadOnlySet<Guid> Unsynced);
+    IReadOnlySet<Guid> Unsynced)
+{
+    /// <summary>Accounts whose link records could not be read, so their balance cannot be classified.</summary>
+    public IReadOnlySet<Guid> Unreadable { get; init; } = new HashSet<Guid>();
+
+    /// <summary>Accounts whose balance was read through a link that has since been replaced.</summary>
+    public IReadOnlySet<Guid> EarlierLink { get; init; } = new HashSet<Guid>();
+}
 
 /// <param name="Counted">Accounts whose money may be added.</param>
 /// <param name="States">Each broker account's retained report, for every account that has one.</param>
