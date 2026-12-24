@@ -40,8 +40,10 @@ public sealed class OperationsToolsTests
         await tools.GetSecurityMasterRecordAsync(Security.ToString());
         await tools.GetSecurityMasterHistoryAsync(Security.ToString(), take: 5);
         await tools.SearchAuditTrailAsync(searchText: "override", objectKind: "order", fromUtc: DateTimeOffset.Parse("2026-12-01T09:00:00+02:00"), limit: 20);
+        await tools.ListInvestigationsAsync();
+        await tools.GetInvestigationChangesAsync(" inv-0123456789ab ");
 
-        handler.Requests.Should().HaveCount(12);
+        handler.Requests.Should().HaveCount(14);
         handler.Requests.Should().OnlyContain(request => request.Method == HttpMethod.Get);
         handler.Requests.Should().OnlyContain(request => request.Cookie.StartsWith("mdc-session=", StringComparison.Ordinal));
         handler.Requests.Should().OnlyContain(request => !request.HasAuthorization);
@@ -57,7 +59,24 @@ public sealed class OperationsToolsTests
             "/api/workstation/security-master/securities?query=ACME%20%26%20Co&take=10&activeOnly=false",
             $"/api/workstation/security-master/securities/{Security:D}",
             $"/api/workstation/security-master/securities/{Security:D}/history?take=5",
-            "/api/execution/audit/search?searchText=override&objectKind=Order&fromUtc=2026-12-01T07%3A00%3A00.0000000%2B00%3A00&limit=20");
+            "/api/execution/audit/search?searchText=override&objectKind=Order&fromUtc=2026-12-01T07%3A00%3A00.0000000%2B00%3A00&limit=20",
+            "/api/workstation/operator/investigations",
+            "/api/workstation/operator/investigations/inv-0123456789ab/freshness");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("../inbox")]
+    [InlineData("inv/1")]
+    public async Task GetInvestigationChanges_RefusesAnIdentifierThatIsNotAnInvestigationId(string investigationId)
+    {
+        var handler = new RecordingHandler(HttpStatusCode.OK, "{}");
+        var tools = CreateTools(handler);
+
+        var read = () => tools.GetInvestigationChangesAsync(investigationId);
+
+        await read.Should().ThrowAsync<ArgumentException>();
+        handler.Requests.Should().BeEmpty();
     }
 
     [Fact]
@@ -203,7 +222,8 @@ public sealed class OperationsToolsTests
             .Should().BeEquivalentTo(
                 "get_operator_inbox", "get_setup_readiness", "get_page_readiness", "get_feature_capabilities", "list_reconciliation_breaks", "get_reconciliation_break",
                 "get_reconciliation_break_history", "get_close_readiness", "search_security_master",
-                "get_security_master_record", "get_security_master_history", "search_audit_trail");
+                "get_security_master_record", "get_security_master_history", "search_audit_trail",
+                "list_investigations", "get_investigation_changes");
     }
 
     [Theory]

@@ -33,6 +33,27 @@ const statementTables = [
     reason: "Financial closing-entry balance statement bound to the exact close preview." }
 ];
 
+// Money formatted to text inside JSX loses its basis, source and proof. Amounts render through the
+// passport-bearing primitives instead (FinancialValue, AmountCell, PositionAmount, AmountPassportTrigger),
+// which open the Number Passport or say plainly that none is available.
+const moneyFormatters = new Set([
+  "formatMoney", "formatCurrency", "formatPrefixedCurrency", "formatSignedCurrency", "formatCompactCurrency",
+  "formatAmountWithCode", "formatCurrencyWithCode", "formatCurrencyAmount", "formatCurrencyAmountsByCurrency",
+  "formatPnl", "formatFinancialValue"
+]);
+// The primitives themselves format the figure they wrap in its passport.
+const moneyPrimitives = new Set([
+  "src/components/meridian/financial-value.tsx",
+  "src/components/accounting/AmountCell.tsx"
+]);
+// Screens whose amounts open the Number Passport by default. A bare money formatter is never
+// baselined here: these files must stay at zero.
+export const passportDefaultFiles = new Set([
+  "src/screens/portfolio-screen.tsx",
+  "src/components/accounting/TrialBalanceTable.tsx",
+  "src/screens/reporting-retained-amounts.tsx"
+]);
+
 function approvedStatement(filename, opening) {
   return statementTables.some(rule => rule.file === filename && opening.attributes.properties.some(attribute =>
     ts.isJsxAttribute(attribute) && attribute.name.getText() === rule.attribute &&
@@ -48,6 +69,26 @@ function ownerName(node) {
 }
 
 function digest(value) { return crypto.createHash("sha256").update(value.replace(/\s+/g, " ").trim()).digest("hex").slice(0, 16); }
+
+function inJsxDisplay(node) {
+  for (let parent = node.parent; parent; parent = parent.parent) {
+    if (ts.isJsxExpression(parent)) return true;
+    if (ts.isFunctionDeclaration(parent)) return false;
+  }
+  return false;
+}
+
+// Text formatted for a passport primitive's own label or display value is shown inside that passport.
+const passportPrimitives = new Set(["AmountPassportTrigger", "FinancialValue", "PositionAmount", "PostedEvidenceAmount", "MetricPassport"]);
+function insidePassportPrimitive(node) {
+  for (let parent = node.parent; parent; parent = parent.parent) {
+    const tag = ts.isJsxElement(parent) ? parent.openingElement.tagName
+      : ts.isJsxSelfClosingElement(parent) ? parent.tagName : null;
+    if (tag && passportPrimitives.has(tag.getText())) return true;
+    if (ts.isFunctionDeclaration(parent)) return false;
+  }
+  return false;
+}
 
 /** Inspect JSX display code, not formatter implementations, prose, IDs or chart calculations. */
 export function scanSource(filename, text) {
@@ -81,6 +122,10 @@ export function scanSource(filename, text) {
       }
       if (inDisplay) add("localDisplayFormatter", node, node.getText(source));
     }
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && moneyFormatters.has(node.expression.text)
+      && !moneyPrimitives.has(filename) && inJsxDisplay(node) && !insidePassportPrimitive(node)) {
+      add("bareMoneyFormatter", node, node.getText(source));
+    }
     ts.forEachChild(node, visit);
   }
   visit(source);
@@ -100,11 +145,15 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   } else {
     const baseline = JSON.parse(fs.readFileSync(baselinePath, "utf8"));
     const allowed = new Set(baseline.legacyViolationIds);
-    const introduced = current.filter(item => !allowed.has(item.id));
-    for (const item of introduced) process.stderr.write(`${item.file}:${item.line} ${item.rule}: use shared workstation primitives.\n`);
+    // Passport-default screens may not carry a bare money formatter, even one listed in the baseline.
+    const introduced = current.filter(item => !allowed.has(item.id)
+      || (item.rule === "bareMoneyFormatter" && passportDefaultFiles.has(item.file)));
+    for (const item of introduced) process.stderr.write(item.rule === "bareMoneyFormatter"
+      ? `${item.file}:${item.line} bareMoneyFormatter: render amounts with FinancialValue or another passport-bearing primitive, not formatted text.\n`
+      : `${item.file}:${item.line} ${item.rule}: use shared workstation primitives.\n`);
     const dependencyIssues = checkDependencies(dashboard);
     for (const issue of dependencyIssues) process.stderr.write(issue + "\n");
-    const counts = Object.fromEntries(["rawBrowseTable", "adHocStatusBadge", "localDisplayFormatter"].map(rule => [rule, current.filter(item => item.rule === rule).length]));
+    const counts = Object.fromEntries(["rawBrowseTable", "adHocStatusBadge", "localDisplayFormatter", "bareMoneyFormatter"].map(rule => [rule, current.filter(item => item.rule === rule).length]));
     process.stdout.write(JSON.stringify({ status: introduced.length || dependencyIssues.length ? "failed" : "passed", remaining: counts, newViolations: introduced.length, dependencyIssues: dependencyIssues.length }) + "\n");
     process.exitCode = introduced.length || dependencyIssues.length ? 1 : 0;
   }
