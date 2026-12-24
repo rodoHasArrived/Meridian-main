@@ -175,13 +175,14 @@ public sealed partial class BrokeragePortfolioSyncService
             return status;
         }
 
-        if (!TryResolveBrokerRuntime(link.ProviderId, passportTenantId, out var runtime, link.ConnectionId)
+        if (!TryResolveBrokerRuntime(link.ProviderId, passportTenantId, out var runtime, link.ConnectionId, link.ExternalAccountId)
             || !MatchesRequest(link, request)
             || link.ConnectionId != runtime.ConnectionId || link.Environment != runtime.Environment
             || runtime.ExternalAccountId is not null && runtime.ExternalAccountId != link.ExternalAccountId)
         {
-            return FailedStatus(fundAccountId, link, attemptedAt,
-                "Brokerage scope could not be verified. Check the active account, connection and environment before syncing.");
+            return FailedStatus(fundAccountId, link, attemptedAt, runtime.AccountSyncOff && runtime.ConnectionId == link.ConnectionId
+                ? "Account sync is turned off for this account on its connection. Turn it on there before syncing."
+                : "Brokerage scope could not be verified. Check the active account, connection and environment before syncing.");
         }
 
         await using var ownLogin = runtime.OwnLogin is { } own
@@ -253,14 +254,14 @@ public sealed partial class BrokeragePortfolioSyncService
             warnings.Add($"Provider '{link.ProviderId}' has no portfolio sync adapter registered.");
         }
 
-        if (!TryResolveBrokerRuntime(link.ProviderId, passportTenantId, out var beforeActivity, link.ConnectionId) || beforeActivity != runtime
+        if (!TryResolveBrokerRuntime(link.ProviderId, passportTenantId, out var beforeActivity, link.ConnectionId, link.ExternalAccountId) || beforeActivity != runtime
             || !await IsStillLinkedAsync(link, ct).ConfigureAwait(false))
             return FailedStatus(fundAccountId, link, attemptedAt,
                 "The brokerage connection changed during synchronization. Verify the active link and retry.");
         if (activityAdapter is not null)
         {
             var reader = new ScopedActivityReader(activityAdapter, _timeProvider,
-                () => TryResolveBrokerRuntime(link.ProviderId, passportTenantId, out var active, link.ConnectionId) && active == runtime);
+                () => TryResolveBrokerRuntime(link.ProviderId, passportTenantId, out var active, link.ConnectionId, link.ExternalAccountId) && active == runtime);
             try
             {
                 var imported = await new BrokerActivityImportService(ActivityInbox(link))
@@ -292,7 +293,7 @@ public sealed partial class BrokeragePortfolioSyncService
             warnings.Add($"Provider '{link.ProviderId}' has no activity sync adapter registered.");
         }
 
-        if (!TryResolveBrokerRuntime(link.ProviderId, passportTenantId, out var after, link.ConnectionId) || after != runtime
+        if (!TryResolveBrokerRuntime(link.ProviderId, passportTenantId, out var after, link.ConnectionId, link.ExternalAccountId) || after != runtime
             || !await IsStillLinkedAsync(link, ct).ConfigureAwait(false))
         {
             return FailedStatus(fundAccountId, link, attemptedAt,

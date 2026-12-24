@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Meridian.Application.ProviderRouting;
 using Meridian.Contracts.Api;
+using Meridian.Core.Config;
 using Meridian.DataIntegration.Credentials;
 using Meridian.Identity.Auth;
 using Meridian.Ui.Shared.Services;
@@ -21,8 +22,22 @@ public static class ProviderCredentialOwnershipEndpoints
 
         group.MapPost("", (CreateOwnedProviderConnectionRequest request, HttpContext context,
             [FromServices] ProviderConnectionService service) => ExecuteAsync(context, async (tenant, actor) =>
-                Results.Json(await service.UpsertForTenantAsync(request.Connection, tenant, request.Environment,
-                    context.RequestAborted).ConfigureAwait(false), jsonOptions)))
+            {
+                if (request.Connection?.Accounts is { } accounts)
+                {
+                    try
+                    {
+                        ProviderConnectionAccounts.Validate(accounts, request.Connection.ExternalAccountId);
+                    }
+                    catch (ArgumentException exception)
+                    {
+                        return Results.BadRequest(new { code = "ConnectionAccountsInvalid", error = exception.Message });
+                    }
+                }
+
+                return Results.Json(await service.UpsertForTenantAsync(request.Connection!, tenant, request.Environment,
+                    context.RequestAborted).ConfigureAwait(false), jsonOptions);
+            }))
             .WithName("CreateOwnedProviderConnection").RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
 
         // Changes the institution label only. The label decides which connections may back each other

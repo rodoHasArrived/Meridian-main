@@ -11,10 +11,12 @@ interface PrepareAdjustment {
   debitAccountPath: string;
   creditAccountPath: string;
   reason: string;
+  /** Required for a bank case: the server refuses the save if its current proposal differs. */
+  proposalFingerprint?: string;
 }
 
 export function prepareReconciliationAdjustment(request: PrepareAdjustment) {
-  // The server takes the amount from the versioned case, never a browser-rounded number.
+  // The server takes the amount from the versioned case or bank proposal, never a browser-rounded number.
   return postJson<{ break: ReconciliationBreakQueueItem; draft: ManualJournalEntryDraft; draftAlreadyExisted: boolean }>(
     reconciliationBreakAdjustmentEndpoint(request.breakId), request, { allowDevelopmentFallback: false });
 }

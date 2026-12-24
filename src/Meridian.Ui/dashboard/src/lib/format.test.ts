@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import {
+  currencyMinorUnitPrecision,
   formatCount,
   formatMoney,
   formatQuantity,
@@ -23,6 +24,7 @@ import {
   pluralizeCount,
   withIndefiniteArticle
 } from "@/lib/format";
+import { currencyMinorUnits } from "@/lib/exact-decimal";
 
 describe("formatNumber", () => {
   it("groups thousands and caps fraction digits at two by default", () => {
@@ -313,6 +315,34 @@ describe("formatMoney", () => {
     expect(formatMoney("3100.40", { context: "summary", signed: true })).toBe("+$3,100");
     expect(formatMoney("1500", { currency: "JPY" })).toBe("¥1,500");
     expect(formatMoney("99999999999999999999.995", { currency: null })).toBe("100,000,000,000,000,000,000.00");
+  });
+
+  it("uses the shared ISO 4217 minor units where the browser's own data differs", () => {
+    // Intl gives 0 decimals for all of these.
+    expect(formatMoney("1234.567", { currency: "IQD" })).toBe("IQD\u00a01,234.567");
+    expect(formatMoney("-1234.5", { currency: "IQD", context: "accounting" })).toBe("(IQD\u00a01,234.500)");
+    expect(formatMoney("1234.5", { currency: "HUF" })).toBe("HUF\u00a01,234.50");
+    expect(formatMoney("1234.5", { currency: "IQD", context: "summary" })).toBe("IQD\u00a01,235");
+  });
+
+  it("keeps every minor unit in Intl-formatted currency, and leaves 2-decimal and yen output alone", () => {
+    expect(formatCurrency(1234.567, { currency: "IQD" })).toBe("IQD\u00a01,234.567");
+    expect(formatCurrency(1234.5, { currency: "KWD" })).toBe("KWD\u00a01,234.500");
+    expect(formatCurrency(1.2345, { currency: "CLF" })).toBe("CLF\u00a01.2345");
+    expect(formatCurrency(1234.5, { currency: "HUF" })).toBe("HUF\u00a01,234.50");
+    expect(formatCurrency(1234.567)).toBe("$1,234.57");
+    expect(formatCurrency(1234, { currency: "JPY" })).toBe("¥1,234");
+    expect(formatCurrency(1234.5, { currency: "JPY" })).toBe("¥1,234.5");
+    expect(formatCurrency(1234.567, { currency: "IQD", maximumFractionDigits: 0 })).toBe("IQD\u00a01,235");
+    expect(formatCurrency(1_250_000, { currency: "KWD", notation: "compact" })).toBe("KWD\u00a01.25M");
+    expect(formatCurrency(1_250_000, { notation: "compact" })).toBe("$1.25M");
+  });
+
+  it("suggests the policy precision the server requires for every currency code", () => {
+    const letters = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
+    const codes = letters.flatMap((a) => letters.flatMap((b) => letters.map((c) => a + b + c)));
+    expect(codes.filter((code) => currencyMinorUnitPrecision(code) !== currencyMinorUnits(code))).toEqual([]);
+    expect([" iqd ", "", "US-D"].map(currencyMinorUnitPrecision)).toEqual([3, 2, 2]);
   });
 
   it("reads money-ish strings and falls back for text that is not a number", () => {

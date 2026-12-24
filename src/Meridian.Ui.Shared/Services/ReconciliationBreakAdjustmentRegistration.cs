@@ -21,6 +21,7 @@ public static class ReconciliationBreakAdjustmentRegistration
         services.TryAddSingleton(sp =>
         {
             var workbench = sp.GetRequiredService<IManualJournalEntryWorkbenchService>();
+            var bank = sp.GetRequiredService<BankJournalReviewAdapter>();
             var casework = sp.GetService<IStatementReconciliationCaseworkHandoffService>();
             return new ReconciliationBreakAdjustmentService(
                 sp.GetRequiredService<IReconciliationBreakQueueRepository>(),
@@ -29,7 +30,8 @@ public static class ReconciliationBreakAdjustmentRegistration
                 workbench is ManualJournalEntryWorkbenchService trusted
                     ? trusted.SaveAutomatedDraftAsync
                     : workbench.SaveDraftAsync,
-                casework is null ? null : casework.ApplyAsync);
+                casework is null ? null : casework.ApplyAsync,
+                bank.ReviewProposalAsync);
         });
         return services;
     }

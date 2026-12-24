@@ -394,6 +394,7 @@ public sealed partial class BackfillCoordinator : IDisposable
             _receiptLookupRoot = dataRoot;
 
             PrometheusMetrics.RecordBackfillRun(
+                PrometheusMetrics.BackfillSource.OnDemand,
                 result.Success ? PrometheusMetrics.BackfillOutcome.Succeeded : PrometheusMetrics.BackfillOutcome.Failed,
                 System.Diagnostics.Stopwatch.GetElapsedTime(runStarted));
             if (!result.Success)
@@ -428,7 +429,7 @@ public sealed partial class BackfillCoordinator : IDisposable
                 BackfillCloneConflictException => PrometheusMetrics.BackfillOutcome.Rejected,
                 _ => PrometheusMetrics.BackfillOutcome.Error
             };
-            PrometheusMetrics.RecordBackfillRun(outcome, System.Diagnostics.Stopwatch.GetElapsedTime(runStarted));
+            PrometheusMetrics.RecordBackfillRun(PrometheusMetrics.BackfillSource.OnDemand, outcome, System.Diagnostics.Stopwatch.GetElapsedTime(runStarted));
             _log.Error(ex,
                 "Backfill {Outcome}: provider {Provider}, {SymbolCount} symbol(s) {From} to {To} ({Granularity}), clone of receipt {CloneReceiptId}",
                 outcome, SanitizeLogText(request?.Provider), request?.Symbols?.Count ?? 0, FormatLogDate(request?.From),
