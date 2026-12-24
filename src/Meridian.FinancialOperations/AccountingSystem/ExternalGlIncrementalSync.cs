@@ -1,9 +1,9 @@
 using System.Globalization;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Meridian.Contracts.AccountingSystem;
+using Meridian.Contracts.Integrity;
 using Meridian.Storage.Archival;
 
 namespace Meridian.FinancialOperations.AccountingSystem;
@@ -182,7 +182,7 @@ public static class ExternalGlChangeDetector
                 .Append(line.Currency.ToUpperInvariant()).Append('|').Append(line.Description).Append('\n');
         }
 
-        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(builder.ToString())));
+        return Sha256Digest.ComputeUtf8(builder.ToString());
     }
 }
 
@@ -253,7 +253,7 @@ public sealed class FileExternalGlSyncStateStore
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(providerId);
         ArgumentException.ThrowIfNullOrWhiteSpace(scopeKey);
-        var name = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{providerId}\n{scopeKey}")))[..32];
+        var name = Sha256Digest.ComputeUtf8($"{providerId}\n{scopeKey}")[..32];
         return Path.Combine(_directory, $"gl-sync-{name}.json");
     }
 }
