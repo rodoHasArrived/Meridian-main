@@ -341,6 +341,9 @@ installed-startup smoke, and the existing native upgrade/rollback certification.
 Start with the canonical [local validation loop](../../docs/engineering/README.md#contributor-validation-path):
 check prerequisites, run focused validation, inspect the failed-step reproduction
 commands in the lane summary, then run the full local gate before publishing.
+In GitHub Actions a `scripts/ci.sh` step that fails also leaves an annotation titled
+`<lane>: <step> failed (exit N)` with the step's own finding, and the lane summary repeats it
+under "What the failed step reported" (`build/scripts/ci/report-failed-step.py`).
 
 When local CPU, memory, disk, package restore, or MSBuild lock contention makes testing unreliable,
 push the branch and use `Targeted Test` from the GitHub Actions tab or dispatch it with `gh`.
