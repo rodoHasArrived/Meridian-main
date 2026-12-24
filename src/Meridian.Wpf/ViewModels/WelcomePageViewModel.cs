@@ -8,6 +8,7 @@ using Meridian.Ui.Services.Services;
 using Microsoft.Extensions.Logging;
 using Meridian.Wpf.Copy;
 using WpfServices = Meridian.Wpf.Services;
+using BrushRegistry = Meridian.Wpf.Services.BrushRegistry;
 
 namespace Meridian.Wpf.ViewModels;
 
@@ -273,7 +274,7 @@ public sealed class WelcomePageViewModel : BindableBase
             "SuccessColorBrush",
             "ConsoleAccentGreenAlpha10Brush",
             Brushes.LimeGreen,
-            new SolidColorBrush(Color.FromArgb(0x33, 0x2D, 0xD4, 0xA4))),
+            BrushRegistry.SuccessBackground),
         CreateWorkspaceCard(
             WorkspaceCopyCatalog.Portfolio.Descriptor,
             "PortfolioShell",
@@ -282,7 +283,7 @@ public sealed class WelcomePageViewModel : BindableBase
             "InfoColorBrush",
             "ConsoleAccentBlueAlpha10Brush",
             Brushes.DodgerBlue,
-            new SolidColorBrush(Color.FromArgb(0x33, 0x2D, 0x9C, 0xDB))),
+            BrushRegistry.InfoBackground),
         CreateWorkspaceCard(
             WorkspaceCopyCatalog.Accounting.Descriptor,
             "AccountingShell",
@@ -291,7 +292,7 @@ public sealed class WelcomePageViewModel : BindableBase
             "AccentPurpleBrush",
             "ConsoleAccentPurpleAlpha10Brush",
             Brushes.MediumPurple,
-            new SolidColorBrush(Color.FromArgb(0x33, 0x9B, 0x7C, 0xFF))),
+            BrushRegistry.SecondaryBackground),
         CreateWorkspaceCard(
             WorkspaceCopyCatalog.Reporting.Descriptor,
             "ReportingShell",
@@ -300,7 +301,7 @@ public sealed class WelcomePageViewModel : BindableBase
             "InfoColorBrush",
             "ConsoleAccentBlueAlpha10Brush",
             Brushes.SteelBlue,
-            new SolidColorBrush(Color.FromArgb(0x33, 0x2D, 0x9C, 0xDB))),
+            BrushRegistry.InfoBackground),
         CreateWorkspaceCard(
             WorkspaceCopyCatalog.Strategy.Descriptor,
             "StrategyShell",
@@ -309,7 +310,7 @@ public sealed class WelcomePageViewModel : BindableBase
             "InfoColorBrush",
             "ConsoleAccentBlueAlpha10Brush",
             Brushes.DodgerBlue,
-            new SolidColorBrush(Color.FromArgb(0x33, 0x2D, 0x9C, 0xDB))),
+            BrushRegistry.InfoBackground),
         CreateWorkspaceCard(
             WorkspaceCopyCatalog.Data.Descriptor,
             "DataShell",
@@ -318,7 +319,7 @@ public sealed class WelcomePageViewModel : BindableBase
             "WarningColorBrush",
             "ConsoleAccentOrangeAlpha10Brush",
             Brushes.DarkOrange,
-            new SolidColorBrush(Color.FromArgb(0x33, 0xF6, 0xB4, 0x4B))),
+            BrushRegistry.WarningBackground),
         CreateWorkspaceCard(
             WorkspaceCopyCatalog.Settings.Descriptor,
             "SettingsShell",
@@ -327,7 +328,7 @@ public sealed class WelcomePageViewModel : BindableBase
             "AccentPurpleBrush",
             "ConsoleAccentPurpleAlpha10Brush",
             Brushes.MediumPurple,
-            new SolidColorBrush(Color.FromArgb(0x33, 0x9B, 0x7C, 0xFF)))
+            BrushRegistry.SecondaryBackground)
     ];
 
     private static WelcomeNextAction CreateDefaultNextAction()
@@ -335,7 +336,7 @@ public sealed class WelcomePageViewModel : BindableBase
         var accentBrush = GetResource("WarningColorBrush", Brushes.DarkOrange);
         var accentBackgroundBrush = GetResource(
             "ConsoleAccentOrangeAlpha10Brush",
-            new SolidColorBrush(Color.FromArgb(0x33, 0xF6, 0xB4, 0x4B)));
+            BrushRegistry.WarningBackground);
 
         return new WelcomeNextAction(
             "Setup gap",
@@ -361,19 +362,19 @@ public sealed class WelcomePageViewModel : BindableBase
         var connectedBrush = GetResource("SuccessColorBrush", Brushes.LimeGreen);
         var connectedBackgroundBrush = GetResource(
             "ConsoleAccentGreenAlpha10Brush",
-            new SolidColorBrush(Color.FromArgb(0x33, 0x2D, 0xD4, 0xA4)));
+            BrushRegistry.SuccessBackground);
         var infoBrush = GetResource("InfoColorBrush", Brushes.DodgerBlue);
         var infoBackgroundBrush = GetResource(
             "ConsoleAccentBlueAlpha10Brush",
-            new SolidColorBrush(Color.FromArgb(0x33, 0x2D, 0x9C, 0xDB)));
+            BrushRegistry.InfoBackground);
         var warningBrush = GetResource("WarningColorBrush", Brushes.DarkOrange);
         var warningBackgroundBrush = GetResource(
             "ConsoleAccentOrangeAlpha10Brush",
-            new SolidColorBrush(Color.FromArgb(0x33, 0xF6, 0xB4, 0x4B)));
+            BrushRegistry.WarningBackground);
         var dangerBrush = GetResource("ErrorColorBrush", Brushes.IndianRed);
         var dangerBackgroundBrush = GetResource(
             "ConsoleAccentRedAlpha10Brush",
-            new SolidColorBrush(Color.FromArgb(0x33, 0xE8, 0x5B, 0x5B)));
+            BrushRegistry.ErrorBackground);
 
         return
         [
@@ -455,15 +456,15 @@ public sealed class WelcomePageViewModel : BindableBase
         var successBrush = GetResource("SuccessColorBrush", Brushes.LimeGreen);
         var successBackgroundBrush = GetResource(
             "ConsoleAccentGreenAlpha10Brush",
-            new SolidColorBrush(Color.FromArgb(0x33, 0x2D, 0xD4, 0xA4)));
+            BrushRegistry.SuccessBackground);
         var warningBrush = GetResource("WarningColorBrush", Brushes.DarkOrange);
         var warningBackgroundBrush = GetResource(
             "ConsoleAccentOrangeAlpha10Brush",
-            new SolidColorBrush(Color.FromArgb(0x33, 0xF6, 0xB4, 0x4B)));
+            BrushRegistry.WarningBackground);
         var dangerBrush = GetResource("ErrorColorBrush", Brushes.IndianRed);
         var dangerBackgroundBrush = GetResource(
             "ConsoleAccentRedAlpha10Brush",
-            new SolidColorBrush(Color.FromArgb(0x33, 0xE8, 0x5B, 0x5B)));
+            BrushRegistry.ErrorBackground);
 
         if (!isConnected)
         {

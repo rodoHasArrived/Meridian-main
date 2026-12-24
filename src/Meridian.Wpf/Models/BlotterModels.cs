@@ -3,6 +3,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Windows.Media;
+using BrushRegistry = Meridian.Wpf.Services.BrushRegistry;
 
 namespace Meridian.Wpf.Models;
 
@@ -12,10 +13,10 @@ namespace Meridian.Wpf.Models;
 public sealed class BlotterEntry : INotifyPropertyChanged
 {
     private static readonly SolidColorBrush PnlPositiveBrush =
-        new(Color.FromRgb(0x4C, 0xAF, 0x50));
+        BrushRegistry.Success;
 
     private static readonly SolidColorBrush PnlNegativeBrush =
-        new(Color.FromRgb(0xF4, 0x43, 0x36));
+        BrushRegistry.Error;
     public event PropertyChangedEventHandler? PropertyChanged;
 
     private bool _isSelected;
@@ -109,10 +110,10 @@ public sealed class BlotterEntry : INotifyPropertyChanged
 public sealed class BlotterGroup : INotifyPropertyChanged
 {
     private static readonly SolidColorBrush PnlPositiveBrush =
-        new(Color.FromRgb(0x4C, 0xAF, 0x50));
+        BrushRegistry.Success;
 
     private static readonly SolidColorBrush PnlNegativeBrush =
-        new(Color.FromRgb(0xF4, 0x43, 0x36));
+        BrushRegistry.Error;
     public event PropertyChangedEventHandler? PropertyChanged;
 
     private bool _isExpanded = true;
