@@ -15,6 +15,34 @@ public sealed class SecurityMasterClosePriceServiceTests
     private static readonly DateTimeOffset Close = new(2026, 10, 1, 20, 0, 0, TimeSpan.Zero);
 
     [Theory]
+    [InlineData("GBP", "GBP", null)]
+    [InlineData(null, null, null)]
+    [InlineData("GBX", "GBX", "MinorUnitPrice")]
+    [InlineData("GBP", "GBX", "IncomparableQuoteCurrency")]
+    [InlineData("GBP", null, "IncomparableQuoteCurrency")]
+    public async Task QuoteCurrency_IsRetainedAndPenceOrMixedCurrenciesBlockApproval(string? selected, string? other, string? blocker)
+    {
+        var (service, store) = BuildService();
+        store.GetRawPricesAsync(SecurityId, Close, Arg.Any<CancellationToken>(), Arg.Any<DateTimeOffset?>()).Returns(
+            new SecurityRawPriceDto[]
+            {
+                new("source", 100m, Close.AddHours(-1), SecurityPriceUnit.CurrencyPerUnit) { QuoteCurrency = selected },
+                new("comparison", 100.2m, Close.AddHours(-2), SecurityPriceUnit.CurrencyPerUnit) { QuoteCurrency = other }
+            });
+
+        var draft = await service.CreateClosePriceSetAsync(Request());
+
+        draft.Snapshot.Lines.Single().Observations.Select(row => row.QuoteCurrency).Should().BeEquivalentTo([selected, other]);
+        SecurityClosePriceEvidence.Validate(draft.Snapshot);
+        draft.Snapshot.Blockers.Select(item => item.Code).Should().Equal(blocker is null ? [] : [blocker]);
+        RetainForRead(store, draft);
+        if (blocker is null)
+            (await service.ApproveClosePriceSetAsync(Approve(draft))).Approval.Should().NotBeNull();
+        else
+            await service.Invoking(value => value.ApproveClosePriceSetAsync(Approve(draft))).Should().ThrowAsync<InvalidOperationException>();
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task QuotationEvidence_IsRetainedAndMixedBasisBlocksApproval(bool mixedBasis)

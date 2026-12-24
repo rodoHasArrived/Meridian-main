@@ -53,6 +53,8 @@ export interface SourcePriceObservation {
   pctDiffFromGoldenCopy: string | null;
   unit: SourcePriceUnit;
   quotation?: SourcePriceQuotation;
+  /** Currency the source states for the price; GBX is pence. Absent when the source did not say. */
+  quoteCurrency?: string;
 }
 export interface PriceSelection {
   securityId: string;
@@ -70,6 +72,8 @@ export interface PriceSelection {
   selectionReceiptId: string | null;
   hierarchySnapshot: PricingSourceHierarchy | null;
   quotation?: SourcePriceQuotation;
+  /** Currency the source states for the price; GBX is pence. Absent when the source did not say. */
+  quoteCurrency?: string;
 }
 /** The authenticated server supplies RecordedBy. */
 export interface RecordSourcePriceRequest {
@@ -79,6 +83,8 @@ export interface RecordSourcePriceRequest {
   priceAsOf: string;
   unit: Exclude<SourcePriceUnit, "Unspecified">;
   quotation?: SourcePriceQuotation;
+  /** Currency the source states for the price; GBX is pence. Absent when the source did not say. */
+  quoteCurrency?: string;
 }
 
 function route(template: string, securityId: string) {

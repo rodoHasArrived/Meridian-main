@@ -1,0 +1,71 @@
+using FluentAssertions;
+using Meridian.Application.Accounting;
+using Meridian.Ledger;
+using Xunit;
+
+namespace Meridian.Tests.Ledger;
+
+/// <summary>
+/// The daily mark multiplies quantity by price. $1m face at 98.5 would be $98.5m, so a class that
+/// needs a quote or multiplier conversion is refused with a reason.
+/// </summary>
+public sealed class DailyMarkInstrumentSupportTests
+{
+    private static readonly DateTimeOffset AsOf = new(2026, 7, 3, 21, 0, 0, TimeSpan.Zero);
+    private static readonly DailyPortfolioPricingPolicy Policy = new(
+        "fund-alpha", "vp-1", "Daily fair value", "market-close", "cfo", AsOf.AddDays(-30));
+
+    [Theory]
+    [InlineData("Bond", "percent of par")]
+    [InlineData("TreasuryBill", "percent of par")]
+    [InlineData("Option", "contract multiplier")]
+    [InlineData("Future", "contract multiplier")]
+    public async Task PercentOfParAndContracts_BlockTheRunWithAReason(string assetClass, string reason)
+    {
+        var run = await PrepareAsync(assetClass);
+
+        run.HasDraft.Should().BeFalse();
+        run.Projection.Should().BeNull();
+        run.RejectedMarks.Should().ContainSingle().Which.Reason.Should().Contain(assetClass).And.Contain(reason);
+        run.MarkFreshness.Should().ContainSingle().Which.Status.Should().Be("ReviewRequired");
+    }
+
+    [Theory]
+    [InlineData("Equity")]
+    [InlineData(null)]
+    [InlineData("OtcInstrument")]
+    public async Task PerUnitAndUnclassified_AreUnchanged(string? assetClass)
+    {
+        var run = await PrepareAsync(assetClass);
+
+        run.RejectedMarks.Should().BeEmpty();
+        run.Projection!.TotalMarketValue.Should().Be(98_500m);
+    }
+
+    [Fact]
+    public void AStructuredNote_KeepsItsOwnConversion()
+        => DailyMarkInstrumentSupport.RefusalFor("StructuredNote").Should().BeNull();
+
+    [Fact]
+    public void TheProjector_RefusesTheSameInstrumentsWhenCalledDirectly()
+    {
+        var mark = new DailyPortfolioPriceMark("UST10", 1_000_000m, 99m, 98.5m, "dealer", "evidence://mark",
+            InstrumentType: "Bond", PriceObservedOn: new DateOnly(2026, 7, 3));
+
+        var act = () => DailyPortfolioPricingProjector.Project(new DailyPortfolioPricingInput(Policy, "2026-07", AsOf, "USD", [mark]));
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*UST10*percent of par*");
+    }
+
+    private static Task<DailyMarkToMarketRun> PrepareAsync(string? assetClass)
+        => new DailyMarkToMarketService(new FixedPrice()).PrepareAsync(new DailyMarkToMarketRequest(
+            Policy, "2026-07", AsOf, "USD",
+            [new MarkToMarketPosition("HELD", 1_000m, 99m, InstrumentType: assetClass, SecurityId: Guid.Parse("66666666-0000-4000-8000-000000000001"))],
+            "ops", "daily close marks"));
+
+    private sealed class FixedPrice : IMarkPriceSource
+    {
+        public Task<MarkPriceQuote?> GetMarkPriceAsync(string symbol, DateOnly asOf, CancellationToken ct = default)
+            => Task.FromResult<MarkPriceQuote?>(new MarkPriceQuote(98.5m, "dealer", "evidence://mark", asOf));
+    }
+}

@@ -147,6 +147,38 @@ public sealed class AssetPositionMarketValuationServiceTests
             && item.Contains("2026-01-02") && item.Contains("Retained regular settlement"));
     }
 
+    [Fact]
+    public async Task PenceOnASterlingPosition_ReconcilesWithItsReceiptAtOneHundredToOne()
+    {
+        var f = new AssetPositionValuationFixture("GBP");
+        f.Selection = f.Selection with { GoldenCopyPrice = 250m, QuoteCurrency = "GBX" };
+
+        var result = await f.ValueAsync();
+
+        result.Status.Should().Be("Ready", "the receipt states 250 GBX and the value reads 2.50 GBP: {0}", JsonSerializer.Serialize(result.Blockers));
+        result.MarketValue.Should().Be(5m, "2 shares at GBP 2.50");
+        result.UnrealizedPnl.Should().Be(-15m);
+        result.Diagnostics.Should().Contain(note => note.StartsWith("MinorUnitConverted"));
+
+        // A replayed receipt whose currency differs no longer supports the pence-derived value.
+        f.Replay = f.Selection with { QuoteCurrency = "GBP" };
+        (await f.ValueAsync()).Blockers.Should().Contain(blocker => blocker.Code == "PriceReceiptMismatch");
+    }
+
+    [Theory]
+    [InlineData("USD", true)]
+    [InlineData("EUR", false)]
+    public async Task AStatedQuoteCurrency_MustBeThePositionCurrency(string quoteCurrency, bool valued)
+    {
+        var f = new AssetPositionValuationFixture();
+        f.Selection = f.Selection with { QuoteCurrency = quoteCurrency };
+
+        var result = await f.ValueAsync();
+
+        result.MarketValue.Should().Be(valued ? 24.691357802469135780m : null);
+        result.Blockers.Any(blocker => blocker.Code == SecurityPriceCurrency.MismatchCode).Should().Be(!valued);
+    }
+
     [Theory]
     [InlineData("dirty")]
     [InlineData("unit-conflict")]
@@ -309,16 +341,16 @@ internal sealed class AssetPositionValuationFixture
     public InstrumentPositionProjectionSnapshot Snapshot;
     public AssetPositionMarketValuationService Service { get; }
 
-    public AssetPositionValuationFixture()
+    public AssetPositionValuationFixture(string currency = "USD")
     {
         var date = new DateOnly(2026, 1, 1);
         AsOf = new DateTimeOffset(date.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero);
-        Security = ValuationTestSecurities.Equity();
+        Security = ValuationTestSecurities.Equity() with { Currency = currency };
         Book = new LedgerBookDto(Guid.NewGuid(), "fund-a", Guid.NewGuid(), FundStructureNodeKindDto.Account,
-            "Owned book", "USD", AsOf, AsOf);
+            "Owned book", currency, AsOf, AsOf);
         var role = new InstrumentRoleDto(Guid.NewGuid(), Security.SecurityId, Book.FundProfileId, "Account", "Holder", "Debit", "Asset", date.AddYears(-1));
         var positionId = Guid.NewGuid();
-        State = new PositionEconomicStateDto(Guid.NewGuid(), positionId, date, "USD", 3, Quantity: 2m, CarryingAmount: 20m);
+        State = new PositionEconomicStateDto(Guid.NewGuid(), positionId, date, currency, 3, Quantity: 2m, CarryingAmount: 20m);
         Position = new BookPositionDto(positionId, Security.SecurityId, role.RoleId,
             new AccountingBookContextDto(Book.LedgerBookId, Book.FundProfileId, Book.FundStructureNodeId, Book.FundStructureNodeKind,
                 Book.DisplayName, Book.BaseCurrency, Book.AccountingBasis, Book.AccountingPolicyId, Book.AccountingPolicyVersion),

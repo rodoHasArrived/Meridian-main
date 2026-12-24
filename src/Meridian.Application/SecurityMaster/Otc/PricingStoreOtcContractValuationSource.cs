@@ -54,6 +54,12 @@ public sealed class PricingStoreOtcContractValuationSource : IOtcContractValuati
                 $"The golden-copy price for security {contract.SecurityId:D} is quoted {price.Unit}; a contract mark is a percent of notional, and a {price.Unit} quote carries no notional convention.");
         }
 
+        if (SecurityPriceCurrency.Differs(price.QuoteCurrency, contract.NotionalCurrency))
+        {
+            return Unvalued(request, [input], OtcValuationBlockerCodes.CurrencyMismatch,
+                $"The golden-copy price for security {contract.SecurityId:D} is quoted in {price.QuoteCurrency}; the contract is in {contract.NotionalCurrency} and this increment does no FX.");
+        }
+
         if (price.IsStaleFallback)
         {
             return Unvalued(request, [input], OtcValuationBlockerCodes.StaleInput,

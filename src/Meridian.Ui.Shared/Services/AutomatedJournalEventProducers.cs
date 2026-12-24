@@ -7,9 +7,11 @@ using static Meridian.Contracts.Ledger.LedgerCurrencyRounding;
 namespace Meridian.Ui.Shared.Services;
 
 /// <summary>
-/// One position an automated producer could not turn into an event, with the reason.
+/// One position an automated producer did not turn into an event, with the reason. An
+/// <paramref name="IsInformational"/> entry records a correct absence (nothing was owed), so it is
+/// shown but never blocks a scheduled run.
 /// </summary>
-public sealed record AutomatedJournalEventProductionSkip(string Subject, string Reason);
+public sealed record AutomatedJournalEventProductionSkip(string Subject, string Reason, bool IsInformational = false);
 
 /// <summary>
 /// Events produced for automated journal intake plus the skips that need attention.
@@ -56,7 +58,8 @@ public sealed record CorporateActionDividendRequest(
 /// <summary>
 /// Produces <see cref="AutomatedJournalEventKind.DividendDeclared"/> events from the
 /// Security Master's corporate-action store: effective (non-cancelled, amendment-collapsed)
-/// dividend actions with an ex-date in the window, multiplied by the held quantity.
+/// dividend actions with an ex-date in the window, multiplied by the quantity held at the end of
+/// the day before the ex-date (<see cref="DividendEntitlementCutoff"/>).
 /// Unresolvable symbols and failed lookups surface as skips, never silently.
 /// </summary>
 public sealed class CorporateActionDividendEventProducer
@@ -160,16 +163,14 @@ public sealed class CorporateActionDividendEventProducer
                 {
                     var dividend = effectiveState.Effective;
                     var amountPerUnit = terms!.PositiveAmountPerUnit!.Value;
-                    var exDateEndUtc = new DateTimeOffset(dividend.ExDate.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero);
-                    var minimumAsOfUtc = exDateEndUtc.AddDays(-request.MaximumPositionAgeDays);
+                    var entitlement = DividendEntitlementCutoff.For(dividend.ExDate, request.MaximumPositionAgeDays);
                     var datedSamples = positionGroup
                         .Where(static position => position.PositionAsOfUtc.HasValue)
                         .ToArray();
                     var position = datedSamples.Length == 0
                         ? representative
                         : datedSamples
-                            .Where(sample => sample.PositionAsOfUtc!.Value.ToUniversalTime() <= exDateEndUtc &&
-                                             sample.PositionAsOfUtc.Value.ToUniversalTime() >= minimumAsOfUtc)
+                            .Where(sample => entitlement.Covers(sample.PositionAsOfUtc!.Value))
                             .OrderByDescending(static sample => sample.PositionAsOfUtc)
                             .FirstOrDefault();
                     if (position is null)
@@ -177,25 +178,37 @@ public sealed class CorporateActionDividendEventProducer
                         skipped.Add(new AutomatedJournalEventProductionSkip(
                             symbol,
                             FormattableString.Invariant(
-                                $"No authoritative position snapshot at or before ex-date {dividend.ExDate:yyyy-MM-dd} falls within the {request.MaximumPositionAgeDays}-day freshness window.")));
+                                $"No authoritative position snapshot from before ex-date {dividend.ExDate:yyyy-MM-dd} (at or before the end of {entitlement.CutoffDate:yyyy-MM-dd}) falls within the {request.MaximumPositionAgeDays}-day freshness window.")));
                         continue;
                     }
 
-                    // A zero or short quantity in the latest authoritative ex-date snapshot means
-                    // no dividend receivable is due for this account. It is not an evidence gap.
+                    // A zero or short quantity in the latest authoritative pre-ex-date snapshot means
+                    // no dividend receivable is due for this account. It is not an evidence gap, so
+                    // the note is informational: visible, but not something to investigate.
                     if (position.Quantity <= 0m)
+                    {
+                        var held = position.Quantity == 0m ? "is zero" : "is short";
+                        var basis = position.PositionAsOfUtc is { } snapshotAsOf
+                            ? FormattableString.Invariant($"in the latest snapshot before the ex-date ({snapshotAsOf.ToUniversalTime():yyyy-MM-dd HH:mm}Z)")
+                            : "as supplied";
+                        skipped.Add(new AutomatedJournalEventProductionSkip(
+                            symbol,
+                            FormattableString.Invariant(
+                                $"No dividend is receivable for ex-date {dividend.ExDate:yyyy-MM-dd} on account {position.FinancialAccountId ?? "-"}: the position {held} {basis}."),
+                            IsInformational: true));
                         continue;
+                    }
+
                     if (datedSamples.Length > 0 && position.PositionEvidenceReferences.Count == 0)
                     {
                         skipped.Add(new AutomatedJournalEventProductionSkip(
                             symbol,
-                            $"The authoritative ex-date position for {dividend.ExDate:yyyy-MM-dd} has no retained snapshot evidence."));
+                            $"The authoritative position held before ex-date {dividend.ExDate:yyyy-MM-dd} has no retained snapshot evidence."));
                         continue;
                     }
 
-                    var actionCurrency = string.IsNullOrWhiteSpace(dividend.Currency)
-                        ? null
-                        : dividend.Currency.Trim().ToUpperInvariant();
+                    // Retained actions can carry a provider's spelling; "GBp" is pence, not pounds.
+                    var actionCurrency = ProviderCurrencyCodes.Canonicalize(dividend.Currency);
                     if (!string.Equals(actionCurrency, expectedCurrency, StringComparison.Ordinal))
                     {
                         skipped.Add(new AutomatedJournalEventProductionSkip(

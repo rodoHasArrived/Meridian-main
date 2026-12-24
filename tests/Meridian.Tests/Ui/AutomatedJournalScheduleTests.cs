@@ -423,6 +423,77 @@ public sealed class AutomatedJournalScheduleTests
     }
 
     [Fact]
+    public async Task PositionSnapshotResolver_CoversTheDayBeforeTheWindowsFirstExDate()
+    {
+        // Monday 1 June 2026 opens the period, so its ex-date is entitled on Friday's snapshot.
+        // With a one-day freshness limit the old lookback began on Sunday and found nothing.
+        var directory = Path.Combine(Path.GetTempPath(), "automated-journal-first-ex-date-tests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new JsonlPositionSnapshotStore(
+                new StorageOptions { RootPath = directory }, NullLogger<JsonlPositionSnapshotStore>.Instance);
+            await store.SaveSnapshotAsync(PositionSnapshot(new DateTimeOffset(2026, 5, 29, 20, 0, 0, TimeSpan.Zero), 400m));
+            await store.SaveSnapshotAsync(PositionSnapshot(new DateTimeOffset(2026, 6, 1, 20, 0, 0, TimeSpan.Zero), quantity: null));
+            var schedule = DividendSchedule("dividend-first-ex-date") with
+            {
+                PeriodId = "2026-06",
+                PeriodStart = new DateOnly(2026, 6, 1),
+                PeriodEnd = new DateOnly(2026, 6, 30),
+                DueDate = new DateOnly(2026, 7, 1),
+                MaximumPositionAgeDays = 1
+            };
+
+            var resolution = await new PositionSnapshotAutomatedJournalDividendPositionResolver(store)
+                .ResolveAsync(schedule, new DateTimeOffset(2026, 7, 1, 9, 0, 0, TimeSpan.Zero));
+            var production = await new CorporateActionDividendEventProducer(new FakeSecurityMasterQueryService(
+                    [DividendAction(new DateOnly(2026, 6, 1), 0.50m, new DateOnly(2026, 6, 15), "USD", new DateOnly(2026, 6, 1))]))
+                .ProduceAsync(new CorporateActionDividendRequest(
+                    resolution.Positions, "USD", schedule.PeriodStart, schedule.PeriodEnd,
+                    new DateTimeOffset(2026, 7, 1, 9, 0, 0, TimeSpan.Zero), MaximumPositionAgeDays: 1));
+
+            production.Skipped.Should().BeEmpty();
+            production.Events.Should().ContainSingle().Which.Amount.Should().Be(200m);
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+                Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task DividendSchedule_PositionBoughtOnTheExDate_NeedsNoDraftAndSaysWhy()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "automated-journal-not-held-tests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var snapshots = new JsonlPositionSnapshotStore(
+                new StorageOptions { RootPath = directory }, NullLogger<JsonlPositionSnapshotStore>.Instance);
+            await snapshots.SaveSnapshotAsync(PositionSnapshot(new DateTimeOffset(2026, 7, 1, 20, 0, 0, TimeSpan.Zero), quantity: null));
+            await snapshots.SaveSnapshotAsync(PositionSnapshot(new DateTimeOffset(2026, 7, 2, 20, 0, 0, TimeSpan.Zero), 1_000m));
+            var fixture = CreateFixture([DividendAction(
+                new DateOnly(2026, 7, 2), 0.50m, new DateOnly(2026, 7, 16), "USD", new DateOnly(2026, 7, 2))]);
+            var store = new InMemoryAutomatedJournalScheduleStore();
+            await store.SaveAsync(DividendSchedule("dividends-not-held"));
+
+            var result = await CreateWorker(
+                store, fixture.Runner, new PositionSnapshotAutomatedJournalDividendPositionResolver(snapshots)).RunDueAsync(DueAt);
+
+            var run = result.Runs.Should().ContainSingle().Subject;
+            run.State.Should().Be(AutomatedJournalScheduleStateDto.NoDraftRequired);
+            run.Blockers.Should().BeEmpty("a symbol that was not held before the ex-date is not an evidence gap");
+            run.Summary.Should().Contain("AAPL").And.Contain("2026-07-02").And.Contain("is zero");
+            (await fixture.Workbench.GetWorkbenchAsync(
+                "fund-alpha", BookId, tenantId: "tenant-alpha", companyId: "company-alpha")).Drafts.Should().BeEmpty();
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+                Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task DividendSchedule_WithNoEligibleProviderEvidence_IsVisiblyBlocked()
     {
         var fixture = CreateFixture([]);

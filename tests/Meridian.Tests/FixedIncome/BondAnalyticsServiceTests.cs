@@ -239,6 +239,34 @@ public sealed partial class BondAnalyticsServiceTests
     }
 
     [Theory]
+    [InlineData("USD", true)]
+    [InlineData("EUR", false)]
+    public async Task RetainedObservation_StatedQuoteCurrencyMustBeTheBondCurrency(string quoteCurrency, bool priced)
+    {
+        var receipt = Guid.NewGuid();
+        var settlement = new DateOnly(2026, 4, 15);
+        var pricing = Substitute.For<ISecurityMasterPricingService>();
+        pricing.GetGoldenCopySelectionAsync(SecurityId, null, receipt, Arg.Any<CancellationToken>())
+            .Returns(Observation(receipt, settlement) with { QuoteCurrency = quoteCurrency });
+        var query = Substitute.For<ISecurityMasterQueryService>();
+        query.GetByIdAsync(SecurityId, Arg.Any<CancellationToken>()).Returns(Bond());
+
+        var result = (await new BondAnalyticsService(query, pricing: pricing).CalculateAsync(
+            new BondAnalyticsRequest(SecurityId, new(AsOf, settlement)) { SelectionReceiptId = receipt }))!;
+
+        if (priced)
+        {
+            result.Blockers.Should().BeEmpty();
+            result.CleanPrice.Should().BeApproximately(100m, 0.00000001m);
+        }
+        else
+        {
+            result.Blockers.Should().ContainSingle().Which.Code.Should().Be(SecurityPriceCurrency.MismatchCode);
+            result.CleanPrice.Should().BeNull();
+        }
+    }
+
+    [Theory]
     [InlineData("StalePriceObservation")]
     [InlineData("PriceQuotationRequired")]
     [InlineData("PriceSettlementMismatch")]

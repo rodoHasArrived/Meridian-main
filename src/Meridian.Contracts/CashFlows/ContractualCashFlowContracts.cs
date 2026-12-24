@@ -170,6 +170,8 @@ public static class ContractualCashFlowVersions
 {
     public const string Engine = "contractual-cashflow-v1";
     public const string Mapping = "contractual-cashflow-mapping-v1";
+    /// <summary>The two undiscounted payments of a deliverable FX forward, read straight from its terms.</summary>
+    public const string FxForwardSettlement = "fx-forward-settlement-v1";
     /// <summary>
     /// The prepayment arithmetic new runs use: decimal survival, so a whole-month SMM or a full-year
     /// CPR is exact.
@@ -212,6 +214,13 @@ public sealed record ContractualCashFlowEvent(
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public decimal AdvancedPrincipal { get; init; }
+
+    /// <summary>
+    /// This row's own currency, stated only when a projection's rows are in more than one (an FX
+    /// forward's two payments). Omitted from JSON otherwise, so single-currency output hashes do not move.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Currency { get; init; }
 
     public decimal NetCash => (Direction == CashFlowLegDirection.Pay ? -1m : 1m)
         * (CashInterest + ScheduledPrincipal + ForecastPrepayment + RedeemedPrincipal + RedemptionPremium + PrepaymentPenalty - AdvancedPrincipal);

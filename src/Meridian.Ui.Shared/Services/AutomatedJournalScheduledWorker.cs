@@ -330,7 +330,13 @@ public sealed class AutomatedJournalScheduledWorker
             .Select(static skip => $"{skip.IdempotencyKey}: {skip.Reason}")
             .ToArray();
         var producerBlockers = run.ProducerSkips
+            .Where(static skip => !skip.IsInformational)
             .Select(static skip => $"{skip.Subject}: {skip.Reason}")
+            .ToArray();
+        var producerNotes = run.ProducerSkips
+            .Where(static skip => skip.IsInformational)
+            .Select(static skip => $"{skip.Subject}: {skip.Reason}")
+            .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
         var investigationAssessments = run.EvidenceAssessments.Values
             .Where(static assessment => assessment.RequiresInvestigation)
@@ -416,12 +422,21 @@ public sealed class AutomatedJournalScheduledWorker
             blockers = [];
             summary = "Monthly fee calculation completed and both configured fees rounded to zero; no draft is required.";
         }
+        else if (producerNotes.Length > 0)
+        {
+            state = AutomatedJournalScheduleStateDto.NoDraftRequired;
+            blockers = [];
+            summary = $"Monthly {running.Kind} found source events but no entitled position; no draft is required.";
+        }
         else
         {
             state = AutomatedJournalScheduleStateDto.Blocked;
             blockers = ["No eligible corporate-action evidence was found for the configured positions and period."];
             summary = "Monthly dividend capture found no eligible corporate-action evidence; the absence is visible for operator review.";
         }
+
+        if (producerNotes.Length > 0)
+            summary = $"{summary} Notes: {string.Join(" ", producerNotes)}";
 
         return await CompleteAsync(
             running,
