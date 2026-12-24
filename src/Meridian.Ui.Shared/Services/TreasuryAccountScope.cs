@@ -1,4 +1,5 @@
 using System.Globalization;
+using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Workstation;
 
 namespace Meridian.Ui.Shared.Services;
@@ -9,7 +10,8 @@ namespace Meridian.Ui.Shared.Services;
 /// earlier broker link is not taken for the new link's.
 /// </summary>
 /// <remarks>
-/// Only the totals are narrowed: every account stays listed, and each one left out is named in a note.
+/// Only the totals are narrowed: every account stays listed, and each one left out is named or counted
+/// in a note. Any account type can be linked to a broker, so every type is checked.
 /// What counts as the same broker account is <see cref="BrokerFinancingCapacity"/>'s rule. The row that
 /// stands for it here is the one with the latest balance, because a row without one would drop the money
 /// and a row with an older one would put it back in time. Between balances of the same day, one read
@@ -24,10 +26,15 @@ public static class TreasuryAccountScope
         => Resolve(accounts, await ReadEvidenceAsync(accounts, brokerageSync, ct).ConfigureAwait(false));
 
     /// <summary>Reads what is retained about each broker account, once for every total built from it.</summary>
+    /// <param name="past">
+    /// The date the total is for and each account's balance on it, when that is not now. Links are then
+    /// read as of that date, and a balance whose link is not retained stays counted and is noted.
+    /// </param>
     internal static async Task<TreasuryAccountEvidence> ReadEvidenceAsync(
         IReadOnlyList<FundAccountSummary> accounts,
         BrokeragePortfolioSyncService? brokerageSync,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        TreasuryPastBalances? past = null)
     {
         ArgumentNullException.ThrowIfNull(accounts);
         var states = new Dictionary<Guid, BrokerReportedAccountStateDto>();
@@ -35,25 +42,33 @@ public static class TreasuryAccountScope
         var unsynced = new HashSet<Guid>();
         var unreadable = new HashSet<Guid>();
         var earlierLink = new HashSet<Guid>();
+        var notRetained = new HashSet<Guid>();
         if (brokerageSync is not null)
         {
-            foreach (var account in accounts.Where(static account => TreasuryMarginBasis.CanCarryMargin(account.AccountType)))
+            foreach (var account in accounts)
             {
                 ct.ThrowIfCancellationRequested();
                 var state = await brokerageSync.GetReportedAccountStateAsync(account.AccountId, ct).ConfigureAwait(false);
+                // A link made after the date says nothing about the account on it.
+                if (state is not null && past is not null
+                    && !await brokerageSync.WasLinkedByAsync(account.AccountId, past.Date, ct).ConfigureAwait(false))
+                    state = null;
                 if (state is not null)
                     states[account.AccountId] = balances[account.AccountId] = state;
 
                 // After a relink the retained balance can still be the earlier link's, so the balance is
                 // classified by the link it was read through and not by the one in force.
-                if (await brokerageSync.GetBalanceOriginAsync(account.AccountId, ct).ConfigureAwait(false) is not { } origin)
+                var found = past is null
+                    ? await brokerageSync.GetBalanceOriginAsync(account.AccountId, ct).ConfigureAwait(false)
+                    : await brokerageSync.GetBalanceOriginAsync(account.AccountId, past.Balances.GetValueOrDefault(account.AccountId), past.Date, ct).ConfigureAwait(false);
+                if (found is not { } origin)
                     continue;
                 if (origin.IsEarlierLink)
                     earlierLink.Add(account.AccountId);
                 if (origin.Link is not { } link)
                 {
                     balances.Remove(account.AccountId);
-                    (origin.IsUnreadable ? unreadable : unsynced).Add(account.AccountId);
+                    (past is not null ? notRetained : origin.IsUnreadable ? unreadable : unsynced).Add(account.AccountId);
                 }
                 else if (state is null || state.LinkId != link.LinkId || state.ExternalAccountId != link.ExternalAccountId)
                 {
@@ -62,16 +77,23 @@ public static class TreasuryAccountScope
             }
         }
 
-        return new TreasuryAccountEvidence(states, balances, unsynced) { Unreadable = unreadable, EarlierLink = earlierLink };
+        return new TreasuryAccountEvidence(states, balances, unsynced)
+        {
+            Unreadable = unreadable,
+            EarlierLink = earlierLink,
+            NotRetained = notRetained
+        };
     }
 
-    /// <param name="nameOf">How a note names an account; its account code by default.</param>
+    /// <param name="named">
+    /// Whether notes give account codes. False gives counts only, for a reader who may not see these accounts.
+    /// </param>
     internal static TreasuryAccountScopeResult Resolve(
         IReadOnlyList<FundAccountSummary> accounts,
         TreasuryAccountEvidence evidence,
-        Func<FundAccountSummary, string>? nameOf = null)
+        bool named = true)
     {
-        nameOf ??= static account => account.AccountCode;
+        var groups = new List<(FundAccountSummary StandsFor, BrokerLink[] Links)>();
         var countedAs = new Dictionary<Guid, FundAccountSummary>();
         foreach (var links in GroupByBrokerAccount(accounts, evidence))
         {
@@ -81,6 +103,7 @@ public static class TreasuryAccountScope
             var current = candidates.Where(link => !evidence.EarlierLink.Contains(link.Account.AccountId)).ToArray();
             var stands = BrokerFinancingCapacity.Representative((current.Length > 0 ? current : candidates).Select(static link => link.State));
             var standsFor = links.First(link => ReferenceEquals(link.State, stands)).Account;
+            groups.Add((standsFor, links));
             foreach (var link in links.Where(link => !ReferenceEquals(link.State, stands)))
                 countedAs[link.Account.AccountId] = standsFor;
         }
@@ -92,6 +115,19 @@ public static class TreasuryAccountScope
         var hasRealBalance = distinct.Any(account => TreasuryCashBasis.HasObservation(account) && !IsTest(account));
         var counted = hasRealBalance ? distinct.Where(account => !IsTest(account)).ToArray() : distinct;
 
+        // A borrowing figure belongs to an account that can carry one. When another type of account stands
+        // for the balance, the broker account's own margin-capable link still gives its margin debit.
+        var countedIds = counted.Select(static account => account.AccountId).ToHashSet();
+        var marginAccounts = counted.Where(static account => TreasuryMarginBasis.CanCarryMargin(account.AccountType)).ToList();
+        foreach (var (standsFor, links) in groups)
+        {
+            var capable = links.Where(static link => TreasuryMarginBasis.CanCarryMargin(link.Account.AccountType)).ToArray();
+            if (capable.Length == 0 || !countedIds.Contains(standsFor.AccountId) || TreasuryMarginBasis.CanCarryMargin(standsFor.AccountType))
+                continue;
+            var reported = BrokerFinancingCapacity.Representative(capable.Select(static link => link.State));
+            marginAccounts.Add(capable.First(link => ReferenceEquals(link.State, reported)).Account);
+        }
+
         var leftOut = new Dictionary<Guid, string>();
         var unsynced = new List<string>();
         var unreadable = new List<string>();
@@ -102,38 +138,44 @@ public static class TreasuryAccountScope
             if (evidence.Unsynced.Contains(account.AccountId))
             {
                 leftOut[account.AccountId] = "Balance read through an earlier broker link. The new link has not synced yet.";
-                unsynced.Add(nameOf(account));
+                unsynced.Add(account.AccountCode);
             }
             else if (evidence.Unreadable.Contains(account.AccountId))
             {
                 leftOut[account.AccountId] = "The saved broker link records could not be read, so the link behind this balance is unknown.";
-                unreadable.Add(nameOf(account));
+                unreadable.Add(account.AccountCode);
             }
             else if (hasRealBalance && IsTest(account))
             {
                 leftOut[account.AccountId] = "Paper or test balance, kept apart from real money.";
-                test.Add(nameOf(account));
+                test.Add(account.AccountCode);
             }
             else if (countedAs.TryGetValue(account.AccountId, out var standsFor))
             {
-                leftOut[account.AccountId] = $"Same broker account as {nameOf(standsFor)}, which is counted.";
-                duplicates.Add($"{nameOf(account)} (counted as {nameOf(standsFor)})");
+                leftOut[account.AccountId] = $"Same broker account as {(named ? standsFor.AccountCode : "another account")}, which is counted.";
+                duplicates.Add($"{account.AccountCode} (counted as {standsFor.AccountCode})");
             }
         }
 
         var notes = new List<string>(4);
         if (duplicates.Count > 0)
-            notes.Add($"{Number(duplicates.Count)} account(s) repeat a broker account that is already counted and are left out of the totals: {string.Join(", ", duplicates)}.");
+            notes.Add($"{Number(duplicates.Count)} account(s) repeat a broker account that is already counted and are left out of the totals{Names(duplicates)}.");
         if (unsynced.Count > 0)
-            notes.Add($"{Number(unsynced.Count)} account(s) hold a balance from an earlier broker link and are left out of the totals, because the new link has not synced yet: {string.Join(", ", unsynced)}.");
+            notes.Add($"{Number(unsynced.Count)} account(s) hold a balance from an earlier broker link and are left out of the totals, because the new link has not synced yet{Names(unsynced)}.");
         if (unreadable.Count > 0)
-            notes.Add($"{Number(unreadable.Count)} account(s) are left out of the totals, because their saved broker link records could not be read: {string.Join(", ", unreadable)}.");
+            notes.Add($"{Number(unreadable.Count)} account(s) are left out of the totals, because their saved broker link records could not be read{Names(unreadable)}.");
         if (test.Count > 0)
-            notes.Add($"{Number(test.Count)} paper or test account(s) are left out of the totals: {string.Join(", ", test)}.");
+            notes.Add($"{Number(test.Count)} paper or test account(s) are left out of the totals{Names(test)}.");
         else if (!hasRealBalance && distinct.Any(account => TreasuryCashBasis.HasObservation(account)))
             notes.Add("Every balance here comes from a paper or test account.");
 
-        return new TreasuryAccountScopeResult(counted, evidence.States, notes, leftOut);
+        var notRetained = accounts.Where(account => evidence.NotRetained.Contains(account.AccountId)).Select(static account => account.AccountCode).ToArray();
+        if (notRetained.Length > 0)
+            notes.Add($"{Number(notRetained.Length)} account(s) are counted although the broker link behind their balance on this date is not retained, so the total can include a repeated or paper balance{Names(notRetained)}.");
+
+        return new TreasuryAccountScopeResult(counted, evidence.States, notes, leftOut) { MarginAccounts = marginAccounts };
+
+        string Names(IReadOnlyCollection<string> codes) => named ? $": {string.Join(", ", codes)}" : string.Empty;
 
         // Links to one broker account are all paper or all real, as the link that stands for it says.
         // Otherwise a repeat could be reported as counted elsewhere when nothing is counted.
@@ -145,29 +187,42 @@ public static class TreasuryAccountScope
     }
 
     /// <summary>
-    /// Names the counted accounts whose broker account is also linked to an account outside
+    /// Describes the counted accounts whose broker account is also linked to an account outside
     /// <paramref name="row"/>, or null when there is none. Each such row counts its own link.
     /// </summary>
+    /// <param name="nameOf">
+    /// The account code the reader may see, or null for an account in another fund, which is then only
+    /// counted. Null altogether gives counts only.
+    /// </param>
     internal static string? DescribeShared(
         IReadOnlyList<FundAccountSummary> row,
         IReadOnlyList<FundAccountSummary> counted,
         IReadOnlyList<FundAccountSummary> all,
         TreasuryAccountEvidence evidence,
-        Func<FundAccountSummary, string> nameOf)
+        Func<FundAccountSummary, string?>? nameOf)
     {
         var inRow = row.Select(static account => account.AccountId).ToHashSet();
         var countedIds = counted.Select(static account => account.AccountId).ToHashSet();
-        var shared = new List<string>();
+        var shared = 0;
+        var details = new List<string>();
         foreach (var links in GroupByBrokerAccount(all, evidence))
         {
-            var elsewhere = links.Where(link => !inRow.Contains(link.Account.AccountId)).Select(link => nameOf(link.Account)).ToArray();
-            if (elsewhere.Length > 0 && links.FirstOrDefault(link => countedIds.Contains(link.Account.AccountId)) is { } mine)
-                shared.Add($"{nameOf(mine.Account)} (also linked as {string.Join(", ", elsewhere)})");
+            var elsewhere = links.Where(link => !inRow.Contains(link.Account.AccountId)).Select(static link => link.Account).ToArray();
+            if (elsewhere.Length == 0 || links.FirstOrDefault(link => countedIds.Contains(link.Account.AccountId)) is not { } mine)
+                continue;
+            shared++;
+            if (nameOf is null || nameOf(mine.Account) is not { } name)
+                continue;
+            var others = elsewhere.Select(nameOf).OfType<string>().ToList();
+            var unnamed = elsewhere.Length - others.Count;
+            if (unnamed > 0)
+                others.Add(unnamed == 1 ? "1 account in another fund" : $"{Number(unnamed)} accounts in other funds");
+            details.Add($"{name} (shared with {string.Join(", ", others)})");
         }
 
-        return shared.Count == 0
+        return shared == 0
             ? null
-            : $"{Number(shared.Count)} account(s) share a broker account with a link outside this row: {string.Join(", ", shared)}. Each row counts its own link, so these rows can add up to more than the company row.";
+            : $"{Number(shared)} account(s) share a broker account with a link outside this row{(details.Count == 0 ? string.Empty : $": {string.Join(", ", details)}")}. Each row counts its own link, so these rows can add up to more than the company row.";
     }
 
     private static IEnumerable<BrokerLink[]> GroupByBrokerAccount(IReadOnlyList<FundAccountSummary> accounts, TreasuryAccountEvidence evidence)
@@ -200,7 +255,17 @@ internal sealed record TreasuryAccountEvidence(
 
     /// <summary>Accounts whose balance was read through a link that has since been replaced.</summary>
     public IReadOnlySet<Guid> EarlierLink { get; init; } = new HashSet<Guid>();
+
+    /// <summary>
+    /// Accounts whose link on a past date is not retained. They stay counted, because leaving one out
+    /// could drop real money.
+    /// </summary>
+    public IReadOnlySet<Guid> NotRetained { get; init; } = new HashSet<Guid>();
 }
+
+/// <param name="Date">The past date a total is for.</param>
+/// <param name="Balances">Each account's latest balance on or before that date, for every account that has one.</param>
+internal sealed record TreasuryPastBalances(DateOnly Date, IReadOnlyDictionary<Guid, AccountBalanceSnapshotDto> Balances);
 
 /// <param name="Counted">Accounts whose money may be added.</param>
 /// <param name="States">Each broker account's retained report, for every account that has one.</param>
@@ -210,4 +275,11 @@ public sealed record TreasuryAccountScopeResult(
     IReadOnlyList<FundAccountSummary> Counted,
     IReadOnlyDictionary<Guid, BrokerReportedAccountStateDto> States,
     IReadOnlyList<string> Notes,
-    IReadOnlyDictionary<Guid, string> LeftOut);
+    IReadOnlyDictionary<Guid, string> LeftOut)
+{
+    /// <summary>
+    /// The accounts whose reported margin debit may be added: one for each broker account counted, and only
+    /// types that can borrow.
+    /// </summary>
+    public IReadOnlyList<FundAccountSummary> MarginAccounts { get; init; } = [];
+}

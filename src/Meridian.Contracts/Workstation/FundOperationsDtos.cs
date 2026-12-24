@@ -83,7 +83,9 @@ public sealed record FundAccountHeadlineDto(
     string Currency,
     decimal? Amount,
     string? UnavailableReason,
-    IReadOnlyList<FundAccountHeadlineObservationDto> Observations);
+    IReadOnlyList<FundAccountHeadlineObservationDto> Observations,
+    /// <summary>Which accounts the amount leaves out or cannot fully classify; <see langword="null"/> when there are none.</summary>
+    IReadOnlyList<string>? Notes = null);
 
 /// <summary>Identity and economic date of a balance observation used for the subtotal.</summary>
 public sealed record FundAccountHeadlineObservationDto(

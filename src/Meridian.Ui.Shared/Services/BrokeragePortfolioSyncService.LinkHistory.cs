@@ -281,7 +281,17 @@ public sealed partial class BrokeragePortfolioSyncService
     internal async Task<BrokerBalanceOrigin?> GetBalanceOriginAsync(Guid fundAccountId, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        var snapshot = await GetLatestBalanceSnapshotAsync(fundAccountId, ct).ConfigureAwait(false);
+        var latest = await GetLatestBalanceSnapshotAsync(fundAccountId, ct).ConfigureAwait(false);
+        return await GetBalanceOriginAsync(fundAccountId, latest, onDate: null, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The same for one retained balance. With <paramref name="onDate"/>, the link in force is the last one
+    /// made by that date, so a later relink does not change what an old balance was.
+    /// </summary>
+    internal async Task<BrokerBalanceOrigin?> GetBalanceOriginAsync(
+        Guid fundAccountId, AccountBalanceSnapshotDto? snapshot, DateOnly? onDate, CancellationToken ct)
+    {
         if (snapshot is not { Source: { } source } || !source.StartsWith(BrokerageBalanceSourcePrefix, StringComparison.OrdinalIgnoreCase))
             return null;
 
@@ -296,7 +306,14 @@ public sealed partial class BrokeragePortfolioSyncService
             var history = await LoadLinkHistoryAsync(fundAccountId, ct).ConfigureAwait(false);
             if (current is null && history.Count == 0)
                 return null;
-            if (current is not null && WasReadThrough(snapshot, current, beforeAnyRelink: history.Count <= 1))
+            var links = history;
+            if (onDate is { } date
+                && history.Where(record => DateOnly.FromDateTime(record.EffectiveFrom.UtcDateTime) <= date).ToArray() is { Length: > 0 } madeByThen)
+            {
+                links = madeByThen;
+                current = LinkOf(madeByThen[^1]);
+            }
+            if (current is not null && WasReadThrough(snapshot, current, beforeAnyRelink: links.Count <= 1))
                 return new(current);
 
             // A link made before links had their own identity recorded balances without one.
@@ -314,6 +331,11 @@ public sealed partial class BrokeragePortfolioSyncService
             return new(null) { IsUnreadable = true };
         }
     }
+
+    /// <summary>Whether the link in force now was already made on <paramref name="date"/>.</summary>
+    internal async Task<bool> WasLinkedByAsync(Guid fundAccountId, DateOnly date, CancellationToken ct)
+        => await LoadLinkAsync(fundAccountId, ct).ConfigureAwait(false) is not { } link
+            || DateOnly.FromDateTime(link.LinkedAt.UtcDateTime) <= date;
 
     private static WorkstationBrokerageAccountLinkDto LinkOf(BrokerageAccountLinkRecordDto record)
         => new(record.FundAccountId, record.ProviderId, record.ExternalAccountId, record.DisplayName,

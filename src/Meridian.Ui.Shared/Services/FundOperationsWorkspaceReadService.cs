@@ -183,7 +183,6 @@ public sealed partial class FundOperationsWorkspaceReadService
             asOf,
             ct).ConfigureAwait(false);
         var accountScope = await TreasuryAccountScope.ResolveAsync(accountSummaries, _brokerageSync, ct).ConfigureAwait(false);
-        var countedAccountIds = accountScope.Counted.Select(static account => account.AccountId).ToHashSet();
         var reporting = BuildReportingSummary(
             normalizedFundProfileId,
             accountSummaries,
@@ -202,8 +201,7 @@ public sealed partial class FundOperationsWorkspaceReadService
             reconciliation,
             ct).ConfigureAwait(false);
         var accountHeadline = await BuildAccountHeadlineAsync(
-            query, normalizedFundProfileId, selectedLedgerIds.Count, baseCurrency, asOf,
-            accountProjections.Where(projection => countedAccountIds.Contains(projection.Summary.AccountId)).ToArray(), ct)
+            query, normalizedFundProfileId, selectedLedgerIds.Count, baseCurrency, asOf, accountProjections, accountScope, ct)
             .ConfigureAwait(false);
         var workspace = BuildWorkspaceSummary(
             normalizedFundProfileId,

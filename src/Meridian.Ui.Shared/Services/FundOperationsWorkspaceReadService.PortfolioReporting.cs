@@ -291,15 +291,19 @@ public sealed partial class FundOperationsWorkspaceReadService
         // fund keeps its own link's money although the company row counts that account only once.
         var allAccounts = allAccountProjections.Select(static projection => projection.Summary).ToArray();
         var accountEvidence = await TreasuryAccountScope.ReadEvidenceAsync(allAccounts, _brokerageSync, ct).ConfigureAwait(false);
-        var accountNames = sources.Where(static source => source.Account is not null)
-            .ToDictionary(static source => source.Account!.AccountId, static source => $"{source.Account!.AccountCode} in {source.FundLabel}");
-        string NameAccount(FundAccountSummary account) => accountNames[account.AccountId];
+        // The reader was authorized for the requested fund only. Account codes are therefore given only in a
+        // row that holds that fund and no other, and only for its own accounts; the rest are counted.
+        bool IsRequestedFund(CrossFundReportingSource source)
+            => string.Equals(source.FundKey, currentFundProfileId, StringComparison.OrdinalIgnoreCase);
+        var requestedAccountIds = sources.Where(IsRequestedFund).Select(static source => source.Account?.AccountId).OfType<Guid>().ToHashSet();
+        string? NameAccount(FundAccountSummary account) => requestedAccountIds.Contains(account.AccountId) ? account.AccountCode : null;
         CrossFundReportingConsolidationDto BuildRow(string id, string label, CrossFundReportingConsolidationScopeDto scope,
             string tag, IReadOnlyList<CrossFundReportingSource> row)
         {
             var rowAccounts = row.Select(static source => source.Account).OfType<FundAccountSummary>().ToArray();
-            var accountScope = TreasuryAccountScope.Resolve(rowAccounts, accountEvidence, NameAccount);
-            var shared = TreasuryAccountScope.DescribeShared(rowAccounts, accountScope.Counted, allAccounts, accountEvidence, NameAccount);
+            var named = scope != CrossFundReportingConsolidationScopeDto.Company && row.All(IsRequestedFund);
+            var accountScope = TreasuryAccountScope.Resolve(rowAccounts, accountEvidence, named);
+            var shared = TreasuryAccountScope.DescribeShared(rowAccounts, accountScope.Counted, allAccounts, accountEvidence, named ? NameAccount : (Func<FundAccountSummary, string?>?)null);
             return BuildCrossFundConsolidationRow(
                 id,
                 label,

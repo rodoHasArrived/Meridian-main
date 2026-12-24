@@ -54,13 +54,17 @@ They have no operator route and do not represent a broker's margin.
 2. **Check the currency.** Treasury totals are per currency. A missing currency shows as
    `UNSPECIFIED`, not as USD.
    Treasury and cross-fund totals count a broker account once when it is linked to two fund accounts,
-   and leave paper or test balances out once any real balance exists. A note names the accounts left out.
+   and leave paper or test balances out once any real balance exists. This holds for every account type,
+   for example a custody and a brokerage account linked to the same broker account. Margin debits come
+   from brokerage, prime broker and margin accounts only. A note names the accounts left out.
    When the two links hold balances from different days, the later one counts.
    The current accounts view on the Reporting screen lists every account, adds the same ones as the
    treasury total and says beside each other account why it is left out.
    A cross-fund row decides this from its own accounts. When one broker account is linked in two funds,
    each fund row shows its balance and says that the account is shared; the company row counts it once
-   and names the link it leaves out. Fund rows can therefore add up to more than the company row.
+   and says how many links it leaves out. Fund rows can therefore add up to more than the company row.
+   Cross-fund notes give account codes only in the rows of the fund you opened. An account of another
+   fund is counted, for example "1 account in another fund". Exports carry the same text.
    After you link a fund account to another broker account, its last balance stays the old link's until
    the new one syncs. If the old link was paper, that balance is still treated as paper. If the old
    link did not state whether it was paper or live, the balance is left out until the new link syncs.
@@ -69,7 +73,12 @@ They have no operator route and do not represent a broker's margin.
    replaces it.
    Broker cash is already net of a margin debit when the broker reports negative cash, so do not take
    the margin balance off it again. Cross-fund rows give fund accounts and strategy runs side by side
-   and never add them.
+   and never add them. A row with strategy runs only shows **Strategy runs only** and is not marked ready,
+   because its account figures are unknown, not zero. The cross-fund export has separate `strategyRun…`
+   columns for the runs' money.
+   The observed account amount for a past date uses the balances and broker links of that date, and
+   includes accounts closed since. If a link of that date is no longer on record, the balance is counted
+   and a note says that it may be a repeat or paper.
 3. **Check the observation time.** Balance snapshots and broker snapshots are the provider's figure
    when it was read. A brokerage sync more than 30 minutes old is `Stale`.
 4. **Compare with the ledger.** Run a cash-balance continuity check through
