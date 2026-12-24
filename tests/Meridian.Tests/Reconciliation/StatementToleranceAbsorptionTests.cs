@@ -1,5 +1,7 @@
 using System.Globalization;
 using FluentAssertions;
+using Meridian.Contracts.Reconciliation;
+using Meridian.Contracts.Workstation;
 using Meridian.Domain.Reconciliation;
 using Meridian.FinancialOperations.Reconciliation;
 
@@ -63,8 +65,9 @@ public sealed class StatementToleranceAbsorptionTests
 
         result.MatchCount.Should().Be(50);
         result.Breaks.Should().BeEmpty("without a limit every difference stays matched");
-        var summary = StatementToleranceAbsorption.Summarize(result.MatchGroups);
-        summary.Should().Be(new StatementToleranceAbsorptionSummary(50, 2.00m, 0.04m));
+        var summary = StatementToleranceAbsorption.Summarize(result.MatchGroups, result.GroupAllocations);
+        summary.ByCurrency.Should().Equal(new StatementToleranceAbsorbedAmountDto("USD", 50, 2.00m, 0.04m));
+        (summary.Count, summary.Total, summary.Largest, summary.Currency).Should().Be((50, 2.00m, 0.04m, "USD"));
     }
 
     [Fact]
@@ -99,17 +102,87 @@ public sealed class StatementToleranceAbsorptionTests
     [Fact]
     public void Summary_AddsPositionValueButNotQuantity()
     {
-        StatementRunMatchGroupRecord Group(string kind, string tier, decimal? quantity, decimal? value, decimal? amount) =>
-            new("g", kind, tier, [], [], [], 0.9m) { QuantityVariance = quantity, MarketValueVariance = value, AmountVariance = amount };
-
-        var summary = StatementToleranceAbsorption.Summarize(
+        StatementRunMatchGroupRecord Group(string id, string kind, string tier, decimal? quantity, decimal? value, decimal? amount) =>
+            new(id, kind, tier, [], [], [], 0.9m) { QuantityVariance = quantity, MarketValueVariance = value, AmountVariance = amount };
+        StatementRunMatchGroupRecord[] groups =
         [
-            Group("Position", "Tolerance", 0.0001m, -3m, null),
-            Group("Cash", "Tolerance", null, null, 0.02m),
-            Group("Transaction", "Exact", 0m, null, 0m),
-            Group("Position", "Tolerance", 0.0001m, null, null)
-        ]);
+            Group("position", "Position", "Tolerance", 0.0001m, -3m, null),
+            Group("cash", "Cash", "Tolerance", null, null, 0.02m),
+            Group("exact", "Transaction", "Exact", 0m, null, 0m),
+            Group("no-value", "Position", "Tolerance", 0.0001m, null, null)
+        ];
+        var evidence = groups.ToDictionary(static group => group.MatchGroupId, static _ => new RetainedStatementMatchEvidence(
+            "Tolerance", "", null, null, [], [new("s", "s", null, TradeDate, null, null, "1", "USD", null, null, null)], [], []));
 
-        summary.Should().Be(new StatementToleranceAbsorptionSummary(2, 3.02m, 3m));
+        StatementToleranceAbsorption.Summarize(groups, evidence).ByCurrency
+            .Should().Equal(new StatementToleranceAbsorbedAmountDto("USD", 2, 3.02m, 3m));
+
+        var unstated = StatementToleranceAbsorption.Summarize(groups, null);
+        unstated.Count.Should().Be(2);
+        unstated.Total.Should().BeNull("a run that kept no currency cannot state one total");
+        StatementToleranceAbsorption.BreakCodeFor(unstated, 100m, "USD")
+            .Should().Be(StatementToleranceAbsorption.AggregateNotComparableBreakCode);
+    }
+
+    /// <summary>One USD trade and one JPY trade, each 0.04 from its booking; the provider has no JPY rate.</summary>
+    private static StatementRunMatchResult MatchTwoCurrencies(decimal? cap, IReconciliationFxRateProvider rates)
+    {
+        CanonicalStatementRow Row(int number, string symbol, string currency) =>
+            new("IMP-ABS", number, "EXT-1", symbol, 1m, 0m, -100.04m, "trade", TradeDate, $"raw-{number}") { Currency = currency };
+        InternalLedgerTransaction Booking(string symbol, string currency) => new($"internal-txn:{symbol}", null, "EXT-1", symbol, currency,
+            TradeDate, TradeDate, "trade", 1m, -100m, $"internal:journal:{symbol}");
+        return StatementRunMatcher.Match(Import(), [Row(1, "USSEC", "USD"), Row(2, "JPSEC", "JPY")],
+            new InternalReconciliationPopulations([], [], [Booking("USSEC", "USD"), Booking("JPSEC", "JPY")]),
+            Profile(cap), rates, "USD", CreatedAt);
+    }
+
+    [Fact]
+    public void MissingFxRate_KeepsEachCurrencySeparate()
+    {
+        var result = MatchTwoCurrencies(cap: null, IdentityReconciliationFxRateProvider.Instance);
+
+        result.MatchCount.Should().Be(2);
+        result.Breaks.Should().BeEmpty("no limit was set, so there is nothing to check");
+        var summary = StatementToleranceAbsorption.Summarize(result.MatchGroups, result.GroupAllocations);
+        summary.ByCurrency.Should().Equal(
+            new StatementToleranceAbsorbedAmountDto("JPY", 1, 0.04m, 0.04m),
+            new StatementToleranceAbsorbedAmountDto("USD", 1, 0.04m, 0.04m));
+        (summary.Count, summary.Total, summary.Largest, summary.Currency).Should().Be((2, (decimal?)null, (decimal?)null, (string?)null));
+    }
+
+    [Theory]
+    [InlineData("0.05", StatementToleranceAbsorption.AggregateNotComparableBreakCode)] // the two currencies added together would be 0.08
+    [InlineData("0.01", StatementToleranceAbsorption.AggregateExceededBreakCode)]
+    public void MissingFxRate_SendsALimitThatCannotBeCheckedToReview(string cap, string expectedCode)
+    {
+        var result = MatchTwoCurrencies(decimal.Parse(cap, CultureInfo.InvariantCulture), IdentityReconciliationFxRateProvider.Instance);
+
+        var aggregate = result.Breaks.Should().ContainSingle().Subject;
+        aggregate.Record.BreakCode.Should().Be(expectedCode);
+        aggregate.Record.Delta.Should().Be(0.04m, "only the USD difference is in the limit's currency");
+        aggregate.Record.ToleranceBreached.Should().BeTrue();
+        aggregate.EngineResult.AllBrokerEvidenceReferences.Should().HaveCount(2);
+        aggregate.EngineResult.Explanation.Should().Contain("0.04 JPY across 1 match");
+        result.MatchCount.Should().Be(2, "the matches themselves are unchanged");
+    }
+
+    [Fact]
+    public void AvailableFxRate_ConvertsBeforeTheLimitIsChecked()
+    {
+        var result = MatchTwoCurrencies(cap: 0.05m, new HalfRate());
+
+        result.Breaks.Should().ContainSingle().Which.Record.BreakCode
+            .Should().Be(StatementToleranceAbsorption.AggregateExceededBreakCode);
+        StatementToleranceAbsorption.Summarize(result.MatchGroups, result.GroupAllocations).ByCurrency
+            .Should().Equal(new StatementToleranceAbsorbedAmountDto("USD", 2, 0.06m, 0.04m));
+    }
+
+    private sealed class HalfRate : IReconciliationFxRateProvider
+    {
+        public bool TryGetRate(string fromCurrency, string toCurrency, DateOnly asOf, out decimal rate)
+        {
+            rate = fromCurrency == toCurrency ? 1m : 0.5m;
+            return true;
+        }
     }
 }

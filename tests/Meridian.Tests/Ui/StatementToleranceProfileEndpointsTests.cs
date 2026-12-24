@@ -100,15 +100,20 @@ public sealed class StatementToleranceProfileEndpointsTests : IAsyncDisposable
         var revised = await client.PutAsJsonAsync(ById("custody-cash"),
             new ReviseStatementToleranceProfileRequest(1, Rules(5m), "Wider", AcknowledgeLoosening: true), Json);
         revised.StatusCode.Should().Be(HttpStatusCode.OK);
-        (await revised.Content.ReadFromJsonAsync<StatementToleranceProfileDto>(Json))!.Pending!.ProposedVersion.Should().Be(2);
+        var waiting = (await revised.Content.ReadFromJsonAsync<StatementToleranceProfileDto>(Json))!.Pending!;
+        waiting.ProposedVersion.Should().Be(2);
+
+        var withoutId = await client.PostAsJsonAsync(Pending("custody-cash", "approve"), new { proposedVersion = 2, reason = "Old client" }, Json);
+        withoutId.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await withoutId.Content.ReadAsStringAsync()).Should().Contain("stale_pending_revision");
 
         var selfApproval = await client.PostAsJsonAsync(Pending("custody-cash", "approve"),
-            new ApproveStatementToleranceRevisionRequest(2, "Mine"), Json);
+            new ApproveStatementToleranceRevisionRequest(2, waiting.ProposalId!, "Mine"), Json);
         selfApproval.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await selfApproval.Content.ReadAsStringAsync()).Should().Contain("self_approval");
 
         var withdrawn = await client.PostAsJsonAsync(Pending("custody-cash", "withdraw"),
-            new WithdrawStatementToleranceRevisionRequest(2, "Not needed"), Json);
+            new WithdrawStatementToleranceRevisionRequest(2, waiting.ProposalId!, "Not needed"), Json);
         withdrawn.StatusCode.Should().Be(HttpStatusCode.OK);
         var tightened = await client.PutAsJsonAsync(ById("custody-cash"), new ReviseStatementToleranceProfileRequest(1, Rules(0.5m), "Narrower"), Json);
         tightened.StatusCode.Should().Be(HttpStatusCode.OK);
