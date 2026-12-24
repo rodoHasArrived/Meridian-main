@@ -181,6 +181,16 @@ public sealed partial class WorkstationEndpointsTests
         routingSummary.GetProperty("bindingCount").GetInt32().Should().Be(2);
         routingSummary.GetProperty("fallbackRouteCount").GetInt32().Should().Be(1);
 
+        // A routed provider is in use. An accounting system nobody connected is offered, not failing,
+        // so it is flagged and stays out of the shared health count.
+        alpaca.GetProperty("setupNotStarted").GetBoolean().Should().BeFalse();
+        providers.First(provider => provider.GetProperty("providerId").GetString() == "xero")
+            .GetProperty("setupNotStarted").GetBoolean().Should().BeTrue();
+        using var counts = await ReadJsonAsync(client: app.GetTestClient(), "/api/workstation/cross-screen-counts");
+        counts.RootElement.GetProperty("providers").GetProperty("total").GetInt32()
+            .Should().Be(providers.Count(provider => !provider.GetProperty("setupNotStarted").GetBoolean()))
+            .And.BeLessThan(providers.Length);
+
         alpaca.GetProperty("diagnostics").EnumerateArray()
             .Should()
             .Contain(item =>
