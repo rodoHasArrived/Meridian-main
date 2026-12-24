@@ -57,6 +57,7 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
     private readonly Channel<PendingTradeFillPosting> _channel;
     private readonly ITradeFillPostingStore _postingStore;
     private readonly TradeFillLedgerPostingContext _postingContext;
+    private readonly ITradeFillLotEvidenceSource? _lotEvidence;
     private readonly string _postingScope;
     private readonly TradeFillPostingScopeIdentity _scopeIdentity;
     private readonly TaskCompletionSource _recoveryLoaded = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -173,10 +174,11 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
         bool requireSecurityMasterPostingGate = true,
         TimeSpan? drainTimeout = null,
         TimeSpan? cancellationTimeout = null,
-        TimeSpan? failedPostingRetryInterval = null)
+        TimeSpan? failedPostingRetryInterval = null,
+        ITradeFillLotEvidenceSource? lotEvidence = null)
         => new(postingTarget, logger, postingStore, postingContext, requireCurrentAccountingEvidence,
             automatedAccounting, projectionLedger, channelCapacity, securityValidationGate,
-            requireSecurityMasterPostingGate, drainTimeout, cancellationTimeout, failedPostingRetryInterval);
+            requireSecurityMasterPostingGate, drainTimeout, cancellationTimeout, failedPostingRetryInterval, lotEvidence);
 
     private LedgerPostingConsumer(
         ITradeFillLedgerPostingTarget postingTarget,
@@ -191,7 +193,8 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
         bool requireSecurityMasterPostingGate = true,
         TimeSpan? drainTimeout = null,
         TimeSpan? cancellationTimeout = null,
-        TimeSpan? failedPostingRetryInterval = null)
+        TimeSpan? failedPostingRetryInterval = null,
+        ITradeFillLotEvidenceSource? lotEvidence = null)
     {
         ArgumentNullException.ThrowIfNull(postingTarget);
         ArgumentNullException.ThrowIfNull(logger);
@@ -229,6 +232,7 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
         if (postingContext.AccountingProtocolVersion == 1 && automatedAccounting is not null)
             throw new InvalidOperationException("An automatic accounting service cannot reinterpret a legacy posting scope.");
         _automatedAccounting = automatedAccounting;
+        _lotEvidence = lotEvidence;
         _postingTarget = postingTarget;
         _requireCurrentAccountingEvidence = requireCurrentAccountingEvidence;
         _projectionLedger = projectionLedger;
@@ -779,9 +783,25 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
             return LedgerPostingAttempt.Success;
         }
 
-        var securityGate = await EvaluateSecurityMasterPostingGateAsync(evt, ct).ConfigureAwait(false);
+        // A broker fill arrives without lot evidence because the live portfolio is read-only. The
+        // composed lot book supplies it here, in acceptance order, so a held fill is retried.
+        var lotEvidence = _postingContext.AccountingProtocolVersion == 1
+            && evt is { AccountingEvidenceVersion: 1, AccountingEvidence: null } ? _lotEvidence : null;
+        LedgerPostingSecurityGateResult securityGate;
+        try
+        {
+            securityGate = await EvaluateSecurityMasterPostingGateAsync(evt, ct).ConfigureAwait(false);
+        }
+        catch (Exception) when (lotEvidence is not null && !ct.IsCancellationRequested)
+        {
+            await lotEvidence.HoldAsync(evt, ct).ConfigureAwait(false);
+            throw;
+        }
+
         if (!securityGate.CanPost)
         {
+            if (lotEvidence is not null)
+                await lotEvidence.HoldAsync(evt, ct).ConfigureAwait(false);
             _logger.LogError(
                 "Blocked ledger posting for fill {FillId} on {Symbol}: {Reason}",
                 evt.FillId,
@@ -798,6 +818,13 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
             foreach (var entry in committed)
                 UpdateProjection(entry, evt.FillId);
             return LedgerPostingAttempt.Success;
+        }
+
+        if (lotEvidence is not null)
+        {
+            evt = await lotEvidence.ResolveAsync(evt, securityGate.SecurityId
+                ?? throw new InvalidDataException($"Fill '{evt.FillId:D}' has no resolved Security Master identity."), ct)
+                .ConfigureAwait(false);
         }
 
         var expectedJournals = BuildCanonicalJournals(evt, securityGate);
@@ -1058,7 +1085,10 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
         // sum to a differently grouped whole-fill product can lose the final decimal quantum.
         var price = evt.UsesFaceValuePercentageOfPar ? evt.FillPrice / 100m : evt.FillPrice;
         var multiplier = evt.UsesFaceValuePercentageOfPar ? 1m : evt.ContractMultiplier;
-        if (leg.GrossValue != leg.Quantity * price * multiplier)
+        var executed = leg.Quantity * price * multiplier;
+        // Broker lots state fractional-share values at the scale the ledger can store.
+        if (leg.GrossValue != executed
+            && leg.GrossValue != decimal.Round(executed, BrokerFillLotBook.LedgerScale, MidpointRounding.AwayFromZero))
             throw new InvalidDataException($"Fill '{evt.FillId:D}' accounting gross value does not match its executed quote and scale.");
     }
 
