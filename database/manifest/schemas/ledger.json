@@ -4129,6 +4129,126 @@
       "target_schema": "ledger"
     },
     {
+      "fingerprint": "530974e8183b7bf56ac5c9c01f40d0c0a587d4a83fe51c5acb4bd6c79a49f094",
+      "kind": "normal",
+      "source": "ledger.intercompany_settlement_records_check on ledger.intercompany_settlement_records",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.intercompany_settlement_records.accounting_arrangement_id",
+      "target_kind": "table column",
+      "target_name": "intercompany_settlement_records",
+      "target_schema": "ledger"
+    },
+    {
+      "fingerprint": "7a831c99923b8e1c1ae29a158c25f747a153b12a3f11df344d4a20efa5797ec7",
+      "kind": "normal",
+      "source": "ledger.intercompany_settlement_records_check on ledger.intercompany_settlement_records",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.intercompany_settlement_records.confirmation_id",
+      "target_kind": "table column",
+      "target_name": "intercompany_settlement_records",
+      "target_schema": "ledger"
+    },
+    {
+      "fingerprint": "3acdc941905da33920d9e30ef1d59f6b165d3c9fb023a7060533ab60076e4127",
+      "kind": "normal",
+      "source": "ledger.intercompany_settlement_records_check on ledger.intercompany_settlement_records",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.intercompany_settlement_records.record_kind",
+      "target_kind": "table column",
+      "target_name": "intercompany_settlement_records",
+      "target_schema": "ledger"
+    },
+    {
+      "fingerprint": "7a1d1899bfa150c795d7cbe47768d4d6ea14473a009b2f6749ff20688383e9eb",
+      "kind": "normal",
+      "source": "ledger.intercompany_settlement_records_check1 on ledger.intercompany_settlement_records",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.intercompany_settlement_records.accounting_arrangement_id",
+      "target_kind": "table column",
+      "target_name": "intercompany_settlement_records",
+      "target_schema": "ledger"
+    },
+    {
+      "fingerprint": "f25b7f2d3c07076b831e7ac2c3bd81e07ce81556772597e52a7095e669970ec8",
+      "kind": "normal",
+      "source": "ledger.intercompany_settlement_records_check1 on ledger.intercompany_settlement_records",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.intercompany_settlement_records.record_kind",
+      "target_kind": "table column",
+      "target_name": "intercompany_settlement_records",
+      "target_schema": "ledger"
+    },
+    {
+      "fingerprint": "a5a0a0ec1e01b46f96f9719b1ee2899a5d6ba32f0959d9c3cf7e9ae0bcef854a",
+      "kind": "normal",
+      "source": "ledger.intercompany_settlement_records_check2 on ledger.intercompany_settlement_records",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.intercompany_settlement_records.record_kind",
+      "target_kind": "table column",
+      "target_name": "intercompany_settlement_records",
+      "target_schema": "ledger"
+    },
+    {
+      "fingerprint": "f5581a74642ab9c992b1ec6d73dd9883ca4f43f6cc1d26330b81ec45c7285a46",
+      "kind": "normal",
+      "source": "ledger.intercompany_settlement_records_check2 on ledger.intercompany_settlement_records",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.intercompany_settlement_records.version",
+      "target_kind": "table column",
+      "target_name": "intercompany_settlement_records",
+      "target_schema": "ledger"
+    },
+    {
+      "fingerprint": "025acc0918b850f323c18dd1a44e4e41d5616ef891b21619b1dbfbb9b48b8993",
+      "kind": "normal",
+      "source": "ledger.intercompany_settlement_records_record_kind_check on ledger.intercompany_settlement_records",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.intercompany_settlement_records.record_kind",
+      "target_kind": "table column",
+      "target_name": "intercompany_settlement_records",
+      "target_schema": "ledger"
+    },
+    {
+      "fingerprint": "373e4033071d09f0c166bdbd40d5c8a61176816003ffacc47ff183c7fb855639",
+      "kind": "normal",
+      "source": "ledger.intercompany_settlement_records_tenant_id_check on ledger.intercompany_settlement_records",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.intercompany_settlement_records.tenant_id",
+      "target_kind": "table column",
+      "target_name": "intercompany_settlement_records",
+      "target_schema": "ledger"
+    },
+    {
+      "fingerprint": "b96b11f015498e1e85df1970e892dcc687f89cf486add7f46ae502a812d2b09e",
+      "kind": "normal",
+      "source": "ledger.intercompany_settlement_records_version_check on ledger.intercompany_settlement_records",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.intercompany_settlement_records.version",
+      "target_kind": "table column",
+      "target_name": "intercompany_settlement_records",
+      "target_schema": "ledger"
+    },
+    {
       "fingerprint": "062038d159d8d22adfc6742be200b92c1c4bd0c53e0b74b1664bf5d818b5ab91",
       "kind": "normal",
       "source": "ledger.journal_entry_integrity_seals_journal_entry_id_fkey on ledger.journal_entry_integrity_seals",
@@ -5945,7 +6065,7 @@
   "enums": [],
   "exists": true,
   "extensions": [],
-  "fingerprint": "a7bd917659734d1f28ba9ca7f9a037f61f913d70d0a5ac0b65e9beb272f02c37",
+  "fingerprint": "b616c34870d98126b0cabcd0ca37045a2aa7d6bf26b3ee4a2cd68c6616952507",
   "foreign_tables": [],
   "functions": [
     {
@@ -6844,6 +6964,37 @@
       "security_definer": false,
       "security_labels": [],
       "signature": "refuse_intercompany_obligation_horizon_rewrite()",
+      "strict": false,
+      "volatility": "volatile"
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "PUBLIC",
+          "grantor": "meridian",
+          "privilege": "execute"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "execute"
+        }
+      ],
+      "comment": null,
+      "definition_hash": "f4ef4dda528ba919a6800041b5022dfa015a44f541165a7051b6aec3064fbb66",
+      "fingerprint": "03e655dd278e8b0be035204f47eaf21b7b349eeacb5204671f6aee458445913d",
+      "kind": "function",
+      "language": "plpgsql",
+      "name": "refuse_intercompany_settlement_record_rewrite",
+      "owner": "meridian",
+      "parallel_safety": "unsafe",
+      "result_type": "trigger",
+      "schema": "ledger",
+      "security_definer": false,
+      "security_labels": [],
+      "signature": "refuse_intercompany_settlement_record_rewrite()",
       "strict": false,
       "volatility": "volatile"
     },
@@ -23124,6 +23275,507 @@
       ],
       "columns": [
         {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "f656a4ccb0718646b835c61616b401d6b2b8d50c6c7b6143200195efe609ccfc",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "record_kind",
+          "nullable": false,
+          "ordinal_position": 1,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "26b967988d972b3c6bbd15f40f9cbf62cb5beb67d5b0d728d005b86f66a36dc7",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "record_id",
+          "nullable": false,
+          "ordinal_position": 2,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "bigint",
+          "default": null,
+          "fingerprint": "5fe17deb22814a0cd8ff2e935c9cc02b059b549c85d2137b61ba2dbddab9f0f1",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "version",
+          "nullable": false,
+          "ordinal_position": 3,
+          "security_labels": [],
+          "type_name": "int8",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "3d87a523065990b067e303d1b0947ad3789b8faddb02bc1f057756563cd2ecfe",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "tenant_id",
+          "nullable": false,
+          "ordinal_position": 4,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "eff245324c6b37616679e60ef22d7b96a5c55d7b4d588220a8e7311e9a5ab62b",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "company_id",
+          "nullable": true,
+          "ordinal_position": 5,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "88261b9e8c55fcdd04ed3aea1f87fce36d8231c815609f014aa379041935b87a",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "party_one_company_id",
+          "nullable": true,
+          "ordinal_position": 6,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "67ce0c27df6e1f118c10dd1e0d546931bcb2d902887675bcfdb813e34fbf6023",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "party_two_company_id",
+          "nullable": true,
+          "ordinal_position": 7,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "32a2697211d0fa33365edb588e13872e4191fdf44b6cd806f1db1fff3eed82ae",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "accounting_arrangement_id",
+          "nullable": true,
+          "ordinal_position": 8,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "be7c7e523b8e303861d081062fafc60f08200df945a3a8d8e89b0dd2996fee37",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "confirmation_id",
+          "nullable": true,
+          "ordinal_position": 9,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "jsonb",
+          "default": null,
+          "fingerprint": "adc89c69b10d17fa502218edd936e869e9f73ddbf3e59c2d5f89698860c8ef1f",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "payload",
+          "nullable": false,
+          "ordinal_position": 10,
+          "security_labels": [],
+          "type_name": "jsonb",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "timestamp with time zone",
+          "default": "now()",
+          "fingerprint": "e9e84283a755cd323b5ac02824f6e6325604af7d33c41e058014c6eee636bf3b",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "recorded_at",
+          "nullable": false,
+          "ordinal_position": 11,
+          "security_labels": [],
+          "type_name": "timestamptz",
+          "type_schema": "pg_catalog"
+        }
+      ],
+      "comment": null,
+      "constraints": [
+        {
+          "columns": [
+            "record_kind",
+            "accounting_arrangement_id",
+            "confirmation_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (record_kind <> 'instruction'::text OR accounting_arrangement_id IS NOT NULL AND confirmation_id IS NOT NULL)",
+          "delete_action": null,
+          "fingerprint": "b11b098c0a9907182fbaac7cae44261364b801ff0d0f0cba34c0046f52eee456",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "intercompany_settlement_records_check",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "record_kind",
+            "accounting_arrangement_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (record_kind <> 'netting-permission'::text OR accounting_arrangement_id IS NOT NULL)",
+          "delete_action": null,
+          "fingerprint": "48c175837b54abdfa04a35854b1c2fdd8d93f02d007e819a840bb0025a09f67a",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "intercompany_settlement_records_check1",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "record_kind",
+            "version"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (record_kind <> 'netting-run'::text OR version = 1)",
+          "delete_action": null,
+          "fingerprint": "1cd8d65c94ac8f399b24235685328c5025c3d07b18a35d73e429d9c4b8f217fa",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "intercompany_settlement_records_check2",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "record_kind"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (record_kind = ANY (ARRAY['instruction'::text, 'netting-permission'::text, 'netting-run'::text]))",
+          "delete_action": null,
+          "fingerprint": "5dff91fdcb0068db9951a3fb9cb2842d8759998c914c49b9be21bd42c2cbfbda",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "intercompany_settlement_records_record_kind_check",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "tenant_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (length(btrim(tenant_id)) > 0 AND lower(btrim(tenant_id)) <> 'all'::text)",
+          "delete_action": null,
+          "fingerprint": "0920d175a14577639b9b235302e32540a383509e6a5846e208de9691f7444b12",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "intercompany_settlement_records_tenant_id_check",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "version"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (version > 0)",
+          "delete_action": null,
+          "fingerprint": "afce95700448ee2f28355d1efb36bde823502db14f8216be6be9f77134b2f296",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "intercompany_settlement_records_version_check",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "record_kind",
+            "record_id",
+            "version"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "PRIMARY KEY (record_kind, record_id, version)",
+          "delete_action": null,
+          "fingerprint": "43643f9c89033b7c090812a7ec5b8e2232797bbe58cbb93350a4287f9358496a",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "intercompany_settlement_records_pkey",
+          "no_inherit": true,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "primary_key",
+          "update_action": null,
+          "validated": true
+        }
+      ],
+      "definition": null,
+      "definition_hash": null,
+      "fingerprint": "389d4cccd02f7de7156e7a726f220d4afa670adc2d54be02dc32072254ccca60",
+      "foreign_options": [],
+      "foreign_server": null,
+      "indexes": [
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX intercompany_settlement_records_pkey ON ledger.intercompany_settlement_records USING btree (record_kind, record_id, version)",
+          "expression": null,
+          "fingerprint": "b2e86801b81fcd78809231836105bf5dd90582df6667bd5fb78642988947d763",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "record_kind",
+            "record_id",
+            "version"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "intercompany_settlement_records_pkey",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": true,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        },
+        {
+          "comment": null,
+          "definition": "CREATE INDEX ix_intercompany_settlement_records_confirmation ON ledger.intercompany_settlement_records USING btree (tenant_id, confirmation_id) WHERE (record_kind = 'instruction'::text)",
+          "expression": null,
+          "fingerprint": "bbff5254194e32a83630fa9eaa7d5ce461c6ec23610da62fe8bf519e0d5d69c4",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "tenant_id",
+            "confirmation_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "ix_intercompany_settlement_records_confirmation",
+          "options": [],
+          "owner": "meridian",
+          "predicate": "record_kind = 'instruction'::text",
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": false,
+          "valid": true
+        },
+        {
+          "comment": null,
+          "definition": "CREATE INDEX ix_intercompany_settlement_records_profile ON ledger.intercompany_settlement_records USING btree (tenant_id, record_kind, accounting_arrangement_id)",
+          "expression": null,
+          "fingerprint": "ae5e6052d09a111f00e5dcfb4fa6976e5bc4e647bb6dd344d27ed26e5ab58700",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "tenant_id",
+            "record_kind",
+            "accounting_arrangement_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "ix_intercompany_settlement_records_profile",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": false,
+          "valid": true
+        }
+      ],
+      "is_partition": false,
+      "kind": "table",
+      "name": "intercompany_settlement_records",
+      "options": [],
+      "owner": "meridian",
+      "persistence": "permanent",
+      "policies": [],
+      "replica_identity": "default",
+      "rls_enabled": false,
+      "rls_forced": false,
+      "schema": "ledger",
+      "security_labels": [],
+      "sequence": null,
+      "triggers": [
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_intercompany_settlement_record_immutable BEFORE DELETE OR UPDATE ON ledger.intercompany_settlement_records FOR EACH ROW EXECUTE FUNCTION ledger.refuse_intercompany_settlement_record_rewrite()",
+          "definition_hash": "830452aa1b2b17f43a69aff5405f026b6195d259fcaed42452030a2398504178",
+          "enabled": "origin",
+          "events": [
+            "delete",
+            "update"
+          ],
+          "fingerprint": "7b86b58715c1aa71dc0dfafac3425fff22ecad0ac56327b4135b081fbb8e722b",
+          "function_schema": "ledger",
+          "function_signature": "refuse_intercompany_settlement_record_rewrite()",
+          "level": "row",
+          "name": "tr_intercompany_settlement_record_immutable",
+          "relation": "intercompany_settlement_records",
+          "schema": "ledger",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_intercompany_settlement_record_no_truncate BEFORE TRUNCATE ON ledger.intercompany_settlement_records FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_intercompany_settlement_record_rewrite()",
+          "definition_hash": "e69ab80b952bbae2114b9252d7a257345359d5517d37bcb84fd87e2e6660697d",
+          "enabled": "origin",
+          "events": [
+            "truncate"
+          ],
+          "fingerprint": "5803e6265d3d98dc42cf3646ff9db956e879973476467042845d5a00b89a1614",
+          "function_schema": "ledger",
+          "function_signature": "refuse_intercompany_settlement_record_rewrite()",
+          "level": "statement",
+          "name": "tr_intercompany_settlement_record_no_truncate",
+          "relation": "intercompany_settlement_records",
+          "schema": "ledger",
+          "timing": "before"
+        }
+      ]
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "delete"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "insert"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "references"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "select"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "trigger"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "truncate"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "update"
+        }
+      ],
+      "columns": [
+        {
           "collation": null,
           "comment": null,
           "data_type": "bigint",
@@ -29178,7 +29830,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "830d3276253c28b9808dfa858b025f6852fd1f0feda70d79af02063a1e6a92f0",
+      "fingerprint": "aac720d365f208a6526929b64dd72238e298ae21c1c31399c018183481850dff",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -29297,9 +29949,9 @@
         },
         {
           "comment": null,
-          "definition": "CREATE UNIQUE INDEX ux_ledger_books_consolidation_name ON ledger.ledger_books USING btree (fund_profile_id, fund_structure_node_id, accounting_basis, lower(display_name)) WHERE ((fund_structure_node_kind = 'Fund'::text) AND (accounting_basis = 'Primary'::text) AND (((accounting_policy_id = 'consolidation-v1'::text) AND (accounting_policy_version = 'w10-v1'::text)) OR ((accounting_policy_id = 'consolidation-v2'::text) AND (accounting_policy_version = 'w10-v2'::text)) OR ((accounting_policy_id = 'consolidation-v3'::text) AND (accounting_policy_version = 'w10-v3'::text)) OR ((accounting_policy_id = 'consolidation-v4'::text) AND (accounting_policy_version = 'w10-v4'::text))))",
+          "definition": "CREATE UNIQUE INDEX ux_ledger_books_consolidation_name ON ledger.ledger_books USING btree (fund_profile_id, fund_structure_node_id, accounting_basis, lower(display_name)) WHERE ((fund_structure_node_kind = 'Fund'::text) AND (accounting_basis = 'Primary'::text) AND (((accounting_policy_id = 'consolidation-v1'::text) AND (accounting_policy_version = 'w10-v1'::text)) OR ((accounting_policy_id = 'consolidation-v2'::text) AND (accounting_policy_version = 'w10-v2'::text)) OR ((accounting_policy_id = 'consolidation-v3'::text) AND (accounting_policy_version = 'w10-v3'::text)) OR ((accounting_policy_id = 'consolidation-v4'::text) AND (accounting_policy_version = 'w10-v4'::text)) OR ((accounting_policy_id = 'consolidation-v5'::text) AND (accounting_policy_version = 'w10-v5'::text))))",
           "expression": "lower(display_name)",
-          "fingerprint": "6293605bf6b079d2b450385a67d259af0a6a7c63c203a87c902cb1e8e88dcc0f",
+          "fingerprint": "af620ce6dabea90b4042563b3f03f866784d95c440020cb627e09b1003276959",
           "included_columns": [],
           "is_replica_identity": false,
           "key_columns": [
@@ -29313,7 +29965,7 @@
           "name": "ux_ledger_books_consolidation_name",
           "options": [],
           "owner": "meridian",
-          "predicate": "fund_structure_node_kind = 'Fund'::text AND accounting_basis = 'Primary'::text AND (accounting_policy_id = 'consolidation-v1'::text AND accounting_policy_version = 'w10-v1'::text OR accounting_policy_id = 'consolidation-v2'::text AND accounting_policy_version = 'w10-v2'::text OR accounting_policy_id = 'consolidation-v3'::text AND accounting_policy_version = 'w10-v3'::text OR accounting_policy_id = 'consolidation-v4'::text AND accounting_policy_version = 'w10-v4'::text)",
+          "predicate": "fund_structure_node_kind = 'Fund'::text AND accounting_basis = 'Primary'::text AND (accounting_policy_id = 'consolidation-v1'::text AND accounting_policy_version = 'w10-v1'::text OR accounting_policy_id = 'consolidation-v2'::text AND accounting_policy_version = 'w10-v2'::text OR accounting_policy_id = 'consolidation-v3'::text AND accounting_policy_version = 'w10-v3'::text OR accounting_policy_id = 'consolidation-v4'::text AND accounting_policy_version = 'w10-v4'::text OR accounting_policy_id = 'consolidation-v5'::text AND accounting_policy_version = 'w10-v5'::text)",
           "primary": false,
           "ready": true,
           "security_labels": [],
@@ -29322,9 +29974,9 @@
         },
         {
           "comment": null,
-          "definition": "CREATE UNIQUE INDEX ux_ledger_books_fund_node_basis ON ledger.ledger_books USING btree (fund_profile_id, fund_structure_node_id, accounting_basis) WHERE (NOT ((fund_structure_node_kind = 'Fund'::text) AND (accounting_basis = 'Primary'::text) AND (((accounting_policy_id = 'consolidation-v1'::text) AND (accounting_policy_version = 'w10-v1'::text)) OR ((accounting_policy_id = 'consolidation-v2'::text) AND (accounting_policy_version = 'w10-v2'::text)) OR ((accounting_policy_id = 'consolidation-v3'::text) AND (accounting_policy_version = 'w10-v3'::text)) OR ((accounting_policy_id = 'consolidation-v4'::text) AND (accounting_policy_version = 'w10-v4'::text)))))",
+          "definition": "CREATE UNIQUE INDEX ux_ledger_books_fund_node_basis ON ledger.ledger_books USING btree (fund_profile_id, fund_structure_node_id, accounting_basis) WHERE (NOT ((fund_structure_node_kind = 'Fund'::text) AND (accounting_basis = 'Primary'::text) AND (((accounting_policy_id = 'consolidation-v1'::text) AND (accounting_policy_version = 'w10-v1'::text)) OR ((accounting_policy_id = 'consolidation-v2'::text) AND (accounting_policy_version = 'w10-v2'::text)) OR ((accounting_policy_id = 'consolidation-v3'::text) AND (accounting_policy_version = 'w10-v3'::text)) OR ((accounting_policy_id = 'consolidation-v4'::text) AND (accounting_policy_version = 'w10-v4'::text)) OR ((accounting_policy_id = 'consolidation-v5'::text) AND (accounting_policy_version = 'w10-v5'::text)))))",
           "expression": null,
-          "fingerprint": "5d2b3e92743a2d6c188f71e41240944de0f63958f39cc64b94d90589af788d9b",
+          "fingerprint": "47052bb4ffc30aaf62dd920697ea8acfb3cae2bf5805b761f5fe899aa1dd5a2d",
           "included_columns": [],
           "is_replica_identity": false,
           "key_columns": [
@@ -29337,7 +29989,7 @@
           "name": "ux_ledger_books_fund_node_basis",
           "options": [],
           "owner": "meridian",
-          "predicate": "NOT (fund_structure_node_kind = 'Fund'::text AND accounting_basis = 'Primary'::text AND (accounting_policy_id = 'consolidation-v1'::text AND accounting_policy_version = 'w10-v1'::text OR accounting_policy_id = 'consolidation-v2'::text AND accounting_policy_version = 'w10-v2'::text OR accounting_policy_id = 'consolidation-v3'::text AND accounting_policy_version = 'w10-v3'::text OR accounting_policy_id = 'consolidation-v4'::text AND accounting_policy_version = 'w10-v4'::text))",
+          "predicate": "NOT (fund_structure_node_kind = 'Fund'::text AND accounting_basis = 'Primary'::text AND (accounting_policy_id = 'consolidation-v1'::text AND accounting_policy_version = 'w10-v1'::text OR accounting_policy_id = 'consolidation-v2'::text AND accounting_policy_version = 'w10-v2'::text OR accounting_policy_id = 'consolidation-v3'::text AND accounting_policy_version = 'w10-v3'::text OR accounting_policy_id = 'consolidation-v4'::text AND accounting_policy_version = 'w10-v4'::text OR accounting_policy_id = 'consolidation-v5'::text AND accounting_policy_version = 'w10-v5'::text))",
           "primary": false,
           "ready": true,
           "security_labels": [],
@@ -40781,6 +41433,14 @@
       "forced": false,
       "policies": [],
       "relation": "intercompany_proposals",
+      "schema": "ledger"
+    },
+    {
+      "enabled": false,
+      "fingerprint": "2fe8b1e308163cf4a7d03e897f605a8ee2c5b0eaff42912a23f6ec8b3bde05a1",
+      "forced": false,
+      "policies": [],
+      "relation": "intercompany_settlement_records",
       "schema": "ledger"
     },
     {
@@ -56930,6 +57590,507 @@
       ],
       "columns": [
         {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "f656a4ccb0718646b835c61616b401d6b2b8d50c6c7b6143200195efe609ccfc",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "record_kind",
+          "nullable": false,
+          "ordinal_position": 1,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "26b967988d972b3c6bbd15f40f9cbf62cb5beb67d5b0d728d005b86f66a36dc7",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "record_id",
+          "nullable": false,
+          "ordinal_position": 2,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "bigint",
+          "default": null,
+          "fingerprint": "5fe17deb22814a0cd8ff2e935c9cc02b059b549c85d2137b61ba2dbddab9f0f1",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "version",
+          "nullable": false,
+          "ordinal_position": 3,
+          "security_labels": [],
+          "type_name": "int8",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "3d87a523065990b067e303d1b0947ad3789b8faddb02bc1f057756563cd2ecfe",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "tenant_id",
+          "nullable": false,
+          "ordinal_position": 4,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "eff245324c6b37616679e60ef22d7b96a5c55d7b4d588220a8e7311e9a5ab62b",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "company_id",
+          "nullable": true,
+          "ordinal_position": 5,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "88261b9e8c55fcdd04ed3aea1f87fce36d8231c815609f014aa379041935b87a",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "party_one_company_id",
+          "nullable": true,
+          "ordinal_position": 6,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "67ce0c27df6e1f118c10dd1e0d546931bcb2d902887675bcfdb813e34fbf6023",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "party_two_company_id",
+          "nullable": true,
+          "ordinal_position": 7,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "32a2697211d0fa33365edb588e13872e4191fdf44b6cd806f1db1fff3eed82ae",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "accounting_arrangement_id",
+          "nullable": true,
+          "ordinal_position": 8,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "be7c7e523b8e303861d081062fafc60f08200df945a3a8d8e89b0dd2996fee37",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "confirmation_id",
+          "nullable": true,
+          "ordinal_position": 9,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "jsonb",
+          "default": null,
+          "fingerprint": "adc89c69b10d17fa502218edd936e869e9f73ddbf3e59c2d5f89698860c8ef1f",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "payload",
+          "nullable": false,
+          "ordinal_position": 10,
+          "security_labels": [],
+          "type_name": "jsonb",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "timestamp with time zone",
+          "default": "now()",
+          "fingerprint": "e9e84283a755cd323b5ac02824f6e6325604af7d33c41e058014c6eee636bf3b",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "recorded_at",
+          "nullable": false,
+          "ordinal_position": 11,
+          "security_labels": [],
+          "type_name": "timestamptz",
+          "type_schema": "pg_catalog"
+        }
+      ],
+      "comment": null,
+      "constraints": [
+        {
+          "columns": [
+            "record_kind",
+            "accounting_arrangement_id",
+            "confirmation_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (record_kind <> 'instruction'::text OR accounting_arrangement_id IS NOT NULL AND confirmation_id IS NOT NULL)",
+          "delete_action": null,
+          "fingerprint": "b11b098c0a9907182fbaac7cae44261364b801ff0d0f0cba34c0046f52eee456",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "intercompany_settlement_records_check",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "record_kind",
+            "accounting_arrangement_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (record_kind <> 'netting-permission'::text OR accounting_arrangement_id IS NOT NULL)",
+          "delete_action": null,
+          "fingerprint": "48c175837b54abdfa04a35854b1c2fdd8d93f02d007e819a840bb0025a09f67a",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "intercompany_settlement_records_check1",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "record_kind",
+            "version"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (record_kind <> 'netting-run'::text OR version = 1)",
+          "delete_action": null,
+          "fingerprint": "1cd8d65c94ac8f399b24235685328c5025c3d07b18a35d73e429d9c4b8f217fa",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "intercompany_settlement_records_check2",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "record_kind"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (record_kind = ANY (ARRAY['instruction'::text, 'netting-permission'::text, 'netting-run'::text]))",
+          "delete_action": null,
+          "fingerprint": "5dff91fdcb0068db9951a3fb9cb2842d8759998c914c49b9be21bd42c2cbfbda",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "intercompany_settlement_records_record_kind_check",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "tenant_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (length(btrim(tenant_id)) > 0 AND lower(btrim(tenant_id)) <> 'all'::text)",
+          "delete_action": null,
+          "fingerprint": "0920d175a14577639b9b235302e32540a383509e6a5846e208de9691f7444b12",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "intercompany_settlement_records_tenant_id_check",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "version"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (version > 0)",
+          "delete_action": null,
+          "fingerprint": "afce95700448ee2f28355d1efb36bde823502db14f8216be6be9f77134b2f296",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "intercompany_settlement_records_version_check",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "record_kind",
+            "record_id",
+            "version"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "PRIMARY KEY (record_kind, record_id, version)",
+          "delete_action": null,
+          "fingerprint": "43643f9c89033b7c090812a7ec5b8e2232797bbe58cbb93350a4287f9358496a",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "intercompany_settlement_records_pkey",
+          "no_inherit": true,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "primary_key",
+          "update_action": null,
+          "validated": true
+        }
+      ],
+      "definition": null,
+      "definition_hash": null,
+      "fingerprint": "389d4cccd02f7de7156e7a726f220d4afa670adc2d54be02dc32072254ccca60",
+      "foreign_options": [],
+      "foreign_server": null,
+      "indexes": [
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX intercompany_settlement_records_pkey ON ledger.intercompany_settlement_records USING btree (record_kind, record_id, version)",
+          "expression": null,
+          "fingerprint": "b2e86801b81fcd78809231836105bf5dd90582df6667bd5fb78642988947d763",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "record_kind",
+            "record_id",
+            "version"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "intercompany_settlement_records_pkey",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": true,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        },
+        {
+          "comment": null,
+          "definition": "CREATE INDEX ix_intercompany_settlement_records_confirmation ON ledger.intercompany_settlement_records USING btree (tenant_id, confirmation_id) WHERE (record_kind = 'instruction'::text)",
+          "expression": null,
+          "fingerprint": "bbff5254194e32a83630fa9eaa7d5ce461c6ec23610da62fe8bf519e0d5d69c4",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "tenant_id",
+            "confirmation_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "ix_intercompany_settlement_records_confirmation",
+          "options": [],
+          "owner": "meridian",
+          "predicate": "record_kind = 'instruction'::text",
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": false,
+          "valid": true
+        },
+        {
+          "comment": null,
+          "definition": "CREATE INDEX ix_intercompany_settlement_records_profile ON ledger.intercompany_settlement_records USING btree (tenant_id, record_kind, accounting_arrangement_id)",
+          "expression": null,
+          "fingerprint": "ae5e6052d09a111f00e5dcfb4fa6976e5bc4e647bb6dd344d27ed26e5ab58700",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "tenant_id",
+            "record_kind",
+            "accounting_arrangement_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "ix_intercompany_settlement_records_profile",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": false,
+          "valid": true
+        }
+      ],
+      "is_partition": false,
+      "kind": "table",
+      "name": "intercompany_settlement_records",
+      "options": [],
+      "owner": "meridian",
+      "persistence": "permanent",
+      "policies": [],
+      "replica_identity": "default",
+      "rls_enabled": false,
+      "rls_forced": false,
+      "schema": "ledger",
+      "security_labels": [],
+      "sequence": null,
+      "triggers": [
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_intercompany_settlement_record_immutable BEFORE DELETE OR UPDATE ON ledger.intercompany_settlement_records FOR EACH ROW EXECUTE FUNCTION ledger.refuse_intercompany_settlement_record_rewrite()",
+          "definition_hash": "830452aa1b2b17f43a69aff5405f026b6195d259fcaed42452030a2398504178",
+          "enabled": "origin",
+          "events": [
+            "delete",
+            "update"
+          ],
+          "fingerprint": "7b86b58715c1aa71dc0dfafac3425fff22ecad0ac56327b4135b081fbb8e722b",
+          "function_schema": "ledger",
+          "function_signature": "refuse_intercompany_settlement_record_rewrite()",
+          "level": "row",
+          "name": "tr_intercompany_settlement_record_immutable",
+          "relation": "intercompany_settlement_records",
+          "schema": "ledger",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_intercompany_settlement_record_no_truncate BEFORE TRUNCATE ON ledger.intercompany_settlement_records FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_intercompany_settlement_record_rewrite()",
+          "definition_hash": "e69ab80b952bbae2114b9252d7a257345359d5517d37bcb84fd87e2e6660697d",
+          "enabled": "origin",
+          "events": [
+            "truncate"
+          ],
+          "fingerprint": "5803e6265d3d98dc42cf3646ff9db956e879973476467042845d5a00b89a1614",
+          "function_schema": "ledger",
+          "function_signature": "refuse_intercompany_settlement_record_rewrite()",
+          "level": "statement",
+          "name": "tr_intercompany_settlement_record_no_truncate",
+          "relation": "intercompany_settlement_records",
+          "schema": "ledger",
+          "timing": "before"
+        }
+      ]
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "delete"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "insert"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "references"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "select"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "trigger"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "truncate"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "update"
+        }
+      ],
+      "columns": [
+        {
           "collation": null,
           "comment": null,
           "data_type": "bigint",
@@ -62733,7 +63894,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "830d3276253c28b9808dfa858b025f6852fd1f0feda70d79af02063a1e6a92f0",
+      "fingerprint": "aac720d365f208a6526929b64dd72238e298ae21c1c31399c018183481850dff",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -62852,9 +64013,9 @@
         },
         {
           "comment": null,
-          "definition": "CREATE UNIQUE INDEX ux_ledger_books_consolidation_name ON ledger.ledger_books USING btree (fund_profile_id, fund_structure_node_id, accounting_basis, lower(display_name)) WHERE ((fund_structure_node_kind = 'Fund'::text) AND (accounting_basis = 'Primary'::text) AND (((accounting_policy_id = 'consolidation-v1'::text) AND (accounting_policy_version = 'w10-v1'::text)) OR ((accounting_policy_id = 'consolidation-v2'::text) AND (accounting_policy_version = 'w10-v2'::text)) OR ((accounting_policy_id = 'consolidation-v3'::text) AND (accounting_policy_version = 'w10-v3'::text)) OR ((accounting_policy_id = 'consolidation-v4'::text) AND (accounting_policy_version = 'w10-v4'::text))))",
+          "definition": "CREATE UNIQUE INDEX ux_ledger_books_consolidation_name ON ledger.ledger_books USING btree (fund_profile_id, fund_structure_node_id, accounting_basis, lower(display_name)) WHERE ((fund_structure_node_kind = 'Fund'::text) AND (accounting_basis = 'Primary'::text) AND (((accounting_policy_id = 'consolidation-v1'::text) AND (accounting_policy_version = 'w10-v1'::text)) OR ((accounting_policy_id = 'consolidation-v2'::text) AND (accounting_policy_version = 'w10-v2'::text)) OR ((accounting_policy_id = 'consolidation-v3'::text) AND (accounting_policy_version = 'w10-v3'::text)) OR ((accounting_policy_id = 'consolidation-v4'::text) AND (accounting_policy_version = 'w10-v4'::text)) OR ((accounting_policy_id = 'consolidation-v5'::text) AND (accounting_policy_version = 'w10-v5'::text))))",
           "expression": "lower(display_name)",
-          "fingerprint": "6293605bf6b079d2b450385a67d259af0a6a7c63c203a87c902cb1e8e88dcc0f",
+          "fingerprint": "af620ce6dabea90b4042563b3f03f866784d95c440020cb627e09b1003276959",
           "included_columns": [],
           "is_replica_identity": false,
           "key_columns": [
@@ -62868,7 +64029,7 @@
           "name": "ux_ledger_books_consolidation_name",
           "options": [],
           "owner": "meridian",
-          "predicate": "fund_structure_node_kind = 'Fund'::text AND accounting_basis = 'Primary'::text AND (accounting_policy_id = 'consolidation-v1'::text AND accounting_policy_version = 'w10-v1'::text OR accounting_policy_id = 'consolidation-v2'::text AND accounting_policy_version = 'w10-v2'::text OR accounting_policy_id = 'consolidation-v3'::text AND accounting_policy_version = 'w10-v3'::text OR accounting_policy_id = 'consolidation-v4'::text AND accounting_policy_version = 'w10-v4'::text)",
+          "predicate": "fund_structure_node_kind = 'Fund'::text AND accounting_basis = 'Primary'::text AND (accounting_policy_id = 'consolidation-v1'::text AND accounting_policy_version = 'w10-v1'::text OR accounting_policy_id = 'consolidation-v2'::text AND accounting_policy_version = 'w10-v2'::text OR accounting_policy_id = 'consolidation-v3'::text AND accounting_policy_version = 'w10-v3'::text OR accounting_policy_id = 'consolidation-v4'::text AND accounting_policy_version = 'w10-v4'::text OR accounting_policy_id = 'consolidation-v5'::text AND accounting_policy_version = 'w10-v5'::text)",
           "primary": false,
           "ready": true,
           "security_labels": [],
@@ -62877,9 +64038,9 @@
         },
         {
           "comment": null,
-          "definition": "CREATE UNIQUE INDEX ux_ledger_books_fund_node_basis ON ledger.ledger_books USING btree (fund_profile_id, fund_structure_node_id, accounting_basis) WHERE (NOT ((fund_structure_node_kind = 'Fund'::text) AND (accounting_basis = 'Primary'::text) AND (((accounting_policy_id = 'consolidation-v1'::text) AND (accounting_policy_version = 'w10-v1'::text)) OR ((accounting_policy_id = 'consolidation-v2'::text) AND (accounting_policy_version = 'w10-v2'::text)) OR ((accounting_policy_id = 'consolidation-v3'::text) AND (accounting_policy_version = 'w10-v3'::text)) OR ((accounting_policy_id = 'consolidation-v4'::text) AND (accounting_policy_version = 'w10-v4'::text)))))",
+          "definition": "CREATE UNIQUE INDEX ux_ledger_books_fund_node_basis ON ledger.ledger_books USING btree (fund_profile_id, fund_structure_node_id, accounting_basis) WHERE (NOT ((fund_structure_node_kind = 'Fund'::text) AND (accounting_basis = 'Primary'::text) AND (((accounting_policy_id = 'consolidation-v1'::text) AND (accounting_policy_version = 'w10-v1'::text)) OR ((accounting_policy_id = 'consolidation-v2'::text) AND (accounting_policy_version = 'w10-v2'::text)) OR ((accounting_policy_id = 'consolidation-v3'::text) AND (accounting_policy_version = 'w10-v3'::text)) OR ((accounting_policy_id = 'consolidation-v4'::text) AND (accounting_policy_version = 'w10-v4'::text)) OR ((accounting_policy_id = 'consolidation-v5'::text) AND (accounting_policy_version = 'w10-v5'::text)))))",
           "expression": null,
-          "fingerprint": "5d2b3e92743a2d6c188f71e41240944de0f63958f39cc64b94d90589af788d9b",
+          "fingerprint": "47052bb4ffc30aaf62dd920697ea8acfb3cae2bf5805b761f5fe899aa1dd5a2d",
           "included_columns": [],
           "is_replica_identity": false,
           "key_columns": [
@@ -62892,7 +64053,7 @@
           "name": "ux_ledger_books_fund_node_basis",
           "options": [],
           "owner": "meridian",
-          "predicate": "NOT (fund_structure_node_kind = 'Fund'::text AND accounting_basis = 'Primary'::text AND (accounting_policy_id = 'consolidation-v1'::text AND accounting_policy_version = 'w10-v1'::text OR accounting_policy_id = 'consolidation-v2'::text AND accounting_policy_version = 'w10-v2'::text OR accounting_policy_id = 'consolidation-v3'::text AND accounting_policy_version = 'w10-v3'::text OR accounting_policy_id = 'consolidation-v4'::text AND accounting_policy_version = 'w10-v4'::text))",
+          "predicate": "NOT (fund_structure_node_kind = 'Fund'::text AND accounting_basis = 'Primary'::text AND (accounting_policy_id = 'consolidation-v1'::text AND accounting_policy_version = 'w10-v1'::text OR accounting_policy_id = 'consolidation-v2'::text AND accounting_policy_version = 'w10-v2'::text OR accounting_policy_id = 'consolidation-v3'::text AND accounting_policy_version = 'w10-v3'::text OR accounting_policy_id = 'consolidation-v4'::text AND accounting_policy_version = 'w10-v4'::text OR accounting_policy_id = 'consolidation-v5'::text AND accounting_policy_version = 'w10-v5'::text))",
           "primary": false,
           "ready": true,
           "security_labels": [],
@@ -74838,6 +75999,41 @@
       "level": "row",
       "name": "intercompany_proposals_protect",
       "relation": "intercompany_proposals",
+      "schema": "ledger",
+      "timing": "before"
+    },
+    {
+      "comment": null,
+      "definition": "CREATE TRIGGER tr_intercompany_settlement_record_immutable BEFORE DELETE OR UPDATE ON ledger.intercompany_settlement_records FOR EACH ROW EXECUTE FUNCTION ledger.refuse_intercompany_settlement_record_rewrite()",
+      "definition_hash": "830452aa1b2b17f43a69aff5405f026b6195d259fcaed42452030a2398504178",
+      "enabled": "origin",
+      "events": [
+        "delete",
+        "update"
+      ],
+      "fingerprint": "7b86b58715c1aa71dc0dfafac3425fff22ecad0ac56327b4135b081fbb8e722b",
+      "function_schema": "ledger",
+      "function_signature": "refuse_intercompany_settlement_record_rewrite()",
+      "level": "row",
+      "name": "tr_intercompany_settlement_record_immutable",
+      "relation": "intercompany_settlement_records",
+      "schema": "ledger",
+      "timing": "before"
+    },
+    {
+      "comment": null,
+      "definition": "CREATE TRIGGER tr_intercompany_settlement_record_no_truncate BEFORE TRUNCATE ON ledger.intercompany_settlement_records FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_intercompany_settlement_record_rewrite()",
+      "definition_hash": "e69ab80b952bbae2114b9252d7a257345359d5517d37bcb84fd87e2e6660697d",
+      "enabled": "origin",
+      "events": [
+        "truncate"
+      ],
+      "fingerprint": "5803e6265d3d98dc42cf3646ff9db956e879973476467042845d5a00b89a1614",
+      "function_schema": "ledger",
+      "function_signature": "refuse_intercompany_settlement_record_rewrite()",
+      "level": "statement",
+      "name": "tr_intercompany_settlement_record_no_truncate",
+      "relation": "intercompany_settlement_records",
       "schema": "ledger",
       "timing": "before"
     },

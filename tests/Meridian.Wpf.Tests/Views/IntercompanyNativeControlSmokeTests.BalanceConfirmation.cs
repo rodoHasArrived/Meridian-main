@@ -38,7 +38,10 @@ public sealed partial class IntercompanyNativeControlSmokeTests
                 Assert.False(confirm.IsEnabled);
                 // Without an active close policy the book stays advisory; a proposal needs a reason.
                 Assert.StartsWith("No active close policy", Named<TextBlock>(control, "Confirmation close policy status").Text);
-                Assert.Equal(5, Named<ItemsControl>(control, "Close policy blocking findings").Items.Count);
+                // Six blockable findings, including settled-awaiting-confirmation from settlement (ADR-039).
+                var blocking = Named<ItemsControl>(control, "Close policy blocking findings");
+                Assert.Equal(6, blocking.Items.Count);
+                Assert.Contains(blocking.Items.Cast<IntercompanyClosePolicyCodeChoice>(), choice => choice.Code == "settled-awaiting-confirmation");
                 var proposePolicy = Button(control, "Propose close policy");
                 Assert.False(proposePolicy.IsEnabled);
                 SetText(Named<TextBox>(control, "Close policy reason"), "Disputes block month-end close.");

@@ -12,6 +12,7 @@ import type {
 } from "@/types/intercompany-confirmations";
 import { EntityOperationTable, MutationFeedback, OperationError, OperationField, today, useEntityData, useEntityMutation } from "./accounting-screen.entity-operations.shared";
 import { EntityConfirmationClosePolicy } from "./accounting-screen.entity-confirmation-close-policy";
+import { EntitySettlements } from "./accounting-screen.entity-settlements";
 
 const statusText: Record<IntercompanyBalanceConfirmation["status"], string> = {
   Proposed: "Awaiting both sides", ConfirmedByPartyOne: "Party one confirmed", ConfirmedByPartyTwo: "Party two confirmed",
@@ -157,6 +158,7 @@ export function EntityBalanceConfirmations({ scope }: { scope: EntityOperationSc
         <OperationError error={profiles.error} />
       </div> : null}
       <MutationFeedback state={mutation} />
+      <EntitySettlements scope={scope} confirmations={summary.data.confirmations} onChanged={summary.refresh} />
     </> : !request ? <p className="text-sm text-muted-foreground">Choose a date and load the confirmations for this book.</p> : null}
     <EntityConfirmationClosePolicy scope={scope} />
   </section>;
