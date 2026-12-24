@@ -2,7 +2,7 @@
 
 **Status:** active guidance
 **Owner:** Accounting and Ledger
-**Reviewed:** 2026-12-22
+**Reviewed:** 2026-12-24
 
 A recurring journal schedules a versioned, balanced journal template for a cadence and an exact
 tenant, company, fund profile, ledger book, entity and currency. Each effective date identifies one
@@ -64,9 +64,9 @@ flow. Its memo states the inputs the amount came from.
 
 | Kind | Reads | Schedule terms and template inputs |
 | --- | --- | --- |
-| `management-fee-accrual` | Ledger net assets at the close of the day before the accrual window | `annualRate`, `yearBasisDays` |
-| `performance-fee-accrual` | Ledger net assets and the performance fee already payable at the effective date | `performanceFeeRate`, `highWaterMark`, `hurdleAmount`, `crystallize` (0 or 1) |
-| `fund-expense-accrual` | Nothing | `annualAmount`, `yearBasisDays`; input `expenseId` |
+| `management-fee-accrual` | Ledger net assets at the close of the day before the accrual window | `annualRate`, `yearBasisDays`; optional input `accrueFrom` |
+| `performance-fee-accrual` | Ledger net assets at the mark date, and the income and performance fee booked since | `performanceFeeRate`, `highWaterMark`, `highWaterMarkDate` (yyyyMMdd), `hurdleAmount`, `crystallize` (0 or 1); optional `hurdleRate` with `yearBasisDays` |
+| `fund-expense-accrual` | Nothing | `annualAmount`, `yearBasisDays`; input `expenseId`, optional `accrueFrom` |
 | `fixed-asset-depreciation` | The fixed-asset register for the fund book | none |
 | `fixed-income-accrual` | Security Master cash-flow projection and the position's face-value lots at the effective date | inputs `securityId`, `ticker`, `bookPositionId`, optional `financialAccountId` |
 | `bond-coupon-income` | Governed bond coupon recognition (and, with `includeAmortization`, bond income preparation) for one tax lot through the accounting-event spine. It prepares a review candidate instead of a manual draft, carries no coupon cash allocations, and waits until the previous occurrence's coupon receipt is posted. Do not also schedule `fixed-income-accrual` for the same position. | inputs `accountId`, `taxLotRecordId`, optional `includeAmortization` |
@@ -88,12 +88,17 @@ Rules that keep an amount from being drafted twice:
 - **Schedule dimensions apply.** A calculated line keeps the dimensions its calculation set and
   takes the schedule's cost center, strategy and other dimensions for anything left unset.
 - **One accrual window per occurrence.** The window ends on the effective date and starts the day
-  after the previous occurrence; the first window starts at the covering period's start date.
+  after the previous occurrence; the first window starts at the covering period's start date, or on the
+  template's `accrueFrom` day, which can reach back over at most one cadence interval.
+- **A fee continues after an ended schedule.** The first occurrence of a management or performance fee
+  schedule also waits until the last occurrence of any earlier schedule of the same fee and book is
+  settled. The [fund fees page](../operators/fund-fees.md) refuses two schedules that charge the same day.
 - **Calculated once.** A retained draft is never recalculated. An occurrence that correctly has
   nothing to post is recorded as `NoDraftRequired` with its reason and is not retried.
 - **Performance fee is cumulative.** The fee above the high-water mark and hurdle is compared with
-  the performance fee already payable, and only the difference is drafted (a reversal when it has
-  fallen). After a fee is crystallized and settled, register a schedule version with the new mark.
+  the performance fee booked since the mark date, and only the difference is drafted (a reversal when it
+  has fallen). To move the mark by hand, end the schedule and continue with the new mark and its date.
+  Fee booked after an older date is deducted from the new one, unless a crystallizing schedule posted it.
 - **FX revaluation covers monetary accounts.** That is accounts with no symbol and
   currency-scoped cash accounts such as `Cash (EUR)`. Accounts with an instrument symbol are
   excluded because they can include book-currency fair-value marks. Carrying value combines the
@@ -169,6 +174,26 @@ ledger postings has no production caller and is not marked
 waiting for: the corporate-action ledger bridge, the short-lot tuple reversal, and the
 whole-coupon ledger-postings builder.
 
+### Performance fee marks
+
+The schedule's `highWaterMark` and `highWaterMarkDate` apply until a posted journal crystallizes a
+fee. No mark is stored: each occurrence reads it from the posted ledger.
+
+- A crystallization is a posted journal whose recurring provenance names a `performance-fee-accrual`
+  schedule of the fund with `crystallize` 1. A journal posted outside the runner counts when it carries
+  the tag `performanceFee.crystallized` with the fund profile ID.
+- It sets the mark only when the performance fee expense booked since the previous mark is above zero
+  at the close of its effective date. A year-end journal that only takes earlier accruals back
+  crystallized no fee, so the mark stays where it was. For example, with a 10,000,000 mark and
+  200,000 accrued by November, a year end at 9,000,000 reverses the 200,000 and keeps the 10,000,000
+  mark. Recovering to 10,000,000 then earns no fee.
+- The new mark is ledger net assets at the close of that date, after the fee.
+- A reversed crystallization sets no mark. A reversal is recognised by `reversal.of` or
+  `reversalOfJournalEntryId`, or by `sourceJournalEntryId` (which a workbench correction carries) when
+  its lines cancel the source on every account. Reversing the reversal brings the mark back.
+- A correction never sets a mark itself, including a rebook. The original's date stays the mark date.
+- Subscriptions and redemptions after a mark do not scale the mark or the hurdle.
+
 ## Declared CertificateOfDeposit accrual profile
 
 Class admission selects a registered, tested recurring profile instead of a class-wide boolean.
@@ -234,6 +259,19 @@ intakes that admit approval drafts the same way:
   of the original register record. Hosts using the same register serialize declarations through
   its file lease. Private-capital activity tracks each investor's draft and posting separately
   under the shared declaration.
+
+## Ending a schedule
+
+`StopScheduleAsync` ends a schedule after one of its occurrences, or before all of them, by retaining an
+activation with a `StoppedAfter` date, actor and reason. The definition and its version do not change, so
+occurrences already drafted or posted stay current: their periods can close and their journals can be
+corrected. A later occurrence that never became a draft is recorded as `NoDraftRequired`; one that did
+refuses the change. Restoring definitions keeps the end date, and a new version of an ended schedule is refused.
+So is a new version of a fee schedule with a later `EndsOn` once another schedule of the same fee continues from it. Prefer ending a schedule and starting
+another over registering a new version, which marks every earlier occurrence `DefinitionChanged`.
+
+`StoppedAfter` is omitted from retained content until a schedule is ended. After that, a build that
+predates it cannot verify the document and reports the store as unavailable.
 
 ## Definition correction and recovery
 

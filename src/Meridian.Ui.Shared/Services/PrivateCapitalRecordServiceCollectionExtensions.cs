@@ -23,6 +23,7 @@ public static class PrivateCapitalRecordServiceCollectionExtensions
         // Unit registers share the append-only partition; the ledger is optional and only read to tie out.
         services.TryAddSingleton(provider => new FundUnitRegisterService(provider.GetRequiredService<IPrivateCapitalRecordStore>(),
             provider.GetService<ILedgerJournalStore>(), provider.GetService<TimeProvider>()));
+        services.TryAddSingleton(provider => new Meridian.FinancialOperations.FundAdministration.FundNavReviewService(provider.GetService<ILedgerJournalStore>()));
         services.TryAddSingleton(provider => new FundCapitalLiquidityService(provider.GetRequiredService<FundUnitRegisterService>(),
             provider.GetService<Meridian.Ledger.IPrivateCapitalStore>()));
         // Outside borrowing is retained in the same append-only partition; it never reaches the ledger.
