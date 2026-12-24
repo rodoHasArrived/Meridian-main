@@ -1492,6 +1492,7 @@ public static partial class WorkstationEndpoints
             routingBindings,
             trustSnapshots,
             readinessRows,
+            await LoadConfiguredProviderFamiliesAsync(context, configStore).ConfigureAwait(false),
             asOf: DateTimeOffset.UtcNow,
             exposeConnectionSummaries: canManageCredentials && connectionRows is not null);
     }

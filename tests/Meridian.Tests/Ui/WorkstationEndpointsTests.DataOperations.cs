@@ -31,6 +31,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 using IReconciliationApiService = Meridian.Contracts.Reconciliation.IReconciliationApiService;
 using ISecurityMasterQueryService = Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService;
 using ReconciliationCaseSummaryDto = Meridian.Contracts.Reconciliation.ReconciliationCaseSummaryDto;
@@ -75,6 +76,63 @@ public sealed partial class WorkstationEndpointsTests
         var summary = polygon.GetProperty("connectionSummary").Deserialize<ProviderConnectionRowDto>(ServerJsonOptions);
         summary!.CredentialState.Should().Be(ProviderCredentialStateDto.Configured,
             "the workstation reports the same tenant readiness as the providers endpoint and Settings");
+    }
+
+    [Fact]
+    public async Task MapWorkstationEndpoints_DataOperationsPayload_AConfiguredProviderWithoutCredentialsIsNotReportedAsNeverSetUp()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "meridian-tests", "provider-configured", Guid.NewGuid().ToString("N"));
+        var dataRoot = Path.Combine(root, "data");
+        Directory.CreateDirectory(dataRoot);
+        var configPath = Path.Combine(root, "appsettings.json");
+        // None of these reaches the tenant's routing list: sources are not connections, and the
+        // connection belongs to another tenant.
+        await File.WriteAllTextAsync(configPath, JsonSerializer.Serialize(new
+        {
+            dataRoot,
+            dataSources = new
+            {
+                sources = new[]
+                {
+                    new { id = "alpaca-primary", name = "Alpaca Primary", provider = "Alpaca", enabled = true },
+                    new { id = "polygon-off", name = "Polygon", provider = "Polygon", enabled = false }
+                }
+            },
+            providerConnections = new
+            {
+                connections = new[]
+                {
+                    new { connectionId = "tiingo-other", providerFamilyId = "tiingo", displayName = "Private name", tenantId = "tenant-other" }
+                }
+            }
+        }));
+        // Stubbed so credentials in the machine's environment cannot change the result.
+        var untouched = Substitute.For<IProviderCredentialStore>();
+        untouched.GetStatusAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call =>
+            new ProviderCredentialStoreStatus(call.Arg<string>(), call.Arg<string>(), ProviderCredentialStateDto.Missing,
+                ProviderCredentialSourceDto.None, ProviderVerificationStateDto.NotVerified, null, null, null, null, null, null, null, null, null,
+                [], [], new Dictionary<string, string>()));
+
+        await using var app = await CreateAppAsync(services =>
+        {
+            RegisterConfigStores(services, configPath);
+            services.AddSingleton(untouched);
+            services.AddSingleton(NullLogger<ProviderConnectionLifecycleService>.Instance);
+            services.AddSingleton<ProviderConnectionLifecycleService>();
+            services.AddSingleton<ProviderConnectionService>();
+        },
+            currentUserPermissions: UserPermission.ManageCredentials | UserPermission.ViewHistoricalData);
+
+        using var payload = await ReadJsonAsync(app.GetTestClient(), "/api/workstation/data-operations");
+
+        var notStarted = payload.RootElement.GetProperty("providers").EnumerateArray().ToDictionary(
+            provider => provider.GetProperty("providerId").GetString()!,
+            provider => provider.GetProperty("setupNotStarted").GetBoolean());
+        notStarted["alpaca"].Should().BeFalse("an enabled source without credentials is failing");
+        notStarted["tiingo"].Should().BeFalse("somebody connected this provider");
+        notStarted["polygon"].Should().BeTrue("a disabled source is not in use");
+        notStarted["xero"].Should().BeTrue();
+        payload.RootElement.GetRawText().Should().NotContain("tiingo-other").And.NotContain("Private name").And.NotContain("tenant-other");
     }
 
     [Fact]

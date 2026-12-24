@@ -112,16 +112,17 @@ public static class CrossScreenCountDefinitions
 
     /// <summary>
     /// Whether nobody has set the provider up. Anything that shows it was ever used or tried
-    /// (credentials, even partial or invalid ones, a verification, a success, a failure, a routing
-    /// connection, a trust snapshot or metrics) means it was, and a provider whose credential state
-    /// cannot be read is not assumed to be new.
+    /// (credentials, even partial or invalid ones, a verification, a success, a failure, a place in
+    /// the configuration, a trust snapshot or metrics) means it was, and a provider whose credential
+    /// state or configuration cannot be read is not assumed to be new.
     /// </summary>
+    /// <param name="isConfigured">Whether the configuration uses the provider; null when it could not be read.</param>
     public static bool IsProviderSetupNotStarted(
         ProviderConnectionRowDto? connection,
         bool hasMetrics,
-        bool hasRoutingConnection,
+        bool? isConfigured,
         bool hasTrustSnapshot) =>
-        !hasMetrics && !hasRoutingConnection && !hasTrustSnapshot
+        !hasMetrics && isConfigured == false && !hasTrustSnapshot
         && connection is
         {
             CredentialState: ProviderCredentialStateDto.Missing,

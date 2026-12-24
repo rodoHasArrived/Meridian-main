@@ -102,7 +102,7 @@ export function DataOverviewHub({
       <section aria-label="Provider health overview" className="space-y-3">
         <h2 className="text-sm font-semibold">Provider health</h2>
         {providersInUse.length === 0 ? (
-          <p role="status" className="text-sm text-muted-foreground">No provider evidence is loaded. <Link to={WORKSTATION_ROUTE_CATALOG.dataProviders} className="underline underline-offset-4">Review provider connections</Link>.</p>
+          <p role="status" className="text-sm text-muted-foreground">{availableToSetUp > 0 ? "No provider is set up yet." : "No provider evidence is loaded."} <Link to={WORKSTATION_ROUTE_CATALOG.dataProviders} className="underline underline-offset-4">Review provider connections</Link>.</p>
         ) : (
           <div className="grid gap-3 lg:grid-cols-2">
             {providersInUse.map((provider) => (

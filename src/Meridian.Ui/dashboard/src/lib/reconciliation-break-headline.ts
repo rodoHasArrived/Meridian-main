@@ -55,12 +55,15 @@ export function reconciliationBreakTitle(item: Pick<ReconciliationBreakQueueItem
 
 /**
  * The difference in value, or null when it is not known. It is known only when the source gave one
- * complete comparison in a declared currency; a bare number with no currency is not used.
+ * complete money comparison in a declared currency; a bare number with no currency is not used.
  */
 export function knownBreakDifference(item: Pick<ReconciliationBreakQueueItem, "measures" | "statementEvidence">): KnownAmount | null {
   if (item.statementEvidence) {
-    const { residuals } = item.statementEvidence.match;
-    return residuals.length === 1 ? knownAmount(residuals[0].residual, residuals[0].unit) : null;
+    // Positions, and trades with a quantity, also carry a units residual, so the money row is the
+    // one the evidence names.
+    const { residuals, amountMeasure } = item.statementEvidence.match;
+    const amounts = residuals.filter((row) => row.measure === amountMeasure);
+    return amounts.length === 1 ? knownAmount(amounts[0].residual, amounts[0].unit) : null;
   }
   const values = (item.measures ?? []).filter((measure) => measure.kind === "Value");
   const [measure] = values;

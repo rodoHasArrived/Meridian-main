@@ -34,14 +34,17 @@ public static class ReconciliationBreakHeadline
 
     /// <summary>
     /// The difference in value, or null when it is not known. It is known only when the source gave
-    /// one complete comparison in a declared currency; a bare number with no currency is not used.
+    /// one complete money comparison in a declared currency; a bare number with no currency is not used.
     /// </summary>
     public static OperatorWorkItemAmountDto? KnownDifference(ReconciliationBreakQueueItem item)
     {
         ArgumentNullException.ThrowIfNull(item);
         if (item.StatementEvidence is { } evidence)
         {
-            return evidence.Match.Residuals is [var residual] && Currency(residual.Unit) is { } unit
+            // Positions, and trades with a quantity, also carry a units residual, so the money row is
+            // the one the evidence names.
+            return evidence.Match.Residuals.Where(row => row.Measure == evidence.Match.AmountMeasure).ToArray() is [var residual]
+                && Currency(residual.Unit) is { } unit
                 && decimal.TryParse(residual.Residual, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var amount)
                 ? new OperatorWorkItemAmountDto(amount, unit)
                 : null;

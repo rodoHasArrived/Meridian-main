@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { compareAmountSize, knownBreakDifference, reconciliationBreakTitle } from "@/lib/reconciliation-break-headline";
-import type { ReconciliationBreakMeasure } from "@/types";
+import type { ReconciliationBreakMeasure, RetainedStatementCaseEvidence } from "@/types";
 
 const measure = (overrides: Partial<ReconciliationBreakMeasure> = {}): ReconciliationBreakMeasure =>
   ({ kind: "Value", expected: 100, actual: 90, variance: -10, tolerance: null, unit: "USD", ...overrides });
@@ -24,6 +24,22 @@ describe("reconciliation break headline", () => {
       [measure({ variance: 2 ** 60 })]]) {
       expect(knownBreakDifference({ measures })).toBeNull();
     }
+  });
+
+  it("reads the money row of a statement comparison that also compared units", () => {
+    const row = (name: string, unit: string, residual: string) => ({ measure: name, unit, sourceTotal: "1100", ledgerTotal: "1000", residual, tolerance: null });
+    const difference = (amountMeasure: string | null, ...residuals: ReturnType<typeof row>[]) => knownBreakDifference({
+      statementEvidence: {
+        runId: "run", matchArtifactSha256: "sha", tolerancePolicy: { profileId: "p", version: 1, effectiveDate: "2026-12-01", comparisonPolicyFingerprint: "f" },
+        match: { tier: "Candidate", explanation: "", confidence: null, amountMeasure, ruleIds: [], sourceAllocations: [], ledgerAllocations: [], residuals }
+      } satisfies RetainedStatementCaseEvidence
+    });
+    const units = row("Quantity", "units", "10");
+    const value = row("Market value", "USD", "100");
+    expect(difference("Market value", units, value)).toEqual({ value: "100", currency: "USD" });
+    expect(difference("Market value", units)).toBeNull();
+    expect(difference("Market value", value, { ...value, unit: "EUR" })).toBeNull();
+    expect(difference(null, units, value)).toBeNull();
   });
 
   it("refuses to compare amounts in different currencies", () => {

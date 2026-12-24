@@ -3740,8 +3740,8 @@ first. In Decide, breaks of one severity whose amounts share a currency are put 
 themselves; currencies are never compared, and a break with no complete amount in a declared currency
 says "Amount not known" and keeps its place by age. `lib/today-queue-order.ts` holds both the order
 and the "Why ranked here" sentence. Providers the server marks `setupNotStarted` (no credentials, no
-attempt, no routing) sit in a closed "Setup you have not started" list and are left out of every
-count; a provider that was set up and then failed stays in Not working. A readiness gate is dropped
+attempt, no enabled source or connection in the configuration) sit in a closed "Setup you have not
+started" list and are left out of every count, the Data overview and the record release source step; a provider that was set up and then failed stays in Not working. A readiness gate is dropped
 when a work item from the same check is listed. Orders parked by a risk check appear under Waiting
 for approval for operators who may approve them, and link to the Trading approvals panel; the row
 itself approves nothing. A Source column and a

@@ -5,6 +5,7 @@ using System.Text.Json.Serialization;
 using FluentAssertions;
 using Meridian.Contracts.Configuration;
 using Meridian.Contracts.FundStructure;
+using Meridian.Contracts.Reconciliation;
 using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
 using Meridian.Execution.Sdk;
@@ -70,18 +71,39 @@ public sealed class OperatorInboxDecisionRowsTests
     }
 
     [Fact]
+    public void KnownDifference_ReadsTheMoneyRowOfAStatementComparison()
+    {
+        static StatementMatchResidual Row(string measure, string unit, string residual) => new(measure, unit, "1100", "1000", residual, "0");
+        static ReconciliationBreakQueueItem Position(string? amountMeasure, params StatementMatchResidual[] residuals) =>
+            Break("a", ReconciliationBreakCategory.ExternalStatementMismatch, "Position differs.") with
+            {
+                StatementEvidence = new RetainedStatementCaseEvidence("run", "sha", new("policy", 1, new DateOnly(2026, 12, 1), "version"),
+                    new RetainedStatementMatchEvidence("Candidate", "Position differs.", null, amountMeasure, [], [], [], residuals))
+            };
+        var units = Row("Quantity", "units", "10");
+        var value = Row("Market value", "USD", "100");
+
+        ReconciliationBreakHeadline.KnownDifference(Position("Market value", units, value))
+            .Should().Be(new OperatorWorkItemAmountDto(100m, "USD"));
+        ReconciliationBreakHeadline.KnownDifference(Position("Market value", units)).Should().BeNull("units are not money");
+        ReconciliationBreakHeadline.KnownDifference(Position("Market value", value, value with { Unit = "EUR" })).Should().BeNull();
+        ReconciliationBreakHeadline.KnownDifference(Position(null, units, value)).Should().BeNull();
+    }
+
+    [Fact]
     public void ProviderSetupNotStarted_IsOnlyAProviderNobodyTouched()
     {
         var untouched = Connection();
-        bool NotStarted(ProviderConnectionRowDto? row, bool metrics = false, bool routing = false, bool trust = false) =>
-            CrossScreenCountDefinitions.IsProviderSetupNotStarted(row, metrics, routing, trust);
+        bool NotStarted(ProviderConnectionRowDto? row, bool metrics = false, bool? configured = false, bool trust = false) =>
+            CrossScreenCountDefinitions.IsProviderSetupNotStarted(row, metrics, configured, trust);
 
         NotStarted(untouched).Should().BeTrue();
         NotStarted(untouched with { LastError = "Required credential fields are missing." }).Should().BeTrue();
 
         NotStarted(null).Should().BeFalse("an unreadable connection is not known to be new");
         NotStarted(untouched, metrics: true).Should().BeFalse();
-        NotStarted(untouched, routing: true).Should().BeFalse();
+        NotStarted(untouched, configured: true).Should().BeFalse("a configured provider without credentials is failing");
+        NotStarted(untouched, configured: null).Should().BeFalse("an unread configuration does not show the provider is unused");
         NotStarted(untouched, trust: true).Should().BeFalse();
         NotStarted(untouched with { CredentialState = ProviderCredentialStateDto.Partial }).Should().BeFalse();
         NotStarted(untouched with { CredentialState = ProviderCredentialStateDto.Invalid, VerificationState = ProviderVerificationStateDto.Failed }).Should().BeFalse();

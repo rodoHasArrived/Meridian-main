@@ -1204,7 +1204,7 @@ public sealed record WorkstationDataProviderRecord(
 
     /// <summary>
     /// True only when nobody has set this provider up: no credentials, no verification attempt, no
-    /// routing connection and no metrics. It is an available integration, not one that is failing,
+    /// metrics, and no enabled source or connection in the configuration. It is an available integration, not one that is failing,
     /// so it is left out of provider health and of the count of things that need attention.
     /// </summary>
     public bool SetupNotStarted { get; init; }
