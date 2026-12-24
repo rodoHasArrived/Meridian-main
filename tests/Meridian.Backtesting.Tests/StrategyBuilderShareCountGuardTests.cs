@@ -23,6 +23,7 @@ public sealed class StrategyBuilderShareCountGuardTests : IDisposable
 {
     private const int DipDay = 25;
     private const int SplitDay = 28;
+    private const int WindowDay = 35;
 
     private readonly string _dataRoot = Path.Combine(Path.GetTempPath(), $"meridian-builder-split-{Guid.NewGuid():N}");
     private readonly List<DateOnly> _sessions = Weekdays(new DateOnly(2020, 1, 6), 45);
@@ -48,6 +49,96 @@ public sealed class StrategyBuilderShareCountGuardTests : IDisposable
     }
 
     [Fact]
+    public async Task SplitDuringTheWarmup_RefusesARunWhoseSeriesWouldMixPrices()
+    {
+        await ImportAsync(split: true);
+
+        var response = await Service(StoredSplit()).RunAsync(WarmedUpRequest(StrategyDefinitionExamples.MeanReversionDip("XYZ")));
+
+        response.Summary.Should().BeNull("the 20-day series would open the window mixing pre- and post-split closes");
+        response.Error.Should().Contain("inside the warm-up").And.Contain($"XYZ on {_sessions[SplitDay]:yyyy-MM-dd}").And.Contain("adjusted prices");
+    }
+
+    [Fact]
+    public async Task SplitBeforeTheFirstReplayedWarmupDay_IsNotRefused()
+    {
+        await ImportAsync(split: false);
+        var beforeTheData = new StubAssetEventSource(Split(_sessions[0].AddDays(-10)));
+
+        var response = await Service(beforeTheData).RunAsync(
+            WarmedUpRequest(StrategyDefinitionExamples.MeanReversionDip("XYZ")) with { WarmupFrom = _sessions[0].AddDays(-30) });
+
+        response.Error.Should().BeNull("every price the rules read is from after the split");
+        response.Summary.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task SplitDuringTheWarmup_BaseAllocationOnly_StillRuns()
+    {
+        await ImportAsync(split: true);
+
+        var response = await Service(StoredSplit()).RunAsync(WarmedUpRequest(HoldOnly()));
+
+        response.Error.Should().BeNull();
+        response.Summary.Should().NotBeNull();
+        (response.BiasWarnings ?? []).Should().NotContain(item => item.Code == "possible-missing-split", "the stored split explains the move");
+    }
+
+    [Fact]
+    public async Task UnrecordedSplitDuringTheWarmup_IsDisclosedLikeOneInTheWindow()
+    {
+        await ImportAsync(split: true);
+
+        var response = await Service(source: null).RunAsync(WarmedUpRequest(StrategyDefinitionExamples.MeanReversionDip("XYZ")));
+
+        response.Error.Should().BeNull();
+        response.BiasWarnings.Should().Contain(item => item.Code == "possible-missing-split")
+            .Which.Detail.Should().Contain($"XYZ {_sessions[SplitDay]:yyyy-MM-dd}");
+    }
+
+    [Fact]
+    public async Task UnreadableWarmupActions_RefuseOnlyADefinitionThatReadsPrices()
+    {
+        await ImportAsync(split: false);
+        var windowFrom = _sessions[WindowDay];
+        var source = new StubAssetEventSource { FailBefore = windowFrom };
+
+        var rules = await Service(source).RunAsync(WarmedUpRequest(StrategyDefinitionExamples.MeanReversionDip("XYZ")));
+        var hold = await Service(source).RunAsync(WarmedUpRequest(HoldOnly()));
+
+        rules.Summary.Should().BeNull();
+        rules.Error.Should().Contain("Corporate actions during the warm-up could not be read").And.Contain("unsupported action");
+        hold.Error.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task WarmupBars_AreNotReportedAsRepeatedSessions()
+    {
+        await ImportAsync(split: false);
+
+        var response = await Service(source: null).RunAsync(WarmedUpRequest(StrategyDefinitionExamples.MeanReversionDip("XYZ")));
+
+        response.Error.Should().BeNull();
+        response.RepeatedSessions.Should().BeFalse("each stored session was read once");
+        response.Warnings.Should().NotContain(warning => warning.Contains("replayed more than once"));
+        response.DataSources!.Sum(row => row.Bars).Should().Be(_sessions.Count, "the source mix still counts the warm-up bars that were read");
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(5)]
+    public async Task WarmupThatDoesNotPrecedeTheWindow_IsRefusedWithTheReason(int daysAfterFrom)
+    {
+        await ImportAsync(split: false);
+        var request = Request(StrategyDefinitionExamples.MeanReversionDip("XYZ"));
+
+        var response = await Service(source: null).RunAsync(request with { WarmupFrom = request.From.AddDays(daysAfterFrom) });
+
+        response.Error.Should().Be(
+            $"The warm-up start {request.From.AddDays(daysAfterFrom):yyyy-MM-dd} must be earlier than the backtest start {request.From:yyyy-MM-dd}.");
+    }
+
+    [Fact]
     public async Task SameRunWithoutTheSplit_Runs()
     {
         await ImportAsync(split: false);
@@ -63,14 +154,8 @@ public sealed class StrategyBuilderShareCountGuardTests : IDisposable
     public async Task BaseAllocationOnly_StillRunsAcrossTheSplit()
     {
         await ImportAsync(split: true);
-        var holdOnly = new StrategyDefinition
-        {
-            Name = "Hold XYZ",
-            Instruments = [new() { Alias = "X", Symbol = "XYZ" }],
-            BaseAllocations = [new() { Instrument = "X", Weight = 0.5m }]
-        };
 
-        var response = await Service(StoredSplit()).RunAsync(Request(holdOnly));
+        var response = await Service(StoredSplit()).RunAsync(Request(HoldOnly()));
 
         response.Error.Should().BeNull("nothing in a base allocation reads pre-split quantities or closes");
         response.Summary.Should().NotBeNull();
@@ -106,17 +191,30 @@ public sealed class StrategyBuilderShareCountGuardTests : IDisposable
     private StrategyBuilderBacktestRequest Request(StrategyDefinition definition) =>
         new(definition, _sessions[0], _sessions[^1], CommissionPerShare: 0m, CommissionMinimum: 0m, SlippageBasisPoints: 0m);
 
+    /// <summary>Opens after the split, with the earlier sessions replayed as warm-up.</summary>
+    private StrategyBuilderBacktestRequest WarmedUpRequest(StrategyDefinition definition) =>
+        Request(definition) with { From = _sessions[WindowDay], WarmupFrom = _sessions[0] };
+
+    private static StrategyDefinition HoldOnly() => new()
+    {
+        Name = "Hold XYZ",
+        Instruments = [new() { Alias = "X", Symbol = "XYZ" }],
+        BaseAllocations = [new() { Instrument = "X", Weight = 0.5m }]
+    };
+
     private StrategyBuilderBacktestService Service(IBacktestAssetEventSource? source) =>
         new(_ => new BacktestEngine(NullLogger<BacktestEngine>.Instance, new StorageCatalogService(_dataRoot, new StorageOptions()))
         {
             AssetEventSource = source
         }, _dataRoot);
 
-    private StubAssetEventSource StoredSplit() => new(new AssetEvent(
-        new DateTimeOffset(_sessions[SplitDay].ToDateTime(TimeOnly.MinValue), TimeSpan.Zero),
+    private StubAssetEventSource StoredSplit() => new(Split(_sessions[SplitDay]));
+
+    private static AssetEvent Split(DateOnly date) => new(
+        new DateTimeOffset(date.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero),
         "XYZ",
         AssetEventType.Split,
-        PositionFactor: 2m));
+        PositionFactor: 2m);
 
     /// <summary>
     /// Around 100 until a dip to 90 opens a trade, then a recovery to about 95. With
@@ -160,9 +258,14 @@ public sealed class StrategyBuilderShareCountGuardTests : IDisposable
 
     private sealed class StubAssetEventSource(params AssetEvent[] events) : IBacktestAssetEventSource
     {
+        /// <summary>Reading any day before this one fails, as an action the engine cannot apply does.</summary>
+        public DateOnly? FailBefore { get; init; }
+
         public Task<IReadOnlyList<AssetEvent>> GetAssetEventsAsync(
             IReadOnlyCollection<string> symbols, DateOnly from, DateOnly to, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<AssetEvent>>([.. events.Where(assetEvent =>
+            from < FailBefore
+            ? Task.FromException<IReadOnlyList<AssetEvent>>(new InvalidOperationException("unsupported action."))
+            : Task.FromResult<IReadOnlyList<AssetEvent>>([.. events.Where(assetEvent =>
                 symbols.Contains(assetEvent.Symbol, StringComparer.OrdinalIgnoreCase)
                 && DateOnly.FromDateTime(assetEvent.EffectiveAt.UtcDateTime) is var date && date >= from && date <= to)]);
     }

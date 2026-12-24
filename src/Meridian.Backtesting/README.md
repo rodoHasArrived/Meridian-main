@@ -440,7 +440,8 @@ definition model) to the workstation:
   rules, rolling series, the trade ledger and dividend fields still read pre-split quantities and
   closes, so a 2:1 split would read as a 50% loss and fire false exits. The refusal names the
   symbol and date; run that window on adjusted prices or choose one that does not span the
-  change. A definition made only of base allocations (no rules, series, rebalances or halts)
+  change. A share-count change after the first replayed warm-up day is refused the same way, and so
+  is a warm-up whose stored actions cannot be read. A definition made only of base allocations (no rules, series, rebalances or halts)
   reads none of that state and still runs.
 - `StrategyBuilderJsonContext` is the API's wire format: camelCase, enums as strings, unknown
   request properties rejected. The endpoints use it for both directions instead of the host's
@@ -784,7 +785,8 @@ accepted partial fills rather than charging each execution as a new order.
   data goes silent for more than `DelistingGraceDays` are force-liquidated at the last observed
   price adjusted by `DelistingHaircutPercent`, instead of being marked at a stale price forever.
   Every forced liquidation is recorded on the result. `BacktestRequest.DelistedSymbols` names
-  symbols recorded as delisted. They are liquidated on data end even under `Hold`, and the list
+  symbols recorded as delisted. They are liquidated on data end even under `Hold`, but held
+  through a gap that has later data inside the window, whatever the policy. The list
   is part of the realism fingerprint when given. Under `Hold`, a position kept open after its data
   ended is named in a `delisting-held` bias warning (`Engine/DelistingMonitor.cs`, backtesting-011).
   Strategy Builder runs hold thin names through gaps but pass the Security Master's inactive
@@ -881,7 +883,10 @@ analysis, not a new supported host sweep-launch workflow or promotion authorizat
   snapshot, cash flow or metric is recorded before `From`, so equity on `From` is the initial cash.
   The warm-up start is part of the realism fingerprint. Canonical corporate-action replay refuses
   it (`Engine/WarmupReplay.cs`). The composed strategy only advances its rolling series on
-  warm-up days.
+  warm-up days. Warm-up bars are screened for missing splits like the window's, but they cover no
+  session of the run. A run bound to a sealed working set verifies and reads its partitions from
+  the warm-up start. When the set starts later, the warm-up starts with the set and the `warm-up`
+  item becomes a caution that says so.
 - `BacktestRequest.MaxParticipationRate` caps per-bar participation for bar-midpoint and
   market-impact fills. It defaults to `0.10` (`BacktestDefaults.MaxParticipationRate`), so by default
   orders take at most 10% of a bar's traded volume. Set it to `0` to restore the historical

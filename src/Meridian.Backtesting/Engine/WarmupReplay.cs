@@ -23,6 +23,12 @@ internal sealed class WarmupReplay(DateOnly? warmupFrom, DateOnly from)
     /// <summary>Sessions with at least one warm-up event.</summary>
     public int Days { get; private set; }
 
+    /// <summary>First session with a warm-up event; null when none was replayed.</summary>
+    public DateOnly? FirstDay { get; private set; }
+
+    /// <summary>Start of the sealed working set when it cut the requested warm-up short; otherwise null.</summary>
+    public DateOnly? SealedStart { get; init; }
+
     /// <summary>Orders the strategy placed during warm-up, all discarded.</summary>
     public int DiscardedOrders { get; private set; }
 
@@ -33,6 +39,7 @@ internal sealed class WarmupReplay(DateOnly? warmupFrom, DateOnly from)
         if (_day is { } previous)
             EndDay(previous, strategy, ctx);
         _day = date;
+        FirstDay ??= date;
         Days++;
     }
 
@@ -75,13 +82,28 @@ internal sealed class WarmupReplay(DateOnly? warmupFrom, DateOnly from)
     internal static BiasDisclosureItem Disclosure(DateOnly warmupFrom, DateOnly from, WarmupReplay? replay)
     {
         var detail = string.Create(CultureInfo.InvariantCulture,
-            $"The strategy saw history from {warmupFrom:yyyy-MM-dd} before the window opened on {from:yyyy-MM-dd}: {replay?.Events ?? 0} event(s) on {replay?.Days ?? 0} session(s). Nothing traded and no equity was recorded before {from:yyyy-MM-dd}.");
+            $"Warm-up was requested from {warmupFrom:yyyy-MM-dd}. ");
+        detail += replay is { FirstDay: { } firstDay }
+            ? string.Create(CultureInfo.InvariantCulture,
+                $"The strategy saw {replay.Events} event(s) on {replay.Days} session(s), the first on {firstDay:yyyy-MM-dd}, before the window opened on {from:yyyy-MM-dd}. ")
+            : string.Create(CultureInfo.InvariantCulture,
+                $"No earlier history was replayed, so the strategy started cold on {from:yyyy-MM-dd}. ");
+        if (replay?.SealedStart is { } sealedStart)
+        {
+            detail += string.Create(CultureInfo.InvariantCulture,
+                $"The sealed working set starts on {sealedStart:yyyy-MM-dd}, so anything stored before that was not verified or replayed. ");
+        }
+
+        detail += string.Create(CultureInfo.InvariantCulture, $"Nothing traded and no equity was recorded before {from:yyyy-MM-dd}.");
         if (replay is { DiscardedOrders: > 0 } discarded)
         {
             return new BiasDisclosureItem("warm-up", BiasSeverity.Caution, "Orders placed during warm-up were discarded",
                 detail + string.Create(CultureInfo.InvariantCulture,
                     $" {discarded.DiscardedOrders} order(s) placed during warm-up were discarded; a strategy that assumed they were working may behave differently from a live start."));
         }
+
+        if (replay?.SealedStart is not null)
+            return new BiasDisclosureItem("warm-up", BiasSeverity.Caution, "Warm-up cut short by the sealed working set", detail);
 
         return new BiasDisclosureItem("warm-up", BiasSeverity.Info, "Warm-up before the window", detail);
     }
