@@ -62,6 +62,7 @@ public sealed partial class SecurityMasterViewModel : BindableBase, IDisposable
     private readonly WpfServices.IDesktopMutationAuthorization _mutationAuthorization;
 
     private readonly Meridian.Application.SecurityMaster.IGovernedTermAmendmentPolicy? _governedTermAmendmentPolicy;
+    private readonly Meridian.Application.SecurityMaster.ISecurityMasterCreationGate? _creationGate;
 
     private readonly bool _hasPolygonApiKey;
 
@@ -1644,8 +1645,10 @@ public sealed partial class SecurityMasterViewModel : BindableBase, IDisposable
         WpfServices.DesktopAuthenticationSession? authenticationSession = null,
         WpfServices.IWorkstationContractualCashFlowApiClient? cashFlowClient = null,
         Meridian.Application.SecurityMaster.IGovernedTermAmendmentPolicy? governedTermAmendmentPolicy = null,
-        Meridian.Ui.Services.Services.SecurityMaster.ISecurityMasterReviewQueueApiClient? reviewQueueClient = null)
+        Meridian.Ui.Services.Services.SecurityMaster.ISecurityMasterReviewQueueApiClient? reviewQueueClient = null,
+        Meridian.Application.SecurityMaster.ISecurityMasterCreationGate? creationGate = null)
     {
+        _creationGate = creationGate;
         _loggingService = loggingService;
         _cashFlowClient = cashFlowClient;
         _governedTermAmendmentPolicy = governedTermAmendmentPolicy;

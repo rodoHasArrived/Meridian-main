@@ -43,7 +43,8 @@ dotnet run --project src/Meridian/Meridian.csproj -- --security-master-ingest --
   governed creation draft, the same draft `POST /api/security-master/import/plan?stageDrafts=true`
   stages, and exists only after an independent reviewer approves it and it is published. Identifier
   enrichment of existing securities continues. Issuers of drafted securities are linked by the first
-  run after publication.
+  run after publication. Polygon, Nasdaq Trader and file imports follow the same rule; see
+  [New securities and the governance profile](cli-reference.md#new-securities-and-the-governance-profile).
 
 | Result field | Meaning |
 | --- | --- |

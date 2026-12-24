@@ -914,6 +914,25 @@ public sealed class SecurityMasterWriteRefusalEndpointsTests
     }
 
     [Fact]
+    public async Task CreateRoute_ServiceGovernedRefusal_Returns403WithTheSameGuidance()
+    {
+        // The service refuses a direct create itself, so a profile that changed after the route's own
+        // check still answers 403 rather than a server error.
+        var queryService = Substitute.For<ISecurityMasterQueryService>();
+        var service = Substitute.For<ISecurityMasterService>();
+        using var request = ArrangeServiceThrowing(
+            CreateRoute, queryService, service, new Meridian.Application.SecurityMaster.GovernedCreationRequiredException());
+        await using var app = await CreateAppAsync(queryService, service);
+
+        using var response = await app.GetTestClient().SendAsync(request);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        problem.RootElement.GetProperty("detail").GetString()
+            .Should().Contain("Institutional").And.Contain(UiApiRoutes.SecurityMasterWorkbenchCreate);
+    }
+
+    [Fact]
     public async Task CreateRoute_StandardProfile_KeepsTheDirectCreate()
     {
         var queryService = Substitute.For<ISecurityMasterQueryService>();

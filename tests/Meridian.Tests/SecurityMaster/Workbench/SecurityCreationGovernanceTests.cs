@@ -257,21 +257,25 @@ public sealed class SecurityCreationGovernanceTests
             Actor: "ops.publisher",
             CorrelationId: null);
 
-    private sealed class Harness
+    /// <summary>The real workbench over the real create. Shared with the ingest tests.</summary>
+    internal sealed class Harness
     {
         private readonly ISecurityMasterStore _store = Substitute.For<ISecurityMasterStore>();
         private readonly IOperationsContinuityWorkflowService _workflow = Substitute.For<IOperationsContinuityWorkflowService>();
         private readonly Guid _workflowId = Guid.NewGuid();
 
-        public Harness(ISecurityMasterChangeOutbox? changeOutbox = null)
+        public Harness(
+            ISecurityMasterChangeOutbox? changeOutbox = null,
+            SecurityMasterGovernanceProfile profile = SecurityMasterGovernanceProfile.Institutional)
         {
             // Governance on: operator-direct amendments are refused, so publication is the only way in.
-            var options = new MutableWorkbenchOptionsMonitor(new SecurityMasterWorkbenchOptions { GovernanceProfile = SecurityMasterGovernanceProfile.Institutional });
+            var options = new MutableWorkbenchOptionsMonitor(new SecurityMasterWorkbenchOptions { GovernanceProfile = profile });
             Governance = GovernanceRequirementsFor.NonProduction(options);
             Canonical = new CanonicalAmendHarness(
                 _store,
                 governedTermAmendmentPolicy: new GovernedTermAmendmentPolicy(Governance),
-                revisionStore: Revisions);
+                revisionStore: Revisions,
+                governanceRequirements: Governance);
 
             _store.GetProjectionAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
                 .Returns(call => Canonical.Upserted.LastOrDefault(p => p.SecurityId == call.ArgAt<Guid>(0)));
@@ -336,6 +340,8 @@ public sealed class SecurityCreationGovernanceTests
 
         public InMemorySecurityMasterRevisionStore Revisions { get; } = new();
 
+        public ISecurityMasterStore Store => _store;
+
         public IOperatorOverridesStore Overrides { get; } = Substitute.For<IOperatorOverridesStore>();
 
         public CanonicalAmendHarness Canonical { get; }
@@ -369,19 +375,19 @@ public sealed class SecurityCreationGovernanceTests
             result.Imported.Should().Be(1, string.Join("; ", result.Errors));
         }
 
-        public Task SubmitAsync(Guid revisionId, string submitter, string reviewer)
+        public Task SubmitAsync(Guid revisionId, string submitter, string reviewer, Guid? securityId = null)
             => Workbench.SubmitForApprovalAsync(new SubmitSecurityMasterRevisionRequest(
-                TheSecurityId, revisionId, submitter, "New security for review.",
+                securityId ?? TheSecurityId, revisionId, submitter, "New security for review.",
                 WorkflowId: _workflowId, ExpectedWorkflowVersion: 0, Reviewer: reviewer));
 
-        public Task ApproveAsync(Guid revisionId, string approver)
+        public Task ApproveAsync(Guid revisionId, string approver, Guid? securityId = null)
             => Workbench.ApproveRevisionAsync(new ApproveSecurityMasterRevisionRequest(
-                TheSecurityId, revisionId, _workflowId, 1, approver, approver,
+                securityId ?? TheSecurityId, revisionId, _workflowId, 1, approver, approver,
                 "Terms match the offering memorandum.", "rp-sm"));
 
-        public Task<SecurityMasterPublishResultDto> PublishAsync(Guid revisionId)
+        public Task<SecurityMasterPublishResultDto> PublishAsync(Guid revisionId, Guid? securityId = null)
             => Workbench.PublishRevisionAsync(new PublishSecurityMasterRevisionRequest(
-                TheSecurityId, revisionId, "ops.publisher", Reviewer));
+                securityId ?? TheSecurityId, revisionId, "ops.publisher", Reviewer));
 
         private SecurityProjectionRecord? FindByIdentifier(
             SecurityIdentifierKind kind, string value, string? provider, DateTimeOffset asOf)
