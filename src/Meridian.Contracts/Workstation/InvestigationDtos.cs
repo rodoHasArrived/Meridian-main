@@ -5,9 +5,14 @@ namespace Meridian.Contracts.Workstation;
 /// recognised routes carry one; any other page is kept as a route and is never checked for change.
 /// </summary>
 /// <param name="RecordType"><c>Instrument</c>, <c>ReconciliationCase</c> or <c>ReportRun</c>.</param>
+/// <param name="RecordId">The record's identity within its type.</param>
 public sealed record InvestigationRecordReferenceDto(string RecordType, string RecordId);
 
 /// <summary>One page gathered for an investigation: a route to reopen, never a copy of a record.</summary>
+/// <param name="Route">In-app path and query, including scope and filters.</param>
+/// <param name="Label">The page name the operator saw.</param>
+/// <param name="AddedAt">When the page was added.</param>
+/// <param name="Record">The record the page shows, when the host recognises one.</param>
 /// <param name="Fingerprint">
 /// The record's version and state when the page was added (for example <c>v3|Open</c>), or null when
 /// the page shows no recognised record or the host could not read it then.
@@ -24,7 +29,13 @@ public sealed record InvestigationPageDto(
 /// notes. It is personal working state. It is not a financial record, an approval or shared state,
 /// and nothing in it can change a record.
 /// </summary>
+/// <param name="InvestigationId">The investigation's identity.</param>
+/// <param name="Question">The question being investigated.</param>
+/// <param name="Notes">The operator's own notes; not a record.</param>
 /// <param name="Revision">Increments on every change; changes must name the revision they read.</param>
+/// <param name="CreatedAt">When it was started.</param>
+/// <param name="UpdatedAt">When it last changed.</param>
+/// <param name="Pages">Pages in the order they were added.</param>
 public sealed record InvestigationDto(
     string InvestigationId,
     string Question,
@@ -50,6 +61,8 @@ public sealed record InvestigationUpdateRequest(long ExpectedRevision, string? Q
 public sealed record InvestigationPageAddRequest(long ExpectedRevision, string Route, string Label);
 
 /// <summary>Refusal of an investigation change, with a stable code for clients.</summary>
+/// <param name="Message">Why the change was refused, in words.</param>
+/// <param name="CurrentRevision">The current revision, when the refusal is about a stale one.</param>
 /// <param name="Code">
 /// <c>not_found</c>, <c>stale_revision</c>, <c>revision_required</c>, <c>limit_reached</c>, <c>page_limit_reached</c>,
 /// <c>already_present</c>, <c>invalid_question</c> or <c>invalid_page</c>.
@@ -62,6 +75,9 @@ public sealed record InvestigationProblemDto(string Code, string Message, long? 
 /// <c>NotCheckable</c> (the page shows no recognised record, or no version was captured when it was
 /// added) or <c>Unavailable</c> (the source could not be read now; nothing is known).
 /// </param>
+/// <param name="Route">The page's route.</param>
+/// <param name="Detail">What the check found, in words.</param>
+/// <param name="CapturedFingerprint">The version and state captured when the page was added.</param>
 /// <param name="CurrentFingerprint">The version and state now, only when the record could be read.</param>
 public sealed record InvestigationPageFreshnessDto(
     string Route,

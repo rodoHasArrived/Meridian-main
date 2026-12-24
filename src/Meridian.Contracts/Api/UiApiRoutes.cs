@@ -1058,6 +1058,9 @@ public static class UiApiRoutes
     /// <summary>Unsaved worklist criteria applied to the caller's inbox; nothing is saved.</summary>
     public const string WorkstationOperatorWorklistPreview = "/api/workstation/operator/worklists/preview";
 
+    /// <summary>One order's retained life from intent to booking, with an explicit unknown broker outcome. Reads only.</summary>
+    public const string ExecutionJournalOrderTimeline = "/api/execution/journal/orders/{orderId}/timeline";
+
     /// <summary>The signed-in operator's investigations (list with GET, start with POST). Personal working state only.</summary>
     public const string WorkstationInvestigations = "/api/workstation/operator/investigations";
 
