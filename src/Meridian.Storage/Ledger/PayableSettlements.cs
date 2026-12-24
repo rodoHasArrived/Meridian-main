@@ -38,20 +38,27 @@ public static class PayableSettlements
     }
 
     /// <summary>
-    /// A posted cash payment of the same amount that names no accrual and may be this bank movement. A
-    /// payment entered with another bank transaction ID is a different one.
+    /// A posted cash payment that names no accrual and may be this bank movement: it moved the same cash or
+    /// cleared the same amount. Its reference proves nothing, because Meridian fills one in and people type
+    /// their own. Only a payment recorded for another legal entity is known to be a different one.
     /// </summary>
     public static LedgerJournalEntryRecord? FindPossiblePayment(IEnumerable<LedgerJournalEntryRecord> posted, decimal amount,
-        DateOnly bookedOn, string? externalTransactionId)
+        DateOnly bookedOn, string? entityId)
     {
         ArgumentNullException.ThrowIfNull(posted);
-        return FindFamilies(posted).Where(family => family.Owed == -amount && Net(family.Root, family.Account) < 0m)
-            .Select(family => family.Root).FirstOrDefault(root =>
-                Math.Abs(EffectiveDate(root).DayNumber - bookedOn.DayNumber) <= PossiblePaymentDays &&
-                root.Entry.Lines.Any(line => line.Credit > 0m && line.Account.AccountType == LedgerAccountType.Asset) &&
-                (string.IsNullOrWhiteSpace(root.Entry.Metadata.SettlementReference) ||
-                    string.Equals(root.Entry.Metadata.SettlementReference.Trim(), externalTransactionId, StringComparison.OrdinalIgnoreCase)));
+        return FindFamilies(posted).Where(family => family.Owed < 0m && Net(family.Root, family.Account) < 0m &&
+                (family.Owed == -amount || family.Members.Sum(CashPaid) == amount) && SameEntity(family.Entity, entityId))
+            .Select(family => family.Root).FirstOrDefault(root => CashPaid(root) > 0m &&
+                Math.Abs(EffectiveDate(root).DayNumber - bookedOn.DayNumber) <= PossiblePaymentDays);
     }
+
+    // The bank line includes a bank fee or a second payable that the same entry records.
+    private static decimal CashPaid(LedgerJournalEntryRecord record) => record.Entry.Lines
+        .Where(line => line.Account.AccountType == LedgerAccountType.Asset).Sum(line => line.Credit - line.Debit);
+
+    // An entry that names no entity may belong to any of them.
+    private static bool SameEntity(string? first, string? second) => string.IsNullOrWhiteSpace(first) || string.IsNullOrWhiteSpace(second) ||
+        string.Equals(first.Trim(), second.Trim(), StringComparison.OrdinalIgnoreCase);
 
     // An accrual, its payments and every correction of either are one family. Their net is what is owed.
     private static Family[] FindFamilies(IEnumerable<LedgerJournalEntryRecord> posted)
@@ -64,13 +71,16 @@ public static class PayableSettlements
                 var onAccount = journals.Where(record => record.Entry.Lines.Any(line => line.Account == account))
                     .ToDictionary(record => record.Entry.JournalEntryId);
                 return onAccount.Values.GroupBy(record => FindRoot(record, onAccount).Entry.JournalEntryId).Select(family => new Family(
-                    account, onAccount[family.Key], family.OrderBy(record => record.GlobalSequence).ToArray(), family.Sum(record => Net(record, account))));
+                    account, onAccount[family.Key], family.OrderBy(record => record.GlobalSequence).ToArray(), family.Sum(record => Net(record, account)),
+                    onAccount[family.Key].Entry.Lines.Where(line => line.Account == account).Select(line => line.Dimensions?.EntityId)
+                        .FirstOrDefault(entity => !string.IsNullOrWhiteSpace(entity))?.Trim()));
             }).ToArray();
     }
 
     // A payment posted without a link cannot say which accrual it paid. It reduces the oldest first, so the
     // total offered never exceeds the balance. Automated accruals name the fund on the account and entries
     // made by hand often do not, so an account without an ID also settles, and is settled by, any other.
+    // Entries that both name a legal entity settle each other first, and never when the entities differ.
     private static IEnumerable<OpenPayable> FindOpen(IEnumerable<Family> sameName)
     {
         var families = sameName.ToArray();
@@ -78,14 +88,15 @@ public static class PayableSettlements
             .OrderBy(family => EffectiveDate(family.Root)).ThenBy(family => family.Root.GlobalSequence)
             .ThenBy(family => family.Root.Entry.JournalEntryId).ToArray();
         var open = owed.Select(family => family.Owed).ToArray();
-        var unlinked = families.Where(family => family.Owed < 0m).GroupBy(family => family.Account)
-            .Select(group => (Account: group.Key, Left: -group.Sum(family => family.Owed))).ToArray();
-        foreach (var own in new[] { true, false })
+        var unlinked = families.Where(family => family.Owed < 0m).GroupBy(family => (family.Account, Entity: family.Entity?.ToUpperInvariant()))
+            .Select(group => (group.Key.Account, group.Key.Entity, Left: -group.Sum(family => family.Owed))).ToArray();
+        foreach (var (entity, own) in new[] { (true, true), (true, false), (false, true), (false, false) })
             for (var from = 0; from < unlinked.Length; from++)
                 for (var to = 0; to < owed.Length; to++)
                 {
                     var (payer, payee) = (unlinked[from].Account, owed[to].Account);
-                    if (own ? payer != payee : !IsShared(payer) && !IsShared(payee))
+                    if ((own ? payer != payee : !IsShared(payer) && !IsShared(payee)) || !SameEntity(unlinked[from].Entity, owed[to].Entity) ||
+                        entity && (unlinked[from].Entity is null || owed[to].Entity is null))
                         continue;
                     var applied = Math.Min(unlinked[from].Left, open[to]);
                     unlinked[from].Left -= applied;
@@ -93,7 +104,7 @@ public static class PayableSettlements
                 }
         for (var index = 0; index < owed.Length; index++)
         {
-            var (account, root, members, _) = owed[index];
+            var (account, root, members, _, _) = owed[index];
             if (open[index] <= 0m || Net(root, account) <= 0m)
                 continue;
             // A corrected accrual keeps its identity and date, and is described as it was last posted.
@@ -120,7 +131,8 @@ public static class PayableSettlements
         return root;
     }
 
-    private sealed record Family(LedgerAccount Account, LedgerJournalEntryRecord Root, LedgerJournalEntryRecord[] Members, decimal Owed);
+    private sealed record Family(LedgerAccount Account, LedgerJournalEntryRecord Root, LedgerJournalEntryRecord[] Members, decimal Owed,
+        string? Entity);
 
     private static LedgerJournalEntryRecord FindRoot(LedgerJournalEntryRecord record, Dictionary<Guid, LedgerJournalEntryRecord> onAccount)
     {

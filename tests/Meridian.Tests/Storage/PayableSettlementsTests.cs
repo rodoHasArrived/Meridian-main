@@ -84,7 +84,7 @@ public sealed class PayableSettlementsTests
     {
         var paid = Post(Expenses, -40m, day: 2, other: LedgerAccountType.Asset);
         Guid? Find(decimal amount, int day, params LedgerJournalEntryRecord[] posted) =>
-            PayableSettlements.FindPossiblePayment(posted, amount, new DateOnly(2026, 5, day), "bank-1")?.Entry.JournalEntryId;
+            PayableSettlements.FindPossiblePayment(posted, amount, new DateOnly(2026, 5, day), "entity-a")?.Entry.JournalEntryId;
 
         Find(40m, 13, paid).Should().Be(paid.Entry.JournalEntryId);
         Find(40m, 28, paid).Should().BeNull("last month's equal fee is another payment");
@@ -93,20 +93,52 @@ public sealed class PayableSettlementsTests
         Find(40m, 13, Post(Expenses, -40m, day: 2)).Should().BeNull("a write-off moves no cash");
         var accrual = Post(Expenses, 40m, day: 1);
         Find(40m, 13, accrual, Post(Expenses, -40m, day: 2, accrual: accrual, other: LedgerAccountType.Asset)).Should().BeNull("it names its accrual");
+        Find(40m, 13, Post(Expenses, -40m, day: 2, other: LedgerAccountType.Asset, entity: "entity-b")).Should().BeNull("another entity paid it");
+        Find(40m, 13, Post(Expenses, -40m, day: 2, other: LedgerAccountType.Asset, entity: "ENTITY-A")).Should().NotBeNull();
+    }
+
+    [Fact]
+    public void PossiblePayment_IncludesOneWhoseCashAlsoCoversAFeeOrASecondPayable()
+    {
+        var (id, at) = (Guid.NewGuid(), new DateTimeOffset(2026, 5, 2, 0, 0, 0, TimeSpan.Zero));
+        LedgerEntry Line(LedgerAccount account, decimal debit, decimal credit) => new(Guid.NewGuid(), id, at, account, debit, credit, "Check");
+        var posted = new LedgerJournalEntryRecord(new JournalEntry(id, at, "Check", [Line(Expenses, 40m, 0m), Line(Fees, 25m, 0m),
+            Line(new("Bank fees", LedgerAccountType.Expense), 5m, 0m), Line(new("Cash", LedgerAccountType.Asset), 0m, 70m)], new()),
+            Guid.NewGuid(), Guid.NewGuid(), null, null, 1, at);
+
+        foreach (var amount in new[] { 70m, 40m, 25m })
+            PayableSettlements.FindPossiblePayment([posted], amount, new(2026, 5, 13), null).Should().NotBeNull();
+        PayableSettlements.FindPossiblePayment([posted], 65m, new(2026, 5, 13), null).Should().BeNull();
+    }
+
+    [Fact]
+    public void Open_WithEntriesThatNameALegalEntity_SettlesThatEntityFirstAndNeverAnother()
+    {
+        var shared = new LedgerAccount(Expenses.Name, LedgerAccountType.Liability);
+        var (first, second) = (Post(Expenses, 100m, day: 1, entity: "entity-a"), Post(Expenses, 100m, day: 2, entity: "entity-b"));
+
+        Open(first, second, Post(shared, -30m, day: 3, entity: "entity-b")).Should()
+            .Equal((first.Entry.JournalEntryId, 100m), (second.Entry.JournalEntryId, 70m));
+        Open(first, second, Post(Expenses, -130m, day: 3, entity: "entity-b")).Should().Equal((first.Entry.JournalEntryId, 100m));
+        Open(first, second, Post(shared, -130m, day: 3)).Should().Equal((second.Entry.JournalEntryId, 70m));
+        var unnamed = Post(Expenses, 50m, day: 1);
+        Open(unnamed, second, Post(shared, -120m, day: 3, entity: "entity-b")).Should().Equal((unnamed.Entry.JournalEntryId, 30m));
     }
 
     private static (Guid, decimal)[] Open(params LedgerJournalEntryRecord[] posted) =>
         PayableSettlements.FindOpen(posted).Select(payable => (payable.JournalEntryId, payable.OpenAmount)).ToArray();
 
     private LedgerJournalEntryRecord Post(LedgerAccount account, decimal credit, int day, LedgerJournalEntryRecord? accrual = null,
-        LedgerJournalEntryRecord? source = null, string description = "Entry", LedgerAccountType other = LedgerAccountType.Expense)
+        LedgerJournalEntryRecord? source = null, string description = "Entry", LedgerAccountType other = LedgerAccountType.Expense,
+        string? entity = null)
     {
         var (id, at) = (Guid.NewGuid(), new DateTimeOffset(2026, 5, day, 0, 0, 0, TimeSpan.Zero));
         var offset = new LedgerAccount("Other", other);
         var entry = new JournalEntry(id, at, description,
         [
             new(Guid.NewGuid(), id, at, offset, Math.Max(credit, 0m), Math.Max(-credit, 0m), description),
-            new(Guid.NewGuid(), id, at, account, Math.Max(-credit, 0m), Math.Max(credit, 0m), description)
+            new(Guid.NewGuid(), id, at, account, Math.Max(-credit, 0m), Math.Max(credit, 0m), description,
+                entity is null ? null : new LedgerLineDimensionSet(EntityId: entity))
         ], new JournalEntryMetadata(Tags: accrual is null ? null
             : new Dictionary<string, string> { [PayableSettlements.AccrualTag] = accrual.Entry.JournalEntryId.ToString("D") }));
         return new(entry, Guid.NewGuid(), Guid.NewGuid(), null, null, ++_sequence, at, SourceJournalEntryId: source?.Entry.JournalEntryId);

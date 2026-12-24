@@ -58,7 +58,7 @@ public sealed partial class ManualJournalEntryWorkbenchService
                 NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var signed))
             return;
         var posted = await BankJournalReviewAdapter.ReadPayableJournalsAsync(_journalStore, bookId, ct, draft.JournalEntryId).ConfigureAwait(false);
-        if (PayableSettlements.FindPossiblePayment(posted, -signed, movement.BookingDate, movement.ExternalTransactionId) is { } recorded)
+        if (PayableSettlements.FindPossiblePayment(posted, -signed, movement.BookingDate, draft.EntityId) is { } recorded)
             issues.Add(Issue(BankMovementDuplicate, AccountingConfigurationValidationSeverityDto.Critical,
                 BankJournalProposalPolicy.PossiblePaymentReason(recorded),
                 "bankMovement", "Validate this draft and reject it. If the posted journal is wrong, reverse it first."));
