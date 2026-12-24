@@ -18,7 +18,7 @@ import type { WorkstationCrossScreenCounts } from "@/types/cross-screen-counts";
 
 // The same fixture the server's CrossScreenCountDefinitionsTests reads, so both count the same way.
 interface CountFixture {
-  providerHealth: { name: string; statuses: string[]; healthy: number; total: number }[];
+  providerHealth: { name: string; statuses: string[]; setupNotStarted?: boolean[]; healthy: number; total: number }[];
   providerStatus: { name: string; listed: string; readiness: string | null; status: string }[];
   providerEvidenceStaleness: { name: string; status: string; now: string; observedAt: (string | null)[]; capped: string }[];
   openBreaks: { name: string; statuses: string[]; open: number }[];
@@ -36,8 +36,8 @@ const shared: WorkstationCrossScreenCounts = {
 };
 
 describe("cross-screen count definitions (shared with the server)", () => {
-  it.each(fixture.providerHealth)("provider health: $name", ({ statuses, healthy, total }) => {
-    expect(countProviderHealth(statuses.map((status) => ({ status })))).toEqual({ healthy, total });
+  it.each(fixture.providerHealth)("provider health: $name", ({ statuses, setupNotStarted, healthy, total }) => {
+    expect(countProviderHealth(statuses.map((status, index) => ({ status, setupNotStarted: setupNotStarted?.[index] })))).toEqual({ healthy, total });
   });
 
   it.each(fixture.providerStatus)("provider status: $name", ({ listed, readiness, status }) => {

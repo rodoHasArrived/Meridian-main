@@ -3734,8 +3734,17 @@ items is marked current (the pinned sidebar `Today` entry is), the breadcrumb he
 `Today`, and the operating-context copy identifies the Daily Control Tower instead
 of falling back to Trading. It lists one queue grid (`buildTodayQueueRows`) that interleaves the
 workspace signals (the items the sidebar badges count) with the operator triage inbox from the
-shared host. Rows sort by severity, then oldest first (rows with no observed time go after dated
-rows), then each source's own rank, with workspace signals first on a tie. A Source column and a
+shared host. Rows are grouped by what they ask for (`lib/attention-groups.ts`): Decide, Waiting for
+approval, then Not working. Inside a group, overdue rows come first, then severity, then oldest
+first. In Decide, breaks of one severity whose amounts share a currency are put largest first among
+themselves; currencies are never compared, and a break with no complete amount in a declared currency
+says "Amount not known" and keeps its place by age. `lib/today-queue-order.ts` holds both the order
+and the "Why ranked here" sentence. Providers the server marks `setupNotStarted` (no credentials, no
+attempt, no routing) sit in a closed "Setup you have not started" list and are left out of every
+count; a provider that was set up and then failed stays in Not working. A readiness gate is dropped
+when a work item from the same check is listed. Orders parked by a risk check appear under Waiting
+for approval for operators who may approve them, and link to the Trading approvals panel; the row
+itself approves nothing. A Source column and a
 Source filter with per-source counts keep the two populations distinct. The inbox's read, filters,
 bulk selection and in-flight or unconfirmed command live in `useOperatorTriageInbox`, above the
 filter, so filtering inbox rows out never drops a pending command or its "Retry same command".
@@ -3744,9 +3753,8 @@ now prioritizes the finance sequence Today, Exceptions, Close, Reconciliation, L
 Evidence, and Data Health before non-finance surfaces. Decision drivers emphasize the finance
 queue, trust posture, linked context, and evidence events before the queued work, so the first screen
 explains why the operator should act, who owns the issue, what output is affected, which action is
-next, and which retained evidence supports it. The queue is listed finance-first, but the headline
-and the default evidence pane follow the worst queued decision, which is the one the masthead
-attention pill names on every route. Below the headline, the `Workstation status` row lists the
+next, and which retained evidence supports it. The evidence pane opens on the first row. The headline
+follows the worst queued item, which is the one the masthead attention pill names on every route. Below the headline, the `Workstation status` row lists the
 shell attention signals (decisions, providers, provenance, workspace data, and host posture when
 degraded); each signal's recovery action is in its tile behind `Details`.
 Queue evidence association is fail-closed on the stable item/evidence identifier. Similar route,
@@ -3754,6 +3762,9 @@ workspace, severity, or list position never attaches an unrelated proof event; m
 is displayed as unavailable evidence and timestamp posture.
 Legacy `/overview` links redirect to that root while suffixed overview routes continue through the
 retained workspace alias path.
+When the host simulates market data or runs without persistence, one strip under the masthead keeps
+`SIMULATED MARKET DATA` and `PERSISTENCE: NONE` in view; "What this means" opens the explanation. Page
+setup notices are one line each until opened.
 The app shell exposes the active route as a named workbench landmark and marks that landmark busy
 during bootstrap or refresh, so skip-link and screen-reader users land on the current operator
 workspace with explicit loading posture.

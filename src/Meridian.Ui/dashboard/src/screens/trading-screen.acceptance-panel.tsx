@@ -1,3 +1,4 @@
+import { gateLabel } from "@/lib/trading-gate-label";
 import { AlertTriangle, Network, RotateCcw, Settings, ShieldCheck } from "lucide-react";
 import { StatusBadge } from "@/design-system/status";
 import { Link } from "react-router-dom";
@@ -60,7 +61,7 @@ const workItemTone: Record<string, string> = {
 
 export function mapAcceptanceGate(gate: TradingAcceptanceGate): CockpitAcceptanceItem {
   return {
-    label: gate.label,
+    label: gateLabel(gate),
     value: formatReadinessStatusValue(gate.status),
     detail: gate.detail,
     level: mapReadinessStatusLevel(gate.status)

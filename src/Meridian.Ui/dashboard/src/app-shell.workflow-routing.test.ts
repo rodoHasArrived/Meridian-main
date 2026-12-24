@@ -13,6 +13,12 @@ function workItem(overrides: Partial<OperatorWorkItem> = {}): OperatorWorkItem {
 }
 
 describe("operator attention routes", () => {
+  it("sends a parked order to the approvals panel and never decides it from the row", () => {
+    const item = workItem({ kind: "RiskEscalationApproval", targetRoute: "/trading/risk", fundAccountId: null });
+    expect(routeForOperatorWorkItem(item)).toBe("/trading/risk#risk-approvals");
+    expect(actionLabelForOperatorWorkItem(item)).toBe("Open Trading approvals");
+  });
+
   it("retains record context and uses the source account instead of conflicting target or remembered scope", () => {
     const route = routeForOperatorWorkItem(workItem({
       fundAccountId: "account-b",
