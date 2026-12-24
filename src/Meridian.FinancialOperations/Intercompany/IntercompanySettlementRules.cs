@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Ledger;
+using static Meridian.Contracts.Text.TextPrimitives;
 
 namespace Meridian.FinancialOperations.Intercompany;
 
@@ -133,13 +134,12 @@ public static class IntercompanySettlementRules
     {
         ArgumentNullException.ThrowIfNull(retained);
         ArgumentNullException.ThrowIfNull(request);
-        static string? Account(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
         if (retained.ConfirmationId != request.ConfirmationId || retained.ConfirmationVersion != request.ExpectedConfirmationVersion
             || retained.ConfirmationBalanceDigest != request.ExpectedBalanceDigest || retained.Amount != request.Amount
             || !string.Equals(retained.Currency, request.Currency?.Trim(), StringComparison.OrdinalIgnoreCase)
             || retained.SettlementDate != request.SettlementDate
-            || retained.PartyOne.OffsetAccountNodeId != Account(request.PartyOneOffsetAccountNodeId)
-            || retained.PartyTwo.OffsetAccountNodeId != Account(request.PartyTwoOffsetAccountNodeId))
+            || retained.PartyOne.OffsetAccountNodeId != NormalizeOptional(request.PartyOneOffsetAccountNodeId)
+            || retained.PartyTwo.OffsetAccountNodeId != NormalizeOptional(request.PartyTwoOffsetAccountNodeId))
             throw new InvalidOperationException("This request identity already proposed a settlement with different terms.");
     }
 
