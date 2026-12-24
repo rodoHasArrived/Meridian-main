@@ -1005,6 +1005,8 @@ function New-DefaultConfig {
 }
 "@
 
+    . (Join-Path $PSScriptRoot 'new-installation.ps1')
+    $config = ConvertTo-InstallationConfig -Content $config -ConfigPath $ConfigPath
     New-Item -ItemType Directory -Path (Split-Path -Parent $ConfigPath) -Force | Out-Null
     Set-Content -LiteralPath $ConfigPath -Value $config -Encoding UTF8
 }

@@ -4,8 +4,6 @@ using Meridian.Application.Commands;
 using Meridian.Application.Setup;
 using Meridian.Application.UI;
 using Meridian.Core.Config;
-using Meridian.Testing;
-using Microsoft.Extensions.Configuration;
 using Xunit;
 
 namespace Meridian.Tests.Application.Config;
@@ -21,12 +19,12 @@ public sealed class NewInstallationDefaultsTests
     [InlineData("setup wizard document")]
     [InlineData("feature switch")]
     [InlineData("quickstart")]
-    public async Task CreatingTheConfigurationFile_AcceptsPaperOrders_AndLeavesNothingPending(string how)
+    public async Task CreatingTheConfigurationFile_AcceptsPaperOrders(string how)
     {
-        using var artifacts = TestArtifactDirectory.Create(nameof(CreatingTheConfigurationFile_AcceptsPaperOrders_AndLeavesNothingPending));
+        using var artifacts = new TempFolder();
         var path = Path.Combine(artifacts.RootPath, "appsettings.json");
         var store = new ConfigStore(path);
-        State(path).Should().Be(SetupPaperOrderState.Admitted, "a host started before the file exists behaves the same way");
+        State(path).Should().Be(SetupPaperOrderState.PaperOrdersDisabled, "a host running without a file never accepts paper orders");
 
         await (how switch
         {
@@ -38,8 +36,6 @@ public sealed class NewInstallationDefaultsTests
 
         State(path).Should().Be(SetupPaperOrderState.Admitted);
         SetupReadinessCommand.ReadBrokerage(path)!.LiveExecutionEnabled.Should().BeFalse();
-        store.GetChangeStatus().PendingChanges.Should().NotContain(change => change.Path.StartsWith("execution", StringComparison.OrdinalIgnoreCase),
-            "the running host already has this setting");
     }
 
     [Theory]
@@ -48,7 +44,7 @@ public sealed class NewInstallationDefaultsTests
     [InlineData("""{ "Execution": { "Brokerage": { "Gateway": "alpaca", "LiveExecutionEnabled": true } } }""", SetupPaperOrderState.RoutedToBroker)]
     public async Task ExistingFile_KeepsItsAnswer_AcrossSaves(string json, SetupPaperOrderState expected)
     {
-        using var artifacts = TestArtifactDirectory.Create(nameof(ExistingFile_KeepsItsAnswer_AcrossSaves));
+        using var artifacts = new TempFolder();
         var path = Path.Combine(artifacts.RootPath, "appsettings.json");
         await File.WriteAllTextAsync(path, json);
         var store = new ConfigStore(path);
@@ -67,7 +63,7 @@ public sealed class NewInstallationDefaultsTests
     [Fact]
     public async Task ReplacingADamagedFile_DoesNotSwitchPaperOrdersOn()
     {
-        using var artifacts = TestArtifactDirectory.Create(nameof(ReplacingADamagedFile_DoesNotSwitchPaperOrdersOn));
+        using var artifacts = new TempFolder();
         var path = Path.Combine(artifacts.RootPath, "appsettings.json");
         await File.WriteAllTextAsync(path, "{ damaged");
 
@@ -79,7 +75,7 @@ public sealed class NewInstallationDefaultsTests
     [Fact]
     public async Task BrowserWholeDocumentSave_ThatOmitsExecution_KeepsIt()
     {
-        using var artifacts = TestArtifactDirectory.Create(nameof(BrowserWholeDocumentSave_ThatOmitsExecution_KeepsIt));
+        using var artifacts = new TempFolder();
         var path = Path.Combine(artifacts.RootPath, "appsettings.json");
         var store = new Meridian.Ui.Shared.Services.ConfigStore(path);
         await store.SaveAsync(new AppConfig(DataRoot: artifacts.RootPath));
@@ -93,9 +89,10 @@ public sealed class NewInstallationDefaultsTests
     [InlineData("appsettings.json.last-known-good")]
     [InlineData("appsettings.json.invalid-20261224-1.bak")]
     [InlineData("appsettings.json.backup-20261224-120000")]
+    [InlineData("appsettings.json.runtime-revision.json")]
     public async Task MissingFileWithAnEarlierCopy_IsNotANewInstallation(string copy)
     {
-        using var artifacts = TestArtifactDirectory.Create(nameof(MissingFileWithAnEarlierCopy_IsNotANewInstallation));
+        using var artifacts = new TempFolder();
         var path = Path.Combine(artifacts.RootPath, "appsettings.json");
         await File.WriteAllTextAsync(Path.Combine(artifacts.RootPath, copy), "{ damaged");
         State(path).Should().Be(SetupPaperOrderState.PaperOrdersDisabled);
@@ -112,7 +109,7 @@ public sealed class NewInstallationDefaultsTests
     [InlineData("""{ "Execution": { "Brokerage": { "MaxOpenOrders": 3 } } }""", true)]
     public async Task EnvironmentSpecificFileThatStatesTheChoice_IsNotOverruledByTheNewFile(string environmentFile, bool added)
     {
-        using var artifacts = TestArtifactDirectory.Create(nameof(EnvironmentSpecificFileThatStatesTheChoice_IsNotOverruledByTheNewFile));
+        using var artifacts = new TempFolder();
         var path = Path.Combine(artifacts.RootPath, "appsettings.json");
         await File.WriteAllTextAsync(Path.Combine(artifacts.RootPath, "appsettings.Production.json"), environmentFile);
 
@@ -126,7 +123,7 @@ public sealed class NewInstallationDefaultsTests
     [InlineData("{ damaged")]
     public async Task GeneratingATemplateOverAnExistingFile_DoesNotSwitchPaperOrdersOn(string existing)
     {
-        using var artifacts = TestArtifactDirectory.Create(nameof(GeneratingATemplateOverAnExistingFile_DoesNotSwitchPaperOrdersOn));
+        using var artifacts = new TempFolder();
         var path = Path.Combine(artifacts.RootPath, "appsettings.json");
         await File.WriteAllTextAsync(path, existing);
         var command = new ConfigCommands(new Meridian.Application.Services.ConfigurationService(log: Serilog.Core.Logger.None), Serilog.Core.Logger.None);
@@ -134,9 +131,70 @@ public sealed class NewInstallationDefaultsTests
         (await command.ExecuteAsync(["--generate-config", "--template", "production", "--output", path])).ExitCode.Should().Be(0);
 
         State(path).Should().Be(SetupPaperOrderState.PaperOrdersDisabled);
-        var fresh = Path.Combine(artifacts.RootPath, "new", "appsettings.json");
+        using var empty = new TempFolder();
+        var fresh = Path.Combine(empty.RootPath, "appsettings.json");
         await command.ExecuteAsync(["--generate-config", "--template", "production", "--output", fresh]);
         State(fresh).Should().Be(SetupPaperOrderState.Admitted);
+    }
+
+    [Theory]
+    [InlineData("appsettings.json", "config/appsettings.json")]
+    [InlineData("appsettings.json", "work/config/appsettings.json")]
+    [InlineData("config/appsettings.json", "work/appsettings.json")]
+    public async Task ConfigurationInAnotherFolderMeridianReads_IsAnEarlierInstallation(string earlier, string created)
+    {
+        using var artifacts = new TempFolder();
+        await WriteAsync(artifacts, earlier, """{ "DataRoot": "data" }""");
+        var path = Path.Combine(artifacts.RootPath, created);
+
+        Meridian.Application.Services.ConfigurationWizard.WriteConfiguration(new AppConfig(DataRoot: "data"), path);
+
+        State(path).Should().Be(SetupPaperOrderState.PaperOrdersDisabled, "this file takes over from one that refuses them");
+    }
+
+    [Fact]
+    public async Task SaveRecordOfAFailedFirstSave_DoesNotEndTheNewInstallation()
+    {
+        using var artifacts = new TempFolder();
+        await WriteAsync(artifacts, "appsettings.json.runtime-revision.json", """{ "CommittedAtUtc": null }""");
+
+        NewInstallationDefaults.IsNewInstallation(Path.Combine(artifacts.RootPath, "appsettings.json")).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("appsettings.json.last-known-good", "{ damaged")]
+    [InlineData("appsettings.Production.json", """{ "Execution": { "Brokerage": { "BrokerFlows": { "paper": { "PaperOrderFlowEnabled": false } } } } }""")]
+    public async Task GeneratingATemplateWhereAnEarlierSetupExisted_DoesNotAcceptPaperOrders(string earlier, string content)
+    {
+        using var artifacts = new TempFolder();
+        await WriteAsync(artifacts, earlier, content);
+        var path = Path.Combine(artifacts.RootPath, "appsettings.json");
+        var template = System.Text.Json.Nodes.JsonNode.Parse(new ConfigTemplateGenerator().GetTemplate("docker")!.Json)!.AsObject();
+
+        NewInstallationDefaults.PrepareTemplate(template, path);
+
+        template.ContainsKey("Execution").Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task RerunningSetup_KeepsFlatKeysRepeatedKeysAndPaperTradingCosts()
+    {
+        using var artifacts = new TempFolder();
+        var path = await WriteAsync(artifacts, "appsettings.json", """
+            {
+              "Execution:Brokerage:MaxOpenOrders": 3,
+              "Execution:Brokerage:BrokerFlows:paper:PaperOrderFlowEnabled": false,
+              "Execution:Brokerage:BrokerFlows:paper:PaperOrderFlowEnabled": true,
+              "PaperTrading": { "Costs": { "SlippageBasisPoints": 5 } }
+            }
+            """);
+
+        Meridian.Application.Services.ConfigurationWizard.WriteConfiguration(new AppConfig(DataRoot: "data"), path);
+
+        using var saved = JsonDocument.Parse(await File.ReadAllTextAsync(path));
+        saved.RootElement.GetProperty("Execution:Brokerage:MaxOpenOrders").GetInt32().Should().Be(3);
+        saved.RootElement.GetProperty(NewInstallationDefaults.PaperOrdersKey).GetBoolean().Should().BeTrue("a repeated key must not stop setup; the last value is kept");
+        saved.RootElement.GetProperty("PaperTrading").GetProperty("Costs").GetProperty("SlippageBasisPoints").GetInt32().Should().Be(5);
     }
 
     [Fact]
@@ -148,20 +206,6 @@ public sealed class NewInstallationDefaultsTests
         NewInstallationDefaults.Apply(config).Should().BeSameAs(config);
     }
 
-    [Fact]
-    public void HostWithoutAFile_StillLetsLaterSourcesRefusePaperOrders()
-    {
-        var builder = new ConfigurationBuilder();
-        builder.AddInMemoryCollection(new Dictionary<string, string?> { [NewInstallationDefaults.PaperOrdersKey] = "false" });
-
-        Meridian.HostConfigurationLayering.AddNewInstallationDefaults(builder);
-
-        builder.Build().GetValue<bool>(NewInstallationDefaults.PaperOrdersKey).Should().BeFalse();
-        var alone = new ConfigurationBuilder();
-        Meridian.HostConfigurationLayering.AddNewInstallationDefaults(alone);
-        alone.Build().GetValue<bool>(NewInstallationDefaults.PaperOrdersKey).Should().BeTrue();
-    }
-
     [Theory]
     [InlineData("minimal")]
     [InlineData("full")]
@@ -171,7 +215,7 @@ public sealed class NewInstallationDefaultsTests
     [InlineData("docker")]
     public async Task GeneratedTemplates_AcceptPaperOrdersOnly(string template)
     {
-        using var artifacts = TestArtifactDirectory.Create(nameof(GeneratedTemplates_AcceptPaperOrdersOnly));
+        using var artifacts = new TempFolder();
         var path = Path.Combine(artifacts.RootPath, "appsettings.json");
         await File.WriteAllTextAsync(path, new ConfigTemplateGenerator().GetTemplate(template)!.Json);
 
@@ -193,4 +237,20 @@ public sealed class NewInstallationDefaultsTests
 
     /// <summary>What the host's own order gate answers for the configuration at this path.</summary>
     private static SetupPaperOrderState State(string path) => SetupReadinessCommand.ReadBrokerage(path)!.PaperOrders!.State;
+
+    private static async Task<string> WriteAsync(TempFolder folder, string relative, string content)
+    {
+        var path = Path.Combine(folder.RootPath, relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        await File.WriteAllTextAsync(path, content);
+        return path;
+    }
+
+    /// <summary>Outside the checkout, whose own configuration file would count as an earlier installation.</summary>
+    private sealed class TempFolder : IDisposable
+    {
+        public string RootPath { get; } = Directory.CreateTempSubdirectory("meridian-new-install-").FullName;
+
+        public void Dispose() => Directory.Delete(RootPath, recursive: true);
+    }
 }

@@ -199,8 +199,7 @@ check_docker() {
 
 setup_config() {
     if [ ! -f config/appsettings.json ]; then
-        cp config/appsettings.sample.json config/appsettings.json
-        success "  Created config/appsettings.json from template"
+        success "  $(build/scripts/install/create-config.sh config/appsettings.sample.json config/appsettings.json)"
         warn "  Edit config/appsettings.json and set your API credentials"
     else
         info "  config/appsettings.json already exists"
