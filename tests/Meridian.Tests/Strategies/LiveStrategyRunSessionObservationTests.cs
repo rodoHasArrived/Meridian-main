@@ -107,6 +107,10 @@ public sealed class LiveStrategyRunSessionObservationTests : IDisposable
         (await queue.GetAsync(Scope)).Items.Single(candidate => candidate.RunId == runId)
             .RunningFindings!.Should().Contain(finding => finding.Code == Tokens.FindingNotLoaded);
 
+        // The first restart is declined; the run must still be known to have been active.
+        var suspended = (await _runs.GetRunByIdAsync(runId))!;
+        await _runs.RecordLifecycleEventAsync(
+            suspended.ActivationDeferred("Synthetic refusal."), StrategyRunLifecycleEventType.ActivationDeferred);
         var second = await StartAsync(runId, store, engine);
         await second.PublishAsync(_firstDay.AddDays(2), 90m);
         await second.PublishAsync(_firstDay.AddDays(3), 90m);
@@ -114,6 +118,7 @@ public sealed class LiveStrategyRunSessionObservationTests : IDisposable
 
         var resumed = (await monitoring.GetAsync(runId, Scope))!;
         resumed.Observations[0].ResumesRun.Should().BeTrue();
+        resumed.Observations[0].PreviousActivationId.Should().Be(close.ActivationId);
         resumed.Tolerance.Exceeded.Should().BeTrue("the fall was measured before the restart");
         resumed.Measures.Single(measure => measure.Code == "return-per-day").Observed.Should().BeNull();
 
@@ -219,7 +224,7 @@ public sealed class LiveStrategyRunSessionObservationTests : IDisposable
             };
         });
         // A resumed strategy holds what it bought and does not buy again.
-        var strategy = new BuyOnceStrategy(run.StrategyId, hasBought: run.LastLifecycleEvent == StrategyRunLifecycleEventType.Suspended, retry: refuse);
+        var strategy = new BuyOnceStrategy(run.StrategyId, hasBought: run.LastActivationId is not null, retry: refuse);
         var session = new LiveStrategyRunSession(run, strategy, context, feed, orders, _runs, auditTrail: null,
             NullLogger.Instance, useSynchronousFillFallback: true, fillReportQueueCapacity: 8);
         session.SetObservationStore(store);

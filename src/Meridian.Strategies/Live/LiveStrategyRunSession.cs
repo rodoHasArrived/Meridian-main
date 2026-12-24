@@ -355,7 +355,10 @@ internal sealed partial class LiveStrategyRunSession
                 var recovering = _run.LastLifecycleEvent is StrategyRunLifecycleEventType.Activated or
                     StrategyRunLifecycleEventType.Recovered or StrategyRunLifecycleEventType.Resumed or
                     StrategyRunLifecycleEventType.Suspended;
-                var activated = recovering ? _run.Recovered(ActorId) : _run.Activated(ActorId);
+                var activated = (recovering ? _run.Recovered(ActorId) : _run.Activated(ActorId)) with
+                {
+                    LastActivationId = _activationId
+                };
                 await _repository.RecordLifecycleEventAsync(
                     StrategyLifecycleFactMapping.Attach(
                         activated,
@@ -420,7 +423,8 @@ internal sealed partial class LiveStrategyRunSession
         var recovering = _run.TerminalStatus == StrategyRunStatus.Paused || _run.LastLifecycleEvent is
             StrategyRunLifecycleEventType.Activated or StrategyRunLifecycleEventType.Recovered or
             StrategyRunLifecycleEventType.Resumed or StrategyRunLifecycleEventType.Suspended;
-        _resumesRun = recovering;
+        // The latest event alone forgets an earlier activation once a restart has been deferred.
+        _resumesRun = recovering || _run.LastActivationId is not null;
         if (_paperOrders is not null)
             return;
 
@@ -429,6 +433,8 @@ internal sealed partial class LiveStrategyRunSession
             _run.FundAccountId?.ToString("D") ?? BacktestDefaults.DefaultBrokerageAccountId,
             recovering, ct).ConfigureAwait(false);
         _context.AttachRunLedger(_journal.Ledger);
+        // A run last active before activations were named still has its journal to show for it.
+        _resumesRun |= _journal.Ledger.JournalEntryCount > 0;
     }
 
     /// <summary>
@@ -1790,7 +1796,8 @@ internal sealed partial class LiveStrategyRunSession
                     return null;
                 }
 
-                terminal = (latest ?? _run).Suspended(ActorId);
+                // A run restored paused records its activation here; it had no activation event.
+                terminal = (latest ?? _run).Suspended(ActorId) with { LastActivationId = _activationId };
                 eventType = StrategyRunLifecycleEventType.Suspended;
                 await _repository.RecordLifecycleEventAsync(terminal, eventType, CancellationToken.None).ConfigureAwait(false);
                 return null;

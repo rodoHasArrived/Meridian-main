@@ -533,7 +533,7 @@ A paper or live run kept its fills, equity and drawdown in memory and retained t
 
 The live session now retains an **observation** when an activation begins, at each day close and when the activation ends, in `strategies/run-observations` (one file per run). `StrategyRunMonitoringService` (`src/Meridian.Strategies/Services/StrategyRunMonitoringService.cs`) derives a reading from them on each request.
 
-`GET /api/workstation/runs/{runId}/monitoring[?asOf=]` needs `ViewStrategies` or `ManageStrategies` and a run visible in the caller's tenant and company. A backtest or an unknown run is 404. With `asOf` it reads the observations retained by then, so what a reviewer could have seen on a past date can be read again; what the engine was doing then is not retained and reads `unknown`.
+`GET /api/workstation/runs/{runId}/monitoring[?asOf=]` needs `ViewStrategies` or `ManageStrategies` and a run visible in the caller's tenant and company. A backtest or an unknown run is 404. With `asOf` it reads the observations retained by then, so what a reviewer could have seen on a past date can be read again; what the engine was doing then is not retained and reads `unknown`. The run record keeps only its latest state, so a silence finding for a past moment says when a pause at that time cannot be ruled out.
 
 | Finding | Severity | When |
 |---|---|---|
@@ -549,7 +549,7 @@ The live session now retains an **observation** when an activation begins, at ea
 
 - Counts and traded amounts are added across activations. A rate divides by the weekdays on which an activation was open, so days the host was down do not lower it.
 - A fall is measured between day closes. A day is closed, and priced, when the first market event of a later date arrives.
-- After a restart the engine values the run without the positions it already held. The fall is therefore read only while every earlier activation ended in order with no open position or order; losses on both sides of such a restart add up. Otherwise it is unavailable, not zero; a fall already measured before the restart can still show that a limit was passed.
+- After a restart the engine values the run without the positions it already held. The fall is therefore read only while every earlier activation ended in order with no open position or order, and none is missing: the run record names its last activation, each observation names the one before it, and a named activation with no observation is a gap; losses on both sides of such a restart add up. Otherwise it is unavailable, not zero; a fall already measured before the restart can still show that a limit was passed.
 - A run measured from its whole financial account has no fall or return of its own, and its tolerance is unmeasured.
 - The tolerance is compared as the amount stated. The draft's currency is shown; the run book's currency is not verified, and the tolerance is not scaled when the run started with other capital than planned.
 

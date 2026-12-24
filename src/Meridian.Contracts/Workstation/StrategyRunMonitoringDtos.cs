@@ -94,6 +94,10 @@ public static class StrategyRunMonitoringTokens
 /// <param name="LastMarketEventAt">Time of the last market event the run processed; null when none.</param>
 /// <param name="OrdersAwaitingApproval">Orders held for governed risk approval when observed.</param>
 /// <param name="OrdersWorking">Orders sent and not finished when observed.</param>
+/// <param name="PreviousActivationId">
+/// The activation the run record names before this one; null when it names none. An activation that
+/// is named and has no observation of its own is a gap in the record.
+/// </param>
 public sealed record StrategyRunObservationDto(
     string ObservationId,
     string RunId,
@@ -121,7 +125,8 @@ public sealed record StrategyRunObservationDto(
     int OrdersPlaced,
     int OrdersRefused,
     int OrdersAwaitingApproval,
-    int OrdersWorking);
+    int OrdersWorking,
+    string? PreviousActivationId = null);
 
 /// <summary>What the trading engine is doing with a run at the moment it is asked.</summary>
 /// <param name="Status">One of the <see cref="StrategyRunMonitoringTokens"/> activity values.</param>

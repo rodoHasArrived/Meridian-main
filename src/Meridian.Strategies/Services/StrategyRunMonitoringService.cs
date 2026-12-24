@@ -40,7 +40,7 @@ public sealed class StrategyRunMonitoringService(
         "fall during a day is not measured. A day is closed, and its equity priced, when " +
         "the first market event of a later date arrives. After a restart the engine values the " +
         "run without the holdings it already had, so drawdown is read only while each earlier activation ended in " +
-        "order with no open position or order. A return is shown only for a run with one activation. Readings do not identify a cause and are not a statistical test.";
+        "order with no open position or order, and none is missing from the record. A return is shown only for a run with one activation. Readings do not identify a cause and are not a statistical test.";
 
     public const string AuthorityStatement =
         "This reading describes the run. It pauses, stops and cancels nothing, changes no limit, and is not read by " +
@@ -205,7 +205,7 @@ public sealed class StrategyRunMonitoringService(
         {
             { Code: "max-drawdown", Research: not null, Observed: null } => measure with
             {
-                Detail = "Observed: the run was restarted with open positions or orders, or did not end in order, so its later equity leaves holdings out and the fall is not measured."
+                Detail = "Observed: the run was restarted with open positions or orders, did not end in order, or has an activation with no observation, so its later equity leaves holdings out and the fall is not measured."
             },
             { Code: "return-per-day", Observed: null } => measure with
             {
@@ -218,7 +218,7 @@ public sealed class StrategyRunMonitoringService(
     /// The run's largest fall between day closes. An activation begins with its own starting
     /// equity, so each later one is read from where the run's result stood when the previous one
     /// ended; losses spread over restarts add up. That holds only while every earlier activation
-    /// ended in order with no position and no open order: the engine values a resumed run without
+    /// ended in order with no position and no open order, and none is missing from the record: the engine values a resumed run without
     /// what it already held or had working. Past that point the fall is a lower bound. Null when
     /// nothing can be measured.
     /// </summary>
@@ -227,7 +227,8 @@ public sealed class StrategyRunMonitoringService(
         IReadOnlyList<StrategyRunObservationDto> activations,
         bool wholeAccount)
     {
-        if (wholeAccount || activations.Count == 0 || activations[0].ResumesRun)
+        if (wholeAccount || activations.Count == 0 || activations[0].ResumesRun ||
+            activations[0].PreviousActivationId is not null)
             return null;
 
         decimal amount = 0m, fraction = 0m;
@@ -236,6 +237,11 @@ public sealed class StrategyRunMonitoringService(
         for (var index = 0; index < activations.Count; index++)
         {
             var last = activations[index];
+            // An activation the run record names and nothing observed could have lost anything.
+            if (index > 0 && !activations.Take(index).Any(earlier =>
+                string.Equals(earlier.ActivationId, last.PreviousActivationId, StringComparison.Ordinal)))
+                return new Fall(amount, fraction, Complete: false);
+
             // The session's own figure stands even when a day's observation was not written.
             amount = Math.Max(amount, last.MaxDrawdown);
             fraction = Math.Max(fraction, last.MaxDrawdownFraction);
@@ -366,12 +372,15 @@ public sealed class StrategyRunMonitoringService(
         if (running.Status == Tokens.ActivityEnded)
             yield break;
 
-        // A run that was only registered is about to be started; one that was active, or that the
-        // engine declined to start, is expected to be running and is not.
+        // A run that was only registered (Started is what a new run carries) is about to be
+        // started; one that was active, or that the engine declined to start, is expected to be
+        // running and is not.
         if (running.Status == Tokens.ActivityNotLoaded && run.LastLifecycleEvent is not
                 (StrategyRunLifecycleEventType.StartRequested or StrategyRunLifecycleEventType.StopRequested) &&
-            (observations.Count > 0 || run.TerminalStatus == StrategyRunStatus.Running ||
-             run.LastLifecycleEvent == StrategyRunLifecycleEventType.ActivationDeferred))
+            (observations.Count > 0 || run.LastActivationId is not null || run.TerminalStatus == StrategyRunStatus.Paused ||
+             run.LastLifecycleEvent is StrategyRunLifecycleEventType.Activated or StrategyRunLifecycleEventType.Recovered or
+                 StrategyRunLifecycleEventType.Resumed or StrategyRunLifecycleEventType.Suspended or
+                 StrategyRunLifecycleEventType.ActivationDeferred))
         {
             yield return new StrategyRunMonitoringFindingDto(Tokens.FindingNotLoaded, Tokens.SeverityReview,
                 "The run is open and is not running.",
@@ -379,7 +388,10 @@ public sealed class StrategyRunMonitoringService(
             yield break;
         }
 
-        if (running.Status == Tokens.ActivityPaused || run.TerminalStatus == StrategyRunStatus.Paused)
+        // The run record holds only its latest state. For an earlier moment it says something only
+        // when nothing has happened to the run since.
+        var stateKnown = readNow || run.LifecycleEventAtUtc <= now;
+        if (running.Status == Tokens.ActivityPaused || (stateKnown && run.TerminalStatus == StrategyRunStatus.Paused))
             yield break;
 
         DateTimeOffset?[] signs =
@@ -387,7 +399,7 @@ public sealed class StrategyRunMonitoringService(
             running.LastMarketEventAt,
             running.ActivationStartedAt,
             // Nothing is processed during a pause, so the silence starts when the run was resumed.
-            run.LastLifecycleEvent == StrategyRunLifecycleEventType.Resumed ? run.LifecycleEventAtUtc : null,
+            stateKnown && run.LastLifecycleEvent == StrategyRunLifecycleEventType.Resumed ? run.LifecycleEventAtUtc : null,
             observations.Count == 0 ? null : observations.Max(static observation => observation.LastMarketEventAt ?? observation.ActivationStartedAt)
         ];
         // Without an engine to ask and without an observation there is no sign to date from.
@@ -400,7 +412,7 @@ public sealed class StrategyRunMonitoringService(
             yield return new StrategyRunMonitoringFindingDto(Tokens.FindingNoRecentActivity, Tokens.SeverityReview,
                 "The run is open and has shown no activity for several weekdays.",
                 string.Create(CultureInfo.InvariantCulture,
-                    $"The last sign of it is from {lastSign.UtcDateTime:yyyy-MM-dd}, and {silent} whole weekdays have passed since. Check its market data feed{(readNow && running.Status == Tokens.ActivityActive ? "" : " and whether its host is running")}. An exchange holiday is counted as a weekday."));
+                    $"The last sign of it is from {lastSign.UtcDateTime:yyyy-MM-dd}, and {silent} whole weekdays have passed since. Check its market data feed{(readNow && running.Status == Tokens.ActivityActive ? "" : " and whether its host is running")}. An exchange holiday is counted as a weekday.{(stateKnown ? "" : " Whether the run was paused at that moment is not retained.")}"));
         }
     }
 
@@ -442,7 +454,7 @@ public sealed class StrategyRunMonitoringService(
             yield return Note(Tokens.FindingToleranceUnmeasured, "The loss tolerance cannot be read against this run.",
                 reading.WholeAccount
                     ? "The run's equity is its whole financial account's, so a fall in it is not this run's own."
-                    : "The run was restarted with open positions or orders, or did not end in order, and the engine's figures after that do not include them.");
+                    : "The run was restarted with open positions or orders, did not end in order, or has an activation with no observation, so the engine's later figures can leave holdings or losses out.");
         }
 
         if (reading.Tolerance is { PlannedCapital: { } planned, RunCapital: { } capital } && planned != capital)

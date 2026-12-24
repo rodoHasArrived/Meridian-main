@@ -124,6 +124,49 @@ public sealed class StrategyRunMonitoringTests : IDisposable
         Expect(reading, "max-drawdown", 0.10m, Comparison.ReadingAbove);
     }
 
+    [Fact]
+    public async Task ActivationWithNoObservation_LeavesTheToleranceUnread_NotNotPassed()
+    {
+        // a2 is named by the run record and nothing of it was retained; it could have lost anything.
+        var run = await DeployAsync(lossTolerance: 80_000m);
+        await ObserveAsync(run, "a1", Day(2), Tokens.ObservationEnded, Day(6), 1, fills: 10, fall: 0.01m);
+        await ObserveAsync(run, "a3", Day(16), day: Day(20), sequence: 1, fills: 10, fall: 0.01m, resumes: true, previous: "a2");
+
+        var reading = (await _monitoring.GetAsync(run, Scope))!;
+
+        reading.Tolerance.Exceeded.Should().BeNull();
+        Measure(reading, "max-drawdown").Observed.Should().BeNull();
+        Codes(reading).Should().Contain(Tokens.FindingToleranceUnmeasured);
+    }
+
+    [Theory]
+    [InlineData(StrategyRunLifecycleEventType.Suspended, true)]
+    [InlineData(StrategyRunLifecycleEventType.Activated, true)]
+    [InlineData(StrategyRunLifecycleEventType.Started, false)] // a new run that is about to be launched
+    public async Task RunActiveBeforeObservationsWereKept_IsReportedWhenItIsNotRunning(StrategyRunLifecycleEventType last, bool reported)
+    {
+        await SeedAsync(Running("paper-1") with { LastLifecycleEvent = last });
+
+        Codes((await _monitoring.GetAsync("paper-1", Scope))!).Contains(Tokens.FindingNotLoaded).Should().Be(reported);
+    }
+
+    [Fact]
+    public async Task AsOf_IsNotChangedByAPauseThatCameLater()
+    {
+        // Silent since Friday 6 November; paused on the 18th. On the 12th that was not yet so.
+        await SeedAsync(Running("paper-1") with
+        {
+            LastLifecycleEvent = StrategyRunLifecycleEventType.Paused,
+            TerminalStatus = StrategyRunStatus.Paused,
+            LifecycleEventAtUtc = At(2026, 11, 18, 12)
+        });
+        await ObserveAsync("paper-1", "a1", Day(2), day: Day(6), sequence: 1, fills: 10);
+
+        var before = (await _monitoring.GetAsync("paper-1", Scope, At(2026, 11, 12, 12)))!;
+        before.Findings.Single(finding => finding.Code == Tokens.FindingNoRecentActivity).Detail.Should().Contain("paused at that moment is not retained");
+        Codes((await _monitoring.GetAsync("paper-1", Scope, At(2026, 11, 19, 12)))!).Should().NotContain(Tokens.FindingNoRecentActivity);
+    }
+
     [Theory]
     [InlineData(Tokens.ObservationEnded, 1, 0)] // ended in order while it held a position
     [InlineData(Tokens.ObservationEnded, 0, 1)] // left an order working, which could fill unseen
@@ -434,7 +477,7 @@ public sealed class StrategyRunMonitoringTests : IDisposable
     private Task ObserveAsync(
         string runId, string activation, DateOnly activated, string kind = Tokens.ObservationDayClose, DateOnly? day = null,
         int sequence = 1, int fills = 0, decimal fall = 0m, decimal equity = Capital, int open = 0,
-        bool resumes = false, bool wholeAccount = false, int? placed = null, int refused = 0, int working = 0)
+        bool resumes = false, bool wholeAccount = false, int? placed = null, int refused = 0, int working = 0, string? previous = null)
     {
         var session = day ?? activated;
         var opened = kind == Tokens.ObservationOpened;
@@ -446,7 +489,8 @@ public sealed class StrategyRunMonitoringTests : IDisposable
             MaxDrawdown: Capital * fall, MaxDrawdownFraction: fall, OpenPositions: open,
             FillCount: fills, TradedNotional: fills * 50_000m, FillPrincipal: fills * 50_000m, Commissions: fills * 10m,
             FillsWithReportedCommission: fills, EventsProcessed: opened ? 0 : 1_000, LastMarketEventAt: opened ? null : lastEvent,
-            OrdersPlaced: placed ?? fills, OrdersRefused: refused, OrdersAwaitingApproval: 0, OrdersWorking: working));
+            OrdersPlaced: placed ?? fills, OrdersRefused: refused, OrdersAwaitingApproval: 0, OrdersWorking: working,
+            PreviousActivationId: previous ?? (resumes ? "a1" : null)));
     }
 
     private async Task SeedAsync(params StrategyRunEntry[] runs)

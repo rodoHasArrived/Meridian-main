@@ -94,7 +94,8 @@ internal sealed partial class LiveStrategyRunSession
                 _ordersPlaced,
                 _ordersRefused,
                 awaitingApproval,
-                Math.Max(0, _ordersByClientId.Count - awaitingApproval));
+                Math.Max(0, _ordersByClientId.Count - awaitingApproval),
+                _run.LastActivationId);
 
             _observationWriter ??= Task.Run(() => WriteObservationsAsync(store));
             _pendingObservations.Writer.TryWrite(observation);

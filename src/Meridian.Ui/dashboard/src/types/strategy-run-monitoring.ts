@@ -51,6 +51,8 @@ export interface StrategyRunObservation {
   ordersRefused: number;
   ordersAwaitingApproval: number;
   ordersWorking: number;
+  /** The activation the run record names before this one. */
+  previousActivationId?: string | null;
 }
 
 /** The run's largest measured fall beside the tolerance it was approved under. Null is not stated or not measured, never zero. */
