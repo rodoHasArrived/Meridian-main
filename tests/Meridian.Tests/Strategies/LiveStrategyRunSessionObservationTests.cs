@@ -84,7 +84,9 @@ public sealed class LiveStrategyRunSessionObservationTests : IDisposable
         (close.FillCount, close.TradedNotional, close.OpenPositions, close.OrdersPlaced, close.OrdersRefused).Should().Be((1, 100_000m, 1, 1, 0));
         close.SessionDate.Should().Be(DateOnly.FromDateTime(_firstDay.UtcDateTime));
         running.Tolerance.Should().Be(new StrategyRunToleranceReadingDto(
-            draft.DraftId, 1, 8_500m, "USD", 100_000m, 100_000m, 10_000m, Exceeded: true));
+            draft.DraftId, 1, 8_500m, "USD", 100_000m, 100_000m, 10_000m, Exceeded: true,
+            OnExceeded: StrategyDeploymentDraftTokens.LossToleranceActionWarn));
+        running.Findings[0].Detail.Should().Contain("Nothing was stopped: the draft asks for a warning only");
 
         var item = (await queue.GetAsync(Scope)).Items.Single(candidate => candidate.RunId == runId);
         item.State.Should().Be(Queue.StateRunningAttention);

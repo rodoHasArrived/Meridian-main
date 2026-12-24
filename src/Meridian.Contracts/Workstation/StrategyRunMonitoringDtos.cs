@@ -6,7 +6,7 @@ public static class StrategyRunMonitoringTokens
     /// <summary>The trading engine of this host is running the strategy.</summary>
     public const string ActivityActive = "active";
 
-    /// <summary>An operator paused the run. It evaluates nothing until it is resumed.</summary>
+    /// <summary>The run was paused, by an operator or because its draft asks for it. It evaluates nothing until it is resumed.</summary>
     public const string ActivityPaused = "paused";
 
     /// <summary>The run has no recorded end and this host's trading engine is not running it.</summary>
@@ -50,6 +50,12 @@ public static class StrategyRunMonitoringTokens
     public const string FindingNoResearch = "no-research";
     public const string FindingToleranceNotStated = "tolerance-not-stated";
     public const string FindingToleranceUnmeasured = "tolerance-unmeasured";
+
+    /// <summary>What the run was approved under cannot be read, so a tolerance it stated is not applied.</summary>
+    public const string FindingApprovalUnreadable = "approval-unreadable";
+
+    /// <summary>The draft asks for a pause when the tolerance is passed, and the fall cannot be measured.</summary>
+    public const string FindingPauseCannotAct = "pause-cannot-act";
     public const string FindingCapitalDiffers = "capital-differs";
     public const string FindingRestarted = "restarted";
 
@@ -159,6 +165,10 @@ public sealed record StrategyRunMonitoringFindingDto(
 /// <param name="RunCapital">The capital the run's first observed activation began with.</param>
 /// <param name="MaxDrawdown">Largest measured fall from a peak between day closes, as an amount.</param>
 /// <param name="Exceeded">Null when the comparison could not be made.</param>
+/// <param name="OnExceeded">
+/// What the draft chose for a passed tolerance: <see cref="StrategyDeploymentDraftTokens.LossToleranceActionWarn"/> or
+/// <see cref="StrategyDeploymentDraftTokens.LossToleranceActionPause"/>. Null when no tolerance is stated.
+/// </param>
 public sealed record StrategyRunToleranceReadingDto(
     string? DraftId,
     int? DraftRevision,
@@ -167,7 +177,8 @@ public sealed record StrategyRunToleranceReadingDto(
     decimal? PlannedCapital,
     decimal? RunCapital,
     decimal? MaxDrawdown,
-    bool? Exceeded);
+    bool? Exceeded,
+    string? OnExceeded = null);
 
 /// <summary>
 /// A paper or live run as its retained observations describe it: what it did, beside the backtest

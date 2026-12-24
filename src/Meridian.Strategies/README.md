@@ -117,7 +117,10 @@ an activation begins, at each day close and when it ends: cumulative fills, trad
 largest fall and refused orders. `StrategyRunMonitoringService` reads them beside the parent backtest and
 the loss tolerance of the cited deployment draft, and `StrategyRunReviewQueueService` lists the open runs
 whose findings no later review has answered. An observation is monitoring evidence: a failed write is
-logged and never fails the run, and no order check, promotion or ledger reads one. Details and limits:
+logged and never fails the run, and no order check, promotion or ledger reads one. When the cited draft
+asks for it (`lossToleranceAction: pause`; the default is `warn`), `StrategyLossTolerancePauseWorker`
+pauses a run that passed its tolerance through `StrategyLifecycleManager`, leaves its orders and positions
+alone, and never resumes it. Details and limits:
 [strategy lifecycle assessment](../../docs/engineering/strategy-lifecycle-assessment.md#monitoring-a-run-while-it-runs).
 
 The journal is evidence about the run. It grants no authority over a governed accounting book.

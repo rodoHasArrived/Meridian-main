@@ -13,6 +13,10 @@ internal sealed partial class LiveStrategyRunSession
     /// <summary>How long an ended session waits for its captured observations to be written.</summary>
     private static readonly TimeSpan ObservationDrainTimeout = TimeSpan.FromSeconds(5);
 
+    // An observation is added once under its identifier, so writing one again cannot count it twice.
+    private static readonly TimeSpan FirstObservationRetry = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan LongestObservationRetry = TimeSpan.FromMinutes(1);
+
     // One entry per day close, so the queue stays small however slow the store is.
     private readonly Channel<StrategyRunObservationDto> _pendingObservations =
         Channel.CreateUnbounded<StrategyRunObservationDto>(new UnboundedChannelOptions { SingleReader = true });
@@ -21,6 +25,7 @@ internal sealed partial class LiveStrategyRunSession
 
     private readonly string _activationId = Guid.NewGuid().ToString("N");
     private IStrategyRunObservationStore? _observations;
+    private StrategyRunObservationSignal? _observationSignal;
     private bool _resumesRun;
     private int _observationSequence;
     private int _ordersPlaced;
@@ -28,8 +33,15 @@ internal sealed partial class LiveStrategyRunSession
     private long _marketEventsSeen;
     private long _lastMarketEventUtcTicks;
 
-    /// <summary>Retains this run's observations in <paramref name="store"/>. Set before execution starts.</summary>
-    internal void SetObservationStore(IStrategyRunObservationStore? store) => _observations = store;
+    /// <summary>
+    /// Retains this run's observations in <paramref name="store"/> and says so on
+    /// <paramref name="signal"/>. Set before execution starts.
+    /// </summary>
+    internal void SetObservationStore(IStrategyRunObservationStore? store, StrategyRunObservationSignal? signal = null)
+    {
+        _observations = store;
+        _observationSignal = signal;
+    }
 
     /// <summary>What the session is doing now. Safe to call from any thread.</summary>
     internal StrategyRunActivity ReadActivity() =>
@@ -109,22 +121,42 @@ internal sealed partial class LiveStrategyRunSession
     }
 
     /// <summary>
-    /// Writes captured observations in order. A failure is logged and never reaches the run: an
-    /// observation is monitoring evidence, and the run's own journal and result do not depend on it.
+    /// Writes captured observations in order. A failure is logged, tried again until the session
+    /// ends, and never reaches the run: the run's own journal and result do not depend on it, but a
+    /// pause its draft asks for does.
     /// </summary>
     private async Task WriteObservationsAsync(IStrategyRunObservationStore store)
     {
         await foreach (var observation in _pendingObservations.Reader.ReadAllAsync().ConfigureAwait(false))
         {
-            try
+            var wait = FirstObservationRetry;
+            while (true)
             {
-                await store.AppendAsync(observation, _observationWritesStopped.Token).ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex,
-                    "Run {RunId} could not retain its observation for {SessionDate}; the run continues without it.",
-                    _run.RunId, observation.SessionDate);
+                try
+                {
+                    await store.AppendAsync(observation, _observationWritesStopped.Token).ConfigureAwait(false);
+                    // An activation that ended has nothing left to pause.
+                    if (observation.Kind is StrategyRunMonitoringTokens.ObservationOpened or StrategyRunMonitoringTokens.ObservationDayClose)
+                        _observationSignal?.Retained(observation.RunId);
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex,
+                        "Run {RunId} could not retain its observation for {SessionDate}; the run continues without it.",
+                        _run.RunId, observation.SessionDate);
+                }
+
+                try
+                {
+                    await Task.Delay(wait, _observationWritesStopped.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+
+                wait = TimeSpan.FromTicks(Math.Min(wait.Ticks * 2, LongestObservationRetry.Ticks));
             }
         }
     }
