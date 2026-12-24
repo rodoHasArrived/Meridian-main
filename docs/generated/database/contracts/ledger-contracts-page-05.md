@@ -342,7 +342,7 @@ classDiagram
         +DateOnly FirstRunOn
         +string Kind
         +DateOnly? LastRunOn
-        +string ScheduleId
+        +bool MonthEnd
     }
     class Meridian_Contracts_Ledger_FundFeeTermsDto["FundFeeTermsDto"] {
         +decimal? AnnualAmount
