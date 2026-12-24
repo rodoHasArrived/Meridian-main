@@ -827,8 +827,7 @@ def _explained_by_tests(step: dict, report: dict) -> bool:
     """A test step needs no log excerpt when its own job's artifact already lists the failed tests."""
     prefixes = tuple(prefix for job, prefix in JOB_ARTIFACTS if job == _job_name(step))
     return bool(prefixes) and bool(re.search(r"\btests?\b", step["name"], re.IGNORECASE)) and any(
-        PurePosixPath(str(test["source"]).replace("\\", "/")).name.startswith(prefixes)
-        or str(test["source"]).startswith(prefixes) for test in report["tests"])
+        str(test["source"]).startswith(prefixes) for test in report["tests"])
 
 
 def _step_diagnostic(log: str, step: dict, known: frozenset[str], *, failed_only: bool = False) -> dict | None:
@@ -858,6 +857,9 @@ def explain_steps(report: dict, client, root: Path, jobs: list[dict], cache_dir:
                 _attach(step, found, root, profile_cache)
 
 
+MAX_COMPARED_TESTS = 25
+
+
 def compare_runs(report: dict, client, root: Path, limit: int) -> dict:
     """Look for this run's failures in recent failed runs of main and other branches."""
     triage = _triage()
@@ -879,12 +881,16 @@ def compare_runs(report: dict, client, root: Path, limit: int) -> dict:
         jobs = (client.get(f"{base}/runs/{other['id']}/jobs?per_page=100") or {}).get("jobs", [])
         others.append((other, {j["name"]: j for j in jobs if j.get("conclusion") == "failure"}))
 
+    logs: dict[int, str | None] = {}
+
     def log_of(other: dict, job: dict) -> str:
-        try:
-            return cached_job_log(client, root / CACHE_RELATIVE / str(other["id"]), job)
-        except GitHubUnavailable as exc:
-            report["warnings"].append(str(exc))
-            return ""
+        if job["id"] not in logs:
+            try:
+                logs[job["id"]] = cached_job_log(client, root / CACHE_RELATIVE / str(other["id"]), job)
+            except GitHubUnavailable as exc:
+                report["warnings"].append(str(exc))
+                logs[job["id"]] = None
+        return logs[job["id"]] or ""
 
     def add(label: str, job_names: list[str], examine) -> None:
         matches, related = [], 0
@@ -895,8 +901,12 @@ def compare_runs(report: dict, client, root: Path, limit: int) -> dict:
                                 "createdAt": other.get("created_at"), "url": other.get("html_url")})
             elif "different" in found:
                 related += 1
-        rows.append({"failure": label, "verdict": triage.verdict(matches, main, run.get("headBranch"), related),
-                     "matches": matches, "sameCheckOtherCause": related})
+        result = triage.verdict(matches, main, run.get("headBranch"), related)
+        unread = any(name in failed_jobs and logs.get(failed_jobs[name]["id"], "") is None
+                     for _, failed_jobs in others for name in job_names)
+        if not matches and (unread or not others):
+            result = "not-compared"  # absence is evidence only when every relevant log was read
+        rows.append({"failure": label, "verdict": result, "matches": matches, "sameCheckOtherCause": related})
 
     def clean(line: str) -> str:
         return _RUNNER_ROOT.sub("", triage.strip_line(line))
@@ -914,7 +924,9 @@ def compare_runs(report: dict, client, root: Path, limit: int) -> dict:
         return set(evidence["staleFiles"])
 
     rows: list[dict] = []
-    for test in report["tests"]:
+    if len(report["tests"]) > MAX_COMPARED_TESTS:
+        report["warnings"].append(f"Compared the first {MAX_COMPARED_TESTS} of {len(report['tests'])} failed tests.")
+    for test in report["tests"][:MAX_COMPARED_TESTS]:
         names = [job for job, prefix in JOB_ARTIFACTS if str(test["source"]).startswith(prefix)] \
             or (["verify-browser"] if test["kind"] == "browser" else ["verify-dotnet", "integration-gate"])
         add(test["testName"], names, lambda other, job, test=test: triage.compare_test(log_of(other, job), test, clean))
@@ -961,6 +973,7 @@ def render_comparison(comparison: dict, run: dict | None) -> list[str]:
                                   "(shared base, date-dependent test or flake).",
         "same-check-other-cause": "The same check failed elsewhere for a different reason. Treat this one as this branch's failure.",
         "only-here": "Not seen in the runs compared. Treat it as this branch's failure.",
+        "not-compared": "No failed run to compare with, or a log could not be read (see warnings). This says nothing either way.",
         "not-comparable": "Its output does not name what failed, so it was not compared.",
     }
     for row in comparison["rows"]:

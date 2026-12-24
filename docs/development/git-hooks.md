@@ -182,7 +182,8 @@ These checks read the working tree, so push from a clean checkout. See the
 [CI ratchet fixes](../ai/ai-known-errors.md#ai-20261130-ci-ratchets-trip-on-first-push).
 
 The hook compares the pushed tree with the regeneration stamp for those same paths. Run
-`python build/python/cli/buildctl.py regen --fix`, commit the reviewed outputs with your change,
+`python build/python/cli/buildctl.py regen --fix` (after `npm ci` in the root and the dashboard; it stops at
+once and names the command when their packages are missing), commit the reviewed outputs with your change,
 and run `make verify-fast` or the touched lane before pushing.
 
 To explicitly override all local pre-push validation for a push, set

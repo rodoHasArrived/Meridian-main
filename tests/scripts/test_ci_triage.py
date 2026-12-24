@@ -252,6 +252,14 @@ class ExplainAndCompareTests(unittest.TestCase):
         row, _ = self.compare("success", size_log(file="src/Else.cs"), size_log(file="src/Else2.cs"))
         self.assertEqual(row["verdict"], "same-check-other-cause")
 
+    def test_unreadable_logs_do_not_blame_the_branch(self):
+        client = FakeClient({100: size_log(), 110: size_log(file="src/Else.cs")})  # run 12's log is gone
+        report = self.report(client)
+        report["comparison"] = ci.compare_runs(report, client, self.root, 12)
+        self.assertEqual(report["comparison"]["rows"][0]["verdict"], "not-compared")
+        self.assertIn("says nothing either way", "\n".join(ci.render(report)))
+        self.assertTrue(any("log expired" in w for w in report["warnings"]))
+
     def test_stale_files_are_named_from_the_artifact(self):
         evidence = ci._empty_evidence()
         ci._add_member(evidence, "stale-patch", "generated-repair.patch",

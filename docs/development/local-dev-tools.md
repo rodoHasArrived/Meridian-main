@@ -399,6 +399,7 @@ Failed steps:
   | `same-check-other-cause` | The same check failed elsewhere for another reason, as a ratchet does: yours |
   | `only-here` | Not seen in the runs compared: yours |
   | `not-comparable` | The output does not name what failed |
+  | `not-compared` | No failed run to compare with, or a log could not be read: no conclusion |
 
   "The same way" means the same test with the same first message line, the same compiler error, or a
   finding or stale file with the same name. It shows where a failure was seen, not its cause.
