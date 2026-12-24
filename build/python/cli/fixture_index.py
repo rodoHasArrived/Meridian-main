@@ -168,6 +168,40 @@ def _consumer_needles(fixture: FixtureSet) -> list[str]:
     return sorted(needles)
 
 
+# Every byte that cannot be part of a file name becomes a space, "/" and "\\" included.
+_NAME_BYTES = frozenset(b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-")
+_SEPARATE = bytes(value if value in _NAME_BYTES else 0x20 for value in range(256))
+
+
+def _may_name_a_fixture(needles: set[str], pairs: list[tuple[str, str]]):
+    """A fast test that is true for every file the exact matching below can match, and few others.
+
+    Exact matching splits each file into tokens in Python, which took 10 s over the 160 MB of source
+    here. This test only compares the file's names, found with two C-level passes, with the wanted ones.
+    """
+    if not all(name.isascii() for name in [*needles, *(part for pair in pairs for part in pair)]):
+        return lambda data: True
+    # A needle such as "golden/onboarding" is two names here; both must be present.
+    joined = {tuple(name.split("/")) for name in needles if "/" in name} | set(pairs)
+    wanted_pairs = [tuple(part.encode() for part in pair) for pair in joined]
+    single = {name.encode() for name in needles if "/" not in name}
+
+    # Exact matching also drops one extension: Load("x.v2") names the fixture x. Most names recur in
+    # many files, so each is examined once.
+    examined: set[bytes] = set()
+    extended: set[bytes] = set()
+
+    def test(data: bytes) -> bool:
+        names = set(data.translate(_SEPARATE).split())
+        new = names - examined
+        examined.update(new)
+        extended.update(name for name in new if name.rpartition(b".")[0] in single)
+        return (not single.isdisjoint(names) or not extended.isdisjoint(names)
+                or any(first in names and second in names for first, second in wanted_pairs))
+
+    return test
+
+
 def attach_consumers(root: Path, sets: list[FixtureSet]) -> None:
     """Record files that name a set by path, by file name, or by quoted path segments."""
     owners: dict[str, list[FixtureSet]] = {}
@@ -180,18 +214,22 @@ def attach_consumers(root: Path, sets: list[FixtureSet]) -> None:
     fixture_files = {f for s in sets for f in s.files}
     token_pattern = re.compile(r"[\w.\-/]+")
     quoted_pattern = re.compile(r"\"([^\"\n]{1,120})\"")
+    may_match = _may_name_a_fixture(set(owners), [(parent, leaf) for parent, leaf, _ in segment_pairs])
     for directory, _, filenames in _walk(root, ("tests", "src", "scripts", "build")):
         for filename in filenames:
+            if os.path.splitext(filename)[1].lower() not in CONSUMER_SUFFIXES:
+                continue
             path = directory / filename
-            if path.suffix.lower() not in CONSUMER_SUFFIXES:
+            try:
+                data = path.read_bytes()
+            except OSError:
+                continue
+            if not may_match(data):
                 continue
             relative = _rel(root, path)
             if relative in fixture_files:
                 continue
-            try:
-                text = path.read_text(encoding="utf-8", errors="replace")
-            except OSError:
-                continue
+            text = data.decode("utf-8", errors="replace")
             text = text.replace("\\\\", "/").replace("\\", "/")
             matched: dict[int, FixtureSet] = {}
             for token in set(token_pattern.findall(text)):
