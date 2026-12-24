@@ -89,7 +89,7 @@ public sealed partial class BankJournalDraftTests
                 // Two equal invoices. A check written for one of them clears eleven days later.
                 Accrue(s, 40m);
                 Accrue(s, 40m, daysBefore: 30);
-                PayByHand(s, 40m, daysBefore: 11);
+                PayByHand(s, 40m, daysBefore: 11, reference: "settlement:fund:management-fee:20260520");
                 break;
             case "no account":
                 Accrue(s, 100m, account: LedgerAccounts.ManagementFeePayableFor("fund"));
@@ -109,11 +109,10 @@ public sealed partial class BankJournalDraftTests
         var entity = Guid.NewGuid();
         s.H.Entities[s.H.Bank.AccountId] = entity;
         Accrue(s, 40m, daysBefore: 60);
-        Accrue(s, 40m, daysBefore: 50);
         var open = Accrue(s, 40m, daysBefore: 20, entity: entity);
         Accrue(s, 40m, account: LedgerAccounts.ManagementFeePayableFor("fund"));
         PayByHand(s, 40m, daysBefore: 31);
-        PayByHand(s, 40m, daysBefore: 3, transactionId: "another-bank-line");
+        PayByHand(s, 40m, daysBefore: 3, entity: Guid.NewGuid());
 
         var option = (await DepositProposalAsync(s)).Settlements!.Should().ContainSingle("the fee has no chart account, which does not hold up the rest").Subject;
         option.Id.Should().Contain(open.ToString("D"));
@@ -249,16 +248,17 @@ public sealed partial class BankJournalDraftTests
     }
 
     /// <summary>Posts a cash payment the way a person enters it: no accrual, no bank account and no fund on the payable.</summary>
-    private static void PayByHand(Scenario s, decimal amount, int daysBefore, string? transactionId = null)
+    private static void PayByHand(Scenario s, decimal amount, int daysBefore, string? reference = null, Guid? entity = null)
     {
         var id = Guid.NewGuid();
         var date = s.H.Booking.AddDays(-daysBefore);
         var at = new DateTimeOffset(date.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
         s.Posted.Add(new(new JournalEntry(id, at, "Check",
         [
-            new LedgerEntry(Guid.NewGuid(), id, at, new LedgerAccount("Accrued Expenses Payable", LedgerAccountType.Liability), amount, 0m, "Check"),
+            new LedgerEntry(Guid.NewGuid(), id, at, new LedgerAccount("Accrued Expenses Payable", LedgerAccountType.Liability), amount, 0m, "Check",
+                entity is { } id2 ? new LedgerLineDimensionSet(EntityId: id2.ToString("D")) : null),
             new LedgerEntry(Guid.NewGuid(), id, at, new LedgerAccount("Cash", LedgerAccountType.Asset), 0m, amount, "Check")
-        ], new JournalEntryMetadata(EffectiveDate: date, SettlementReference: transactionId)), s.H.Item.LedgerBookId!.Value, Guid.NewGuid(), Guid.NewGuid(), null, 1, at));
+        ], new JournalEntryMetadata(EffectiveDate: date, SettlementReference: reference)), s.H.Item.LedgerBookId!.Value, Guid.NewGuid(), Guid.NewGuid(), null, 1, at));
     }
 
     private static async Task<PrepareReconciliationBreakAdjustmentRequest> PaymentRequestAsync(Scenario s, string settlementId) =>

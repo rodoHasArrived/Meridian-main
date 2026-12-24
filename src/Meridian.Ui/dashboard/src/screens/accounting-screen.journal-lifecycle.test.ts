@@ -10,9 +10,16 @@ function rejectReason(status: string, code: string) {
   return buildManualJournalLifecycleCommands(draft, null).find((command) => command.action === "Reject")?.disabledReason;
 }
 
-describe("rejecting a draft whose bank transaction is already recorded", () => {
-  it.each(["Draft", "NeedsFix", "Approved"])("allows it from %s", (status) => {
-    expect(rejectReason(status, "manual-je.bank-movement-duplicate")).toBeNull();
+describe("rejecting a bank draft that can no longer be posted", () => {
+  it.each(["Draft", "NeedsFix", "Approved"].flatMap((status) => [
+    "manual-je.bank-movement-duplicate",
+    "manual-je.capital-authority-required",
+    "manual-je.bank-payable-changed",
+    "manual-je.bank-payable-entity",
+    "manual-je.bank-loan-changed",
+    "manual-je.bank-loan-entity"
+  ].map((code) => [status, code])))("allows it from %s with %s", (status, code) => {
+    expect(rejectReason(status, code)).toBeNull();
   });
 
   it("still requires submission for any other problem", () => {

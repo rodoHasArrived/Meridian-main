@@ -477,17 +477,19 @@ The unpaid amount comes from posted journals: the accrual, its linked payments a
 any reversals. A payment journal that names no accrual, such as one entered by
 hand, reduces the oldest accrual on that account first. A hand entry often leaves
 the fund off the payable account. It then counts against any accrual with the
-same account name. Posting checks the unpaid
-amount again and refuses to pay more than is owed. If a draft can no longer be
+same account name. If the entry and an accrual both name a legal entity, it counts
+against that entity's accruals first and never against another's. Posting checks
+the unpaid amount again, also when you reverse a reversal or rebook a payment, and refuses to pay more than is owed. If a draft can no longer be
 posted for that reason, another person can reject it as it stands, and you can
 choose again.
 
-If a posted cash payment of the same amount names no accrual and is dated within
-25 days of the bank booking date, the case is blocked because it may be the same
-cash, such as a check that cleared late. If it is the same payment, do not record
-it again. If the hand entry carries another bank transaction ID as its settlement
-reference, it is treated as a different payment. Otherwise record the second
-payment by hand. Only equal amounts are compared.
+If a posted cash payment names no accrual and is dated within 25 days of the bank
+booking date, the case is blocked when its cash or the payable it cleared equals
+the bank amount. It may be the same cash, such as a check that cleared late. If it
+is the same payment, do not record it again. If it is a different one, record the
+second payment by hand. A different settlement reference does not unblock the
+case, because Meridian fills one in on some hand entries. An entry whose payable
+line names another legal entity is not compared.
 
 If you linked the wrong accrual, submit the draft and have it rejected. The case
 then lists the open accruals again.

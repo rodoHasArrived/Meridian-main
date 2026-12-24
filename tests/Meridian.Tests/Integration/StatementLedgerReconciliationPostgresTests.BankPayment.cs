@@ -63,6 +63,17 @@ public sealed partial class StatementLedgerReconciliationPostgresTests
             error is Npgsql.PostgresException && ((Npgsql.PostgresException)error).SqlState == Npgsql.PostgresErrorCodes.SerializationFailure);
         await services.Journals.Awaiting(store => store.AppendAsync(Payment(100m), ct)).Should().ThrowAsync<LedgerValidationException>();
         (await OpenAsync()).Should().Be(50m);
+        // Reversing a payment frees its amount. Once another payment used it, the reversal cannot be undone.
+        var first = Payment(40m);
+        await services.Journals.AppendAsync(first, ct);
+        var reversal = Reverse(first);
+        await services.Journals.AppendAsync(reversal, ct);
+        var second = Payment(40m);
+        await services.Journals.AppendAsync(second, ct);
+        await services.Journals.Awaiting(store => store.AppendAsync(Rewrite(db.Journal(-40m), null, payable) with
+        { SourceJournalEntryId = reversal.Entry.JournalEntryId }, ct)).Should().ThrowAsync<LedgerValidationException>().WithMessage("*cannot pay it again*");
+        await services.Journals.AppendAsync(Reverse(second), ct);
+        (await OpenAsync()).Should().Be(50m);
         // Entered by hand, the payable carries no fund. It still pays the same accrual, and may be the same cash.
         await services.Journals.AppendAsync(Rewrite(db.Journal(-30m), null, new LedgerAccount(payable.Name, LedgerAccountType.Liability)), ct);
         (await OpenAsync()).Should().Be(20m);
@@ -77,6 +88,10 @@ public sealed partial class StatementLedgerReconciliationPostgresTests
 
         LedgerJournalEntryWrite Payment(decimal amount, LedgerAccount? account = null) => Rewrite(db.Journal(-amount), null, account ?? payable,
             new Dictionary<string, string> { [PayableSettlements.AccrualTag] = accrual.Entry.JournalEntryId.ToString("D") });
+
+        LedgerJournalEntryWrite Reverse(LedgerJournalEntryWrite payment) => Rewrite(db.Journal(40m), payable,
+            payment.Entry.Lines.Single(line => line.Credit > 0m).Account) with
+        { SourceJournalEntryId = payment.Entry.JournalEntryId };
 
         async Task<Exception?> TryAsync(LedgerJournalEntryWrite write)
         {
