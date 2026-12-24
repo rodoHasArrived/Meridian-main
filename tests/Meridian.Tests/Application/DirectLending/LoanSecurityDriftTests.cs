@@ -57,6 +57,27 @@ public sealed class LoanSecurityDriftTests
         report.Loans.Should().OnlyContain(loan => loan.Status == "NotCompared" && loan.Reason != null && loan.Differences.Count == 0);
     }
 
+    [Fact]
+    public async Task FieldsTheSecurityDoesNotState_AreNamed_NeverCountedAsAgreeing()
+    {
+        await LoanAsync("A no reference row", Security("USD", "DirectLoan", null, null, hasReference: false), CurrencyCode.USD, 500m);
+        await LoanAsync("B no spread", Security("USD", "DirectLoan", Maturity, null), CurrencyCode.USD, 500m);
+        await LoanAsync("C no maturity, other spread", Security("USD", "DirectLoan", null, 450m), CurrencyCode.USD, 500m);
+        await LoanAsync("D agrees", Security("USD", "DirectLoan", Maturity, 500m), CurrencyCode.USD, 500m);
+
+        var report = await ReadAsync();
+
+        report.LoansCompared.Should().Be(2, "only C and D were compared far enough to say whether they agree");
+        report.LoansWithDifferences.Should().Be(1);
+        report.LoansNotCompared.Should().Be(2);
+        report.Loans.Select(loan => (loan.FacilityName, loan.Status)).Should().Equal(
+            ("A no reference row", "PartlyCompared"), ("B no spread", "PartlyCompared"), ("C no maturity, other spread", "Differs"));
+        report.Loans[0].Reason.Should().Be("The security states no maturity or spread, so these were not compared.");
+        report.Loans[1].Reason.Should().Be("The security states no spread, so this was not compared.");
+        report.Loans[2].Reason.Should().Be("The security states no maturity, so this was not compared.");
+        report.Loans[2].Differences.Should().ContainSingle().Which.Field.Should().Be("spreadBps");
+    }
+
     [Theory]
     [InlineData(CurrencyCode.USD, "USD", null)]
     [InlineData(CurrencyCode.USD, " usd ", null)]
@@ -69,12 +90,12 @@ public sealed class LoanSecurityDriftTests
 
     private Task<LoanSecurityDriftReportDto> ReadAsync() => LoanSecurityDriftReader.ReadAsync(_loans, _securities, _references, Now);
 
-    private Guid Security(string currency, string assetClass, DateOnly maturity, decimal spreadBps)
+    private Guid Security(string currency, string assetClass, DateOnly? maturity, decimal? spreadBps, bool hasReference = true)
     {
         var id = Guid.NewGuid();
         _securities.GetByIdAsync(id, Arg.Any<CancellationToken>()).Returns(new SecurityDetailDto(id, assetClass, SecurityStatusDto.Active,
             "Linked security", currency, JsonSerializer.SerializeToElement(new { }), JsonSerializer.SerializeToElement(new { }), [], [], 3, Now, null));
-        _references.GetReferenceAsync(id, Arg.Any<CancellationToken>()).Returns(new DirectLoanReferenceDto(id, "Linked security", currency,
+        _references.GetReferenceAsync(id, Arg.Any<CancellationToken>()).Returns(!hasReference ? null : new DirectLoanReferenceDto(id, "Linked security", currency,
             "Borrower", maturity, "SOFR", spreadBps, null, null, null, "LX123456", 3));
         return id;
     }

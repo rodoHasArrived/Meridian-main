@@ -797,6 +797,8 @@ basis points. Only a currency difference has `blocksPosting: true`. Coupon and f
 because the two records do not state one unit for them.
 
 - `loansCompared` counts loans that were checked; loans that agree are counted but not listed.
+- `PartlyCompared` loans showed no difference, but the security does not state every compared field. `reason` names
+  what is missing. They count under `loansNotCompared`, not as agreeing. A `Differs` loan can carry a `reason` too.
 - `NotCompared` loans have no security link, a missing security, or a record that could not be read. They are
   not counted as agreeing.
 - One report covers 1,000 open loans; `truncated` says when there are more. It changes neither record.
