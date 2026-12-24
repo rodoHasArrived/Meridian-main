@@ -2167,6 +2167,10 @@ path-absolute local URL, falling back to `/workstation/`, and refuses requests t
 as cross-site (`Sec-Fetch-Site: cross-site`, or a foreign `Origin` when Fetch Metadata is absent)
 because sign-in is exempt from the CSRF token check.
 
+The global API throttle gives each validated login session user 600 reads per minute and a separate
+120 writes per minute, because one workstation page load issues about 60 reads. API keys and callers
+without a valid session keep 120 requests per minute per key or client address.
+
 The shared mutation and global API throttles accept `MDC_DISABLE_RATE_LIMIT=true` only in an
 explicit Development/Test host outside production, packaged and customer postures. Both resolve
 one shared bypass policy from the final host registrations; absent policy or host environment does
