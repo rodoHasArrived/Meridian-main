@@ -53,6 +53,11 @@ They have no operator route and do not represent a broker's margin.
    same source and currency before treating the gap as a break.
 2. **Check the currency.** Treasury totals are per currency. A missing currency shows as
    `UNSPECIFIED`, not as USD.
+   Treasury and cross-fund totals count a broker account once when it is linked to two fund accounts,
+   and leave paper or test balances out once any real balance exists. A note states what was left out.
+   Broker cash is already net of a margin debit when the broker reports negative cash, so do not take
+   the margin balance off it again. Cross-fund rows give fund accounts and strategy runs side by side
+   and never add them.
 3. **Check the observation time.** Balance snapshots and broker snapshots are the provider's figure
    when it was read. A brokerage sync more than 30 minutes old is `Stale`.
 4. **Compare with the ledger.** Run a cash-balance continuity check through

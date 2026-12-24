@@ -129,7 +129,9 @@ public sealed record FundAccountSummary(
     /// Currency the latest balance observation was reported in, or <see langword="null"/> when the
     /// account has no observation. Cash totals group on this before the account's base currency.
     /// </summary>
-    string? BalanceCurrency = null);
+    string? BalanceCurrency = null,
+    /// <summary>The latest balance was read from an institution's test environment, not from a real account.</summary>
+    bool IsTestBalance = false);
 
 /// <summary>
 /// Banking-focused projection for statement and balance review tabs.

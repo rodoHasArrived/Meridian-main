@@ -95,11 +95,13 @@ public sealed partial class FundOperationsWorkspaceReadServiceTests
         workspace.CashFinancing.Highlights.Should().Contain(
             "Run equity in other currencies (1,150.00 EUR from 1 source(s)) is not converted and is left out of the USD totals.");
 
-        // Account 100 + 400 = 500 and run 1,150 give 1,650. Adding EUR 120 and EUR 1,150 gave 2,920.
+        // The account's 100 + 400 = 500 and the run's own 1,150 are given side by side. Adding them
+        // counted the same money twice whenever a run trades an account that is also listed.
         var company = workspace.Reporting.CrossFundConsolidations!.Single(row => row.ConsolidationId == "cross-fund:company");
-        company.ShadowNav.Should().Be(1_650m);
-        company.TotalCash.Should().Be(850m);
-        company.NetExposure.Should().Be(800m);
+        company.ShadowNav.Should().Be(500m);
+        company.TotalCash.Should().Be(100m);
+        company.NetExposure.Should().Be(400m);
+        company.StrategyRuns.Should().Be(new CrossFundStrategyRunTotalsDto(1, 750m, 400m, 400m, 400m, 0m, 10m, 1_150m));
         company.TotalPnl.Should().Be(10m);
         company.ReadinessSummary.Should().Contain("1,270.00 EUR from 2 source(s)")
             .And.Contain("1 account(s) have no balance observation");
@@ -114,8 +116,9 @@ public sealed partial class FundOperationsWorkspaceReadServiceTests
 
         var euros = await service.GetWorkspaceAsync(new FundOperationsWorkspaceQuery(fundProfileId, AsOf: asOf, Currency: "EUR"));
         // The dollar run declares no ledger currency, so it keeps counting in whatever is requested.
-        euros.Reporting.CrossFundConsolidations!.Single(row => row.ConsolidationId == "cross-fund:company")
-            .ShadowNav.Should().Be(120m + 1_150m + 1_150m);
+        var euroCompany = euros.Reporting.CrossFundConsolidations!.Single(row => row.ConsolidationId == "cross-fund:company");
+        euroCompany.ShadowNav.Should().Be(120m);
+        euroCompany.StrategyRuns!.ShadowNav.Should().Be(1_150m + 1_150m);
     }
 
     private static StrategyRunEntry InLedgerCurrency(StrategyRunEntry run, string currency)

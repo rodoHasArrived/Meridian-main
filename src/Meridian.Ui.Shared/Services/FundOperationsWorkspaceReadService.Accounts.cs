@@ -145,7 +145,8 @@ public sealed partial class FundOperationsWorkspaceReadService
                 StructureLabel: BuildStructureLabel(account),
                 WorkflowLabel: BuildWorkflowLabel(account),
                 ReportedPendingSettlement: TreasuryCashBasis.ReportedSettlement(latestSnapshot),
-                BalanceCurrency: latestSnapshot is null ? null : TreasuryCashBasis.NormalizeCurrency(latestSnapshot.Currency));
+                BalanceCurrency: latestSnapshot is null ? null : TreasuryCashBasis.NormalizeCurrency(latestSnapshot.Currency),
+                IsTestBalance: string.Equals(latestSnapshot?.Source, BankBalanceEvidence.ValidatedPlaidTestSource, StringComparison.OrdinalIgnoreCase));
 
             projections.Add(new AccountWorkspaceProjection(summary, latestSnapshot, account.FundId,
                 reconciliationRuns, reconciliationResults));
@@ -250,6 +251,8 @@ public sealed partial class FundOperationsWorkspaceReadService
         CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
+        var scope = await TreasuryAccountScope.ResolveAsync(accounts, brokerageSync, ct).ConfigureAwait(false);
+        accounts = scope.Counted;
         var cashBasis = TreasuryCashBasis.Build(accounts, currency);
         decimal? financing = 0m;
         var realized = 0m;
@@ -291,6 +294,7 @@ public sealed partial class FundOperationsWorkspaceReadService
                     ? "No financing costs have been recorded for the current fund scope."
                     : $"Financing costs total {financing:C2} across linked runs."
         };
+        highlights.AddRange(scope.Notes);
         highlights.AddRange(cashBasis.Highlights);
         if (runScope.DescribeExcluded("Run equity", static portfolio => portfolio.TotalEquity) is { } excludedRuns)
         {
@@ -303,11 +307,7 @@ public sealed partial class FundOperationsWorkspaceReadService
         {
             var marginAccounts = new List<TreasuryMarginAccount>();
             foreach (var account in accounts.Where(static account => TreasuryMarginBasis.CanCarryMargin(account.AccountType)))
-            {
-                ct.ThrowIfCancellationRequested();
-                var state = await brokerageSync.GetReportedAccountStateAsync(account.AccountId, ct).ConfigureAwait(false);
-                marginAccounts.Add(new TreasuryMarginAccount(account.AccountId, account.BaseCurrency, state));
-            }
+                marginAccounts.Add(new TreasuryMarginAccount(account.AccountId, account.BaseCurrency, scope.States.GetValueOrDefault(account.AccountId)));
 
             marginBasis = TreasuryMarginBasis.Build(marginAccounts, currency);
             highlights.AddRange(marginBasis.Highlights);
