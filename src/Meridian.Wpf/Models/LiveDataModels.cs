@@ -1,5 +1,6 @@
 using System;
 using System.Windows.Media;
+using BrushRegistry = Meridian.Wpf.Services.BrushRegistry;
 
 namespace Meridian.Wpf.Models;
 
@@ -31,6 +32,6 @@ public sealed class LiveDataEventModel
     public decimal RawPrice { get; set; }
     public string Size { get; set; } = string.Empty;
     public string Exchange { get; set; } = string.Empty;
-    public SolidColorBrush TypeColor { get; set; } = new(Colors.Gray);
-    public SolidColorBrush PriceColor { get; set; } = new(Colors.Gray);
+    public SolidColorBrush TypeColor { get; set; } = BrushRegistry.MutedText;
+    public SolidColorBrush PriceColor { get; set; } = BrushRegistry.MutedText;
 }
