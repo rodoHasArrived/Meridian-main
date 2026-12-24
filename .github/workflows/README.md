@@ -164,8 +164,9 @@ into the lane jobs. The `.NET` lane went from five queued hops before `quality-g
 the lockfile (`ensure-workstation-assets.py`) before MSBuild evaluates the host. The same job then
 runs `merge-dotnet-shard-summaries.py --expected-shards 1` over its own summary, which rejects the
 run unless the lane reported for one commit, ran every default roster entry exactly once, and no
-entry failed. It publishes `meridian-ci-dotnet-<run>-<attempt>`. A local or unsharded run still
-executes the whole lane.
+entry failed. It publishes `meridian-ci-dotnet-<run>-<attempt>`: results once under
+`test-results/dotnet/`, and only the lane's own summary under `dotnet-shards/`. A local or
+unsharded run still executes the whole lane.
 
 `verify-dotnet` also classifies the pull request itself with `detect-dotnet-changes.py`; there is
 no separate `changes` job for any lane to queue behind. On a docs-only PR it runs, skips its .NET
@@ -211,7 +212,8 @@ every merge against every parent (`-m`) did not finish inside the job's timeout
 lint, the strict typecheck, the test files (`run-vitest-stable.mjs`), the production bundle and
 its validation, then `merge-vitest-shards.mjs --expected-shards 1`, which rejects the run unless
 every dashboard test file in the checkout ran exactly once with no failure. It publishes
-`meridian-ci-browser-<run>-<attempt>`. `vitest-files.mjs` is the single definition of the
+`meridian-ci-browser-<run>-<attempt>`, with results once under `test-results/browser/` and only the
+lane's own summary under `browser-shards/`. `vitest-files.mjs` is the single definition of the
 test-file roster for both the runner and the verdict. No change classification may skip it.
 When a batch fails, the runner names each failed test (or test file that did not load) from the
 batch's Vitest JSON report: up to ten `::error` annotations on the file, a `#### Failed tests`

@@ -451,6 +451,39 @@ that includes distinct subjects, refs and commits. This is not a durable FIFO qu
 who need every request executed must wait for completion before submitting the next.
 Production certification and release serialization retain their existing policies.
 
+### Single-copy lane evidence, provider evidence ownership and lazy repair history — December 23, 2026 (cicd-optimization-011, -012, -013)
+
+**Duplicate lane results (-011).** Since the lanes became one job each, `verify-dotnet` and
+`verify-browser` copied their whole result directory into `artifacts/*-shards/shard-1/` for the
+merge step, and the upload included both. In run 51503806742, 15.5 MB of the 33.7 MB .NET artifact
+and 0.6 MB of the 5.1 MB browser artifact were byte-identical copies. The merge scripts read only
+the lane summary, so the step now copies only `ci-dotnet-test-summary.*` or `summary.*`. Those were
+the only files that existed solely in the copy, because the merged summary replaces the original.
+Roster checks, artifact names, retention and the failure on a missing summary are unchanged.
+
+**Provider Validation claims (-012).** The weekly workflow failed on every recorded run. Two steps
+passed their process exit but claimed evidence that never ran: the Parquet suites moved to
+`tests/Meridian.Storage.Tests` while the filter still ran `tests/Meridian.Tests` (0 tests), and two
+TradeStation scenarios were named under `PaperSessionPersistenceServiceTests` but belong to
+`PaperSessionReplayTests` in the same file. The runner now builds and runs the owning project and
+names the right class. `ClaimedEvidenceOwnershipTests` checks every claimed suite against the
+project that compiles it, using `first_ring.compile_ownership`, so the next move fails on its own
+pull request. No claim was removed and the fail-closed receipt rules are unchanged.
+
+**Generated Repair history (-013).** Both skip decisions ("is this run about stale
+generated files?") need only the API, yet each job first downloaded the full 2.2 GB history: median
+68 s in Generated Repair and 70 s in the publisher (40 sampled runs each), while 4 of 40 repair runs
+went on to generate. The jobs now check out one commit. `complete_history` in `generated_repair.py`
+fetches the full history before any revision is read, refuses to continue if it stays incomplete,
+and keeps the result under a ref so that the next fetch does not download it again. A run
+that does generate still downloads the history once; outside Actions that took 135 s against 113 s for
+an ordinary full fetch, so those runs may get slightly slower.
+
+**Expected effect.** About 16 MB less storage per full Meridian CI run, and roughly 8 runner-hours
+less per 14 days at the December volume (estimate from step medians). Neither changes the merge-gate
+critical path. **Measure** artifact sizes and Generated Repair checkout time over 30 runs, and the
+next two Provider Validation runs. **Rollback:** each change reverts independently.
+
 ### Failed browser tests named in annotations and job summaries — December 21, 2026 (cicd-optimization-010)
 
 **Measured problem.** cicd-optimization-008 named failed .NET and integration tests; the browser
