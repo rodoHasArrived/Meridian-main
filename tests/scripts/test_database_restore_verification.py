@@ -253,6 +253,29 @@ class DatabaseRestoreVerificationTests(unittest.TestCase):
         self.assertIn("could not create unique index", receipt["error"])
         self.assertNotIn("SECRET-123", json.dumps(receipt) + result.stdout + result.stderr)
 
+    def test_backup_of_a_running_host_fails_when_a_linked_folder_is_unavailable(self):
+        (self.root / "data/archive").symlink_to(self.root / "unmounted", target_is_directory=True)
+        result, receipt = self.recover("Drill", "-AllowLiveDataRoot")
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("link archive points to a location that is not available", receipt["error"])
+        self.assertEqual([], list((self.root / "backups").glob("backup-*")))
+
+    def test_plain_backups_never_expire_the_last_backup_proven_to_restore(self):
+        def aged(name: str, proven_at: str | None = None) -> Path:
+            backup = self.root / "backups" / name
+            backup.mkdir(parents=True)
+            if proven_at:
+                (backup / "restore-verified.json").write_text(json.dumps({"verifiedAtUtc": proven_at}), encoding="utf-8")
+            os.utime(backup, (0, 0))
+            return backup
+
+        unproven = aged("backup-20200103T000000Z")
+        earlier = aged("backup-20200101T000000Z", "2020-01-01T01:00:00+00:00")
+        proven = aged("backup-20200102T000000Z", "2020-01-02T01:00:00+00:00")
+        result = self.run_script("invoke-production-recovery.ps1", "-Mode", "Backup")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual((True, False, False), (proven.exists(), earlier.exists(), unproven.exists()))
+
     def test_nightly_check_reports_failures_recovers_and_always_removes_its_copy(self):
         abandoned = "meridian_restore_check_20200101t000000z"
         self.sql("postgres", f"create database {abandoned}")
@@ -282,6 +305,8 @@ class DatabaseRestoreVerificationTests(unittest.TestCase):
         self.assertEqual(("passed", 0, "verified"), (status["status"], status["consecutiveFailures"], status["continuousArchiving"]))
         self.assertIsNotNone(status["lastPassedAtUtc"])
         self.assertFalse(old.exists(), "a passed check applies retention")
+        self.assertEqual(("verified", "not-run"), (status["databaseVerification"], status["ledgerAudit"]))
+        self.assertEqual(1, len(list((self.root / "backups").glob("backup-*/restore-verified.json"))))
         self.assertTrue(json.loads(Path(status["receiptPath"]).read_text(encoding="utf-8-sig"))["dataRootCapturedLive"])
 
         # Archiving that stalls records no failure, and its earlier success must not count.

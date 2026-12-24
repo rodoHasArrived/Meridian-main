@@ -115,8 +115,9 @@ The script does not quiesce anything itself: it dumps the database and zips the 
 are when it runs. Stopping or draining writers first is the operator's step above.
 
 In Backup mode, retention runs once the new backup is published. A fresh drill, including the nightly
-check, runs it only after that backup has been restored and verified, so repeated failures never
-delete the older backups. It deletes every `backup-*` directory
+check, runs it only after that backup has been restored and verified, and marks the backup with
+`restore-verified.json`. In every mode, the backup most recently marked this way is kept however old it
+is, so failing checks never delete the last backup known to restore. It deletes every `backup-*` directory
 under `BackupRoot` whose last-write time is older than `-RetentionDays` (default 35), so do not
 keep backups you need for longer in the same `BackupRoot`.
 
@@ -215,7 +216,8 @@ compares the copy with its source as described above, checks the ledger audit ch
 
 The host can stay running. The database dump is consistent, but the data root is copied while files
 are open (`-AllowLiveDataRoot`), so its files may not agree with each other or with the database; the
-receipt records `dataRootCapturedLive: true`. Schedule it for a quiet hour: on Windows, a host
+receipt records `dataRootCapturedLive: true`. Linked folders are followed, and a link
+whose target is unavailable fails the backup. An empty mount point cannot be told from an empty folder. Schedule it for a quiet hour: on Windows, a host
 operation that needs a file exclusively can fail while that file is being copied. For a backup you
 intend to recover from as one consistent unit, still use the quiesced [Backup](#backup) procedure.
 
@@ -255,6 +257,7 @@ Every run rewrites `<BackupRoot>/restore-check-status.json` and exits non-zero o
 | `status`, `error` | `passed`, or `failed` with every reason. |
 | `lastPassedAtUtc` | The last time a backup was proven restorable. Older than about a day means the check is failing or not running. |
 | `consecutiveFailures` | Failed runs since the last pass. |
+| `databaseVerification`, `ledgerAudit` | Results from the run's receipt. `ledgerAudit` is `not-run` without `-MeridianPath`, so a pass then says nothing about ledger tampering. |
 | `comparedWithSource` | Always `database`. Restored data files are covered by the archive's checksums, not compared with the live folder. |
 | `continuousArchiving` | `verified`, `failed`, or `not-required` without `-RequireContinuousArchiving`. |
 | `receiptPath` | The run's full recovery receipt. |

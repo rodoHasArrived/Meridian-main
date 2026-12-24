@@ -559,14 +559,28 @@ function Remove-VerifiedRecoveryArchive([System.Collections.IDictionary]$Verifie
     }
 }
 
+# A link whose target is gone (an unmounted drive, a renamed folder) fails like a file that was just
+# deleted. Treating it as deleted would leave its data out of a backup that then passes every check.
+function Assert-LinkTargetPresent([IO.FileSystemInfo]$Item, [string]$Name) {
+    if ($null -eq $Item.LinkTarget) { return }
+    $target = $null
+    try { $target = $Item.ResolveLinkTarget($true) } catch { $target = $null }
+    if ($null -eq $target -or -not $target.Exists) { throw "The data root link $Name points to a location that is not available." }
+}
+
 # ZipFile.CreateFromDirectory refuses files another process is writing on Windows. This copy shares
 # them for reading, writing and deletion, so the running host can carry on.
 function Compress-LiveDataRoot([string]$Root, [string]$ArchivePath) {
     $zip = [IO.Compression.ZipFile]::Open($ArchivePath, [IO.Compression.ZipArchiveMode]::Create)
+    $links = [Collections.Generic.List[IO.FileSystemInfo]]::new()
     try {
         # The enumeration ZipFile.CreateFromDirectory uses: it includes hidden files and follows linked folders.
         foreach ($item in [IO.DirectoryInfo]::new($Root).EnumerateFileSystemInfos("*", [IO.SearchOption]::AllDirectories)) {
             $name = [IO.Path]::GetRelativePath($Root, $item.FullName).Replace('\', '/')
+            if ($null -ne $item.LinkTarget) {
+                Assert-LinkTargetPresent $item $name
+                $links.Add($item)
+            }
             if ($item -is [IO.DirectoryInfo]) { [void]$zip.CreateEntry("$name/"); continue }
             # Empty *.lock files only mark a running writer; they hold no state and are often held open.
             if ($item.Extension -eq ".lock" -and $item.Length -eq 0) { continue }
@@ -593,14 +607,44 @@ function Compress-LiveDataRoot([string]$Root, [string]$ArchivePath) {
             }
             finally { $source.Dispose() }
         }
+        # A target lost part-way makes its files look deleted, so check again now that all are read.
+        foreach ($link in $links) { Assert-LinkTargetPresent $link ([IO.Path]::GetRelativePath($Root, $link.FullName)) }
     }
     finally { $zip.Dispose() }
 }
 
+$restoreProofName = "restore-verified.json"
+
+# Marks a backup whose restored database matched its source, so that retention keeps the latest one.
+function Write-RestoreProof([string]$BackupDirectory) {
+    $temporary = Join-Path $BackupDirectory ".$restoreProofName.$([Guid]::NewGuid().ToString('N')).tmp"
+    [IO.File]::WriteAllText($temporary, ([ordered]@{
+                schemaVersion = 1
+                backupId = $receipt.backupId
+                verifiedAtUtc = [DateTimeOffset]::UtcNow.ToString("o")
+            } | ConvertTo-Json))
+    [IO.File]::Move($temporary, (Join-Path $BackupDirectory $restoreProofName), $true)
+}
+
+function Get-RestoreProofTime([string]$ProofPath) {
+    $verifiedAt = [DateTimeOffset]::MinValue
+    try {
+        if ([DateTimeOffset]::TryParse([string](Read-RecoveryJson $ProofPath)["verifiedAtUtc"], [Globalization.CultureInfo]::InvariantCulture,
+                [Globalization.DateTimeStyles]::AssumeUniversal, [ref]$verifiedAt)) { return $verifiedAt }
+    }
+    catch { Write-Warning "The restore proof $ProofPath cannot be read; its file time is used instead." }
+    return [DateTimeOffset](Get-Item -LiteralPath $ProofPath -Force).LastWriteTimeUtc
+}
+
+# The newest backup may never have been restored, so the last one proven restorable is kept however old it is.
 function Remove-ExpiredBackups([string]$Newest) {
     $cutoff = [DateTimeOffset]::UtcNow.AddDays(-$RetentionDays)
-    Get-ChildItem -LiteralPath (Resolve-FullPath $BackupRoot) -Directory -Filter "backup-*" |
-        Where-Object { $_.LastWriteTimeUtc -lt $cutoff.UtcDateTime -and $_.FullName -ne $Newest } |
+    $backups = @(Get-ChildItem -LiteralPath (Resolve-FullPath $BackupRoot) -Directory -Filter "backup-*")
+    $lastProven = $backups | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName $restoreProofName) -PathType Leaf } |
+        Sort-Object -Property { Get-RestoreProofTime (Join-Path $_.FullName $restoreProofName) } | Select-Object -Last 1
+    $keep = @($Newest)
+    if ($null -ne $lastProven) { $keep += $lastProven.FullName }
+    $backups | Where-Object { $_.LastWriteTimeUtc -lt $cutoff.UtcDateTime -and $_.FullName -notin $keep } |
         Remove-Item -Recurse -Force
 }
 
@@ -951,6 +995,14 @@ try {
             $receipt.simulatedLossAtUtc = [DateTimeOffset]::UtcNow.ToString("o")
             $receipt.lossDeclaredAtUtc = [DateTimeOffset]::UtcNow.ToString("o")
             [void](Invoke-Restore $selectedBackup $RestoreConnectionString $RestoreDataRoot $key)
+            if ($receipt.databaseVerification.status -eq "verified") {
+                try { Write-RestoreProof $selectedBackup }
+                catch {
+                    # A retained backup may sit on read-only media. Retention must not run without the proof.
+                    if ([string]::IsNullOrWhiteSpace($BackupPath)) { throw }
+                    Write-Warning "The backup was proven restorable, but that could not be recorded beside it: $($_.Exception.Message)"
+                }
+            }
             if ([string]::IsNullOrWhiteSpace($BackupPath)) { Remove-ExpiredBackups $selectedBackup }
         }
     }

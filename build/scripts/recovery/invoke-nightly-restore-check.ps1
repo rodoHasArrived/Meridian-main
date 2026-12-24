@@ -115,6 +115,14 @@ function Write-Status([string]$Outcome, [string]$ErrorMessage) {
         # An unreadable old status must not stop this run from reporting its own result.
         try { $previous = Read-RecoveryJson $StatusPath } catch { $previous = @{} }
     }
+    $checks = @{ database = "not-run"; ledger = "not-run" }
+    if (Test-Path -LiteralPath $receiptPath -PathType Leaf) {
+        try {
+            $evidence = Read-RecoveryJson $receiptPath
+            $checks = @{ database = $evidence.databaseVerification.status; ledger = $evidence.ledgerAudit.status }
+        }
+        catch { $checks = @{ database = "unknown"; ledger = "unknown" } }
+    }
     $completed = [DateTimeOffset]::UtcNow.ToString("o")
     $passed = $Outcome -eq "passed"
     $status = [ordered]@{
@@ -126,6 +134,8 @@ function Write-Status([string]$Outcome, [string]$ErrorMessage) {
         consecutiveFailures = if ($passed) { 0 } else { 1 + [int]($previous["consecutiveFailures"] ?? 0) }
         # The database is compared with its source. Data files are covered only by archive checksums.
         comparedWithSource = @("database")
+        databaseVerification = $checks.database
+        ledgerAudit = $checks.ledger
         continuousArchiving = $archivingStatus
         receiptPath = if (Test-Path -LiteralPath $receiptPath) { $receiptPath } else { $null }
         error = if ($passed) { $null } else { $ErrorMessage }
@@ -208,7 +218,11 @@ if ($RequireContinuousArchiving -and $null -ne $lock -and -not [string]::IsNullO
 
 # Remove this run's copy of the data. Left behind, it would be an unencrypted second copy.
 if ($databaseCreated) {
-    try { [void](Invoke-Sql $maintenance "drop database if exists ""$checkName"" with (force)") }
+    try {
+        # Plain first: with (force) also has to end an autovacuum worker, which a CREATEDB login may not do.
+        try { [void](Invoke-Sql $maintenance "drop database if exists ""$checkName""") }
+        catch { [void](Invoke-Sql $maintenance "drop database if exists ""$checkName"" with (force)") }
+    }
     catch { $failures.Add("The throwaway database $checkName could not be dropped: $($_.Exception.Message)") }
 }
 if (Test-Path -LiteralPath $restoreData) {
