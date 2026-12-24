@@ -2,54 +2,11 @@
 
 # `ledger-contracts` data objects - page 8 of 9
 
-Objects 561-640 of 714. References crossing pages remain available in the dependency manifest.
+Objects 561-640 of 708. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
-    class Meridian_Contracts_Ledger_LedgerJournalEntryLineDto["LedgerJournalEntryLineDto"] {
-        +string AccountName
-        +string AccountType
-        +AmountPassportReferenceDto? AmountPassport
-        +LedgerJournalLineChartAccountDto? ChartAccount
-        +decimal Credit
-        +LedgerJournalLineCurrencyDto? Currency
-        +decimal Debit
-        +string Description
-        +LedgerDimensionSetDto? Dimensions
-        +Guid EntryId
-        +string? FinancialAccountId
-        +Guid JournalEntryId
-    }
-    class Meridian_Contracts_Ledger_LedgerJournalExecutionLineageDto["LedgerJournalExecutionLineageDto"] {
-        +Guid? FillId
-        +string? OrderId
-        +string? StrategyRunId
-    }
-    class Meridian_Contracts_Ledger_LedgerJournalLineChartAccountDto["LedgerJournalLineChartAccountDto"] {
-        +string? AccountCode
-        +string NodeId
-        +string Revision
-    }
-    class Meridian_Contracts_Ledger_LedgerJournalLineCurrencyDto["LedgerJournalLineCurrencyDto"] {
-        +string FunctionalCurrency
-        +decimal FxRateToFunctional
-        +decimal TransactionCredit
-        +string TransactionCurrency
-        +decimal TransactionDebit
-    }
-    class Meridian_Contracts_Ledger_LedgerJournalTaxResultsDto["LedgerJournalTaxResultsDto"] {
-        +IReadOnlyList~LedgerDisposalTaxResultDto~ Disposals
-        +DateTimeOffset EvaluatedAt
-        +string EvidenceState
-        +string FunctionalCurrency
-        +Guid JournalEntryId
-        +Guid LedgerBookId
-        +string Message
-        +Guid PeriodId
-    }
-    class Meridian_Contracts_Ledger_LedgerPeriodCloseKindDto["LedgerPeriodCloseKindDto"] {
-    }
     class Meridian_Contracts_Ledger_LedgerPeriodCloseResultDto["LedgerPeriodCloseResultDto"] {
         +LedgerPeriodDto Period
         +LedgerPeriodSummaryDto Summary
@@ -735,8 +692,58 @@ classDiagram
         +Guid? LedgerBookId
         +IReadOnlyList~PrivateCapitalLedgerImpactDto~ LedgerImpacts
     }
-    Meridian_Contracts_Ledger_LedgerJournalEntryLineDto --> Meridian_Contracts_Ledger_LedgerJournalLineChartAccountDto
-    Meridian_Contracts_Ledger_LedgerJournalEntryLineDto --> Meridian_Contracts_Ledger_LedgerJournalLineCurrencyDto
+    class Meridian_Contracts_Ledger_PrivateCapitalActivityRoutes["PrivateCapitalActivityRoutes"] {
+    }
+    class Meridian_Contracts_Ledger_PrivateCapitalApproverSeparationDto["PrivateCapitalApproverSeparationDto"] {
+        +string Approver
+        +bool CanApprove
+        +string? Reason
+    }
+    class Meridian_Contracts_Ledger_PrivateCapitalBankObservationImportResultDto["PrivateCapitalBankObservationImportResultDto"] {
+        +BankTransactionDto BankTransaction
+        +string DocumentId
+        +string EvidenceLink
+        +bool IsReplay
+        +string SourceHashSha256
+    }
+    class Meridian_Contracts_Ledger_PrivateCapitalBankObservationSourceDto["PrivateCapitalBankObservationSourceDto"] {
+        +decimal Amount
+        +Guid BankTransactionId
+        +string Currency
+        +string Direction
+        +DateOnly EffectiveDate
+        +Guid EntityId
+        +DateTimeOffset ObservedAtUtc
+        +DateOnly SettlementDate
+        +string StatementReference
+        +DateOnly TransactionDate
+    }
+    class Meridian_Contracts_Ledger_PrivateCapitalCallDto["PrivateCapitalCallDto"] {
+        +decimal AmountToCall
+        +string CallId
+        +DateTimeOffset CreatedAtUtc
+        +string CreatedBy
+        +DateOnly DueDate
+        +IReadOnlyList~PrivateCapitalCallLineDto~ Lines
+        +DateOnly NoticeDate
+        +string PeriodId
+        +string PlanHash
+        +string? Purpose
+        +PrivateCapitalScopeDto Scope
+    }
+    class Meridian_Contracts_Ledger_PrivateCapitalCallLineDto["PrivateCapitalCallLineDto"] {
+        +decimal Amount
+        +string CapitalAccountId
+        +string CommitmentId
+        +int CommitmentRevision
+        +decimal FundedAmount
+        +string InstallmentId
+        +string InvestorId
+        +Guid? IssuanceJournalEntryId
+        +decimal IssuedAmount
+        +decimal UncalledAfter
+        +decimal UncalledBefore
+    }
     Meridian_Contracts_Ledger_LedgerPeriodCloseResultDto --> Meridian_Contracts_Ledger_LedgerPeriodDto
     Meridian_Contracts_Ledger_LedgerPeriodCloseResultDto --> Meridian_Contracts_Ledger_LedgerPeriodSummaryDto
     Meridian_Contracts_Ledger_LedgerPeriodDto --> Meridian_Contracts_Ledger_LedgerPeriodStatusDto
@@ -798,4 +805,5 @@ classDiagram
     Meridian_Contracts_Ledger_PriorPeriodAdjustmentSourceDto --> Meridian_Contracts_Ledger_ManualJournalEntryLineDto
     Meridian_Contracts_Ledger_PriorPeriodAdjustmentSourceDto --> Meridian_Contracts_Ledger_PriorPeriodAdjustmentCorrectionDto
     Meridian_Contracts_Ledger_PrivateCapitalActivityProjectionDto --> Meridian_Contracts_Ledger_PaymentIntentWorkflowDto
+    Meridian_Contracts_Ledger_PrivateCapitalCallDto --> Meridian_Contracts_Ledger_PrivateCapitalCallLineDto
 ```

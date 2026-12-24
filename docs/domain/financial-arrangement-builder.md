@@ -745,8 +745,8 @@ when absent, so other definitions, engine contracts, output hashes and evidence 
   expired equals closing undrawn. Every unit of the commitment is drawn on a stated date, cancelled or
   expires. A schedule that does not reconcile is not shown.
 - **Equal principal after the draw period.** `InterestOnlyThenEqualPrincipal` divides the total *drawn*, not the
-  commitment, over the payment dates after the stated interest-only periods. The final repayment absorbs cent
-  rounding. The first repayment must fall after the commitment terminates, because the amount to repay is not
+  commitment, over the payment dates after the stated interest-only periods. Repayments are whole
+  minor units of the loan's currency, and the final repayment absorbs the rounding. The first repayment must fall after the commitment terminates, because the amount to repay is not
   settled before then. An earlier date is refused (`AmortizationStartsBeforeCommitmentEnds`) with the smallest
   interest-only count that works. The count is always stated, never inferred from the termination date.
 - **Repayment** can start while draws continue, but never exceeds what is drawn and outstanding
