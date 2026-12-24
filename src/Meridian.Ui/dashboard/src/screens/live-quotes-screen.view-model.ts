@@ -1,32 +1,41 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { formatDecimal, formatFixed, formatNumber, formatRelativeTime, formatTimestamp, pluralizeCount } from "@/lib/format";
+import { formatRelativeTime, pluralizeCount } from "@/lib/format";
 import type { ChartEvidence } from "@/components/charts/chart-evidence";
 import { useQuotesStream } from "@/hooks/use-quotes-stream";
-import { isNewerPublication, isOlderSnapshot, quoteFeedLabel, retainLatestQuote } from "@/lib/quote-publication";
+import { useReuseUnchanged } from "@/hooks/use-reuse-unchanged";
+import { useVisibleInterval } from "@/hooks/use-visible-interval";
+import { isOlderSnapshot, quoteFeedLabel, retainLatestQuote } from "@/lib/quote-publication";
 import { useRequestLifecycle, type RequestLifecycleStatus } from "@/hooks/use-request-lifecycle";
 import type { ApiRequestOptions } from "@/lib/api";
 import { useQuickTradeTicket, type QuickTradeTicketViewModel } from "./live-quotes-screen.quick-trade";
 import type { QuickTradePreviewOrder } from "./live-quotes-screen.quick-trade-preview";
 import {
-  buildBboPanels, buildQuoteMetrics, formatMarketPrice, formatMarketSize,
+  formatMarketPrice, formatMarketSize,
   formatPriceSize, LIVE_QUOTES_EMPTY_VALUE, quoteVenue,
   type LiveQuotesBboPanelViewModel, type LiveQuotesMetricRowViewModel
 } from "./live-quotes-screen.bbo";
-import { liveQuoteTradeId, liveTradeChartEvidence } from "./live-quotes-screen.trade-evidence";
+import {
+  buildLiveQuotesDepthSection, buildLiveQuotesQuoteSection, buildLiveQuotesTradesSection,
+  buildPanelState, composeLiveQuotesMarketViewModel, formatChange, formatChangePct,
+  type LiveQuotesDepthSection, type LiveQuotesQuoteSection, type LiveQuotesTradesSection
+} from "./live-quotes-screen.market";
 import type {
-  OrderBookLevelDto,
   OrderBookResponse,
   OrderResult,
   OrderSubmitRequest,
   QuotesResponse,
   QuotesSnapshotItem,
   QuotesSnapshotResponse,
-  SessionStatsDto,
   TradeDataResponse,
   TradesResponse
 } from "@/types";
 
 export * from "./live-quotes-screen.quick-trade";
+export {
+  buildLiveQuotesMarketViewModel, buildLiveQuotesSessionStatsViewModel, buildPriceSparklineViewModel,
+  computeIntradayMetrics, formatMarketTime,
+  type LiveQuotesDepthSection, type LiveQuotesQuoteSection, type LiveQuotesTradesSection
+} from "./live-quotes-screen.market";
 export {
   formatMarketPrice, formatMarketSize, LIVE_QUOTES_EMPTY_VALUE,
   type LiveQuotesBboPanelViewModel, type LiveQuotesMetricRowViewModel
@@ -393,13 +402,19 @@ export interface LiveQuotesScreenViewModel {
   lookup: LiveQuoteSymbolLookupViewModel;
   workspace: LiveMarketDataWorkspaceViewModel;
   market: LiveQuotesMarketDataViewModel;
+  /** The same market data by panel; each keeps its identity until its own data changes. */
+  panels: { quote: LiveQuotesQuoteSection; depth: LiveQuotesDepthSection; trades: LiveQuotesTradesSection };
   quickTrade: QuickTradeTicketViewModel;
   refreshCommand: LiveQuoteRefreshCommandViewModel | null;
-  pollIntervalSecondsLabel: string;
+  updateCadenceLabel: string;
   submitLookup: (event: FormEvent<HTMLFormElement>) => void;
   refreshMarketData: () => Promise<void>;
   requestStatus: LiveQuotesRequestStatusModel;
   quoteStreamHealthy: boolean;
+  /** True while the stream carries the selected symbol's quote, trades, and order book together. */
+  marketStreaming: boolean;
+  /** When the market panels last took data, streamed or polled. */
+  marketUpdatedAt: string | null;
 }
 
 export interface LiveQuoteRefreshCommandViewModel {
@@ -431,7 +446,12 @@ export function useLiveQuotesScreenViewModel(
   const [refreshingSnapshot, setRefreshingSnapshot] = useState(false);
   const [paused, setPaused] = useState(false);
   const streamSymbols = useMemo(() => (paused ? [] : symbolSet), [paused, symbolSet]);
-  const quotesStream = useQuotesStream(streamSymbols);
+  const quotesStream = useQuotesStream(streamSymbols, activeSymbol);
+  const streamedDetail = quotesStream.healthy && quotesStream.snapshot?.detail?.symbol === activeSymbol
+    ? quotesStream.snapshot.detail
+    : null;
+  const marketStreaming = streamedDetail !== null && !paused;
+  const [marketStreamedAt, setMarketStreamedAt] = useState<string | null>(null);
   // Operator intent gates automatic retries: a scheduled retry must never
   // refresh a paused tape or a symbol that is no longer subscribed. The retry
   // timer fires outside the render cycle, so it reads intent through refs.
@@ -486,13 +506,15 @@ export function useLiveQuotesScreenViewModel(
     setQuote({ data: null, error: null });
     setTrades({ data: null, error: null });
     setOrderbook({ data: null, error: null });
+    setMarketStreamedAt(null);
   }, []);
 
+  const resetTicket = quickTrade.resetTicket;
   const resetSelectedPanels = useCallback(() => {
-    quickTrade.resetTicket();
+    resetTicket();
     setSelectedTradeId(null);
     setSelectedDepthLevelId(null);
-  }, [quickTrade]);
+  }, [resetTicket]);
 
   const fetchMarketData = useCallback(async (symbol: string, options: { attempt?: number } = {}) => {
     const requestedSymbol = normalizeLiveQuoteSymbol(symbol);
@@ -629,15 +651,46 @@ export function useLiveQuotesScreenViewModel(
     }
   }, [snapshotLifecycle.invalidate, symbolSet]);
 
+  const invalidateMarketRequests = marketLifecycle.invalidate;
   useEffect(() => {
     if (!activeSymbol || paused) {
+      return;
+    }
+
+    if (marketStreaming) {
+      // The stream carries these panels. A request still in flight was read before the frame that
+      // is now on screen, so drop it along with any retry.
+      invalidateMarketRequests({ resetStatus: true });
+      setRefreshing(false);
       return;
     }
 
     void fetchMarketData(activeSymbol);
     const interval = window.setInterval(() => void fetchMarketData(activeSymbol), LIVE_QUOTES_POLL_INTERVAL_MS);
     return () => window.clearInterval(interval);
-  }, [activeSymbol, fetchMarketData, paused]);
+  }, [activeSymbol, fetchMarketData, invalidateMarketRequests, marketStreaming, paused]);
+
+  // One frame holds the quote, trades, and order book of the selected symbol, so they are replaced
+  // together. They stay in state to survive a pause or a lost stream, and comparing with what is
+  // held refills panels that a repeated lookup of the same symbol just cleared.
+  useEffect(() => {
+    if (!streamedDetail || paused) {
+      return;
+    }
+    if (quote.data === streamedDetail.quote && trades.data === streamedDetail.trades && orderbook.data === streamedDetail.orderBook) {
+      return;
+    }
+
+    setQuote({ data: streamedDetail.quote, error: null });
+    setTrades({ data: streamedDetail.trades, error: null });
+    setOrderbook({ data: streamedDetail.orderBook, error: null });
+    setMarketStreamedAt(new Date().toISOString());
+  }, [orderbook.data, paused, quote.data, streamedDetail, trades.data]);
+
+  // Quote ages and the "Stale" state move with the clock. Polling re-reads them; a streamed quiet
+  // market sends nothing, so re-read them on the same interval.
+  const [ageCheck, setAgeCheck] = useState(0);
+  useVisibleInterval(() => setAgeCheck((count) => count + 1), marketStreaming ? LIVE_QUOTES_POLL_INTERVAL_MS : null);
 
   useEffect(() => {
     if (!quotesStream.snapshot) {
@@ -691,20 +744,40 @@ export function useLiveQuotesScreenViewModel(
     submittedEmpty: submittedEmptySymbol
   }), [activeSymbol, submittedEmptySymbol, symbolInput]);
 
-  const market = useMemo(() => buildLiveQuotesMarketViewModel({
+  const snapshotQuote = snapshot.data?.quotes.find((row) => row.symbol === activeSymbol);
+  const quotePanel = useReuseUnchanged(useMemo(() => buildLiveQuotesQuoteSection({
     activeSymbol,
     quote,
-    snapshotQuote: snapshot.data?.quotes.find((row) => row.symbol === activeSymbol),
+    snapshotQuote,
     snapshotAt: snapshot.data?.timestamp,
-    trades,
-    orderbook,
+    refreshing
+  }), [activeSymbol, quote, refreshing, snapshot.data?.timestamp, snapshotQuote]));
+  const depthPanel = useMemo(() => buildLiveQuotesDepthSection({
+    activeSymbol,
+    book: orderbook.data,
+    error: orderbook.error,
+    refreshing,
+    selectedDepthLevelId,
+    selectDepthLevel: setSelectedDepthLevelId
+  }), [activeSymbol, orderbook.data, orderbook.error, refreshing, selectedDepthLevelId]);
+  const tradeHistory = trades.data?.trades ?? null;
+  const tradesPanel = useMemo(() => buildLiveQuotesTradesSection({
+    activeSymbol,
+    tradeHistory,
+    error: trades.error,
     refreshing,
     selectedTradeId,
     selectTrade: setSelectedTradeId,
-    selectedDepthLevelId,
-    selectDepthLevel: setSelectedDepthLevelId,
     tradeTableLimit: LIVE_QUOTES_TRADE_TABLE_LIMIT
-  }), [activeSymbol, orderbook, quote, refreshing, selectedDepthLevelId, selectedTradeId, snapshot.data, trades]);
+  }), [activeSymbol, refreshing, selectedTradeId, tradeHistory, trades.error]);
+  const market = useMemo(
+    () => composeLiveQuotesMarketViewModel(activeSymbol, quotePanel, depthPanel, tradesPanel),
+    [activeSymbol, depthPanel, quotePanel, tradesPanel]
+  );
+  const panels = useMemo(
+    () => ({ quote: quotePanel, depth: depthPanel, trades: tradesPanel }),
+    [depthPanel, quotePanel, tradesPanel]
+  );
 
   const selectSymbol = useCallback((symbol: string) => {
     const next = normalizeLiveQuoteSymbol(symbol);
@@ -800,22 +873,29 @@ export function useLiveQuotesScreenViewModel(
     setPaused((current) => !current);
   }, []);
 
-  const workspace = useMemo(() => buildLiveMarketDataWorkspaceViewModel({
-    symbolSet,
-    selectedSymbol: activeSymbol,
-    snapshot,
-    snapshotRefreshing: refreshingSnapshot,
-    market,
-    paused,
-    selectSymbol,
-    removeSelectedSymbol,
-    loadStarterSet,
-    pinSymbolSet,
-    togglePaused
-  }), [
+  const workspace = useReuseUnchanged(useMemo(() => {
+    // The builder reads the clock for quote ages; each check means it is time to read it again.
+    void ageCheck;
+    return buildLiveMarketDataWorkspaceViewModel({
+      symbolSet,
+      selectedSymbol: activeSymbol,
+      snapshot,
+      snapshotRefreshing: refreshingSnapshot,
+      market,
+      paused,
+      streaming: marketStreaming,
+      selectSymbol,
+      removeSelectedSymbol,
+      loadStarterSet,
+      pinSymbolSet,
+      togglePaused
+    });
+  }, [
     activeSymbol,
+    ageCheck,
     loadStarterSet,
     market,
+    marketStreaming,
     paused,
     pinSymbolSet,
     refreshingSnapshot,
@@ -824,7 +904,7 @@ export function useLiveQuotesScreenViewModel(
     snapshot,
     symbolSet,
     togglePaused
-  ]);
+  ]));
 
   const submitLookup = useCallback((event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -849,10 +929,13 @@ export function useLiveQuotesScreenViewModel(
 
   const refreshMarketData = useCallback(async () => {
     await Promise.all([
-      activeSymbol ? fetchMarketData(activeSymbol) : Promise.resolve(),
+      // Streamed panels are already current, and a separate read of each part could split them.
+      activeSymbol && !marketStreaming ? fetchMarketData(activeSymbol) : Promise.resolve(),
       symbolSet.length > 0 ? fetchSnapshotData(symbolSet) : Promise.resolve()
     ]);
-  }, [activeSymbol, fetchMarketData, fetchSnapshotData, symbolSet]);
+  }, [activeSymbol, fetchMarketData, fetchSnapshotData, marketStreaming, symbolSet]);
+  const refreshCommand = useReuseUnchanged(buildLiveQuoteRefreshCommand(activeSymbol, refreshing || refreshingSnapshot));
+  const polledAt = marketLifecycle.status.lastSucceededAt;
 
   return {
     symbolInput,
@@ -861,9 +944,12 @@ export function useLiveQuotesScreenViewModel(
     lookup,
     workspace,
     market,
+    panels,
     quickTrade,
-    refreshCommand: buildLiveQuoteRefreshCommand(activeSymbol, refreshing || refreshingSnapshot),
-    pollIntervalSecondsLabel: String(LIVE_QUOTES_POLL_INTERVAL_MS / 1000),
+    refreshCommand,
+    updateCadenceLabel: marketStreaming
+      ? "Updates as prices change unless paused."
+      : `Refreshes every ${LIVE_QUOTES_POLL_INTERVAL_MS / 1000}s unless paused.`,
     submitLookup,
     refreshMarketData,
     requestStatus: {
@@ -871,7 +957,9 @@ export function useLiveQuotesScreenViewModel(
       snapshot: snapshotLifecycle.status,
       orderSubmission: quickTrade.requestStatus
     },
-    quoteStreamHealthy: quotesStream.healthy
+    quoteStreamHealthy: quotesStream.healthy,
+    marketStreaming,
+    marketUpdatedAt: marketStreamedAt && (!polledAt || marketStreamedAt > polledAt) ? marketStreamedAt : polledAt
   };
 }
 
@@ -1029,139 +1117,6 @@ function mergeQuoteSnapshot(
   return { ...next, data: { ...next.data, quotes } };
 }
 
-export function buildLiveQuotesMarketViewModel({
-  activeSymbol,
-  quote,
-  snapshotQuote,
-  snapshotAt,
-  trades,
-  orderbook,
-  refreshing,
-  selectedTradeId = null,
-  selectTrade = () => {},
-  selectedDepthLevelId = null,
-  selectDepthLevel = () => {},
-  tradeTableLimit
-}: {
-  activeSymbol: string | null;
-  quote: LiveQuotesLoadState<QuotesResponse>;
-  snapshotQuote?: QuotesSnapshotItem;
-  snapshotAt?: string;
-  trades: LiveQuotesLoadState<TradesResponse>;
-  orderbook: LiveQuotesLoadState<OrderBookResponse>;
-  refreshing: boolean;
-  selectedTradeId?: string | null;
-  selectTrade?: (id: string) => void;
-  selectedDepthLevelId?: string | null;
-  selectDepthLevel?: (id: string) => void;
-  tradeTableLimit: number;
-}): LiveQuotesMarketDataViewModel {
-  const polled = quote.data?.quote ?? null;
-  const pushed = snapshotQuote?.symbol === activeSymbol ? snapshotQuote : null;
-  const book = polled && pushed && isNewerPublication(pushed, polled) ? pushed : polled;
-  // The session changes on a trade correction even if the book is unchanged.
-  // A null session from the later capture explicitly retires the earlier totals.
-  const quoteRow = book && pushed && polled && snapshotAt
-    ? { ...book, session: isOlderSnapshot(snapshotAt, quote.data?.timestamp) ? polled.session : pushed.session }
-    : book;
-  const tradeHistory = trades.data?.trades ?? [];
-  const tradeRows = tradeHistory.slice(0, tradeTableLimit);
-  const tradeDetailPanelId = "live-quotes-trade-detail";
-  const baseTradeRows = tradeRows.map((trade) => buildTradeRow(trade, tradeDetailPanelId));
-  const stableSelectedTradeId = tradeHistory.some((trade) => liveQuoteTradeId(trade) === selectedTradeId)
-    ? selectedTradeId
-    : baseTradeRows[0]?.id ?? null;
-  const selectedTrade = tradeHistory.find((trade) => liveQuoteTradeId(trade) === stableSelectedTradeId) ?? null;
-  const tradeDisplayRows = baseTradeRows.map((row) => ({
-    ...row,
-    expanded: row.id === stableSelectedTradeId
-  }));
-  const intraday = computeIntradayMetrics(tradeHistory);
-  const hasOrderbookRows = (orderbook.data?.bids.length ?? 0) > 0 || (orderbook.data?.asks.length ?? 0) > 0;
-  const symbol = activeSymbol ?? "selected symbol";
-  const maxDepthSize = Math.max(
-    1,
-    ...(orderbook.data?.bids.map((level) => level.size) ?? []),
-    ...(orderbook.data?.asks.map((level) => level.size) ?? [])
-  );
-  const depthDetailPanelId = "live-quotes-depth-level-detail";
-  const baseBidLevels = (orderbook.data?.bids ?? []).map((level) => buildDepthLevel(level, maxDepthSize, symbol, "Sell", depthDetailPanelId));
-  const baseAskLevels = (orderbook.data?.asks ?? []).map((level) => buildDepthLevel(level, maxDepthSize, symbol, "Buy", depthDetailPanelId));
-  const allDepthLevels = [...baseBidLevels, ...baseAskLevels];
-  const stableSelectedDepthLevelId = allDepthLevels.some((level) => level.id === selectedDepthLevelId)
-    ? selectedDepthLevelId
-    : allDepthLevels[0]?.id ?? null;
-  const selectedDepthLevel = allDepthLevels.find((level) => level.id === stableSelectedDepthLevelId) ?? null;
-  const markDepthLevelSelection = (level: LiveQuotesDepthLevelViewModel): LiveQuotesDepthLevelViewModel => ({
-    ...level,
-    expanded: level.id === stableSelectedDepthLevelId
-  });
-
-  return {
-    activeSymbol,
-    quoteRow,
-    orderbook: orderbook.data,
-    tradeHistory,
-    tradeRows,
-    tradeDisplayRows,
-    selectedTradeId: stableSelectedTradeId,
-    selectedTradeDetail: selectedTrade ? buildTradeDetail(selectedTrade) : null,
-    selectTrade,
-    intraday,
-    bboPanels: buildBboPanels(symbol, quoteRow),
-    quoteMetrics: buildQuoteMetrics(quoteRow),
-    depthLadder: {
-      bids: baseBidLevels.map(markDepthLevelSelection),
-      asks: baseAskLevels.map(markDepthLevelSelection),
-      selectedLevelId: stableSelectedDepthLevelId,
-      selectedDetail: selectedDepthLevel ? buildDepthLevelDetail(selectedDepthLevel, orderbook.data) : null,
-      selectLevel: selectDepthLevel,
-      detailPanelId: depthDetailPanelId,
-      detailEmptyTitle: "No depth level selected",
-      detailEmptyText: allDepthLevels.length > 0
-        ? "Select a bid or ask level to inspect depth evidence."
-        : `No depth levels are available for ${symbol}.`,
-      tableLabel: `${symbol} order book depth ladder`,
-      caption: `Select a bid or ask level for ${symbol} to seed the ticket and inspect venue, sequence, and depth evidence.`
-    },
-    priceChart: buildPriceChartViewModel(symbol, intraday, refreshing, trades.error, selectTrade, tradeDetailPanelId),
-    sessionStats: buildLiveQuotesSessionStatsViewModel(symbol, quoteRow?.session ?? null),
-    tradesTableLabel: `Recent ${symbol} trade prints`,
-    tradesTableCaption: `Select a trade print for ${symbol} to inspect sequence, stream, and venue evidence.`,
-    tradesDetailPanelId: tradeDetailPanelId,
-    tradesDetailEmptyTitle: "No trade selected",
-    tradesDetailEmptyText: tradeRows.length > 0
-      ? "Select a trade print to inspect tape evidence."
-      : `No recent trades for ${symbol}.`,
-    venueLabel: quoteRow ? quoteVenue(quoteRow) : orderbook.data?.venue ?? null,
-    stale: orderbook.data?.isStale === true,
-    lastUpdateLabel: formatMarketTime(quoteRow?.timestamp ?? orderbook.data?.timestamp ?? null),
-    quoteState: buildPanelState({
-      loading: refreshing && !quote.data && !quote.error,
-      error: quote.error,
-      ready: quoteRow !== null,
-      emptyMessage: `No quote data available for ${symbol}.`,
-      loadingMessage: `Loading quote data for ${symbol}…`
-    }),
-    orderbookState: buildPanelState({
-      loading: refreshing && !orderbook.data && !orderbook.error,
-      error: orderbook.error,
-      ready: hasOrderbookRows,
-      emptyMessage: `No depth data available for ${symbol}.`,
-      loadingMessage: `Loading depth for ${symbol}…`
-    }),
-    tradesState: buildPanelState({
-      loading: refreshing && !trades.data && !trades.error,
-      error: trades.error,
-      ready: tradeRows.length > 0,
-      emptyMessage: `No recent trades for ${symbol}.`,
-      loadingMessage: `Loading recent trades for ${symbol}…`
-    }),
-    orderbookDescription: `Top ${orderbook.data?.bids.length ?? 0} bids / ${orderbook.data?.asks.length ?? 0} asks`,
-    tradesDescription: tradeRows.length > 0 ? `Last ${tradeRows.length} prints` : "Recent prints"
-  };
-}
-
 export function buildLiveMarketDataWorkspaceViewModel({
   symbolSet,
   selectedSymbol,
@@ -1169,6 +1124,7 @@ export function buildLiveMarketDataWorkspaceViewModel({
   snapshotRefreshing,
   market,
   paused,
+  streaming = false,
   selectSymbol,
   removeSelectedSymbol,
   loadStarterSet,
@@ -1181,6 +1137,7 @@ export function buildLiveMarketDataWorkspaceViewModel({
   snapshotRefreshing: boolean;
   market: LiveQuotesMarketDataViewModel;
   paused: boolean;
+  streaming?: boolean;
   selectSymbol: (symbol: string) => void;
   removeSelectedSymbol: () => void;
   loadStarterSet: () => void;
@@ -1234,7 +1191,7 @@ export function buildLiveMarketDataWorkspaceViewModel({
     matrixRows,
     selectedDetail,
     diagnostics,
-    marketStatusBadges: buildLiveMarketStatusBadges(matrixRows, diagnostics, paused),
+    marketStatusBadges: buildLiveMarketStatusBadges(matrixRows, diagnostics, paused, streaming),
     commands: buildLiveMarketDataCommands({
       selectedSymbol: selectedRow?.symbol ?? null,
       symbolSet,
@@ -1434,7 +1391,8 @@ function buildLiveMarketDataDiagnostics({
 function buildLiveMarketStatusBadges(
   rows: readonly LiveQuoteMatrixRowViewModel[],
   diagnostics: LiveMarketDataDiagnosticsViewModel,
-  paused: boolean
+  paused: boolean,
+  streaming: boolean
 ): LiveMarketDataMarketStatusBadgeViewModel[] {
   return [
     {
@@ -1455,9 +1413,9 @@ function buildLiveMarketStatusBadges(
     {
       id: "updates",
       label: "Updates",
-      value: paused ? "Paused" : `${LIVE_QUOTES_POLL_INTERVAL_MS / 1000}s`,
+      value: paused ? "Paused" : streaming ? "Live" : `${LIVE_QUOTES_POLL_INTERVAL_MS / 1000}s`,
       tone: paused ? "warning" : "success",
-      ariaLabel: paused ? "Updates paused" : `Updates every ${LIVE_QUOTES_POLL_INTERVAL_MS / 1000} seconds`
+      ariaLabel: paused ? "Updates paused" : streaming ? "Updates as prices change" : `Updates every ${LIVE_QUOTES_POLL_INTERVAL_MS / 1000} seconds`
     }
   ];
 }
@@ -1543,76 +1501,6 @@ function buildLiveMarketDataCommands({
   };
 }
 
-export function computeIntradayMetrics(trades: readonly TradeDataResponse[]): IntradayMetrics {
-  if (trades.length === 0) {
-    return {
-      count: 0,
-      open: null,
-      last: null,
-      high: null,
-      low: null,
-      vwap: null,
-      volume: 0,
-      change: null,
-      changePct: null,
-      windowStart: null,
-      windowEnd: null,
-      series: []
-    };
-  }
-
-  const chronological = [...trades].reverse();
-  const series: IntradayMetrics["series"] = [];
-  let high = -Infinity;
-  let low = Infinity;
-  let volume = 0;
-  let pxVolume = 0;
-  for (const trade of chronological) {
-    const price = Number(trade.price);
-    const size = Number(trade.exactSize ?? trade.size);
-    if (!Number.isFinite(price) || price <= 0) continue;
-    const ts = new Date(trade.timestamp).getTime();
-    if (Number.isFinite(ts)) {
-      series.push({ ts, price, trade });
-    }
-    if (price > high) high = price;
-    if (price < low) low = price;
-    if (Number.isFinite(size) && size > 0) {
-      volume += size;
-      pxVolume += size * price;
-    }
-  }
-
-  const open = series[0]?.price ?? null;
-  const last = series[series.length - 1]?.price ?? null;
-  const change = open !== null && last !== null ? last - open : null;
-  const changePct = change !== null && open !== null && open !== 0 ? (change / open) * 100 : null;
-  const vwap = volume > 0 ? pxVolume / volume : null;
-
-  return {
-    count: chronological.length,
-    open,
-    last,
-    high: Number.isFinite(high) ? high : null,
-    low: Number.isFinite(low) ? low : null,
-    vwap,
-    volume,
-    change,
-    changePct,
-    windowStart: chronological[0]?.timestamp ?? null,
-    windowEnd: chronological[chronological.length - 1]?.timestamp ?? null,
-    series
-  };
-}
-
-/** A market-data instant to the millisecond in the display zone, e.g. "May 8, 2026, 15:00:00.123 UTC". */
-export function formatMarketTime(iso: string | null | undefined): string {
-  if (!iso) return LIVE_QUOTES_EMPTY_VALUE;
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return LIVE_QUOTES_EMPTY_VALUE;
-  return formatTimestamp(date, { precision: "millisecond" });
-}
-
 function formatRelativeAge(iso: string | null | undefined): string {
   if (!iso) return LIVE_QUOTES_EMPTY_VALUE;
   const then = new Date(iso).getTime();
@@ -1626,390 +1514,6 @@ function formatRelativeAge(iso: string | null | undefined): string {
 
 function formatCount(count: number, noun: string): string {
   return pluralizeCount(count, noun, { localizeCount: true });
-}
-
-export function buildLiveQuotesSessionStatsViewModel(
-  symbol: string,
-  session: SessionStatsDto | null | undefined
-): LiveQuotesSessionStatsViewModel | null {
-  if (!session) {
-    return null;
-  }
-
-  const changeTone: LiveQuotesSessionStatsViewModel["changeTone"] = session.change > 0
-    ? "positive"
-    : session.change < 0
-      ? "negative"
-      : "default";
-  const changeLabel = `${formatChange(session.change)} (${formatChangePct(session.changePercent)})`;
-  const volumeLabel = formatVolume(session.volume);
-
-  return {
-    id: "live-quotes-session-stats",
-    ariaLabel: `${symbol} session statistics`,
-    descriptionId: "live-quotes-session-stats-description",
-    description: `Session ${session.sessionDate} quote evidence from ${formatMarketTime(session.firstTradeAt)} to ${formatMarketTime(session.lastTradeAt)}.`,
-    periodLabel: "Today",
-    dateLabel: `Session ${session.sessionDate}`,
-    changeLabel,
-    changeAriaLabel: `Day change ${changeLabel}`,
-    changeTone,
-    stats: [
-      { id: "open", label: "Open", value: formatMarketPrice(session.open) },
-      { id: "high", label: "High", value: formatMarketPrice(session.high) },
-      { id: "low", label: "Low", value: formatMarketPrice(session.low) },
-      { id: "vwap", label: "VWAP", value: formatMarketPrice(session.vwap) },
-      { id: "volume", label: "Volume", value: volumeLabel }
-    ]
-  };
-}
-
-function buildDepthLevel(
-  level: OrderBookLevelDto,
-  maxSize: number,
-  symbol: string,
-  seedSide: "Buy" | "Sell",
-  detailPanelId: string
-): LiveQuotesDepthLevelViewModel {
-  const priceLabel = formatMarketPrice(level.price);
-  const side = level.side.toLowerCase() === "ask" ? "ask" : "bid";
-  const sideLabel = side === "ask" ? "Ask" : "Bid";
-  return {
-    id: `${level.side.toLowerCase()}-${level.level}`,
-    side,
-    sideLabel,
-    level: level.level,
-    price: level.price,
-    priceLabel,
-    sizeLabel: formatMarketSize(level.size),
-    barWidth: `${(level.size / maxSize) * 100}%`,
-    seedLabel: `${seedSide} ${symbol} at ${priceLabel}`,
-    selectLabel: `Inspect ${symbol} ${sideLabel.toLowerCase()} level ${level.level} at ${priceLabel}; ${seedSide} ${symbol} at ${priceLabel}`,
-    detailPanelId,
-    expanded: false,
-    tone: side === "bid" ? "positive" : "negative"
-  };
-}
-
-function buildDepthLevelDetail(
-  level: LiveQuotesDepthLevelViewModel,
-  orderbook: OrderBookResponse | null
-): LiveQuotesDepthLevelDetailViewModel {
-  const venueLabel = orderbook?.venue ?? "Unreported";
-  const streamLabel = orderbook?.streamId ?? "Unreported";
-  const sequenceLabel = orderbook ? formatMarketSize(orderbook.sequenceNumber) : LIVE_QUOTES_EMPTY_VALUE;
-  const timestampLabel = formatMarketTime(orderbook?.timestamp ?? null);
-  const marketStateLabel = orderbook?.marketState ?? "Unreported";
-  const imbalanceLabel = orderbook?.imbalance === null || orderbook?.imbalance === undefined
-    ? LIVE_QUOTES_EMPTY_VALUE
-    : formatChange(orderbook.imbalance);
-  const midLabel = formatMarketPrice(orderbook?.midPrice);
-
-  return {
-    id: level.id,
-    eyebrow: "Selected depth level",
-    title: `${level.sideLabel} level ${level.level} @ ${level.priceLabel}`,
-    subtitle: `${venueLabel} · ${marketStateLabel}`,
-    description: `${level.sizeLabel} shares are visible at ${level.priceLabel}. Selecting this level seeds a ${level.side === "bid" ? "sell" : "buy"} limit ticket.`,
-    statusLabel: level.sideLabel,
-    statusBadgeVariant: level.side === "bid" ? "success" : "warning",
-    ariaLabel: `${level.sideLabel} level ${level.level} detail`,
-    fields: [
-      { label: "Price", value: level.priceLabel },
-      { label: "Size", value: level.sizeLabel },
-      { label: "Level", value: String(level.level) },
-      { label: "Venue", value: venueLabel },
-      { label: "Sequence", value: sequenceLabel },
-      { label: "Stream", value: streamLabel },
-      { label: "Mid", value: midLabel },
-      { label: "Imbalance", value: imbalanceLabel },
-      { label: "Timestamp", value: timestampLabel }
-    ]
-  };
-}
-
-function buildTradeRow(trade: TradeDataResponse, detailPanelId: string): LiveQuotesTradeRowViewModel {
-  const aggressor = trade.aggressor?.toLowerCase();
-  const id = liveQuoteTradeId(trade);
-  const priceLabel = formatMarketPrice(trade.price);
-  const sizeLabel = formatMarketSize(trade.exactSize ?? trade.size);
-  const aggressorLabel = trade.aggressor || "Unreported";
-  const venueLabel = trade.venue ?? "Unreported";
-  return {
-    id,
-    timeLabel: formatMarketTime(trade.timestamp),
-    priceLabel,
-    sizeLabel,
-    aggressorLabel,
-    aggressorTone: aggressor === "buy" ? "positive" : aggressor === "sell" ? "negative" : "muted",
-    venueLabel,
-    detailPanelId,
-    expanded: false,
-    ariaLabel: `${trade.symbol} trade ${trade.sequenceNumber}: ${sizeLabel} shares at ${priceLabel}, ${aggressorLabel} aggressor, venue ${venueLabel}`,
-    selectAriaLabel: `Inspect ${trade.symbol} trade ${trade.sequenceNumber} at ${priceLabel}`
-  };
-}
-
-function buildTradeDetail(trade: TradeDataResponse): LiveQuotesTradeDetailViewModel {
-  const aggressor = trade.aggressor?.toLowerCase();
-  const aggressorLabel = trade.aggressor || "Unreported";
-  const venueLabel = trade.venue ?? "Unreported";
-  const streamLabel = trade.streamId ?? "Unreported";
-  const priceLabel = formatMarketPrice(trade.price);
-  const sizeLabel = formatMarketSize(trade.exactSize ?? trade.size);
-  const statusBadgeVariant: LiveQuotesTradeDetailViewModel["statusBadgeVariant"] =
-    aggressor === "buy"
-      ? "success"
-      : aggressor === "sell"
-        ? "warning"
-        : "outline";
-
-  return {
-    id: liveQuoteTradeId(trade),
-    eyebrow: "Selected trade",
-    title: `${trade.symbol} print ${trade.sequenceNumber}`,
-    subtitle: `${formatMarketTime(trade.timestamp)} · ${venueLabel}`,
-    description: `${sizeLabel} shares printed at ${priceLabel}. Aggressor: ${aggressorLabel}.`,
-    statusLabel: aggressorLabel,
-    statusBadgeVariant,
-    ariaLabel: `${trade.symbol} trade ${trade.sequenceNumber} detail`,
-    fields: [
-      { label: "Price", value: priceLabel },
-      { label: "Size", value: sizeLabel },
-      { label: "Sequence", value: String(trade.sequenceNumber) },
-      { label: "Stream", value: streamLabel },
-      { label: "Venue", value: venueLabel },
-      { label: "Timestamp", value: formatMarketTime(trade.timestamp) }
-    ]
-  };
-}
-
-function buildPriceChartViewModel(
-  symbol: string,
-  metrics: IntradayMetrics,
-  loading: boolean,
-  error: string | null,
-  selectTrade: (id: string) => void,
-  tradeDetailPanelId: string
-): LiveQuotesPriceChartViewModel {
-  const changeTone: LiveQuotesPriceChartViewModel["changeTone"] = metrics.change === null
-    ? "default"
-    : metrics.change > 0
-      ? "positive"
-      : metrics.change < 0
-        ? "negative"
-        : "default";
-  const statusMessage = error && metrics.count === 0
-    ? error
-    : metrics.count === 0
-      ? loading
-        ? `Waiting for prints from ${symbol}…`
-        : `No recent prints available for ${symbol}.`
-      : null;
-  const ariaLabel = `Recent ${symbol} trade prices, ranging from ${formatMarketPrice(metrics.low)} to ${formatMarketPrice(metrics.high)}.`;
-  const strokeToken = chartStrokeTokenForTone(changeTone);
-
-  return {
-    title: `${symbol} prints ${formatWindowSpan(metrics.windowStart, metrics.windowEnd)}`,
-    description: `Last ${metrics.count} trades streamed from the live pipeline. Chart shows trade-by-trade price; not a fixed-interval candle.`,
-    lastPriceLabel: formatMarketPrice(metrics.last),
-    changeLabel: `${formatChange(metrics.change)} (${formatChangePct(metrics.changePct)})`,
-    changeTone,
-    strokeTone: changeTone,
-    strokeToken,
-    statusMessage,
-    statusRole: error && metrics.count === 0 ? "alert" : "status",
-    stats: [
-      { id: "open", label: "Open", value: formatMarketPrice(metrics.open) },
-      { id: "high", label: "High", value: formatMarketPrice(metrics.high) },
-      { id: "low", label: "Low", value: formatMarketPrice(metrics.low) },
-      { id: "vwap", label: "VWAP", value: formatMarketPrice(metrics.vwap) },
-      { id: "volume", label: "Volume", value: formatVolume(metrics.volume) }
-    ],
-    ariaLabel,
-    sparkline: buildPriceSparklineViewModel(metrics, strokeToken, ariaLabel, selectTrade, tradeDetailPanelId)
-  };
-}
-
-export function buildPriceSparklineViewModel(
-  metrics: IntradayMetrics,
-  strokeToken: string,
-  ariaLabel: string,
-  selectTrade?: (id: string) => void,
-  tradeDetailPanelId?: string
-): LiveQuotesSparklineViewModel | null {
-  const width = 800;
-  const height = 180;
-  const padX = 8;
-  const padY = 14;
-  const { series, high, low } = metrics;
-
-  if (series.length === 0 || high === null || low === null) {
-    return null;
-  }
-
-  const minTs = series[0]!.ts;
-  const maxTs = series[series.length - 1]!.ts;
-  const tsSpan = Math.max(1, maxTs - minTs);
-  const priceSpan = Math.max(high - low, Math.max(high * 0.0005, 0.01));
-  const xFor = (ts: number) => padX + ((ts - minTs) / tsSpan) * (width - padX * 2);
-  const yFor = (price: number) => padY + (1 - (price - low) / priceSpan) * (height - padY * 2);
-  const pointFor = (point: { ts: number; price: number }): LiveQuotesSparklinePointViewModel => ({
-    x: formatFixed(xFor(point.ts), 2),
-    y: formatFixed(yFor(point.price), 2)
-  });
-  const points = series.map(pointFor);
-  const observations = series.map(({ trade, price }, index) => ({
-    ...points[index]!,
-    ...liveTradeChartEvidence(trade, price, selectTrade, tradeDetailPanelId)
-  }));
-  const lastPoint = points[points.length - 1]!;
-  const baseY = formatFixed(height - padY, 2);
-  const areaSegments = [`M ${points[0]!.x} ${baseY}`];
-
-  for (const point of points) {
-    areaSegments.push(`L ${point.x} ${point.y}`);
-  }
-  areaSegments.push(`L ${lastPoint.x} ${baseY} Z`);
-
-  return {
-    viewBox: `0 0 ${width} ${height}`,
-    points: points.map((point) => `${point.x},${point.y}`).join(" "),
-    areaPath: areaSegments.join(" "),
-    lastPoint,
-    guideStartX: formatFixed(padX, 2),
-    guideEndX: formatFixed(width - padX, 2),
-    highGuideY: formatFixed(yFor(high), 2),
-    lowGuideY: formatFixed(yFor(low), 2),
-    labelX: formatFixed(width - padX, 2),
-    highLabelY: formatFixed(Math.max(yFor(high) - 4, 12), 2),
-    lowLabelY: formatFixed(Math.min(yFor(low) + 12, height - 4), 2),
-    highLabel: formatMarketPrice(high),
-    lowLabel: formatMarketPrice(low),
-    strokeToken,
-    ariaLabel,
-    observations: [
-      ...observations,
-      ...(["high", "low"] as const).map((key) => {
-        const value = key === "high" ? high : low;
-        const source = observations.find((point) => point.values[0]?.value === value);
-        return {
-          ...source,
-          id: `trade-${key}:${series[0]!.trade.symbol}`,
-          label: `Recent trade ${key}`,
-          x: formatFixed(width - padX, 2),
-          y: formatFixed(yFor(value), 2),
-          values: [{ series: `Trade ${key}`, value, unit: "Price per unit (currency unreported)", basis: `Window ${key} across buffered trade prices.` }]
-        };
-      })
-    ],
-    latestIndex: observations.length - 1
-  };
-}
-
-function chartStrokeTokenForTone(tone: LiveQuotesPriceChartViewModel["strokeTone"]): string {
-  switch (tone) {
-    case "positive":
-      return "var(--chart-up)";
-    case "negative":
-      return "var(--chart-dn)";
-    default:
-      return "var(--chart-bench)";
-  }
-}
-
-function buildPanelState({
-  loading,
-  error,
-  ready,
-  emptyMessage,
-  loadingMessage
-}: {
-  loading: boolean;
-  error: string | null;
-  ready: boolean;
-  emptyMessage: string;
-  loadingMessage: string;
-}): LiveQuotesPanelState {
-  if (loading && !ready) {
-    return {
-      status: "loading",
-      message: loadingMessage,
-      role: "status",
-      toneClass: "border-primary/25 bg-primary/10 text-primary",
-      showData: false
-    };
-  }
-
-  if (error && ready) {
-    return {
-      status: "warning",
-      message: error,
-      role: "alert",
-      toneClass: "border-warning/35 bg-warning/10 text-warning",
-      showData: true
-    };
-  }
-
-  if (error) {
-    return {
-      status: "error",
-      message: error,
-      role: "alert",
-      toneClass: "border-danger/30 bg-danger/10 text-danger",
-      showData: false
-    };
-  }
-
-  if (!ready) {
-    return {
-      status: "empty",
-      message: emptyMessage,
-      role: "status",
-      toneClass: "border-border/70 bg-secondary/25 text-muted-foreground",
-      showData: false
-    };
-  }
-
-  return {
-    status: "ready",
-    message: null,
-    role: "status",
-    toneClass: "border-success/30 bg-success/10 text-success",
-    showData: true
-  };
-}
-
-function formatChange(value: number | null): string {
-  if (value === null || !Number.isFinite(value)) return LIVE_QUOTES_EMPTY_VALUE;
-  const sign = value > 0 ? "+" : value < 0 ? "" : "";
-  return `${sign}${formatNumber(value, { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`;
-}
-
-function formatChangePct(value: number | null): string {
-  if (value === null || !Number.isFinite(value)) return LIVE_QUOTES_EMPTY_VALUE;
-  const sign = value > 0 ? "+" : value < 0 ? "" : "";
-  return `${sign}${formatNumber(value, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
-}
-
-function formatVolume(value: number): string {
-  if (!Number.isFinite(value) || value <= 0) return LIVE_QUOTES_EMPTY_VALUE;
-  if (value >= 1_000_000) return `${formatDecimal(value / 1_000_000, 2)}M`;
-  if (value >= 1_000) return `${formatDecimal(value / 1_000, 1)}K`;
-  return formatMarketSize(value);
-}
-
-function formatWindowSpan(startIso: string | null, endIso: string | null): string {
-  if (!startIso || !endIso) return "Waiting for prints";
-  const start = new Date(startIso).getTime();
-  const end = new Date(endIso).getTime();
-  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return "Waiting for prints";
-  const seconds = Math.max(1, Math.round((end - start) / 1000));
-  if (seconds < 60) return `over ${seconds}s`;
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `over ${minutes}m`;
-  const hours = Math.round(minutes / 60);
-  return `over ${hours}h`;
 }
 
 function buildLiveQuoteSymbolLookupStatus({

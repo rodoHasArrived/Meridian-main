@@ -18,7 +18,11 @@
 // window) is closed and re-probed on an escalating cooldown, a bounded number of
 // times. Consumers poll while unhealthy, so giving up costs freshness, not data;
 // a later subscribe for the same symbol set starts a fresh probe budget.
+//
+// A subscriber may name one detail symbol. Its trades and order book then arrive in
+// the same frame as the quotes, on the same single connection.
 import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
+import { reuseUnchanged } from "@/lib/reuse-unchanged";
 import type { QuotesSnapshotResponse } from "@/types";
 import {
   createCompanionBridge,
@@ -40,6 +44,7 @@ interface OwnerConnection {
   source: EventSource | null;
   url: string;
   symbolsKey: string;
+  carriesDetail: boolean;
   handlers: Set<QuotesStreamHandlers>;
   healthy: boolean;
   lastSnapshot: QuotesSnapshotResponse | null;
@@ -122,11 +127,14 @@ export function normalizeQuotesSymbolKey(symbols: readonly string[]): string {
   return [...new Set(symbols.map((symbol) => symbol.trim().toUpperCase()).filter(Boolean))].sort().join(",");
 }
 
-export function buildQuotesStreamUrl(symbols: readonly string[]): string {
+export function buildQuotesStreamUrl(symbols: readonly string[], detailSymbol: string | null = null): string {
   const key = normalizeQuotesSymbolKey(symbols);
-  return key.length > 0
-    ? `${UI_API_ROUTES.WorkstationStream}?symbols=${encodeURIComponent(key)}`
-    : UI_API_ROUTES.WorkstationStream;
+  if (key.length === 0) {
+    return UI_API_ROUTES.WorkstationStream;
+  }
+  const url = `${UI_API_ROUTES.WorkstationStream}?symbols=${encodeURIComponent(key)}`;
+  const detail = detailSymbol?.trim().toUpperCase();
+  return detail ? `${url}&detail=${encodeURIComponent(detail)}` : url;
 }
 
 export function isQuotesStreamSupported(): boolean {
@@ -137,11 +145,13 @@ export function isQuotesStreamSupported(): boolean {
  * Subscribes to pushed quote snapshots for the given symbols. Returns an
  * unsubscribe callback. In the owner window the underlying EventSource closes
  * when the last subscriber for the same symbol set leaves; in a follower pane no
- * EventSource is opened at all.
+ * EventSource is opened at all, and `detailSymbol` is not followed: the pane's own
+ * selection can differ from the opener's, so it keeps polling its panels.
  */
 export function subscribeQuotesStream(
   symbols: readonly string[],
-  handlers: QuotesStreamHandlers
+  handlers: QuotesStreamHandlers,
+  detailSymbol: string | null = null
 ): () => void {
   if (symbols.length === 0) {
     handlers.onHealthChange?.(false);
@@ -157,18 +167,38 @@ export function subscribeQuotesStream(
     return () => undefined;
   }
 
-  return subscribeAsOwner(symbols, handlers);
+  return subscribeAsOwner(symbols, handlers, detailSymbol);
 }
 
-function subscribeAsOwner(symbols: readonly string[], handlers: QuotesStreamHandlers): () => void {
-  const url = buildQuotesStreamUrl(symbols);
+/**
+ * Closes unreferenced detail connections now rather than after the linger. Selecting another symbol
+ * replaces the connection, and the server allows a session only a few streams, so browsing down a
+ * symbol list must not leave one lingering connection per symbol.
+ */
+function closeIdleDetailConnections(): void {
+  for (const connection of [...connections.values()]) {
+    if (connection.carriesDetail && connection.handlers.size === 0) {
+      closeOwnerConnection(connection);
+      connections.delete(connection.url);
+    }
+  }
+}
+
+function subscribeAsOwner(
+  symbols: readonly string[],
+  handlers: QuotesStreamHandlers,
+  detailSymbol: string | null
+): () => void {
+  const url = buildQuotesStreamUrl(symbols, detailSymbol);
   const symbolsKey = normalizeQuotesSymbolKey(symbols);
   let connection = connections.get(url);
   if (!connection) {
+    closeIdleDetailConnections();
     connection = {
       source: null,
       url,
       symbolsKey,
+      carriesDetail: Boolean(detailSymbol?.trim()),
       handlers: new Set(),
       healthy: false,
       lastSnapshot: null,
@@ -285,13 +315,14 @@ function attachOwnerSource(connection: OwnerConnection): void {
     }
 
     markOwnerSourceAlive(connection);
+    snapshot = reuseUnchanged(connection.lastSnapshot, snapshot);
     connection.lastSnapshot = snapshot;
     setOwnerHealthy(connection, true);
     for (const handler of connection.handlers) {
       handler.onSnapshot(snapshot);
     }
     // Re-broadcast to any companion panes following this symbol set.
-    getStreamBridge()?.post({ type: "quotes", symbolsKey: connection.symbolsKey, snapshot });
+    getStreamBridge()?.post({ type: "quotes", symbolsKey: connection.symbolsKey, snapshot: withoutDetail(snapshot) });
   });
 
   // Heartbeats prove the channel is alive through a quiet market. They re-arm the
@@ -373,6 +404,11 @@ function closeOwnerConnection(connection: OwnerConnection): void {
   connection.source = null;
 }
 
+/** Panes follow quotes only, so the selected symbol's tape and book are not copied to them. */
+function withoutDetail(snapshot: QuotesSnapshotResponse): QuotesSnapshotResponse {
+  return snapshot.detail ? { ...snapshot, detail: null } : snapshot;
+}
+
 /** Owner answers a follower's warm-up request with the latest snapshot it holds. */
 function ensureOwnerRequestListener(): void {
   if (ownerRequestUnsub) {
@@ -388,7 +424,7 @@ function ensureOwnerRequestListener(): void {
     }
     for (const connection of connections.values()) {
       if (connection.symbolsKey === message.symbolsKey && connection.lastSnapshot) {
-        bridge.post({ type: "quotes", symbolsKey: connection.symbolsKey, snapshot: connection.lastSnapshot });
+        bridge.post({ type: "quotes", symbolsKey: connection.symbolsKey, snapshot: withoutDetail(connection.lastSnapshot) });
         return;
       }
     }

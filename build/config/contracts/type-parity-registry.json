@@ -201,6 +201,12 @@
     },
     {
       "csharp_file": "src/Meridian.Contracts/Api/LiveDataModels.cs",
+      "csharp_record": "MarketDetailSnapshot",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/market-data.ts",
+      "typescript_interface": "MarketDetailSnapshot"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Api/LiveDataModels.cs",
       "csharp_record": "SessionStatsDto",
       "typescript_file": "src/Meridian.Ui/dashboard/src/types/market-data.ts",
       "typescript_interface": "SessionStatsDto"
