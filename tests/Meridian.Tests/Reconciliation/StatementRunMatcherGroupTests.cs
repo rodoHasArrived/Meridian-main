@@ -113,6 +113,40 @@ public sealed class StatementRunMatcherGroupTests
     }
 
     [Fact]
+    public void Match_BookStatesNoMarketValue_MatchesOnQuantityWithOrWithoutARate()
+    {
+        // The production population provider never states a market value, so a rate could not make the
+        // comparison possible and must not be what clears a break.
+        var withoutRate = MatchPosition("EUR", IdentityReconciliationFxRateProvider.Instance, bookValue: null);
+        var withRate = MatchPosition("EUR", new RateOnlyProvider(), bookValue: null);
+
+        withoutRate.Breaks.Should().BeEmpty();
+        withRate.Breaks.Should().BeEmpty();
+        withoutRate.MatchGroups.Should().ContainSingle();
+        withRate.MatchGroups.Should().ContainSingle();
+        withoutRate.GroupAllocations.Values.Should().ContainSingle().Which.MarketValueNotCompared
+            .Should().Be("Market value not compared: no EUR\u2192USD rate for 2026-05-27.");
+    }
+
+    [Fact]
+    public void Match_BookStatesNoMarketValueAndQuantityDiffers_StaysAnOrdinaryCandidate()
+        => MatchPosition("EUR", IdentityReconciliationFxRateProvider.Instance, bookQuantity: 90m, bookValue: null)
+            .Breaks.Should().ContainSingle().Which.Record.BreakCode.Should().Be("POSITION_CANDIDATE");
+
+    [Fact]
+    public void Match_ForeignPositionWithoutRate_StillChecksAccruedInterest()
+    {
+        var valued = MatchPosition("EUR", IdentityReconciliationFxRateProvider.Instance, accrued: 12m);
+        var unvalued = MatchPosition("EUR", IdentityReconciliationFxRateProvider.Instance, bookValue: null, accrued: 12m);
+
+        valued.Breaks.Select(item => item.Record.BreakCode).Should().Equal(
+            "POSITION_MARKET_VALUE_UNAVAILABLE", "POSITION_ACCRUED_INTEREST_UNAVAILABLE");
+        valued.Breaks.Select(item => item.Record.BreakId).Should().OnlyHaveUniqueItems();
+        unvalued.MatchCount.Should().Be(1);
+        unvalued.Breaks.Should().ContainSingle().Which.Record.BreakCode.Should().Be("POSITION_ACCRUED_INTEREST_UNAVAILABLE");
+    }
+
+    [Fact]
     public void Match_ForeignPositionWithoutRateAndDifferentQuantity_StaysAnOrdinaryCandidate()
     {
         var result = MatchPosition("EUR", IdentityReconciliationFxRateProvider.Instance, bookQuantity: 90m);
@@ -182,9 +216,11 @@ public sealed class StatementRunMatcherGroupTests
     }
 
     private static StatementRunMatchResult MatchPosition(
-        string currency, IReconciliationFxRateProvider rates, decimal bookQuantity = 10m)
-        => StatementRunMatcher.Match(Import(), [PositionRow(currency)],
-            new([new InternalPortfolioPosition("i-sap", "EXT-1", "SAP", TradeDate, bookQuantity, 1_100m, "internal:pos:sap")], [], []),
+        string currency, IReconciliationFxRateProvider rates, decimal bookQuantity = 10m,
+        decimal? bookValue = 1_100m, decimal? accrued = null)
+        => StatementRunMatcher.Match(Import(), [PositionRow(currency) with { AccruedInterest = accrued }],
+            new([new InternalPortfolioPosition("i-sap", "EXT-1", "SAP", TradeDate, bookQuantity, bookValue, "internal:pos:sap")
+                { AccruedInterest = accrued }], [], []),
             StatementToleranceProfile.Default, rates, "USD", CreatedAt);
 
     private sealed class RateOnlyProvider : IReconciliationFxRateProvider
