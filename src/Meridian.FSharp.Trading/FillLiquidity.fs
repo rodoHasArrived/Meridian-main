@@ -26,12 +26,14 @@ type ImpactPlan =
         with :? OverflowException -> FillPriceDecision.Rejected PricingIssue.Unrepresentable
 
 module FillLiquidity =
-    /// A zero rate is the legacy uncapped model. The shared volume budget
-    /// still applies, and the impact model additionally requires traded volume.
+    /// A zero rate removes the volume cap but still needs a bar that traded:
+    /// a bar with no volume fills nothing, capped or not (backtesting-009).
+    /// The shared volume budget still applies.
     let BarQuantity (remaining: int64, volume: int64, available: int64, rate, allowPartial) =
         let capacity =
-            if rate <= 0m then remaining
-            else int64 (decimal (max 0L volume) * min 1m rate)
+            if volume <= 0L then 0L
+            elif rate <= 0m then remaining
+            else int64 (decimal volume * min 1m rate)
         let proposed = min remaining (min capacity available)
         if proposed <= 0L || (proposed < remaining && not allowPartial) then 0L else proposed
 

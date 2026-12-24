@@ -74,4 +74,54 @@ public sealed record TcaReport(
     string? StrategyAssemblyPath,
     TcaCostSummary CostSummary,
     IReadOnlyList<SymbolTcaSummary> SymbolSummaries,
-    IReadOnlyList<TcaFillOutlier> Outliers);
+    IReadOnlyList<TcaFillOutlier> Outliers)
+{
+    /// <summary>
+    /// What the run's fills cost against the prices its strategy acted on, the same measure the
+    /// execution journal reports for paper and live orders. Null when no fill carries a decision
+    /// price (older results, or only contingent exits and liquidations filled).
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public TcaDecisionShortfall? DecisionShortfall { get; init; }
+}
+
+/// <summary>
+/// Price cost of simulated fills measured from the strategy's decision prices. Under next-bar
+/// timing it includes the move from the decision bar's close to the fill bar's price, which a flat
+/// slippage figure leaves out. Commissions are not included.
+/// </summary>
+/// <param name="MeasuredFills">Fills that carry a decision price.</param>
+/// <param name="UnmeasuredFills">Fills without one (contingent exits, liquidations).</param>
+/// <param name="DecisionValue">Sum of |quantity| x decision price over the measured fills.</param>
+/// <param name="Shortfall">Sum of side x (fill price - decision price) x |quantity|; positive is a cost.</param>
+/// <param name="ShortfallBasisPoints"><paramref name="Shortfall"/> over <paramref name="DecisionValue"/>, in basis points.</param>
+public sealed record TcaDecisionShortfall(
+    int MeasuredFills,
+    int UnmeasuredFills,
+    decimal DecisionValue,
+    decimal Shortfall,
+    decimal ShortfallBasisPoints)
+{
+    /// <summary>Measures <paramref name="fills"/> against their decision prices; null when none carries one.</summary>
+    public static TcaDecisionShortfall? Measure(IReadOnlyCollection<FillEvent> fills)
+    {
+        ArgumentNullException.ThrowIfNull(fills);
+        var measured = 0;
+        var value = 0m;
+        var shortfall = 0m;
+        foreach (var fill in fills)
+        {
+            if (fill.DecisionPrice is not { } decision || decision <= 0m || fill.FilledQuantity == 0)
+                continue;
+            measured++;
+            var quantity = Math.Abs(fill.FilledQuantity);
+            value += quantity * decision;
+            shortfall += Math.Sign(fill.FilledQuantity) * (fill.FillPrice - decision) * quantity;
+        }
+
+        return measured == 0 || value == 0m
+            ? null
+            : new TcaDecisionShortfall(measured, fills.Count - measured, value, shortfall,
+                Math.Round(shortfall / value * 10_000m, 2));
+    }
+}
