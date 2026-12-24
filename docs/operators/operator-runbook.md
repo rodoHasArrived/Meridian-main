@@ -759,8 +759,10 @@ For problems that did not arrive as an alert:
 
 ## Rolling back a host with retained broker orders
 
-The broker recovery state is `<data-root>/execution/<gateway>/broker-orders.json` plus the
-`broker-orders.json.journal-<number>` file it names. The snapshot is version 3. A build that reads only
+The broker recovery state is `broker-orders.json` plus the `broker-orders.json.journal-<number>` file it
+names. Both are in `<data-root>/workstation/execution/<hash>/`, where `<hash>` is the SHA-256
+of the gateway ID; the snapshot's `gatewayId` field shows which gateway it belongs to. The snapshot is
+version 3. A build that reads only
 versions 1 and 2 refuses it and does not start with that gateway. The refusal is deliberate: the older
 build cannot read the journal, which may hold orders the snapshot does not.
 
