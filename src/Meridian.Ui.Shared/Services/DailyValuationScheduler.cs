@@ -420,13 +420,24 @@ public sealed class DailyValuationScheduledWorker
                     ct).ConfigureAwait(false);
             }
 
+            foreach (var note in positionResolution.Notes)
+            {
+                _logger.LogWarning(
+                    "Daily valuation left a mark in place. ScheduleId={ScheduleId} Reason={Reason}",
+                    item.ScheduleId,
+                    note);
+            }
+
+            var noteSuffix = positionResolution.Notes.Count == 0
+                ? string.Empty
+                : $" Review: {string.Join(" ", positionResolution.Notes)}";
             if (positionResolution.Positions.Count == 0)
             {
                 return await CompleteAsync(
                     running,
                     nowUtc,
                     DailyValuationScheduleStateDto.NoAdjustment,
-                    "Daily valuation completed from an authoritative flat-position snapshot; no unrealized adjustment was required.",
+                    "Daily valuation completed from an authoritative flat-position snapshot; no unrealized adjustment was required." + noteSuffix,
                     journalEntryIds: [],
                     batchCorrelationId: BuildBatchCorrelationId(item, scheduledForUtc),
                     positionResolution.EvidenceLinks,
@@ -507,7 +518,7 @@ public sealed class DailyValuationScheduledWorker
                     running,
                     nowUtc,
                     DailyValuationScheduleStateDto.NoAdjustment,
-                    "Daily valuation completed with trusted marks and no unrealized adjustment to draft.",
+                    "Daily valuation completed with trusted marks and no unrealized adjustment to draft." + noteSuffix,
                     journalEntryIds: [],
                     batchCorrelationId,
                     evidenceLinks,
@@ -539,7 +550,7 @@ public sealed class DailyValuationScheduledWorker
                 running,
                 nowUtc,
                 state,
-                summary,
+                summary + noteSuffix,
                 journalEntryIds,
                 batchCorrelationId,
                 evidenceLinks,

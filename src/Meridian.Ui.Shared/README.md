@@ -565,7 +565,12 @@ Daily valuation carrying-value reads use the durable store's as-of trial-balance
 which can combine an immutable period-close checkpoint with subsequent journal activity.
 Compatibility stores retain journal hydration. Both paths preserve entity scope and distinguish
 an absent securities account from a retained account whose balance is zero; integrity failures
-are propagated before a valuation draft is prepared.
+are propagated before a valuation draft is prepared. Trade-fill journals name no entity, so
+`EntitySecuritiesLines` attributes such lines to the requested entity unless another entity posts to
+the same account; the carrying-value evidence then carries `includesUnscopedLines=true`.
+`ClosedPositionMarkReader` finds sold holdings whose marks are still carried and returns them as
+zero-quantity positions, only when the ledger holds no cost for them. The rest become
+`DailyValuationPositionResolution.Notes`, which the schedule reports without blocking.
 
 Fund workspace research-ledger reads hydrate archived journal details only after the fund and
 selected-run filters admit a run, then recheck its run, fund, archive hash and retained count.

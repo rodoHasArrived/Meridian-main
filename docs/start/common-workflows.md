@@ -321,6 +321,16 @@ medium is never accepted. Any other mark is `ReviewRequired`.
 One rejected mark blocks the whole daily mark-to-market batch, so no draft journal is created.
 Preview a batch with `POST /api/ledger/journal-automation/daily-mark-to-market-preview`.
 
+Each mark moves a holding from its carrying value in the ledger to its market value. Trade fills post
+without an entity, so the carrying value also counts journal lines that name no entity, unless another
+entity posts to the same account.
+
+When a holding has been sold, the next scheduled run drafts a journal that takes its remaining mark
+back out. It does this only when the ledger carries no cost for the holding. If a sale has not reached
+the ledger yet, or the security is no longer active, the mark stays in place and the run summary says
+why under `Review:`. A sold holding without an acceptable price is listed as a blocker but does not
+stop the holdings you still own from being marked.
+
 **Financial semantics:** a missing mark is a gap, not a zero, and position views show no mark
 rather than presenting cost as a price. `GET /api/portfolio/exposure` values strategy-run
 contributions at cost basis, not at marks. Ledger NAV uses the last posted mark on or before each

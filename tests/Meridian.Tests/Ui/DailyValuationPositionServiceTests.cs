@@ -562,7 +562,7 @@ public sealed class DailyValuationPositionServiceTests
         }
     }
 
-    private static SecurityDetailDto SecurityDetail(SecurityStatusDto status, string currency, string assetClass = "Equity")
+    internal static SecurityDetailDto SecurityDetail(SecurityStatusDto status, string currency, string assetClass = "Equity")
         => new(
             SecurityId,
             assetClass,
@@ -617,7 +617,7 @@ public sealed class DailyValuationPositionServiceTests
             ],
             Aliases: []);
 
-    private static DailyValuationScheduleWorkItem WorkItem()
+    internal static DailyValuationScheduleWorkItem WorkItem()
         => new(
             "daily-a",
             "fund-a",

@@ -6,6 +6,7 @@ using Meridian.Contracts.Domain;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Workstation;
+using Meridian.Storage.Ledger;
 
 namespace Meridian.Ui.Shared.Services;
 
@@ -22,6 +23,9 @@ public sealed record DailyValuationPositionResolution(
     IReadOnlyList<string> Blockers)
 {
     public bool IsReady => Blockers.Count == 0;
+
+    /// <summary>Marks of sold holdings that could not be released. They need review but do not block the run.</summary>
+    public IReadOnlyList<string> Notes { get; init; } = [];
 }
 
 /// <summary>
@@ -34,15 +38,18 @@ public sealed class DailyValuationPositionService
     private readonly IPositionSnapshotStore? _snapshotStore;
     private readonly ICanonicalSymbolRegistry? _symbolRegistry;
     private readonly ISecurityMasterQueryService? _securityMaster;
+    private readonly ILedgerJournalStore? _ledger;
 
     public DailyValuationPositionService(
         IPositionSnapshotStore? snapshotStore,
         ICanonicalSymbolRegistry? symbolRegistry,
-        ISecurityMasterQueryService? securityMaster)
+        ISecurityMasterQueryService? securityMaster,
+        ILedgerJournalStore? ledger = null)
     {
         _snapshotStore = snapshotStore;
         _symbolRegistry = symbolRegistry;
         _securityMaster = securityMaster;
+        _ledger = ledger;
     }
 
     public async Task<DailyValuationPositionResolution> ResolveConfiguredAsync(
@@ -151,15 +158,16 @@ public sealed class DailyValuationPositionService
             }
 
             // A complete provider snapshot with no open positions is affirmative accounting
-            // evidence, not missing data. The scheduler records a no-adjustment outcome without
-            // invoking the mark projector, which correctly requires at least one position.
-            if (positions.Count == 0)
-            {
-                return new DailyValuationPositionResolution([], evidence, []);
-            }
-
-            return await ResolveSecurityMasterAsync(positions, workItem.Currency, valuationAsOfUtc, evidence, ct)
-                .ConfigureAwait(false);
+            // evidence, not missing data. Unless a sold holding still has a mark to release, the
+            // scheduler records a no-adjustment outcome without invoking the mark projector, which
+            // correctly requires at least one position.
+            var held = positions.Count == 0
+                ? new DailyValuationPositionResolution([], evidence, [])
+                : await ResolveSecurityMasterAsync(positions, workItem.Currency, valuationAsOfUtc, evidence, ct)
+                    .ConfigureAwait(false);
+            return held.IsReady && _ledger is not null
+                ? await AddClosedPositionMarksAsync(_ledger, held, workItem, valuationAsOfUtc, ct).ConfigureAwait(false)
+                : held;
         }
 
         if (!workItem.UseStaticPositionOverride)
@@ -208,6 +216,32 @@ public sealed class DailyValuationPositionService
                 [staticEvidence],
                 ct)
             .ConfigureAwait(false);
+    }
+
+    private async Task<DailyValuationPositionResolution> AddClosedPositionMarksAsync(
+        ILedgerJournalStore ledger,
+        DailyValuationPositionResolution held,
+        DailyValuationScheduleWorkItem workItem,
+        DateTimeOffset valuationAsOfUtc,
+        CancellationToken ct)
+    {
+        var closed = await ClosedPositionMarkReader.ReadAsync(ledger, workItem, held.Positions, valuationAsOfUtc, ct)
+            .ConfigureAwait(false);
+        var positions = held.Positions.ToList();
+        var notes = closed.Notes.ToList();
+        foreach (var position in closed.Positions)
+        {
+            // A sold security may since have been retired. That must not stop held positions from
+            // being valued, so it is reported instead of blocking the run.
+            var resolved = await ResolveSecurityMasterAsync([position], workItem.Currency, valuationAsOfUtc, [], ct)
+                .ConfigureAwait(false);
+            if (resolved.IsReady)
+                positions.AddRange(resolved.Positions);
+            else
+                notes.AddRange(resolved.Blockers.Select(blocker => $"The mark of a sold holding was not released: {blocker}"));
+        }
+
+        return held with { Positions = positions, Notes = notes };
     }
 
     public Task<DailyValuationPositionResolution> ResolveAdHocAsync(

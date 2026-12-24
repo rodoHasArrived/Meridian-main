@@ -264,7 +264,7 @@ public sealed class ThreeWayReconciliationSourceReader(
             // Canonical lot basis must explain the historical cost-carrying balance. Merely
             // having instrument dimensions is not proof that legacy journal-only holdings are
             // zero. Explicit fair-value marks change carrying value rather than lot cost.
-            var costBalance = group.Where(row => row.Journal.Entry.Metadata.ActivityType != "fair-value-mark")
+            var costBalance = group.Where(row => !ValuationJournalClassifier.IsFairValueOnly(row.Journal.Entry))
                 .Sum(row => row.Line.Debit - row.Line.Credit);
             var canonicalBasis = ownedLots.Where(lot => lot.Account == group.Key)
                 .Sum(lot => lot.ToOpenLot().OpenFunctionalCostBasis);
@@ -324,7 +324,7 @@ public sealed class ThreeWayReconciliationSourceReader(
                 continue;
             }
             // Marks change carrying value, not cost.
-            var cost = entry.Metadata.ActivityType == "fair-value-mark" ? 0m : line.Debit - line.Credit;
+            var cost = ValuationJournalClassifier.IsFairValueOnly(entry) ? 0m : line.Debit - line.Credit;
             var known = carried.GetValueOrDefault(id);
             carried[id] = (line.Account.Symbol ?? known.Symbol ?? string.Empty, known.Cost + cost);
         }
