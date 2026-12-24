@@ -471,10 +471,12 @@ December 23 and 24 for false positives, which would hide a real finding.
 
 **Change.** Pull requests and `main` pushes run `scan-commit-secrets.py --base --head`: one gitleaks
 pass over every non-merge commit reachable from the head and not from the base
-(`--full-history --no-merges --no-renames`), using the scanner version, checksum, configuration and
+(`--full-history --no-merges --no-renames --text`), using the scanner version, checksum, configuration and
 ignore file the complete scan already uses. It refuses shallow history, missing or all-zero
 boundaries, a base that does not exist, a head outside the checkout, and a missing SARIF report.
-Findings stay redacted and are named by fingerprint in the log and job summary. The check name,
+`--text` also
+reads files that a NUL byte or a `.gitattributes` `-diff` entry makes git print as "Binary files
+differ", which gitleaks skips. Findings stay redacted and are named by fingerprint in the log and job summary. The check name,
 events, draft rule, permissions and 10-minute timeout are unchanged. The complete scan and the
 manual all-refs scan are unchanged.
 
@@ -492,8 +494,9 @@ Windows Desktop Build does. Main pushes still save.
 **Validated locally.** The new range was replayed with Gitleaks 8.25.1 over all 594 merged pull
 requests: no findings and no scanner errors, so the wider coverage would not have blocked any of
 them (with today's ignore file). For five of them, `git log -p --full-index` was byte-identical on blobless and
-full clones. On a checkout fetched like `actions/checkout` (16 s), 32 commits took 11 s, #4215's 43
-commits 15 s and a merge push 1 s. The largest range in the window, 71 commits, took 25 s. A key
+full clones. On a checkout fetched like `actions/checkout` (16 s), 32 commits took 11 s and a merge push
+1 s before `--text`. With it, #4215's 43 commits took 21 s and the largest range in the window, 71
+commits, 33 s. A key
 planted on a merged-in branch, where the action's range is empty, was reported and redacted.
 
 **Expected effect (estimate).** About 55 s less per pull request or push scan with a few new commits,
@@ -501,9 +504,11 @@ roughly 22 runner-hours per 14 days at the December volume (about 1,460 successf
 change to the Meridian CI critical path. **Measure** 30 pull request and 30 push scans: checkout and
 job medians, and that the summary's commit count is above zero for merge pushes.
 
-**Remaining limits.** Hand edits inside a merge commit are still first read by the nightly. Pushes
-superseded while pending are not scanned on `main`, but their pull requests now are. About 0.35 s per
-commit means a range near 1,700 commits would reach the 10-minute timeout, which fails the check.
+**Remaining limits.** Hand edits inside a merge commit are still first read by the nightly. The
+complete scan does not pass `--text`, so it still skips binary-marked files; adding it needs a timing
+and false-positive measurement over all history first. Pushes
+superseded while pending are not scanned on `main`, but their pull requests now are. About 0.5 s per
+commit means a range near 1,200 commits would reach the 10-minute timeout, which fails the check.
 Reading file contents without a token needs the repository to stay public, or the checkout to keep
 its credentials; otherwise the scan fails rather than passing.
 

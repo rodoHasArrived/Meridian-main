@@ -43,9 +43,10 @@ PASSES = (
 )
 
 # --no-renames shows a renamed file in full at its new path, so content cannot leave an allowlisted
-# path unseen, and keeps Git's rename-limit warnings off stderr.
+# path unseen, and keeps Git's rename-limit warnings off stderr. --text shows files that a NUL byte or
+# a .gitattributes `-diff` entry would reduce to "Binary files differ", which gitleaks cannot read.
 RANGE_PASS = 'ordinary-commits-in-range'
-RANGE_LOG_OPTS = '--full-history --no-merges --no-renames'
+RANGE_LOG_OPTS = '--full-history --no-merges --no-renames --text'
 
 
 def _git_environment() -> dict[str, str]:

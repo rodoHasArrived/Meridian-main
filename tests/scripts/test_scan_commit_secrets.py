@@ -229,12 +229,12 @@ class RangeScanTests(unittest.TestCase):
 args = dict(a.split('=', 1) for a in sys.argv[1:] if a.startswith('--') and '=' in a)
 log = subprocess.run(['git', 'log', '-p', '-U0', *args['--log-opts'].split()], capture_output=True, text=True)
 open(os.environ['FAKE_LOG'], 'w').write(log.stdout + '\\n' + subprocess.run(
-    ['git', 'config', '--get-all', 'gc.auto'], capture_output=True, text=True).stdout)
+    'git config --get-all gc.auto; git config --get-all maintenance.auto', shell=True, capture_output=True, text=True).stdout)
 if log.returncode or log.stderr:
     sys.exit(1)
 found = '+LEAK' in log.stdout
 results = [{'ruleId': 'fixture', 'partialFingerprints': {'commitSha': 'c' * 40}, 'locations': [{'physicalLocation': {
-    'artifactLocation': {'uri': 'a\\n::error::x'}, 'region': {'startLine': 3}}}]}] if found else []
+    'artifactLocation': {'uri': 'a\\n::error::`x'}, 'region': {'startLine': 3}}}]}] if found else []
 if os.environ.get('FAKE_NO_REPORT') != '1':
     json.dump({'version': '2.1.0', 'runs': [{'results': results}]}, open(args['--report-path'], 'w'))
 sys.exit(2 if found else 0)
@@ -293,7 +293,7 @@ sys.exit(2 if found else 0)
             self.assertIn(f'+{marker}', log)
         for marker in ('OLD_MARKER', 'MAIN_ONLY_MARKER'):
             self.assertNotIn(marker, log)
-        self.assertTrue(log.endswith('\n0\n'), 'automatic maintenance must be off while gitleaks reads the log')
+        self.assertTrue(log.endswith('\n0\nfalse\n'), 'automatic maintenance must be off while gitleaks reads the log')
         run = json.loads(self.report.read_text(encoding='utf-8'))['runs'][0]
         self.assertEqual(run['properties']['meridianCommitCount'], 37)
         self.assertIn('all 37 non-merge commits', (self.out / 'summary.md').read_text(encoding='utf-8'))
@@ -305,11 +305,29 @@ sys.exit(2 if found else 0)
         self.assertEqual(self.scan(head=merge), 0)
         self.assertIn('+MERGED_IN_MARKER', self.log.read_text(encoding='utf-8'))
 
+    def test_a_renamed_file_is_read_in_full_at_its_new_path(self):
+        self.git('mv', 'first.txt', 'moved.txt')
+        self.git('commit', '-q', '-m', 'rename')
+        self.assertEqual(self.scan(base=self.git('rev-parse', 'HEAD^'), head=self.git('rev-parse', 'HEAD')), 0)
+        log = self.log.read_text(encoding='utf-8')
+        self.assertIn('+++ b/moved.txt', log)
+        self.assertIn('+FIRST_MARKER', log)
+
+    def test_content_git_treats_as_binary_is_still_read(self):
+        base = self.git('rev-parse', 'HEAD')
+        self.commit('hidden.txt', 'ATTRIBUTE_MARKER')
+        self.commit('.gitattributes', '*.txt -diff')
+        head = self.commit('nul.dat', 'NUL_MARKER\0')
+        self.assertEqual(self.scan(base=base, head=head), 0)
+        log = self.log.read_text(encoding='utf-8')
+        self.assertIn('+ATTRIBUTE_MARKER', log)
+        self.assertIn('+NUL_MARKER', log)
+
     def test_a_finding_fails_and_is_named_without_starting_a_workflow_command(self):
         head = self.commit('leak.txt', 'LEAK')
         with patch('sys.stdout', new_callable=io.StringIO) as output:
             self.assertEqual(self.scan(head=head), 2)
-        self.assertEqual(output.getvalue(), 'Secret finding: ' + 'c' * 40 + ':a\\n::error::x:fixture:3\n')
+        self.assertEqual(output.getvalue(), 'Secret finding: ' + 'c' * 40 + ':a\\n::error::\'x:fixture:3\n')
         self.assertIn('fixture:3', (self.out / 'summary.md').read_text(encoding='utf-8'))
 
     def test_unusable_boundaries_and_missing_evidence_fail_closed(self):
