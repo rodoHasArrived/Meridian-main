@@ -222,30 +222,29 @@ public sealed partial class ParquetStorageSink
     {
         try
         {
-            await using var stream = new FileStream(
-                partPath,
-                FileMode.Open,
-                FileAccess.Read,
-                FileShare.Read,
-                bufferSize: 65536,
-                FileOptions.Asynchronous);
-            await using var reader = await ParquetReader.CreateAsync(stream, cancellationToken: ct).ConfigureAwait(false);
-            var fields = reader.Schema.GetDataFields();
-            if (reader.RowGroupCount == 0)
-                return (reader.Schema, Array.Empty<ParquetDataColumn>());
-
-            var perField = fields.Select(static _ => new List<ParquetDataColumn>()).ToArray();
-            for (var group = 0; group < reader.RowGroupCount; group++)
+            return await ReadParquetFileAsync(partPath, static async (reader, ct) =>
             {
-                using var rowGroup = reader.OpenRowGroupReader(group);
-                for (var i = 0; i < fields.Length; i++)
-                    perField[i].Add(await rowGroup.ReadColumnAsync(fields[i], ct).ConfigureAwait(false));
-            }
+                var fields = reader.Schema.GetDataFields();
+                if (reader.RowGroupCount == 0)
+                    return (reader.Schema, Array.Empty<ParquetDataColumn>());
 
-            var columns = perField.Select(static columns => columns.Count == 1 ? columns[0] : ParquetDataColumn.Concat(columns)).ToArray();
-            return (reader.Schema, columns);
+                var perField = fields.Select(static _ => new List<ParquetDataColumn>()).ToArray();
+                for (var group = 0; group < reader.RowGroupCount; group++)
+                {
+                    using var rowGroup = reader.OpenRowGroupReader(group);
+                    for (var i = 0; i < fields.Length; i++)
+                        perField[i].Add(await rowGroup.ReadColumnAsync(fields[i], ct).ConfigureAwait(false));
+                }
+
+                var columns = perField.Select(static columns => columns.Count == 1 ? columns[0] : ParquetDataColumn.Concat(columns)).ToArray();
+                return (reader.Schema, columns);
+            }, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (ParquetFileUnavailableException)
         {
             throw;
         }

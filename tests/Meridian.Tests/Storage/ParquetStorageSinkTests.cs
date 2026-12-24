@@ -375,6 +375,36 @@ public sealed class ParquetStorageSinkTests : TempDirectoryAsyncTestBase
     }
 
     [Fact]
+    public async Task CloseHour_WhenAHealthyDayFileCannotBeReadRightNow_LeavesItInPlace()
+    {
+        _sink = CreateSink(bufferSize: 10000);
+        await _sink.AppendAsync(CreateTradeEvent("SPY"));
+        await _sink.FlushAsync();
+        await CloseHourAsync();
+        var parquetFile = Directory.GetFiles(TestDataRoot, "*trade*.parquet", SearchOption.AllDirectories).Single();
+
+        await _sink.AppendAsync(CreateTradeEvent("SPY"));
+        await _sink.FlushAsync();
+        // An exclusive handle makes every read of the bytes fail, as a passing I/O fault would.
+        await using (new FileStream(parquetFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            try
+            {
+                await CloseHourAsync();
+            }
+            catch (IOException)
+            {
+                // Reported or retried later; what matters is that the file is not set aside.
+            }
+        }
+
+        Directory.GetFiles(TestDataRoot, "*.corrupt-*", SearchOption.AllDirectories)
+            .Should().BeEmpty("a file that cannot be read right now is not damaged");
+        await CloseHourAsync();
+        (await CountRowsAsync(parquetFile)).Should().Be(2, "the healthy file keeps its row and takes the new one");
+    }
+
+    [Fact]
     public async Task AppendAsync_AfterDispose_ThrowsObjectDisposedException()
     {
         // Arrange

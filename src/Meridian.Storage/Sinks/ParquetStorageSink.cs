@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using System.Threading;
 using Meridian.Core.Logging;
@@ -208,13 +209,28 @@ public sealed partial class ParquetStorageSink : IStorageSink
         await _flushGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            // One file that cannot be written must not hold back the others. Its rows return to
+            // their buffer, and the flush still fails so that nothing treats them as stored.
+            List<Exception>? failures = null;
             foreach (var kvp in _buffers)
             {
                 if (kvp.Value.Count > 0)
                 {
-                    await FlushBufferCoreAsync(kvp.Key, kvp.Value, ct).ConfigureAwait(false);
+                    try
+                    {
+                        await FlushBufferCoreAsync(kvp.Key, kvp.Value, ct).ConfigureAwait(false);
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        (failures ??= []).Add(ex);
+                    }
                 }
             }
+
+            if (failures is [var only])
+                ExceptionDispatchInfo.Throw(only);
+            if (failures is not null)
+                throw new AggregateException("Several Parquet buffers could not be written.", failures);
 
             // Every buffered row is now durable in a part file; merge parts whose hour has closed.
             await CompactPartsAsync(includeOpenParts: false, ct).ConfigureAwait(false);
@@ -642,22 +658,18 @@ public sealed partial class ParquetStorageSink : IStorageSink
     {
         try
         {
-            await using (var stream = new FileStream(
-                path,
-                FileMode.Open,
-                FileAccess.Read,
-                FileShare.Read,
-                bufferSize: 65536,
-                FileOptions.Asynchronous))
-            {
-                await using var reader = await ParquetReader.CreateAsync(stream, cancellationToken: ct).ConfigureAwait(false);
-                if (reader.Schema.Equals(schema))
-                    return true;
-            }
+            var retained = await ReadParquetFileAsync(
+                path, static (reader, _) => Task.FromResult(reader.Schema), ct).ConfigureAwait(false);
+            if (retained.Equals(schema))
+                return true;
 
             _log.Warning("Existing Parquet file {Path} has an incompatible schema; quarantining it before writing a fresh file", path);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (ParquetFileUnavailableException)
         {
             throw;
         }
@@ -669,6 +681,51 @@ public sealed partial class ParquetStorageSink : IStorageSink
         QuarantineExistingFile(path);
         return false;
     }
+
+    /// <summary>
+    /// Reads a Parquet file, telling a damaged file from one the host cannot read right now. The
+    /// Parquet reader reports both as <see cref="IOException"/>, and quarantining a healthy file
+    /// removes its rows from every query. When the bytes themselves cannot be read the failure is
+    /// raised as <see cref="ParquetFileUnavailableException"/>; when they can, the file is parsed
+    /// once more so that a passing fault is not taken for damage.
+    /// </summary>
+    /// <exception cref="ParquetFileUnavailableException">The file's bytes cannot be read.</exception>
+    private static async Task<T> ReadParquetFileAsync<T>(
+        string path, Func<ParquetReader, CancellationToken, Task<T>> read, CancellationToken ct)
+    {
+        try
+        {
+            return await ReadOnceAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            try
+            {
+                await using var bytes = OpenRead();
+                await bytes.CopyToAsync(Stream.Null, ct).ConfigureAwait(false);
+            }
+            catch (Exception unreadable) when (unreadable is IOException or UnauthorizedAccessException)
+            {
+                throw new ParquetFileUnavailableException(path, unreadable);
+            }
+
+            return await ReadOnceAsync().ConfigureAwait(false);
+        }
+
+        FileStream OpenRead() => new(
+            path, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 65536, FileOptions.Asynchronous);
+
+        async Task<T> ReadOnceAsync()
+        {
+            await using var stream = OpenRead();
+            await using var reader = await ParquetReader.CreateAsync(stream, cancellationToken: ct).ConfigureAwait(false);
+            return await read(reader, ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>A Parquet file that exists but whose bytes the host cannot read. Its content is not in doubt.</summary>
+    private sealed class ParquetFileUnavailableException(string path, Exception inner)
+        : IOException($"Parquet file '{path}' cannot be read right now; it is left in place.", inner);
 
     private void QuarantineExistingFile(string path)
     {
