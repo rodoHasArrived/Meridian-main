@@ -24,13 +24,16 @@ public static class BankBalanceEvidence
     {
         var observation = snapshot is not null && snapshot.AccountId == account.AccountId && snapshot.AsOfDate <= reviewDate
             ? new BankBalanceObservationDto(snapshot.CashBalance, snapshot.Currency, snapshot.AsOfDate,
-                snapshot.Source, snapshot.SnapshotId, snapshot.RecordedAt)
+                snapshot.Source, snapshot.SnapshotId, snapshot.RecordedAt, snapshot.ProviderBalanceAt, snapshot.FetchedAt)
             : null;
+        // Without the institution's own time, the snapshot date is only the day Meridian read it.
+        var ageUnknown = observation is { Source: ValidatedPlaidSource or ValidatedPlaidTestSource, ProviderBalanceAt: null };
         var observationStatus = observation switch
         {
             null => "Missing",
             { Source: "PlaidCachedBalance" } => "Stale",
-            _ => observation.Date < reviewDate ? "Stale" : "Current"
+            _ when observation.Date < reviewDate => "Stale",
+            _ => ageUnknown ? "Age unknown" : "Current"
         };
 
         var complete = bankLines.Where(line => line.AccountId == account.AccountId
@@ -51,6 +54,7 @@ public static class BankBalanceEvidence
             (var observed, var close) when !MatchesCurrency(observed.Currency, close.Currency) => "Currencies differ",
             (var observed, var close) when observed.Date != close.Date => "Evidence dates differ",
             ({ Source: not ValidatedPlaidSource }, _) => "A validated current provider balance is required",
+            _ when ageUnknown => "Compared on the date Meridian read the balance · the bank did not say when it was last updated",
             _ => "Same-date comparison · the observation may be intraday"
         };
         // Only a known independent, uncached source can be compared with a complete statement.

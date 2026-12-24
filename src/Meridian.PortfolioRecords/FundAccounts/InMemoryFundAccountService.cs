@@ -270,7 +270,9 @@ public sealed class InMemoryFundAccountService : IFundAccountService, IAccountMa
             DateTimeOffset.UtcNow,
             request.ExternalReference,
             request.UnrealizedPnl,
-            request.RealizedPnl);
+            request.RealizedPnl,
+            request.ProviderBalanceAt,
+            request.FetchedAt);
 
         (long Version, string Json)? snapshot = null;
         lock (_gate)

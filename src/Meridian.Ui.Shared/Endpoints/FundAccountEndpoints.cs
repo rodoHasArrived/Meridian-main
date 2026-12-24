@@ -700,6 +700,8 @@ public static partial class FundAccountEndpoints
             if (string.Equals(source, BankBalanceEvidence.ValidatedPlaidSource, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(source, BankBalanceEvidence.ValidatedPlaidTestSource, StringComparison.OrdinalIgnoreCase))
                 return Results.Problem("This balance source is reserved for validated provider ingestion.", statusCode: StatusCodes.Status400BadRequest);
+            // Only provider ingestion can say when an institution updated a balance or when it was read.
+            request = request with { ProviderBalanceAt = null, FetchedAt = null };
 
             try
             {
