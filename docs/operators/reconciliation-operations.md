@@ -1117,7 +1117,10 @@ For `MissingFillInLedger`, replay the retained fill handoff; do not hand-post th
 
 Set `Reconciliation:ThreeWay:BrokerRefreshInterval` (for example `00:15:00`) to have the schedule
 worker run the same broker sync as the operator endpoint before each capture. Unset, nothing is
-refreshed automatically. A failed refresh logs its failure type only; the retained broker observation
+refreshed automatically. Each account is read as the tenant and company that own its accounting book,
+so a connection that has an owner is refreshed only for that owner. A refresh that is refused, fails or
+returns incomplete evidence logs a warning with the outcome; one stopped by an unexpected error logs the
+type of error. Neither names the account: find it by its sync status. The retained broker observation
 stays old and the source-age check then blocks the daily run instead of comparing stale evidence.
 
 Prometheus at `/metrics` exposes `mdc_reconciliation_runs_total{status}`,
