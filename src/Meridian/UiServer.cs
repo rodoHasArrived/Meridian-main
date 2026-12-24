@@ -375,7 +375,8 @@ public sealed class UiServer : IAsyncDisposable
                 var latency = sp.GetRequiredService<Meridian.DataIntegration.Monitoring.ProviderLatencyService>();
 
                 // US equity sessions (pre-market through after-hours) gate the /health freshness
-                // check, so a quiet feed overnight or on a holiday does not read as degraded.
+                // check. The overnight session does not: most feeds carry no data then, so a quiet feed
+                // overnight or on a holiday does not read as degraded.
                 var tradingCalendar = new Meridian.Platform.Scheduling.TradingCalendar();
                 var handlers = new StatusEndpointHandlers(
                     Metrics.GetSnapshot,
@@ -383,7 +384,7 @@ public sealed class UiServer : IAsyncDisposable
                     () => depthCollector.GetRecentIntegrityEvents(),
                     () => errors.Buffer,
                     degradedModeProvider: () => EvaluateDegradedMode(sp),
-                    marketSessionActive: () => tradingCalendar.GetCurrentStatus().IsAnySessionActive);
+                    marketSessionActive: () => tradingCalendar.GetCurrentStatus().IsDaySessionActive);
                 handlers.RegisterExtendedProviders(
                     detailedHealth: () => detailed.GetDetailedHealthAsync(),
                     backpressure: backpressure.GetStatus,
