@@ -192,7 +192,7 @@ public sealed class AlertRunbookRegistry
             },
             ImmediateActions = new[]
             {
-                "Read the 'Pipeline consumer iteration failed' and 'Pipeline save point failed' lines in <data-root>/_logs",
+                "Read the 'Pipeline consumer iteration failed' lines in <data-root>/_logs",
                 "Check free space and permissions on the data root",
                 "Check mdc_sink_write_failures_total"
             }
@@ -214,8 +214,8 @@ public sealed class AlertRunbookRegistry
             },
             ImmediateActions = new[]
             {
-                "Compare the phases of mdc_pipeline_phase_duration_seconds to see which step stopped",
-                "Check disk latency on the data root",
+                "Check disk latency and free space on the data root",
+                "Check mdc_sink_write_failures_total and the last EventPipeline lines in <data-root>/_logs",
                 "Restart the host if the disk is healthy; WAL recovery replays unacknowledged events"
             },
             RollbackCriteria = "After restart mdc_pipeline_events_consumed_total increases and mdc_pipeline_queue_depth drains"

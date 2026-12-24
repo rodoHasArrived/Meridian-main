@@ -103,7 +103,7 @@ public enum JsonlWriteMode : byte
 [StorageSink("jsonl", "JSONL Storage",
     Description = "Writes market events to newline-delimited JSON files (.jsonl / .jsonl.gz).",
     EnabledByDefault = true)]
-public sealed partial class JsonlStorageSink : IReplaySuppressingSink
+public sealed class JsonlStorageSink : IStorageSink
 {
     // Counted for failed writes to the JSONL files, whatever triggered them (size, periodic,
     // explicit or disposal flush, or an unbatched append). Cancellation during shutdown is not a
@@ -288,7 +288,7 @@ public sealed partial class JsonlStorageSink : IReplaySuppressingSink
         Interlocked.Increment(ref _eventsBuffered);
 
         // Flush if buffer is full
-        if (!IsReplaying && buffer.ShouldFlush(_batchOptions.BatchSize))
+        if (buffer.ShouldFlush(_batchOptions.BatchSize))
         {
             try
             {
@@ -359,11 +359,7 @@ public sealed partial class JsonlStorageSink : IReplaySuppressingSink
 
         try
         {
-            if (IsReplaying)
-            {
-                await WriteReplayedBatchAsync(path, events, ct).ConfigureAwait(false);
-            }
-            else if (_writeBatchOverride is not null)
+            if (_writeBatchOverride is not null)
             {
                 await _writeBatchOverride(path, events, ct).ConfigureAwait(false);
             }
@@ -429,10 +425,6 @@ public sealed partial class JsonlStorageSink : IReplaySuppressingSink
 
     private async Task FlushAllBuffersSafelyAsync(CancellationToken ct = default)
     {
-        // A replayed chunk must be flushed whole; see JsonlStorageSink.Replay.cs.
-        if (IsReplaying)
-            return;
-
         try
         {
             await FlushAllBuffersAsync(_disposalCts.Token).ConfigureAwait(false);
@@ -603,7 +595,7 @@ public sealed partial class JsonlStorageSink : IReplaySuppressingSink
 
     private sealed class WriterState : IAsyncDisposable
     {
-        internal static readonly JsonWriterOptions JsonWriterOptions = new()
+        private static readonly JsonWriterOptions JsonWriterOptions = new()
         {
             SkipValidation = true
         };
@@ -799,23 +791,6 @@ public sealed partial class JsonlStorageSink : IReplaySuppressingSink
                 await WriteAppendStreamAsync(
                     stream => WriteEventsAsync(stream, events, ct),
                     ct).ConfigureAwait(false);
-            }
-            finally
-            {
-                _gate.Release();
-            }
-        }
-
-        /// <summary>
-        /// Makes the next flush sync the file although nothing new was written: after a crash its
-        /// last lines may exist only in the operating system's cache.
-        /// </summary>
-        public async ValueTask RequireSyncAsync(CancellationToken ct)
-        {
-            await _gate.WaitAsync(ct).ConfigureAwait(false);
-            try
-            {
-                await WriteAppendStreamAsync(static _ => Task.CompletedTask, ct).ConfigureAwait(false);
             }
             finally
             {

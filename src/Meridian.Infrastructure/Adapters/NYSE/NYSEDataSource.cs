@@ -316,9 +316,9 @@ public sealed class NYSEDataSource : DataSourceBase, IRealtimeDataSource, IHisto
                 prepareConnection: _auth.EnsureAuthenticatedAsync,
                 initializeConnection: async token =>
                 {
-                    _wsManager.StartUtf8ReceiveLoop(utf8Message =>
+                    _wsManager.StartReceiveLoop(msg =>
                     {
-                        ProcessWebSocketUtf8Message(utf8Message);
+                        ProcessWebSocketMessage(msg);
                         return Task.CompletedTask;
                     });
                     await ResubscribeAllAsync(token, allowInitializingConnection: true).ConfigureAwait(false);
@@ -549,9 +549,9 @@ public sealed class NYSEDataSource : DataSourceBase, IRealtimeDataSource, IHisto
             prepareConnection: _auth.EnsureAuthenticatedAsync,
             initializeConnection: async token =>
             {
-                _wsManager.StartUtf8ReceiveLoop(utf8Message =>
+                _wsManager.StartReceiveLoop(msg =>
                 {
-                    ProcessWebSocketUtf8Message(utf8Message);
+                    ProcessWebSocketMessage(msg);
                     return Task.CompletedTask;
                 });
                 await ResubscribeAllAsync(token, allowInitializingConnection: true).ConfigureAwait(false);
@@ -579,13 +579,10 @@ public sealed class NYSEDataSource : DataSourceBase, IRealtimeDataSource, IHisto
     public void ProcessTestMessage(string json) => ProcessWebSocketMessage(json);
 
     private void ProcessWebSocketMessage(string message)
-        => ProcessWebSocketUtf8Message(Encoding.UTF8.GetBytes(message));
-
-    private void ProcessWebSocketUtf8Message(ReadOnlyMemory<byte> utf8Message)
     {
         try
         {
-            using var doc = JsonDocument.Parse(utf8Message);
+            using var doc = JsonDocument.Parse(message);
             var root = doc.RootElement;
 
             var msgType = root.GetProperty("type").GetString();
@@ -618,7 +615,7 @@ public sealed class NYSEDataSource : DataSourceBase, IRealtimeDataSource, IHisto
         }
         catch (Exception ex)
         {
-            Log.Warning(ex, "Failed to process NYSE WebSocket message ({Length} bytes)", utf8Message.Length);
+            Log.Warning(ex, "Failed to process NYSE WebSocket message ({Length} characters)", message.Length);
         }
     }
 

@@ -2,12 +2,11 @@ using FluentAssertions;
 using Meridian.Application.Monitoring;
 using Meridian.Contracts.Pipeline;
 using Meridian.DataIntegration.Monitoring;
-using Microsoft.Extensions.Time.Testing;
 using Xunit;
 
 namespace Meridian.Tests.Application.Monitoring;
 
-public sealed class LivePipelineMetricsTests
+public sealed class LivePipelineRegistryTests
 {
     [Fact]
     public void Registry_PrefersTheCollectorsPipelineWhileItRuns()
@@ -32,35 +31,6 @@ public sealed class LivePipelineMetricsTests
         older.Dispose();
 
         registry.Current!.Statistics().CurrentQueueSize.Should().Be(2);
-    }
-
-    [Fact]
-    public void DropRate_RecoversAfterAnEarlyBurst()
-    {
-        var time = new FakeTimeProvider();
-        var rate = new SlidingDropRate(TimeSpan.FromMinutes(5), time);
-
-        rate.Observe(published: 500, dropped: 500).Should().Be(50, "drops before the first scrape count");
-        for (var minute = 0; minute < 6; minute++)
-        {
-            time.Advance(TimeSpan.FromMinutes(1));
-            rate.Observe(published: 500 + minute, dropped: 500);
-        }
-
-        rate.Observe(published: 506, dropped: 500).Should().Be(0);
-    }
-
-    [Fact]
-    public void DropRate_ShowsACurrentBurstAfterALongCleanHistory()
-    {
-        var time = new FakeTimeProvider();
-        var rate = new SlidingDropRate(TimeSpan.FromMinutes(5), time);
-        rate.Observe(1_000_000_000, 0);
-        time.Advance(TimeSpan.FromMinutes(10));
-        rate.Observe(1_000_000_000, 0);
-        time.Advance(TimeSpan.FromMinutes(1));
-
-        rate.Observe(1_000_000_900, 100).Should().Be(10);
     }
 
     private static LivePipelineSource Source(int queued) =>

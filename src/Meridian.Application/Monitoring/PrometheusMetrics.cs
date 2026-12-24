@@ -129,9 +129,7 @@ public static partial class PrometheusMetrics
 
     private static readonly Gauge DropRatePercent = Prometheus.Metrics.CreateGauge(
         "mdc_drop_rate_percent",
-        "Percentage of events dropped over the last five minutes (0-100)");
-
-    private static readonly SlidingDropRate RecentDropRate = new(TimeSpan.FromMinutes(5));
+        "Percentage of events dropped (0-100)");
 
     // Latency metrics (using Histogram for percentile calculations)
     private static readonly Histogram ProcessingLatency = Prometheus.Metrics.CreateHistogram(
@@ -680,11 +678,8 @@ public static partial class PrometheusMetrics
         // pre-reset total forward instead, so the counter keeps increasing across a reset.
         lock (ResettableTotalLock)
         {
-            var published = MirrorResettableTotal(PublishedKey, snapshot.Published);
-            var dropped = MirrorResettableTotal(DroppedKey, snapshot.Dropped);
-            PublishedEvents.IncTo(published);
-            DroppedEvents.IncTo(dropped);
-            DropRatePercent.Set(RecentDropRate.Observe(published, dropped));
+            PublishedEvents.IncTo(MirrorResettableTotal(PublishedKey, snapshot.Published));
+            DroppedEvents.IncTo(MirrorResettableTotal(DroppedKey, snapshot.Dropped));
             IntegrityEvents.IncTo(MirrorResettableTotal(IntegrityKey, snapshot.Integrity));
             TradeEvents.IncTo(MirrorResettableTotal(TradesKey, snapshot.Trades));
             DepthUpdateEvents.IncTo(MirrorResettableTotal(DepthUpdatesKey, snapshot.DepthUpdates));
@@ -697,6 +692,7 @@ public static partial class PrometheusMetrics
         TradesPerSecond.Set(snapshot.TradesPerSecond);
         DepthUpdatesPerSecond.Set(snapshot.DepthUpdatesPerSecond);
         HistoricalBarsPerSecond.Set(snapshot.HistoricalBarsPerSecond);
+        DropRatePercent.Set(snapshot.DropRate);
 
         // Update latency gauges
         AverageLatencyUs.Set(snapshot.AverageLatencyUs);

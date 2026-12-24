@@ -13,7 +13,6 @@ ledger summary benchmark fixture ids (2026-12-20);
 Security Master universe and validation reads (2026-12-22);
 backtest retained input history (2026-12-23);
 fund unit register views and statements, and symbol profit-and-loss in the ledger export (2026-12-23);
-live ingest save points, paper-session logs and replay spool segments (2026-12-24);
 ledger posting audit check (2026-12-24)
 
 ---
@@ -49,79 +48,6 @@ path before promoting it to the production `MemoryMappedJsonlReader`.
 | `NewlineScan_Avx2` _(SIMD — CI excluded)_ | 0 | 20 |
 
 ---
-
----
-
-## Live Ingest Save Points (2026-12-24)
-
-**Scope:** the composed live pipeline: write-ahead log, dedup ledger and JSONL day files. No earlier
-benchmark covered it; the stage benchmarks use a bare channel and a memory stream.
-
-| Finding | Cause | Fix |
-|---|---|---|
-| About one `fsync` per event at 500 symbols, and 51% of events dropped at 20,000 offered per second | Every 100-event batch synced each day file it touched, although the WAL already held the batch | The WAL is synced per batch. Day files, dedup identities and the WAL acknowledgement are grouped into a background save point about once a second. See [Pipeline save points](../docs/engineering/pipeline-save-points.md) |
-| A large batch synced the WAL dozens of times | The segment was opened `O_SYNC`, so every buffer spill was its own sync, and `EveryWrite` synced each record twice | One `fsync` per flush |
-| Span names built for every event with tracing off | Interpolation ran before `StartActivity` | Skipped when nothing listens |
-
-**Host.** 4-vCPU Xeon 2.10 GHz container, .NET 10.0, Release, Server GC, ext4 mounted `nobarrier`, so one
-`fsync` costs only about 0.1 ms. Old and new settings of the same build were run in alternation with
-[`Meridian.LiveIngest.Probe`](Meridian.LiveIngest.Probe/README.md). "Before" is
-`--batch 100 --save-point-ms 0`.
-
-| Measurement | Before | After |
-|---|---|---|
-| Stored events/s, 500 symbols, 3 runs | 4,336–4,888 | 35,635–37,485 |
-| Syncs per event, 500 symbols | 1.00 | 0.025 |
-| Allocated per event, 500 symbols | 27.6 KB | 4.6 KB |
-| p99 at 500 events/s, 100 symbols, 2 runs | 3.5, 5.4 ms | 1.2, 17.0 ms |
-| p99 at 2,000 events/s, 100 symbols, 2 runs | 16.5, 24.5 ms | 4.9, 2.9 ms |
-| p99 at 5,000 events/s, 100 symbols, 2 runs | 57.8, 46.9 ms | 5.4, 5.4 ms |
-| Dropped of 200,000 offered at 20,000/s, 500 symbols | 94,628 | 0 |
-| Stored events/s, 500 symbols, 0.9 ms added to every sync | 673 | 16,615 |
-
-The runs are short (4 s for the rate tests), so single p99 values are noisy; one 500 events/s run was
-worse than before. Latency now ends when the batch is durable in the WAL, not when the day files are
-synced. The 1 ms target of SLO-ING-001 is still not met.
-
-**Crash safety:** `EventPipelineSavePointCrashTests` kills a real process during ingest and requires every
-durable event in the day files exactly once. A soak of 60 kills (`MERIDIAN_CRASH_ROUNDS=60`) stored 277,100
-events with none lost or repeated; in 53 of them recovery had to skip events already in the files, 58,848
-in total. A process kill keeps the operating system's cache, so this does not prove power-loss behaviour.
-
-**Still open, not changed here.**
-- **These figures are for uncompressed day files, which is not the default.** With no profile set, the
-  `Research` profile gzips day files even when `"Compress": false`, and save points stay off.
-- Parquet, composite and compressed sinks still sync on every batch.
-- Each event is serialized twice, once for the WAL and once for its day file.
-- A burst still queues: 20,000 events/s at 500 symbols had a p99 of 139 ms.
-
-## Paper-Session Logs (2026-12-24)
-
-Each paper order update copied the whole order log to append one line. `orders.jsonl`, `fills.jsonl` and
-`fills.applied.jsonl` now append in place. Measured with 600-byte records on the two writers directly:
-
-| Records in the log | Copying writer, median | Appending writer, median |
-|---|---|---|
-| 101–1,000 | 1.29 ms | 0.13 ms |
-| 2,501–5,000 | 3.32 ms | 0.13 ms |
-
-The broker recovery store likewise appends each change to a journal instead of rewriting its snapshot.
-That change was not benchmarked. **Still open:** each fill append still re-reads both fill logs.
-
-## Replay Spool Segments (`JsonlReplayer`, 2026-12-24)
-
-Sorted runs are now ordered segments of one spool file, merged while pages are read. A source that is
-already in order produces about one segment and needs no sort or merge pass. `JsonlReplayerBenchmarks`,
-four alternating pairs on a busy host:
-
-| Events | Before | After |
-|---|---|---|
-| 100,000 | 1.04 s (0.88–1.18) | 0.83 s (0.76–0.91) |
-| 400,000 | 4.10 s (3.62–4.38) | 3.30 s (3.12–3.46) |
-
-Replaying ordered sources without a spool was rejected. A replay must finish with the original data when
-a source file is replaced midway, and the JSON round trip normalizes some events, such as
-`"source":null`. Reaching the cost of one decode needs a persistent cache, which is an owner decision.
 
 ---
 
@@ -986,12 +912,7 @@ dotnet run --project benchmarks/Meridian.Benchmarks -c Release -- \
 
 ## Threading & I/O Bottlenecks
 
-### ~~CRITICAL: Synchronous fsync inside async WAL path~~ Rejected 2026-12-24
-
-**Status:** The fix suggested below is wrong. `FlushAsync` only reaches the operating system's cache, so
-it would lose acknowledged events on power loss. .NET has no asynchronous flush-to-disk call. The cost was
-too many syncs, not that a sync blocks: see [Live ingest save points](#live-ingest-save-points-2026-12-24).
-The original text is kept as history.
+### CRITICAL: Synchronous fsync inside async WAL path
 
 **File:** `src/Meridian.Storage/Archival/WriteAheadLog.cs:229`
 
@@ -1068,20 +989,20 @@ flush shown in the historical snippet above.
 
 | Priority | Fix | Est. Effort | Impact | Status |
 |----------|-----|-------------|--------|--------|
-| P0 | Cache dedup key prefix; use `Span<byte>` SHA256 | Medium | -5 allocs/event | ✅ Applied (0 B on a hit, 128 B on a miss) |
+| P0 | Cache dedup key prefix; use `Span<byte>` SHA256 | Medium | -5 allocs/event | 🔴 Open |
 | P0 | WAL: `IncrementalHash` + cache file creation time | Medium | -5 allocs/event + remove syscall | ✅ Applied |
-| P0 | WAL: Replace sync `fsync` with async flush | Low | Eliminates ms-level blocks | ⛔ Rejected: not durable |
+| P0 | WAL: Replace sync `fsync` with async flush | Low | Eliminates ms-level blocks | 🔴 Open |
 | P0 | Fix `GetOrAdd` file handle leak in JsonlStorageSink | Low | Prevents resource leak | ✅ Applied |
-| P1 | Combine TradeDataCollector lock acquisitions | Low | -1 lock/trade | ✅ Applied |
-| P1 | Move depth snapshot ToArray outside write lock | Low | Reduces lock hold time ~50% | ✅ Applied (levels are copied to pooled buffers under the lock) |
+| P1 | Combine TradeDataCollector lock acquisitions | Low | -1 lock/trade | 🔴 Open |
+| P1 | Move depth snapshot ToArray outside write lock | Low | Reduces lock hold time ~50% | 🔴 Open |
 | P1 | Cache `Enum.ToString()` for MarketEventType | Trivial | -1 alloc/event | ✅ Applied (partial) |
 | P1 | Parallelize CompositeSink fan-out | Low | -50% append latency | ✅ Applied |
 | P2 | Use `TryGetValue` before `GetOrAdd` in hot paths | Low | -2-3 closure allocs/event | 🔴 Open |
-| P2 | Serialize JSON to pooled buffer, not string | Medium | -1 alloc/event | 🟡 Partial (day files stream UTF-8; the WAL still builds a string) |
+| P2 | Serialize JSON to pooled buffer, not string | Medium | -1 alloc/event | 🔴 Open |
 | P2 | Sample Reader.Count instead of per-publish | Trivial | Reduces per-publish overhead | ✅ Applied |
 | P2 | Remove redundant stream flush in WriteBatchAsync | Trivial | -1 syscall/batch | ✅ Applied |
 | P2 | Offset dual flush timer intervals | Trivial | Eliminates periodic stalls | ✅ Applied |
-| P3 | Move dedup EvictExpired to background timer | Low | Prevents latency spikes | ✅ Applied |
+| P3 | Move dedup EvictExpired to background timer | Low | Prevents latency spikes | 🔴 Open |
 | P3 | Batch CanonicalizingPublisher Interlocked counters | Low | Reduces cache-line bouncing | 🔴 Open |
 
 ---
@@ -1367,6 +1288,26 @@ dotnet run --project benchmarks/Meridian.Benchmarks/Meridian.Benchmarks.csproj -
 **Still open, not changed here.** Source lines are still decoded to strings and re-encoded for
 validation; reading them as bytes needs its own decision on CRLF, whitespace-only and invalid-UTF-8
 lines. Each event is still deserialized, re-serialized into its run and deserialized on read-back.
+
+---
+
+## Historical Replay Spool as Ordered Segments (`JsonlReplayer`, 2026-12-24)
+
+Sorted runs are now ordered segments of one spool file, merged while pages are read. A source already in
+order produces about one segment and needs no sort or merge pass. This replaces the separate run files
+described above; larger segment counts still go through the 16-way merge first.
+
+`JsonlReplayerBenchmarks`, four alternating pairs on a busy 4-vCPU host, mean and range:
+
+| Events | Before | After |
+|---|---|---|
+| 100,000 | 1.04 s (0.88–1.18) | 0.83 s (0.76–0.91) |
+| 400,000 | 4.10 s (3.62–4.38) | 3.30 s (3.12–3.46) |
+
+Allocation is unchanged. `JsonlReplayerSpoolEquivalenceTests` holds the result to an independent oracle.
+
+**Rejected:** replaying ordered sources without a spool. A replay must finish with the original data when a
+source file is replaced midway, and the JSON round trip normalizes some events, such as `"source":null`.
 
 ---
 

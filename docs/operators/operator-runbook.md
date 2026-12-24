@@ -261,8 +261,7 @@ or dedup ledger is unavailable.
 
 **Immediate actions**
 
-1. Read the `Pipeline consumer iteration failed` and `Pipeline save point failed` lines in
-   `<data-root>/_logs`.
+1. Read the `Pipeline consumer iteration failed` lines in `<data-root>/_logs`.
 2. Check free space (`mdc_disk_free_bytes`) and permissions on the data root.
 3. Check `mdc_sink_write_failures_total`.
 
@@ -282,9 +281,8 @@ every retry (see [Pipeline consumer failing](#pipeline-consumer-failing)).
 
 **Immediate actions**
 
-1. Compare the `wal_sync`, `sink_sync`, `dedup_commit` and `wal_commit` phases of
-   `mdc_pipeline_phase_duration_seconds`. The step whose count stopped first is the one that hangs.
-2. Check disk latency on the data root.
+1. Check disk latency and free space on the data root.
+2. Check `mdc_sink_write_failures_total` and the last `EventPipeline` lines in `<data-root>/_logs`.
 3. If the disk is healthy, restart the host. WAL recovery replays unacknowledged events.
 
 **Resolved when:** `mdc_pipeline_events_consumed_total` increases and `mdc_pipeline_queue_depth` drains.
@@ -363,9 +361,6 @@ WAL or validation work per batch; host CPU pressure.
 2. Check `mdc_sink_write_failures_total`, `Failed to flush` lines in `<data-root>/_logs`, and disk
    latency and free space on the data root.
 3. For provider-side delay, which this alert does not measure, check `GET /api/providers/latency`.
-4. For delay between the socket and the publish, check
-   `mdc_websocket_message_handling_seconds{provider}`. The receive loop does not read the socket
-   while a message is being handled, so rising handling time means frames are backing up.
 
 ## Slow Requests
 
@@ -815,9 +810,9 @@ For problems that did not arrive as an alert:
 The broker recovery state is `broker-orders.json` plus the `broker-orders.json.journal-<number>` file it
 names. Both are in `<data-root>/workstation/execution/<hash>/`, where `<hash>` is the SHA-256
 of the gateway ID; the snapshot's `gatewayId` field shows which gateway it belongs to. The snapshot is
-version 3. A build that reads only
-versions 1 and 2 refuses it and does not start with that gateway. The refusal is deliberate: the older
-build cannot read the journal, which may hold orders the snapshot does not.
+version 3. A build that reads only versions 1 and 2 refuses it and does not start with that gateway. The
+refusal is deliberate: the older build cannot read the journal, which may hold orders the snapshot does
+not.
 
 **There is no supported way to convert the state back to version 2.** Do not work around the refusal:
 

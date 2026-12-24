@@ -336,8 +336,6 @@ The snapshot includes:
 - Current connection age and idle duration
 - Last error message
 
-The receive loop assembles each message as bytes, applies `MaxMessageSizeBytes` to those bytes, and hands over the whole message once. Alpaca, Polygon, and NYSE parse the UTF-8 bytes directly (`HandleUtf8MessageAsync` / `StartUtf8ReceiveLoop`); other callers keep the string handler. The bytes belong to a pooled buffer, so a handler must copy anything it keeps. Parsing runs on the receive loop, and `mdc_websocket_message_handling_seconds{provider}` records how long it holds the loop.
-
 The diagnostics record intentionally excludes endpoint URIs, headers, credentials, account IDs, and payload data. Provider-specific code should use this snapshot for operator status and diagnostic exports instead of logging connection internals directly.
 
 ---

@@ -8,10 +8,6 @@ internal static class MarketEventIngressTracing
 
     public static Activity? StartCollectorActivity(string collector, string eventType, string symbol)
     {
-        // Runs per event: do not build the span name when nothing is listening.
-        if (!Source.HasListeners())
-            return null;
-
         var activity = Source.StartActivity($"{collector}.publish", ActivityKind.Internal);
         if (activity is null)
             return null;

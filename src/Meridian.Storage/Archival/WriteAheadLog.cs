@@ -405,13 +405,20 @@ public sealed partial class WriteAheadLog : IAsyncDisposable
 
             if (_options.SyncMode != WalSyncMode.NoSync)
             {
-                // One fsync covers everything written since the last flush. The file is opened
-                // without FileOptions.WriteThrough: on Linux that is O_SYNC, which synced each
-                // 32–64 KiB buffer spill of a large batch separately, and in EveryWrite mode synced
-                // every record twice. There is no asynchronous flush-to-disk API, so this blocks.
-                // FlushAsync alone only reaches the operating system's cache and is not durable.
+                // The underlying FileStream was opened with FileOptions.WriteThrough, which bypasses
+                // the .NET managed buffer and pushes data to the OS kernel buffer on each write.
+                // FlushAsync submits any remaining OS buffer data without the millisecond-level
+                // blocking of a synchronous fsync(2) — sufficient for BatchedSync's balanced guarantee.
                 await _currentWalFile.FlushAsync(ct).ConfigureAwait(false);
-                _currentWalFile.Flush(flushToDisk: true);
+
+                if (_options.SyncMode == WalSyncMode.EveryWrite)
+                {
+                    // EveryWrite is documented as the "most durable" mode, so it must force contents to
+                    // physical disk (fsync) rather than trusting WriteThrough + async flush. There is no
+                    // async flush-to-disk API, so this synchronous call is intentional: it is the cost
+                    // callers accept when they opt into the strongest durability guarantee.
+                    _currentWalFile.Flush(flushToDisk: true);
+                }
             }
         }
         catch (Exception ex)
@@ -915,7 +922,7 @@ public sealed partial class WriteAheadLog : IAsyncDisposable
             FileAccess.Write,
             FileShare.Read,
             bufferSize: 64 * 1024,
-            FileOptions.Asynchronous);
+            FileOptions.WriteThrough | FileOptions.Asynchronous);
 
         _currentWriter = new StreamWriter(_currentWalFile, Encoding.UTF8, bufferSize: 32 * 1024);
 

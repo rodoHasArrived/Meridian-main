@@ -29,10 +29,6 @@ namespace Meridian.Application.Composition.Features;
 /// </summary>
 internal sealed class PipelineFeatureRegistration : IServiceFeatureRegistration
 {
-    private const int DefaultBatchSize = 100;
-    private const int SavePointBatchSize = 5_000;
-    private static readonly TimeSpan SavePointInterval = TimeSpan.FromSeconds(1);
-
     public IServiceCollection Register(IServiceCollection services, CompositionOptions options)
     {
         var workload = options.PipelineWorkload;
@@ -276,16 +272,9 @@ internal sealed class PipelineFeatureRegistration : IServiceFeatureRegistration
             var finalFlushTimeout = ToPositiveTimeout(config.Pipeline?.FinalFlushTimeoutSeconds);
             var sinkFlushTimeout = ToPositiveTimeout(config.Pipeline?.SinkFlushTimeoutSeconds);
 
-            // Group the sink's fsyncs into save points when a crash cannot make them store events
-            // twice. Batches can then be large too: a batch takes only what is already queued, so a
-            // quiet feed does not wait for one to fill. Other sinks (Parquet, composites, compressed
-            // JSONL) keep small batches, because each replayed batch may be stored again.
-            var groupSyncs = wal is not null && sink is IReplaySuppressingSink { CanSuppressStoredReplay: true };
-
             return new EventPipeline(
                 sink,
                 EventPipelinePolicy.DurableStreaming,
-                batchSize: groupSyncs ? SavePointBatchSize : DefaultBatchSize,
                 logger: logger,
                 metrics: metrics,
                 wal: wal,
@@ -295,8 +284,7 @@ internal sealed class PipelineFeatureRegistration : IServiceFeatureRegistration
                 validator: validator,
                 deadLetterSink: deadLetterSink,
                 dedupLedger: dedupLedger,
-                consumerCount: wal is null && validator is null && dedupLedger is null && Environment.ProcessorCount > 2 ? 2 : 1,
-                savePointInterval: groupSyncs ? SavePointInterval : null);
+                consumerCount: wal is null && validator is null && dedupLedger is null && Environment.ProcessorCount > 2 ? 2 : 1);
         });
 
         services.AddSingleton<DualPathEventPipeline>(sp =>

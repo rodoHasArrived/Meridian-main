@@ -38,8 +38,7 @@ public sealed partial class JsonlFilePaperSessionStore
         }
 
         ForgetFillIndex(sessionId);
-        var (claimRecords, acknowledgementRecords) = await ReadFillLogsUnderLockAsync(sessionId, ct).ConfigureAwait(false);
-        var fills = (await ParseFillRecordsAsync(sessionId, claimRecords, acknowledgementRecords, ct).ConfigureAwait(false))
+        var fills = (await LoadFillRecordsCoreAsync(sessionId, ct).ConfigureAwait(false))
             .ToDictionary(static record => record.FillId);
         if (_fillIndexes.Count >= MaxIndexedSessions)
         {
@@ -55,7 +54,7 @@ public sealed partial class JsonlFilePaperSessionStore
     {
         try
         {
-            await AppendLogLineUnderLockAsync(path, line, ct).ConfigureAwait(false);
+            await AppendLineUnderLockAsync(path, line, ct).ConfigureAwait(false);
         }
         catch
         {
@@ -65,8 +64,8 @@ public sealed partial class JsonlFilePaperSessionStore
 
         try
         {
-            // The append first terminated or truncated an unterminated final line, so the retained
-            // hash no longer describes the bytes before this line. The next operation reloads them.
+            // A line appended after a torn tail is not readable. It must not be indexed, so the next
+            // operation reloads and reports it.
             if (!log.EndsAtLineBoundary)
             {
                 ForgetFillIndex(sessionId);
@@ -126,8 +125,7 @@ public sealed partial class JsonlFilePaperSessionStore
         public void AppendLine(string line)
         {
             _exists = true;
-            // JsonlAppendWriter ends every line with LF on every platform.
-            _hash.AppendData(Encoding.UTF8.GetBytes(line + '\n'));
+            _hash.AppendData(Encoding.UTF8.GetBytes(line + Environment.NewLine));
         }
 
         public bool HasSameContent(RetainedLog other)

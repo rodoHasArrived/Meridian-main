@@ -1,5 +1,4 @@
 using System.Net.WebSockets;
-using System.Text;
 using System.Threading;
 using Meridian.Core.Logging;
 using Meridian.Core.Monitoring;
@@ -217,16 +216,6 @@ public abstract class WebSocketProviderBase :
     protected abstract Task HandleMessageAsync(string message);
 
     /// <summary>
-    /// Handles an incoming message as the UTF-8 bytes the receive loop assembled. The default
-    /// decodes them for <see cref="HandleMessageAsync"/>; override it to parse without a string.
-    /// </summary>
-    /// <param name="utf8Message">
-    /// The message bytes, valid only until the returned task completes. Copy anything kept longer.
-    /// </param>
-    protected virtual Task HandleUtf8MessageAsync(ReadOnlyMemory<byte> utf8Message)
-        => HandleMessageAsync(Encoding.UTF8.GetString(utf8Message.Span));
-
-    /// <summary>
     /// Replays all active symbols during initial connection and reconnection.
     /// Failures must propagate so the connection cannot be reported ready.
     /// </summary>
@@ -275,7 +264,7 @@ public abstract class WebSocketProviderBase :
     {
         await AuthenticateAsync(ct).ConfigureAwait(false);
         await ResubscribeAsync(ct).ConfigureAwait(false);
-        _connectionManager.StartUtf8ReceiveLoop(HandleUtf8MessageAsync);
+        _connectionManager.StartReceiveLoop(HandleMessageAsync);
     }
 
     private async Task OnConnectionLostAsync()

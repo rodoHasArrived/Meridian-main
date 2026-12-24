@@ -326,21 +326,17 @@ Recorded here rather than hidden because a metric that exists but is never updat
 to a validator, to one that works.
 
 SLO-ING-001 is now measured and alerted as declared. The live pipeline reports one persisted event
-in eight, from its publish until its batch is durable in the write-ahead log and accepted by the sink
-(sinks without save points also flush first; see
-[save points](../engineering/pipeline-save-points.md)), into
+in eight, from its publish to the end of its batch's WAL append, sink append and flush, into
 `mdc_processing_latency_microseconds` (buckets from 1 µs to 1 s) and the mean/min/max gauges;
 backfill runs use run-scoped metrics and are excluded. `MeridianHighProviderLatency` fires when
 `histogram_quantile(0.99, …[5m])` stays above 5000 µs for 5 minutes, with a guard of at least 0.1
 samples per second so a quiet feed does not page on a handful of samples. Below that rate the
 objective is not alerted on.
 
-Two further objectives are measured over a different window than they declare.
-`mdc_drop_rate_percent` covers the last five minutes, sampled on each scrape, which suits the alert
-but not the 24-hour window SLO-ING-002 declares; use `increase()` over `mdc_events_dropped_total` and
-`mdc_events_published_total` for that. `mdc_validation_pass_rate_percent` is still computed from
-process-lifetime totals, so a long clean history can mask a current burst and an early burst can hold
-an alert on after recovery (SLO-DC-001).
+Two further objectives are measured over the wrong window: `mdc_drop_rate_percent` and
+`mdc_validation_pass_rate_percent` are computed from process-lifetime totals, not the rolling
+windows SLO-ING-002 and SLO-DC-001 declare, so a long clean history can mask a current burst and
+an early burst can hold an alert on after recovery.
 
 ## Error Budget Policy
 

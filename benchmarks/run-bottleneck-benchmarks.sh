@@ -110,10 +110,7 @@ echo ""
 # Base BenchmarkDotNet arguments.
 # Note: --filter is intentionally not added here; each phase below supplies its own
 # pattern so that BenchmarkDotNet never receives two conflicting --filter arguments.
-# The generated project rebuilds every referenced layer, which takes longer than
-# BenchmarkDotNet's default two-minute build timeout on a small machine. Without this the run
-# reports "executed benchmarks: 0" and still exits successfully.
-BDN_ARGS=("--artifacts" "$RESULTS_DIR/$TIMESTAMP" "--buildTimeout" "1200")
+BDN_ARGS=("--artifacts" "$RESULTS_DIR/$TIMESTAMP")
 
 if $QUICK; then
     # Short mode: fewer iterations for a quick overview
@@ -129,12 +126,11 @@ fi
 
 echo ""
 
-# run_phase PATTERN... — invoke BenchmarkDotNet with one or more filter patterns.
-# Patterns are separate arguments: BenchmarkDotNet matches globs and does not split on "|".
-# Runs from the benchmark directory, whose small solution bounds project discovery.
+# run_phase PATTERN — invoke BenchmarkDotNet with a single filter pattern
 run_phase() {
-    (cd "$SCRIPT_DIR/Meridian.Benchmarks" && dotnet run --project "$PROJECT" -c Release --no-build -- \
-        --filter "$@" "${BDN_ARGS[@]}")
+    local pattern="$1"
+    dotnet run --project "$PROJECT" -c Release --no-build -- \
+        --filter "$pattern" "${BDN_ARGS[@]}" || return $?
 }
 
 # When the user supplies --filter, run a single targeted pass rather than iterating
@@ -166,14 +162,14 @@ else
     echo "=== Phase 3: Buffer & Serialization ==="
     echo "  EventBuffer drain strategies + batch serialization"
     echo ""
-    run_phase "*EventBuffer*" "*BatchSerialization*"
+    run_phase "*EventBuffer*|*BatchSerialization*"
     echo ""
 
     # --- Phase 4: Object Lifecycle ---
     echo "=== Phase 4: Object Lifecycle ==="
     echo "  MarketEvent creation + dedup key hashing"
     echo ""
-    run_phase "*MarketEventCreation*" "*DedupKey*"
+    run_phase "*MarketEventCreation*|*DedupKey*"
     echo ""
 
     # --- Phase 5: WAL & Checksum Strategies ---

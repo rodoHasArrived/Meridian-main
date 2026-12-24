@@ -44,7 +44,7 @@ namespace Meridian.Application.Pipeline;
 /// replay; legacy version-1 entries are untrusted and their records are replayed, then upgraded.
 /// </para>
 /// </remarks>
-public sealed partial class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IBackpressureSignal, IAsyncDisposable, IFlushable
+public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IBackpressureSignal, IAsyncDisposable, IFlushable
 {
     private readonly Channel<TracedMarketEvent> _channel;
     private readonly IStorageSink _sink;
@@ -163,10 +163,6 @@ public sealed partial class EventPipeline : IMarketEventPublisher, IEtlEventPipe
     /// <param name="deadLetterSink">Optional dead-letter sink for rejected events.</param>
     /// <param name="dedupLedger">Optional persistent deduplication ledger for suppressing duplicate events.</param>
     /// <param name="consumerCount">Requested number of consumer tasks for the slow path. Values greater than 1 are honored only when WAL, validation, dead-letter routing, and deduplication are disabled.</param>
-    /// <param name="timeProvider">Optional time provider.</param>
-    /// <param name="savePointInterval">How often the sink is synced and the WAL acknowledged. When
-    /// <c>null</c> (default) both happen after every batch. A positive value needs a WAL and a sink
-    /// that implements <see cref="IReplaySuppressingSink"/>; otherwise it is ignored.</param>
     public EventPipeline(
         IStorageSink sink,
         int capacity = 100_000,
@@ -184,8 +180,7 @@ public sealed partial class EventPipeline : IMarketEventPublisher, IEtlEventPipe
         DeadLetterSink? deadLetterSink = null,
         IDedupStore? dedupLedger = null,
         int consumerCount = 1,
-        TimeProvider? timeProvider = null,
-        TimeSpan? savePointInterval = null)
+        TimeProvider? timeProvider = null)
         : this(
             sink,
             new EventPipelinePolicy(capacity, fullMode),
@@ -202,8 +197,7 @@ public sealed partial class EventPipeline : IMarketEventPublisher, IEtlEventPipe
             deadLetterSink,
             dedupLedger,
             consumerCount,
-            timeProvider,
-            savePointInterval)
+            timeProvider)
     {
     }
 
@@ -226,10 +220,6 @@ public sealed partial class EventPipeline : IMarketEventPublisher, IEtlEventPipe
     /// <param name="deadLetterSink">Optional dead-letter sink for events rejected by the validator.</param>
     /// <param name="dedupLedger">Optional persistent deduplication ledger for suppressing duplicate events.</param>
     /// <param name="consumerCount">Requested number of consumer tasks for the slow path. Values greater than 1 are honored only when WAL, validation, dead-letter routing, and deduplication are disabled.</param>
-    /// <param name="timeProvider">Optional time provider.</param>
-    /// <param name="savePointInterval">How often the sink is synced and the WAL acknowledged. When
-    /// <c>null</c> (default) both happen after every batch. A positive value needs a WAL and a sink
-    /// that implements <see cref="IReplaySuppressingSink"/>; otherwise it is ignored.</param>
     public EventPipeline(
         IStorageSink sink,
         EventPipelinePolicy policy,
@@ -246,8 +236,7 @@ public sealed partial class EventPipeline : IMarketEventPublisher, IEtlEventPipe
         DeadLetterSink? deadLetterSink = null,
         IDedupStore? dedupLedger = null,
         int consumerCount = 1,
-        TimeProvider? timeProvider = null,
-        TimeSpan? savePointInterval = null)
+        TimeProvider? timeProvider = null)
     {
         _sink = sink ?? throw new ArgumentNullException(nameof(sink));
         _timeProvider = timeProvider ?? TimeProvider.System;
@@ -273,7 +262,6 @@ public sealed partial class EventPipeline : IMarketEventPublisher, IEtlEventPipe
         _batchSize = Math.Max(1, batchSize);
         _maxAdaptiveBatchSize = Math.Max(_batchSize, _batchSize * 4);
         _enablePeriodicFlush = enablePeriodicFlush;
-        _savePointInterval = ResolveSavePointInterval(savePointInterval);
         _consumerCount = DetermineConsumerCount(consumerCount, _wal, _validator, _deadLetterSink, _dedupLedger, _logger);
 
         // In the evicting modes a write succeeds while the channel silently discards an event
@@ -552,11 +540,6 @@ public sealed partial class EventPipeline : IMarketEventPublisher, IEtlEventPipe
             chunkProcessed = 0;
         }
 
-        // A crash can leave part of the last save-point window in the sink's files. A sink that can
-        // recognise those events skips them, provided one chunk covers the whole window.
-        var recoveryChunkSize = BeginReplay();
-        var replayCompleted = false;
-
         try
         {
             await foreach (var walRecord in _wal.GetUncommittedRecordsAsync(ct).ConfigureAwait(false))
@@ -662,7 +645,7 @@ public sealed partial class EventPipeline : IMarketEventPublisher, IEtlEventPipe
                 // Bounded chunks keep pending reservations and the recovery horizon from
                 // accumulating across an arbitrarily large backlog — exactly the startup
                 // scenario recovery exists for.
-                if (chunkProcessed >= recoveryChunkSize)
+                if (chunkProcessed >= RecoveryCommitBatchSize)
                 {
                     await CommitRecoveredChunkAsync().ConfigureAwait(false);
                 }
@@ -699,8 +682,6 @@ public sealed partial class EventPipeline : IMarketEventPublisher, IEtlEventPipe
             {
                 _logger.LogInformation("WAL recovery complete, no uncommitted events found");
             }
-
-            replayCompleted = true;
         }
         catch
         {
@@ -716,10 +697,6 @@ public sealed partial class EventPipeline : IMarketEventPublisher, IEtlEventPipe
             }
 
             throw;
-        }
-        finally
-        {
-            EndReplay(replayCompleted);
         }
 
         // No emission here: every committed chunk already added its own count as it crossed the
@@ -926,9 +903,6 @@ public sealed partial class EventPipeline : IMarketEventPublisher, IEtlEventPipe
             if (consumed >= targetPublished)
                 break;
 
-            // Events accepted since the last save point are not acknowledged yet: ask for one now.
-            RequestSavePoint();
-
             // Channel is empty — check if the consumer has finished its batch.
             // This handles the DropOldest case where events were silently discarded
             // by the channel before reaching the consumer.
@@ -936,12 +910,12 @@ public sealed partial class EventPipeline : IMarketEventPublisher, IEtlEventPipe
             // and the consumer briefly reads as inactive between retry iterations — the flush
             // must not acknowledge events that never reached the sink.
             if (_channel.Reader.Count == 0 && Volatile.Read(ref _activeConsumers) == 0 &&
-                Volatile.Read(ref _retainedBatchEventCount) == 0 && !HasPendingSavePoint)
+                Volatile.Read(ref _retainedBatchEventCount) == 0)
             {
                 await Task.Delay(10, ct).ConfigureAwait(false);
                 var newConsumed = Interlocked.Read(ref _consumedCount);
                 if (_channel.Reader.Count == 0 && Volatile.Read(ref _activeConsumers) == 0 &&
-                    Volatile.Read(ref _retainedBatchEventCount) == 0 && !HasPendingSavePoint && newConsumed == consumed)
+                    Volatile.Read(ref _retainedBatchEventCount) == 0 && newConsumed == consumed)
                     break; // Consumer is idle, nothing left to process
             }
             else
@@ -1060,11 +1034,8 @@ public sealed partial class EventPipeline : IMarketEventPublisher, IEtlEventPipe
             var dedupBatchCommitted = false;
             var deadLetterAdmissionFailures = 0;
 
-            while (retryPendingBatch || await WaitForEventsAsync().ConfigureAwait(false))
+            while (retryPendingBatch || await _channel.Reader.WaitToReadAsync(_cts.Token).ConfigureAwait(false))
             {
-                if (_openWindow is { HasPending: true } && IsSavePointDue())
-                    await StartSavePointAsync().ConfigureAwait(false);
-
                 Interlocked.Increment(ref _activeConsumers);
                 var startTs = Stopwatch.GetTimestamp();
                 Activity? batchActivity = null;
@@ -1223,8 +1194,7 @@ public sealed partial class EventPipeline : IMarketEventPublisher, IEtlEventPipe
                                     // or release (then this batch claims it).
                                     if (reservationResult.Status == DedupReservationStatus.PendingElsewhere &&
                                         (reservationResult.Reservation.Key is null ||
-                                         (!IsBatchLocalClaim(batchBuffer, reservationResult.Reservation.Key) &&
-                                          !IsClaimHeldForSavePoint(reservationResult.Reservation.Key))))
+                                         !IsBatchLocalClaim(batchBuffer, reservationResult.Reservation.Key)))
                                     {
                                         // Never wait on an external claim while holding claims of our
                                         // own: two consumers admitting crossed identity orders would
@@ -1234,8 +1204,6 @@ public sealed partial class EventPipeline : IMarketEventPublisher, IEtlEventPipe
                                         // progress; nothing here has touched the sink yet.
                                         ReleaseAllReservations(batchBuffer);
                                         admittedThroughIndex = 0;
-                                        // Claims held for the next save point block the same way.
-                                        _savePointForced = true;
                                         throw new PendingExternalDedupClaimException(
                                             "Event identity is claimed by an in-flight reservation outside this " +
                                             "batch; batch claims were released and the delivery is retained until " +
@@ -1310,9 +1278,7 @@ public sealed partial class EventPipeline : IMarketEventPublisher, IEtlEventPipe
                     // a crash can only ever replay, never lose.
                     if (walAdvanced && !walBatchFlushed)
                     {
-                        var walSyncStarted = Stopwatch.GetTimestamp();
                         await _wal!.FlushAsync(_cts.Token).ConfigureAwait(false);
-                        PipelinePhaseMetrics.Record(PipelinePhase.WalSync, walSyncStarted);
                         walBatchFlushed = true;
                     }
 
@@ -1355,26 +1321,19 @@ public sealed partial class EventPipeline : IMarketEventPublisher, IEtlEventPipe
                     }
 
                     Activity.Current = batchActivity;
-                    // With save points the batch is finished here: its records are durable in the
-                    // WAL and the sink has accepted them. Phases 4–6 then run once for the whole
-                    // window instead of once per batch (see EventPipeline.SavePoints.cs).
-                    var deferToSavePoint = UsesSavePoints;
-
                     // Phase 4 — sink flush: the batch's events become durable in primary storage.
                     // Required before any dedup identity may be durably committed, whether or not
                     // a WAL is configured.
-                    if (!deferToSavePoint && (walAdvanced || heldReservationCount > 0) && !sinkBatchFlushed)
+                    if ((walAdvanced || heldReservationCount > 0) && !sinkBatchFlushed)
                     {
-                        var sinkSyncStarted = Stopwatch.GetTimestamp();
                         await _sink.FlushAsync(_cts.Token).ConfigureAwait(false);
-                        RecordPersistencePhase(PipelinePhase.SinkSync, sinkSyncStarted);
                         sinkBatchFlushed = true;
                     }
 
                     // Phase 5 — dedup commit/flush: identities become durability-confirmed
                     // (version 2) only now that the sink flush proved them. A failure here
                     // retries just this phase — the sink is never re-appended.
-                    if (!deferToSavePoint && _dedupLedger != null && heldReservationCount > 0 && !dedupBatchCommitted)
+                    if (_dedupLedger != null && heldReservationCount > 0 && !dedupBatchCommitted)
                     {
                         reservationScratch.Clear();
                         for (var i = 0; i < batchBuffer.Count; i++)
@@ -1383,9 +1342,7 @@ public sealed partial class EventPipeline : IMarketEventPublisher, IEtlEventPipe
                                 reservationScratch.Add(batchBuffer[i].Reservation);
                         }
 
-                        var dedupCommitStarted = Stopwatch.GetTimestamp();
                         await _dedupLedger.CommitDurableAsync(reservationScratch, _cts.Token).ConfigureAwait(false);
-                        RecordPersistencePhase(PipelinePhase.DedupCommit, dedupCommitStarted);
                         dedupBatchCommitted = true;
                         reservationScratch.Clear();
 
@@ -1401,14 +1358,12 @@ public sealed partial class EventPipeline : IMarketEventPublisher, IEtlEventPipe
                     // Phase 6 — WAL commit: best-effort cleanup. Local sequence tracking updates
                     // first so a commit failure cannot re-flush the same batch; replayed records
                     // are suppressed on the next startup by their durability-confirmed entries.
-                    if (!deferToSavePoint && walAdvanced)
+                    if (walAdvanced)
                     {
                         _lastCommittedWalSequence = maxWalSequence;
                         try
                         {
-                            var walCommitStarted = Stopwatch.GetTimestamp();
                             await _wal!.CommitAsync(maxWalSequence, _cts.Token).ConfigureAwait(false);
-                            PipelinePhaseMetrics.Record(PipelinePhase.WalCommit, walCommitStarted);
                         }
                         catch (Exception ex) when (ex is not OperationCanceledException)
                         {
@@ -1421,10 +1376,7 @@ public sealed partial class EventPipeline : IMarketEventPublisher, IEtlEventPipe
                         }
                     }
 
-                    if (deferToSavePoint)
-                        DeferToSavePoint(batchBuffer, maxWalSequence);
-                    else
-                        Interlocked.Add(ref _consumedCount, batchBuffer.Count);
+                    Interlocked.Add(ref _consumedCount, batchBuffer.Count);
                     RecordBatchLatency(batchBuffer);
                     retryPendingBatch = false;
                     Volatile.Write(ref _retainedBatchEventCount, 0);
@@ -1604,7 +1556,6 @@ public sealed partial class EventPipeline : IMarketEventPublisher, IEtlEventPipe
                 // Final flush on shutdown with timeout to prevent indefinite hang
                 try
                 {
-                    await WaitForSavePointToStopAsync().ConfigureAwait(false);
                     using var flushTimeoutCts = new CancellationTokenSource(_finalFlushTimeout);
                     await _sink.FlushAsync(flushTimeoutCts.Token).ConfigureAwait(false);
 
@@ -1639,9 +1590,6 @@ public sealed partial class EventPipeline : IMarketEventPublisher, IEtlEventPipe
                         }
                     }
 
-                    // The flush above also made both save-point windows durable.
-                    await CompleteSavePointsAfterFinalFlushAsync(flushTimeoutCts.Token).ConfigureAwait(false);
-
                     // Final WAL commit for any remaining uncommitted records
                     if (_wal != null && _lastCommittedWalSequence > 0)
                     {
@@ -1667,7 +1615,6 @@ public sealed partial class EventPipeline : IMarketEventPublisher, IEtlEventPipe
             // just-persisted prefix were committed, not discarded; token-checked release
             // skips claims the commit above already resolved.
             ReleaseAllReservations(batchBuffer);
-            ReleaseSavePointReservations();
         }
     }
 
@@ -1696,11 +1643,6 @@ public sealed partial class EventPipeline : IMarketEventPublisher, IEtlEventPipe
             while (!_cts.Token.IsCancellationRequested)
             {
                 await Task.Delay(_flushInterval, _timeProvider, _cts.Token).ConfigureAwait(false);
-
-                // Recovery compares each replayed chunk with what the sink's files already hold, so
-                // a chunk must reach the sink's flush whole.
-                if (Volatile.Read(ref _replayInProgress))
-                    continue;
 
                 try
                 {
@@ -1957,6 +1899,83 @@ public sealed partial class EventPipeline : IMarketEventPublisher, IEtlEventPipe
             _highWaterMarkWarned = false;
             var utilization = (double)currentSize / _capacity;
             _logger.LogInformation("Pipeline queue utilization recovered to {Utilization:P0}", utilization);
+        }
+    }
+
+    private static bool IsBatchLocalClaim(List<TracedMarketEvent> batchBuffer, string claimKey)
+    {
+        for (var i = 0; i < batchBuffer.Count; i++)
+        {
+            var reservation = batchBuffer[i].Reservation;
+            if (reservation.IsHeld && string.Equals(reservation.Key, claimKey, StringComparison.Ordinal))
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Raised during admission when an event's identity is held by an in-flight reservation
+    /// outside the current batch. Retryable by design: the batch waits (with backoff) until the
+    /// external claim commits or releases, so the delivery is never silently discarded while no
+    /// durable copy of it exists.
+    /// </summary>
+    private sealed class PendingExternalDedupClaimException : InvalidOperationException
+    {
+        public PendingExternalDedupClaimException(string message)
+            : base(message)
+        {
+        }
+    }
+
+    /// <summary>
+    /// Raised when a WAL append fails during batch admission. Retryable by design, even when no
+    /// record in the batch was assigned a sequence: an unavailable WAL is an unavailable
+    /// durability store, so the batch waits for it instead of being abandoned into silent loss.
+    /// </summary>
+    private sealed class WalAdmissionException : InvalidOperationException
+    {
+        public WalAdmissionException(string message, Exception innerException)
+            : base(message, innerException)
+        {
+        }
+    }
+
+    /// <summary>
+    /// Raised when a dependency consulted before the WAL append (the dead-letter sink or the
+    /// dedup store) fails during batch admission. Retryable by design: no event in the batch has
+    /// been persisted on account of this step, so abandoning the batch would turn a transient
+    /// dependency fault into the loss of every event in it.
+    /// </summary>
+    private sealed class AdmissionDependencyException : InvalidOperationException
+    {
+        public AdmissionDependencyException(string message, Exception innerException)
+            : base(message, innerException)
+        {
+        }
+    }
+
+    private void ReleaseReservationAt(List<TracedMarketEvent> batchBuffer, int index)
+    {
+        if (_dedupLedger == null)
+            return;
+
+        var reservation = batchBuffer[index].Reservation;
+        if (reservation.IsHeld)
+        {
+            _dedupLedger.Release(in reservation);
+            batchBuffer[index] = batchBuffer[index] with { Reservation = default };
+        }
+    }
+
+    private void ReleaseAllReservations(List<TracedMarketEvent> batchBuffer)
+    {
+        if (_dedupLedger == null)
+            return;
+
+        for (var i = 0; i < batchBuffer.Count; i++)
+        {
+            ReleaseReservationAt(batchBuffer, i);
         }
     }
 
