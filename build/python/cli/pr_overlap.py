@@ -131,15 +131,31 @@ def removed_names(diff_text: str) -> dict[str, list[str]]:
     return {"types": sorted(removed_types - added_types), "packages": sorted(removed_packages - added_packages)}
 
 
+def declared_types(root: Path, names: list[str], tree: str | None = None) -> set[str]:
+    """Which of these type names a source file declares, in the working tree or in a Git tree.
+
+    Whole lines are matched as declarations, so a string or comment such as `"record Money("` does
+    not count.
+    """
+    alternatives = "|".join(re.escape(name) for name in names)
+    pattern = (r"(class|record|interface|enum|struct|type|and)[[:space:]]+((class|struct|private|internal)[[:space:]]+)?"
+               rf"({alternatives})([^A-Za-z0-9_]|$)")
+    output = _git(root, "grep", *([] if tree else ["--untracked"]), "-h", "-E", pattern, *([tree] if tree else []),
+                  "--", "*.cs", "*.fs", "*.fsi", check=False)
+    declared: set[str] = set()
+    for line in output.splitlines():
+        for declaration in (TYPE_DECLARATION, FSHARP_TYPE_DECLARATION):
+            match = declaration.match(line)
+            if match:
+                declared.add(match.group(1))
+    return declared
+
+
 def still_declared(root: Path, removed: dict[str, list[str]]) -> dict[str, list[str]]:
     """Drop names the working tree still declares (partial types, a declaration moved elsewhere)."""
     remaining = dict(removed)
     if removed["types"]:
-        alternatives = "|".join(re.escape(name) for name in removed["types"])
-        output = _git(root, "grep", "--untracked", "-h", "-o", "-E",
-                      rf"(class|record|interface|enum|struct|type)[[:space:]]+({alternatives})([^A-Za-z0-9_]|$)",
-                      "--", "*.cs", "*.fs", "*.fsi", check=False)
-        declared = set(re.findall(r"(?:class|record|interface|enum|struct|type)\s+([A-Za-z0-9_]+)", output))
+        declared = declared_types(root, removed["types"])
         remaining["types"] = [name for name in removed["types"] if name not in declared]
     if removed["packages"]:
         present: set[str] = set()
