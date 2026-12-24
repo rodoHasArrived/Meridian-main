@@ -219,7 +219,8 @@ public sealed partial class ParquetStorageSink
 
     /// <summary>
     /// Reads every row group of a part into one column per field. An unreadable part is
-    /// quarantined (never deleted) and <see langword="null"/> is returned.
+    /// quarantined (never deleted) and <see langword="null"/> is returned. A read that failed for a
+    /// reason outside the file throws, and the parts stay queued.
     /// </summary>
     private async Task<(ParquetSchema Schema, ParquetDataColumn[] Columns)?> TryReadPartAsync(string partPath, CancellationToken ct)
     {
@@ -252,7 +253,7 @@ public sealed partial class ParquetStorageSink
         {
             throw;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (IsDamagedFile(ex))
         {
             _log.Warning(ex, "Parquet part file {PartPath} is unreadable; quarantining it", partPath);
             QuarantineExistingFile(partPath);
