@@ -719,7 +719,12 @@ public sealed record ReconciliationAdjustmentReview(
     IReadOnlyList<ReconciliationAdjustmentLine> Lines,
     string? ProjectedCashResidual,
     string Currency,
-    string? BlockedReason);
+    string? BlockedReason)
+{
+    /// <summary>The other account's case that the same journal corrects, when it records a bank transfer.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TransferBreakId { get; init; }
+}
 
 public sealed record ReconciliationPermittedCommandDto(string Action, bool Enabled, string? DisabledReason);
 

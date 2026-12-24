@@ -281,6 +281,7 @@ are under `src/Meridian.Wpf/`. Assessment date: 2026-07-06; bond, cash-flow and 
 | accounting-screen posted-ledger panel (`/accounting/ledger`) | `Views/PostedLedgerPage.xaml` | Aligned — desktop reads the governed book over the shared API seam; no desktop-local ledger state |
 | accounting-screen audit chain integrity panel (Configuration; `GET /api/ledger/audit-integrity`) | `Views/AccountingConfigurePage.xaml` Audit Chain Integrity card (`AuditChainIntegrityViewModel`) | Aligned — both lanes call the same `AdminMaintenance`-gated endpoint on demand and present each chain's server verdict without recomputing it; 403/409/429 read as distinct refusals, not failures, and leaving the page cancels a running check |
 | fund-fees-screen (`/accounting/fund-fees`; `/api/ledger/fund-fees/*`) | None | Gap (2026-12-24) — browser-only. A desktop page would consume the shared routes and `FundFeeScheduleDtos` |
+| posted-price-changes-screen (`/accounting/price-changes`; `/api/ledger/posted-price-changes`, `/reviews`, `/api/workstation/strategy/research-using-price`) | None | Gap (2026-12-24) — browser-only. A desktop page would consume the shared routes |
 | fixed-assets-screen (`/accounting/fixed-assets`; `/api/ledger/fixed-assets`, `/api/ledger/fixed-assets/depreciation/*`) | None | Gap (2026-12-22) — browser-only. A desktop page would consume the shared routes and `FixedAssetDepreciationDtos` |
 | accounting-trial-balance-file-screen (`/accounting/reconciliation/trial-balance-file`; `/api/accounting-system/trial-balance-files/*`, `/reconciliation/latest`, `/mapping-profiles`) | None | Gap (2026-12-22) — browser-only. The desktop registers the same service and file provider, so a page would consume the shared routes and contracts |
 | trial-balance ledger-book comparison (`accounting-basis-reconciliation.tsx`; `GET /api/ledger/books/{ledgerBookId}/basis-reconciliation`) | None | Gap (2026-12-23) — a desktop operator cannot compare two books of one entity. A desktop panel would read the shared route and `LedgerBasisReconciliationDtos`, and show the server's result without recomputing it |
@@ -451,6 +452,13 @@ dotnet test tests/Meridian.Ui.Tests /p:EnableWindowsTargeting=true
 python3 build/scripts/docs/validate-roadmap-registry.py --summary
 python3 build/scripts/docs/validate-docs-structure.py --summary
 ```
+
+### Market data live detail parity
+
+The browser Market data screen takes the selected symbol's quote, trades and order book from one
+`/api/workstation/stream` frame (`?detail=`, `MarketDetailSnapshot`), so the three panels change
+together. `LiveDataViewerPage` still polls the separate quote, trade and order book routes. Those routes
+are unchanged. A desktop change would read the same stream and contract.
 
 ### Data workspace alignment parity
 

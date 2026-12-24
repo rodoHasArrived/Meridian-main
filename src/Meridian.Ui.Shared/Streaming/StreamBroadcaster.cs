@@ -108,11 +108,12 @@ public sealed class StreamBroadcaster<TPayload> : IAsyncDisposable
             }
         }
 
-        // Seed the new subscriber with the current payload so it has data immediately.
+        // Seed the new subscriber with the current payload so it has data immediately. A round can
+        // publish a newer payload while this one is being built; the seed then stays out of the way.
         var initial = BuildPayload(topic);
         if (initial is not null)
         {
-            subscriber.Writer.TryWrite(initial);
+            subscriber.Seed(initial);
         }
 
         return new StreamSubscription<TPayload>(subscriber.Reader, () =>
@@ -151,7 +152,7 @@ public sealed class StreamBroadcaster<TPayload> : IAsyncDisposable
             foreach (var subscriber in state.Subscribers.Keys)
             {
                 // Bounded drop-oldest: latest payload wins, never blocks the loop.
-                subscriber.Writer.TryWrite(payload);
+                subscriber.Publish(payload);
             }
         }
     }
@@ -285,6 +286,8 @@ public sealed class StreamBroadcaster<TPayload> : IAsyncDisposable
     private sealed class Subscriber
     {
         private readonly Channel<TPayload> _channel;
+        private readonly object _writeGate = new();
+        private bool _published;
         private int _disposed;
 
         public Subscriber(int capacity)
@@ -301,6 +304,30 @@ public sealed class StreamBroadcaster<TPayload> : IAsyncDisposable
         public ChannelReader<TPayload> Reader => _channel.Reader;
 
         public ChannelWriter<TPayload> Writer => _channel.Writer;
+
+        public void Publish(TPayload payload)
+        {
+            lock (_writeGate)
+            {
+                _published = true;
+                _channel.Writer.TryWrite(payload);
+            }
+        }
+
+        /// <summary>
+        /// Writes the first payload unless a round already published one. Skipping it loses nothing: a
+        /// change made after that round's build has woken the loop again.
+        /// </summary>
+        public void Seed(TPayload payload)
+        {
+            lock (_writeGate)
+            {
+                if (!_published)
+                {
+                    _channel.Writer.TryWrite(payload);
+                }
+            }
+        }
 
         public bool TryClaimDispose() => Interlocked.Exchange(ref _disposed, 1) == 0;
     }
