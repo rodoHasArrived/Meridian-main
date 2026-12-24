@@ -94,7 +94,7 @@ public static class SecurityMasterGovernanceServiceCollectionExtensions
 {
     /// <summary>
     /// Registers <see cref="ISecurityMasterGovernanceRequirements"/>, the
-    /// <see cref="IGovernedTermAmendmentPolicy"/> that reads it, and the startup guard that refuses a
+    /// <see cref="IGovernedTermAmendmentPolicy"/> and <see cref="ISecurityMasterCreationGate"/> that read it, and the startup guard that refuses a
     /// configuration contradicting the governance profile. Idempotent; every host that enforces a
     /// Security Master governance requirement calls it (<c>StorageFeatureRegistration</c>, the
     /// workstation shared services and the WPF desktop).
@@ -119,6 +119,12 @@ public static class SecurityMasterGovernanceServiceCollectionExtensions
             ProductionServiceRegistrationPolicy.IsProductionComposition(services)));
         services.TryAddSingleton<ISecurityMasterGovernanceRequirements, SecurityMasterGovernanceRequirements>();
         services.TryAddSingleton<IGovernedTermAmendmentPolicy, GovernedTermAmendmentPolicy>();
+        // The workbench command service and the revision store are optional: a host without them (the
+        // command line, the desktop) refuses a new security under the Institutional profile.
+        services.TryAddSingleton<ISecurityMasterCreationGate>(static sp => new SecurityMasterCreationGate(
+            sp.GetRequiredService<ISecurityMasterGovernanceRequirements>(),
+            sp.GetRequiredService<IServiceScopeFactory>(),
+            sp.GetService<ISecurityMasterRevisionStore>()));
 
         if (services.Any(static descriptor => descriptor.ServiceType == typeof(SecurityMasterGovernanceProfileGuard)))
         {
