@@ -33,17 +33,13 @@ public sealed class WalkForwardService : IWalkForwardService
     private readonly ILogger<WalkForwardService> _logger;
     private readonly IBatchBacktestService _batchService;
     private readonly Func<BacktestRequest, BacktestEngine> _engineFactory;
-    private readonly Func<BacktestEngine, BacktestRequest, IBacktestStrategy, CancellationToken, Task<BacktestResult>> _runExecutor;
+    private readonly Func<BacktestEngine, BacktestRequest, IBacktestStrategy, CancellationToken, Task<BacktestResult>>? _runExecutor;
 
     public WalkForwardService(
         ILogger<WalkForwardService> logger,
         IBatchBacktestService batchService,
         Func<BacktestRequest, BacktestEngine> engineFactory)
-        : this(
-            logger,
-            batchService,
-            engineFactory,
-            static (engine, runRequest, strategy, ct) => engine.RunAsync(runRequest, strategy, null, ct))
+        : this(logger, batchService, engineFactory, runExecutor: null)
     {
     }
 
@@ -51,33 +47,39 @@ public sealed class WalkForwardService : IWalkForwardService
         ILogger<WalkForwardService> logger,
         IBatchBacktestService batchService,
         Func<BacktestRequest, BacktestEngine> engineFactory,
-        Func<BacktestEngine, BacktestRequest, IBacktestStrategy, CancellationToken, Task<BacktestResult>> runExecutor)
+        Func<BacktestEngine, BacktestRequest, IBacktestStrategy, CancellationToken, Task<BacktestResult>>? runExecutor)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _batchService = batchService ?? throw new ArgumentNullException(nameof(batchService));
         _engineFactory = engineFactory ?? throw new ArgumentNullException(nameof(engineFactory));
-        _runExecutor = runExecutor ?? throw new ArgumentNullException(nameof(runExecutor));
+        _runExecutor = runExecutor;
     }
+
+    /// <summary>First warm-up date for a window starting on <paramref name="windowFrom"/>; null without warm-up.</summary>
+    internal static DateOnly? WarmupStart(DateOnly windowFrom, int warmupDays) =>
+        warmupDays > 0 ? windowFrom.AddDays(-warmupDays) : null;
 
     /// <summary>
     /// Splits an inclusive date range into walk-forward windows. Exposed for testability and for
     /// UI layers that want to preview the window layout before launching a sweep.
     /// </summary>
-    /// <summary>First warm-up date for a window starting on <paramref name="windowFrom"/>; null without warm-up.</summary>
-    internal static DateOnly? WarmupStart(DateOnly windowFrom, int warmupDays) =>
-        warmupDays > 0 ? windowFrom.AddDays(-warmupDays) : null;
-
+    /// <param name="embargoDays">
+    /// Calendar days left unused between each training window's end and its test window's start.
+    /// Zero (default) keeps the test window adjacent to training.
+    /// </param>
     public static IReadOnlyList<WalkForwardWindow> BuildWindows(
         DateOnly from,
         DateOnly to,
         int trainingDays,
         int testDays,
         int stepDays = 0,
-        bool anchoredTraining = false)
+        bool anchoredTraining = false,
+        int embargoDays = 0)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(trainingDays, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(testDays, 1);
         ArgumentOutOfRangeException.ThrowIfNegative(stepDays);
+        ArgumentOutOfRangeException.ThrowIfNegative(embargoDays);
         if (stepDays > 0 && stepDays < testDays)
         {
             throw new ArgumentException(
@@ -97,7 +99,9 @@ public sealed class WalkForwardService : IWalkForwardService
             var offset = index * step;
             var trainFrom = anchoredTraining ? from : from.AddDays(offset);
             var trainTo = from.AddDays(offset + trainingDays - 1);
-            var testFrom = trainTo.AddDays(1);
+            // Embargoed days sit between training and test, so the test does not start in the
+            // market conditions training ended in. Warm-up can still replay them to the strategy.
+            var testFrom = trainTo.AddDays(1 + embargoDays);
             if (testFrom > to)
                 break;
 
@@ -137,7 +141,8 @@ public sealed class WalkForwardService : IWalkForwardService
             request.TrainingDays,
             request.TestDays,
             request.StepDays,
-            request.AnchoredTraining);
+            request.AnchoredTraining,
+            request.EmbargoDays);
 
         if (windows.Count == 0)
         {
@@ -156,6 +161,9 @@ public sealed class WalkForwardService : IWalkForwardService
             "Walk-forward sweep: {Windows} windows ({TrainingDays}d train / {TestDays}d test, anchored={Anchored}), {GridSize} parameter sets, objective {Objective}",
             windows.Count, request.TrainingDays, request.TestDays, request.AnchoredTraining, request.ParameterGrid.Count, request.Objective);
 
+        // Every window reads part of one range, so the stored bars are read once for the study.
+        var studyInputs = new StudyReplayInputs(
+            WarmupStart(windows[0].TrainFrom, request.EffectiveWarmupDays) ?? windows[0].TrainFrom, request.BaseRequest.To);
         foreach (var window in windows)
         {
             ct.ThrowIfCancellationRequested();
@@ -165,6 +173,7 @@ public sealed class WalkForwardService : IWalkForwardService
                     windows.Count,
                     objective,
                     parameterGridIndex,
+                    studyInputs,
                     progress,
                     ct)
                 .ConfigureAwait(false);
@@ -185,6 +194,7 @@ public sealed class WalkForwardService : IWalkForwardService
         int windowCount,
         Func<BacktestMetrics, double> objective,
         ParameterGridIndex parameterGridIndex,
+        StudyReplayInputs studyInputs,
         IProgress<WalkForwardProgress>? progress,
         CancellationToken ct)
     {
@@ -215,7 +225,8 @@ public sealed class WalkForwardService : IWalkForwardService
             ParameterGrid = request.ParameterGrid,
             MaxConcurrency = request.MaxConcurrency,
             StrategyDescriptor = request.StrategyDescriptor,
-            StrategyFactory = request.StrategyFactory
+            StrategyFactory = request.StrategyFactory,
+            StudyInputs = studyInputs
         };
         var batch = await BacktestDependencyRunner.RunAsync(
                 () => _batchService.RunBatchAsync(batchRequest, batchProgress!, ct),
@@ -285,7 +296,9 @@ public sealed class WalkForwardService : IWalkForwardService
                     {
                         var engine = _engineFactory(testRequest);
                         var strategy = request.StrategyFactory(selected.Parameters);
-                        return _runExecutor(engine, testRequest, strategy, ct);
+                        return _runExecutor is null
+                            ? engine.RunAsync(testRequest, strategy, progress: null, studyInputs, ct)
+                            : _runExecutor(engine, testRequest, strategy, ct);
                     },
                     ct,
                     ex => _logger.LogWarning(
@@ -346,8 +359,9 @@ public sealed class WalkForwardService : IWalkForwardService
             new(
                 "walk-forward", BiasSeverity.Info, "Out-of-sample methodology",
                 $"Parameters were re-selected on each of {windows.Count} training windows ({request.TrainingDays}d, " +
-                $"{(request.AnchoredTraining ? "anchored" : "rolling")}) by {request.Objective} and evaluated once on the adjacent unseen " +
-                $"{request.TestDays}d test window. Stitched OOS metrics re-normalize capital at every window boundary, so " +
+                $"{(request.AnchoredTraining ? "anchored" : "rolling")}) by {request.Objective} and evaluated once on the " +
+                (request.EmbargoDays > 0 ? $"unseen {request.TestDays}d test window that starts {request.EmbargoDays}d after training ends. " :
+                    $"adjacent unseen {request.TestDays}d test window. ") + "Stitched OOS metrics re-normalize capital at every window boundary, so " +
                 "cross-window compounding and drawdowns that span a boundary are approximated.")
         };
 

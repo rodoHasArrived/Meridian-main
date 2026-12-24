@@ -152,6 +152,7 @@ describe("workspace nav view model", () => {
       "/accounting/ledger",
       "/accounting/factor-paydown",
       "/accounting/consolidation",
+      "/accounting/fund-fees",
       "/accounting/fixed-assets",
       "/accounting/journal-entries",
       "/accounting/capital-accounts",
@@ -171,7 +172,7 @@ describe("workspace nav view model", () => {
       group.items.map((item) => item.label)
     ])).toEqual([
       ["Close", ["Close cockpit", "Close", "Close calendar"]],
-      ["Records", ["Ledger explorer", "Factor paydown", "Consolidation", "Fixed assets", "Adjustments", "Capital accounts", "Capital calls", "Security Master"]],
+      ["Records", ["Ledger explorer", "Factor paydown", "Consolidation", "Fund fees", "Fixed assets", "Adjustments", "Capital accounts", "Capital calls", "Security Master"]],
       ["Reconciliation", ["Import statement", "Reconciliation", "External GL", "Trial balance file"]],
       ["Review", ["Exceptions", "Approvals"]],
       ["Administration", ["Entity setup", "Configure"]]

@@ -67,11 +67,20 @@ public sealed partial class BacktestEngine(
     /// <param name="strategy">Strategy implementation to drive.</param>
     /// <param name="progress">Optional real-time progress notifications.</param>
     /// <param name="ct">Cancellation token.</param>
-    public async Task<BacktestResult> RunAsync(
+    public Task<BacktestResult> RunAsync(
         BacktestRequest request,
         IBacktestStrategy strategy,
         IProgress<BacktestProgressEvent>? progress = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        RunAsync(request, strategy, progress, studyInputs: null, ct);
+
+    /// <summary>Runs one backtest of a study, reading its stored bars through <paramref name="studyInputs"/> when given.</summary>
+    internal async Task<BacktestResult> RunAsync(
+        BacktestRequest request,
+        IBacktestStrategy strategy,
+        IProgress<BacktestProgressEvent>? progress,
+        StudyReplayInputs? studyInputs,
+        CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(strategy);
@@ -136,11 +145,23 @@ public sealed partial class BacktestEngine(
         // A run bound to a sealed research working set reads only data the set sealed, unchanged.
         ResearchWorkingSetEvidence? workingSetEvidence = null;
         IReadOnlyList<ResearchWorkingSetEntry>? verifiedPartitions = null;
+        // The warm-up reads from this date, so everything the strategy sees is verified, not only the window.
+        var warmupStart = request.WarmupFrom;
+        DateOnly? sealedStart = null;
         if (request.ResearchWorkingSetId is { } workingSetId)
         {
-            var decision = await FileResearchWorkingSetStore
-                .CheckReplayAsync(request.DataRoot, workingSetId, request.Symbols, request.From, request.To, ct: ct)
-                .ConfigureAwait(false);
+            var decision = await CheckWorkingSetAsync(warmupStart ?? request.From).ConfigureAwait(false);
+            if (!decision.Permitted && decision.Manifest is { } sealedSet && warmupStart < sealedSet.From)
+            {
+                // Nothing before the sealed range can be verified, so the warm-up starts with it
+                // and the disclosure says what was left out.
+                sealedStart = sealedSet.From;
+                warmupStart = sealedSet.From < request.From ? sealedSet.From : null;
+                decision = await CheckWorkingSetAsync(warmupStart ?? request.From).ConfigureAwait(false);
+            }
+
+            Task<ResearchWorkingSetReplayDecision> CheckWorkingSetAsync(DateOnly readFrom) => FileResearchWorkingSetStore
+                .CheckReplayAsync(request.DataRoot, workingSetId, request.Symbols, readFrom, request.To, ct: ct);
             if (!decision.Permitted || decision.Manifest is null || decision.Verification is null)
                 throw new InvalidOperationException($"Research working set check failed: {decision.Reason}");
 
@@ -161,7 +182,7 @@ public sealed partial class BacktestEngine(
         // 1. Discover universe
         stageTimer.Transition(BacktestStage.ValidatingCoverage);
         var universe = await UniverseDiscovery.DiscoverAsync(
-            catalogService, request.DataRoot, request.Symbols, request.From, request.To, ct)
+            catalogService, request.DataRoot, request.Symbols, request.From, request.To, ct, studyInputs)
             .ConfigureAwait(false);
         var replayIdentityAsOf = new DateTimeOffset(request.To.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
         var resolvedIdentities = new Dictionary<string, SecurityDetailDto?>(StringComparer.OrdinalIgnoreCase);
@@ -181,7 +202,8 @@ public sealed partial class BacktestEngine(
             {
                 ResearchWorkingSet = workingSetEvidence,
                 ProviderProvenance = ResearchProviderProvenance.Create(request, startedUtc, DateTimeOffset.UtcNow,
-                    preflightEnabled: backtestPreflightService is not null, corporateActionsApplied: false)
+                    preflightEnabled: backtestPreflightService is not null, corporateActionsApplied: false,
+                    datasetIdentity: workingSetEvidence?.DatasetIdentity)
             };
             return await AttachCoverageAsync(empty, inputEvidence, ct).ConfigureAwait(false);
         }
@@ -218,13 +240,17 @@ public sealed partial class BacktestEngine(
             if (successorSymbols.Length > 0)
             {
                 var successors = await UniverseDiscovery.DiscoverAsync(
-                    catalogService, request.DataRoot, successorSymbols, request.From, request.To, ct).ConfigureAwait(false);
+                    catalogService, request.DataRoot, successorSymbols, request.From, request.To, ct, studyInputs).ConfigureAwait(false);
                 var missing = successorSymbols.Where(symbol => !successors.Contains(symbol)).ToArray();
                 if (missing.Length > 0)
                     throw new InvalidOperationException($"Corporate-action successors require historical replay data: {string.Join(", ", missing)}.");
                 universe = universe.Concat(successors).ToHashSet(StringComparer.OrdinalIgnoreCase);
             }
         }
+
+        var (warmupActions, warmupActionsError) = warmupStart is { } actionsFrom
+            ? await LoadWarmupActionsAsync(request, storedActionSource, universe, actionsFrom, ct).ConfigureAwait(false)
+            : ([], null);
 
         // 1b. Pre-flight Security Master validation — resolve all universe symbols before the
         //     event loop begins so bad symbol lists surface immediately. Missing and inactive
@@ -292,7 +318,7 @@ public sealed partial class BacktestEngine(
         IReadOnlyList<IAsyncEnumerable<MarketEvent>> streams = [];
         if (rawCanonical)
         {
-            streams = await BuildSymbolStreamsAsync(replaySymbols, request with { AdjustForCorporateActions = false }, ct, inputEvidence: inputEvidence, verifiedPartitions: verifiedPartitions).ConfigureAwait(false);
+            streams = await BuildSymbolStreamsAsync(replaySymbols, request with { AdjustForCorporateActions = false }, ct, inputEvidence: inputEvidence, verifiedPartitions: verifiedPartitions, studyInputs: studyInputs).ConfigureAwait(false);
             await rawCapture.CaptureAsync(streams, symbolOrder, ct).ConfigureAwait(false);
             streams = [rawCapture.ReadAsync(ct)];
         }
@@ -332,8 +358,6 @@ public sealed partial class BacktestEngine(
             maxParticipationRate: request.MaxParticipationRate,
             conservatism: request.FillConservatism)
         { TickHistory = tickSizes };
-        var delistingMonitor = new DelistingMonitor(request.DelistingPolicy, request.DelistingHaircutPercent, request.DelistingGraceDays,
-            request.DelistedSymbols);
         var participation = new BarParticipationTally();
 
         var pendingOrders = new List<Order>();
@@ -347,11 +371,11 @@ public sealed partial class BacktestEngine(
             request.To);
 
         // 3. Initialise strategy. With a warm-up, the clock starts where the warm-up replay does.
-        var warmup = new WarmupReplay(request.WarmupFrom, request.From);
+        var warmup = new WarmupReplay(warmupStart, request.From) { SealedStart = sealedStart };
         ctx.CurrentTime = warmup.Active
-            ? new DateTimeOffset(request.WarmupFrom!.Value.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero)
+            ? new DateTimeOffset(warmupStart!.Value.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero)
             : startTimestamp;
-        ctx.CurrentDate = request.WarmupFrom ?? request.From;
+        ctx.CurrentDate = warmupStart ?? request.From;
         ctx.IsWarmingUp = warmup.Active;
         ctx.Random = new Random(request.RandomSeed ?? BacktestDefaults.RandomSeed);
         strategy.Initialize(ctx);
@@ -363,10 +387,12 @@ public sealed partial class BacktestEngine(
         // Position/cash economics and backwards-adjusted bars cannot both account for the same
         // action. Retain the original request and the captured events as run provenance.
         // A warm-up reads from its own start date; adjustment still uses the window's factors.
-        var streamRequest = request.WarmupFrom is { } warmupFrom ? request with { From = warmupFrom } : request;
+        var streamRequest = warmupStart is { } warmupFrom ? request with { From = warmupFrom } : request;
         if (!rawCanonical)
             streams = await BuildSymbolStreamsAsync(replaySymbols,
-                portfolioActionAccounting ? streamRequest with { AdjustForCorporateActions = false } : streamRequest, ct, inputEvidence: inputEvidence, verifiedPartitions: verifiedPartitions, evidence: evidence).ConfigureAwait(false);
+                portfolioActionAccounting ? streamRequest with { AdjustForCorporateActions = false } : streamRequest, ct, inputEvidence: inputEvidence, verifiedPartitions: verifiedPartitions, evidence: evidence, studyInputs: studyInputs).ConfigureAwait(false);
+        var delistingMonitor = new DelistingMonitor(request.DelistingPolicy, request.DelistingHaircutPercent, request.DelistingGraceDays,
+            request.DelistedSymbols, await FindDelistedDataEndsAsync(replaySymbols, request, verifiedPartitions, studyInputs, ct).ConfigureAwait(false));
 
         // 5. Replay loop — multi-symbol chronological merge
         stageTimer.Transition(BacktestStage.Replaying);
@@ -380,7 +406,9 @@ public sealed partial class BacktestEngine(
 
         // An unmastered symbol is screened too: it is where a split is most likely to be missing.
         var splitDetector = new UnexplainedSplitDetector(
-            (resolvedAssetEvents ?? []).Concat(canonicalActions?.PriceEffects() ?? []),
+            // The warm-up's actions already include any supplied ones dated then.
+            (resolvedAssetEvents ?? []).Where(action => warmupActions.Count == 0 || DateOnly.FromDateTime(action.EffectiveAt.UtcDateTime) >= request.From)
+                .Concat(warmupActions).Concat(canonicalActions?.PriceEffects() ?? []),
             symbol => resolvedIdentities.GetValueOrDefault(symbol)?.AssetClass is not { } assetClass
                 || BacktestInstrumentSupport.IsShareSized(assetClass));
 
@@ -419,7 +447,8 @@ public sealed partial class BacktestEngine(
             var evtDate = DateOnly.FromDateTime(evt.Timestamp.UtcDateTime);
 
             // Warm-up history before the window reaches the strategy only: no fills, day-end
-            // accounting, delisting or split screening, and no orders survive.
+            // accounting or delisting screening, and no orders survive. Its bars are screened for
+            // missing splits, because the strategy's series carry them into the window.
             if (evtDate < request.From)
             {
                 warmup.AdvanceTo(evtDate, strategy, ctx);
@@ -434,13 +463,17 @@ public sealed partial class BacktestEngine(
                 }
 
                 var warmupRevision = action == StreamAction.Replace;
-                inputEvidence.Observe(evt, warmupRevision, projection.MarksPrice);
+                inputEvidence.Observe(evt, warmupRevision, projection.MarksPrice, warmup: true);
                 if (projection.MarksPrice && UpdateLastPrice(portfolio, evt, projection.BookMidpoint))
                     ctx.MarkAvailable(evt.EffectiveSymbol);
-                if (warmupRevision || evt.Payload is AggregateBarPayload)
+                if (warmupRevision)
+                    continue;
+                if (evt.Payload is HistoricalBar warmupBar)
+                    splitDetector.Observe(evt.EffectiveSymbol, warmupBar);
+                if (evt.Payload is AggregateBarPayload)
                     continue;
 
-                warmup.CountEvent();
+                warmup.CountEvent(evtDate, evt.Symbol, evt.EffectiveSymbol);
                 DispatchEvent(strategy, ctx, evt);
                 warmup.DiscardOrders(strategy, ctx);
                 continue;
@@ -569,6 +602,10 @@ public sealed partial class BacktestEngine(
             biasDisclosure = WithUnexplainedSplitDisclosure(biasDisclosure, splitMoves);
         }
 
+        var warmupChanges = warmup.ShareCountChanges(warmupActions);
+        var unreadWarmupActions = warmup.FirstDay is null ? null : warmupActionsError;
+        biasDisclosure = WarmupReplay.WithShareCountDisclosure(biasDisclosure, warmupChanges, unreadWarmupActions);
+
         // A run whose books could not be stored must not complete as if they were.
         if (journalStream is not null)
             await journalStream.CompleteAsync(ct).ConfigureAwait(false);
@@ -579,10 +616,13 @@ public sealed partial class BacktestEngine(
             CorporateActionPlans = evidence.OrderBy(plan => plan.Ticker, StringComparer.Ordinal).ToArray(),
             CanonicalCorporateActions = canonicalActions?.Snapshot,
             ResearchWorkingSet = workingSetEvidence,
+            WarmupShareCountChanges = warmupChanges,
+            WarmupActionsError = unreadWarmupActions,
             ProviderProvenance = ResearchProviderProvenance.Create(request, startedUtc, DateTimeOffset.UtcNow, sourceCounts,
                 preflightEnabled: backtestPreflightService is not null,
                 corporateActionsApplied: rawCanonical || portfolioActionAccounting ||
-                    (request.AdjustForCorporateActions && corporateActionAdjustment is not null))
+                    (request.AdjustForCorporateActions && corporateActionAdjustment is not null),
+                datasetIdentity: workingSetEvidence?.DatasetIdentity)
         };
         return await AttachCoverageAsync(result, inputEvidence, ct, securityInputs).ConfigureAwait(false);
     }
@@ -624,17 +664,14 @@ public sealed partial class BacktestEngine(
         Func<string, IReadOnlyDictionary<string, int>, CancellationToken, IAsyncEnumerable<MarketEvent>>? sourceFactory = null,
         BacktestInputEvidence? inputEvidence = null,
         IReadOnlyList<ResearchWorkingSetEntry>? verifiedPartitions = null,
-        List<CorporateActionPlanEvidence>? evidence = null)
+        List<CorporateActionPlanEvidence>? evidence = null,
+        StudyReplayInputs? studyInputs = null)
     {
         // The replayer validates every source record but spools only the request window, so a short
         // backtest over a long history no longer sorts and merges events it would discard. The
         // date filter below stays, with the same UTC-date rule, for injected sources.
         sourceFactory ??= (root, symbols, token) =>
-            ReadStoredEventsAsync(new JsonlReplayer(root, symbols, request.From, request.To)
-            {
-                OrderByReceipt = true,
-                VerifiedPartitions = verifiedPartitions
-            }, inputEvidence, token);
+            ReadStoredEventsAsync(root, symbols, request.From, request.To, verifiedPartitions, inputEvidence, studyInputs, token);
         var sourceSymbols = new Dictionary<string, Dictionary<string, int>>(
             OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         for (var rank = 0; rank < replaySymbols.Count; rank++)
@@ -668,14 +705,6 @@ public sealed partial class BacktestEngine(
             streams.Add(source);
         }
         return Task.FromResult<IReadOnlyList<IAsyncEnumerable<MarketEvent>>>(streams);
-    }
-
-    private static async IAsyncEnumerable<MarketEvent> ReadStoredEventsAsync(
-        JsonlReplayer replayer, BacktestInputEvidence? inputEvidence, [EnumeratorCancellation] CancellationToken ct)
-    {
-        await foreach (var evt in replayer.ReadEventsAsync(ct).ConfigureAwait(false))
-            yield return evt;
-        inputEvidence?.RecordExcluded(replayer.NonDailyBarsExcluded);
     }
 
     /// <summary>
@@ -847,46 +876,6 @@ public sealed partial class BacktestEngine(
                 yield return evt;
             }
         }
-    }
-
-    /// <summary>
-    /// Explicit request events always win. Otherwise, when the request opts in, events come from
-    /// the configured source. The opt-in fails closed rather than silently running without events
-    /// or counting each action twice on back-adjusted prices.
-    /// </summary>
-    private async Task<IReadOnlyList<AssetEvent>?> ResolveAssetEventsAsync(
-        BacktestRequest request,
-        IReadOnlyCollection<string> universe,
-        CancellationToken ct)
-    {
-        if (request.CorporateActionMode == BacktestCorporateActionMode.RawPricesWithCanonicalEvents ||
-            request.AssetEvents is not null || !request.PopulateAssetEventsFromSecurityMaster)
-        {
-            return request.AssetEvents;
-        }
-
-        if (request.AdjustForCorporateActions)
-        {
-            throw new InvalidOperationException(
-                "PopulateAssetEventsFromSecurityMaster requires AdjustForCorporateActions = false: " +
-                "back-adjusted prices already contain dividends and splits, so applying them as asset events would count them twice.");
-        }
-
-        var source = assetEventSource ?? AssetEventSource;
-        if (source is null)
-        {
-            throw new InvalidOperationException(
-                "PopulateAssetEventsFromSecurityMaster was requested but no Security Master asset-event source is configured on this host.");
-        }
-
-        var assetEvents = await source
-            .GetAssetEventsAsync(universe, request.From, request.To, ct)
-            .ConfigureAwait(false);
-        logger.LogInformation(
-            "Populated {Count} asset events from the Security Master for {SymbolCount} symbols",
-            assetEvents.Count,
-            universe.Count);
-        return assetEvents;
     }
 
     private static Dictionary<DateOnly, List<AssetEvent>> BuildAssetEventIndex(
@@ -1459,8 +1448,8 @@ public sealed partial class BacktestEngine(
                 "Limit orders require the bar to trade through the limit (a bare touch does not fill) and stop fills are anchored to the worse of the stop and the open, so simulated executions cannot beat prices achievable live."));
 
         items.Add(LiquidityDisclosure(request.MaxParticipationRate, participation));
-        if (request.WarmupFrom is { } warmupStart)
-            items.Add(WarmupReplay.Disclosure(warmupStart, request.From, warmup));
+        if (request.WarmupFrom is { } warmupFrom)
+            items.Add(WarmupReplay.Disclosure(warmupFrom, request.From, warmup));
 
         items.Add(universeIsExplicit
             ? new BiasDisclosureItem(

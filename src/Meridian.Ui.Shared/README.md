@@ -930,6 +930,10 @@ does, then `BondExerciseNoticeWatch` lists each declared call or put window as `
 `DeadlineElapsed` or `NotStated` within a 1–366 day horizon (default 90). The route has the same tenant
 scope and `ViewSecurityMaster`/`ModifySecurityMaster` permission as analytics. Windows record no notice
 and grant no exercise authority; an elapsed deadline needs retained notice evidence.
+The operator inbox adds undecided notices from `IBondExerciseNoticeStore.ListAwaitingDecisionAsync` for
+callers with `ModifySecurityMaster`: a warning when they can decide, information when they recorded it.
+The items reuse the `SecurityMasterCoverage` kind and target the asset page. A damaged record adds its own
+warning, and `GET /api/security-master/{id}/exercise-notices` then returns `503` rather than a partial list.
 
 Capital-call intake resolves frozen call plans and approved commitment terms from durable
 private-capital authority. Legacy caller-supplied totals are consistency checks. Trusted automated
@@ -2162,6 +2166,10 @@ same bypass policy as the mutation limiter). It follows `returnUrl` only when th
 path-absolute local URL, falling back to `/workstation/`, and refuses requests the browser marks
 as cross-site (`Sec-Fetch-Site: cross-site`, or a foreign `Origin` when Fetch Metadata is absent)
 because sign-in is exempt from the CSRF token check.
+
+The global API throttle gives each validated login session user 600 reads per minute and a separate
+120 writes per minute, because one workstation page load issues about 60 reads. API keys and callers
+without a valid session keep 120 requests per minute per key or client address.
 
 The shared mutation and global API throttles accept `MDC_DISABLE_RATE_LIMIT=true` only in an
 explicit Development/Test host outside production, packaged and customer postures. Both resolve

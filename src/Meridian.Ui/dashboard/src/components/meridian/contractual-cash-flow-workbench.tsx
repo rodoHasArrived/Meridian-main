@@ -15,6 +15,9 @@ import {
   previewContractualCashFlows,
   retainContractualCashFlowRun
 } from "@/lib/api/contractual-cash-flow.api";
+import { ExerciseNoticesPanel } from "@/components/meridian/exercise-notices-panel";
+import { cutoffCovering, entryKey } from "@/components/meridian/exercise-notices.view-model";
+import type { ExerciseNotice } from "@/types/exercise-notices.types";
 import { ExactCurveInputs } from "@/components/meridian/exact-curve-inputs";
 import type { ExactCurvePin } from "@/types/security-curves.types";
 import { buildScenarioPrepayments, type ScenarioPrepaymentDraft } from "./scenario-prepayment-inputs";
@@ -30,6 +33,7 @@ import {
   type ContractualCashFlowRunComparison,
   type ContractualCashFlowRunSummary,
   type ContractualCashFlowSubjectKind,
+  type ContractualExerciseEntry,
   type PrepaymentMethod,
   type RateScenario,
   type RecastPolicy,
@@ -83,11 +87,11 @@ const newRunId = () =>
   typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `run-${Date.now().toString(36)}`;
 
 const todayUtc = () => new Date().toISOString().slice(0, 10);
-const nowLocalMinutes = () => {
-  const now = new Date();
-  const pad = (value: number) => String(value).padStart(2, "0");
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
-};
+/** The cutoff is sent as UTC, so it must be read from the UTC clock; local time would hide or pre-date recent records. */
+const nowUtcSeconds = () => new Date().toISOString().slice(0, 19);
+
+/** The host sends the direction as its number (0 receive, 1 pay); retained run hashes depend on that form. */
+const directionLabel = (direction: ContractualCashFlowEvent["direction"]) => direction === 0 ? "Receive" : direction === 1 ? "Pay" : direction;
 
 const eventColumns: DenseDataTableColumn<ContractualCashFlowEvent>[] = [
   { id: "date", label: "Date", render: (row) => row.date },
@@ -99,7 +103,7 @@ const eventColumns: DenseDataTableColumn<ContractualCashFlowEvent>[] = [
   { id: "redeemed", label: "Redeemed principal", align: "right", render: (row) => bondDecimalText(row.redeemedPrincipal) },
   { id: "premium", label: "Premium / penalty", align: "right", render: (row) => `${bondDecimalText(row.redemptionPremium)} / ${bondDecimalText(row.prepaymentPenalty)}` },
   { id: "closing", label: "Closing balance", align: "right", render: (row) => bondDecimalText(row.closingBalance) },
-  { id: "direction", label: "Direction", render: (row) => row.direction }
+  { id: "direction", label: "Direction", render: (row) => directionLabel(row.direction) }
 ];
 
 /**
@@ -115,7 +119,7 @@ export function ContractualCashFlowWorkbench({ subjectKind, subjectId, subjectLa
   const [retainedRuns, setRetainedRuns] = useState<RetainedRunsState>({ status: "loading" });
   const listInFlight = useRef<AbortController | null>(null);
   const [valuationDate, setValuationDate] = useState(todayUtc);
-  const [knowledgeCutoff, setKnowledgeCutoff] = useState(nowLocalMinutes);
+  const [knowledgeCutoff, setKnowledgeCutoff] = useState(nowUtcSeconds);
   const [horizon, setHorizon] = useState("");
   const [rateScenario, setRateScenario] = useState<RateScenario>("Base");
   const [prepayments, setPrepayments] = useState<ScenarioPrepaymentDraft[]>([]);
@@ -124,6 +128,8 @@ export function ContractualCashFlowWorkbench({ subjectKind, subjectId, subjectLa
   const [permissionDenied, setPermissionDenied] = useState(false);
   const [exerciseChoices, setExerciseChoices] = useState<Record<string, ExerciseChoice>>({});
   const [eligibility, setEligibility] = useState<CashFlowExerciseEligibility[]>([]);
+  const [exerciseEntries, setExerciseEntries] = useState<ContractualExerciseEntry[]>([]);
+  const [appliedNotice, setAppliedNotice] = useState<string | null>(null);
   const [result, setResult] = useState<ContractualCashFlowResult | null>(null);
   const [run, setRun] = useState<ContractualCashFlowRun | null>(null);
   const [runId, setRunId] = useState<string>(() => newRunId());
@@ -176,6 +182,8 @@ export function ContractualCashFlowWorkbench({ subjectKind, subjectId, subjectLa
     setComparison(null);
     setCompareRunId("");
     setEligibility([]);
+    setExerciseEntries([]);
+    setAppliedNotice(null);
     setExerciseChoices({});
     setStreams([]);
     setError(null);
@@ -183,8 +191,6 @@ export function ContractualCashFlowWorkbench({ subjectKind, subjectId, subjectLa
     setRunId(newRunId());
     return () => inFlight.current?.abort();
   }, [subjectKind, subjectId]);
-
-  const eligibilityKey = (entry: CashFlowExerciseEligibility) => `${entry.side}:${entry.streamId}:${entry.entryStartDate}`;
 
   /** Any edit invalidates the previewed result and the run identity bound to the previous request. */
   function edit(change: () => void) {
@@ -194,14 +200,41 @@ export function ContractualCashFlowWorkbench({ subjectKind, subjectId, subjectLa
     setRun(null);
     setError(null);
     setRunId(newRunId());
+    setAppliedNotice(null);
     change();
+  }
+
+  /**
+   * Fills the exercise selection from an approved notice. The cutoff moves only when it precedes the approval,
+   * because the server refuses evidence approved after it, and the operator is told when it moves.
+   */
+  function applyNotice(notice: ExerciseNotice, entry: CashFlowExerciseEligibility) {
+    const needed = notice.decidedAtUtc ? cutoffCovering(notice.decidedAtUtc) : knowledgeCutoff;
+    const moved = Date.parse(utcInstantFromLocalInput(needed)) > Date.parse(utcInstantFromLocalInput(knowledgeCutoff));
+    edit(() => {
+      const key = entryKey(entry);
+      setExerciseChoices((previous) => ({
+        ...previous,
+        [key]: {
+          include: true, exerciseDate: notice.exerciseDate, noticeDate: notice.noticeDate,
+          amount: notice.amount == null ? previous[key]?.amount ?? "" : String(notice.amount), noticeEvidenceId: notice.noticeId
+        }
+      }));
+      if (moved) setKnowledgeCutoff(needed);
+      setAppliedNotice([
+        `The ${notice.side.toLowerCase()} on ${notice.exerciseDate} is selected from its approved notice.`,
+        moved ? `The knowledge cutoff moved to ${needed}Z, when the notice was approved.` : "",
+        notice.amount == null ? "The notice states no amount: enter the amount exercised." : "",
+        "Preview the scenario to see the redemption."
+      ].filter(Boolean).join(" "));
+    });
   }
 
   function buildRequest(): ContractualCashFlowRequest | string {
     if (!valuationDate || !knowledgeCutoff) return "Enter a valuation date and a knowledge cutoff.";
     const exercises: SelectedCashFlowExercise[] = [];
     for (const entry of eligibility) {
-      const choice = exerciseChoices[eligibilityKey(entry)];
+      const choice = exerciseChoices[entryKey(entry)];
       if (!choice?.include) continue;
       if (!choice.exerciseDate || !choice.noticeDate || !DECIMAL_LITERAL.test(choice.amount.trim()))
         return `Choose an exercise date, a notice date and a decimal amount for the ${entry.side.toLowerCase()} on ${entry.streamId}.`;
@@ -269,7 +302,11 @@ export function ContractualCashFlowWorkbench({ subjectKind, subjectId, subjectLa
       const next = await previewContractualCashFlows(subjectKind, subjectId, request, { signal });
       if (signal.aborted) return;
       setResult(next);
+      // A refused scenario returns no exercise entries. Keeping the last ones keeps the operator's selection on
+      // screen and in the next request; dropping them would quietly preview the scenario without the exercise.
+      if (!next.isCalculated && next.exerciseEligibility.length === 0) return;
       setEligibility(next.exerciseEligibility);
+      setExerciseEntries(next.resolvedContract?.exercises ?? []);
       setStreams(next.resolvedContract?.streams ?? [...new Set(next.events.map((event) => event.streamId))].map((streamId) => ({ streamId, prepaymentAllowed: true })));
     }, "Cash-flow scenario could not be previewed.");
   }
@@ -353,11 +390,16 @@ export function ContractualCashFlowWorkbench({ subjectKind, subjectId, subjectLa
       <p className="text-muted-foreground">Preview and replay require {viewPermission}. Retaining a run requires {retentionPermission}; the server checks access for each request.</p>
       {permissionDenied ? <StatusBanner tone="warning" title="Run retention unavailable" detail={`Your session cannot retain runs. ${retentionPermission} is required.`} /> : null}
 
+      {subjectKind === "Security" ? (
+        <ExerciseNoticesPanel key={subjectId} securityId={subjectId} subjectLabel={subjectLabel} eligibility={eligibility} entries={exerciseEntries} onUse={applyNotice} />
+      ) : null}
+      {appliedNotice ? <StatusBanner tone="info" role="status" title="Approved notice selected" detail={appliedNotice} /> : null}
+
       <form onSubmit={(event) => void preview(event)} aria-label={`${subjectLabel} scenario inputs`} className="grid gap-2 md:grid-cols-4">
         <label className="grid gap-1 font-medium text-muted-foreground">Valuation date (UTC)
           <Input type="date" value={valuationDate} aria-label="Scenario valuation date" onChange={(e) => edit(() => setValuationDate(e.target.value))} />
         </label>
-        <label className="grid gap-1 font-medium text-muted-foreground">Knowledge cutoff
+        <label className="grid gap-1 font-medium text-muted-foreground">Knowledge cutoff (UTC)
           <Input type="datetime-local" step={1} value={knowledgeCutoff} aria-label="Scenario knowledge cutoff" onChange={(e) => edit(() => setKnowledgeCutoff(e.target.value))} />
         </label>
         <label className="grid gap-1 font-medium text-muted-foreground">Horizon (optional)
@@ -444,7 +486,7 @@ export function ContractualCashFlowWorkbench({ subjectKind, subjectId, subjectLa
           <fieldset className="grid gap-2 md:col-span-4">
             <legend className="font-medium text-muted-foreground">Exercise selections (hypothetical unless an approved notice is named)</legend>
             {eligibility.map((entry) => {
-              const key = eligibilityKey(entry);
+              const key = entryKey(entry);
               const choice = exerciseChoices[key] ?? { include: false, exerciseDate: entry.dates[0] ?? "", noticeDate: "", amount: "", noticeEvidenceId: "" };
               const update = (next: Partial<ExerciseChoice>) => edit(() => setExerciseChoices((prev) => ({ ...prev, [key]: { ...choice, ...next } })));
               return (
@@ -502,6 +544,7 @@ export function ContractualCashFlowWorkbench({ subjectKind, subjectId, subjectLa
                 <li key={`${calc.selection.streamId}:${calc.selection.exerciseDate}`} className="font-mono">
                   {calc.selection.side} {calc.selection.streamId} on {calc.selection.exerciseDate}: dirty consideration {bondDecimalText(calc.dirtyConsideration)} · premium {bondDecimalText(calc.premium)} · accrued {bondDecimalText(calc.accruedInterest)} · clean floor {bondDecimalText(calc.cleanFloor)}
                   {calc.noticeWindow.earliest || calc.noticeWindow.latest ? ` · notice ${calc.noticeWindow.earliest ?? "?"} to ${calc.noticeWindow.latest ?? "?"}` : ""}
+                  {calc.selection.hypotheticalNotice === false ? ` · approved notice ${calc.selection.noticeEvidenceId}` : " · hypothetical notice"}
                 </li>
               ))}
             </ul>

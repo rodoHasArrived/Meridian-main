@@ -5,9 +5,7 @@ namespace Meridian.Storage.Archival;
 /// process sharing the data root, holds it shared while its append stream is open; compression
 /// holds it exclusively for the whole verify-publish-delete window. <see cref="JsonlWriteFence"/>
 /// gives the same exclusion inside one process; this extends it to writers in other processes,
-/// so compression never deletes a source another process can still append to. The Parquet sink
-/// holds it shared on a day file while rewriting it, so market-data retention, which takes it
-/// exclusively before deleting any partition, never deletes a Parquet day file mid-write.
+/// so compression never deletes a source another process can still append to.
 /// </summary>
 /// <remarks>
 /// <para>Readers never take it, so a replay may keep reading a source while it is compressed. The

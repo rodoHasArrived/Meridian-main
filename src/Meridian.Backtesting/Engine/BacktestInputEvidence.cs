@@ -28,6 +28,7 @@ internal sealed class BacktestInputEvidence(string dataRoot, HistoricalSessionSc
     private readonly Dictionary<string, VerifiedBatch?> _batchCache = new(StringComparer.Ordinal);
     private readonly Dictionary<string, HashSet<DateOnly>> _observedDates = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<(string Symbol, string Source), long> _sourceCounts = new();
+    private readonly Dictionary<(string Symbol, string Source), long> _warmupSourceCounts = new();
     private readonly HashSet<string> _unverified = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, BackfillBatchReceipt> _consumedRevisions = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (DateTimeOffset At, JournalEvidenceReference Reference)?> _lastPriceEvidence = new(StringComparer.OrdinalIgnoreCase);
@@ -145,7 +146,8 @@ internal sealed class BacktestInputEvidence(string dataRoot, HistoricalSessionSc
         _lastPriceEvidence.Remove(symbol);
     }
 
-    public void Observe(MarketEvent item, bool revision = false, bool marksPrice = true)
+    /// <param name="warmup">The event precedes the window: its source is counted, but it covers no session of the run.</param>
+    public void Observe(MarketEvent item, bool revision = false, bool marksPrice = true, bool warmup = false)
     {
         _currentEvent = item;
         _currentEvidence = null;
@@ -162,14 +164,21 @@ internal sealed class BacktestInputEvidence(string dataRoot, HistoricalSessionSc
         };
         if (date is { } session)
         {
-            if (!_observedDates.TryGetValue(symbol, out var dates))
-                _observedDates.Add(symbol, dates = []);
-            dates.Add(session);
+            if (!warmup)
+            {
+                if (!_observedDates.TryGetValue(symbol, out var dates))
+                    _observedDates.Add(symbol, dates = []);
+                dates.Add(session);
+            }
 
             var source = SourceLabel(item.Source);
             var key = (symbol.Trim().ToUpperInvariant(), source);
             if (!revision)
+            {
                 _sourceCounts[key] = _sourceCounts.GetValueOrDefault(key) + 1;
+                if (warmup)
+                    _warmupSourceCounts[key] = _warmupSourceCounts.GetValueOrDefault(key) + 1;
+            }
         }
 
         if (item.Payload is Trade { Origin: { AmendmentId: { } amendment } origin })
@@ -273,6 +282,8 @@ internal sealed class BacktestInputEvidence(string dataRoot, HistoricalSessionSc
                     .ThenBy(static item => item.Key.Source, StringComparer.Ordinal)
                     .Select(static item => new BacktestSourceCount(item.Key.Symbol, item.Key.Source, item.Value)).ToArray()
                 : null,
+            WarmupSourceMix = _warmupSourceCounts
+                .Select(static item => new BacktestSourceCount(item.Key.Symbol, item.Key.Source, item.Value)).ToArray(),
             NonDailyBarSymbols = _excludedSymbols.ToArray()
         };
     }

@@ -1064,6 +1064,21 @@ public static class UiApiRoutes
     /// <summary>Unsaved worklist criteria applied to the caller's inbox; nothing is saved.</summary>
     public const string WorkstationOperatorWorklistPreview = "/api/workstation/operator/worklists/preview";
 
+    /// <summary>One order's retained life from intent to booking, with an explicit unknown broker outcome. Reads only.</summary>
+    public const string ExecutionJournalOrderTimeline = "/api/execution/journal/orders/{orderId}/timeline";
+
+    /// <summary>The signed-in operator's investigations (list with GET, start with POST). Personal working state only.</summary>
+    public const string WorkstationInvestigations = "/api/workstation/operator/investigations";
+
+    /// <summary>One investigation (read with GET, revise question or notes with PUT, close with DELETE).</summary>
+    public const string WorkstationInvestigationById = "/api/workstation/operator/investigations/{investigationId}";
+
+    /// <summary>Pages of one investigation (add with POST; remove with DELETE and a route query value).</summary>
+    public const string WorkstationInvestigationPages = "/api/workstation/operator/investigations/{investigationId}/pages";
+
+    /// <summary>Whether the records behind an investigation's pages changed since each page was added. Reads only.</summary>
+    public const string WorkstationInvestigationFreshness = "/api/workstation/operator/investigations/{investigationId}/freshness";
+
     /// <summary>The signed-in operator's presentation preferences (theme, density, time zone, descriptions, shortcuts).</summary>
     public const string WorkstationOperatorPreferences = "/api/workstation/operator/preferences";
 
@@ -1264,6 +1279,8 @@ public static class UiApiRoutes
     public const string RunsResearchComparison = "/api/workstation/runs/{runId}/research-comparison";
     public const string RunsRevisionAssessment = "/api/workstation/runs/{runId}/revision-assessment";
     public const string RunsReviews = "/api/workstation/runs/{runId}/reviews";
+    /// <summary>What a paper or live run has done so far, beside its research and its loss tolerance. Read-only.</summary>
+    public const string RunsMonitoring = "/api/workstation/runs/{runId}/monitoring";
     /// <summary>The paper and live runs that need a reviewer, most pressing first. Read-only.</summary>
     public const string RunReviewQueue = "/api/workstation/run-reviews/queue";
     public const string RunsLedgerTrialBalance = "/api/workstation/runs/{runId}/ledger/trial-balance";
@@ -1403,6 +1420,10 @@ public static class UiApiRoutes
     public const string LedgerPrivateCapitalUnitRegisterJournalDrafts = "/api/ledger/private-capital/unit-registers/{shareClassId}/activities/{activityId}/journal-drafts";
     public const string LedgerPrivateCapitalUnitRegisterPaymentDrafts = "/api/ledger/private-capital/unit-registers/{shareClassId}/payment-drafts";
     public const string LedgerPrivateCapitalUnitRegisterLiquidity = "/api/ledger/private-capital/unit-register-liquidity";
+    public const string LedgerPrivateCapitalUnitRegisterLedgerValuation = "/api/ledger/private-capital/unit-registers/{shareClassId}/ledger-valuation";
+    public const string LedgerPrivateCapitalUnitRegisterLedgerCheck = "/api/ledger/private-capital/unit-register-ledger-check";
+    public const string LedgerPrivateCapitalNavBridge = "/api/ledger/private-capital/nav-bridge";
+    public const string LedgerPrivateCapitalShadowNav = "/api/ledger/private-capital/shadow-nav";
     public const string FundCapitalAllocationPreview = "/api/ledger/fund-capital/allocation/preview";
     public const string FundCapitalDealingStrikePreview = "/api/ledger/fund-capital/dealing/preview";
     public const string FundCapitalSleeveReservationPreview = "/api/fund-structure/sleeves/reservations/preview";
@@ -1437,6 +1458,11 @@ public static class UiApiRoutes
     public const string LedgerFixedAssetDepreciationPreview = "/api/ledger/fixed-assets/depreciation/preview";
     public const string LedgerFixedAssetDepreciationSchedules = "/api/ledger/fixed-assets/depreciation/schedules";
     public const string LedgerFixedAssetDepreciationRun = "/api/ledger/fixed-assets/depreciation/schedules/{scheduleId}/run";
+    public const string LedgerFundFees = "/api/ledger/fund-fees";
+    public const string LedgerFundFeePreview = "/api/ledger/fund-fees/preview";
+    public const string LedgerFundFeeSchedules = "/api/ledger/fund-fees/schedules";
+    public const string LedgerFundFeeRun = "/api/ledger/fund-fees/schedules/{scheduleId}/run";
+    public const string LedgerFundFeeEnd = "/api/ledger/fund-fees/schedules/{scheduleId}/end";
     public const string LedgerJournalAutomationPeriodCloseIntake = "/api/ledger/journal-automation/period-close-intake";
     public const string LedgerJournalAutomationShortCarryIntake = "/api/ledger/journal-automation/short-carry-intake";
     public const string LedgerJournalAutomationPartnershipWaterfallIntake = "/api/ledger/journal-automation/partnership-waterfall-intake";

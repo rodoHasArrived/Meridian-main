@@ -493,7 +493,7 @@ public sealed class StrategyDeploymentDraftTests : IDisposable
         Fixture.Research(runId) with { ParameterSet = Parameters() };
 
     // The comparison fixture carries no risk-adjusted figures or retained evidence; the promotion policy needs both.
-    private static StrategyRunEntry Promotable(StrategyRunEntry run)
+    internal static StrategyRunEntry Promotable(StrategyRunEntry run)
     {
         var passing = run.AsTestedRevision() with
         {
@@ -515,7 +515,7 @@ public sealed class StrategyDeploymentDraftTests : IDisposable
     private PromotionService Promotions(StrategyDeploymentDraftService? drafts) => new(
         _runs, new BacktestToLivePromoter(), _promotionRecords, NullLogger<PromotionService>.Instance, deploymentDrafts: drafts);
 
-    private static Task<PromotionDecisionResult> ApproveAsync(PromotionService promotions, StrategyRunEntry run, string? draftReference) =>
+    internal static Task<PromotionDecisionResult> ApproveAsync(PromotionService promotions, StrategyRunEntry run, string? draftReference) =>
         promotions.ApproveAsync(new PromotionApprovalRequest(
             run.RunId,
             ApprovedBy: "approver-1",
