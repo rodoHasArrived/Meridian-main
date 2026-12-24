@@ -29290,6 +29290,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SetupGeneratedPricesDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SetupGeneratedPricesResultDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.SetupPageCapabilityDto"
     },
     {
@@ -31061,6 +31073,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.UpdateSetupAssistantProgressRequestDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.UpdateSetupGeneratedPricesRequestDto"
     },
     {
       "kind": "contract-set-member",
@@ -75371,6 +75389,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.SetupDataRootPreviewDto",
       "target": "contract:Meridian.Contracts.Workstation.SetupDataRootPreviewStatus"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.SetupGeneratedPricesResultDto",
+      "target": "contract:Meridian.Contracts.Workstation.SetupGeneratedPricesDto"
     },
     {
       "kind": "contract-reference",
@@ -120361,6 +120385,18 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.SetupGeneratedPricesDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SetupGeneratedPricesDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.SetupGeneratedPricesResultDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SetupGeneratedPricesResultDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.SetupPageCapabilityDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.SetupPageCapabilityDto"
@@ -122134,6 +122170,12 @@
       "id": "contract:Meridian.Contracts.Workstation.UpdateSetupAssistantProgressRequestDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.UpdateSetupAssistantProgressRequestDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.UpdateSetupGeneratedPricesRequestDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.UpdateSetupGeneratedPricesRequestDto"
     },
     {
       "classification": "record",
