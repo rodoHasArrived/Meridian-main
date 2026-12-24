@@ -53,6 +53,7 @@
     <Compile Include="DirectLendingExcessRoutingTests.fs" Condition="'$(FSharpTestSlice)' == 'All' Or '$(FSharpTestSlice)' == 'DirectLending'" />
     <Compile Include="DirectLendingPrepaidInterestConsumptionTests.fs" Condition="'$(FSharpTestSlice)' == 'All' Or '$(FSharpTestSlice)' == 'DirectLending'" />
     <Compile Include="DirectLendingPikCapitalizationAndResetTests.fs" Condition="'$(FSharpTestSlice)' == 'All' Or '$(FSharpTestSlice)' == 'DirectLending'" />
+    <Compile Include="DirectLendingLedgerProperties.fs" Condition="'$(FSharpTestSlice)' == 'All' Or '$(FSharpTestSlice)' == 'DirectLending'" />
   </ItemGroup>
 
   <ItemGroup>
@@ -68,11 +69,13 @@
     </PackageReference>
     <PackageReference Include="FSharp.Core" />
     <PackageReference Include="FsCheck.Xunit" />
+    <PackageReference Include="NSubstitute" />
     <!-- FsUnit.xUnit brings xunit.v3; keep the central pin aligned with the VS adapter. -->
     <PackageReference Include="FsUnit.xUnit" />
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\Meridian.Application\Meridian.Application.csproj" />
     <ProjectReference Include="..\..\src\Meridian.Backtesting.Sdk\Meridian.Backtesting.Sdk.csproj" />
     <ProjectReference Include="..\..\src\Meridian.Contracts\Meridian.Contracts.csproj" />
     <ProjectReference Include="..\..\src\Meridian.Execution.Sdk\Meridian.Execution.Sdk.csproj" />
