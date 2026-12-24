@@ -78,7 +78,58 @@ internal sealed class RecurringJournalDocumentSession(IRecurringJournalDocumentL
         {
             Activations = [.. _document.Activations,
             new RecurringDefinitionActivation(schedule.ScheduleId, schedule.Version, template.TemplateId, template.Version,
-                actor.Trim(), reason.Trim(), now.ToUniversalTime())]
+                actor.Trim(), reason.Trim(), now.ToUniversalTime())
+            // Restoring definitions to correct an old journal must not restart a schedule that was ended.
+            { StoppedAfter = GetStop(schedule.ScheduleId)?.StoppedAfter }]
+        }, ct).ConfigureAwait(false);
+    }
+
+    public RecurringDefinitionActivation? GetStop(string scheduleId)
+    {
+        RequireUsable();
+        return _document.Activations.LastOrDefault(item => item.ScheduleId is not null && Same(item.ScheduleId, scheduleId))
+            is { StoppedAfter: not null } stop ? stop : null;
+    }
+
+    public async Task StopScheduleAsync(string scheduleId, int expectedScheduleVersion, DateOnly? lastRunOn, string actor,
+        string reason, DateTimeOffset now, CancellationToken ct = default)
+    {
+        RequireUsable();
+        ArgumentException.ThrowIfNullOrWhiteSpace(actor);
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+        var definition = GetCurrentSchedule(scheduleId);
+        if (definition.Version != expectedScheduleVersion)
+            throw new RecurringJournalDefinitionChangedException("The recurring schedule version is stale.");
+        if (lastRunOn is { } last)
+            RequireOccurrenceDate(definition.Schedule.ToSchedule(), last);
+        var stop = lastRunOn ?? definition.Schedule.AnchorDate.AddDays(-1);
+        if (GetStop(scheduleId) is { StoppedAfter: { } earlier })
+        {
+            if (earlier == stop)
+                return;
+            throw new InvalidOperationException("The recurring schedule has already ended.");
+        }
+
+        var later = _document.Occurrences.Where(item => Same(item.ScheduleDefinition.ScheduleId, scheduleId) && item.EffectiveDate > stop).ToArray();
+        if (later.FirstOrDefault(static item => item.DraftEvidenceDigest is not null || item.EconomicObligationKeys is not null
+                || item.History.Any(static step => step.State == RecurringOccurrenceState.Drafted)) is { } drafted)
+            throw new InvalidOperationException($"The {drafted.EffectiveDate:yyyy-MM-dd} run already has a journal. End the schedule on or after that run.");
+        var stamp = now.ToUniversalTime();
+        const string notNeeded = "The schedule was ended before this run was drafted.";
+        var skipped = later.Where(static item => item.State != RecurringOccurrenceState.NoDraftRequired).Select(static item => item.OccurrenceKey).ToHashSet(StringComparer.Ordinal);
+        await CommitAsync(_document with
+        {
+            Occurrences = _document.Occurrences.Select(item => !skipped.Contains(item.OccurrenceKey) ? item : item with
+            {
+                State = RecurringOccurrenceState.NoDraftRequired,
+                Reason = notNeeded,
+                LockOwner = null,
+                ReopenPath = null,
+                UpdatedAtUtc = stamp,
+                History = [.. item.History, new RecurringOccurrenceTransition(RecurringOccurrenceState.NoDraftRequired, stamp, notNeeded, item.PeriodId)]
+            }).ToArray(),
+            Activations = [.. _document.Activations,
+                new RecurringDefinitionActivation(definition.ScheduleId, definition.Version, null, null, actor.Trim(), reason.Trim(), stamp) { StoppedAfter = stop }]
         }, ct).ConfigureAwait(false);
     }
 
@@ -250,6 +301,8 @@ internal sealed class RecurringJournalDocumentSession(IRecurringJournalDocumentL
             return Copy(existing, RecurringJournalJsonContext.Default.RecurringOccurrenceRecord);
         }
         RequireOccurrenceDate(schedule.Schedule.ToSchedule(), date);
+        if (date > GetStop(scheduleId)?.StoppedAfter)
+            throw new InvalidOperationException("The recurring schedule was ended before this date.");
         var record = new RecurringOccurrenceRecord(key, RecurringJournalIdentity.DraftId(key), date,
             schedule, template, RecurringOccurrenceState.Claimed, now.ToUniversalTime(), now.ToUniversalTime(),
             [new RecurringOccurrenceTransition(RecurringOccurrenceState.Claimed, now.ToUniversalTime(), null)]);

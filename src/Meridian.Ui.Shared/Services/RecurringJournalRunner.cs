@@ -15,7 +15,8 @@ public sealed class RecurringJournalRunner(
     AutomatedJournalDraftIntakeService intake,
     IManualJournalEntryDraftStore drafts,
     IRecurringJournalPeriodAuthority periods,
-    IEnumerable<IRecurringJournalCalculation>? calculations = null) : IRecurringJournalQueueSource
+    IEnumerable<IRecurringJournalCalculation>? calculations = null,
+    IAutomatedJournalScheduleStore? monthlySchedules = null) : IRecurringJournalQueueSource, IFundFeeCalculator
 {
     private readonly IReadOnlyDictionary<string, IRecurringJournalCalculation> _calculations =
         (calculations ?? []).ToDictionary(item => item.Kind, StringComparer.OrdinalIgnoreCase);
@@ -47,12 +48,13 @@ public sealed class RecurringJournalRunner(
                 throw new RecurringJournalDefinitionChangedException("The schedule changed. Refresh before running.");
             var template = session.GetCurrentTemplate(definition.Schedule.TemplateId);
             var schedule = definition.Schedule.ToSchedule();
+            var lastRun = session.LastRunLimit(definition);
             for (var index = 0; ; index++)
             {
                 ct.ThrowIfCancellationRequested();
                 var date = schedule.EffectiveDateFor(index);
                 var instant = schedule.EffectiveAtUtcFor(index);
-                if (instant > now || (schedule.EndsOn is { } end && date > end))
+                if (instant > now || date > lastRun)
                     break;
                 var key = RecurringJournalIdentity.OccurrenceKey(schedule.ScheduleId, date);
                 RecurringOccurrenceRecord claim;
@@ -110,8 +112,10 @@ public sealed class RecurringJournalRunner(
                         RequireSingleCouponIncomeMethod(session, definition, calculation, date);
                         if (index > 0 && dependent is { DependsOnPostedHistory: true })
                             await RequirePreviousOccurrenceSettledAsync(session, definition, schedule.EffectiveDateFor(index - 1), ct).ConfigureAwait(false);
+                        if (index == 0)
+                            await RequireEarlierFeeScheduleSettledAsync(session, definition, calculation, date, ct).ConfigureAwait(false);
                         var outcome = await CalculateAsync(calculation, claim, period,
-                            index == 0 ? period.StartDate : schedule.EffectiveDateFor(index - 1).AddDays(1),
+                            index == 0 ? FundFeeScheduleService.FirstWindowStart(calculation, period, date) : schedule.EffectiveDateFor(index - 1).AddDays(1),
                             FixedAssetDepreciationHistory.IsDepreciation(claim.TemplateDefinition.Template)
                                 ? FixedAssetDepreciationHistory.From(session.Occurrences, definition.Scope, date, key) : null,
                             ct).ConfigureAwait(false);
@@ -250,6 +254,43 @@ public sealed class RecurringJournalRunner(
             $"The {previousDate:yyyy-MM-dd} occurrence is {status}. This amount depends on what it posts; post or reject it first.");
     }
 
+    /// <summary>
+    /// A fee schedule that continues an ended one reads what the ended one posted, exactly as its own later runs do.
+    /// </summary>
+    private async Task RequireEarlierFeeScheduleSettledAsync(IRecurringJournalSession session,
+        RecurringScheduleDefinition definition, JournalTemplateCalculation calculation, DateOnly date, CancellationToken ct)
+    {
+        if (calculation.Kind is not (ManagementFeeAccrualCalculation.CalculationKind or PerformanceFeeAccrualCalculation.CalculationKind))
+            return;
+        foreach (var earlier in session.CurrentSchedules.Where(other => !Same(other.ScheduleId, definition.ScheduleId)
+                     && FundFeeScheduleService.SameBook(other.Scope, definition.Scope)
+                     && session.GetCurrentTemplate(other.Schedule.TemplateId).Template.Calculation?.Kind == calculation.Kind))
+        {
+            if (FundFeeScheduleService.LastRunBefore(earlier.Schedule.ToSchedule(), session.LastRunLimit(earlier), date) is { } last)
+                await RequirePreviousOccurrenceSettledAsync(session, earlier, last, ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<FundFeeAmount> CalculateAsync(RecurringJournalScope scope, RecurringJournalSchedule schedule,
+        JournalTemplateCalculation calculation, IReadOnlyList<JournalEvidenceReference> evidence, DateOnly effectiveDate,
+        DateOnly windowStart, string periodId, CancellationToken ct)
+    {
+        var outcome = await CalculateAsync(calculation, new RecurringJournalCalculationContext(scope, schedule.ScheduleId, effectiveDate,
+            windowStart, new DateTimeOffset(effectiveDate.ToDateTime(schedule.PostingTime), TimeSpan.Zero), periodId,
+            schedule.Parameters, calculation.Inputs, evidence), ct).ConfigureAwait(false);
+        return outcome.Draft is { } draft
+            ? new(draft.TotalDebits, draft.Lines.Any(static line => line.account.AccountType == LedgerAccountType.Liability && line.debit > 0m), outcome.Summary)
+            : new(0m, false, outcome.Summary);
+    }
+
+    /// <inheritdoc />
+    public async Task<string?> FindMonthlyFeeScheduleAsync(RecurringJournalScope scope, CancellationToken ct)
+        => monthlySchedules is null ? null
+            : (await monthlySchedules.ListAsync(ct).ConfigureAwait(false)).FirstOrDefault(item => item.IsEnabled
+                && item.Kind == AutomatedJournalScheduleKind.FeeAccrual && item.LedgerBookId == scope.LedgerBookId
+                && Same(item.TenantId, scope.TenantId) && Same(item.CompanyId, scope.CompanyId))?.ScheduleId;
+
     // Both calculations recognize bond coupon income. The governed lot-level calculation is
     // blocked while the same ledger scope still schedules the bridge accrual, so adopting it
     // cannot book the same coupon twice; the existing accrual schedules are left as they run.
@@ -274,14 +315,19 @@ public sealed class RecurringJournalRunner(
         RecurringOccurrenceRecord claim, RecurringJournalPeriodState period, DateOnly? windowStart,
         FixedAssetDepreciationHistory? depreciationHistory, CancellationToken ct)
     {
-        if (!_calculations.TryGetValue(calculation.Kind, out var implementation))
-            throw new InvalidOperationException($"No posting calculation '{calculation.Kind}' is registered on this host.");
         var definition = claim.ScheduleDefinition;
         var schedule = definition.Schedule.ToSchedule();
-        var context = new RecurringJournalCalculationContext(definition.Scope, definition.ScheduleId, claim.EffectiveDate,
+        return await CalculateAsync(calculation, new RecurringJournalCalculationContext(definition.Scope, definition.ScheduleId, claim.EffectiveDate,
             windowStart, new DateTimeOffset(claim.EffectiveDate.ToDateTime(schedule.PostingTime), TimeSpan.Zero),
             period.PeriodId, schedule.Parameters, calculation.Inputs, definition.Evidence)
-        { DepreciationHistory = depreciationHistory };
+        { DepreciationHistory = depreciationHistory }, ct).ConfigureAwait(false);
+    }
+
+    private async Task<RecurringJournalCalculationResult> CalculateAsync(JournalTemplateCalculation calculation,
+        RecurringJournalCalculationContext context, CancellationToken ct)
+    {
+        if (!_calculations.TryGetValue(calculation.Kind, out var implementation))
+            throw new InvalidOperationException($"No posting calculation '{calculation.Kind}' is registered on this host.");
         RecurringJournalCalculationResult outcome;
         try
         {

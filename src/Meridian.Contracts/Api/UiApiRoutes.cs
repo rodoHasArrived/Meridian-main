@@ -1429,6 +1429,11 @@ public static class UiApiRoutes
     public const string LedgerFixedAssetDepreciationPreview = "/api/ledger/fixed-assets/depreciation/preview";
     public const string LedgerFixedAssetDepreciationSchedules = "/api/ledger/fixed-assets/depreciation/schedules";
     public const string LedgerFixedAssetDepreciationRun = "/api/ledger/fixed-assets/depreciation/schedules/{scheduleId}/run";
+    public const string LedgerFundFees = "/api/ledger/fund-fees";
+    public const string LedgerFundFeePreview = "/api/ledger/fund-fees/preview";
+    public const string LedgerFundFeeSchedules = "/api/ledger/fund-fees/schedules";
+    public const string LedgerFundFeeRun = "/api/ledger/fund-fees/schedules/{scheduleId}/run";
+    public const string LedgerFundFeeEnd = "/api/ledger/fund-fees/schedules/{scheduleId}/end";
     public const string LedgerJournalAutomationPeriodCloseIntake = "/api/ledger/journal-automation/period-close-intake";
     public const string LedgerJournalAutomationShortCarryIntake = "/api/ledger/journal-automation/short-carry-intake";
     public const string LedgerJournalAutomationPartnershipWaterfallIntake = "/api/ledger/journal-automation/partnership-waterfall-intake";

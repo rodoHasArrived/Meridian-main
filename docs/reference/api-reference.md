@@ -443,6 +443,16 @@ This table is intentionally **path-first** to support API documentation validati
 | `/api/loans/{loanId:guid}/schedules/servicing` | GET | Direct Lending | Previews reset dates (with fixing availability) and PIK capitalization dates in a window of up to 3,660 days. |
 | `/api/security-master/corporate-actions/ingest` | POST | Security Master | Runs provider-backed corporate-action ingest across mastered tickers; requires Security Master mutation permission and returns retained ingest evidence. |
 
+### Fund fees and expenses
+
+`GET /api/ledger/fund-fees?fundProfileId=&ledgerBookId=` returns a book's fee and expense schedules with their terms
+and runs. `POST /api/ledger/fund-fees/preview` writes nothing and returns each run with a `fingerprint`;
+`POST /api/ledger/fund-fees/schedules` retains the schedule for that fingerprint and returns
+`409 FUND_FEE_PREVIEW_STALE` when a reviewed amount or period changed. `POST .../schedules/{scheduleId}/run` creates
+drafts for due runs, which still need approval. `POST .../schedules/{scheduleId}/end` ends a schedule after
+`lastRunOn`, or before any run when it is null, and returns `409` when a later run already has a journal.
+See [Fund fees](../operators/fund-fees.md).
+
 ### Fixed assets and depreciation
 
 `GET /api/ledger/fixed-assets/depreciation?fundProfileId=&ledgerBookId=` returns a book's assets with recorded,
