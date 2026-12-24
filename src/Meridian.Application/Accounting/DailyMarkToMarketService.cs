@@ -67,6 +67,9 @@ public sealed record MarkPriceQuote(
     }
 
     public DateOnly? ObservedOn => PriceAsOf;
+
+    /// <summary>The provider's data feed that supplied the price, when the source declares one.</summary>
+    public string? Feed { get; init; }
 }
 
 /// <summary>
