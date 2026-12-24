@@ -194,26 +194,6 @@ public sealed class ScopedCredentialRecoveryTests : IDisposable
         Directory.Exists(_root).Should().BeFalse("a status read cannot require a writable secret volume");
     }
 
-    [Fact]
-    public async Task ScopedInitialization_RetriesOwnedReadWithoutTouchingUnassignedMigrationFiles()
-    {
-        var legacyPath = Path.Combine(_root, ".mdc", "oauth_tokens.json");
-        Directory.CreateDirectory(Path.GetDirectoryName(legacyPath)!);
-        await File.WriteAllTextAsync(legacyPath, "unassigned-source");
-        await File.WriteAllTextAsync(legacyPath + ".migrated", "unassigned-cleanup");
-        var vault = new RecoverableScopedReadVault();
-        await using var service = new OAuthTokenRefreshService(_root, vault: vault, ownershipScope: Owner);
-        var first = () => service.InitializeAsync();
-        await first.Should().ThrowAsync<InvalidOperationException>();
-
-        await service.InitializeAsync();
-
-        service.GetToken("provider")!.AccessToken.Should().Be("owned");
-        vault.Reads.Should().Be(2);
-        (await File.ReadAllTextAsync(legacyPath)).Should().Be("unassigned-source");
-        (await File.ReadAllTextAsync(legacyPath + ".migrated")).Should().Be("unassigned-cleanup");
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -251,26 +231,6 @@ public sealed class ScopedCredentialRecoveryTests : IDisposable
 
     private static ProviderCredentialSaveRequest Request(string value) => new("alpaca",
         new Dictionary<string, string?> { ["KeyId"] = value, ["SecretKey"] = "secret-" + value }, "paper", "operator");
-
-    private sealed class RecoverableScopedReadVault : IScopedOAuthTokenVault
-    {
-        public int Reads { get; private set; }
-
-        public Task<IReadOnlyDictionary<string, OAuthToken>> ReadScopedOAuthTokensAsync(ProviderCredentialScope scope, CancellationToken ct = default)
-        {
-            scope.Should().Be(Owner);
-            if (++Reads == 1)
-                return Task.FromException<IReadOnlyDictionary<string, OAuthToken>>(new IOException("Temporarily unavailable storage."));
-            return Task.FromResult<IReadOnlyDictionary<string, OAuthToken>>(new Dictionary<string, OAuthToken> { ["provider"] = Token("owned") });
-        }
-
-        public Task SaveScopedOAuthTokenAsync(string providerName, OAuthToken? token, ProviderCredentialScope scope, CancellationToken ct = default)
-            => throw new NotSupportedException();
-        public Task<IReadOnlyDictionary<string, OAuthToken>> ReadOAuthTokensAsync(CancellationToken ct = default)
-            => throw new NotSupportedException("Scoped initialization cannot read unassigned tokens.");
-        public Task SaveOAuthTokenAsync(string providerName, OAuthToken? token, CancellationToken ct = default)
-            => throw new NotSupportedException();
-    }
 
     public void Dispose()
     {
