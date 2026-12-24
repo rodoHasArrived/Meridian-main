@@ -8,6 +8,7 @@ using Meridian.Execution.Sdk;
 using Meridian.FSharp.Ledger;
 using Meridian.Ledger;
 using Meridian.Storage.Archival;
+using Meridian.Storage.SecurityMaster;
 
 namespace Meridian.Execution.Events;
 
@@ -60,6 +61,7 @@ public sealed class BrokerFillLotBook : ITradeFillLotEvidenceSource, IAsyncDispo
     private readonly IReadOnlyDictionary<string, BrokerAccountOpeningLots> _accounts;
     private readonly ISecurityMasterQueryService _securities;
     private readonly IOperationalTradingCalendar? _calendar;
+    private readonly ISecurityMasterRedirectStore? _redirects;
     private readonly WriteAheadLog _wal;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Dictionary<Guid, ResolvedBrokerFill> _resolved = [];
@@ -73,13 +75,15 @@ public sealed class BrokerFillLotBook : ITradeFillLotEvidenceSource, IAsyncDispo
         string directory,
         BrokerFillLotOptions options,
         ISecurityMasterQueryService securities,
-        IOperationalTradingCalendar? calendar = null)
+        IOperationalTradingCalendar? calendar = null,
+        ISecurityMasterRedirectStore? redirects = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
         ArgumentNullException.ThrowIfNull(options);
         _accounts = options.Validate();
         _securities = securities ?? throw new ArgumentNullException(nameof(securities));
         _calendar = calendar;
+        _redirects = redirects;
         _wal = new WriteAheadLog(Path.GetFullPath(directory), new WalOptions
         {
             SyncMode = WalSyncMode.EveryWrite,
@@ -196,7 +200,9 @@ public sealed class BrokerFillLotBook : ITradeFillLotEvidenceSource, IAsyncDispo
         if (blocker is not null)
             throw Refuse(fill, $"earlier fill '{blocker.FillId:D}' in {blocker.Symbol} is still unresolved");
 
-        var declared = await DeclaredLotsAsync(fill, securityId, knownTickers, opening, ct).ConfigureAwait(false);
+        var identity = await SurvivorAsync(securityId, ct).ConfigureAwait(false);
+        await RequireNoMergedPositionAsync(fill, account, securityId, identity, opening, ct).ConfigureAwait(false);
+        var declared = await DeclaredLotsAsync(fill, identity, knownTickers, opening, ct).ConfigureAwait(false);
         var position = CurrentPosition(account, symbol, securityId, opening, declared);
         if (position.LastSoldAt is { } soldAt && soldAt > fill.OccurredAt)
             throw Refuse(fill, $"a later sale at {soldAt:O} has already been given its lots");
@@ -243,20 +249,24 @@ public sealed class BrokerFillLotBook : ITradeFillLotEvidenceSource, IAsyncDispo
     {
         var owned = new HashSet<string>(StringComparer.Ordinal);
         var unplaced = new List<string>();
+        var declaredOn = ExchangeTradeDate.CalendarDate(opening.AsOf);
+        // The ticker this security gave up first after the declaration: it held it then, whoever has it now.
+        var givenUp = (await TickerChangesAsync(securityId, declaredOn, ct).ConfigureAwait(false))
+            .OrderBy(static change => change.On).Select(static change => change.From).FirstOrDefault();
         foreach (var ticker in opening.Lots.Select(static lot => Ticker(lot.Symbol)).Distinct(StringComparer.Ordinal))
         {
-            var owner = await DeclaredOwnerAsync(ticker, securityId, opening.AsOf, ct).ConfigureAwait(false);
+            var owner = await DeclaredOwnerAsync(ticker, opening.AsOf, ct).ConfigureAwait(false);
             if (owner == securityId)
                 owned.Add(ticker);
-            else if (owner is null)
+            else if (owner is null || ticker == givenUp)
                 unplaced.Add(ticker);
         }
 
-        if (unplaced.FirstOrDefault(ticker => owned.Count == 0 || knownTickers.Contains(ticker)) is { } unknown)
-            throw Refuse(fill, $"the Security Master does not show which security held the declared ticker {unknown} at {opening.AsOf:O}, " +
-                "so its lots may belong to this one; record that ticker's history, or declare the account again as of a later time under its current tickers");
+        if (unplaced.FirstOrDefault(ticker => owned.Count == 0 || knownTickers.Contains(ticker) || ticker == givenUp) is { } unknown)
+            throw Refuse(fill, $"the Security Master does not show which one security held the declared ticker {unknown} at {opening.AsOf:O}, " +
+                "so its lots may belong to this one; record that ticker's history, merge its duplicate securities, " +
+                "or declare the account again as of a later time under its current tickers");
 
-        var declaredOn = ExchangeTradeDate.CalendarDate(opening.AsOf);
         return opening.Lots
             .Where(lot => owned.Contains(Ticker(lot.Symbol)))
             .OrderBy(static lot => lot.AcquiredAt)
@@ -265,50 +275,116 @@ public sealed class BrokerFillLotBook : ITradeFillLotEvidenceSource, IAsyncDispo
     }
 
     /// <summary>The one security that held <paramref name="ticker"/> at the declaration, or null when that is uncertain.</summary>
-    private async Task<Guid?> DeclaredOwnerAsync(string ticker, Guid securityId, DateTimeOffset asOf, CancellationToken ct)
+    private async Task<Guid?> DeclaredOwnerAsync(string ticker, DateTimeOffset asOf, CancellationToken ct)
     {
-        var owners = await _securities.FindTickerOwnersAsync(ticker, asOf, asOf, ct).ConfigureAwait(false);
+        var claims = await ClaimsAsync(ticker, asOf, asOf, asOf, ct).ConfigureAwait(false);
         // A ticker's recorded start is often when it was entered, not when it was assigned. With no
         // owner at the declaration, accept the only owner on record if this was its first ticker.
-        var enteredLater = owners is { Count: 0 };
+        var enteredLater = claims is { Count: 0 };
         if (enteredLater)
-            owners = await _securities.FindTickerOwnersAsync(ticker, DateTimeOffset.UnixEpoch, DateTimeOffset.UtcNow, ct).ConfigureAwait(false);
-        if (owners is not [{ SecurityId: var owner }])
+            claims = await ClaimsAsync(ticker, DateTimeOffset.UnixEpoch, DateTimeOffset.UtcNow, asOf, ct).ConfigureAwait(false);
+        if (claims?.Values.Distinct().ToArray() is not [var owner])
             return null;
-        if (!enteredLater && owner != securityId)
-            return owner;
 
         DateOnly? enteredOn = null;
-        if (enteredLater)
+        if (enteredLater || !claims.ContainsKey(owner))
         {
-            if (await _securities.GetByIdAsync(owner, ct).ConfigureAwait(false) is not { } security
-                || Tickers(security).OrderBy(static known => known.From).ThenBy(known => known.Value != ticker).FirstOrDefault()
-                    is not { Value: not null } first
-                || first.Value != ticker || first.From <= asOf)
+            if (await _securities.GetByIdAsync(owner, ct).ConfigureAwait(false) is not { } security)
                 return null;
-            enteredOn = DateOnly.FromDateTime(first.From.UtcDateTime);
+            var tickers = Tickers(security).OrderBy(static known => known.From).ThenBy(known => known.Value != ticker).ToArray();
+            // Only a merged duplicate claims the ticker then, while the survivor had another one.
+            if (tickers.Any(known => known.From <= asOf && (known.To is null || known.To > asOf)))
+                return null;
+            if (enteredLater)
+            {
+                if (tickers is not [var first, ..] || first.Value != ticker || first.From <= asOf)
+                    return null;
+                enteredOn = DateOnly.FromDateTime(first.From.UtcDateTime);
+            }
         }
 
-        // A symbol change after the declaration that led to this ticker means another security held it then.
+        // A ticker change after the declaration that led to this ticker means another security held it then.
         var declaredOn = ExchangeTradeDate.CalendarDate(asOf);
-        var actions = await _securities.GetEffectiveCorporateActionsAsync(owner, DateTimeOffset.UtcNow, ct).ConfigureAwait(false);
-        return actions.Any(action => action.ExDate > declaredOn
-                && CorporateActionTerms.From(action) is ReferenceChangeCorporateActionTerms { EventType: CorporateActionEventTypes.SymbolChange }
-                && (action.ExDate <= enteredOn
-                    || (CorporateActionPayloads.ReadString(action.Payload, CorporateActionPayloads.SuccessorSymbol) is { } successor
-                        && Ticker(successor) == ticker)))
-            ? null
-            : owner;
+        foreach (var claimant in claims.Keys.Append(owner).Distinct())
+        {
+            var changes = await TickerChangesAsync(claimant, declaredOn, ct).ConfigureAwait(false);
+            if (changes.Any(change => change.On <= enteredOn || change.To == ticker))
+                return null;
+        }
+
+        return owner;
+    }
+
+    /// <summary>
+    /// Securities that claim the ticker in the range, each with the one it was merged into. A security
+    /// retired by <paramref name="asOf"/> keeps its open ticker window but no longer held the ticker.
+    /// One retired later did hold it, so it still counts even if an active security claims it now.
+    /// </summary>
+    private async Task<Dictionary<Guid, Guid>?> ClaimsAsync(
+        string ticker, DateTimeOffset from, DateTimeOffset through, DateTimeOffset asOf, CancellationToken ct)
+    {
+        if (await _securities.FindTickerOwnersAsync(ticker, from, through, ct).ConfigureAwait(false) is not { } owners)
+            return null;
+        var claims = new Dictionary<Guid, Guid>();
+        foreach (var claim in owners)
+        {
+            var survivor = await SurvivorAsync(claim.SecurityId, ct).ConfigureAwait(false);
+            if ((claim.IsActive && survivor == claim.SecurityId)
+                || await _securities.GetByIdAsync(survivor, ct).ConfigureAwait(false)
+                    is not { Status: SecurityStatusDto.Inactive, EffectiveTo: { } retiredAt }
+                || retiredAt > asOf)
+                claims[claim.SecurityId] = survivor;
+        }
+
+        return claims;
+    }
+
+    private async Task<Guid> SurvivorAsync(Guid securityId, CancellationToken ct)
+        => _redirects is null ? securityId : await _redirects.ResolveSurvivorAsync(securityId, ct).ConfigureAwait(false);
+
+    /// <summary>Ticker changes after a date. Providers record them as either a symbol or a name change.</summary>
+    private async Task<List<(DateOnly On, string? From, string? To)>> TickerChangesAsync(Guid securityId, DateOnly after, CancellationToken ct)
+    {
+        var changes = new List<(DateOnly On, string? From, string? To)>();
+        foreach (var action in await _securities.GetEffectiveCorporateActionsAsync(securityId, DateTimeOffset.UtcNow, ct).ConfigureAwait(false))
+        {
+            if (action.ExDate <= after || CorporateActionTerms.From(action) is not ReferenceChangeCorporateActionTerms terms)
+                continue;
+            var from = Read(action, CorporateActionPayloads.SourceSymbol);
+            var to = Read(action, CorporateActionPayloads.SuccessorSymbol);
+            // A name change that states no new ticker, or the same one, leaves the ticker alone.
+            if (terms.EventType == CorporateActionEventTypes.SymbolChange ? to is null || to != from
+                : terms.EventType == CorporateActionEventTypes.NameChange && to is not null && to != from)
+                changes.Add((action.ExDate, from, to));
+        }
+
+        return changes;
+
+        static string? Read(CorporateActionDto action, string key)
+            => CorporateActionPayloads.ReadString(action.Payload, key) is { } value && !string.IsNullOrWhiteSpace(value) ? Ticker(value) : null;
+    }
+
+    /// <summary>Lots already used under a security that was since merged with this one cannot be carried over or used again.</summary>
+    private async Task RequireNoMergedPositionAsync(
+        TradeExecutedEvent fill, string account, Guid securityId, Guid identity, BrokerAccountOpeningLots opening, CancellationToken ct)
+    {
+        foreach (var ((owner, other), position) in _positions)
+        {
+            if (other != securityId && owner == account.ToUpperInvariant() && position.LastFillAt >= opening.AsOf
+                && await SurvivorAsync(other, ct).ConfigureAwait(false) == identity)
+                throw Refuse(fill, $"earlier fills used the lots of duplicate security '{other:D}' before it was merged with this one; " +
+                    $"declare the account again as of a time after {position.LastFillAt:O}");
+        }
     }
 
     private static string Ticker(string symbol) => SecurityIdentifierNormalizer.NormalizeValue(SecurityIdentifierKind.Ticker, symbol);
 
-    private static IEnumerable<(string Value, DateTimeOffset From)> Tickers(SecurityDetailDto security)
+    private static IEnumerable<(string Value, DateTimeOffset From, DateTimeOffset? To)> Tickers(SecurityDetailDto security)
         => security.Identifiers.Where(static identifier => identifier.Kind == SecurityIdentifierKind.Ticker)
-            .Select(static identifier => (Ticker(identifier.Value), identifier.ValidFrom))
+            .Select(static identifier => (Ticker(identifier.Value), identifier.ValidFrom, identifier.ValidTo))
             .Concat(security.Aliases
                 .Where(static alias => alias.IsEnabled && alias.AliasKind == nameof(SecurityIdentifierKind.Ticker))
-                .Select(static alias => (Ticker(alias.AliasValue), alias.ValidFrom)));
+                .Select(static alias => (Ticker(alias.AliasValue), alias.ValidFrom, alias.ValidTo)));
 
     private BrokerLotPosition CurrentPosition(
         string account, string symbol, Guid securityId, BrokerAccountOpeningLots opening, List<BrokerLot> declared)

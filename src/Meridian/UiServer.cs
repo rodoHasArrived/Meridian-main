@@ -530,7 +530,8 @@ public sealed class UiServer : IAsyncDisposable
                         brokerLots,
                         sp.GetRequiredService<Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService>(),
                         sp.GetService<Meridian.Contracts.Services.IOperationalTradingCalendar>()
-                            ?? new Meridian.Platform.Scheduling.TradingCalendar()));
+                            ?? new Meridian.Platform.Scheduling.TradingCalendar(),
+                        sp.GetService<Meridian.Storage.SecurityMaster.ISecurityMasterRedirectStore>()));
                 }
                 else if (tradeFillPostingOptions.Enabled)
                 {

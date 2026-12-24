@@ -6,6 +6,7 @@ using Meridian.Execution.Events;
 using Meridian.Execution.Sdk;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
+using Meridian.Storage.SecurityMaster;
 using Meridian.Tests.Execution.Enhancements;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -186,7 +187,7 @@ public sealed class BrokerFillLotBookTests
 
         var pending = await host.PendingAsync();
         pending.Should().HaveCount(2);
-        pending[0].LastFailure.Should().Contain("does not show which security held the declared ticker FB");
+        pending[0].LastFailure.Should().Contain("does not show which one security held the declared ticker FB");
         (await host.LedgerAsync()).Journal.Should().BeEmpty();
 
         host.Rename("FB", "META", Start.AddDays(1), oldTickerFrom: Start.AddYears(-10));
@@ -197,14 +198,16 @@ public sealed class BrokerFillLotBookTests
     }
 
     [Theory]
-    [InlineData("other-owner", "more shares than the known lots hold")]
-    [InlineData("owner-unknown", "declared ticker META")]
-    [InlineData("window-ignores-change", "declared ticker META")]
-    [InlineData("entered-after-change", "declared ticker META")]
-    public async Task TickerTakenOverAfterTheDeclaration_DoesNotTakeTheFormerHoldersLots(string history, string reason)
+    [InlineData("other-owner", CorporateActionEventTypes.SymbolChange, "more shares than the known lots hold")]
+    [InlineData("owner-unknown", CorporateActionEventTypes.SymbolChange, "declared ticker META")]
+    [InlineData("window-ignores-change", CorporateActionEventTypes.SymbolChange, "declared ticker META")]
+    [InlineData("window-ignores-change", CorporateActionEventTypes.NameChange, "declared ticker META")]
+    [InlineData("entered-after-change", CorporateActionEventTypes.SymbolChange, "declared ticker META")]
+    [InlineData("entered-after-change", CorporateActionEventTypes.NameChange, "declared ticker META")]
+    public async Task TickerTakenOverAfterTheDeclaration_DoesNotTakeTheFormerHoldersLots(string history, string eventType, string reason)
     {
         await using var host = new BrokerFillLedgerHarness(Declare(Lot(10m, 1_000m, "META")));
-        host.Rename("FB", "META", Start.AddDays(1), oldTickerFrom: Start.AddYears(-10));
+        host.Rename("FB", "META", Start.AddDays(1), oldTickerFrom: Start.AddYears(-10), eventType);
         switch (history)
         {
             case "other-owner":
@@ -224,6 +227,121 @@ public sealed class BrokerFillLotBookTests
 
         (await host.PendingAsync()).Should().ContainSingle().Which.LastFailure.Should().Contain(reason);
         (await host.LedgerAsync()).Journal.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AnotherSecurityRecordedWithATickerItTookLater_HoldsInsteadOfDeclaringThisOneFlat()
+    {
+        await using var host = new BrokerFillLedgerHarness(Declare(Lot(10m, 1_000m, "META")));
+        var other = Guid.NewGuid();
+        host.Tickers.Add(new("META", other, Start.AddYears(-10)));
+        host.Actions.Add(BrokerFillLedgerHarness.TickerChange(other, "FB", "META", Start.AddDays(1), CorporateActionEventTypes.NameChange));
+
+        await host.PostAsync(Fill(OrderSide.Buy, 1m, 160m, 48));
+
+        (await host.PendingAsync()).Should().ContainSingle().Which.LastFailure.Should().Contain("declared ticker META");
+    }
+
+    [Fact]
+    public async Task ReusedTickerEnteredLateByBothHolders_HoldsTheFormerHoldersFills()
+    {
+        // The declared META is this security, now METV. Only its later holder is on record as META.
+        await using var host = new BrokerFillLedgerHarness(Declare(Lot(10m, 1_000m, "META")));
+        host.Rename("META", "METV", Start.AddDays(1), oldTickerFrom: Start, CorporateActionEventTypes.NameChange);
+        host.Tickers.Clear();
+        host.Tickers.Add(new("METV", host.SecurityId, Start.AddDays(2)));
+        host.Tickers.Add(new("META", Guid.NewGuid(), Start.AddDays(2)));
+
+        await host.PostAsync(Fill(OrderSide.Buy, 1m, 160m, 72, symbol: "METV"));
+
+        (await host.PendingAsync()).Should().ContainSingle().Which.LastFailure.Should().Contain("declared ticker META");
+    }
+
+    [Fact]
+    public async Task NameChangeThatKeepsTheTicker_KeepsTheDeclaredLots()
+    {
+        await using var host = new BrokerFillLedgerHarness(Declare(Lot(10m, 1_000m)));
+        host.Actions.Add(BrokerFillLedgerHarness.TickerChange(host.SecurityId, "AAPL", "AAPL", Start.AddDays(1), CorporateActionEventTypes.NameChange));
+
+        await host.PostAsync(Fill(OrderSide.Sell, 10m, 160m, 48));
+
+        (await host.PendingAsync()).Should().BeEmpty();
+        (await host.LedgerAsync()).GetBalance(LedgerAccounts.RealizedGainFor(Account)).Should().Be(600m);
+    }
+
+    [Theory]
+    [InlineData("AAPL", OrderSide.Sell)]
+    [InlineData("MSFT", OrderSide.Buy)]
+    public async Task DeactivatedDuplicate_HoldsUntilItIsMergedIntoTheActiveSecurity(string declared, OrderSide side)
+    {
+        await using var host = new BrokerFillLedgerHarness(Declare(Lot(10m, 1_000m, declared)));
+        var active = declared == "AAPL" ? host.SecurityId : Guid.NewGuid();
+        var duplicate = Guid.NewGuid();
+        if (active != host.SecurityId)
+            host.Tickers.Add(new(declared, active, Start.AddYears(-10)));
+        host.Tickers.Add(new(declared, duplicate, Start.AddYears(-10)));
+        host.RetiredAt[duplicate] = Start.AddMinutes(30);
+
+        // Without a merge it could be another company that held the ticker then and was delisted since.
+        await host.PostAsync(Fill(side, 10m, 160m, 1));
+        (await host.PendingAsync()).Should().ContainSingle().Which.LastFailure.Should().Contain($"declared ticker {declared}");
+
+        await host.MergeAsync(duplicate, active);
+        await host.PostAsync();
+        (await host.PendingAsync()).Should().BeEmpty();
+        (await host.LedgerAsync()).GetBalance(LedgerAccounts.RealizedGainFor(Account)).Should().Be(side == OrderSide.Sell ? 600m : 0m);
+    }
+
+    [Fact]
+    public async Task SecurityRetiredBeforeTheDeclaration_DoesNotCompeteForItsOldTicker()
+    {
+        await using var host = new BrokerFillLedgerHarness(Declare(Lot(10m, 1_000m)));
+        var delisted = Guid.NewGuid();
+        host.Tickers.Add(new("AAPL", delisted, Start.AddYears(-20)));
+        host.RetiredAt[delisted] = Start.AddYears(-10);
+
+        await host.PostAsync(Fill(OrderSide.Sell, 10m, 160m, 1));
+
+        (await host.PendingAsync()).Should().BeEmpty();
+        (await host.LedgerAsync()).GetBalance(LedgerAccounts.RealizedGainFor(Account)).Should().Be(600m);
+    }
+
+    [Fact]
+    public async Task MergedDuplicateClaimingATickerTheSurvivorDidNotHaveThen_HoldsTheFill()
+    {
+        await using var host = new BrokerFillLedgerHarness(Declare(Lot(10m, 1_000m, "META")));
+        host.Rename("FB", "META", Start.AddDays(1), oldTickerFrom: Start.AddYears(-10));
+        host.Actions.Clear();
+        var duplicate = Guid.NewGuid();
+        host.Tickers.Add(new("META", duplicate, Start.AddYears(-10)));
+        host.RetiredAt[duplicate] = Start.AddDays(1);
+        await host.MergeAsync(duplicate, host.SecurityId);
+
+        await host.PostAsync(Fill(OrderSide.Sell, 10m, 160m, 48, symbol: "META"));
+
+        (await host.PendingAsync()).Should().ContainSingle().Which.LastFailure.Should().Contain("declared ticker META");
+    }
+
+    [Fact]
+    public async Task LotsUsedUnderADuplicateBeforeItsMerge_AreNotUsedAgainUnderTheSurvivor()
+    {
+        await using var host = new BrokerFillLedgerHarness(Declare(Lot(10m, 1_000m)));
+        var duplicate = Guid.NewGuid();
+        host.Tickers.Clear();
+        host.Tickers.Add(new("AAPL", duplicate, Start.AddYears(-10)));
+        await using (var book = host.OpenBook())
+            await book.ResolveAsync(Fill(OrderSide.Sell, 10m, 110m, 1), duplicate);
+        host.RetiredAt[duplicate] = Start.AddHours(2);
+        host.Tickers.Add(new("AAPL", host.SecurityId, Start.AddYears(-10)));
+        await host.MergeAsync(duplicate, host.SecurityId);
+
+        await using (var book = host.OpenBook())
+            await book.Invoking(value => value.ResolveAsync(Fill(OrderSide.Sell, 10m, 160m, 3), host.SecurityId))
+                .Should().ThrowAsync<InvalidDataException>().WithMessage($"*duplicate security '{duplicate:D}'*");
+
+        host.Options = Declare(Start.AddHours(3), Lot(10m, 1_200m));
+        await host.PostAsync(Fill(OrderSide.Sell, 10m, 160m, 4));
+        (await host.PendingAsync()).Should().BeEmpty();
     }
 
     [Theory]
@@ -456,19 +574,20 @@ internal sealed class BrokerFillLedgerHarness : IAsyncDisposable
         Options = options;
         using var empty = JsonDocument.Parse("{}");
         var terms = empty.RootElement.Clone();
-        _securities.GetByIdAsync(SecurityId, Arg.Any<CancellationToken>()).Returns(_ => new SecurityDetailDto(SecurityId, assetClass,
-            SecurityStatusDto.Active, "Apple", "USD", terms, terms, [], [], 1, DateTimeOffset.MinValue, null)
+        _securities.GetByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(call => new SecurityDetailDto(call.Arg<Guid>(), assetClass,
+            RetiredAt.ContainsKey(call.Arg<Guid>()) ? SecurityStatusDto.Inactive : SecurityStatusDto.Active, "Apple", "USD",
+            terms, terms, [], [], 1, DateTimeOffset.MinValue, RetiredAt.TryGetValue(call.Arg<Guid>(), out var retiredAt) ? retiredAt : null)
         {
-            Identifiers = [.. Tickers.Where(ticker => ticker.SecurityId == SecurityId).Select(ticker =>
+            Identifiers = [.. Tickers.Where(ticker => ticker.SecurityId == call.Arg<Guid>()).Select(ticker =>
                 new SecurityIdentifierDto(SecurityIdentifierKind.Ticker, ticker.Symbol, true, ticker.From, ticker.To))]
         });
         _securities.FindTickerOwnersAsync(Arg.Any<string>(), Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(call => Tickers
                 .Where(ticker => ticker.Symbol == call.Arg<string>() && ticker.From <= call.ArgAt<DateTimeOffset>(2)
                     && (ticker.To is null || ticker.To > call.ArgAt<DateTimeOffset>(1)))
-                .Select(ticker => new SecurityIdentityClaim(ticker.SecurityId, true)).Distinct().ToArray());
-        _securities.GetCorporateActionsAsync(SecurityId, Arg.Any<CancellationToken>()).Returns(
-            _ => LookupFailure is null ? Actions.ToArray() : throw LookupFailure);
+                .Select(ticker => new SecurityIdentityClaim(ticker.SecurityId, !RetiredAt.ContainsKey(ticker.SecurityId))).Distinct().ToArray());
+        _securities.GetCorporateActionsAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(
+            call => LookupFailure is null ? Actions.Where(action => action.SecurityId == call.Arg<Guid>()).ToArray() : throw LookupFailure);
     }
 
     public Guid SecurityId => EventDrivenDecouplingTests.PassingSecurityValidationGate.SecurityId;
@@ -479,19 +598,30 @@ internal sealed class BrokerFillLedgerHarness : IAsyncDisposable
         [new("AAPL", EventDrivenDecouplingTests.PassingSecurityValidationGate.SecurityId, DateTimeOffset.MinValue)];
     public Exception? LookupFailure { get; set; }
 
+    /// <summary>When each deactivated security was retired; its ticker windows stay open.</summary>
+    public Dictionary<Guid, DateTimeOffset> RetiredAt { get; } = [];
+    private readonly InMemorySecurityMasterRedirectStore _redirects = new();
+
+    public Task MergeAsync(Guid retired, Guid survivor)
+        => _redirects.AddAsync(new SecurityMasterRedirect(retired, survivor, DateTimeOffset.UtcNow, "operator", "duplicate"));
+
     /// <summary>Records a completed ticker change of the traded security.</summary>
-    public void Rename(string from, string to, DateTimeOffset at, DateTimeOffset oldTickerFrom)
+    public void Rename(string from, string to, DateTimeOffset at, DateTimeOffset oldTickerFrom,
+        string eventType = CorporateActionEventTypes.SymbolChange)
     {
         Tickers.Clear();
         Tickers.Add(new(from, SecurityId, oldTickerFrom, at));
         Tickers.Add(new(to, SecurityId, at));
-        Actions.Add(new CorporateActionDto(Guid.NewGuid(), SecurityId, CorporateActionEventTypes.SymbolChange,
-            DateOnly.FromDateTime(at.UtcDateTime), null, null, null, null, null, null, null, null, null, null,
-            Payload: JsonSerializer.SerializeToElement(new { sourceSymbol = from, successorSymbol = to })));
+        Actions.Add(TickerChange(SecurityId, from, to, at, eventType));
     }
 
+    public static CorporateActionDto TickerChange(Guid securityId, string from, string to, DateTimeOffset at, string eventType)
+        => new(Guid.NewGuid(), securityId, eventType,
+            DateOnly.FromDateTime(at.UtcDateTime), null, null, null, null, null, null, null, null, null, null,
+            Payload: JsonSerializer.SerializeToElement(new { sourceSymbol = from, successorSymbol = to }));
+
     public BrokerFillLotBook OpenBook()
-        => new(BrokerFillLotBook.DirectoryFor(_root, _context.LedgerBookId), Options, _securities);
+        => new(BrokerFillLotBook.DirectoryFor(_root, _context.LedgerBookId), Options, _securities, redirects: _redirects);
 
     /// <summary>Simulates losing the acknowledgement while the ledger and lot book survive.</summary>
     public void ForgetHandoff() => _handoff = Guid.NewGuid().ToString("N");

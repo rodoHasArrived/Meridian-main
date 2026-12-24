@@ -183,6 +183,9 @@ stay pending. Add this to the fill-posting settings and restart the host:
   `Lots` list declares an account with no holdings.
 - Use the ticker each holding had at `AsOf`. If it is renamed later, the Security Master's ticker
   history links its lots to the new ticker.
+- If two companies used a declared ticker around `AsOf`, check that the Security Master records when
+  each held it. When a security was entered after `AsOf` and nothing on record shows an earlier holder,
+  Meridian assumes it already had that ticker, and gives it those lots.
 - `CostBasis` is the total cost of the lot, not the price per share.
 - Fills at or before `AsOf` are treated as already included and are not posted.
 - The declaration supplies cost only. It does not post an opening journal, so book the opening cash and
@@ -196,9 +199,13 @@ pending, with the reason in the handoff status:
 - a fill older than a sale that has already posted;
 - a sale after a spin-off, merger, return of capital or similar event;
 - any later fill in the same account and security as an unresolved one, also after a ticker change;
-- a fill that a declared ticker might belong to, because the Security Master does not show which
+- a fill that a declared ticker might belong to, because the Security Master does not show which one
   security held that ticker at `AsOf`. While a declared ticker is unknown, this includes fills in every
   security that has no declared lots. Record the missing security or ticker history to clear them.
+  If a duplicate security also claims the ticker, merge it into the right one; deactivating it is not
+  enough;
+- a fill in a merged security when the duplicate's fills already used its lots. Declare the account
+  again as of a time after them.
 
 To add a holding you left out, add its lots and restart; the waiting fills then post. To correct lots
 that fills have already used, declare the whole account again with an `AsOf` later than its last fill.
