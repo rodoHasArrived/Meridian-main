@@ -291,8 +291,12 @@ value. The lines add up to the closing value exactly. Open a line to see its row
 | Price movement and unrecorded activity | Everything the lines above do not explain. It is a remainder, not a measured price change |
 
 - Buying or selling swaps cash for holdings, so it is not a line. The trades are listed under the last
-  line for reference. Trades not settled on either date, and transfers of holdings, also land there.
-- Balances are end of day in UTC. Cash dated on the opening date is already in the opening value.
+  line for reference, with quantity and price when the broker sent no cash amount. A commission on a
+  trade has no recorded currency, so it stays in the last line and a note says so. Trades not settled on either date, and transfers of holdings, also land there.
+- Each balance is treated as end of day in UTC. Cash dated on the opening date is already in the opening
+  value. A sync takes its balance when it runs, so a note counts any cash dated on the closing date.
+- When cash is known to have posted after a balance was taken that day, the answer is withheld. Choose
+  another date.
 - Both dates need one recorded balance that states the holdings value. If a date has none, the answer
   names the nearest recorded dates.
 - The answer is withheld in the same cases as performance: gaps in the activity read, more than one or

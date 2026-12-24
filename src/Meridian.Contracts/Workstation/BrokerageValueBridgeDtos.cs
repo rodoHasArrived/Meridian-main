@@ -13,13 +13,16 @@ public enum BrokerageValueBridgeLineKind
     Remainder = 4
 }
 
-/// <summary>One recorded cash transaction behind a bridge line. The amount is signed and exact.</summary>
+/// <summary>
+/// One recorded row behind a bridge line. The amount is signed and exact. It is null for a trade fill
+/// the broker sent without a cash amount; the description then gives its quantity and price.
+/// </summary>
 [JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)]
 public sealed record BrokerageValueBridgeEntryDto(
     string TransactionId,
     string TransactionType,
     string Category,
-    decimal Amount,
+    decimal? Amount,
     DateTimeOffset PostedAt,
     string? Symbol,
     string? Description);

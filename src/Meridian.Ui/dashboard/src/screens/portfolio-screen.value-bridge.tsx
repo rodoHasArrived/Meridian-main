@@ -50,7 +50,7 @@ export function BrokerageValueBridgeResult({ bridge, onUseOpeningDate, onUseClos
           : <Button type="button" size="sm" variant="ghost" aria-expanded={openKind === row.id} aria-controls={activityId}
               aria-label={`${openKind === row.id ? "Hide" : "Show"} activity for ${row.label}`}
               onClick={() => setOpenKind(current => current === row.id ? null : row.id)}>
-              {row.line.kind === "Remainder" ? pluralizeCount(row.line.entries.length, "purchase or sale", { plural: "purchases and sales" })
+              {row.line.kind === "Remainder" ? pluralizeCount(row.line.entries.length, "trade row")
                 : pluralizeCount(row.line.entries.length, "row")}
             </Button> }
     ]} />
@@ -62,7 +62,8 @@ export function BrokerageValueBridgeResult({ bridge, onUseOpeningDate, onUseClos
             { id: "posted", label: "Date", rowHeader: true, render: entry => formatTimestamp(entry.postedAt, { timeZone: "UTC" }) },
             { id: "category", label: "Type", render: entry => entry.category === "Other" ? `Unclassified (${entry.transactionType})` : entry.category },
             { id: "detail", label: "Detail", render: entry => [entry.symbol, entry.description].filter(Boolean).join(" · ") || "Not given" },
-            { id: "amount", label: "Amount", numeric: true, render: entry => <FinancialValue value={entry.amount} currency={currency} signed condition="provisional" /> },
+            { id: "amount", label: "Amount", numeric: true, render: entry => entry.amount === null ? "Not given as cash"
+              : <FinancialValue value={entry.amount} currency={currency} signed condition="provisional" /> },
             { id: "reference", label: "Broker reference", className: "font-mono", render: entry => entry.transactionId }
           ]} />
       </> : null}

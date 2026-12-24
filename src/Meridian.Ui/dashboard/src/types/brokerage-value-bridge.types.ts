@@ -8,7 +8,8 @@ export interface BrokerageValueBridgeEntry {
   transactionId: string;
   transactionType: string;
   category: string;
-  amount: string;
+  /** Null for a trade fill the broker sent without a cash amount. */
+  amount: string | null;
   postedAt: string;
   symbol: string | null;
   description: string | null;

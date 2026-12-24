@@ -1,10 +1,13 @@
+using System.Reflection;
 using System.Text.Json;
 using FluentAssertions;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Workstation;
 using Meridian.Execution.Sdk;
 using Meridian.PortfolioRecords.FundAccounts;
+using Meridian.Ui.Shared.Services;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Meridian.Tests.Ui;
 
@@ -191,6 +194,92 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
             AssertBridgeWithheld(bridge);
             bridge.Reasons.Should().Contain(reason => reason.Contains("Multiple valuations"));
         }, openingSecurities: 0m);
+
+    [Fact]
+    public Task ValueBridge_CashDatedOnTheClosingDay_IsCountedAndSaysTheBalanceMayMissIt()
+        => WithCashHistoryAsync([new("closing-day", "DEPOSIT", 5_000m, "USD", CashClose)], async (service, id, activity, ct) =>
+        {
+            var unknownTime = await service.GetValueBridgeAsync(id, null, null, ct);
+            unknownTime.Notes.Should().Contain(note => note.Contains("1 cash row(s) dated on the closing date") && note.Contains("may not include them"));
+
+            // The balance was taken an hour after the deposit posted, so nothing is known to be missing.
+            var known = await WithBalanceTakenAt(activity, CashClose.AddHours(1)).GetValueBridgeAsync(id, null, null, ct);
+            known.IsAvailable.Should().BeTrue(string.Join(" ", known.Reasons));
+            known.Notes.Should().Contain(note => note.Contains("taken at 21:00 UTC"));
+            AssertSumsToClosing(known);
+        }, openingSecurities: 0m);
+
+    [Fact]
+    public Task ValueBridge_DepositAfterThatDaysBalance_IsWithheldRatherThanShownAsALoss()
+        => WithCashHistoryAsync([
+            new("later", "DEPOSIT", 5_000m, "USD", CashClose),
+            new("later-trade", "BUY", -100m, "USD", CashClose, "ACME")
+        ], async (service, id, activity, ct) =>
+        {
+            var bridge = await WithBalanceTakenAt(activity, CashClose.AddHours(-11)).GetValueBridgeAsync(id, null, null, ct);
+            AssertBridgeWithheld(bridge);
+            bridge.Reasons.Should().Contain(
+                "1 cash row(s) posted after the 2026-07-31 balance was taken at 09:00 UTC. That balance may not include them. Choose another date.");
+        }, closingEquity: 120_000m, openingSecurities: 0m);
+
+    [Fact]
+    public Task ValueBridge_FillsWithNoCashRow_AreListedOnceAndTheirCommissionIsNoted()
+        => WithCashHistoryAsync([
+            new("cash-buy", "BUY", -500m, "USD", BridgeDay, "BETA"),
+            new("same-id", "SELL", 77m, "USD", BridgeDay, "GAMMA")
+        ], async (service, id, _, ct) =>
+        {
+            var bridge = await service.GetValueBridgeAsync(id, null, null, ct);
+            bridge.IsAvailable.Should().BeTrue(string.Join(" ", bridge.Reasons));
+            var trades = bridge.Lines[^1].Entries;
+            trades.Select(row => row.TransactionId).Should().BeEquivalentTo("acme", "beta-second", "cash-buy", "same-id");
+            var acme = trades.Single(row => row.TransactionId == "acme");
+            acme.Amount.Should().BeNull("a fill states no cash amount and no currency");
+            acme.Description.Should().Be("Buy 10 at 3000, commission 5");
+            bridge.Lines.Take(4).Should().OnlyContain(line => line.Amount == 0m && line.Entries.Count == 0);
+            Amount(bridge, BrokerageValueBridgeLineKind.Remainder).Should().Be(-5m);
+            bridge.Notes.Should().Contain(note => note.StartsWith("1 trade(s) carried a commission"));
+            AssertSumsToClosing(bridge);
+        }, activity => activity.Fills =
+        [
+            new("acme", "o1", "ACME", OrderSide.Buy, 10m, 3_000m, BridgeDay, Commission: 5m),
+            new("beta-first", "o2", "BETA", OrderSide.Buy, 5m, 100m, BridgeDay),
+            new("beta-second", "o3", "BETA", OrderSide.Buy, 5m, 100m, BridgeDay),
+            new("same-id", "o4", "GAMMA", OrderSide.Sell, 1m, 76m, BridgeDay),
+            new("opening-day", "o5", "ACME", OrderSide.Buy, 1m, 3_000m, CashClose.AddDays(-2), Commission: 9m)
+        ], closingEquity: 119_995m, openingSecurities: 0m);
+
+    /// <summary>The same retained evidence, read as if the sync had recorded its balance at this time.</summary>
+    private static BrokeragePortfolioSyncService WithBalanceTakenAt(CashWindowAdapter activity, DateTimeOffset takenAt)
+    {
+        var accounts = DispatchProxy.Create<IFundAccountService, BalanceTimeProxy>();
+        ((BalanceTimeProxy)(object)accounts).Inner = activity.Services.GetRequiredService<IFundAccountService>();
+        ((BalanceTimeProxy)(object)accounts).TakenAt = takenAt;
+        return new BrokeragePortfolioSyncService(
+            new BrokeragePortfolioSyncOptions(activity.Root, TimeSpan.FromMinutes(30), "alpaca"),
+            catalogs: [],
+            portfolioAdapters: [],
+            activityAdapters: [activity],
+            services: new ServiceCollection().AddSingleton(accounts)
+                .AddSingleton(activity.Services.GetRequiredService<TimeProvider>()).BuildServiceProvider(),
+            logger: NullLogger<BrokeragePortfolioSyncService>.Instance);
+    }
+
+    public class BalanceTimeProxy : DispatchProxy
+    {
+        public IFundAccountService Inner { get; set; } = null!;
+        public DateTimeOffset TakenAt { get; set; }
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            var result = targetMethod!.Invoke(Inner, args);
+            return result is Task<IReadOnlyList<AccountBalanceSnapshotDto>> balances ? Retime(balances) : result;
+        }
+
+        private async Task<IReadOnlyList<AccountBalanceSnapshotDto>> Retime(Task<IReadOnlyList<AccountBalanceSnapshotDto>> balances)
+            => (await balances).Select(row => row.Source.StartsWith("brokerage-sync:", StringComparison.Ordinal)
+                ? row with { RecordedAt = TakenAt } : row).ToArray();
+    }
 
     private static decimal Amount(BrokerageValueBridgeDto bridge, BrokerageValueBridgeLineKind kind)
         => bridge.Lines.Single(line => line.Kind == kind).Amount;

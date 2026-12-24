@@ -20,7 +20,8 @@ const bridge: BrokerageValueBridge = {
     { kind: "DividendsAndInterest", label: "Dividends and interest received", amount: "0", entries: [] },
     { kind: "FeesAndInterestCharged", label: "Fees and interest charged", amount: "-7.75", entries: [row("fee-1", "Fee", "-7.75")] },
     { kind: "OtherCash", label: "Other or unclassified cash", amount: "0", entries: [] },
-    { kind: "Remainder", label: "Price movement and unrecorded activity", amount: "7.75", entries: [row("buy-1", "Trade", "-30000")] }
+    { kind: "Remainder", label: "Price movement and unrecorded activity", amount: "7.75", entries: [row("buy-1", "Trade", "-30000"),
+      { ...row("fill-1", "Trade", "0"), amount: null, description: "Buy 10 at 3000, commission 5" }] }
   ],
   reasons: [], notes: ["Buying or selling swaps cash for holdings."], nearestOpeningDates: [], nearestClosingDates: []
 };
@@ -61,6 +62,10 @@ describe("Broker account value bridge", () => {
     await userEvent.click(screen.getByRole("button", { name: "Show activity for Price movement and unrecorded activity" }));
     expect(screen.getByText(/not part of the amount/)).toBeVisible();
     expect(screen.getByRole("table", { name: "Activity for Price movement and unrecorded activity" })).toHaveTextContent("buy-1");
+    const fill = screen.getByRole("row", { name: /fill-1/ });
+    expect(fill).toHaveTextContent("Buy 10 at 3000, commission 5");
+    expect(fill).toHaveTextContent("Not given as cash");
+    expect(screen.getByRole("button", { name: /activity for Price movement/ })).toHaveTextContent("2 trade rows");
     expect((await axe(container)).violations).toEqual([]);
   });
 

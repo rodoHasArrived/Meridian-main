@@ -1,11 +1,13 @@
 using System.Globalization;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Workstation;
+using Meridian.Execution.Sdk;
 
 namespace Meridian.Ui.Shared.Services;
 
 // Why an account's value changed between two recorded balances. It rests on the same inputs and the
-// same withholding rules as the performance read, so the two can never disagree about availability.
+// same withholding rules as the performance read, so a bridge is never shown
+// where performance is withheld. It is also withheld when cash is known to have posted after a balance.
 public sealed partial class BrokeragePortfolioSyncService
 {
     public async Task<BrokerageValueBridgeDto> GetValueBridgeAsync(
@@ -37,6 +39,17 @@ public sealed partial class BrokeragePortfolioSyncService
             && row.SecuritiesMarketValue is null))
             reasons.Add($"The balance for {IsoDate(row.AsOfDate)} gives cash only. The value of the holdings is not known.");
 
+        // A synced balance is taken when the sync runs, not at the end of the day. Cash known to have
+        // posted later that day is not in it, and the remainder would absorb the opposite amount.
+        foreach (var row in timeline.Where(row => row.AsOfDate == openingDate || row.AsOfDate == closingDate))
+        {
+            var later = BalanceTakenAt(row) is not { } takenAt ? 0 : entries.Count(entry => entry.PostedAt > takenAt
+                && DateOnly.FromDateTime(entry.PostedAt.UtcDateTime) == row.AsOfDate
+                && BridgeLine(entry) != BrokerageValueBridgeLineKind.Remainder);
+            if (later > 0)
+                reasons.Add($"{later} cash row(s) posted after the {IsoDate(row.AsOfDate)} balance was taken at {UtcTime(row.RecordedAt)} UTC. That balance may not include them. Choose another date.");
+        }
+
         if (reasons.Count > 0 || !performance.HasSufficientHistory || performance is not
             { BeginningEquity: { } openingValue, EndingEquity: { } closingValue, Currency: { } currency })
         {
@@ -49,12 +62,16 @@ public sealed partial class BrokeragePortfolioSyncService
             };
         }
 
-        // Balances are end of day, so cash dated on the opening date is already in the opening value.
+        // Balances are treated as end of day, so cash dated on the opening date is already in the opening value.
         // The return kernel uses the same rule.
         var rows = entries.Where(entry => DateOnly.FromDateTime(entry.PostedAt.UtcDateTime) > openingDate)
             .ToLookup(BridgeLine);
         BrokerageValueBridgeLineDto Line(BrokerageValueBridgeLineKind kind, string label) =>
             new(kind, label, rows[kind].Sum(static entry => entry.Amount), rows[kind].Select(ToBridgeEntry).ToArray());
+
+        var fills = (await GetFillHistoryAsync(fundAccountId, ct).ConfigureAwait(false))
+            .Where(fill => DateOnly.FromDateTime(fill.FilledAt.UtcDateTime) is var date && date > openingDate && date <= closingDate)
+            .ToArray();
 
         var lines = new List<BrokerageValueBridgeLineDto>
         {
@@ -67,16 +84,27 @@ public sealed partial class BrokeragePortfolioSyncService
         // unchanged. Their cash is therefore not a line: it would be reversed inside the remainder.
         lines.Add(new(BrokerageValueBridgeLineKind.Remainder, "Price movement and unrecorded activity",
             closingValue - openingValue - lines.Sum(static line => line.Amount),
-            rows[BrokerageValueBridgeLineKind.Remainder].Select(ToBridgeEntry).ToArray()));
+            TradeEntries(rows[BrokerageValueBridgeLineKind.Remainder], fills)));
 
         var notes = new List<string>
         {
             "The last line is what the recorded cash does not explain. It includes price changes, transfers of holdings, and trades that had not settled on either date.",
-            "Buying or selling swaps cash for holdings, so it is not a line of its own."
+            "Buying or selling swaps cash for holdings, so it is not a line of its own.",
+            "Each balance is treated as the value at the end of its UTC day."
         };
         var openingDayRows = entries.Length - rows.Sum(static group => group.Count());
         if (openingDayRows > 0)
-            notes.Add($"Balances are taken as end of day. {openingDayRows} cash row(s) dated on the opening date are treated as already in the opening value.");
+            notes.Add($"{openingDayRows} cash row(s) dated on the opening date are treated as already in the opening value.");
+        var closingDayRows = rows.Where(static group => group.Key != BrokerageValueBridgeLineKind.Remainder)
+            .Sum(group => group.Count(entry => DateOnly.FromDateTime(entry.PostedAt.UtcDateTime) == closingDate));
+        if (closingDayRows > 0)
+        {
+            var taken = BalanceTakenAt(timeline.First(row => row.AsOfDate == closingDate)) is { } takenAt ? $" at {UtcTime(takenAt)} UTC" : "";
+            notes.Add($"{closingDayRows} cash row(s) dated on the closing date are counted. The closing balance was taken{taken} and may not include them. If it does not, the last line holds the opposite amount.");
+        }
+        var commissioned = fills.Count(static fill => fill.Commission is not (null or 0m));
+        if (commissioned > 0)
+            notes.Add($"{commissioned} trade(s) carried a commission. No currency is recorded for it, so it is not added to fees. It is in the last line unless the broker also charged it as a fee.");
         if (lines[3].Entries.Count > 0)
             notes.Add("The broker did not say what the other cash was for. If any of it paid for a trade, the opposite amount is in the last line.");
         notes.AddRange(performance.Warnings);
@@ -108,6 +136,45 @@ public sealed partial class BrokeragePortfolioSyncService
 
     private static BrokerageValueBridgeEntryDto ToBridgeEntry(BrokerageCashFlowEntryDto entry)
         => new(entry.TransactionId, entry.TransactionType, entry.Category, entry.Amount, entry.PostedAt, entry.Symbol, entry.Description);
+
+    // A fill gives quantity and price but no cash amount or currency, so it is listed without an amount.
+    // One the broker also sent as a cash row is listed once, as the cash row.
+    private static BrokerageValueBridgeEntryDto[] TradeEntries(IEnumerable<BrokerageCashFlowEntryDto> cashRows,
+        IReadOnlyList<FundAccountBrokerageFillDto> fills)
+    {
+        var cash = cashRows.ToArray();
+        var unmatched = cash.ToList();
+        var listed = new List<BrokerageValueBridgeEntryDto>(cash.Select(ToBridgeEntry));
+        foreach (var fill in fills)
+        {
+            var index = unmatched.FindIndex(row => row.TransactionId == fill.FillId || IsSameTrade(row, fill));
+            if (index >= 0)
+                unmatched.RemoveAt(index);
+            else
+                listed.Add(new(fill.FillId, "FILL", "Trade", Amount: null, fill.FilledAt, fill.Symbol, DescribeFill(fill)));
+        }
+        return listed.OrderByDescending(static entry => entry.PostedAt).ThenBy(static entry => entry.TransactionId, StringComparer.Ordinal).ToArray();
+    }
+
+    private static bool IsSameTrade(BrokerageCashFlowEntryDto row, FundAccountBrokerageFillDto fill)
+    {
+        var gross = fill.Quantity * fill.Price * (fill.Side == nameof(OrderSide.Sell) ? 1m : -1m);
+        return gross != 0m && string.Equals(row.Symbol, fill.Symbol, StringComparison.OrdinalIgnoreCase)
+            && row.PostedAt.UtcDateTime.Date == fill.FilledAt.UtcDateTime.Date
+            && (row.Amount == gross || row.Amount == gross - (fill.Commission ?? 0m));
+    }
+
+    private static string DescribeFill(FundAccountBrokerageFillDto fill)
+        => string.Create(CultureInfo.InvariantCulture, $"{fill.Side} {fill.Quantity:0.############}")
+            + (fill.Price > 0m ? string.Create(CultureInfo.InvariantCulture, $" at {fill.Price:0.############}") : ", price not given")
+            + (fill.Commission is { } commission and not 0m ? string.Create(CultureInfo.InvariantCulture, $", commission {commission:0.############}") : "");
+
+    // Known only for a balance a sync recorded on its own day. A balance entered by hand, or later, says nothing about the time.
+    private static DateTimeOffset? BalanceTakenAt(AccountBalanceSnapshotDto row)
+        => row.Source?.StartsWith(BrokerageBalanceSourcePrefix, StringComparison.OrdinalIgnoreCase) == true
+            && DateOnly.FromDateTime(row.RecordedAt.UtcDateTime) == row.AsOfDate ? row.RecordedAt : null;
+
+    private static string UtcTime(DateTimeOffset at) => at.UtcDateTime.ToString("HH:mm", CultureInfo.InvariantCulture);
 
     private static DateOnly[] NearestDates(DateOnly[] recorded, DateOnly requested, List<string> reasons)
     {
