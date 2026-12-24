@@ -261,6 +261,8 @@ internal sealed class RecurringJournalDocumentSession(IRecurringJournalDocumentL
         var currentVersion = original is null ? 0 : GetCurrentSchedule(schedule.ScheduleId).Version;
         if (expectedVersion != currentVersion)
             throw new RecurringJournalDefinitionChangedException("The recurring schedule version is stale.");
+        if (original is not null)
+            FundFeeScheduleService.RequireEndNotExtendedPastFollower(this, GetCurrentSchedule(schedule.ScheduleId), schedule);
         var definition = new RecurringScheduleDefinition(schedule.ScheduleId, checked(version + 1), "",
             RecurringJournalScheduleSnapshot.Capture(schedule), scope, evidence.Select(item => item.Normalize()).ToArray(), actor.Trim(), now.ToUniversalTime());
         return definition with { ContentHash = Hash(definition, RecurringJournalJsonContext.Default.RecurringScheduleDefinition) };

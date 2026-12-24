@@ -159,6 +159,84 @@ public sealed partial class RecurringJournalCalculationTests
     }
 
     [Fact]
+    public async Task FundFees_EarlierScheduleEndedSoonerAfterThePreview_NeedsANewPreviewThatNamesTheGap()
+    {
+        var (service, _) = await CreateFeesAsync(Registered);
+        var input = FeeInput(FundFeeScheduleService.FundExpense) with { AnnualAmount = 36_500m, ExpenseId = "audit" };
+        var first = await RetainAsync(service, input);
+        Task End(DateOnly last) => service.EndAsync(first.ScheduleId, Fund, Book, 1, last, "Terms changed", "controller", Tenant, Company, CancellationToken.None);
+        await End(new(2026, 3, 31));
+        var next = input with { FirstRunOn = new(2026, 4, 30), AccrueFrom = new(2026, 4, 1) };
+        var reviewed = await service.PreviewAsync(next, Tenant, Company, CancellationToken.None);
+        reviewed.Warnings.Should().BeEmpty();
+
+        await End(FebruaryEnd);
+
+        await FluentActions.Awaiting(() => service.ConfigureAsync(next, reviewed.Fingerprint, "controller", Tenant, Company, CancellationToken.None))
+            .Should().ThrowAsync<FundFeePreviewStaleException>("March would be charged by neither schedule");
+        var again = await service.PreviewAsync(next, Tenant, Company, CancellationToken.None);
+        again.Warnings.Should().ContainSingle().Which.Should().Contain("from 2026-03-01 to 2026-03-31");
+        (await service.ConfigureAsync(next, again.Fingerprint, "controller", Tenant, Company, CancellationToken.None)).FirstRunOn.Should().Be(new DateOnly(2026, 4, 30));
+    }
+
+    [Theory]
+    [InlineData(ManualJournalEntryStatusDto.Reversed)]
+    [InlineData(ManualJournalEntryStatusDto.Rebooked)]
+    public async Task FundFees_ContinuationIsSettledOnceTheEarlierRunsCorrectionIsPosted(ManualJournalEntryStatusDto status)
+    {
+        Capitalize(10_000_000m);
+        var (service, fixture) = await CreateFeesAsync(Due(FebruaryEnd));
+        var old = await RetainAsync(service, FeeInput());
+        await fixture.Runner.RunDueAsync(Due(JanuaryEnd));
+        await service.EndAsync(old.ScheduleId, Fund, Book, 1, JanuaryEnd, "Renegotiated", "controller", Tenant, Company, CancellationToken.None);
+        var next = FeeInput(firstRun: FebruaryEnd) with { RatePercent = 1m };
+        var january = (await fixture.Drafts.ListAsync(Fund, Book)).Single();
+        await fixture.Drafts.SaveAsync(january with { Status = status });
+        var correction = january with
+        {
+            JournalEntryId = Guid.NewGuid(),
+            Status = ManualJournalEntryStatusDto.Draft,
+            ReversalOfJournalEntryId = status == ManualJournalEntryStatusDto.Reversed ? january.JournalEntryId : null,
+            RebookedFromJournalEntryId = status == ManualJournalEntryStatusDto.Rebooked ? january.JournalEntryId : null
+        };
+        await fixture.Drafts.SaveAsync(correction);
+
+        var waiting = await service.PreviewAsync(next, Tenant, Company, CancellationToken.None);
+        waiting.Runs[0].Certainty.Should().Be("Estimate", "the ledger still holds the original amount");
+        waiting.Warnings.Should().ContainSingle().Which.Should().Contain("is posted");
+
+        await fixture.Drafts.SaveAsync(correction with { Status = ManualJournalEntryStatusDto.Posted, PostedAtUtc = Registered, PostedBy = "controller" });
+
+        var settled = await service.PreviewAsync(next, Tenant, Company, CancellationToken.None);
+        settled.Runs[0].Certainty.Should().Be("Exact");
+        settled.Warnings.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task FundFees_NewVersionCannotRunPastTheScheduleThatContinuesIt()
+    {
+        var (service, _) = await CreateFeesAsync(Registered);
+        var march = new DateOnly(2026, 3, 31);
+        var input = FeeInput(FundFeeScheduleService.FundExpense) with { AnnualAmount = 36_500m, ExpenseId = "audit", EndsOn = march };
+        var first = await RetainAsync(service, input);
+        var second = await RetainAsync(service, input with { FirstRunOn = new(2026, 4, 30), AccrueFrom = new(2026, 4, 1), EndsOn = null });
+        async Task Register(DateOnly? endsOn, int expectedVersion)
+        {
+            await using var session = await new FileRecurringJournalStore(Path.Combine(_root, "recurring")).OpenSessionAsync();
+            var current = session.GetCurrentSchedule(first.ScheduleId);
+            await session.RegisterScheduleAsync((current.Schedule with { EndsOn = endsOn }).ToSchedule(), current.Scope, current.Evidence, "controller", expectedVersion, Registered);
+        }
+
+        foreach (var later in new DateOnly?[] { new(2026, 4, 30), null })
+            await FluentActions.Awaiting(() => Register(later, 1)).Should().ThrowAsync<InvalidOperationException>().WithMessage("*first run on 2026-04-30*same days twice*");
+        await Register(march, 1);
+
+        // Once the later schedule is ended before it ran, there is nothing to overlap.
+        await service.EndAsync(second.ScheduleId, Fund, Book, 1, null, "Mistake", "controller", Tenant, Company, CancellationToken.None);
+        await Register(new(2026, 4, 30), 2);
+    }
+
+    [Fact]
     public async Task FundFees_StatedFirstAccrualDay_LimitsTheFirstRun_AndCannotLeaveItsPeriod()
     {
         var (service, fixture) = await CreateFeesAsync(Due(JanuaryEnd));

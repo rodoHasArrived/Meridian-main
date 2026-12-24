@@ -37,7 +37,8 @@ Reading the page needs View ledger reports; changing it needs Manage ledger repo
 1. Choose **Schedule a fee or expense** and enter the terms from the agreement. Enter 2% as `2`.
 2. Say where the signed agreement is kept.
 3. **Preview runs**. It lists every run already due and the next twelve.
-4. Confirm, then **Retain schedule**. If a reviewed amount or period changed, Meridian asks for a new preview.
+4. Confirm, then **Retain schedule**. If a reviewed amount or period changed, or the earlier
+   schedule's last run moved, Meridian asks for a new preview.
 
 The preview shows only amounts it can calculate. A management or performance fee depends on what earlier runs
 post, so later runs read **Not known yet**. An amount marked as an estimate uses today's ledger and is

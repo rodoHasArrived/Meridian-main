@@ -246,7 +246,8 @@ intakes that admit approval drafts the same way:
 activation with a `StoppedAfter` date, actor and reason. The definition and its version do not change, so
 occurrences already drafted or posted stay current: their periods can close and their journals can be
 corrected. A later occurrence that never became a draft is recorded as `NoDraftRequired`; one that did
-refuses the change. Restoring definitions keeps the end date, and a new version of an ended schedule is refused. Prefer ending a schedule and starting
+refuses the change. Restoring definitions keeps the end date, and a new version of an ended schedule is refused.
+So is a new version of a fee schedule with a later `EndsOn` once another schedule of the same fee continues from it. Prefer ending a schedule and starting
 another over registering a new version, which marks every earlier occurrence `DefinitionChanged`.
 
 `StoppedAfter` is omitted from retained content until a schedule is ended. After that, a build that

@@ -195,9 +195,7 @@ public sealed class FundFeeScheduleService(
             return null;
         // Once another schedule continues from this end, moving it back would leave the days between charged by neither.
         if (ActualLastRun(session, definition) is { } currentEnd && (lastRunOn ?? definition.Schedule.AnchorDate.AddDays(-1)) < currentEnd
-            && SameFee(session, definition).Where(item => !Same(item.ScheduleId, scheduleId) && item.Schedule.AnchorDate > currentEnd
-                && ActualLastRun(session, item) is var last && (last is null || last >= item.Schedule.AnchorDate))
-                .MinBy(static item => item.Schedule.AnchorDate) is { } follower)
+            && Follower(session, definition, currentEnd) is { } follower)
             throw new InvalidOperationException($"Another schedule of this fee continues after {currentEnd:yyyy-MM-dd}, with its first run on {follower.Schedule.AnchorDate:yyyy-MM-dd}. "
                 + "An earlier end would leave days uncharged. End that schedule before its first run, then change this one.");
         // A run interrupted after its draft was saved is still only claimed in the registry.
@@ -224,6 +222,7 @@ public sealed class FundFeeScheduleService(
         var today = DateOnly.FromDateTime(Now().UtcDateTime);
         var warnings = new List<string>();
         var measurable = true;
+        DateOnly? coveredThrough = null;
         var rows = new List<FundFeePreviewRunDto>();
         for (int index = 0, future = 0; future < FutureRuns; index++)
         {
@@ -253,7 +252,7 @@ public sealed class FundFeeScheduleService(
             }
 
             if (index == 0 && start is { } first)
-                measurable = RequireContinuation(kind, first, date, others, warnings);
+                (measurable, coveredThrough) = RequireContinuation(kind, first, date, others, warnings);
             // The runner measures the ledger once the run date has ended and any earlier schedule's last run is
             // posted; until then a posting can still change the amount.
             var certainty = kind == FundExpense ? "Exact" : index > 0 ? "AfterPreviousRun" : date < today && measurable ? "Exact" : "Estimate";
@@ -279,7 +278,8 @@ public sealed class FundFeeScheduleService(
 
         // An estimate moves with every posting, and a run that is not due yet is measured again when it is.
         var reviewed = rows.Select(static row => row.Certainty == "Estimate" ? row with { Amount = null, Reduces = false, Basis = null } : row);
-        var fingerprint = Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(new { input, prepared.Scope, reviewed }));
+        // Where the earlier schedule stops decides whether a gap is named, so moving its end needs a new preview.
+        var fingerprint = Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(new { input, prepared.Scope, reviewed, coveredThrough }));
         return new(fingerprint, prepared.Scope.Currency, warnings, rows);
     }
 
@@ -289,9 +289,10 @@ public sealed class FundFeeScheduleService(
 
     /// <summary>
     /// One day is charged by one schedule. Schedules of the same fee follow each other and never overlap.
-    /// Returns false while the balance the first run is measured from still misses an earlier schedule's journal.
+    /// Settled is false while the balance the first run is measured from still misses an earlier schedule's journal;
+    /// CoveredThrough is the last day an earlier schedule charges, or null when none does.
     /// </summary>
-    private static bool RequireContinuation(string kind, DateOnly start, DateOnly firstRun, IReadOnlyList<Earlier> others, List<string> warnings)
+    private static (bool Settled, DateOnly? CoveredThrough) RequireContinuation(string kind, DateOnly start, DateOnly firstRun, IReadOnlyList<Earlier> others, List<string> warnings)
     {
         DateOnly? covered = null;
         var settled = true;
@@ -310,14 +311,14 @@ public sealed class FundFeeScheduleService(
         }
 
         if (covered is not { } through)
-            return true;
+            return (true, null);
         if (kind != FundExpense && !settled)
             warnings.Add($"The first run waits until the earlier schedule's {through:yyyy-MM-dd} run is posted, because it is measured from that balance.");
         if (kind == PerformanceFee)
             warnings.Add("Any performance fee still payable when the first run is calculated is deducted from it. If the earlier fee was crystallized, post its payment first; otherwise the new fee is understated.");
         if (kind != PerformanceFee && start > through.AddDays(1))
             warnings.Add($"No schedule charges this fee from {through.AddDays(1):yyyy-MM-dd} to {start.AddDays(-1):yyyy-MM-dd}.");
-        return settled;
+        return (settled, through);
     }
 
     private sealed record Prepared(RecurringJournalScope Scope, JournalTemplateCalculation Calculation, IReadOnlyDictionary<string, decimal> Terms);
@@ -430,6 +431,26 @@ public sealed class FundFeeScheduleService(
         => session.LastRunLimit(item) is not { } limit ? null
             : LastRunBefore(item.Schedule.ToSchedule(), limit, DateOnly.MaxValue) ?? item.Schedule.AnchorDate.AddDays(-1);
 
+    /// <summary>The first schedule of the same fee that runs after <paramref name="end"/>, or null when none continues from it.</summary>
+    private static RecurringScheduleDefinition? Follower(IRecurringJournalSession session, RecurringScheduleDefinition definition, DateOnly end)
+        => SameFee(session, definition).Where(item => !Same(item.ScheduleId, definition.ScheduleId) && item.Schedule.AnchorDate > end
+                && ActualLastRun(session, item) is var last && (last is null || last >= item.Schedule.AnchorDate))
+            .MinBy(static item => item.Schedule.AnchorDate);
+
+    /// <summary>
+    /// Refuses a new version of a fee schedule that would run past its current end once another schedule continues
+    /// from there, because both would charge the same days.
+    /// </summary>
+    internal static void RequireEndNotExtendedPastFollower(IRecurringJournalSession session, RecurringScheduleDefinition current, RecurringJournalSchedule next)
+    {
+        if (!IsFee(session.GetCurrentTemplate(current.Schedule.TemplateId).Template) || ActualLastRun(session, current) is not { } end
+            || (next.EndsOn is { } limit && (LastRunBefore(next, limit, DateOnly.MaxValue) is not { } last || last <= end))
+            || Follower(session, current, end) is not { } follower)
+            return;
+        throw new InvalidOperationException($"Another schedule of this fee continues after {end:yyyy-MM-dd}, with its first run on {follower.Schedule.AnchorDate:yyyy-MM-dd}. "
+            + "A later end would charge the same days twice. End that schedule before its first run, then change this one.");
+    }
+
     private static IEnumerable<RecurringScheduleDefinition> SameFee(IRecurringJournalSession session, RecurringScheduleDefinition definition)
         => SameFee(session, definition.Scope, session.GetCurrentTemplate(definition.Schedule.TemplateId).Template.Calculation!);
 
@@ -445,8 +466,10 @@ public sealed class FundFeeScheduleService(
             var last = ActualLastRun(session, item);
             var run = session.Occurrences.FirstOrDefault(run => Same(run.ScheduleDefinition.ScheduleId, item.ScheduleId) && run.EffectiveDate == last);
             var draft = run is null ? null : await drafts.GetAsync(item.Scope.FundProfileId, run.DraftId, ct, item.Scope.TenantId, item.Scope.CompanyId).ConfigureAwait(false);
-            found.Add(new(item.Schedule.AnchorDate, last, run?.State == RecurringOccurrenceState.NoDraftRequired
-                || draft?.Status is ManualJournalEntryStatusDto.Posted or ManualJournalEntryStatusDto.CloseLocked or ManualJournalEntryStatusDto.Rejected));
+            var all = draft is null || !RecurringJournalSettlement.IsCorrected(draft) ? []
+                : await drafts.ListAsync(item.Scope.FundProfileId, item.Scope.LedgerBookId, ct, item.Scope.TenantId, item.Scope.CompanyId).ConfigureAwait(false);
+            found.Add(new(item.Schedule.AnchorDate, last, run is not null && (run.State == RecurringOccurrenceState.NoDraftRequired
+                || (draft is not null && RecurringJournalSettlement.WasDrafted(run) && RecurringJournalSettlement.IsSettled(draft, all)))));
         }
 
         return found;
