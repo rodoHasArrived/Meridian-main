@@ -432,10 +432,16 @@ call. The call's open balance changes when another person approves the journal
 and it is posted. Posting reads the bank evidence and the call again. One bank
 transaction can fund only one call.
 
+If you linked the wrong call, submit the draft and have it rejected. The case
+then lists the open calls again, and saving prepares the same journal with your
+new choice. A different call cannot be saved while the draft is still active.
+
 If funding with the same amount and date was already posted from an uploaded
 bank observation, the case is blocked because it may be the same cash. The
 reverse is blocked too. Check the posted funding first. If the deposits really
-are separate, record the second one the same way as the first.
+are separate, record the second one the same way as the first. Only equal
+amounts are compared, so a deposit already uploaded as two smaller observations
+is not detected. Check the posted funding for the call before you save.
 
 If the call and the deposit fall in different accounting periods, or one deposit
 covers several investors, record it manually. A posted funding journal cannot

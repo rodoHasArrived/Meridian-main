@@ -359,6 +359,17 @@ public sealed partial class WorkstationEndpointsTests
         response.StatusCode.Should().Be(allowed ? HttpStatusCode.OK : HttpStatusCode.Forbidden);
         journals.SaveCount.Should().Be(allowed ? 1 : 0);
         h.RetainedCash.Should().HaveCount(allowed ? 1 : 0);
+        if (!allowed)
+            return;
+
+        var saved = (await response.Content.ReadFromJsonAsync<ReconciliationBreakAdjustmentResult>(ServerJsonOptions))!;
+        saved.Break.BankProposal.Should().BeNull("the draft is still active");
+        journals.SetStatus(saved.Draft.JournalEntryId, ManualJournalEntryStatusDto.Rejected);
+        var rejected = (await client.GetFromJsonAsync<ReconciliationBreakQueueItem>(
+            UiApiRoutes.ReconciliationBreakQueueById.Replace("{breakId}", h.Item.BreakId), ServerJsonOptions))!;
+        rejected.AdjustmentReview!.Status.Should().Be("Rejected");
+        rejected.BankProposal!.Settlements.Should().NotBeEmpty("a rejected journal lets the reviewer choose again");
+        rejected.PermittedCommands!.Single(command => command.Action == "PrepareAdjustment").Enabled.Should().BeTrue();
     }
 
     // The general queue fixture has no comparable values. A bank fee needs verified USD evidence.

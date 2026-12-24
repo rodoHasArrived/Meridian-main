@@ -36,6 +36,22 @@ public sealed partial class ReconciliationBreakAdjustmentService
             ?? throw new ReconciliationBreakAdjustmentConflictException("Select one of the open items this deposit can settle.");
     }
 
+    /// <summary>The case as its proposal is reviewed when a rejected journal may be prepared again.</summary>
+    public static ReconciliationBreakQueueItem WithoutJournalLink(ReconciliationBreakQueueItem item) =>
+        item with { EvidenceLinks = (item.EvidenceLinks ?? []).Where(link => !IsJournalLink(link)).ToArray() };
+
+    // A rejected journal keeps its identity, so the case never has two. Only its terms are prepared again.
+    private static bool CanRelink(ManualJournalEntryDraftDto draft, PrepareReconciliationBreakAdjustmentRequest request) =>
+        draft is { Status: ManualJournalEntryStatusDto.Rejected, BankMovement.SettlementId: not null } &&
+        !string.IsNullOrWhiteSpace(request.SettlementId) && !string.IsNullOrWhiteSpace(request.ProposalFingerprint);
+
+    private static void RequireSameSettlement(ManualJournalEntryDraftDto draft, PrepareReconciliationBreakAdjustmentRequest request)
+    {
+        if (draft.BankMovement?.SettlementId is { } chosen && chosen != request.SettlementId?.Trim())
+            throw new ReconciliationBreakAdjustmentConflictException(
+                $"Journal {draft.JournalEntryId:D} ({draft.Status}) already links this case to another open item. Submit and reject that journal, then choose again.");
+    }
+
     private async Task<ManualJournalEntryDraftDto> ApplySettlementAsync(ManualJournalEntryDraftDto draft, ReconciliationBreakQueueItem item,
         BankSettlementOption option, BankMovementJournalSource movement, string actor, CancellationToken ct)
     {
@@ -50,6 +66,7 @@ public sealed partial class ReconciliationBreakAdjustmentService
             EntityId = terms.EntityId,
             Memo = memo,
             TreasuryContext = terms.TreasuryContext,
+            BankMovement = movement with { SettlementId = option.Id },
             PrivateCapitalAuthorityJson = terms.PrivateCapitalAuthorityJson,
             Lines = draft.Lines.Select(line => line with
             {

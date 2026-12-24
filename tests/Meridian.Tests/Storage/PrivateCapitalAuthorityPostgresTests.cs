@@ -504,6 +504,27 @@ public sealed class PrivateCapitalAuthorityPostgresTests
     }
 
     [LedgerDatabaseFact]
+    public async Task Deposit_ObservedADayBeforeItSettles_CannotFundAgainFromItsBankLine()
+    {
+        foreach (var observationFirst in new[] { true, false })
+        {
+            await using var fixture = await Fixture.CreateAsync();
+            await fixture.ApproveAsync("a", 100m);
+            var call = fixture.Call("call-a", ("a", 100m, 100m));
+            await fixture.Capital.SaveCallAsync(call);
+            await fixture.PostAsync(fixture.Issuance(call, "a"));
+            var observation = await fixture.BankAsync(40m, settlesLater: 1);
+            var statement = await fixture.StatementLineAsync(40m);
+            var (first, second) = observationFirst ? (observation, statement) : (statement, observation);
+
+            await fixture.PostAsync(fixture.Funding(call, "a", "receipt-1", first));
+            var again = () => fixture.PostAsync(fixture.Funding(call, "a", "receipt-2", second));
+
+            await again.Should().ThrowAsync<LedgerValidationException>().WithMessage("*may already be recorded*");
+        }
+    }
+
+    [LedgerDatabaseFact]
     public async Task ConcurrentFunding_OfOneDepositThroughBothRoutes_PostsOnce()
     {
         await using var fixture = await Fixture.CreateAsync();
@@ -742,10 +763,10 @@ public sealed class PrivateCapitalAuthorityPostgresTests
         public LedgerJournalEntryWrite Issuance(PrivateCapitalCallDto call, string commitment)
             => Write(call, commitment, "Issuance", call.Lines.Single(x => x.CommitmentId == commitment).Amount);
 
-        public async Task<BankTransactionDto> BankAsync(decimal amount)
+        public async Task<BankTransactionDto> BankAsync(decimal amount, int settlesLater = 0)
         {
-            var source = new BankTransactionDto(Guid.NewGuid(), Guid.Parse(Scope.EntityId), "CapitalCallFunding", NoticeDate,
-                NoticeDate, NoticeDate, amount, Scope.Currency, $"bank-{Guid.NewGuid():N}", Now, false, "operator");
+            var source = new BankTransactionDto(Guid.NewGuid(), Guid.Parse(Scope.EntityId), "CapitalCallFunding", NoticeDate.AddDays(settlesLater),
+                NoticeDate, NoticeDate.AddDays(settlesLater), amount, Scope.Currency, $"bank-{Guid.NewGuid():N}", Now, false, "operator");
             await Banking.InsertBankTransactionAsync(source);
             return source;
         }

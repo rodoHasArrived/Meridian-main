@@ -41,6 +41,10 @@ public sealed record BankMovementJournalSource(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public BankMovementJournalSource? Counterpart { get; init; }
 
+    /// <summary>The open item the reviewer chose, as the proposal identified it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SettlementId { get; init; }
+
     /// <summary>Every bank movement the journal records: one, or both sides of a transfer.</summary>
     [JsonIgnore]
     public IReadOnlyList<BankMovementJournalSource> Sides => Counterpart is { } other ? [this, other] : [this];

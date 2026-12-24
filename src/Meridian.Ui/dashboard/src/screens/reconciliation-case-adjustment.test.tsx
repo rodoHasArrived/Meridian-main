@@ -83,6 +83,17 @@ describe("case adjusting journal", () => {
     expect(updated).toHaveBeenCalledOnce();
   });
 
+  it("offers the open items again once the linked journal is rejected", () => {
+    const linked = { ...item, evidenceLinks: ["manual-journal://fund-1/journal-1"], bankProposal: { ...proposal, category: "Deposit", settlements: [
+      { kind: "Capital call", id: "one", reference: "call-1", party: "investor-a", dueDate: "2026-05-31", openAmount: "100", offsetAccountPath: "Assets:Calls" }] } };
+    const review = { journalEntryId: "journal-1", status: "Rejected" as const, periodId: null, lines: [], projectedCashResidual: null, currency: "USD", blockedReason: null };
+    const { rerender } = render(<CaseAdjustment item={{ ...linked, adjustmentReview: review }} onUpdated={vi.fn()} disabled={false} />, { wrapper: MemoryRouter });
+    expect(screen.getByRole("link", { name: /Rejected/ })).toBeVisible();
+    expect(screen.getByLabelText("Capital call")).toHaveValue("");
+    rerender(<CaseAdjustment item={{ ...linked, adjustmentReview: { ...review, status: "Submitted" } }} onUpdated={vi.fn()} disabled={false} />);
+    expect(screen.queryByLabelText("Capital call")).toBeNull();
+  });
+
   it("saves a deposit only against the capital call the reviewer selects", async () => {
     const user = userEvent.setup();
     const linked = { ...item, version: 8 };
