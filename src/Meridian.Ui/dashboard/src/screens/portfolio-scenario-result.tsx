@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { ChartCard, DivergingBars, ValueHeatmap, divergingBarsHeight } from "@/components/charts";
+import { FinancialValue } from "@/components/meridian/financial-value";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { AsOfText } from "@/components/ui/as-of-text";
 import { Badge } from "@/components/ui/badge";
@@ -86,7 +87,7 @@ function LossLimit({ scenario }: { scenario: HoldingsScenario }) {
   ];
   return (
     <section aria-label="Price move that reaches the loss" className="space-y-2">
-      <h4 className="text-sm font-semibold">What it takes to lose {formatPercent(limit.lossPercent, { maximumFractionDigits: 2 })} ({formatAmountWithCode(limit.lossAmount, scenario.currency)})</h4>
+      <h4 className="text-sm font-semibold">What it takes to lose {formatPercent(limit.lossPercent, { maximumFractionDigits: 2 })} (<FinancialValue value={limit.lossAmount} currency={scenario.currency ?? undefined} decimals={2} condition="estimated" reason="The chosen percentage of portfolio value." />)</h4>
       <DenseDataTable ariaLabel="Price move that reaches the loss" rows={rows} getRowId={row => row.id} emptyText="No figures."
         columns={[
           { id: "direction", label: "Direction", rowHeader: true, render: row => row.label },
@@ -161,7 +162,7 @@ function Holdings({ scenario }: { scenario: HoldingsScenario }) {
         ariaLabel="Holdings in the scenario" rows={rows} getRowId={row => `${row.symbol}:${holdings.indexOf(row)}`} emptyText="No holdings."
         columns={[
           { id: "symbol", label: "Symbol", rowHeader: true, render: row => row.symbol },
-          { id: "value", label: "Value now", numeric: true, render: row => row.marketValue === null ? "No current value" : formatAmountWithCode(row.marketValue, currency) },
+          { id: "value", label: "Value now", numeric: true, render: row => row.marketValue === null ? "No current value" : <FinancialValue value={row.marketValue} currency={currency ?? undefined} decimals={2} condition="estimated" reason="Quantity at the observed price." /> },
           { id: "change", label: "Change", numeric: true, render: row => money(row.change) },
           ...(proposed ? [
             { id: "quantity", label: "Quantity after", numeric: true, render: (row: HoldingsScenarioHolding) => formatNumber(row.proposedQuantity, { maximumFractionDigits: 8 }) },

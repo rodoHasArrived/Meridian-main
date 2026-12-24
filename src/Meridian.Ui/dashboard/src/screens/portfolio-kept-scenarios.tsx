@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ChartCard, DivergingBars, divergingBarsHeight } from "@/components/charts";
+import { FinancialValue } from "@/components/meridian/financial-value";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { AsOfText } from "@/components/ui/as-of-text";
 import { Badge } from "@/components/ui/badge";
@@ -233,7 +234,7 @@ export function PortfolioKeptScenarios({ shown, latest, onReuse }: {
               { id: "kept", label: "Kept", render: row => <><AsOfText value={row.keptAt} /><span className="block text-xs text-muted-foreground">{row.source === "broker" ? "Broker holdings" : "Simulated book"}</span></> },
               { id: "assumptions", label: "Assumptions", render: row => describeAssumptions(row.assumptions) },
               { id: "change", label: "Change in value", numeric: true, render: row => (
-                <>{row.change === null ? "Not measured" : formatAmountWithCode(row.change, row.currency, { signed: true })}
+                <>{row.change === null ? "Not measured" : <FinancialValue value={row.change} currency={row.currency ?? undefined} decimals={2} signed condition="estimated" reason="Hypothetical, as kept." />}
                   {row.leftOut > 0 ? <span className="block text-xs text-muted-foreground">{row.leftOut} left out</span> : null}</>
               ) },
               { id: "actions", label: "", srLabel: "Actions", render: row => (
