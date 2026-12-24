@@ -239,10 +239,13 @@ at the moment (locked, access denied, device error) stays in place; the write fa
 `CompositeSink` in `FailOnAnyFailure` mode
 retains per-child acknowledgements for the same in-process event admission, preventing retries
 from re-appending to successful children; this is not cross-process replay deduplication.
-With a backlog directory, a failed child flush counts towards that child's circuit breaker, and only a
-successful flush clears it: an accepted append says nothing about a buffering sink that cannot store.
+With a backlog directory, a failed child flush counts towards that child's circuit breaker while
+another child stores the events; a fault shared by every child opens no circuit. Only a successful
+flush clears the count: an accepted append says nothing about a buffering sink that cannot store.
 Once the circuit opens, the child's unflushed events are recorded in its backlog and the healthy
-children keep committing. Composites without a backlog keep reporting every failed flush.
+children keep committing. A child that implements `IReclaimableStorageSink` (Parquet) gives those
+events up as they are recorded, so writing its buffers at shutdown cannot store them a second time.
+Other children keep them, and a restart may deliver them again. Composites without a backlog keep reporting every failed flush.
 `CatalogSyncSink` carries whole-file counts and ranges across flush windows and restarts, with
 directory indexes persisted when a file first enters the catalog.
 
