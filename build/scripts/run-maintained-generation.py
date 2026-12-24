@@ -192,6 +192,30 @@ def validate_changes(before: dict[str, bytes], after: dict[str, bytes], policy: 
     return sorted(violations)
 
 
+def missing_packages(root: Path, steps: list[Step]) -> list[str]:
+    """Explain npm packages that required steps import but this checkout has not installed.
+
+    Without this check a fresh checkout runs every generator for minutes, then fails on the one that
+    needs them, with the reason only in that step's log.
+    """
+    problems = []
+    for step in steps:
+        if step.command[0] != "npm" or step.optional:
+            continue
+        prefix = step.command[step.command.index("--prefix") + 1] if "--prefix" in step.command else "."
+        try:
+            manifest = json.loads((root / prefix / "package.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue  # npm reports a missing or malformed manifest itself
+        names = sorted({*manifest.get("dependencies", {}), *manifest.get("devDependencies", {})})
+        absent = [name for name in names if not (root / prefix / "node_modules" / name).is_dir()]
+        if absent:
+            install = "npm ci" if prefix == "." else f"npm --prefix {prefix} ci --include=optional"
+            shown = ", ".join(absent[:3]) + (f" and {len(absent) - 3} more" if len(absent) > 3 else "")
+            problems.append(f"{step.name} needs {shown}, not installed here. Run: {install}")
+    return problems
+
+
 def log_path(root: Path, step: Step) -> Path:
     slug = re.sub(r"[^a-z0-9]+", "-", step.name.lower()).strip("-")
     return root / "artifacts/maintained-generation/logs" / f"{slug}.log"
@@ -336,6 +360,9 @@ def main() -> int:
         report_path = (root / args.report).resolve()
         if not report_path.is_relative_to(root / "artifacts"):
             raise ValueError("Reports must be under ignored artifacts/ to avoid generator input churn")
+        missing = missing_packages(root, steps)
+        if missing:
+            raise ValueError("npm packages are missing; nothing was generated.\n  " + "\n  ".join(missing))
         report = run_generation(root, steps, load_policy(root), args.max_passes)
         report_path.parent.mkdir(parents=True, exist_ok=True)
         report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")

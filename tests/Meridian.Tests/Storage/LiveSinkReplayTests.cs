@@ -42,6 +42,9 @@ public sealed class LiveSinkReplayTests : IDisposable
         (await SequencesAsync(new JsonlReplayer(_root, symbols, past, past) { OrderByReceipt = true })).Should().Equal(1);
         (await SequencesAsync(new JsonlReplayer(_root))).Should().Equal(1, 2, 3);
 
+        (await new JsonlReplayer(_root, symbols, past, past.AddDays(1)).CaptureDailyBarsAsync(10)).Capture
+            .Should().BeNull("the scope holds trades, and finding that out must not trip over the open file");
+
         // The reader must not leave anything behind that stops the sink.
         await sink.AppendAsync(Trade(4, Today.AddSeconds(4)));
         await sink.FlushAsync();

@@ -1396,3 +1396,25 @@ Every post still verifies every retained fact. Evidence, limits and the ranked o
 
 **Still open, not changed here.** The cost still grows with the journals retained, by about 0.12 s per
 1,000. Removing that growth means a post no longer checks old journals, which is a control decision.
+
+---
+
+## Stored Bars Shared by a Backtest Study (2026-12-24)
+
+**Scope:** sweeps, walk-forward, cost and source studies, and a Strategy Builder run with its baseline.
+
+| Finding | Cause | Fix |
+|---|---|---|
+| A walk-forward study of one instrument took 17 s and allocated 49 GB | Every run read, validated and sorted the whole stored history again | Daily bars are read once per study and shared as an immutable list |
+| Runs listed the whole data root | Symbol discovery ran per run | One listing per study |
+
+| Workload, 12 combinations, ten years | Before | After |
+|---|---:|---:|
+| Walk-forward, one file per session | 15.9–18.0 s, 48.8 GB | 2.5–2.6 s, 1.9 GB |
+| Sweep, one file per session | 3.0–3.1 s, 5.7 GB | 1.6–2.4 s, 1.0 GB |
+
+Result digests were identical. Evidence, limits and the ranked opportunity list:
+[results/backtest-study-shared-bars-2026-12-24](results/backtest-study-shared-bars-2026-12-24/README.md).
+
+**Still open, not changed here.** Folders that also hold ticks are read by every run, and hosted
+preflight still lists the data root for every run.

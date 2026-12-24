@@ -357,12 +357,11 @@ missed: the same steps join the two files.
 # Linux, needs jq. DATA_ROOT: absolute path of the data root. ASIDE: a new folder outside it.
 set -euo pipefail
 : "${DATA_ROOT:?}" "${ASIDE:?}"
+# Only live market events. In stored files the type is a number (8 is HistoricalBar) or a name.
+live='has("symbol") and has("payload") and has("schemaVersion") and .type != null and .type != 8 and (.type | tostring | ascii_downcase) != "historicalbar"'
 find "$DATA_ROOT" -mindepth 1 \( -name '_*' -o -name '.*' \) -prune -o -type f -name '*.jsonl' -print0 |
 while IFS= read -r -d '' f; do
-  # Only live market events. In stored files the type is a number (8 is HistoricalBar) or a name.
-  head -n 1 "$f" | jq -e 'has("timestamp") and has("symbol") and has("payload") and has("schemaVersion")
-    and (.type != null) and (.type != 8) and ((.type | tostring | ascii_downcase) != "historicalbar")' \
-    > /dev/null 2>&1 || continue
+  head -n 1 "$f" | jq -e "$live" > /dev/null 2>&1 || continue
   new="$f.gz.rollback"
   if [ ! -e "$f.gz" ]; then
     gzip -c "$f" > "$new"
