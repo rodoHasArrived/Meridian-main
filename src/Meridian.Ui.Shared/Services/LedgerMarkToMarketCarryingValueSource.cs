@@ -17,7 +17,7 @@ namespace Meridian.Ui.Shared.Services;
 /// carries its ABC-era balance (Security Master review Priority 2 step 3). Without a resolver only the
 /// account under the position's current ticker is merged, as before.</para>
 ///
-/// <para>Fill journals carry no entity dimension while valuation journals do. Lines without an entity
+/// <para>Fill journals without a recorded ledger scope carry no entity while valuation journals do. Lines without an entity
 /// are therefore part of the requested entity's carrying value, unless another entity also posts to
 /// the same account; then they cannot be attributed and stay out, as before.</para>
 /// </summary>

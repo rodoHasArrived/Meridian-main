@@ -525,6 +525,8 @@ public sealed class UiServer : IAsyncDisposable
                     // fills take their cost basis from a lot book Meridian keeps itself.
                     var brokerLotDirectory = BrokerFillLotBook.DirectoryFor(
                         Path.Combine(resolvedDataRoot, "execution", "trade-fill-ledger"), tradeFillPostingOptions.LedgerBookId);
+                    // The file ledger has no books or accounts to take a scope from.
+                    var recordsLedgerScope = tradeFillPostingOptions.Store == TradeFillLedgerStoreKind.Postgres;
                     builder.Services.AddSingleton(sp => new BrokerFillLotBook(
                         brokerLotDirectory,
                         brokerLots,
@@ -532,7 +534,15 @@ public sealed class UiServer : IAsyncDisposable
                         sp.GetService<Meridian.Contracts.Services.IOperationalTradingCalendar>()
                             ?? new Meridian.Platform.Scheduling.TradingCalendar(),
                         sp.GetService<Meridian.Storage.SecurityMaster.ISecurityMasterRedirectStore>())
-                    { LedgerBookId = tradeFillPostingOptions.LedgerBookId });
+                    {
+                        LedgerBookId = tradeFillPostingOptions.LedgerBookId,
+                        LedgerScopeSource = recordsLedgerScope
+                            ? new BrokerFillLedgerScopeReader(
+                                sp.GetRequiredService<ILedgerJournalStore>(),
+                                sp.GetRequiredService<Meridian.PortfolioRecords.Accounts.IAccountQueryService>(),
+                                tradeFillPostingOptions.LedgerBookId).ReadAsync
+                            : null
+                    });
                     builder.Services.AddSingleton<ITradeFillLotEvidenceSource>(sp => sp.GetRequiredService<BrokerFillLotBook>());
                     builder.Services.AddSingleton<IBrokerLotHoldingsSource>(sp => sp.GetRequiredService<BrokerFillLotBook>());
                 }

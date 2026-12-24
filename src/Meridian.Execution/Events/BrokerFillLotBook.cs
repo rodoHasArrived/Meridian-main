@@ -33,6 +33,16 @@ public interface ITradeFillLotEvidenceSource
 }
 
 /// <summary>
+/// What every journal line of a broker fill records besides its account and amount: the fund and
+/// entity that own the account, and the currency it traded and is kept in.
+/// </summary>
+public sealed record BrokerFillLedgerScope(string FundId, string EntityId, string Currency)
+{
+    /// <summary>Version of the Security Master record that was active when the scope was retained.</summary>
+    public long SecurityVersion { get; init; }
+}
+
+/// <summary>
 /// Durable FIFO lots for long USD equity fills reported by a broker. It belongs to one ledger book
 /// and outlives accounting periods.
 /// </summary>
@@ -57,6 +67,7 @@ public sealed partial class BrokerFillLotBook : ITradeFillLotEvidenceSource, IAs
     private const int ShareScale = 9;
     private const string ResolvedRecordType = "BrokerFillLotsResolvedV1";
     private const string HeldRecordType = "BrokerFillLotsHeldV1";
+    private const string ScopedRecordType = "BrokerFillLedgerScopeV1";
 
     private readonly IReadOnlyDictionary<string, BrokerAccountOpeningLots> _accounts;
     private readonly ISecurityMasterQueryService _securities;
@@ -68,6 +79,12 @@ public sealed partial class BrokerFillLotBook : ITradeFillLotEvidenceSource, IAs
     // Kept in the order fills were first held, which the write-ahead records reproduce after a restart.
     private readonly OrderedDictionary<Guid, HeldBrokerFill> _held = [];
     private readonly Dictionary<(string Account, Guid SecurityId), BrokerLotPosition> _positions = [];
+    /// <summary>
+    /// Finds the ledger scope of an account's fills. The governed ledger refuses fills without one, so
+    /// it is null only for a ledger that has no books. An <see cref="InvalidDataException"/> keeps the fill pending.
+    /// </summary>
+    public Func<string, CancellationToken, Task<BrokerFillLedgerScope>>? LedgerScopeSource { get; init; }
+
     private bool _walInitialized;
     private bool _loaded;
 
@@ -113,7 +130,18 @@ public sealed partial class BrokerFillLotBook : ITradeFillLotEvidenceSource, IAs
                         "If the ledger does not show it, book it manually. If those were the wrong security's lots, also declare the account again as of a time after it.");
                 if (retained.Fingerprint != fingerprint)
                     throw new InvalidDataException($"Fill '{fill.FillId:D}' was already given lots with different economic content.");
-                return WithEvidence(fill, retained.Evidence);
+                if (LedgerScopeSource is not null && retained.LedgerScope is null)
+                {
+                    // Given lots before scopes were recorded. The governed ledger refused such a fill, so
+                    // it has never posted and can take the scope now without changing its lots.
+                    var scoped = new ScopedBrokerFill(fill.FillId, await LedgerScopeAsync(fill, retained.Account,
+                        await _securities.GetByIdAsync(securityId, ct).ConfigureAwait(false), ct).ConfigureAwait(false));
+                    await AppendAsync(JsonSerializer.Serialize(scoped, BrokerFillLotJsonContext.Default.ScopedBrokerFill),
+                        ScopedRecordType, ct).ConfigureAwait(false);
+                    retained = Apply(scoped);
+                }
+
+                return WithEvidence(fill, retained);
             }
 
             var opening = RequireDeclaredAccount(fill);
@@ -128,6 +156,9 @@ public sealed partial class BrokerFillLotBook : ITradeFillLotEvidenceSource, IAs
                     Ticker(fill.Symbol), fill.OccurredAt, ExchangeTradeDate.For(fill.OccurredAt, _calendar), identities, ct).ConfigureAwait(false);
                 RequireSameHolder(fill, holder, identities);
                 resolved = await BuildAsync(fill, security, identities, opening, fingerprint, ct).ConfigureAwait(false);
+                // Retained with the lots, so a retry posts the same journal after the account changes.
+                if (LedgerScopeSource is not null)
+                    resolved = resolved with { LedgerScope = await LedgerScopeAsync(fill, resolved.Account, security, ct).ConfigureAwait(false) };
             }
             catch (Exception) when (!ct.IsCancellationRequested)
             {
@@ -139,7 +170,7 @@ public sealed partial class BrokerFillLotBook : ITradeFillLotEvidenceSource, IAs
             await AppendAsync(JsonSerializer.Serialize(resolved, BrokerFillLotJsonContext.Default.ResolvedBrokerFill),
                 ResolvedRecordType, ct).ConfigureAwait(false);
             Apply(resolved);
-            return WithEvidence(fill, resolved.Evidence);
+            return WithEvidence(fill, resolved);
         }
         finally
         {
@@ -181,6 +212,14 @@ public sealed partial class BrokerFillLotBook : ITradeFillLotEvidenceSource, IAs
             throw new InvalidDataException(
                 $"Fill '{fill.FillId:D}' is at or before the account's lot declaration ({opening.AsOf:O}), which already includes it; book it manually if the ledger does not.");
         return opening;
+    }
+
+    private async Task<BrokerFillLedgerScope> LedgerScopeAsync(
+        TradeExecutedEvent fill, string account, SecurityDetailDto? security, CancellationToken ct)
+    {
+        if (security is not { Status: SecurityStatusDto.Active })
+            throw Refuse(fill, "its security is not active in the Security Master");
+        return await LedgerScopeSource!(account, ct).ConfigureAwait(false) with { SecurityVersion = security.Version };
     }
 
     private async Task<SecurityDetailDto> RequireSupportedAsync(TradeExecutedEvent fill, Guid securityId, CancellationToken ct)
@@ -618,6 +657,9 @@ public sealed partial class BrokerFillLotBook : ITradeFillLotEvidenceSource, IAs
                         ?? throw new InvalidDataException("The record is empty.");
                     _held[held.FillId] = held;
                 }
+                else if (record.RecordType == ScopedRecordType)
+                    Apply(JsonSerializer.Deserialize(json, BrokerFillLotJsonContext.Default.ScopedBrokerFill)
+                        ?? throw new InvalidDataException("The record is empty."));
                 else
                     throw new InvalidDataException($"Unknown record type '{record.RecordType}'.");
             }
@@ -639,10 +681,22 @@ public sealed partial class BrokerFillLotBook : ITradeFillLotEvidenceSource, IAs
         _positions[Key(resolved.Account, resolved.SecurityId)] = resolved.PositionAfter;
     }
 
+    private ResolvedBrokerFill Apply(ScopedBrokerFill scoped)
+    {
+        if (!_resolved.TryGetValue(scoped.FillId, out var resolved) || resolved.LedgerScope is not null)
+            throw new InvalidDataException($"Fill '{scoped.FillId:D}' was given a ledger scope twice or before its lots.");
+        return _resolved[scoped.FillId] = resolved with { LedgerScope = scoped.LedgerScope };
+    }
+
     private static (string, Guid) Key(string account, Guid securityId) => (account.ToUpperInvariant(), securityId);
 
-    private static TradeExecutedEvent WithEvidence(TradeExecutedEvent fill, TradeFillAccountingEvidence evidence)
-        => fill with { AccountingEvidence = evidence, RealizedPnl = evidence.RealizedPnl };
+    private static TradeExecutedEvent WithEvidence(TradeExecutedEvent fill, ResolvedBrokerFill resolved)
+        => fill with
+        {
+            AccountingEvidence = resolved.Evidence,
+            RealizedPnl = resolved.Evidence.RealizedPnl,
+            LedgerScope = resolved.LedgerScope
+        };
 
     private static InvalidDataException Refuse(TradeExecutedEvent fill, string reason)
         => new($"Fill '{fill.FillId:D}' has no authoritative lot accounting evidence and remains pending: {reason}.");
@@ -672,7 +726,14 @@ internal sealed record ResolvedBrokerFill(
     string Account,
     Guid SecurityId,
     TradeFillAccountingEvidence Evidence,
-    BrokerLotPosition PositionAfter);
+    BrokerLotPosition PositionAfter)
+{
+    /// <summary>Absent for a ledger without books, and on fills resolved before it was recorded.</summary>
+    public BrokerFillLedgerScope? LedgerScope { get; init; }
+}
+
+/// <summary>Adds the ledger scope to a fill whose lots were retained without one.</summary>
+internal sealed record ScopedBrokerFill(Guid FillId, BrokerFillLedgerScope LedgerScope);
 
 /// <param name="SecurityId">Absent when the ticker had not resolved, and in records written before it was retained.</param>
 internal sealed record HeldBrokerFill(Guid FillId, string Account, string Symbol, DateTimeOffset OccurredAt, Guid? SecurityId = null);
@@ -681,6 +742,7 @@ internal sealed record HeldBrokerFill(Guid FillId, string Account, string Symbol
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(ResolvedBrokerFill))]
 [JsonSerializable(typeof(HeldBrokerFill))]
+[JsonSerializable(typeof(ScopedBrokerFill))]
 internal sealed partial class BrokerFillLotJsonContext : JsonSerializerContext
 {
 }

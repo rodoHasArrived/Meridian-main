@@ -17,9 +17,10 @@ public sealed class BrokerFillLedgerPostingHostTests
 
     [Theory]
     [InlineData("alpaca", true, true)]
+    [InlineData("alpaca", true, true, "Postgres")]
     [InlineData("alpaca", false, false)]
     [InlineData("paper", true, false)]
-    public async Task UiServer_ComposesTheLotBookOnlyForABrokerWithDeclaredLots(string gateway, bool declared, bool composed)
+    public async Task UiServer_ComposesTheLotBookOnlyForABrokerWithDeclaredLots(string gateway, bool declared, bool composed, string store = "File")
     {
         var root = Path.Combine(Path.GetTempPath(), "meridian-tests", "broker-fill-host", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
@@ -35,7 +36,7 @@ public sealed class BrokerFillLedgerPostingHostTests
                 TradeFillLedgerPosting = new
                 {
                     Enabled = true,
-                    Store = "File",
+                    Store = store,
                     AggregateId = "11111111-1111-1111-1111-111111111111",
                     PeriodId = "22222222-2222-2222-2222-222222222222",
                     LedgerBookId = "33333333-3333-3333-3333-333333333333",
@@ -57,13 +58,16 @@ public sealed class BrokerFillLedgerPostingHostTests
                 }
             }
         }, new JsonSerializerOptions { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull }));
-        var names = new[] { "MERIDIAN_USE_INMEMORY_GOVERNANCE", "ASPNETCORE_ENVIRONMENT", "DOTNET_ENVIRONMENT" };
+        var names = new[] { "MERIDIAN_USE_INMEMORY_GOVERNANCE", "ASPNETCORE_ENVIRONMENT", "DOTNET_ENVIRONMENT", "MERIDIAN_LEDGER_CONNECTION_STRING" };
         var previous = names.ToDictionary(name => name, Environment.GetEnvironmentVariable);
         try
         {
             Environment.SetEnvironmentVariable(names[0], "true");
             Environment.SetEnvironmentVariable(names[1], Environments.Development);
             Environment.SetEnvironmentVariable(names[2], Environments.Development);
+            // The host is composed but not started, so nothing connects to this database.
+            if (store == "Postgres")
+                Environment.SetEnvironmentVariable(names[3], "Host=127.0.0.1;Port=1;Database=synthetic;Username=synthetic");
             await using var server = new UiServer(configPath, port: 0);
             var app = (WebApplication)typeof(UiServer).GetField("_app", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .GetValue(server)!;
@@ -81,6 +85,10 @@ public sealed class BrokerFillLedgerPostingHostTests
             var holdings = app.Services.GetRequiredService<IBrokerLotHoldingsSource>();
             holdings.Should().BeSameAs(source);
             holdings.DeclaredAsOf(Guid.Parse("33333333-3333-3333-3333-333333333333"), Account).Should().NotBeNull();
+
+            // The Postgres ledger refuses broker fills that carry no fund, entity and currency.
+            source.Should().BeOfType<BrokerFillLotBook>().Which.LedgerScopeSource.Should().Match(
+                scope => (scope != null) == (store == "Postgres"));
 
             // Without the merge records a merged duplicate would hold every fill in the account.
             typeof(BrokerFillLotBook).GetField("_redirects", BindingFlags.Instance | BindingFlags.NonPublic)!

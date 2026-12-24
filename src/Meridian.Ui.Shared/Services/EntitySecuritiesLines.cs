@@ -5,7 +5,7 @@ namespace Meridian.Ui.Shared.Services;
 
 /// <summary>
 /// The securities lines of one ledger account, split by whether they name the requested entity.
-/// Broker and paper fill journals carry no entity dimension while valuation journals always do, so
+/// Fill journals without a recorded ledger scope carry no entity while valuation journals always do, so
 /// an entity filter alone sees a holding's marks without its cost. Lines without an entity belong to
 /// the requested entity unless another entity also posts to the same account.
 /// </summary>

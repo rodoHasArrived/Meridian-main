@@ -985,7 +985,10 @@ internal sealed class BrokerFillLedgerHarness : IAsyncDisposable
 
     public BrokerFillLotBook OpenBook()
         => new(BrokerFillLotBook.DirectoryFor(_root, _context.LedgerBookId), Options, _securities, redirects: _redirects)
-        { LedgerBookId = _context.LedgerBookId };
+        { LedgerBookId = _context.LedgerBookId, LedgerScopeSource = LedgerScopeSource };
+
+    /// <summary>Null behaves as the version before broker fills recorded fund, entity and currency.</summary>
+    public Func<string, CancellationToken, Task<BrokerFillLedgerScope>>? LedgerScopeSource { get; set; }
 
     public Guid LedgerBookId => _context.LedgerBookId;
 
