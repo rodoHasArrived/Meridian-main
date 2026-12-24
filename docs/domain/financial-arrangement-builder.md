@@ -573,6 +573,9 @@ the period end are refused. Whether a rate change is a modification is not deter
 A 1% upfront fee on that two-year bond gives an initial amount of 99,000 and a yield of 6.54964%. Year one earns
 6,484.15, so 484.15 of the fee is amortized, and year two amortizes the remaining 515.85.
 
+The carrying amount after each payment is the later payments discounted at the yield, rounded once to the currency's
+minor unit. Rounding does not build up from period to period, so a long loan at a high rate is not refused for it.
+
 ## API
 
 All routes require View Security Master or View Direct Lending and change nothing.

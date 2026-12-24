@@ -210,19 +210,80 @@ public sealed class ArrangementFinancialsTests
         new ArrangementFeeElection("upfront", ArrangementFeeTreatment.EffectiveInterest));
 
     [Theory]
-    [InlineData("USD")]
-    [InlineData("KWD")]
-    [InlineData("CLF")]
-    [InlineData("UYW")]
-    public void Rounding_beyond_one_minor_unit_a_period_is_refused_in_every_currency(string currency)
+    [InlineData("JPY", "40000", "99000", "99712", "40288")]
+    [InlineData("USD", "40000.46", "99000.46", "99711.90", "40288.10")]
+    [InlineData("KWD", "40000.456", "99000.456", "99711.903", "40288.097")]
+    [InlineData("CLF", "40000.4564", "99000.4564", "99711.9029", "40288.0971")]
+    [InlineData("UYW", "40000.4564", "99000.4564", "99711.9029", "40288.0971")]
+    public void Rounding_does_not_compound_on_a_long_high_rate_loan_in_any_currency(string currency, string firstInterest, string firstClosing, string lastOpening, string lastInterest)
     {
-        // At 40% each period's rounding grows 1.4 times a year. After 20 years the last period would have to
-        // absorb 131 cents (USD), 37 fils (KWD) or 610 ten-thousandths (CLF, UYW); the limit is 21 minor units.
+        // 40% for 20 years with a 1% fee yields 40.4045013650%. Expected amounts come from an 80-digit calculation
+        // outside this code. Rolling the rounded balance forward ended 0.93 out in USD, and the loan was refused.
+        static decimal Exact(string value) => decimal.Parse(value, System.Globalization.CultureInfo.InvariantCulture);
         var result = LongLoan(currency, 40m, 20);
 
-        result.IsCalculated.Should().BeFalse();
-        result.Schedule.Should().BeEmpty();
-        result.Diagnostics.Should().ContainSingle(d => d.Code == "ScheduleDoesNotReconcile");
+        result.IsCalculated.Should().BeTrue(string.Join("; ", result.Diagnostics.Select(d => d.Message)));
+        result.NominalAnnualYield.Should().Be(0.4040450137m);
+        result.Schedule[0].EffectiveInterest.Should().Be(Exact(firstInterest));
+        result.Schedule[0].ClosingCarryingAmount.Should().Be(Exact(firstClosing));
+        result.Schedule[^1].OpeningCarryingAmount.Should().Be(Exact(lastOpening));
+        result.Schedule[^1].EffectiveInterest.Should().Be(Exact(lastInterest));
+        result.Schedule[^1].ClosingCarryingAmount.Should().Be(0m);
+        result.TotalAmortization.Should().Be(1_000m);
+        result.Entries.Should().OnlyContain(e => e.Balances);
+    }
+
+    [Fact]
+    public void A_par_loan_without_deferred_fees_amortizes_nothing_in_any_period()
+    {
+        // JPY coupons of 986, 997, 1,007 and 1,007 are each rounded, so discounting them would close the second quarter at 394,235.
+        var uneven = Account(Bond() with { Currency = "JPY", Principal = 394_236m, FixedRate = 1m, DayCount = DayCountConvention.Actual360, PaymentMonths = 3, MaturityDate = Y1 });
+        var level = Account(Bond() with
+        {
+            TemplateId = FinancialArrangementTemplates.FixedRateAmortizingLoan,
+            FixedRate = 18m,
+            PaymentMonths = 1,
+            MaturityDate = Start.AddYears(30),
+            Repayment = new(ArrangementRepaymentKind.LevelPayment)
+        });
+
+        uneven.Schedule.Select(r => r.EffectiveInterest).Should().Equal(986m, 997m, 1_007m, 1_007m);
+        foreach (var result in new[] { uneven, level })
+        {
+            result.IsCalculated.Should().BeTrue(string.Join("; ", result.Diagnostics.Select(d => d.Message)));
+            result.Schedule.Should().OnlyContain(r => r.Amortization == 0m && r.UnamortizedDeferral == 0m);
+            result.Schedule[^1].ClosingCarryingAmount.Should().Be(0m);
+            result.Entries.SelectMany(e => e.Lines).Should().OnlyContain(l => l.HasRegisteredRole);
+        }
+    }
+
+    [Fact]
+    public void Exit_fees_and_stepped_coupons_are_levelled_into_one_yield()
+    {
+        // 100,000 = 6,000 / (1 + y) + 107,000 / (1 + y)²  gives  y = 6.4842983259%, so year one closes at 107,000 / (1 + y) = 100,484.30.
+        var exit = Account(Bond(fees: new ArrangementFee("exit", ArrangementFeeKind.Exit, ArrangementFeeBasis.PercentOfOriginalPrincipal, 1m)), new ArrangementFeeElection("exit", ArrangementFeeTreatment.EffectiveInterest));
+        exit.Schedule.Select(r => (r.EffectiveInterest, r.ClosingCarryingAmount)).Should().Equal((6_484.30m, 100_484.30m), (6_515.70m, 0m));
+
+        // 6% then 8%: 108,000 replaces 107,000, so y = 6.9663407070% and year one closes at 100,966.34.
+        var stepped = Account(Bond() with { RateRevisions = [new(Y1, 8m, "Step-up")] });
+        stepped.Schedule.Select(r => (r.EffectiveInterest, r.ClosingCarryingAmount)).Should().Equal((6_966.34m, 100_966.34m), (7_033.66m, 0m));
+    }
+
+    [Fact]
+    public void A_small_fee_is_amortized_even_when_each_months_share_is_below_a_cent()
+    {
+        // USD 1,000 at 18%, monthly for 30 years, 10.00 fee. The first months amortize less than half a cent each. Rounding
+        // every month's income on its own lost all of it and left the whole fee to the last month, as 25.00 of interest.
+        var result = Account(
+            Bond(fees: new ArrangementFee("upfront", ArrangementFeeKind.Upfront, ArrangementFeeBasis.PercentOfOriginalPrincipal, 1m)) with { Principal = 1_000m, FixedRate = 18m, PaymentMonths = 1, MaturityDate = Start.AddYears(30) },
+            new ArrangementFeeElection("upfront", ArrangementFeeTreatment.EffectiveInterest));
+
+        result.IsCalculated.Should().BeTrue(string.Join("; ", result.Diagnostics.Select(d => d.Message)));
+        result.Schedule.Should().HaveCount(360);
+        result.Schedule[0].EffectiveInterest.Should().Be(15.00m);
+        result.Schedule[^1].OpeningCarryingAmount.Should().Be(999.85m);
+        result.Schedule[^1].EffectiveInterest.Should().Be(15.15m);
+        result.TotalAmortization.Should().Be(10m);
     }
 
     [Theory]
@@ -232,7 +293,6 @@ public sealed class ArrangementFinancialsTests
     [InlineData("UYW", 4)]
     public void An_ordinary_long_loan_closes_within_rounding_in_every_currency(string currency, int decimals)
     {
-        // 12% for 30 years drifts 15, 12 and 7 minor units; the limit is 31.
         var result = LongLoan(currency, 12m, 30);
 
         result.IsCalculated.Should().BeTrue(string.Join("; ", result.Diagnostics.Select(d => d.Message)));
