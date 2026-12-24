@@ -78,6 +78,9 @@ public sealed class IntercompanyBalanceConfirmationService(IIntercompanyBalanceC
         await RequireBookAsync(tenant, company, ledgerBookId, ct).ConfigureAwait(false);
         var confirmations = new List<IntercompanyBalanceConfirmationDto>();
         var findings = new List<IntercompanyBalanceConfirmationFindingDto>();
+        // The selected book is one side of every pair. Each book's schedule is read once for the whole summary;
+        // a posting that lands during the summary is reported by the next one.
+        var scheduled = new Dictionary<(string? Company, Guid Book), IntercompanyBalanceScheduleDto>();
         foreach (var arrangement in (await profileStore.ListAsync(tenant, ct: ct).ConfigureAwait(false)).OrderBy(item => item.ArrangementId))
         {
             var profile = await EffectiveProfileAsync(tenant, arrangement.ArrangementId, asOf, ct).ConfigureAwait(false);
@@ -89,7 +92,7 @@ public sealed class IntercompanyBalanceConfirmationService(IIntercompanyBalanceC
             string? digest = null;
             try
             {
-                var pair = await PairAsync(tenant, company, profile, asOf, ct).ConfigureAwait(false);
+                var pair = await PairAsync(tenant, company, profile, asOf, scheduled, ct).ConfigureAwait(false);
                 digest = IntercompanyBalanceConfirmationRules.Digest(arrangement.ArrangementId, asOf, pair.One, pair.Two);
             }
             catch (Exception error) when (error is InvalidOperationException or UnauthorizedAccessException or KeyNotFoundException)
@@ -113,13 +116,14 @@ public sealed class IntercompanyBalanceConfirmationService(IIntercompanyBalanceC
     {
         var profile = await EffectiveProfileAsync(tenant, arrangementId, asOf, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"No approved accounting profile revision is in effect on {asOf:yyyy-MM-dd}.");
-        return await PairAsync(tenant, company, profile, asOf, ct).ConfigureAwait(false);
+        return await PairAsync(tenant, company, profile, asOf, [], ct).ConfigureAwait(false);
     }
 
-    private async Task<Pair> PairAsync(string tenant, string? company, ResolvedIntercompanyAccountingArrangementDto profile, DateOnly asOf, CancellationToken ct)
+    private async Task<Pair> PairAsync(string tenant, string? company, ResolvedIntercompanyAccountingArrangementDto profile, DateOnly asOf,
+        Dictionary<(string? Company, Guid Book), IntercompanyBalanceScheduleDto> scheduled, CancellationToken ct)
     {
-        var (one, oneCompany) = await SideAsync(tenant, company, profile, profile.PartyOneEntityId, profile.PartyTwoEntityId, asOf, ct).ConfigureAwait(false);
-        var (two, twoCompany) = await SideAsync(tenant, company, profile, profile.PartyTwoEntityId, profile.PartyOneEntityId, asOf, ct).ConfigureAwait(false);
+        var (one, oneCompany) = await SideAsync(tenant, company, profile, profile.PartyOneEntityId, profile.PartyTwoEntityId, asOf, scheduled, ct).ConfigureAwait(false);
+        var (two, twoCompany) = await SideAsync(tenant, company, profile, profile.PartyTwoEntityId, profile.PartyOneEntityId, asOf, scheduled, ct).ConfigureAwait(false);
         // The caller must hold at least one side; the approved profile is what authorizes reading the other.
         if (!SameCompany(oneCompany, company) && !SameCompany(twoCompany, company))
             throw new UnauthorizedAccessException("Neither ledger book of this agreement is in the current company.");
@@ -129,12 +133,14 @@ public sealed class IntercompanyBalanceConfirmationService(IIntercompanyBalanceC
     // One side's posted due-to/due-from for this profile and counterparty, summed from its own book's schedule, read in
     // the scope of the company that owns that book. Only the totals, journal identities and schedule hash are retained.
     private async Task<(IntercompanyBalanceConfirmationSideDto Side, string? Company)> SideAsync(string tenant, string? company,
-        ResolvedIntercompanyAccountingArrangementDto profile, Guid entity, Guid counterparty, DateOnly asOf, CancellationToken ct)
+        ResolvedIntercompanyAccountingArrangementDto profile, Guid entity, Guid counterparty, DateOnly asOf,
+        Dictionary<(string? Company, Guid Book), IntercompanyBalanceScheduleDto> scheduled, CancellationToken ct)
     {
         var book = profile.PartyMappings.SingleOrDefault(map => map.EntityId == entity)?.LedgerBookId
             ?? throw new InvalidOperationException("The approved profile does not map a ledger book for each party.");
         var (record, owningCompany) = await TenantBookAsync(tenant, company, book, ct).ConfigureAwait(false);
-        var schedule = await schedules.GetAsync(tenant, owningCompany, null, book, asOf, ct).ConfigureAwait(false);
+        if (!scheduled.TryGetValue((owningCompany, book), out var schedule))
+            scheduled[(owningCompany, book)] = schedule = await schedules.GetAsync(tenant, owningCompany, null, book, asOf, ct).ConfigureAwait(false);
         if (!schedule.Available)
             throw new InvalidOperationException($"The balance schedule for book {book:D} is unavailable.");
         var rows = schedule.Rows.Where(row => row.LedgerBookId == book && row.AccountingArrangementId == profile.ArrangementId
