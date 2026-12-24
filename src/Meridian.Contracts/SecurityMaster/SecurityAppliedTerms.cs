@@ -123,6 +123,16 @@ public static class SecurityReplayTerms
                 : null;
     }
 
+    /// <summary>The same assumption for a caller that has only a resolver.</summary>
+    public static async Task<Guid?> FindAssumedOwnerAsync(
+        ISecurityResolver resolver, string ticker, AppliedOn through, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(resolver);
+        return await resolver.FindClaimWindowsAsync(SecurityIdentifierKind.Ticker, ticker, ct).ConfigureAwait(false) is { } windows
+            ? SecurityIdentityClaims.RecordedOnlyAfter(windows, through.Instant)?.Claim.SecurityId
+            : null;
+    }
+
     /// <summary>
     /// Settles what <paramref name="symbol"/> was, from the two lookups every replay path makes.
     /// </summary>

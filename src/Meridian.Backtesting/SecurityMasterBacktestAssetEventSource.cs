@@ -24,23 +24,22 @@ public sealed class SecurityMasterBacktestAssetEventSource(
 
     private async Task<Guid?> ResolveAsync(string symbol, DateTimeOffset at, DateOnly through, CancellationToken ct)
     {
-        var detail = await identityQuery.GetByIdentifierAsync(SecurityIdentifierKind.Ticker, symbol, null, ct, at).ConfigureAwait(false);
-        if (detail is not null)
-            return detail.SecurityId;
-
-        // Nothing was recorded by the opening date. The owner is still known, so its stored actions apply:
-        // the opening owner first, else the only one the engine would bind for the window.
+        // The same order as SecurityReplayTerms.ResolveAsync, so the actions are those of the security the engine
+        // binds. A point lookup can name another one: on a day nobody held the ticker, it answers with a later holder.
         var start = new AppliedOn(at);
         var end = new AppliedOn(new DateTimeOffset(through, TimeOnly.MaxValue, TimeSpan.Zero));
-        if (await SecurityReplayTerms.FindSoleOwnerAsync(identityQuery, symbol, start, start, ct).ConfigureAwait(false) is { } opening)
-            return opening.SecurityId;
-        var owners = await identityQuery.FindTickerOwnersAsync(symbol, start.Instant, end.Instant, ct).ConfigureAwait(false);
-        return owners switch
+        switch (await identityQuery.FindTickerOwnersAsync(symbol, start.Instant, end.Instant, ct).ConfigureAwait(false))
         {
-            [var only] => only.SecurityId,
-            { Count: 0 } => (await SecurityReplayTerms.FindAssumedOwnerAsync(identityQuery, symbol, end, ct).ConfigureAwait(false))?.Owner.SecurityId,
-            _ => null
-        };
+            case null:
+                return (await identityQuery.GetByIdentifierAsync(SecurityIdentifierKind.Ticker, symbol, null, ct, at).ConfigureAwait(false))?.SecurityId;
+            case [var only]:
+                return only.SecurityId;
+            case []:
+                return (await SecurityReplayTerms.FindAssumedOwnerAsync(identityQuery, symbol, end, ct).ConfigureAwait(false))?.Owner.SecurityId;
+            default:
+                // The engine refuses such a window; other callers get the actions of the opening holding.
+                return (await SecurityReplayTerms.FindSoleOwnerAsync(identityQuery, symbol, start, start, ct).ConfigureAwait(false))?.SecurityId;
+        }
     }
 
     // Bind the initial holding once. A later owner of the ticker must never supply

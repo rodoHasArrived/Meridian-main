@@ -142,6 +142,10 @@ public sealed class CorporateActionAdjustmentService : ICorporateActionAdjustmen
                 AsOfUtc: effectiveThroughUtc),
             ct).ConfigureAwait(false);
 
+        // Loaded after the replay: the engine then assumes the only security ever recorded with the ticker.
+        if (securityId is null && !information.RecordedThroughUtc.HasValue)
+            securityId = await SecurityReplayTerms.FindAssumedOwnerAsync(_resolver, ticker, new(effectiveThroughUtc), ct).ConfigureAwait(false);
+
         if (securityId is null)
         {
             if (information.RecordedThroughUtc.HasValue)

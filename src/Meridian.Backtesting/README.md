@@ -142,9 +142,10 @@ optional arguments for existing compiled callers.
 `AddMeridianBacktesting` composes `CorporateActionAdjustmentService` from the corporate-action
 query and resolver when no adjustment service is registered, retaining adjusted-price support
 across browser, CLI and WPF hosts. Identity and corporate-action queries also enable the broader
-automatic portfolio-event source. The factory retains `SecurityMasterAssetEventSource` as the
-narrow explicit opt-in compatibility source; request policy selects one population path before
-replay. An unavailable Security Master remains visible in the run's bias disclosure.
+automatic portfolio-event source, which serves explicit population too, so both bind the security the
+engine does. `SecurityMasterAssetEventSource` remains for hosts that register only a resolver; request policy
+selects one population path before replay. An unavailable Security Master remains visible in the run's bias
+disclosure.
 
 ## Key folders and files
 
@@ -730,10 +731,12 @@ and 365-day convention.
 - `PopulateAssetEventsFromSecurityMaster = true` selects the explicit compatibility path instead
   of broad automatic loading. A supplied `AssetEvents` list, including an empty list, takes
   precedence. Without that list, the path requires `AdjustForCorporateActions = false` and a
-  configured source. Its `SecurityMasterAssetEventSource` uses the same economic rules as the
-  automatic source. Selecting this path never also calls the broad source.
-- Both paths bind tickers at the start of the window and follow confirmed renames using as-of
-  successor details. Later reuse of a ticker does not transfer the original holding. The engine
+  configured source. It uses the automatic source when the host has an identity query service, else
+  `SecurityMasterAssetEventSource`, which has the same economic rules. Selecting this path never loads the
+  events twice.
+- Both paths bind the ticker's owner in the window, as the engine does, and follow confirmed renames using as-of
+  successor details. A reader that cannot list owners is asked who held the ticker at the start of the window.
+  Later reuse of a ticker does not transfer the original holding. The engine
   still refuses a window with multiple proven owners of one price stream and requires
   historical data for successor symbols. Missing
   successor data or unsupported actions stop replay with an action-specific diagnostic.

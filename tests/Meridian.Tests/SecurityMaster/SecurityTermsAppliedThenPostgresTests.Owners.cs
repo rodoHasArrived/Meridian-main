@@ -45,6 +45,26 @@ public sealed partial class SecurityTermsAppliedThenPostgresTests
         (await _query.FindMergedSecurityIdsAsync(Guid.NewGuid())).Should().BeEmpty();
     }
 
+    [SecurityMasterDatabaseFact]
+    public async Task RunStartingBeforeTheOwnersTicker_DoesNotApplyALaterHoldersSplit()
+    {
+        var symbol = "OG" + _tag;
+        // Both are recorded before the run starts, so the opening-day lookup can find the later holder.
+        var start = new DateTimeOffset(AfterLoad, TimeOnly.MinValue, TimeSpan.Zero);
+        var owner = Guid.NewGuid();
+        await _writer.CreateAsync(new CreateSecurityRequest(owner, "Equity", Common(symbol, null), JsonSerializer.SerializeToElement(new { shareClass = "Common" }),
+            [new(SecurityIdentifierKind.InternalCode, owner.ToString("N"), true, Listed), new(SecurityIdentifierKind.Ticker, symbol, false, start.AddDays(1), start.AddDays(2))],
+            Listed, "test", "steward", null, null));
+        await _writer.DeactivateAsync(new(owner, 1, start.AddDays(90), "test", "steward", null, "delisted"));
+        var later = await CreateWithSecondaryTickerAsync("Equity", symbol, start.AddDays(60));
+        await StoreAsync(later, CorporateActionEventTypes.StockSplit, split: 4m, from: AfterLoad);
+
+        var result = await RunAsync(symbol, AfterLoad, 100m, quantity: 10);
+
+        Input(result).SecurityId.Should().Be(owner);
+        result.Snapshots[^1].Positions[symbol].Quantity.Should().Be(10);
+    }
+
     private Task StoreAsync(Guid id, string type, decimal? dividend = null, decimal? split = null, int day = 2, DateOnly? from = null) =>
         _events.AppendCorporateActionAsync(new CorporateActionDto(Guid.NewGuid(), id, type, (from ?? BeforeLoad).AddDays(day), (from ?? BeforeLoad).AddDays(day),
             dividend, "USD", split, null, null, null, null, null, null));

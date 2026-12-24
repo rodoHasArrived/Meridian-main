@@ -112,6 +112,18 @@ public sealed partial class ReplayTermsRecordedLaterTests
     }
 
     [Fact]
+    public async Task AdjustedPrices_UseTheSplitOfAnImportedSecurity()
+    {
+        WriteBars("LATE", 400m, splitOn: SplitDay, after: 100m);
+        var master = new FakeSecurityMaster();
+        var id = master.Add("LATE");
+        master.WithAction(id, CorporateActionEventTypes.StockSplit, SplitDay, splitRatio: 4m)
+            .RecordedOn(id, Loaded, (Loaded, "Equity", new { }, null)).TickerDated(id, Loaded);
+
+        (await AdjustedClosesAsync(master, "LATE")).Should().HaveCount(5).And.OnlyContain(close => close == 100m);
+    }
+
+    [Fact]
     public async Task FixedRecordCutoff_IsRefused_WhenAMergedDuplicateHasActions()
     {
         WriteBars("DUPE", 100m);
@@ -135,6 +147,43 @@ public sealed partial class ReplayTermsRecordedLaterTests
 
         strategy.WarmupDates.Should().StartWith(From);
         result.BiasDisclosure!.Items.Single(item => item.Code == "warm-up").Detail.Should().NotContain("named another security");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RunStartingBeforeTheOwnersTicker_NeverAppliesALaterHoldersActions(bool explicitPopulation)
+    {
+        WriteBars("GAP", 100m);
+        var master = new FakeSecurityMaster();
+        var owner = master.Add("GAP", status: SecurityStatusDto.Inactive, endedAt: new DateOnly(2020, 12, 1));
+        master.TickerDated(owner, From.AddDays(1), to: From.AddDays(3));
+        var later = master.AddClaimant("GAP");
+        master.TickerDated(later, new DateOnly(2020, 10, 30));
+        master.WithAction(later, CorporateActionEventTypes.StockSplit, SplitDay, splitRatio: 4m)
+            .WithAction(owner, CorporateActionEventTypes.Dividend, new DateOnly(2020, 8, 29), cashPerShare: 1m);
+
+        var result = await RunHostAsync(master, "GAP", 10, explicitPopulation: explicitPopulation);
+
+        result.EngineMetadata!.InputCoverage!.SecurityInputs!.Single().SecurityId.Should().Be(owner);
+        result.Snapshots[^1].Positions["GAP"].Quantity.Should().Be(10, "the split is another security's");
+        result.CashFlows.OfType<AssetEventCashFlow>().Should().ContainSingle(flow => flow.Amount == 10m);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ImportedDividend_IsPaid_InBothPopulationModes(bool explicitPopulation)
+    {
+        WriteBars("PAYS", 100m);
+        var master = new FakeSecurityMaster();
+        var id = master.Add("PAYS");
+        master.WithAction(id, CorporateActionEventTypes.Dividend, SplitDay, cashPerShare: 5m)
+            .RecordedOn(id, Loaded, (Loaded, "Equity", new { }, null)).TickerDated(id, Loaded);
+
+        var result = await RunHostAsync(master, "PAYS", 1_000, explicitPopulation: explicitPopulation);
+
+        result.Snapshots[^1].Cash.Should().Be(2_000_000m - 1_000m * result.Fills.Single().FillPrice + 5_000m);
     }
 
     private async Task<List<decimal>> AdjustedClosesAsync(FakeSecurityMaster master, string symbol)
