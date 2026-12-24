@@ -206,8 +206,8 @@ describe("WatchlistScreen", () => {
   it("keeps unknown age and missing quotes visible on a connected stream", async () => {
     const frame = { ...snapshot, count: 1, quotes: [{ ...snapshot.quotes[0], timestamp: "" }] };
     const channel = vi.spyOn(stream, "useQuotesStream").mockImplementation((subscribed) => subscribed.length
-      ? { healthy: true, snapshot: frame }
-      : { healthy: false, snapshot: null });
+      ? { healthy: true, framesCurrent: true, receivedAt: 0, snapshot: frame }
+      : { healthy: false, framesCurrent: false, receivedAt: null, snapshot: null });
     try {
       renderWithRouter(<WatchlistScreen />, { initialEntries: ["/data/quotes?view=watchlist"] });
       await screen.findByText("Quotes for 1 of 2 symbols · 1 age unknown", undefined, fullSuiteTimeout);

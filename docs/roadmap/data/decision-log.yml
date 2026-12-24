@@ -724,3 +724,84 @@ decisions:
       recovery drill are the implementation's proposed acceptance terms. The decision sets up no
       archive, accepts no recovery drill, changes no recovery objective and certifies no release.
     related_roadmap_items: []
+  - id: DEC-ENTITY-MASTER-001
+    title: Accept ADR-033 and the entity-master adoption answers; register W12-ENTMASTER-001
+    status: accepted
+    decided_on: 2026-12-24
+    owner_lane: Accounting and Ledger
+    summary: >-
+      Recorded on the repository owner's instruction of 2026-12-24 to implement the 2026-12-23
+      intercompany and entity proposals. ADR-033 (entity master as a separate bounded context) is
+      accepted. The adoption plan's open questions are answered: an OTC agreement without an LEI is
+      reported in an explicit unlinked bucket of counterparty exposure rather than blocked, and a
+      merger-derived entity-master link is always confirmed by someone other than its proposer, with
+      an independent reviewer under the Institutional governance profile. W12-ENTMASTER-001 is
+      registered as in_progress for stages 1 and 2 of the plan. Identity is linked, never merged:
+      posting, consolidation and intercompany controls keep keying on fund-structure entity ids and
+      no posting transaction reads the entity master. The decision changes no existing row's rank,
+      status, dependency or acceptance, weakens no review, posting or authorization control, and
+      grants no release authority.
+    related_roadmap_items:
+      - W12-ENTMASTER-001
+      - W12-ENTITY-001
+  - id: DEC-IC-SETTLE-001
+    title: Bring governed intercompany settlement and netting into scope; register W12-ICSETTLE-001
+    status: accepted
+    decided_on: 2026-12-24
+    owner_lane: Accounting and Ledger
+    summary: >-
+      Recorded on the repository owner's instruction of 2026-12-24. A settlement instruction names
+      an approved accounting profile, both books, an as-of date and an amount in the agreement
+      currency, pins the latest confirmed balance confirmation for the pair, and is proposed by one
+      operator and approved by another. Approval creates one balanced ordinary journal draft per
+      side through the existing review path; nothing is submitted, approved or posted
+      automatically, and drafting is refused when the pinned balances have moved. A netting run
+      over one tenant's confirmed pairs, each explicitly opted into netting, proposes settlement
+      instructions that net to zero and refuses the whole run when any pair is unconfirmed or
+      changed. Cross-currency settlement, FX realisation and bank or treasury integration are not
+      brought into scope. W12-ICSETTLE-001 is registered as in_progress. The decision changes no
+      existing row's rank, status, dependency or acceptance, weakens no review, posting or
+      authorization control, and grants no release authority.
+    related_roadmap_items:
+      - W12-ICSETTLE-001
+      - W12-ICCONFIRM-001
+  - id: DEC-CONSOL-MAJORITY-001
+    title: Consolidate majority-owned members in full under rule w10-v5
+    status: accepted
+    decided_on: 2026-12-24
+    owner_lane: Accounting and Ledger
+    summary: >-
+      Recorded on the repository owner's instruction of 2026-12-24. The 2026-12-23 proposal asked
+      for partial ownership "eliminating the owned share"; under full consolidation a controlled
+      subsidiary's intercompany balances and income are eliminated at 100%, so the rule does not
+      scale eliminations by ownership. Rule w10-v5 is w10-v4 plus direct members owned above 50%,
+      consolidated in full. Entities owned at 50% or less stay outside the perimeter. Each
+      member's other holders are retained as ownership evidence, so a change to any holder's share
+      stales a reviewed draft, and oversubscribed or duplicate claims are refused. Indirect
+      ownership, investment and equity elimination and noncontrolling-interest allocation are not
+      brought into scope. w10-v1 to w10-v4 are unchanged. The decision attaches to W10-CONSOL-001,
+      changes no row's rank, status or acceptance, weakens no review, posting or authorization
+      control, and grants no release authority.
+    related_roadmap_items:
+      - W10-CONSOL-001
+  - id: DEC-IC-FLOAT-002
+    title: Bound floating intercompany interest with a declared index floor and cap under rule intercompany-accrual-v4; register W12-ICBOUND-001
+    status: accepted
+    decided_on: 2026-12-24
+    owner_lane: Accounting and Ledger
+    summary: >-
+      Recorded on the repository owner's instruction of 2026-12-24, as the first slice of the
+      remaining intercompany term gaps. A floating loan may declare an index floor and an index
+      cap as annual decimal fractions between -1 and 1, with the floor no higher than the cap. Each
+      period's approved fixing is held inside those bounds before the declared spread is added, and
+      the pin retains the published fixing and the bounds applied. A window with a bounded floating
+      version is computed under the new rule intercompany-accrual-v4; floating windows without a
+      bound stay intercompany-accrual-v2 and fixed windows stay v1. Fixed-rate loans cannot declare
+      a bound. Guarantee fees, percentage, commitment and utilisation fees, and averaged or
+      in-arrears rates are not brought into scope; guarantees remain disclosure-only.
+      W12-ICBOUND-001 is registered as in_progress. The decision changes no existing row's rank,
+      status, dependency or acceptance, weakens no review, posting or authorization control, and
+      grants no release authority.
+    related_roadmap_items:
+      - W12-ICBOUND-001
+      - W12-ICFLOAT-001

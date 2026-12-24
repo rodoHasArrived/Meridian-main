@@ -37,6 +37,23 @@ services:
       - meridian
 
   # ---------------------------------------------------------------------------
+  # Alertmanager - Alert Delivery (Optional)
+  # ---------------------------------------------------------------------------
+  # The default configuration delivers nowhere: alerts are visible at http://localhost:9093 only.
+  # Set ALERTMANAGER_CONFIG_FILE to a file with your own receiver to be notified.
+  alertmanager:
+    image: prom/alertmanager:latest
+    container_name: meridian-alertmanager
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:9093:9093"
+    volumes:
+      - ${ALERTMANAGER_CONFIG_FILE:-../monitoring/alertmanager.yml}:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager-data:/alertmanager
+    networks:
+      - meridian-network
+
+  # ---------------------------------------------------------------------------
   # Grafana - Metrics Visualization (Optional)
   # ---------------------------------------------------------------------------
   grafana:
@@ -63,4 +80,5 @@ services:
 
 volumes:
   prometheus-data:
+  alertmanager-data:
   grafana-data:

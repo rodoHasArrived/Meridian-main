@@ -191,7 +191,7 @@ public sealed class ConsolidationGovernedServiceTests
             new(ConsolidationService.RuleId, AccountingTreatmentKindDto.ConsolidationElimination, version,
                 RequiresEvidence: true, RequiresApproval: true, AllowsAutoPosting: false)
         };
-        if (version == "w10-v4" && includeIncomeRule)
+        if (version is "w10-v4" or "w10-v5" && includeIncomeRule)
             rules.Add(new(ConsolidationService.RevenueExpenseRuleId, AccountingTreatmentKindDto.ConsolidationElimination, version,
                 RequiresEvidence: true, RequiresApproval: true, AllowsAutoPosting: false));
         await fixture.Policies.CreatePolicyAsync(new(AccountingBasisKindDto.Primary, "governed-test", version,

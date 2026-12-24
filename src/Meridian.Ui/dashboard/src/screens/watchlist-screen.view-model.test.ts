@@ -478,7 +478,7 @@ describe("watchlist-screen view model", () => {
     const cancelled = { ...quote, lastPrice: null, lastSize: null, lastTradeTimestamp: null };
     const snapshot = { timestamp: "2026-05-09T01:00:05.0000002Z", count: 1, quotes: [cancelled] };
     const channel = vi.spyOn(stream, "useQuotesStream").mockImplementation((subscribed) => subscribed.length
-      ? { healthy: true, snapshot } : { healthy: false, snapshot: null });
+      ? { healthy: true, framesCurrent: true, receivedAt: 0, snapshot } : { healthy: false, framesCurrent: false, receivedAt: null, snapshot: null });
     const api = createWatchlistApi();
     api.getSymbols = vi.fn().mockResolvedValue([symbols[1]]);
     api.getLiveQuotesSnapshot = vi.fn().mockResolvedValue({ timestamp: "2026-05-09T01:00:05.0000001Z", quotes: [quote] });
@@ -497,7 +497,7 @@ describe("watchlist-screen view model", () => {
   it("ages silent stream observations without polling, rejects late HTTP and recovers through a stale filter", async () => {
     vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
     vi.setSystemTime(new Date(quote.timestamp));
-    const channel = vi.spyOn(stream, "useQuotesStream").mockReturnValue({ healthy: false, snapshot: null });
+    const channel = vi.spyOn(stream, "useQuotesStream").mockReturnValue({ healthy: false, framesCurrent: false, receivedAt: null, snapshot: null });
     const pending = deferred<{ quotes: QuotesSnapshotItem[] }>();
     const api = createWatchlistApi();
     api.getSymbols = vi.fn().mockResolvedValue([symbols[1]]);
@@ -507,7 +507,7 @@ describe("watchlist-screen view model", () => {
     try {
       await act(async () => {});
       expect(api.getLiveQuotesSnapshot).toHaveBeenCalledTimes(1);
-      channel.mockReturnValue({ healthy: true, snapshot: { timestamp: quote.timestamp, count: 1, quotes: [quote] } });
+      channel.mockReturnValue({ healthy: true, framesCurrent: true, receivedAt: 0, snapshot: { timestamp: quote.timestamp, count: 1, quotes: [quote] } });
       rerender();
       await act(async () => {
         pending.resolve({ quotes: [] });
@@ -546,8 +546,8 @@ describe("watchlist-screen view model", () => {
     async (snapshot) => {
       const malformed = snapshot as unknown as QuotesSnapshotResponse;
       const channel = vi.spyOn(stream, "useQuotesStream").mockImplementation((subscribed) => subscribed.length
-        ? { healthy: true, snapshot: malformed }
-        : { healthy: false, snapshot: null });
+        ? { healthy: true, framesCurrent: true, receivedAt: 0, snapshot: malformed }
+        : { healthy: false, framesCurrent: false, receivedAt: null, snapshot: null });
       const api = createWatchlistApi();
       api.getLiveQuotesSnapshot = vi.fn().mockResolvedValueOnce(malformed).mockResolvedValue({ quotes: [quote] });
       const { result, unmount } = renderHook(() => useWatchlistScreenViewModel(api));
@@ -572,8 +572,8 @@ describe("watchlist-screen view model", () => {
     const frameA = { timestamp: quote.timestamp, count: 1, quotes: [quote] };
     const frameB = { ...frameA, quotes: [{ ...quote, symbol: "MSFT" }] };
     const channel = vi.spyOn(stream, "useQuotesStream").mockImplementation(([symbol]) => symbol
-      ? { healthy: true, snapshot: symbol === "AAPL" ? frameA : frameB }
-      : { healthy: false, snapshot: null });
+      ? { healthy: true, framesCurrent: true, receivedAt: 0, snapshot: symbol === "AAPL" ? frameA : frameB }
+      : { healthy: false, framesCurrent: false, receivedAt: null, snapshot: null });
     const first = deferred<{ quotes: QuotesSnapshotItem[] }>();
     const replacement = deferred<{ timestamp?: string; quotes: QuotesSnapshotItem[] }>();
     const api = createWatchlistApi();
