@@ -849,6 +849,17 @@ public sealed class ProviderInstitutionRelationshipTests : IDisposable
         created.InstitutionId.Should().Be("First Prime");
     }
 
+    [Fact]
+    public async Task ConnectionListingSeveralAccounts_ReachesEachOfThem()
+    {
+        var store = await SaveAsync([Gateway() with { Accounts = [new("U-100"), new("U-200")] }, Statements()], []);
+
+        var relationship = (await Service(store).GetRelationshipsForTenantAsync(Tenant)).Should().ContainSingle().Subject;
+
+        relationship.ExternalAccounts.Select(account => (account.ExternalAccountId, string.Join(',', account.ConnectionIds.Order())))
+            .Should().Equal(("U-100", "ib-flex,ib-gateway"), ("U-200", "ib-gateway"));
+    }
+
     // ---- Helpers ----
 
     private static SameInstitutionFailoverOutcome Outcome(ProviderConnectionConfig primary, ProviderConnectionConfig backup)

@@ -50,6 +50,27 @@ public sealed class ProviderCredentialOwnershipEndpointsTests : IDisposable
         (await app.Services.GetRequiredService<IProviderCredentialStore>().ReadForProviderAsync("alpaca"))!.Get("KeyId").Should().Be("legacy-key");
     }
 
+    [Fact]
+    public async Task OwnedConnection_AccountList_IsSavedAndReturned_AndABadOneSaysWhy()
+    {
+        await using var app = await CreateAppAsync();
+        var http = app.GetTestClient();
+        var connection = new CreateProviderConnectionRequest("ib", "ibkr", "IB", "Brokerage", ExternalAccountId: "DU-1");
+
+        var refused = await http.PostAsJsonAsync("/api/provider-routing/connections",
+            new CreateOwnedProviderConnectionRequest(connection with { Accounts = [new("DU-2")] }, "paper"));
+        var saved = await http.PostAsync("/api/provider-routing/connections", new StringContent(
+            """{"connection":{"connectionId":"ib","providerFamilyId":"ibkr","displayName":"IB","connectionType":"Brokerage","externalAccountId":"DU-1","accounts":[{"externalAccountId":"DU-1"},{"externalAccountId":"DU-2","enabled":false}]},"environment":"paper"}""",
+            System.Text.Encoding.UTF8, "application/json"));
+
+        refused.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await refused.Content.ReadAsStringAsync()).Should().Contain("ConnectionAccountsInvalid").And.Contain("own external account");
+        saved.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await saved.Content.ReadFromJsonAsync<ProviderConnectionDto>())!.Accounts.Should()
+            .Equal(new ProviderConnectionAccountDto("DU-1"), new ProviderConnectionAccountDto("DU-2", Enabled: false));
+        Config.LoadRequired().ProviderConnections!.Connections!.Single().Accounts.Should().HaveCount(2);
+    }
+
     [Theory]
     [InlineData(false, true, true)]
     [InlineData(true, false, true)]
