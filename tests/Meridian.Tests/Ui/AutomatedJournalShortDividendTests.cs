@@ -28,6 +28,7 @@ public sealed class AutomatedJournalShortDividendTests
     private static readonly Guid LotRecordId = Guid.Parse("5d000000-0000-0000-0000-0000000000a1");
     private static readonly Guid SecurityId = Guid.Parse("5d000000-0000-0000-0000-0000000000c1");
     private static readonly Guid ActionId = Guid.Parse("5d000000-0000-0000-0000-0000000000d1");
+    private static readonly Guid SpecialActionId = Guid.Parse("5d000000-0000-0000-0000-0000000000d2");
     private static readonly DateOnly ExDate = new(2026, 7, 9);
     private static readonly DateOnly PayDate = new(2026, 7, 23);
     private static readonly DateTimeOffset DueAt = new(2026, 8, 1, 9, 0, 0, TimeSpan.Zero);
@@ -112,6 +113,89 @@ public sealed class AutomatedJournalShortDividendTests
         run.Blockers.Should().ContainSingle().Which.Should().Contain(reason);
     }
 
+    [Theory]
+    [InlineData(0.50, 0.50)]
+    [InlineData(0.10, 0.50)]
+    public async Task OneJournal_CannotClearARegularAndASpecialDividendPaidTogether(decimal special, decimal recorded)
+    {
+        var fixture = await CreateAsync([Regular(), Special(special)], ("short-account", -1_000m));
+        await fixture.Runner.RunShortCarryIntakeAsync(PaymentInLieu(1_000m, amountPerUnit: recorded));
+
+        var run = (await fixture.Worker.RunDueAsync(DueAt)).Runs.Should().ContainSingle().Subject;
+
+        run.State.Should().Be(AutomatedJournalScheduleStateDto.NeedsInvestigation);
+        run.NextPeriodId.Should().BeNull("one of the two payments is still unrecorded");
+        run.JournalEntryIds.Should().BeEmpty();
+        run.Blockers.Should().HaveCount(2).And.OnlyContain(blocker =>
+            blocker.Contains("USD 500.00 is recorded") && blocker.Contains(FormattableString.Invariant($"USD {500m + 1_000m * special:0.00} owed")));
+    }
+
+    [Theory]
+    [InlineData(0.50)]
+    [InlineData(0.10)]
+    public async Task AJournalForEachDividendPaidTogether_ClearsTheMonth(decimal special)
+    {
+        var fixture = await CreateAsync([Regular(), Special(special)], ("short-account", -1_000m));
+        await fixture.Runner.RunShortCarryIntakeAsync(PaymentInLieu(1_000m));
+        await fixture.Runner.RunShortCarryIntakeAsync(PaymentInLieu(1_000m, amountPerUnit: special, notice: "special-notice-xyz"));
+
+        var run = (await fixture.Worker.RunDueAsync(DueAt)).Runs.Should().ContainSingle().Subject;
+
+        run.State.Should().Be(AutomatedJournalScheduleStateDto.DraftReady, string.Join(" ", run.Blockers));
+        run.JournalEntryIds.Should().HaveCount(2, "the close waits for both journals");
+        run.NextPeriodId.Should().Be("2026-08");
+    }
+
+    [Fact]
+    public async Task OneDividendAcknowledgedAndTheOtherRecorded_ClearsTheMonth()
+    {
+        var fixture = await CreateAsync([Regular(), Special(0.10m)], ("short-account", -1_000m));
+        await fixture.Runner.RunShortCarryIntakeAsync(PaymentInLieu(1_000m));
+        await RearmAsync(fixture, new ShortDividendAcknowledgement(SpecialActionId, "short-account", "Waived by the lender", "evidence://lender/7", "controller", DueAt));
+
+        var run = (await fixture.Worker.RunDueAsync(DueAt)).Runs.Should().ContainSingle().Subject;
+
+        run.State.Should().Be(AutomatedJournalScheduleStateDto.DraftReady, string.Join(" ", run.Blockers));
+        run.JournalEntryIds.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task AJournalThatClearedOneMonth_CannotClearTheNext()
+    {
+        // July's and August's dividends are both paid on 31 August.
+        var payDate = new DateOnly(2026, 8, 31);
+        var august = Regular() with { CorpActId = Guid.NewGuid(), ExDate = new DateOnly(2026, 8, 10), RecordDate = new DateOnly(2026, 8, 10), PayDate = payDate };
+        var fixture = await CreateAsync([Regular() with { PayDate = payDate }, august], ("short-account", -1_000m));
+        await fixture.Runner.RunShortCarryIntakeAsync(PaymentInLieu(1_000m, payDate));
+        (await fixture.Worker.RunDueAsync(DueAt)).Runs.Single().NextPeriodId.Should().Be("2026-08");
+
+        var blocked = (await fixture.Worker.RunDueAsync(DueAt.AddMonths(1))).Runs.Should().ContainSingle().Subject;
+
+        blocked.State.Should().Be(AutomatedJournalScheduleStateDto.NeedsInvestigation, "August's own payment is not recorded");
+        blocked.NextPeriodId.Should().BeNull();
+
+        // Once it is, the two journals share the pay date and only August's counts.
+        await fixture.Runner.RunShortCarryIntakeAsync(PaymentInLieu(1_000m, payDate, notice: "august-notice", start: august.ExDate));
+        await RearmAsync(fixture);
+        var cleared = (await fixture.Worker.RunDueAsync(DueAt.AddMonths(1))).Runs.Should().ContainSingle().Subject;
+        cleared.State.Should().Be(AutomatedJournalScheduleStateDto.DraftReady, string.Join(" ", cleared.Blockers));
+        cleared.JournalEntryIds.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task ChargesQueuedForTwoMonthsWithOnePayDate_AreToldApartByTheExDateTheyStartOn()
+    {
+        var payDate = new DateOnly(2026, 8, 31);
+        var fixture = await CreateAsync([Regular() with { PayDate = payDate }], ("short-account", -1_000m));
+        await fixture.Runner.RunShortCarryIntakeAsync(PaymentInLieu(1_000m, payDate));
+        await fixture.Runner.RunShortCarryIntakeAsync(PaymentInLieu(1_000m, payDate, notice: "august-notice", start: new DateOnly(2026, 8, 10)));
+
+        var run = (await fixture.Worker.RunDueAsync(DueAt)).Runs.Should().ContainSingle().Subject;
+
+        run.State.Should().Be(AutomatedJournalScheduleStateDto.DraftReady, string.Join(" ", run.Blockers));
+        run.JournalEntryIds.Should().ContainSingle("the charge that starts on 10 August belongs to another dividend");
+    }
+
     [Fact]
     public async Task AnAcknowledgedPayment_ClearsTheMonthAndStaysInItsHistory()
     {
@@ -188,14 +272,24 @@ public sealed class AutomatedJournalShortDividendTests
         });
     }
 
-    private static RunShortCarryDraftIntakeRequest PaymentInLieu(decimal quantity, DateOnly? payDate = null)
+    private static RunShortCarryDraftIntakeRequest PaymentInLieu(
+        decimal quantity, DateOnly? payDate = null, decimal amountPerUnit = 0.50m, string notice = "dividend-notice-xyz", DateOnly? start = null)
         => new(Fund, BookId, "ops-user", new ShortCarryInstruction(
             LotRecordId, "short-lot-1", OpenLotDirection.Short, ShortCarryKind.PaymentInLieu,
-            ExDate, payDate ?? PayDate, quantity, ReferencePrice: null, AnnualRate: null, DaysPerYear: null,
-            AmountPerUnit: 0.50m, Currency: "USD", FunctionalCurrency: "USD", SourceEvidenceId: "dividend-notice-xyz"),
+            start ?? ExDate, payDate ?? PayDate, quantity, ReferencePrice: null, AnnualRate: null, DaysPerYear: null,
+            AmountPerUnit: amountPerUnit, Currency: "USD", FunctionalCurrency: "USD", SourceEvidenceId: notice),
             EntityId: "entity-alpha", TenantId: "tenant-alpha", CompanyId: "company-alpha");
 
-    private static async Task<Fixture> CreateAsync(params (string Account, decimal Quantity)[] holdings)
+    private static CorporateActionDto Regular()
+        => new(ActionId, SecurityId, CorporateActionEventTypes.Dividend, ExDate, PayDate, 0.50m, "USD",
+            null, null, null, null, null, null, null, RecordDate: ExDate);
+
+    private static CorporateActionDto Special(decimal amountPerShare)
+        => Regular() with { CorpActId = SpecialActionId, DividendPerShare = amountPerShare };
+
+    private static Task<Fixture> CreateAsync(params (string Account, decimal Quantity)[] holdings) => CreateAsync([Regular()], holdings);
+
+    private static async Task<Fixture> CreateAsync(CorporateActionDto[] dividends, params (string Account, decimal Quantity)[] holdings)
     {
         var configurationStore = new InMemoryAccountingConfigurationStore();
         await configurationStore.SaveAsync(new AccountingConfigurationWorkspaceDto(
@@ -221,11 +315,7 @@ public sealed class AutomatedJournalShortDividendTests
             .Returns(new[] { ShortLot() });
 
         var securityMaster = Substitute.For<ISecurityMasterQueryService>();
-        securityMaster.GetCorporateActionsAsync(SecurityId, Arg.Any<CancellationToken>()).Returns(new[]
-        {
-            new CorporateActionDto(ActionId, SecurityId, CorporateActionEventTypes.Dividend, ExDate, PayDate, 0.50m, "USD",
-                null, null, null, null, null, null, null, RecordDate: ExDate)
-        });
+        securityMaster.GetCorporateActionsAsync(SecurityId, Arg.Any<CancellationToken>()).Returns(dividends);
         securityMaster.GetByIdAsOfAsync(SecurityId, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>()).Returns(
             new SecurityDetailDto(SecurityId, "Equity", SecurityStatusDto.Active, "XYZ Corp", "USD",
                 JsonSerializer.SerializeToElement(new { primaryListingMic = "XNYS" }), JsonSerializer.SerializeToElement(new { }),
@@ -268,13 +358,13 @@ public sealed class AutomatedJournalShortDividendTests
         AutomatedJournalScheduledWorker Worker, AutomatedJournalIntakeRunner Runner, InMemoryAutomatedJournalScheduleStore Store,
         ManualJournalEntryWorkbenchService Workbench);
 
-    /// <summary>Each account's holding in the snapshot of the evening before the ex-date.</summary>
+    /// <summary>Each account's holding in the snapshot of the evening of the month's 8th, before its ex-date.</summary>
     private sealed class Holdings((string Account, decimal Quantity)[] holdings) : IAutomatedJournalDividendPositionResolver
     {
         public Task<AutomatedJournalDividendPositionResolution> ResolveAsync(
             AutomatedJournalScheduleWorkItem workItem, DateTimeOffset evaluatedAtUtc, CancellationToken ct = default)
         {
-            var asOf = new DateTimeOffset(2026, 7, 8, 20, 0, 0, TimeSpan.Zero);
+            var asOf = new DateTimeOffset(workItem.PeriodStart.AddDays(7).ToDateTime(new TimeOnly(20, 0)), TimeSpan.Zero);
             var evidence = new JournalEvidenceReference("snapshot-2026-07-08", "evidence://position-snapshots/2026-07-08",
                 "position-snapshot", "position-snapshot-store", asOf, "automated-journal", "short-account");
             return Task.FromResult(new AutomatedJournalDividendPositionResolution(

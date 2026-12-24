@@ -30,6 +30,8 @@ public sealed partial class AutomatedJournalIntakeRunner
     /// <summary>
     /// Clears a payment in lieu that is already recorded as a short-carry journal, or that an operator
     /// acknowledged on the schedule. Anything else stays open, so the month cannot finish without it.
+    /// A journal pays for one dividend only. Dividends that one account owes on one security and pay date
+    /// are therefore compared with their journals as one total, and no journal is counted twice.
     /// </summary>
     private async Task<(IReadOnlyList<AutomatedJournalEventProductionSkip> Skips, IReadOnlyList<Guid> JournalEntryIds)>
         ResolvePaymentsInLieuAsync(
@@ -40,52 +42,77 @@ public sealed partial class AutomatedJournalIntakeRunner
         if (!skips.Any(static skip => skip.PaymentInLieu is not null))
             return (skips, []);
 
-        var charges = await ListPaymentInLieuChargesAsync(request, ct).ConfigureAwait(false);
-        var resolved = new List<AutomatedJournalEventProductionSkip>(skips.Count);
-        var journalEntryIds = new List<Guid>();
-        foreach (var skip in skips)
+        var resolved = skips.ToArray();
+        var unacknowledged = new List<(int Index, ShortDividendObligation Owed)>();
+        for (var index = 0; index < skips.Count; index++)
         {
-            if (skip.PaymentInLieu is not { } owed)
-            {
-                resolved.Add(skip);
+            if (skips[index].PaymentInLieu is not { } owed)
                 continue;
-            }
-
             if (request.ShortDividendAcknowledgements.FirstOrDefault(item => item.CorporateActionId == owed.CorporateActionId
                     && SameAccount(item.FinancialAccountId, owed.FinancialAccountId)) is { } acknowledged)
             {
-                resolved.Add(skip with
+                resolved[index] = skips[index] with
                 {
                     IsInformational = true,
-                    Reason = $"{skip.Reason} Acknowledged by {acknowledged.AcknowledgedBy} at {acknowledged.AcknowledgedAtUtc?.ToUniversalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)}Z: {acknowledged.Reason} ({acknowledged.EvidenceReference})."
-                });
+                    Reason = $"{skips[index].Reason} Acknowledged by {acknowledged.AcknowledgedBy} at {acknowledged.AcknowledgedAtUtc?.ToUniversalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)}Z: {acknowledged.Reason} ({acknowledged.EvidenceReference})."
+                };
                 continue;
             }
 
-            var sameDividend = charges.Where(charge => charge.Settles(owed)).ToArray();
-            var matched = sameDividend.Where(charge => SameAccount(charge.FinancialAccountId, owed.FinancialAccountId)).ToArray();
-            // A lot without an account can only be read as this account's when no other account is short too.
-            if (matched.Length == 0 && skips.Count(other => other.PaymentInLieu?.CorporateActionId == owed.CorporateActionId) == 1)
-                matched = sameDividend.Where(static charge => charge.FinancialAccountId is null).ToArray();
-            var recorded = matched.Sum(static charge => charge.Amount);
-            // Each lot's charge is rounded on its own, so each may differ from the total by one minor unit.
-            if (matched.Length > 0 && owed.Amount is { } amount
-                && string.Equals(owed.Currency, request.Currency.Trim(), StringComparison.OrdinalIgnoreCase)
-                && Math.Abs(recorded - amount) <= matched.Length * new decimal(1, 0, 0, false, (byte)CurrencyMinorUnits.GetPrecision(owed.Currency!)))
-            {
-                journalEntryIds.AddRange(matched.Select(static charge => charge.JournalEntryId));
-                resolved.Add(skip with { IsInformational = true, Reason = $"{skip.Reason} It is recorded by {matched.Length} short-carry journal(s)." });
-                continue;
-            }
-
-            var shortfall = matched.Length == 0 ? "" : $" {ShortDividendObligation.Money(request.Currency.Trim().ToUpperInvariant(), recorded)} is recorded by short-carry journals so far.";
-            resolved.Add(skip with
-            {
-                Reason = $"{skip.Reason}{shortfall} Record it through the short-carry intake with the pay date as its accrual end, or acknowledge corporate action {owed.CorporateActionId:D} on this schedule, then re-arm the schedule."
-            });
+            unacknowledged.Add((index, owed));
         }
 
-        return (resolved, journalEntryIds.Distinct().ToArray());
+        var currency = request.Currency.Trim().ToUpperInvariant();
+        var charges = await ListPaymentInLieuChargesAsync(request, ct).ConfigureAwait(false);
+        var counted = request.OtherPeriodJournalEntryIds.ToHashSet();
+        var journalEntryIds = new List<Guid>();
+        // A dividend without a pay date is matched by interval, so it only gets what the dated ones leave.
+        foreach (var paidTogether in unacknowledged
+                     .GroupBy(row => (row.Owed.SecurityId, Account: row.Owed.FinancialAccountId?.Trim().ToUpperInvariant(), row.Owed.PayDate,
+                         UndatedExDate: row.Owed.PayDate is null ? row.Owed.ExDate : (DateOnly?)null,
+                         CanBeRecorded: row.Owed.Amount is not null && string.Equals(row.Owed.Currency, currency, StringComparison.OrdinalIgnoreCase)))
+                     .OrderByDescending(static group => group.Key.PayDate is not null))
+        {
+            var first = paidTogether.First().Owed;
+            var available = charges.Where(charge => !counted.Contains(charge.JournalEntryId) && charge.Settles(first)).ToArray();
+            var matched = available.Where(charge => SameAccount(charge.FinancialAccountId, first.FinancialAccountId)).ToArray();
+            // A lot without an account can only be read as this account's when no other account is short too.
+            if (matched.Length == 0 && skips.All(other => other.PaymentInLieu is not { } owed || owed.SecurityId != first.SecurityId
+                    || owed.PayDate != first.PayDate || SameAccount(owed.FinancialAccountId, first.FinancialAccountId)))
+                matched = available.Where(static charge => charge.FinancialAccountId is null).ToArray();
+
+            var owedTotal = paidTogether.Sum(static row => row.Owed.Amount ?? 0m);
+            var settling = paidTogether.Key.CanBeRecorded ? FindSettling(matched, owedTotal, paidTogether.Select(static row => row.Owed.ExDate)) : null;
+            foreach (var charge in settling ?? [])
+            {
+                counted.Add(charge.JournalEntryId);
+                journalEntryIds.Add(charge.JournalEntryId);
+            }
+
+            var shortfall = matched.Length == 0 || !paidTogether.Key.CanBeRecorded ? ""
+                : $" {ShortDividendObligation.Money(currency, matched.Sum(static charge => charge.Amount))} is recorded by short-carry journals so far, against {ShortDividendObligation.Money(currency, owedTotal)} owed for {paidTogether.Count()} dividend(s) paid together.";
+            foreach (var (index, owed) in paidTogether)
+            {
+                resolved[index] = settling is not null
+                    ? skips[index] with { IsInformational = true, Reason = $"{skips[index].Reason} It is recorded by {settling.Count} short-carry journal(s)." }
+                    : skips[index] with
+                    {
+                        Reason = $"{skips[index].Reason}{shortfall} Record it through the short-carry intake with the ex-date as its accrual start and the pay date as its accrual end, or acknowledge corporate action {owed.CorporateActionId:D} on this schedule, then re-arm the schedule."
+                    };
+            }
+        }
+
+        return (resolved, journalEntryIds);
+
+        // Another period's dividend can share the pay date; then only charges that start on these ex-dates count.
+        IReadOnlyList<PaymentInLieuCharge>? FindSettling(PaymentInLieuCharge[] matched, decimal owed, IEnumerable<DateOnly> exDates)
+        {
+            var minorUnit = new decimal(1, 0, 0, false, (byte)CurrencyMinorUnits.GetPrecision(currency));
+            // Each lot's charge is rounded on its own, so each may differ from the total by one minor unit.
+            return new[] { matched, matched.Where(charge => exDates.Contains(charge.AccrualStart)).ToArray() }
+                .FirstOrDefault(candidate => candidate.Length > 0
+                    && Math.Abs(candidate.Sum(static charge => charge.Amount) - owed) <= candidate.Length * minorUnit);
+        }
     }
 
     private async Task<IReadOnlyList<PaymentInLieuCharge>> ListPaymentInLieuChargesAsync(

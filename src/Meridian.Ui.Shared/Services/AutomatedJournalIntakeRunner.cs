@@ -31,6 +31,10 @@ public sealed record RunDividendDraftIntakeRequest(
     /// <summary>Read from the retained schedule, never from a request body.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyList<ShortDividendAcknowledgement> ShortDividendAcknowledgements { get; init; } = [];
+
+    /// <summary>Journals the schedule already attached to its other periods; they cannot pay for this one.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<Guid> OtherPeriodJournalEntryIds { get; init; } = [];
 }
 
 /// <summary>

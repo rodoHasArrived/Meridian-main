@@ -301,7 +301,13 @@ public sealed class AutomatedJournalScheduledWorker
                 AsOf: evaluatedAtUtc,
                 MinimumEvidenceConfidence: item.MinimumCorporateActionConfidence,
                 MaximumPositionAgeDays: item.MaximumPositionAgeDays)
-            { ShortDividendAcknowledgements = item.ShortDividendAcknowledgements },
+            {
+                ShortDividendAcknowledgements = item.ShortDividendAcknowledgements,
+                OtherPeriodJournalEntryIds = item.RunHistory
+                    .Where(history => !string.Equals(history.PeriodId ?? item.PeriodId, item.PeriodId, StringComparison.OrdinalIgnoreCase))
+                    .SelectMany(static history => history.JournalEntryIds)
+                    .ToArray()
+            },
             ct);
 
     private async Task<AutomatedJournalScheduledRunResult> CompleteFromIntakeAsync(
