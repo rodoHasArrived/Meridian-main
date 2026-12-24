@@ -373,6 +373,59 @@ public sealed class FundAccountEndpointAuthorizationTests
         response.StatusCode.Should().Be(HttpStatusCode.NotImplemented);
     }
 
+    // One of the fund's two broker accounts is synced through the real sync service. Its margin debit
+    // is shown beside the outside loan, and the account with no report is counted, not taken as zero.
+    [Fact]
+    public async Task ExternalLiabilityTotals_ShowBrokerMarginBesideOutsideBorrowingWithoutAddingThem()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"meridian-external-liability-{Guid.NewGuid():N}");
+        try
+        {
+            var now = new DateTimeOffset(2026, 12, 21, 15, 0, 0, TimeSpan.Zero);
+            var synced = BuildAccount(Guid.NewGuid(), TreasuryFund, "PA-SYNCED") with { AccountType = AccountTypeDto.Brokerage };
+            var unreported = BuildAccount(Guid.NewGuid(), TreasuryFund, "PA-UNREPORTED") with { AccountType = AccountTypeDto.Brokerage };
+            await using var app = await CreateAppAsync([synced, unreported],
+                [(AccessScopeKindDto.Fund, TreasuryFund), (AccessScopeKindDto.Account, synced.AccountId), (AccessScopeKindDto.Account, unreported.AccountId)],
+                UserPermission.ManageDirectLending | UserPermission.ViewTrades,
+                includeTenantScope: true,
+                configureServices: services =>
+                {
+                    services.AddSingleton(TreasuryRegistry());
+                    services.AddSingleton<TimeProvider>(new FixedClock(now));
+                    services.AddSingleton(new Meridian.FinancialOperations.Banking.ExternalLiabilityService(
+                        new Meridian.Storage.FundAccounts.FilePrivateCapitalRecordStore(root), new FixedClock(now)));
+                    services.AddSingleton<IFundAccountService>(provider => provider.GetRequiredService<InMemoryFundAccountService>());
+                    services.AddSingleton(provider => new BrokeragePortfolioSyncService(
+                        new BrokeragePortfolioSyncOptions(root, TimeSpan.FromMinutes(30), "alpaca"),
+                        catalogs: [],
+                        portfolioAdapters: [new MarginAccountPortfolioAdapter(now.AddMinutes(-1))],
+                        activityAdapters: [new NoActivityAdapter()],
+                        services: provider,
+                        logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<BrokeragePortfolioSyncService>.Instance));
+                });
+            await app.Services.GetRequiredService<BrokeragePortfolioSyncService>()
+                .RunSyncAsync(synced.AccountId, new WorkstationBrokerageSyncRunRequestDto("alpaca", "PA-SYNCED", "tests"));
+            using var client = app.GetTestClient();
+            using var recorded = await client.PostAsJsonAsync(UiApiRoutes.FundAccountExternalLiabilities + "?fundProfileId=treasury-demo",
+                new { lenderName = "First Bank", facilityKind = "CreditLine", currency = "USD", asOfDate = "2026-12-20", source = "Manual", principalOutstanding = "100" });
+            recorded.StatusCode.Should().Be(HttpStatusCode.Created);
+
+            var totals = await client.GetFromJsonAsync<JsonElement>(UiApiRoutes.FundAccountExternalLiabilityTotals + "?fundProfileId=treasury-demo");
+
+            totals.GetProperty("externalLiabilities").EnumerateArray().Should().ContainSingle()
+                .Which.GetProperty("principalOutstanding").GetString().Should().Be("100");
+            totals.GetProperty("brokerMargin").EnumerateArray().Should().ContainSingle()
+                .Which.GetProperty("borrowed").GetDecimal().Should().Be(12_500m);
+            totals.GetProperty("brokerMarginAccountsNotReported").GetInt32().Should().Be(1);
+            totals.GetRawText().Should().NotContain("12600");
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
     // Two accounts are synced through the real sync service; the caller may see one. The route
     // returns that account's retained figures and totals nothing from the other.
     [Fact]

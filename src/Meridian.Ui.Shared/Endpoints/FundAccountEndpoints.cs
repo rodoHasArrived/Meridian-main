@@ -33,6 +33,7 @@ public static partial class FundAccountEndpoints
         // brokerage mutations stay in the group and keep the management-only gate.
         group.AddEndpointFilter(RequireFundAccountAccess);
         MapTreasuryEvidence(group, jsonOptions);
+        MapExternalLiabilities(app, jsonOptions);
 
         // ── Account CRUD ─────────────────────────────────────────────────────
 
