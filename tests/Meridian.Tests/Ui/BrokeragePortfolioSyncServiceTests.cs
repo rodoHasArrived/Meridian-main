@@ -224,6 +224,10 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
             performance.CashAdjustedReturn.Should().Be(0m, "separating an existing accrual is not an economic return");
             (await accounts.GetBalanceHistoryAsync(accountId)).Single(row => row.SnapshotId == legacy.SnapshotId)
                 .Should().Be(legacy, "legacy retained component and source bytes are not rewritten");
+            // The synced row is the broker's own balance, so reconciliation needs an independent one.
+            await accounts.RecordBalanceSnapshotAsync(new RecordAccountBalanceSnapshotRequest(accountId, snapshot.AsOfDate, "USD",
+                snapshot.CashBalance, "internal-ledger", SecuritiesMarketValue: snapshot.SecuritiesMarketValue,
+                AccruedInterest: snapshot.AccruedInterest, PendingSettlement: 0m));
             var reconciliation = new ProviderLedgerReconciliationService(service, accounts,
                 new BrokeragePortfolioSyncOptions(root, TimeSpan.FromMinutes(30), "alpaca"),
                 NullLogger<ProviderLedgerReconciliationService>.Instance);
