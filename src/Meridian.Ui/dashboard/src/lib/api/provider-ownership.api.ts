@@ -13,6 +13,8 @@ import type {
   ProviderConnectionCapabilityReport,
   ProviderConnectionEntitlementReport,
   ProviderInstitutionRelationship,
+  ManifestConnectionLink,
+  SetManifestConnectionLinkRequest,
   SetProviderConnectionInstitutionRequest,
   ProviderCredentialStoreStatus,
   ProviderRuntimeCredentialApplicationStatus,
@@ -114,4 +116,10 @@ export function getProviderInstitutionRelationships(options: ApiRequestOptions =
 export function setProviderConnectionInstitution(connectionId: string, request: SetProviderConnectionInstitutionRequest, options: ApiRequestOptions = {}) {
   return apiPutJson<ProviderRoutingConnection>(
     connectionRoute(UI_API_ROUTES.ProviderRoutingConnectionInstitution, connectionId), request, strict(options));
+}
+
+/** Links a manifest connection to a routed connection, or removes the link. It changes no import state, credential or route. */
+export function setManifestConnectionLink(connectionId: string, request: SetManifestConnectionLinkRequest, options: ApiRequestOptions = {}) {
+  return apiPutJson<ManifestConnectionLink>(
+    connectionRoute(UI_API_ROUTES.ProviderRoutingManifestConnectionLink, connectionId), request, strict(options));
 }

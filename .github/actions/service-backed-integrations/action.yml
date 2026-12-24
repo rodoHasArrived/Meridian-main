@@ -107,14 +107,15 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
-        for database in meridian_tax_lot meridian_companion; do
+        for database in meridian_tax_lot meridian_storage meridian_companion; do
           docker exec -e PGPASSWORD=meridian-certification -u postgres "$POSTGRES_CONTAINER_ID" \
             createdb --username postgres "$database"
         done
 
     # One xUnit class (AtomicTaxLotJournalStoreTests) runs serially for about a third of the
-    # Meridian suite's test time, so that suite runs as the two complementary processes declared
-    # in integration_evidence.MERIDIAN_PROCESSES, each against its own database. Direct Lending,
+    # Meridian suite's test time, so that suite runs as the three processes declared in
+    # integration_evidence.MERIDIAN_PROCESSES (that class, the rest of Meridian.Tests.Storage,
+    # and everything else), which partition its tests, each against its own database. Direct Lending,
     # Demo and the acceptance rehearsal run one after another in a third lane against
     # meridian_companion. The runner attempts every process and fails if any fails; each suite
     # keeps its own results directory, TRX prefix, coverage and filter.
@@ -135,6 +136,7 @@ runs:
         --output artifacts/test-results/production-certification/skip-evidence.json
         --require-trx-prefix meridian-integrations
         --require-trx-prefix meridian-integrations-tax-lot-journal
+        --require-trx-prefix meridian-integrations-storage
         --require-trx-prefix meridian-integrations-remainder
         --require-trx-prefix direct-lending-integrations
         --require-trx-prefix demo-integrations
@@ -172,7 +174,7 @@ runs:
 
         # One set of evidence per database a test process used. The primary database
         # keeps its unprefixed file names.
-        for database in meridian meridian_tax_lot meridian_companion; do
+        for database in meridian meridian_tax_lot meridian_storage meridian_companion; do
           prefix=""
           if [ "$database" != "meridian" ]; then prefix="${database}-"; fi
           pg_client pg_dump --username postgres --dbname "$database" \

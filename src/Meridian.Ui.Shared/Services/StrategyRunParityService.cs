@@ -32,6 +32,19 @@ public static class StrategyRunCostComparisonStatus
     public const string AboveAssumption = "above-assumption";
 }
 
+/// <summary>What the observed cost in <see cref="StrategyRunCostComparison"/> is set against.</summary>
+public static class StrategyRunCostBenchmark
+{
+    /// <summary>The parent backtest's own fills measured from its decision prices: like for like.</summary>
+    public const string BacktestDecisionCost = "backtest-decision-cost";
+
+    /// <summary>
+    /// The retained flat slippage, used when the parent's fills carry no decision prices. Under
+    /// next-bar fills it leaves out the move from the decision bar to the fill bar.
+    /// </summary>
+    public const string FlatSlippage = "flat-slippage";
+}
+
 /// <summary>
 /// The flat slippage a run's research assumed, beside what its retained orders cost in price.
 /// Both are basis points of traded value and exclude commissions and fees. The comparison is
@@ -50,13 +63,30 @@ public static class StrategyRunCostComparisonStatus
 /// when <paramref name="ExplicitSlippageIncluded"/>: the figure compared with the assumption.
 /// </param>
 /// <param name="ExplicitSlippageIncluded">False when any of those orders does not report a separate slippage charge, so none is added.</param>
-/// <param name="FromDecisionLessAssumedBasisPoints">Positive when the observed cost is above the assumption.</param>
+/// <param name="FromDecisionLessAssumedBasisPoints">
+/// Observed cost less the benchmark: the parent backtest's own cost from its decision prices when
+/// retained (<see cref="StrategyRunCostComparison.Benchmark"/>), otherwise the flat slippage. Positive when the observed cost is higher.
+/// </param>
 /// <param name="Status">One of <see cref="StrategyRunCostComparisonStatus"/>.</param>
 public sealed record StrategyRunCostComparison(
     string AssumptionRunId, string AssumptionSource, decimal AssumedSlippageBasisPoints, decimal AssumedMarketImpactCoefficient,
     int FilledOrders, int MeasuredOrders, decimal? DispatchToFillBasisPoints,
     int DecisionMeasuredOrders, decimal? FromDecisionBasisPoints, decimal? FromDecisionLessAssumedBasisPoints, string Status,
-    bool ExplicitSlippageIncluded = false);
+    bool ExplicitSlippageIncluded = false)
+{
+    /// <summary>One of <see cref="StrategyRunCostBenchmark"/>: what <see cref="FromDecisionLessAssumedBasisPoints"/> subtracts.</summary>
+    public string Benchmark { get; init; } = StrategyRunCostBenchmark.FlatSlippage;
+
+    /// <summary>
+    /// The parent backtest's own fills against its decision prices, in basis points (backtesting-005).
+    /// It includes the move from the decision bar's close to the fill bar's price, which the flat
+    /// figure leaves out. Null when its fills carry no decision prices.
+    /// </summary>
+    public decimal? BacktestFromDecisionBasisPoints { get; init; }
+
+    /// <summary>Parent backtest fills measured from a decision price.</summary>
+    public int BacktestMeasuredFills { get; init; }
+}
 
 /// <summary>Compares retained operands/results; agreement never grants promotion or live authority.</summary>
 public sealed class StrategyRunParityService(IStrategyRepository repository)
@@ -153,24 +183,43 @@ public sealed class StrategyRunParityService(IStrategyRepository repository)
         var explicitIncluded = decision?.ExplicitSlippageCost is not null;
         decimal? observed = decision is null ? null
             : Math.Round((decision.DecisionShortfall + (decision.ExplicitSlippageCost ?? 0m)) / decision.DecisionValue * 10_000m, 2);
-        var excess = observed - realism.SlippageBasisPoints;
+        // Like for like (backtesting-005): the parent backtest's own fills measured from the prices
+        // its strategy acted on. Under next-bar fills that includes the move from the decision bar's
+        // close to the fill bar, which the flat slippage figure leaves out.
+        var simulated = source == "parent-run" && assumptionRun.Metrics is { } parentResult
+            ? TcaDecisionShortfall.Measure(parentResult.Fills)
+            : null;
+        var benchmark = simulated?.ShortfallBasisPoints ?? realism.SlippageBasisPoints;
+        var excess = observed - benchmark;
         var status = excess is not { } difference ? StrategyRunCostComparisonStatus.NoObservedCost
             : difference > 0m ? StrategyRunCostComparisonStatus.AboveAssumption
             : StrategyRunCostComparisonStatus.WithinAssumption;
         var decided = decision?.MeasuredOrders ?? 0;
         var assumed = realism.SlippageBasisPoints.ToString("0.##", CultureInfo.InvariantCulture);
         var opening = $"The retained execution assumptions of {(source == "parent-run" ? "the parent run" : "this run")} give {assumed} bp of slippage.";
+        var reference = simulated is { } backtestCost
+            ? string.Create(CultureInfo.InvariantCulture,
+                $" The parent backtest's {backtestCost.MeasuredFills} fills with a decision price cost {backtestCost.ShortfallBasisPoints:0.##} bp against it, including the move from the decision bar to the fill; that is the figure compared.")
+            : source == "parent-run"
+                ? " The parent backtest's fills carry no decision prices, so the flat figure stands in for its cost. Under next-bar fills it leaves out the move from the decision bar to the fill bar."
+                : "";
+        var against = simulated is null ? "the assumption" : "the backtest";
         var impact = realism.MarketImpactCoefficient != 0m ? " They also model size-dependent impact, which this flat figure leaves out." : "";
         var charges = explicitIncluded
             ? " The observed figure includes slippage charged as separate cash."
             : " Not every one of those orders reports a separate slippage charge, so none is added to the observed figure.";
         checks.Add(excess is not { } gap
             ? new("COST_ASSUMPTION", "unassessed",
-                $"{opening} None of the run's {total.FilledOrders} filled orders is measured from a decision price, so no observed cost is set beside it.{impact}")
+                $"{opening}{reference} None of the run's {total.FilledOrders} filled orders is measured from a decision price, so no observed cost is set beside it.{impact}")
             : new("COST_ASSUMPTION", gap > 0m ? "warning" : "passed", string.Create(CultureInfo.InvariantCulture,
-                $"{opening} {decided} of {total.FilledOrders} filled orders are measured from their decision prices and cost {observed:0.##} bp, {Math.Abs(gap):0.##} bp {(gap > 0m ? "above" : gap < 0m ? "below" : "from")} the assumption.{charges} Commissions and fees are in neither figure.{impact}")));
+                $"{opening}{reference} {decided} of {total.FilledOrders} filled orders are measured from their decision prices and cost {observed:0.##} bp, {Math.Abs(gap):0.##} bp {(gap > 0m ? "above" : gap < 0m ? "below" : "from")} {against}.{charges} Commissions and fees are in neither figure.{(simulated is null ? impact : "")}")));
         return new(assumptionRun.RunId, source, realism.SlippageBasisPoints, realism.MarketImpactCoefficient,
-            total.FilledOrders, total.MeasuredOrders, total.PriceShortfallBasisPoints, decided, observed, excess, status, explicitIncluded);
+            total.FilledOrders, total.MeasuredOrders, total.PriceShortfallBasisPoints, decided, observed, excess, status, explicitIncluded)
+        {
+            Benchmark = simulated is null ? StrategyRunCostBenchmark.FlatSlippage : StrategyRunCostBenchmark.BacktestDecisionCost,
+            BacktestFromDecisionBasisPoints = simulated?.ShortfallBasisPoints,
+            BacktestMeasuredFills = simulated?.MeasuredFills ?? 0
+        };
     }
     // A research run is size-bounded before retention: its Metrics.Fills is empty and the true count
     // lives in OutputMetadata. Report that count; the fill-by-fill comparison above still requires

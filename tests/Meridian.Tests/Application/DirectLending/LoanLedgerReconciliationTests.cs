@@ -59,6 +59,25 @@ public sealed class LoanLedgerReconciliationTests
     }
 
     [Fact]
+    public async Task ReadAsync_ReportsDiscountAndPremiumOnlyWhenTheLoanCarriesThem()
+    {
+        var atPar = State();
+        var (parStore, _) = Store(atPar, 100m);
+        (await Read(atPar, parStore)).Should().NotContain(static row =>
+            row.MeasurementKind == "ledger-balance:LoanDiscount" || row.MeasurementKind == "ledger-balance:LoanUnamortizedPremium");
+
+        var discounted = atPar with { Servicing = atPar.Servicing with { UnamortizedDiscount = 2m } };
+        var row = (await Read(discounted, parStore)).Single(static row => row.MeasurementKind == "ledger-balance:LoanDiscount");
+        row.MatchStatus.Should().Be("LedgerCoverageUnavailable", "the ledger holds no discount for this loan");
+        row.ExpectedAmount.Should().Be(2m);
+
+        var (postedStore, _) = Store(discounted, 100m, discount: 2m);
+        var matched = (await Read(discounted, postedStore)).Single(static row => row.MeasurementKind == "ledger-balance:LoanDiscount");
+        matched.MatchStatus.Should().Be("Matched");
+        matched.ActualAmount.Should().Be(2m, "a contra asset is measured on its credit side");
+    }
+
+    [Fact]
     public async Task ReadAsync_MissingRoleOrSnapshot_IsUnavailableInsteadOfInventingZero()
     {
         var state = State();
@@ -121,7 +140,7 @@ public sealed class LoanLedgerReconciliationTests
         return new(loanId, 1, contract, servicing);
     }
 
-    private static (ILedgerJournalStore Store, LedgerBookRecord Book) Store(PersistedDirectLendingState state, decimal principal, bool configured = false)
+    private static (ILedgerJournalStore Store, LedgerBookRecord Book) Store(PersistedDirectLendingState state, decimal principal, bool configured = false, decimal discount = 0m)
     {
         var store = Substitute.For<ILedgerJournalStore, ILedgerReportingSnapshotSource>();
         var periodId = Guid.NewGuid();
@@ -135,9 +154,17 @@ public sealed class LoanLedgerReconciliationTests
             configured ? principalAccount with { Name = "Configured principal" } : principalAccount,
             principal, 0m, description, currency: new("USD", "USD", principal, 0m, 1m))
         { ChartAccount = configured ? new("principal-node", "synthetic-r7", "synthetic-code") : chart.GetPostingReference(principalAccount) };
-        var entry = new JournalEntry(journalId, ObservedAt, description, [principalLine,
-            new(Guid.NewGuid(), journalId, ObservedAt, cashAccount, 0m, principal, description, currency: new("USD", "USD", 0m, principal, 1m))
-            { ChartAccount = configured ? new("cash-node", "synthetic-r7", "synthetic-cash") : chart.GetPostingReference(cashAccount) }],
+        List<LedgerEntry> lines = [principalLine,
+            new(Guid.NewGuid(), journalId, ObservedAt, cashAccount, 0m, principal - discount, description, currency: new("USD", "USD", 0m, principal - discount, 1m))
+            { ChartAccount = configured ? new("cash-node", "synthetic-r7", "synthetic-cash") : chart.GetPostingReference(cashAccount) }];
+        if (discount > 0m)
+        {
+            var discountAccount = chart.Resolve(LedgerAccountRole.LoanDiscount, state.LoanId.ToString("D"), "SYNLOAN");
+            lines.Add(new(Guid.NewGuid(), journalId, ObservedAt, discountAccount, 0m, discount, description, currency: new("USD", "USD", 0m, discount, 1m))
+            { ChartAccount = chart.GetPostingReference(discountAccount) });
+        }
+
+        var entry = new JournalEntry(journalId, ObservedAt, description, lines,
             new(EffectiveDate: AsOf, FinancialAccountId: state.LoanId.ToString("D"),
                 Symbol: "SYNLOAN", SecurityId: state.Contract.CurrentTerms.SecurityMasterReference!.SecurityId));
         var book = new LedgerBookRecord(bookId, "synthetic-fund", Guid.NewGuid(), FundStructureNodeKindDto.Fund,

@@ -129,6 +129,13 @@ public sealed record Order(
     /// <summary>Absolute notional of accepted fills, used for cumulative commission tiers.</summary>
     public decimal FilledNotional { get; init; }
 
+    /// <summary>
+    /// The symbol's last price when the strategy placed the order: the price it was acting on
+    /// (the close of the bar it reacted to). Null for engine-generated contingent exits and when no
+    /// price was known yet. Fills carry it so the run's cost can be measured from the decision.
+    /// </summary>
+    public decimal? DecisionPrice { get; init; }
+
     /// <summary>Absolute quantity that still needs to be executed.</summary>
     public long RemainingQuantity => Math.Max(0L, Math.Abs(Quantity) - Math.Abs(FilledQuantity));
 
