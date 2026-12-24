@@ -254,8 +254,9 @@ When authentication fails, the API returns `401 Unauthorized` with an RFC 7807 p
 
 ### Rate Limiting
 
-- **Global**: 120 requests per minute for `/api/` paths only, counted per API key when one was
-  presented and otherwise per client IP. A refusal carries `Retry-After`, `X-RateLimit-Limit` and
+- **Global**: applies to `/api/` paths only. A signed-in user gets 600 `GET`/`HEAD` requests and,
+  counted separately, 120 other requests per minute across all of their sessions. An API key, or a
+  client IP without a valid session, gets 120 requests per minute. A refusal carries `Retry-After`, `X-RateLimit-Limit` and
   `X-RateLimit-Remaining`.
 - **`mutation` policy**: 10 requests per minute per client IP (not per key), with a queue of 2. It
   applies only to routes that opt in with `.RequireRateLimiting`, not to every `POST`, `PUT` or
