@@ -87,6 +87,10 @@ public sealed class TradingHoursViewModel : BindableBase
     private string _holidayEmptyStateDetail = "Waiting for the workstation calendar to return this year's market closures.";
     public string HolidayEmptyStateDetail { get => _holidayEmptyStateDetail; private set => SetProperty(ref _holidayEmptyStateDetail, value); }
 
+    private string _holidayReferenceText = string.Empty;
+    /// <summary>How the listed closures compare with an independent exchange-hours reference.</summary>
+    public string HolidayReferenceText { get => _holidayReferenceText; private set => SetProperty(ref _holidayReferenceText, value); }
+
     public ObservableCollection<HolidayDisplayItem> Holidays { get; } = new();
 
     public TradingHoursViewModel(ApiClientService apiClient)
@@ -123,6 +127,9 @@ public sealed class TradingHoursViewModel : BindableBase
             "No US market holidays loaded",
             $"The calendar endpoint returned no usable {calendarYear} closure rows. Confirm exchange-holiday coverage before scheduling around market closures.");
     }
+
+    internal void ApplyHolidayReferenceForTests(CalendarReferenceCheck? check) =>
+        HolidayReferenceText = FormatHolidayReference(check);
 
     internal void ApplyHolidayCalendarUnavailableForTests(int? year = null)
     {
@@ -246,6 +253,7 @@ public sealed class TradingHoursViewModel : BindableBase
     {
         var year = DateTime.UtcNow.Year;
         HolidaysHeaderText = $"US Market Holidays ({year})";
+        HolidayReferenceText = string.Empty;
         UpdateHolidayPresentation(
             "Loading holiday calendar",
             "Waiting for the workstation calendar to return this year's market closures.");
@@ -256,6 +264,7 @@ public sealed class TradingHoursViewModel : BindableBase
                 $"{UiApiRoutes.CalendarHolidays}?year={year}")).DataOrLoggedNull("Load market holiday calendar");
             if (response?.Holidays is not null)
             {
+                HolidayReferenceText = FormatHolidayReference(response.ReferenceCheck);
                 Holidays.Clear();
                 foreach (var h in response.Holidays)
                 {
@@ -296,6 +305,25 @@ public sealed class TradingHoursViewModel : BindableBase
         try
         { return TimeZoneInfo.FindSystemTimeZoneById("America/New_York"); }
         catch { return TimeZoneInfo.FindSystemTimeZoneById("Eastern Standard Time"); }
+    }
+
+    private static string FormatHolidayReference(CalendarReferenceCheck? check)
+    {
+        if (check is null)
+        {
+            return string.Empty;
+        }
+
+        var summary = check.Status switch
+        {
+            "Agrees" => $"Closures, early closes and regular hours match {check.Source} through {check.ComparedThrough}.",
+            "Differs" => $"This calendar differs from {check.Source}. Check these dates before scheduling around them.",
+            _ => $"Not checked: {check.Source} does not cover this year."
+        };
+        return string.Join(Environment.NewLine,
+            [summary, .. (check.Differences ?? []).Select(static item => item.From == item.Through
+                ? $"{item.From}: {item.Detail}"
+                : $"{item.From} to {item.Through}: {item.Detail}")]);
     }
 
     private static string FormatNextSessionText(DateTimeOffset? nextSession)
@@ -394,6 +422,36 @@ internal sealed class CalendarHolidaysResponse
 {
     [JsonPropertyName("holidays")]
     public List<CalendarHolidayItem>? Holidays { get; set; }
+
+    [JsonPropertyName("referenceCheck")]
+    public CalendarReferenceCheck? ReferenceCheck { get; set; }
+}
+
+internal sealed class CalendarReferenceCheck
+{
+    [JsonPropertyName("source")]
+    public string? Source { get; set; }
+
+    [JsonPropertyName("status")]
+    public string? Status { get; set; }
+
+    [JsonPropertyName("comparedThrough")]
+    public string? ComparedThrough { get; set; }
+
+    [JsonPropertyName("differences")]
+    public List<CalendarReferenceDifference>? Differences { get; set; }
+}
+
+internal sealed class CalendarReferenceDifference
+{
+    [JsonPropertyName("from")]
+    public string? From { get; set; }
+
+    [JsonPropertyName("through")]
+    public string? Through { get; set; }
+
+    [JsonPropertyName("detail")]
+    public string? Detail { get; set; }
 }
 
 internal sealed class CalendarHolidayItem
