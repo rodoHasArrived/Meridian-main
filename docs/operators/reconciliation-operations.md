@@ -154,7 +154,13 @@ gate outcome in the selected fund, book and period.
    Its last result keeps naming every period that closed without a settled fetch, also after later moves.
    Review their statement coverage; the schedule does not fetch them again. A period's warning ends when a
    coverage backfill of it succeeds at least three days after it ended. Saving the schedule ends all of
-   them. At most the latest 12 periods are named and earlier ones are counted. While no open period follows, a schedule on an open period stays there and keeps
+   them. At most the latest 12 periods are named and earlier ones are counted.
+   Importing a statement file by hand does not end a warning, even when the period's coverage is then
+   complete. To clear it, first review the coverage of every period the result names, because saving clears
+   them all. Then choose **Edit** on the schedule and **Save fetch schedule**; you do not need to change
+   anything. The save is refused while the schedule's own period is closed. If the result says **Waiting**
+   on a closed period, save after the schedule has moved to an open one.
+   While no open period follows, a schedule on an open period stays there and keeps
    fetching it. A schedule on a closed period fetches nothing: its last result says **Waiting** and names
    the closed periods, and it looks again at each cadence.
    A source declared with a rolling schedule stays bound to it for the periods it has left, so their
