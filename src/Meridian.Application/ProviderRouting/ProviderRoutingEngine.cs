@@ -848,9 +848,21 @@ internal sealed class DefaultProviderConnectionHealthSource : IProviderConnectio
             return await UnknownHealth(connectionId, providerFamilyId).ConfigureAwait(false);
 
         var scope = new ProviderCredentialScope(owned.TenantId, owned.ConnectionId, owned.ExternalAccountId, owned.CredentialEnvironment);
+        var accounts = ProviderConnectionAccounts.Of(owned).Where(static account => account.Enabled)
+            .Select(static account => account.ExternalAccountId).ToArray();
+        // Each account keeps its own sync outcome. Tests and discovery are about the login, which is held
+        // under the connection's own account even when that account's sync is off.
         var outcomes = new List<ProviderConnectionOutcome>();
+        var syncs = new List<ProviderConnectionOutcome>();
         if (_outcomes is not null)
-            outcomes.AddRange(await _outcomes.GetAsync(scope, ct).ConfigureAwait(false));
+        {
+            var retained = await _outcomes.GetByAccountAsync(scope, ct).ConfigureAwait(false);
+            outcomes.AddRange(retained.Where(entry => entry.ExternalAccountId == scope.ExternalAccountId
+                && entry.Outcome.Check is not ProviderConnectionCheck.Sync).Select(static entry => entry.Outcome));
+            syncs.AddRange(retained.Where(entry => entry.Outcome.Check is ProviderConnectionCheck.Sync
+                && accounts.Contains(entry.ExternalAccountId, StringComparer.Ordinal)).Select(static entry => entry.Outcome));
+            outcomes.AddRange(syncs);
+        }
         var (credentials, credentialsUnread) = await ReadCredentialStatusAsync(owned.ProviderFamilyId, scope, ct).ConfigureAwait(false);
         if (LastTest(credentials) is { } test)
             outcomes.Add(test);
@@ -858,10 +870,11 @@ internal sealed class DefaultProviderConnectionHealthSource : IProviderConnectio
             return await UnknownHealth(connectionId, providerFamilyId).ConfigureAwait(false);
 
         // A failure stands until the same check, or one that exercises more of the connection, succeeds
-        // later. A login test that passes does not show that a failed account sync now works.
+        // later. A login test that passes does not show that a failed account sync now works. Each account
+        // retains only its last sync, so another account's success never ends an account's sync failure.
         var failure = outcomes
-            .Where(outcome => !outcome.Succeeded && !outcomes.Any(later =>
-                later.Succeeded && later.Check >= outcome.Check && later.ObservedAt > outcome.ObservedAt))
+            .Where(outcome => !outcome.Succeeded && (outcome.Check is ProviderConnectionCheck.Sync || !outcomes.Any(later =>
+                later.Succeeded && later.Check >= outcome.Check && later.ObservedAt > outcome.ObservedAt)))
             .MaxBy(static outcome => outcome.ObservedAt);
         // A success proves only the credentials it signed in with. It still ends the failures before it, so
         // replacing credentials leaves the connection unknown rather than bringing an old failure back.
@@ -871,13 +884,16 @@ internal sealed class DefaultProviderConnectionHealthSource : IProviderConnectio
         if (decisive is null)
             return await UnknownHealth(connectionId, providerFamilyId).ConfigureAwait(false);
         var check = decisive.Check.ToString().ToLowerInvariant();
+        // Account numbers stay out of the status; the count shows that not every account is affected.
+        var share = decisive.Check is ProviderConnectionCheck.Sync && accounts.Length > 1
+            ? $" for {syncs.Count(sync => sync.Succeeded == decisive.Succeeded && (failure is not null || UsedCurrentCredentials(sync, credentials)))} of {accounts.Length} accounts" : string.Empty;
         return new ProviderConnectionHealthSnapshot(
             ConnectionId: connectionId,
             ProviderFamilyId: providerFamilyId,
             IsHealthy: failure is null,
             Status: failure is null
-                ? $"healthy: last {check} succeeded"
-                : failure.FailureKind is { } kind ? $"impaired: last {check} failed ({kind})" : $"impaired: last {check} failed",
+                ? $"healthy: last {check} succeeded{share}"
+                : failure.FailureKind is { } kind ? $"impaired: last {check} failed{share} ({kind})" : $"impaired: last {check} failed{share}",
             Score: failure is null ? 100 : 0,
             CheckedAt: decisive.ObservedAt);
     }

@@ -1,5 +1,6 @@
 import type { SecurityMasterChangeHistoryItem } from "@/lib/api/security-master-workbench.api";
 import type { SecurityMasterTrustPosture, SecurityMasterTrustSnapshotEconomicDefinition, SecurityValidationReport } from "./security-master-trust";
+import type { ProviderConnectionAccount } from "./provider-ownership.types";
 import type { ProviderIntegrationIdentityDecision } from "./provider-integration-identity";
 import type {
   MetricSnapshot,
@@ -338,6 +339,8 @@ export interface ProviderRoutingConnection {
   credentialReference: string | null;
   institutionId: string | null;
   externalAccountId: string | null;
+  /** The accounts this login reaches when more than one was listed. Absent or null for a one-account connection. */
+  accounts?: ProviderConnectionAccount[] | null;
   scope: ProviderRouteScope | null;
   tags: string[];
   description: string | null;

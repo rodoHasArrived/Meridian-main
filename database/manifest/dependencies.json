@@ -1948,6 +1948,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.ProviderConnectionAccountDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Api.ProviderConnectionAccountEntitlementDto"
     },
     {
@@ -46384,6 +46390,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Api.CreateProviderConnectionRequest",
+      "target": "contract:Meridian.Contracts.Api.ProviderConnectionAccountDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.CreateProviderConnectionRequest",
       "target": "contract:Meridian.Contracts.Api.ProviderRouteScopeDto"
     },
     {
@@ -46660,6 +46672,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Api.ProviderConnectionCapabilityReportDto",
+      "target": "contract:Meridian.Contracts.Api.ProviderConnectionAccountDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.ProviderConnectionCapabilityReportDto",
       "target": "contract:Meridian.Contracts.Api.ProviderConnectionCapabilityRowDto"
     },
     {
@@ -46673,6 +46691,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Api.ProviderConnectionCapabilityReportDto",
       "target": "contract:Meridian.Contracts.Api.ProviderConnectionRuntimePathDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.ProviderConnectionDto",
+      "target": "contract:Meridian.Contracts.Api.ProviderConnectionAccountDto"
     },
     {
       "kind": "contract-reference",
@@ -93178,6 +93202,12 @@
       "id": "contract:Meridian.Contracts.Api.ProviderComparisonResponse",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Api.ProviderComparisonResponse"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Api.ProviderConnectionAccountDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.ProviderConnectionAccountDto"
     },
     {
       "classification": "dto",
