@@ -17,7 +17,8 @@ import { EntityOperationTable, MutationFeedback, OperationError, OperationField,
  * Drafting retains exactly the previewed computation in the source book's journal review and never posts.
  */
 /** Exact server text only: a floating slice's rate is the approved index fixing plus the declared spread. */
-const fixingText = (fixing: IntercompanyAccrualSliceFixing) => `${fixing.indexReference} ${fixing.fixingDate} · ${fixing.indexRate} + ${fixing.spreadBps} bps`;
+const bounds = (fixing: IntercompanyAccrualSliceFixing) => [fixing.indexFloor != null ? `floor ${fixing.indexFloor}` : null, fixing.indexCap != null ? `cap ${fixing.indexCap}` : null].filter(Boolean).join(", ");
+const fixingText = (fixing: IntercompanyAccrualSliceFixing) => `${fixing.indexReference} ${fixing.fixingDate} · ${fixing.indexRate}${bounds(fixing) ? ` (${bounds(fixing)})` : ""} + ${fixing.spreadBps} bps`;
 
 export function IntercompanyInterestAccrual({ scope, arrangement, arrangements }: {
   scope: EntityOperationScope; arrangement: IntercompanyAccountingArrangement; arrangements: IntercompanyAccountingArrangement[];

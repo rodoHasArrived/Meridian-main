@@ -14,7 +14,8 @@ public sealed class IntercompanyLedgerPostingAuthority(IIntercompanyAccountingAr
     IAccountingConfigurationStore configuration, ILedgerJournalStore journals, IFundProfileTenancyRegistry owners,
     ILegacyIntercompanyAttributionStore? legacyAttributions = null,
     IConsolidationFxAuthority? fxAuthority = null,
-    IIntercompanyRateFixingStore? fixings = null)
+    IIntercompanyRateFixingStore? fixings = null,
+    IIntercompanySettlementStore? settlements = null)
     : ILedgerPostingAuthority, ILedgerBookControlPreflight
 {
     /// <summary>
@@ -128,6 +129,29 @@ public sealed class IntercompanyLedgerPostingAuthority(IIntercompanyAccountingAr
                 foreach (var line in context.Write.Entry.Lines)
                 {
                     var dimensions = line.Dimensions;
+                    // A mistyped settlement reference would escape the check below and be invisible when the settlement is
+                    // cancelled, so only the exact form may use the prefix.
+                    if (IntercompanySettlementIdentity.ClaimsSettlement(dimensions?.IntercompanyTransactionId)
+                        && IntercompanySettlementIdentity.InstructionIdOf(dimensions?.IntercompanyTransactionId) is null)
+                    {
+                        const string malformed = "The intercompany transaction reference looks like a settlement's but is not exact. Copy the reference the settlement gives for this side.";
+                        context.Decisions.Add(new("IntercompanyAgreement", "SettlementReferenceMalformed", false, malformed));
+                        throw new LedgerValidationException(malformed);
+                    }
+                    // A rejected settlement draft can be resubmitted, and a posted reversal can be reversed; once the
+                    // instruction is cancelled neither may put it into effect (ADR-039). Cancelling frees the amount for
+                    // another settlement, so this holds in every control mode. Taking a settlement back always posts.
+                    if (settlements is not null
+                        && IntercompanySettlementDraftService.InstructionIdOf(dimensions?.IntercompanyTransactionId) is { } settlementId
+                        && await settlements.GetInstructionAsync(settlementId, owner.CompanyId, ct).ConfigureAwait(false)
+                            is not { Status: IntercompanySettlementStatusDto.Approved }
+                        && !(retainedInverse && await IntercompanySettlementLedgerEffect.TakesBackAsync(journals, context.Book.LedgerBookId,
+                            settlementId, context.Write.Entry, ct).ConfigureAwait(false)))
+                    {
+                        const string refusal = "The settlement this journal clears is not approved; a cancelled settlement is never posted.";
+                        context.Decisions.Add(new("IntercompanyAgreement", "SettlementNotApproved", false, refusal));
+                        throw new LedgerValidationException(refusal);
+                    }
                     var matches = accounts.Where(x => dimensions?.ChartAccountNodeId is { } node
                         ? x.ChartAccountNodeId == node
                         : x.AccountName == line.Account.Name || x.HistoricalNames.Contains(line.Account.Name, StringComparer.Ordinal)).ToArray();
