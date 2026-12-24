@@ -3,9 +3,11 @@ using System.Text;
 using System.Text.Json;
 using FluentAssertions;
 using Meridian.Contracts.Api;
+using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Operations;
 using Meridian.Contracts.Plaid;
 using Meridian.Contracts.Workstation;
+using Meridian.DataIntegration.Credentials;
 using Microsoft.AspNetCore.TestHost;
 using Xunit;
 
@@ -172,6 +174,63 @@ public sealed partial class PlaidWorkstationServiceTests
         var view = await fixture.Service.GetTransferAsync(paymentId, fixture.EntityId);
         (view!.State, view.BlocksFurtherTransfers).Should().Be((PlaidTransferStateDto.Uncertain, true));
         view.Resolution.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task TransferSentWithAnotherPlaidClient_IsNotReadAndCannotBeReleased()
+    {
+        var (fixture, paymentId) = await AgedUncertainTransferAsync();
+        await SaveCredentialsAsync(fixture, "other-client-id", "other-secret");
+
+        var refresh = () => fixture.Service.RefreshTransferAsync(paymentId, fixture.EntityId);
+        await refresh.Should().ThrowAsync<InvalidOperationException>().WithMessage("*sent with different Plaid credentials*");
+        await Release(fixture, paymentId).Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*stays blocked*sent with different Plaid credentials*");
+
+        fixture.Client.TransferReads.Should().Be(0, "another Plaid client's answer proves nothing");
+        (await fixture.Service.GetTransferAsync(paymentId, fixture.EntityId))!.BlocksFurtherTransfers.Should().BeTrue();
+
+        // A new secret for the same client is still the client the transfer was sent with.
+        await SaveCredentialsAsync(fixture, "client-id", "rotated-secret");
+        (await Release(fixture, paymentId)())!.Resolution!.PlaidConfirmed.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ResolveTransfer_ConfirmedCreated_WithAnotherPlaidClient_IsRecordedUnconfirmed()
+    {
+        var (fixture, paymentId) = await AgedUncertainTransferAsync();
+        await SaveCredentialsAsync(fixture, "other-client-id", "other-secret");
+
+        var resolved = await fixture.Service.ResolveTransferAsync(paymentId, fixture.EntityId, new PlaidTransferResolutionRequest(
+            PlaidTransferResolutionOutcomeDto.ConfirmedCreated, "Found in the dashboard", "transfer-1", "owner"));
+
+        (resolved!.BlocksFurtherTransfers, resolved.Resolution!.PlaidConfirmed).Should().Be((true, false));
+        fixture.Client.TransferReads.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task TransferRecords_KeepOnlyADigestOfThePlaidClientId()
+    {
+        var (created, createdPaymentId) = await CreatedTransferAsync();
+        var (uncertain, uncertainPaymentId) = await UncertainTransferAsync();
+
+        var records = (await created.Repository.GetTransfersForPaymentAsync(createdPaymentId))
+            .Concat(await uncertain.Repository.GetTransfersForPaymentAsync(uncertainPaymentId))
+            .ToArray();
+
+        records.Should().HaveCount(4).And.OnlyContain(record => record.ClientIdDigest == Sha256Digest.ComputeUtf8("client-id"));
+        JsonSerializer.Serialize(records).Should().NotContain("client-id");
+    }
+
+    [Fact]
+    public async Task ResolveTransfer_RecordWithoutAClientDigest_StillAcceptsPlaidsNotFoundAnswer()
+    {
+        var (fixture, paymentId) = await AgedUncertainTransferAsync();
+        var latest = (await fixture.Repository.GetTransfersForPaymentAsync(paymentId))[^1];
+        await fixture.Repository.RecordTransferAsync(latest with { ClientIdDigest = null });
+        await SaveCredentialsAsync(fixture, "other-client-id", "other-secret");
+
+        (await Release(fixture, paymentId)())!.BlocksFurtherTransfers.Should().BeFalse();
     }
 
     [Fact]
@@ -411,6 +470,13 @@ public sealed partial class PlaidWorkstationServiceTests
         await fixture.Repository.RecordTransferAsync(latest with { CreatedAt = DateTimeOffset.UtcNow.AddMinutes(-16) });
         return (fixture, paymentId);
     }
+
+    private static Task SaveCredentialsAsync(PlaidFixture fixture, string clientId, string secret)
+        => fixture.CredentialStore.SaveAsync(new ProviderCredentialSaveRequest(
+            "plaid",
+            new Dictionary<string, string?> { ["ClientId"] = clientId, ["Secret"] = secret },
+            Environment: "sandbox",
+            Actor: "test"));
 
     private static Func<Task<PlaidTransferLifecycleDto?>> Release(PlaidFixture fixture, Guid paymentId)
         => () => fixture.Service.ResolveTransferAsync(paymentId, fixture.EntityId, new PlaidTransferResolutionRequest(

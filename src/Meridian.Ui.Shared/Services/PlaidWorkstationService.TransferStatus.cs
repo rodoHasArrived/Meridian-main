@@ -1,4 +1,5 @@
 using Meridian.Contracts.Banking;
+using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Operations;
 using Meridian.Contracts.Plaid;
 using Meridian.Infrastructure.Adapters.Plaid;
@@ -176,11 +177,19 @@ public sealed partial class PlaidWorkstationService
             throw new InvalidOperationException(
                 $"This transfer was sent to Plaid {environment}, but the stored credential targets {credentials.Environment}.");
         }
+        if (submission.ClientIdDigest is { } sentWith && sentWith != DigestClientId(credentials))
+        {
+            throw new InvalidOperationException(
+                "This transfer was sent with different Plaid credentials, so the stored ones cannot tell whether it exists. Restore the credentials it was sent with and try again.");
+        }
 
         return transferId is null
             ? await _client.GetTransferByAuthorizationAsync(credentials, submission.AuthorizationId!, ct).ConfigureAwait(false)
             : await _client.GetTransferAsync(credentials, transferId, ct).ConfigureAwait(false);
     }
+
+    private static string DigestClientId(PlaidClientCredentials credentials)
+        => Sha256Digest.ComputeUtf8(credentials.ClientId.Trim());
 
     /// <summary>
     /// Asks Plaid about an operator's finding: that <paramref name="transferId"/> is this payment's

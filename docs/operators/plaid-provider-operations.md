@@ -274,7 +274,8 @@ returned, so keep reading it.
 Plaid's `TRANSFER` webhook does not say which transfer changed. Meridian retains that it arrived, in
 governed mode too, and shows `refreshNeeded` on every transfer last read before it. Meridian does not
 read the status by itself. A status read is refused when the stored credential targets another
-environment, or when Plaid's transfer has a different authorization, account, direction, or amount.
+environment or has a different Plaid client id from the one the transfer was sent with, or when
+Plaid's transfer has a different authorization, account, direction, or amount.
 
 ### Resolving an uncertain transfer
 
@@ -290,8 +291,9 @@ as `Submitting`. Until then Plaid may still be creating it, and Meridian refuses
 2. If it exists, send `{"outcome":"ConfirmedCreated","reason":"...","transferId":"..."}`. The payment
    stays blocked. Meridian first reads that transfer from Plaid and refuses the finding when Plaid does
    not have it, or when its authorization, account, direction, or amount differs. If Plaid cannot be
-   reached the finding is still recorded, because it keeps the payment blocked; read the status later
-   to check it. If you mistyped the id, resolve it again.
+   reached, or the transfer was sent with different Plaid credentials, the finding is still recorded,
+   because it keeps the payment blocked; read the status later to check it. If you mistyped the id,
+   resolve it again.
 3. If it does not exist, send `{"outcome":"ConfirmedNotCreated","reason":"..."}`. This is the only
    way a submitted payment can be used for another transfer, so Meridian first asks Plaid for the
    transfer made from the authorization:
@@ -301,6 +303,13 @@ as `Submitting`. Until then Plaid may still be creating it, and Meridian refuses
    | It has no such transfer | The finding is recorded and the payment can be used again. |
    | It has the transfer | The finding is refused. Read the transfer's status instead. |
    | No clear answer: Plaid is unreachable, limits the rate, refuses the credential, or returns something unreadable | The finding is refused and the payment stays blocked. Fix the connection or wait, then try again. |
+   | Not asked: the transfer was sent with different Plaid credentials | The finding is refused and the payment stays blocked. Restore the credentials it was sent with, then try again. |
+
+   Another Plaid client may not see the transfer, so its answer proves nothing. Each transfer record
+   therefore keeps a SHA-256 digest of the client id it was sent with (`clientIdDigest`), never the id
+   itself. A new secret for the same client id is fine. Older records have no digest, so Meridian cannot
+   notice the change and still accepts "no such transfer". If you replaced the Plaid client id after such
+   a transfer was sent, look it up in the original Plaid account before you record that it was not created.
 
    A record with no authorization id cannot be looked up. Your finding is then accepted on its own, and
    the record says that Plaid was not asked, so check the Plaid dashboard with extra care.

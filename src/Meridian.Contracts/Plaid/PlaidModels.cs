@@ -376,7 +376,12 @@ public sealed record PlaidTransferResult(
     string? FailureCode = null,
     string? FailureReason = null,
     /// <summary>The operator finding this record rests on, when Meridian could not confirm the outcome itself.</summary>
-    PlaidTransferResolutionDto? Resolution = null);
+    PlaidTransferResolutionDto? Resolution = null,
+    /// <summary>
+    /// SHA-256 digest of the Plaid client id the transfer was sent with, never the id itself. Another
+    /// Plaid client cannot say whether the transfer exists. Null on records retained before it was kept.
+    /// </summary>
+    string? ClientIdDigest = null);
 
 /// <summary>
 /// Values Meridian derives for a transfer authorization rather than taking from the operator:

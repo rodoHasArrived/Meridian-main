@@ -526,7 +526,7 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
                 PlaidTransferStatusDto.Rejected,
                 authorization.DecisionRationale ?? "Plaid transfer authorization was rejected.",
                 request,
-                environment,
+                credentials,
                 idempotencyKey,
                 authorization.AuthorizationId);
             await _repository.RecordTransferAsync(rejected, ct).ConfigureAwait(false);
@@ -537,7 +537,7 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
             PlaidTransferStatusDto.Authorized,
             "Plaid transfer authorized; submitting /transfer/create.",
             request,
-            environment,
+            credentials,
             idempotencyKey,
             authorization.AuthorizationId);
         if (!await _repository.TryBeginTransferAsync(submitting, ct).ConfigureAwait(false))
@@ -564,7 +564,7 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
                 "Plaid transfer outcome is uncertain. Reconcile authorization " + authorization.AuthorizationId +
                 " against Plaid transfer events before taking any further action; Meridian will not retry.",
                 request,
-                environment,
+                credentials,
                 idempotencyKey,
                 authorization.AuthorizationId);
             await _repository.RecordTransferAsync(uncertain, CancellationToken.None).ConfigureAwait(false);
@@ -575,7 +575,7 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
             PlaidTransferStatusDto.Created,
             $"Plaid {environment.ToString().ToLowerInvariant()} transfer created with status '{transfer.Status}'.",
             request,
-            environment,
+            credentials,
             idempotencyKey,
             authorization.AuthorizationId,
             transfer.TransferId) with
@@ -729,7 +729,7 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
         PlaidTransferStatusDto status,
         string message,
         PlaidTransferRequest request,
-        PlaidEnvironmentDto environment,
+        PlaidClientCredentials credentials,
         string idempotencyKey,
         string authorizationId,
         string? transferId = null)
@@ -742,11 +742,12 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
             request.PendingPaymentId,
             DateTimeOffset.UtcNow,
             request.ItemId,
-            environment,
+            credentials.Environment,
             idempotencyKey,
             request.Amount,
             request.Currency,
-            request.Direction);
+            request.Direction,
+            ClientIdDigest: DigestClientId(credentials));
 
     private static string? MaskOnly(string? value)
         => string.IsNullOrWhiteSpace(value) ? null : value.Trim()[^Math.Min(value.Trim().Length, 4)..];
