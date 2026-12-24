@@ -4252,8 +4252,11 @@ export function validateProviderSetupForm(form: ProviderSetupFormState): string 
   }
 
   const meta = PROVIDER_KIND_CATALOG.find((p) => p.kind === form.kind);
+  if (!meta) {
+    return "This form cannot set up that provider type. Choose one from the list.";
+  }
 
-  if (meta?.needsApiKey && !form.apiKey.trim()) {
+  if (meta.needsApiKey && !form.apiKey.trim()) {
     return providerSetupCredentialRequiredMessage(providerSetupApiKeyLabel(meta), meta.label);
   }
 
@@ -4321,7 +4324,7 @@ export function buildProviderSetupDialogState(
       id: "provider-setup-kind",
       label: "Provider type",
       ariaLabel: "Select provider type",
-      description: providerMeta?.description ?? "Custom provider type selected.",
+      description: providerMeta?.description ?? "This form cannot set up that provider type.",
       options: PROVIDER_KIND_CATALOG.map((provider) => ({
         value: provider.kind,
         label: provider.label
@@ -4512,21 +4515,21 @@ export function buildProviderSetupSummary(
   form: ProviderSetupFormState,
   meta: ProviderKindMeta | undefined
 ): ProviderSetupSummaryState {
-  const providerLabel = meta?.label ?? (form.displayName.trim() || "Custom provider");
+  const providerLabel = meta?.label ?? (form.displayName.trim() || "Unsupported provider");
   const credentialText = meta
     ? [
         meta.needsApiKey ? providerSetupApiKeyLabel(meta) : null,
         meta.needsApiSecret ? providerSetupApiSecretSummaryLabel(meta) : null,
         meta.needsEndpoint ? "service URL" : null
       ].filter(Boolean).join(" + ") || "No credentials required"
-    : "Depends on custom data connection";
+    : "Not available";
   const capabilityText = form.capabilities.length > 0
     ? form.capabilities.map(formatProviderCapabilityLabel).join(", ")
     : "No capabilities selected";
 
   return {
     providerLabel,
-    description: meta?.description ?? "Custom provider type selected.",
+    description: meta?.description ?? "This form cannot set up that provider type.",
     rows: [
       { id: "credentials", label: "Required", value: credentialText },
       { id: "capabilities", label: "Enabled for", value: capabilityText },

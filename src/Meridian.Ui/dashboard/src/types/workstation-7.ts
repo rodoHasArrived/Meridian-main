@@ -189,12 +189,10 @@ export interface ResolveConflictRequest {
 
 export type ProviderKind =
   | "polygon"
-  | "databento"
   | "alpaca"
-  | "interactivebrokers"
   | "plaid"
   | "yahoo"
-  | "custom";
+  | "synthetic";
 
 export interface ProviderKindMeta {
   kind: ProviderKind;
