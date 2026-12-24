@@ -43,6 +43,38 @@ quote units. Golden-copy selection uses both economic and knowledge cutoffs with
 hierarchy version. An untyped legacy quote or an assumed class-level par value is insufficient
 valuation evidence.
 
+A price can also state its `quoteCurrency` (Security Master migration 081). `GBX` is pence and is kept
+as pence, never as `GBP`. When a price is valued, a stated currency that differs from the security's is
+refused with `PriceCurrencyMismatch`. The one exact conversion is pence on a GBP security, at 100 GBX to
+1 GBP, so 250 GBX values at 2.50 and the result says `MinorUnitConverted`. A currency-per-unit price
+that states no currency is read in the security's currency, as before, and says `QuoteCurrencyUnstated`.
+Prices in different currencies are not compared, and a close price in pence is blocked.
+
+A quoted value of an option or warrant is contracts times the contract multiplier times the quote. A
+missing multiplier is refused (`ContractMultiplierUnavailable`). A future is refused
+(`MarginedContractNotValued`): its gains and losses are paid daily as variation margin, so its notional
+is not its market value. The daily mark multiplies quantity by price, so it refuses percent-of-par and
+contract classes with a reason; structured notes keep their own conversion.
+
+Data providers mark minor units with a lower-case last letter. `ProviderCurrencyCodes` reads the case
+before folding it: `GBp` becomes `GBX`, and a minor unit without an accepted code (`ZAr`, `ILA`) is
+refused with a reason. Amounts are kept as the provider sent them. A dividend in pence does not match a
+GBP accounting scope, so it is reported instead of accrued.
+
+A dividend belongs to the holder at the end of the day before the ex-date. Automated accrual reads the
+latest position snapshot at or before that time. Snapshot age counts back from the last weekday, so a
+Friday snapshot serves a Monday ex-date. Shares sold on the ex-date still accrue; shares bought on it do
+not. A zero or short position is recorded as a note and does not block the schedule. Dividends of 25% or
+more, due bills and payments in lieu follow other rules and need the reviewed workflow.
+
+A rate scenario moves only coupons that are not yet known. A floating-leg period that has already reset
+keeps its fixing in every scenario. A scenario receipt retained before this rule replays the number it
+recorded.
+
+A deliverable FX forward's contractual cash-flow preview shows its two undiscounted payments on the
+value date, each row in its own currency and never netted. See
+[contractual cash-flow projection](contractual-cash-flow-projection.md#fx-forward-payments).
+
 An absent coupon or fixing is unresolved economics, distinct from contractual zero. A normalized
 per-100 schedule is analysis only until actual principal/notional is retained. Bills and discount
 commercial paper pay principal rather than coupon interest; carrying-value accretion is separate.
@@ -89,7 +121,7 @@ retained dated evidence and checked against their economic window. Golden-copy p
 replayed in their account scope; stale, missing or contradictory evidence blocks amounts.
 
 The supported unit/share holder adapter uses explicit currency-per-unit quotes without a contract
-multiplier. Original-face DCF uses the existing factor/cash-flow kernel once and reports dirty
+multiplier, and applies the same quote-currency rule as above. Original-face DCF uses the existing factor/cash-flow kernel once and reports dirty
 market value; it withholds comparison without a declared compatible carrying/accrual basis.
 Contract, notional, currency-amount, commitment, short and liability conventions require their
 proven dedicated adapters. No FX translation is inferred. The displayed unrealized comparison is
