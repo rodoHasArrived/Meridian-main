@@ -51,7 +51,7 @@ import {
 import { workstationRouteWithQuery } from "@/lib/workspace";
 import { isRetained, retainedAmount } from "@/screens/reporting-cut-cash-basis";
 import { ConsolidationFigures } from "@/screens/reporting-screen.consolidation-figures";
-import { ReportingPortfolioCuts, formatReportingMoney, formatReportingVariance } from "@/screens/reporting-portfolio-cuts";
+import { ReportingPortfolioCuts, formatReportingMoney } from "@/screens/reporting-portfolio-cuts";
 import {
   hasRetainedReportingAsOfDate,
   presentReportingAsOfDate,
