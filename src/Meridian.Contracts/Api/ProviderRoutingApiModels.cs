@@ -267,6 +267,12 @@ public sealed record ProviderConnectionCapabilityReportDto(
     /// <summary>The accounts this login reaches when more than one was listed; null for a one-account connection.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<ProviderConnectionAccountDto>? Accounts { get; init; }
+
+    /// <summary>For a manifest connection, the routed connection an operator linked it to; null when there is none.</summary>
+    public string? RoutingConnectionId { get; init; }
+
+    /// <summary>True when a link is retained but its routed connection is no longer available, so the link can be removed.</summary>
+    public bool LinkTargetUnavailable { get; init; }
 }
 
 /// <summary>
@@ -453,6 +459,10 @@ public sealed record ProviderConnectionCapabilityEntitlementDto(
 /// <param name="InstitutionId">The institution as the operator names it. Null or blank clears the label.</param>
 public sealed record SetProviderConnectionInstitutionRequest(string? InstitutionId);
 
+/// <summary>Request to link a manifest connection to a routed connection, or to remove the link.</summary>
+/// <param name="RoutingConnectionId">The routed connection. Null or blank removes the link.</param>
+public sealed record SetManifestConnectionLinkRequest(string? RoutingConnectionId);
+
 /// <summary>
 /// The connections one tenant holds with one institution, and what they are configured to do between
 /// them. An institution is only the label stated on each connection: nothing is inferred from the
@@ -497,6 +507,9 @@ public sealed record ProviderInstitutionConnectionDto(
     /// As <see cref="ProviderConnectionCapabilityReportDto.Source"/>.
     /// </summary>
     public string? Source { get; init; }
+
+    /// <summary>For a manifest connection, the routed connection an operator linked it to; null when there is none.</summary>
+    public string? RoutingConnectionId { get; init; }
 }
 
 /// <summary>

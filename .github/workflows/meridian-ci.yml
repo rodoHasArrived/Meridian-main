@@ -153,10 +153,14 @@ jobs:
         if: always() && steps.changes.outputs.dotnet == 'true'
         run: |
           set -euo pipefail
-          mkdir -p artifacts/dotnet-shards/shard-1
-          if [[ -d artifacts/test-results/dotnet ]]; then
-            cp -R artifacts/test-results/dotnet artifacts/dotnet-shards/shard-1/
-          fi
+          # Keep only this lane's own summary beside the merged one that replaces it below. The
+          # merge reads nothing else, and a full copy would upload every TRX twice.
+          mkdir -p artifacts/dotnet-shards/shard-1/dotnet
+          for summary in ci-dotnet-test-summary.json ci-dotnet-test-summary.md; do
+            if [[ -f "artifacts/test-results/dotnet/$summary" ]]; then
+              cp "artifacts/test-results/dotnet/$summary" artifacts/dotnet-shards/shard-1/dotnet/
+            fi
+          done
           python build/scripts/ci/merge-dotnet-shard-summaries.py \
             --shards-dir artifacts/dotnet-shards \
             --expected-shards 1 \
@@ -254,10 +258,15 @@ jobs:
         if: always()
         run: |
           set -euo pipefail
-          mkdir -p artifacts/browser-shards/shard-1/artifacts/test-results
-          if [[ -d artifacts/test-results/browser ]]; then
-            cp -R artifacts/test-results/browser artifacts/browser-shards/shard-1/artifacts/test-results/
-          fi
+          # Keep only this lane's own summary beside the merged one that replaces it below. The
+          # merge reads nothing else, and a full copy would upload every batch result twice.
+          shard_results=artifacts/browser-shards/shard-1/artifacts/test-results/browser
+          mkdir -p "$shard_results"
+          for summary in summary.json summary.md; do
+            if [[ -f "artifacts/test-results/browser/$summary" ]]; then
+              cp "artifacts/test-results/browser/$summary" "$shard_results/"
+            fi
+          done
           node src/Meridian.Ui/dashboard/scripts/merge-vitest-shards.mjs \
             --shards-dir artifacts/browser-shards \
             --expected-shards 1 \

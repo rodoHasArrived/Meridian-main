@@ -79,5 +79,8 @@ public enum LedgerAccountRole
     PerformanceFeeExpense,
     FundOperatingExpense,
     WithholdingTaxExpense,
-    DepreciationExpense
+    DepreciationExpense,
+    LoanUnamortizedPremium,
+    LoanDiscountAccretionIncome,
+    LoanPremiumAmortizationExpense
 }

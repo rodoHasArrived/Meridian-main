@@ -332,7 +332,7 @@ public sealed partial class ProviderLedgerReconciliationService
                 SecurityDisplayName: passport?.SecurityDisplayName ?? position.Security?.DisplayName,
                 Status: candidateStatus,
                 RequiredFeed: requiredFeed,
-                EvidenceSource: "provider-position",
+                EvidenceSource: PositionEvidenceSource,
                 ProviderId: providerProjection.Link.ProviderId,
                 ExternalAccountId: providerProjection.Link.ExternalAccountId,
                 ProviderEventId: providerEventId,

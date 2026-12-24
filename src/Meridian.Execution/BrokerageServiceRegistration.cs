@@ -201,7 +201,8 @@ public static class BrokerageServiceRegistration
                 cancellationTimeout: options.CancellationTimeout,
                 failedPostingRetryInterval: options.FailedPostingRetryInterval,
                 automatedAccounting: postingContext.AccountingProtocolVersion == 2
-                    ? sp.GetRequiredService<IAutomatedTradeFillAccountingService>() : null);
+                    ? sp.GetRequiredService<IAutomatedTradeFillAccountingService>() : null,
+                lotEvidence: sp.GetService<ITradeFillLotEvidenceSource>());
         });
         services.AddSingleton<ITradeEventPublisher>(sp =>
             sp.GetRequiredService<LedgerPostingConsumer>());
@@ -334,6 +335,12 @@ public sealed class TradeFillLedgerPostingHostOptions
 
     /// <summary>Null retains the legacy journal-only scope. Set only after reviewed canonical opening-state cutover.</summary>
     public AutomatedTradeFillAccountingOptions? CanonicalAccounting { get; set; }
+
+    /// <summary>
+    /// Opening lots of the broker accounts whose fills should post. Used only when orders route to a
+    /// broker; without it, broker fills are retained but stay pending because their cost is unknown.
+    /// </summary>
+    public BrokerFillLotOptions? BrokerLots { get; set; }
 
     public int ChannelCapacity { get; set; } = 10_000;
 

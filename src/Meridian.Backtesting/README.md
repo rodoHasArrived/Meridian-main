@@ -168,7 +168,9 @@ replay. An unavailable Security Master remains visible in the run's bias disclos
 - `Metrics/` - `BacktestMetricsEngine`, `XirrCalculator` and post-simulation TCA.
 - `StrategyBuilder/` - Strategy Builder backtest, evidence and reference services behind the
   strategy-builder routes.
-- `WalkForward/` - `WalkForwardService`.
+- `WalkForward/` - `WalkForwardService`. Each training and test window replays
+  `WarmupDays` of earlier history to the strategy first (default: `TrainingDays`; `0` starts
+  cold), through `BacktestRequest.WarmupFrom` (backtesting-010).
 - `Plugins/` - `StrategyPluginLoader` for strategy plugins.
 - `Portfolio/BrokerFees/` - broker commission schedules ported from QuantConnect LEAN (Apache-2.0,
   modified; provenance in each file header) behind `IBrokerFeeSchedule`, plus
@@ -477,8 +479,11 @@ definition model) to the workstation:
     Both describe the sample only. Neither is a forecast, a statement that the research is
     statistically valid, or an input to promotion.
   - **Walk-forward** (`/walk-forward`): picks the best combination on each training period and
-    scores it on the period after it, then totals the out-of-sample results. Each period starts
-    cold, so short periods understate how often rules trade. Training requires an observed day.
+    scores it on the period after it, then totals the out-of-sample results. Before each period
+    the rules see `warmupDays` calendar days of earlier history (default: the training length;
+    `0` starts cold), so rolling series can signal from the first day. Nothing trades,
+    is journaled or counts towards coverage during warm-up. Positions still start afresh in each
+    period. Training requires an observed day.
     The two objective means use matched periods. The current study and saved research share
     `StrategyBuilderWalkForwardDiagnostics`, including selected overrides, observed coverage,
     sealed dataset identity when applicable, and the result with each test omitted. See
@@ -778,7 +783,21 @@ accepted partial fills rather than charging each execution as a new order.
 - `BacktestRequest.DelistingPolicy` defaults to `LiquidateAtLastPrice`: positions in symbols whose
   data goes silent for more than `DelistingGraceDays` are force-liquidated at the last observed
   price adjusted by `DelistingHaircutPercent`, instead of being marked at a stale price forever.
-  Every forced liquidation is recorded on the result.
+  Every forced liquidation is recorded on the result. `BacktestRequest.DelistedSymbols` names
+  symbols recorded as delisted. They are liquidated on data end even under `Hold`, and the list
+  is part of the realism fingerprint when given. Under `Hold`, a position kept open after its data
+  ended is named in a `delisting-held` bias warning (`Engine/DelistingMonitor.cs`, backtesting-011).
+  Strategy Builder runs hold thin names through gaps but pass the Security Master's inactive
+  names as `DelistedSymbols`. Their response and retained evidence carry the run's own bias
+  warnings and cautions (`BiasWarnings`), and the evidence review's assumptions check asks for
+  review when there are any. Items the Builder states itself or that hold for every Builder run
+  are left out: universe, in-sample, hold policy and corporate-action mode.
+- Each strategy order records `DecisionPrice`, the symbol's last price when it was placed, and its
+  fills carry it. `TcaReport.DecisionShortfall` measures the fills from those prices in basis
+  points, as the execution journal does for paper orders. Under next-bar timing that includes the
+  move from the decision bar to the fill bar. The backtest-to-paper parity check compares a paper
+  run's decision cost with that figure when the parent backtest's fills carry decision prices, and
+  with the flat slippage otherwise (`StrategyRunCostComparison.Benchmark`, backtesting-005).
 - Every `BacktestResult` carries a `BiasDisclosureReport` (fill timing, limit/stop realism,
   universe provenance/survivorship, corporate-action handling, Security Master gaps, delisting
   liquidations, in-sample caveat). UI surfaces render it as a bias-disclosure panel next to the
@@ -855,9 +874,23 @@ analysis, not a new supported host sweep-launch workflow or promotion authorizat
   book's price. Once a symbol has a daily bar, books no longer price it: bars are stamped at the start
   of their session and may be adjusted, so a book would replace the official close
   (`Engine/BacktestEngine.Streaming.cs`).
+- `BacktestRequest.WarmupFrom` replays events from an earlier date to the strategy before
+  `From`. `IBacktestContext.IsWarmingUp` is true while they replay, and the strategy gets a
+  day-end callback for each warm-up day. Orders placed then are discarded, reported through
+  `IBacktestOrderTerminationObserver` and counted in a `warm-up` bias item. Nothing fills and no
+  snapshot, cash flow or metric is recorded before `From`, so equity on `From` is the initial cash.
+  The warm-up start is part of the realism fingerprint. Canonical corporate-action replay refuses
+  it (`Engine/WarmupReplay.cs`). The composed strategy only advances its rolling series on
+  warm-up days.
 - `BacktestRequest.MaxParticipationRate` caps per-bar participation for bar-midpoint and
-  market-impact fills. A value of `0` preserves the historical full-fill behavior; positive values
-  leave oversized market-impact orders working across bars when partial fills are allowed.
+  market-impact fills. It defaults to `0.10` (`BacktestDefaults.MaxParticipationRate`), so by default
+  orders take at most 10% of a bar's traded volume. Set it to `0` to restore the historical
+  full-fill behavior and reproduce older results. A bar with no traded volume fills nothing,
+  capped or not (`FSharp.Trading/FillLiquidity.fs`). Positive values leave oversized orders working
+  across bars when partial fills are allowed. Every run's bias disclosure carries a `liquidity` item.
+  It says whether a cap applied, and how many traded bars had more than 10% of their volume filled
+  and the largest share any bar gave. It is a caution when the run was uncapped, and a warning
+  when any bar went above 10% (`Engine/BarParticipationTally.cs`, backtesting-009).
   The cap is one budget per bar and symbol, shared by every working order in that symbol:
   `floor(bar volume × rate)` shares in total, buys and sells together (`Engine/ParticipationBudget.cs`).
   Orders draw on it in a fixed priority: orders without a limit price first, then buys before
