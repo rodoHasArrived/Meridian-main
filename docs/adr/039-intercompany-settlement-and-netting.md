@@ -61,7 +61,9 @@ balances still need confirming. Netting several pairs inside a group is also don
      the side's offset account. It carries the profile's agreement, mapping, binding and transaction identities.
    - Drafts enter ordinary maker-checker review, and nothing is submitted, approved or posted by this path.
    - A settlement journal creates no counterpart proposal in the other book. Each side already has its own approved
-     draft, and a mirrored one would clear the balance twice. A side with no offset account is prepared by hand.
+     draft, and a mirrored one would clear the balance twice. A side with no offset account is prepared
+     by hand with the exact transaction reference that the settlement reports for it; the posting authority refuses a
+     reference that uses the settlement prefix in any other form.
    - The approval endpoint prepares the drafts for the sides the caller holds. A drafting refusal, such as no open
      period, is reported and never undoes the approval. The other company prepares its own side through the drafts
      route.

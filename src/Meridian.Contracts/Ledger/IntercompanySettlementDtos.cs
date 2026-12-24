@@ -219,10 +219,25 @@ public interface IIntercompanySettlementStore
     Task<IntercompanyNettingRunDto> SaveNettingRunAsync(IntercompanyNettingRunDto run, CancellationToken ct = default);
 }
 
-/// <summary>The transaction identity that settlement journals carry on their intercompany lines.</summary>
+/// <summary>
+/// The transaction identity that settlement journals carry on their intercompany lines. Its one exact form is how the
+/// ledger, the posting authority and cancellation all recognise a settlement, so nothing else may use the prefix.
+/// </summary>
 public static class IntercompanySettlementIdentity
 {
     public const string TransactionPrefix = "intercompany-settlement:";
 
-    public static bool IsSettlement(string? transactionId) => transactionId?.StartsWith(TransactionPrefix, StringComparison.Ordinal) == true;
+    public static string TransactionId(Guid instructionId, IntercompanyBalanceConfirmationPartyDto party)
+        => $"{TransactionPrefix}{instructionId:N}:{(party == IntercompanyBalanceConfirmationPartyDto.PartyOne ? "1" : "2")}";
+
+    /// <summary>True when the identity claims to be a settlement's, whether or not it is well formed.</summary>
+    public static bool ClaimsSettlement(string? transactionId)
+        => transactionId?.Trim().StartsWith(TransactionPrefix, StringComparison.OrdinalIgnoreCase) == true;
+
+    /// <summary>The instruction an exact settlement identity names, or null for any other text.</summary>
+    public static Guid? InstructionIdOf(string? transactionId)
+        => transactionId?.StartsWith(TransactionPrefix, StringComparison.Ordinal) == true
+            && transactionId[TransactionPrefix.Length..].Split(':') is [var id, _] && Guid.TryParseExact(id, "N", out var instruction)
+            && (transactionId == TransactionId(instruction, IntercompanyBalanceConfirmationPartyDto.PartyOne)
+                || transactionId == TransactionId(instruction, IntercompanyBalanceConfirmationPartyDto.PartyTwo)) ? instruction : null;
 }

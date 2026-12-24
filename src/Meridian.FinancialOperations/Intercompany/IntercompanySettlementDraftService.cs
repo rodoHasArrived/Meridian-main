@@ -69,7 +69,7 @@ public sealed class IntercompanySettlementDraftService(IntercompanySettlementSer
             }
             if (side.OffsetAccountNodeId is null)
             {
-                skipped.Add($"{Label(party)}: the instruction names no offset account; prepare this side's journal in the workbench.");
+                skipped.Add($"{Label(party)}: the instruction names no offset account; prepare this side's journal in the workbench with intercompany transaction reference {TransactionId(instruction.InstructionId, party)}.");
                 continue;
             }
             var draftId = DraftId(tenantId, instruction.InstructionId, party);
@@ -172,14 +172,13 @@ public sealed class IntercompanySettlementDraftService(IntercompanySettlementSer
 
     /// <summary>The intercompany transaction identity a settlement draft's intercompany leg carries.</summary>
     public static string TransactionId(Guid instructionId, IntercompanyBalanceConfirmationPartyDto party)
-        => FormattableString.Invariant($"{SourcePrefix}{instructionId:N}:{(party == IntercompanyBalanceConfirmationPartyDto.PartyOne ? 1 : 2)}");
+        => IntercompanySettlementIdentity.TransactionId(instructionId, party);
 
     /// <summary>
     /// The instruction a settlement leg's transaction identity names, or null when the identity is not a settlement's.
     /// </summary>
     public static Guid? InstructionIdOf(string? transactionId)
-        => transactionId?.StartsWith(SourcePrefix, StringComparison.Ordinal) == true
-            && transactionId[SourcePrefix.Length..].Split(':') is [var id, _] && Guid.TryParseExact(id, "N", out var parsed) ? parsed : null;
+        => IntercompanySettlementIdentity.InstructionIdOf(transactionId);
 
     /// <summary>
     /// Cancels an instruction. An approved one is cancelled only when no side has a live draft and the ledger shows no
@@ -203,7 +202,10 @@ public sealed class IntercompanySettlementDraftService(IntercompanySettlementSer
                 var book = await journals.GetLedgerBookAsync(side.LedgerBookId, ct).ConfigureAwait(false)
                     ?? throw new InvalidOperationException($"{Label(party)}'s ledger book is unavailable, so its settlement draft cannot be checked.");
                 var draft = await drafts.GetAsync(book.FundProfileId, DraftId(tenantId, instructionId, party), ct, tenantId, company).ConfigureAwait(false);
-                released &= draft?.Status is null or ManualJournalEntryStatusDto.Rejected or ManualJournalEntryStatusDto.Reversed or ManualJournalEntryStatusDto.Rebooked
+                // Only a draft that could still post is judged by its status; everything else is judged by the ledger. A
+                // journal in a closed period is reversed by a prior-period adjustment and keeps its Posted status.
+                released &= draft?.Status is not (ManualJournalEntryStatusDto.Draft or ManualJournalEntryStatusDto.NeedsFix
+                        or ManualJournalEntryStatusDto.Submitted or ManualJournalEntryStatusDto.Approved)
                     && !await IntercompanySettlementLedgerEffect.IsInEffectAsync(journals, side.LedgerBookId, instructionId, DraftId(tenantId, instructionId, party), ct)
                         .ConfigureAwait(false);
             }

@@ -112,6 +112,22 @@ public sealed class IntercompanyLedgerPostingAuthorityTests
     }
 
     [Theory]
+    [InlineData("intercompany-settlement:5b0f6c52-6d1e-4a53-9a8e-1f0c4a2f9d11:2")]
+    [InlineData("intercompany-settlement:5B0F6C526D1E4A539A8E1F0C4A2F9D11:2")]
+    [InlineData("intercompany-settlement:5b0f6c526d1e4a539a8e1f0c4a2f9d11:3")]
+    [InlineData("Intercompany-Settlement:5b0f6c526d1e4a539a8e1f0c4a2f9d11:2")]
+    public async Task AMistypedSettlementReference_IsRefusedInEveryControlMode(string reference)
+    {
+        var fixture = await Fixture.CreateAsync();
+        foreach (var mode in new[] { LedgerBookControlModeDto.Enforced, LedgerBookControlModeDto.LegacyWarning })
+        {
+            var error = await Assert.ThrowsAsync<LedgerValidationException>(() => fixture.Authority(settlements: Substitute.For<IIntercompanySettlementStore>())
+                .AcquireAsync([fixture.Context(fixture.Write(transactionId: reference), mode)]));
+            Assert.Contains("is not exact", error.Message, StringComparison.Ordinal);
+        }
+    }
+
+    [Theory]
     [InlineData(LedgerBookControlModeDto.Enforced)]
     [InlineData(LedgerBookControlModeDto.LegacyWarning)]
     public async Task ACancelledSettlement_CanBeTakenBack_ButReversingItsReversalIsRefused(LedgerBookControlModeDto mode)
@@ -326,7 +342,7 @@ public sealed class IntercompanyLedgerPostingAuthorityTests
         public IAccountingConfigurationStore Configuration { get; } = Substitute.For<IAccountingConfigurationStore>();
         public IConsolidationFxAuthority Fx { get; } = Substitute.For<IConsolidationFxAuthority>();
         private IFundProfileTenancyRegistry Owners { get; } = Substitute.For<IFundProfileTenancyRegistry>();
-        private ILedgerJournalStore Journals { get; } = Substitute.For<ILedgerJournalStore>();
+        public ILedgerJournalStore Journals { get; } = Substitute.For<ILedgerJournalStore>();
         public List<TrackingLease> Leases { get; } = [];
         public IReadOnlyList<IntercompanyAccountBindingDto> CurrentBindings { get; set; } = [];
         public IReadOnlyList<IntercompanyAccountBindingDto> RetainedBindings { get; private set; } = [];

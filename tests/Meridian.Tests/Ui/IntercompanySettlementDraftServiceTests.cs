@@ -91,6 +91,8 @@ public sealed class IntercompanySettlementDraftServiceTests
         var (prepared, skipped) = await drafter.Service.PrepareAsync(Tenant, Company, "treasury", approved.InstructionId, new());
         Assert.Equal([IntercompanyBalanceConfirmationPartyDto.PartyOne], prepared.Select(item => item.Party));
         Assert.Contains(skipped, item => item.Contains("names no offset account", StringComparison.Ordinal));
+        // Without this exact reference the hand-prepared journal would be mirrored, and cancellation would not see it.
+        Assert.Contains(skipped, item => item.Contains(IntercompanySettlementDraftService.TransactionId(approved.InstructionId, IntercompanyBalanceConfirmationPartyDto.PartyTwo), StringComparison.Ordinal));
 
         fixture.Owners["borrower-fund"] = new("borrower-fund", Tenant, "company-b");
         var (_, other) = await drafter.Service.PrepareAsync(Tenant, Company, "treasury", approved.InstructionId, new());
@@ -150,6 +152,27 @@ public sealed class IntercompanySettlementDraftServiceTests
         Task<IntercompanySettlementInstructionDto> CancelAsync() => drafter.Service.CancelAsync(Tenant, Company, "group-controller", approved.InstructionId,
             new(Guid.NewGuid(), IntercompanySettlementActionDto.Cancel, null, approved.Version, "Wrong value date"));
         Task RefusedAsync() => Assert.ThrowsAsync<InvalidOperationException>(CancelAsync);
+    }
+
+    [Theory]
+    [InlineData(ManualJournalEntryStatusDto.Posted)]
+    [InlineData(ManualJournalEntryStatusDto.CloseLocked)]
+    public async Task ASettlementReversedByAPriorPeriodAdjustment_IsCancelled_AlthoughItsClosedDraftKeepsItsStatus(ManualJournalEntryStatusDto status)
+    {
+        using var fixture = await IntercompanyBalanceConfirmationFixture.CreateAsync(withSettlements: true);
+        var (drafter, drafts, settlements) = Drafting(fixture);
+        var approved = await ApprovedAsync(fixture, settlements, 1_000_000m);
+        var saved = await SaveAsync(drafter, approved);
+        await drafts.SaveAsync(saved.Drafts[0].Draft with { Status = status });
+        await drafts.SaveAsync(saved.Drafts[1].Draft with { Status = ManualJournalEntryStatusDto.Rejected });
+        IntercompanySettlementActionRequest Cancel() => new(Guid.NewGuid(), IntercompanySettlementActionDto.Cancel, null, approved.Version, "Wrong value date");
+        var ledger = Ledger(fixture);
+        var settled = Cleared(approved, saved.Drafts[0].Draft.JournalEntryId, null, 1_000_000m);
+        ledger.Add(settled);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => drafter.Service.CancelAsync(Tenant, Company, "group-controller", approved.InstructionId, Cancel()));
+        ledger.Add(Cleared(approved, Guid.NewGuid(), settled.Entry.JournalEntryId, -1_000_000m));
+        Assert.False((await drafter.Service.CancelAsync(Tenant, Company, "group-controller", approved.InstructionId, Cancel())).IsActive);
     }
 
     [Fact]

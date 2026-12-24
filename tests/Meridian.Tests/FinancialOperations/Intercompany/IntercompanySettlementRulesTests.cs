@@ -112,7 +112,7 @@ public sealed class IntercompanySettlementRulesTests
         var approved = IntercompanySettlementRules.Apply(Propose(Confirmed(), 10m) is var proposed ? proposed : null!,
             Action(proposed, IntercompanySettlementActionDto.Approve, null), "checker", At);
         var cancel = Action(approved, IntercompanySettlementActionDto.Cancel, null, "Settled outside the group");
-        Assert.Contains("live or posted journal", Refused(() => IntercompanySettlementRules.Apply(approved, cancel, "checker", At)).Message);
+        Assert.Contains("live draft or a journal in effect", Refused(() => IntercompanySettlementRules.Apply(approved, cancel, "checker", At)).Message);
         Refused(() => IntercompanySettlementRules.Apply(approved, cancel with { Action = IntercompanySettlementActionDto.Reject }, "checker", At, draftsReleased: true));
         Assert.False(IntercompanySettlementRules.Apply(approved, cancel, "checker", At, draftsReleased: true).IsActive);
     }
