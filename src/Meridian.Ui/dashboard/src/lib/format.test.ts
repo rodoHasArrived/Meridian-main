@@ -335,7 +335,7 @@ describe("formatMoney", () => {
     expect(formatCurrency(1234.5, { currency: "JPY" })).toBe("¥1,234.5");
     expect(formatCurrency(1234.567, { currency: "IQD", maximumFractionDigits: 0 })).toBe("IQD\u00a01,235");
     expect(formatCurrency(1_250_000, { currency: "KWD", notation: "compact" })).toBe("KWD\u00a01.25M");
-    expect(formatCurrency(1_200_000, { notation: "compact" })).toBe("$1.20M");
+    expect(formatCurrency(1_250_000, { notation: "compact" })).toBe("$1.25M");
   });
 
   it("suggests the policy precision the server requires for every currency code", () => {

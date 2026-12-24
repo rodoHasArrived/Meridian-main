@@ -144,7 +144,7 @@ export function formatCurrency(value: NullableNumber, options: CurrencyFormatOpt
   }
 
   const code = currency.trim() || "USD";
-  // Compact amounts ("$1.20M") are abbreviated, so they do not follow the currency's minor units.
+  // Compact amounts ("$1.25M") are abbreviated, so they do not follow the currency's minor units.
   const minorUnits = notation === "compact" ? undefined : currencyMinorUnits(code);
   const maximumFractionDigits = options.maximumFractionDigits ?? Math.max(2, minorUnits ?? 0);
   const minimumFractionDigits = options.minimumFractionDigits
