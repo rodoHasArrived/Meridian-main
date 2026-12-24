@@ -2058,6 +2058,10 @@ without endpoint or workstation orchestration. The larger cross-domain workflows
   `StreamConnectionRegistry`, the server side of the workstation quote stream
   (`Endpoints/WorkstationEndpoints.Stream.cs`) and the reporting-run stream
   (`Endpoints/FundStructureEndpoints.ReportingRunStream.cs`).
+  `GET /api/workstation/stream?symbols=AAPL,MSFT&detail=AAPL` adds one symbol's quote, last 200 trades
+  and top 10 book levels to each `quotes` frame as `detail` (`MarketDetailSnapshot`). The three are read
+  one after another from their collectors, not under one lock. Trade and depth changes also wake the
+  stream, through `IQuoteUpdateNotifier`. `detail` is null when the host has no collectors for it.
 - `Workflows/` - `WorkflowRegistry`, `WorkflowLibraryService`, workflow presets and the file-backed
   operator preference, scope, surface-visit and personal-workspace stores.
 - `Evidence/` - besides the statement-reconciliation files below, the evidence graph and packet
