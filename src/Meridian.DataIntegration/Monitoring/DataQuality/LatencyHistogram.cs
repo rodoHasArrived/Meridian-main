@@ -229,7 +229,7 @@ public sealed class LatencyHistogram : IDisposable
         private readonly object _lock = new();
         private readonly LatencyHistogramConfig _config;
         private readonly long[] _bucketCounts;
-        private readonly List<LatencySample> _samples = new();
+        private readonly BoundedHistory<LatencySample> _samples;
         private double _sum;
         private double _sumSquares;
         private double _min = double.MaxValue;
@@ -239,6 +239,7 @@ public sealed class LatencyHistogram : IDisposable
         public LatencyTracker(LatencyHistogramConfig config)
         {
             _config = config;
+            _samples = new BoundedHistory<LatencySample>(Math.Max(1, config.MaxSamples));
             _bucketCounts = new long[config.BucketBoundaries.Length + 1];
         }
 
@@ -265,13 +266,8 @@ public sealed class LatencyHistogram : IDisposable
                 _bucketCounts[bucketIndex]++;
 
                 // Store sample for percentile calculations
-                _samples.Add(new LatencySample(DateTimeOffset.UtcNow, latencyMs));
-
-                // Limit samples
-                while (_samples.Count > _config.MaxSamples)
-                {
-                    _samples.RemoveAt(0);
-                }
+                var recordedAt = DateTimeOffset.UtcNow;
+                _samples.Add(new LatencySample(recordedAt, latencyMs), recordedAt);
             }
         }
 

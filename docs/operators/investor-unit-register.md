@@ -37,15 +37,19 @@ less what the class distributed since, plus its share of the book's performance 
 proportion to the net assets after that dealing, and a distribution in between does not change it.
 Fully redeemed classes take no share. If the class figures do not add up to the book's net assets, for
 example because a distribution's journal is not posted yet, no figure is offered and the reason says
-so. An account evidenced in another functional currency comes back with no amount, so the price stops instead of
+so. If the class already dealt at that valuation date, the figure is before that dealing: add what it
+brought in, or take off what it paid out, before you price a second one. An account evidenced in another functional currency comes back with no amount, so the price stops instead of
 using an unconverted figure. You still price, propose and approve the dealing.
 
 **Check strikes against the ledger** compares the net assets each dealing was priced on with the
 ledger as it reads now. A journal back-dated to before a valuation date, or an FX revaluation
 corrected after the strike, shows as **Differs** on every dealing it changes. A book with several
 classes is compared only on dates every class that still has units dealt. A distribution on the
-dealing day is paid to the holders after that dealing, so it is left out of the comparison. While a dealing differs, a statement that
-includes it cannot be retained. Correct the dealing or the journal first.
+dealing day is paid to the holders after that dealing, so it is left out of the comparison. When a
+class deals twice at one valuation date, each dealing is compared as it stood before the first. While a
+dealing differs, no statement ending on or after its dealing date can be retained, including later
+periods, because the units it priced are in their opening balances. Correct the dealing or the journal
+first.
 
 **Explain why net assets moved** splits the change between two closes into subscriptions,
 redemptions, distributions and other capital, and into realized and unrealized gains, FX, income,

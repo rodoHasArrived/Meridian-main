@@ -1963,6 +1963,30 @@
       "target_schema": "security_master"
     },
     {
+      "fingerprint": "a30ff8802627b4881c5d26b35cff34346d0f5962e04689aa59c9d20ab452495f",
+      "kind": "normal",
+      "source": "security_master.ck_otc_master_agreements_entity_link_requires_lei on security_master.otc_master_agreements",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "security_master",
+      "target": "security_master.otc_master_agreements.counterparty_entity_id",
+      "target_kind": "table column",
+      "target_name": "otc_master_agreements",
+      "target_schema": "security_master"
+    },
+    {
+      "fingerprint": "f1b3814e873bec0cf6845f2093f415cb85586f0579925f41ca470a64ee942bf7",
+      "kind": "normal",
+      "source": "security_master.ck_otc_master_agreements_entity_link_requires_lei on security_master.otc_master_agreements",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "security_master",
+      "target": "security_master.otc_master_agreements.counterparty_lei",
+      "target_kind": "table column",
+      "target_name": "otc_master_agreements",
+      "target_schema": "security_master"
+    },
+    {
       "fingerprint": "164ebd39be706eb9056a6881f4e39926436cb287d1097d28de563ac93231ca5e",
       "kind": "normal",
       "source": "security_master.ck_securities_terms_format on security_master.securities",
@@ -5591,7 +5615,7 @@
   "enums": [],
   "exists": true,
   "extensions": [],
-  "fingerprint": "6a9ae9a6c6616fbfad17bfbc37f096dd94bb0408c6532d7cbb6b5a30bcc61226",
+  "fingerprint": "05a332737cf52a0733e10e40a27cc259475c7fa699c79ce11769ed7e4b43f984",
   "foreign_tables": [],
   "functions": [
     {
@@ -36048,10 +36072,47 @@
           "security_labels": [],
           "type_name": "timestamptz",
           "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "fe6b58c36b070eba6162fc722b8f2a855199dc083ea9bf19d20638afd0374445",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "counterparty_entity_id",
+          "nullable": true,
+          "ordinal_position": 13,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
         }
       ],
       "comment": "Master agreements (ISDA, GMRA, GMSLA) between a fund legal entity and a counterparty. Every bilateral contract hangs off one through its netting set.",
       "constraints": [
+        {
+          "columns": [
+            "counterparty_entity_id",
+            "counterparty_lei"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (counterparty_entity_id IS NULL OR counterparty_lei IS NOT NULL)",
+          "delete_action": null,
+          "fingerprint": "5e24439cd38dac6b0fb90d9ec6b28726415b9cf55a9beeacf563668dc9447cec",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "ck_otc_master_agreements_entity_link_requires_lei",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
         {
           "columns": [
             "agreement_type"
@@ -36095,10 +36156,32 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "0ffbcd9ce957c892f8a7a1e1e9ece7cead43d4d81121d32268ff463466c14dd1",
+      "fingerprint": "48243c8a4a6db6b9e63f4e03f0cb81eec6f1f27576efe49d041ecf3e5312add4",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
+        {
+          "comment": null,
+          "definition": "CREATE INDEX ix_otc_master_agreements_counterparty_entity ON security_master.otc_master_agreements USING btree (counterparty_entity_id) WHERE (counterparty_entity_id IS NOT NULL)",
+          "expression": null,
+          "fingerprint": "835aefa039d8b5ce24437bce756ded82121217b57839d1594cfe7660c6d72a90",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "counterparty_entity_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "ix_otc_master_agreements_counterparty_entity",
+          "options": [],
+          "owner": "meridian",
+          "predicate": "counterparty_entity_id IS NOT NULL",
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": false,
+          "valid": true
+        },
         {
           "comment": null,
           "definition": "CREATE INDEX otc_master_agreements_counterparty_idx ON security_master.otc_master_agreements USING btree (counterparty)",
@@ -92207,10 +92290,47 @@
           "security_labels": [],
           "type_name": "timestamptz",
           "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "fe6b58c36b070eba6162fc722b8f2a855199dc083ea9bf19d20638afd0374445",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "counterparty_entity_id",
+          "nullable": true,
+          "ordinal_position": 13,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
         }
       ],
       "comment": "Master agreements (ISDA, GMRA, GMSLA) between a fund legal entity and a counterparty. Every bilateral contract hangs off one through its netting set.",
       "constraints": [
+        {
+          "columns": [
+            "counterparty_entity_id",
+            "counterparty_lei"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (counterparty_entity_id IS NULL OR counterparty_lei IS NOT NULL)",
+          "delete_action": null,
+          "fingerprint": "5e24439cd38dac6b0fb90d9ec6b28726415b9cf55a9beeacf563668dc9447cec",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "ck_otc_master_agreements_entity_link_requires_lei",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
         {
           "columns": [
             "agreement_type"
@@ -92254,10 +92374,32 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "0ffbcd9ce957c892f8a7a1e1e9ece7cead43d4d81121d32268ff463466c14dd1",
+      "fingerprint": "48243c8a4a6db6b9e63f4e03f0cb81eec6f1f27576efe49d041ecf3e5312add4",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
+        {
+          "comment": null,
+          "definition": "CREATE INDEX ix_otc_master_agreements_counterparty_entity ON security_master.otc_master_agreements USING btree (counterparty_entity_id) WHERE (counterparty_entity_id IS NOT NULL)",
+          "expression": null,
+          "fingerprint": "835aefa039d8b5ce24437bce756ded82121217b57839d1594cfe7660c6d72a90",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "counterparty_entity_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "ix_otc_master_agreements_counterparty_entity",
+          "options": [],
+          "owner": "meridian",
+          "predicate": "counterparty_entity_id IS NOT NULL",
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": false,
+          "valid": true
+        },
         {
           "comment": null,
           "definition": "CREATE INDEX otc_master_agreements_counterparty_idx ON security_master.otc_master_agreements USING btree (counterparty)",

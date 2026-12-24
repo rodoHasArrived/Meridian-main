@@ -15,6 +15,8 @@ public static partial class IntercompanyAgreementRules
             Schedule = terms.Schedule is null ? null : terms.Schedule with { CalendarId = terms.Schedule.CalendarId?.Trim() ?? string.Empty },
             FixedAnnualRate = CanonicalDecimal(terms.FixedAnnualRate),
             SpreadBps = CanonicalDecimal(terms.SpreadBps),
+            IndexFloor = CanonicalDecimal(terms.IndexFloor),
+            IndexCap = CanonicalDecimal(terms.IndexCap),
             FixedFeeAmount = CanonicalDecimal(terms.FixedFeeAmount),
             AnnualFeeRate = CanonicalDecimal(terms.AnnualFeeRate),
             FloatingIndexReference = NormalizeOptional(terms.FloatingIndexReference),
@@ -78,7 +80,7 @@ public static partial class IntercompanyAgreementRules
             if (terms.RateBasis == IntercompanyRateBasisDto.Fixed)
             {
                 if (terms.FixedAnnualRate is null || terms.FixedAnnualRate is < -1m or > 1m || terms.FloatingIndexReference is not null || terms.SpreadBps is not null
-                    || terms.FixingLagBusinessDays is not null)
+                    || terms.FixingLagBusinessDays is not null || terms.IndexFloor is not null || terms.IndexCap is not null)
                     Fail("Fixed annual rates use decimal fractions between -1 and 1; floating fields must be absent.");
                 if (draft.Terms?.FixedAnnualRate is { } legacyRate && legacyRate != terms.FixedAnnualRate)
                     Fail("Legacy and structured fixed annual rates conflict.");
@@ -87,6 +89,9 @@ public static partial class IntercompanyAgreementRules
                 Fail("Floating terms require an index reference and spread in basis points, with no fixed annual rate.");
             else if (terms.FixingLagBusinessDays is < 0 or > MaximumFixingLagBusinessDays)
                 Fail($"A floating fixing lag is between 0 and {MaximumFixingLagBusinessDays} business days before each period start.");
+            else if (terms.IndexFloor is < -1m or > 1m || terms.IndexCap is < -1m or > 1m
+                || (terms.IndexFloor is { } floor && terms.IndexCap is { } cap && floor > cap))
+                Fail("An index floor and cap are annual decimal fractions between -1 and 1, and the floor cannot exceed the cap.");
             if (HasFeeFields(terms) || HasAllocationFields(terms))
                 Fail("Loan terms cannot contain fee or allocation fields.");
             return;
@@ -127,7 +132,8 @@ public static partial class IntercompanyAgreementRules
 
     private static bool HasLoanFields(IntercompanyStructuredTermsDto terms) => terms.RateBasis is not null ||
         terms.FixedAnnualRate is not null || terms.FloatingIndexReference is not null || terms.SpreadBps is not null ||
-        terms.DayCount is not null || terms.Compounding is not null || terms.FixingLagBusinessDays is not null;
+        terms.DayCount is not null || terms.Compounding is not null || terms.FixingLagBusinessDays is not null ||
+        terms.IndexFloor is not null || terms.IndexCap is not null;
 
     /// <summary>Upper bound on a declared in-advance fixing lag.</summary>
     public const int MaximumFixingLagBusinessDays = 10;

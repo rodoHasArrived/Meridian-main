@@ -247,7 +247,13 @@ export function StatementFetchPanel({ accounts, connectors, profiles, services }
                   onChange={(event) => viewModel.updateDraft("cadenceHours", event.target.value)}
                 />
               </FetchField>
-              <div className="flex items-end pb-2">
+              <div className="flex flex-col justify-end gap-2 pb-2">
+                <Checkbox
+                  id="statement-fetch-roll-forward"
+                  checked={viewModel.draft.rollForward}
+                  onCheckedChange={(checked) => viewModel.updateDraft("rollForward", checked)}
+                  label="Move to the next period automatically"
+                />
                 <Checkbox
                   id="statement-fetch-enabled"
                   checked={viewModel.draft.enabled}

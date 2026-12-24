@@ -179,6 +179,10 @@ public static class BacktestingServiceCollectionExtensions
         // Retained Strategy Builder research re-runs against stored market data: retention preserves it.
         services.TryAddEnumerable(ServiceDescriptor.Singleton<Meridian.Storage.Lifecycle.IMarketDataDependencySource,
             StrategyBuilder.StrategyBuilderResearchMarketDataDependencySource>());
+        services.TryAddSingleton(sp => new PriceChanges.ResearchUsingPriceService(
+            sp.GetServices<Meridian.Storage.Lifecycle.IMarketDataDependencySource>(),
+            sp.GetRequiredService<StrategyBuilder.StrategyBuilderEvidenceStore>(),
+            sp.GetService<Meridian.Strategies.Services.StrategyRunReadService>()));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderEvidenceService(
             sp.GetRequiredService<StrategyBuilder.StrategyDefinitionStore>(),
             sp.GetRequiredService<StrategyBuilder.StrategyBuilderEvidenceStore>(),

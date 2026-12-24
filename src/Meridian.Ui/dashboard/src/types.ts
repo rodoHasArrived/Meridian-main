@@ -17,6 +17,7 @@ export type * from "./types/intercompany-obligations";
 export type * from "./types/intercompany-amendments";
 export type * from "./types/intercompany-fees";
 export type * from "./types/intercompany-rate-fixings";
+export type * from "./types/intercompany-settlements";
 export type * from "./types/intercompany-confirmations";
 export type * from "./types/intercompany-accrual-schedules";
 export type * from "./types/intercompany-work-queue";
