@@ -47,6 +47,8 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
     private readonly Meridian.Execution.Models.IPortfolioState? _portfolioState;
     private readonly PaperSessionPersistenceService? _sessionPersistence;
     internal bool BindNativePaperSessions { get; init; }
+    /// <summary>Replaces the process-wide submission latency metric; for tests.</summary>
+    internal Prometheus.Histogram? SubmitDuration { get; init; }
     private readonly BrokerageConfiguration? _brokerageConfiguration;
     private readonly OrderManagementSystemOptions _options;
     private readonly ILogger<OrderManagementSystem> _logger;
@@ -188,17 +190,26 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
         OrderSubmissionAuthority? authority,
         CancellationToken ct)
     {
-        OrderResult result;
-        if (_portfolioState is not PaperTradingPortfolio { UsesCanonicalAccounting: true })
+        var timing = new OrderSubmitTiming(SubmitDuration);
+        OrderResult? result = null;
+        try
         {
-            result = await PlaceOrderCoreAsync(request, authority, ct).ConfigureAwait(false);
+            if (_portfolioState is not PaperTradingPortfolio { UsesCanonicalAccounting: true })
+            {
+                result = await PlaceOrderCoreAsync(request, authority, timing, ct).ConfigureAwait(false);
+            }
+            else
+            {
+                using (timing.Measure(OrderSubmitPhase.GateWait))
+                    await _canonicalSubmissionGate.WaitAsync(ct).ConfigureAwait(false);
+                try
+                { result = await PlaceOrderCoreAsync(request, authority, timing, ct).ConfigureAwait(false); }
+                finally { _canonicalSubmissionGate.Release(); }
+            }
         }
-        else
+        finally
         {
-            await _canonicalSubmissionGate.WaitAsync(ct).ConfigureAwait(false);
-            try
-            { result = await PlaceOrderCoreAsync(request, authority, ct).ConfigureAwait(false); }
-            finally { _canonicalSubmissionGate.Release(); }
+            timing.Complete(result);
         }
 
         // A typed submission that routed passed authority at preflight and again at dispatch.
@@ -211,9 +222,14 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
             : result;
     }
 
+    /// <summary>Times an execution-journal write; without a journal there is nothing to time.</summary>
+    private OrderSubmitTiming.Scope MeasureJournal(OrderSubmitTiming timing) =>
+        _journal is null ? default : timing.Measure(OrderSubmitPhase.Journal);
+
     private async Task<OrderResult> PlaceOrderCoreAsync(
         OrderRequest request,
         OrderSubmissionAuthority? authority,
+        OrderSubmitTiming timing,
         CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -241,9 +257,15 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
         var sessionId = BindNativePaperSessions ? null : prepared.SessionId;
         var usePaperClaim = journalAttemptId.HasValue && _gateway is PaperTradingGateway;
         var claimedTicket = usePaperClaim && prepared.Authority.Origin == OrderCommandOrigin.OperatorTicket;
-        if (claimedTicket && await ClaimPaperTicketAsync(safeRequest, journalAttemptId!.Value,
-                prepared.Authority.ToRecord(), ct).ConfigureAwait(false) is { } receipt)
-            return receipt;
+        if (claimedTicket)
+        {
+            OrderResult? receipt;
+            using (MeasureJournal(timing))
+                receipt = await ClaimPaperTicketAsync(safeRequest, journalAttemptId!.Value,
+                    prepared.Authority.ToRecord(), ct).ConfigureAwait(false);
+            if (receipt is not null)
+                return receipt;
+        }
 
         // A duplicate client order id must never reach the state table or the gateway: every
         // downstream write in this method (including gate rejections) keys on orderId, so a
@@ -267,12 +289,16 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
 
         if (usePaperClaim && !claimedTicket)
         {
-            if (await ClaimPaperIntentAsync(safeRequest, journalAttemptId!.Value, RetainedAuthority(prepared), ct).ConfigureAwait(false) is not null)
+            bool alreadyClaimed;
+            using (MeasureJournal(timing))
+                alreadyClaimed = await ClaimPaperIntentAsync(safeRequest, journalAttemptId!.Value, RetainedAuthority(prepared), ct).ConfigureAwait(false) is not null;
+            if (alreadyClaimed)
                 return await RejectDuplicateClientOrderIdAsync(orderId, safeRequest, actor, brokerName, runId,
                     correlationId, ct, journalAttemptId).ConfigureAwait(false);
         }
         else if (!claimedTicket)
-            await RecordJournalIntentAsync(safeRequest, "Intent", journalAttemptId, ct, RetainedAuthority(prepared)).ConfigureAwait(false);
+            using (MeasureJournal(timing))
+                await RecordJournalIntentAsync(safeRequest, "Intent", journalAttemptId, ct, RetainedAuthority(prepared)).ConfigureAwait(false);
         var admission = await _admissionPolicy.EvaluatePreflightAsync(prepared, ct,
             allowPermissionEscalation: _escalationQueue is not null).ConfigureAwait(false);
         if (admission.Refusal is { } refusal)
@@ -312,7 +338,8 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
         // Pre-trade risk check. Validation and the registration that reserves this order's
         // exposure happen under one gate so a concurrent order cannot slip through against
         // the same pre-order snapshot.
-        await _preTradeReservationGate.WaitAsync(ct).ConfigureAwait(false);
+        using (timing.Measure(OrderSubmitPhase.GateWait))
+            await _preTradeReservationGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             // Another submission can finish parking this id while this one awaits preflight.
@@ -340,7 +367,9 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                 using var stagedAuthority = RetainedAuthority(prepared) is { } authorityToStage && _escalationQueue is not null
                     ? _escalationQueue.StageAuthority(orderId, authorityToStage)
                     : null;
-                var riskResult = await _riskValidator.ValidateResolvedOrderAsync(resolvedOrder, ct).ConfigureAwait(false);
+                RiskValidationResult riskResult;
+                using (timing.Measure(OrderSubmitPhase.Risk))
+                    riskResult = await _riskValidator.ValidateResolvedOrderAsync(resolvedOrder, ct).ConfigureAwait(false);
                 riskDecision = riskResult;
                 if (!riskResult.IsApproved)
                 {
@@ -577,7 +606,8 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                 }
             }
 
-            await RecordJournalIntentAsync(safeRequest, "OpeningCheckpoint", journalAttemptId, ct, RetainedAuthority(prepared)).ConfigureAwait(false);
+            using (MeasureJournal(timing))
+                await RecordJournalIntentAsync(safeRequest, "OpeningCheckpoint", journalAttemptId, ct, RetainedAuthority(prepared)).ConfigureAwait(false);
             if (!TryRegisterOrder(orderId, orderState, out var incarnation))
             {
                 // Lost a race with a concurrent submission that claimed the same client order id
@@ -665,8 +695,10 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
             // Retain the identity before the network boundary. A lost acknowledgement or
             // process exit must never make an already accepted client id available again.
             if (_gateway is IBrokerageGateway || _recoveryJournal.HasStore)
-                RetainBrokerageDispatch(orderState);
-            await RecordJournalIntentAsync(safeRequest, "Dispatch", journalAttemptId, ct, RetainedAuthority(prepared)).ConfigureAwait(false);
+                using (timing.Measure(OrderSubmitPhase.Journal))
+                    RetainBrokerageDispatch(orderState);
+            using (MeasureJournal(timing))
+                await RecordJournalIntentAsync(safeRequest, "Dispatch", journalAttemptId, ct, RetainedAuthority(prepared)).ConfigureAwait(false);
             var recoveryVersion = _recoveryJournal.CaptureVersion(orderId);
             if (await _admissionPolicy.EvaluateDispatchMarketChecksAsync(safeRequest, ct).ConfigureAwait(false) is { } marketRefusal)
                 throw new BrokerageRequestNotSentException(marketRefusal.Reason ?? "Current market conditions do not allow dispatch.");
@@ -676,6 +708,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                 throw new BrokerageRequestNotSentException(authorityRefusal.Reason ?? "Live order authority was withdrawn.");
 
             Task<ExecutionReport> submission;
+            OrderSubmitTiming.Scope dispatchTiming;
             await using (var authorization = await _admissionPolicy.AcquireLiveStrategyAuthorizationAsync(
                 safeRequest, runId, orderState.StrategyArtifactId, resolvedOrder, ct).ConfigureAwait(false))
             {
@@ -690,9 +723,12 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                         throw new BrokerageRequestNotSentException("Account permission evidence changed after operator approval.");
                 }
                 dispatchAttempted = true;
+                dispatchTiming = timing.Measure(OrderSubmitPhase.Dispatch);
                 submission = _gateway.SubmitOrderAsync(safeRequest with { ClientOrderId = orderId }, ct);
             }
-            var report = await submission.ConfigureAwait(false);
+            ExecutionReport report;
+            using (dispatchTiming)
+                report = await submission.ConfigureAwait(false);
             if (_orders.TryGetValue(orderId, out var accountState))
                 ValidateBrokerEvidence(accountState, report);
             await RecordJournalReportAsync(report, orderState, CancellationToken.None, boundToTrackedAttempt: true).ConfigureAwait(false);
@@ -892,6 +928,8 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
             // the behaviour the ceiling exists to stop. A failure before the gateway call is
             // provably pre-dispatch and releases the slot.
             SettleRiskReservations(riskDecision, commit: dispatchAttempted, orderId);
+            if (ex is not BrokerageRequestNotSentException)
+                timing.MarkFaulted();
             if (dispatchAttempted)
                 _recoveryJournal.RequireRecovery(orderId);
 

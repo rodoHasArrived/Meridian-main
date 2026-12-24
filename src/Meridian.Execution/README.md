@@ -310,6 +310,13 @@ terminated line, or entries in a journal later than the snapshot fail startup cl
 restore and reset the snapshot and its journals together. Hosts that predate version 3 refuse the
 snapshot instead of starting without the journaled dispatches.
 
+`mdc_order_submit_duration_seconds` times order submission by `phase` (`gate_wait`, `risk`,
+`journal`, `dispatch`, `total`) and `outcome`. `accepted` means the order routed; `rejected` covers
+refusals and orders parked for approval; `error` covers thrown submissions, ambiguous dispatches
+and failures that are not refusals. A phase the submission did not reach has no sample, and
+`journal` counts only the durable writes made before dispatch. Labels never carry order, account
+or symbol identity.
+
 ## Purpose
 
 Hosted native paper orders bind to a durable simulation session before dispatch. The server checks
