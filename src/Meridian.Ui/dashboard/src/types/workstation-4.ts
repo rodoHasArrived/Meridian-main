@@ -357,6 +357,22 @@ export interface PortfolioReportingAnalyticsRow {
   versionStamp: string | null;
 }
 
+/** Strategy-run money beside a consolidation row. It is never part of the row's fund-account figures. */
+export interface CrossFundStrategyRunFigures {
+  runCount: number;
+  cash: number;
+  grossExposure: number;
+  netExposure: number;
+  longMarketValue: number;
+  shortMarketValue: number;
+  totalPnl: number;
+  shadowNav: number;
+}
+
+/**
+ * Cash, exposure, settlement and shadow NAV cover fund accounts only when the host reports
+ * `strategyRuns`. `totalPnl` always comes from strategy runs.
+ */
 export interface CrossFundReportingConsolidation {
   consolidationId: string;
   label: string;
@@ -383,6 +399,8 @@ export interface CrossFundReportingConsolidation {
   readinessSummary: string;
   tags: string[];
   versionStamp: string | null;
+  /** Null when the row has no strategy run. Absent from hosts that still add runs into the row's figures. */
+  strategyRuns?: CrossFundStrategyRunFigures | null;
 }
 
 export interface ReportingTemplateMetadata {
