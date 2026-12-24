@@ -1,3 +1,4 @@
+import { createApiErrorFromResponseBody } from "@/lib/api-errors";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { getInvestigations, resetInvestigationsCache, startInvestigation } from "@/lib/investigations";
 import { strategyDraftOwner } from "@/lib/strategy-draft-storage";
@@ -500,6 +501,17 @@ describe("App", () => {
       .toBeInTheDocument();
     expect(firstRunRequests).toBe(2);
     expect(mockedUseWorkstationData).toHaveBeenCalled();
+  });
+
+  it("offers sign-in when the activation check is refused with 401", async () => {
+    vi.mocked(apiGetJson).mockImplementation((path) =>
+      Promise.reject(createApiErrorFromResponseBody(path, 401, "{}")));
+
+    renderWithRouter(<App />, { initialEntries: ["/trading"] });
+
+    expect(await screen.findByRole("link", { name: "Sign in" })).toBeInTheDocument();
+    expect(screen.queryByText(/host is running/i)).not.toBeInTheDocument();
+    expect(mockedUseWorkstationData).not.toHaveBeenCalled();
   });
 
   it("keeps a failed provenance probe as UNKNOWN with a retry control, never a SIMULATED brand", async () => {

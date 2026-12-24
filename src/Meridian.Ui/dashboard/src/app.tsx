@@ -1,11 +1,7 @@
 import { PersonalContext, usePersonalWorkstation } from "@/components/meridian/personal-workstation";
 import { PersonalDrawer } from "@/components/meridian/personal-drawer";
 import { Component, lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from "react";
-import {
-  ArrowRight,
-  AlertTriangle,
-  LoaderCircle
-} from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { OrderRecoveryProvider } from "@/hooks/order-recovery";
 import { useWorkstationOperator } from "@/hooks/use-workstation-operator";
@@ -154,6 +150,7 @@ import {
   type WorkstationRoutePresentation
 } from "@/lib/workstation-route-presentation";
 import type { WorkspaceSummary } from "@/types";
+import { ActivationStatusGate } from "@/features/first-run/activation-status-gate";
 import { FirstRunScreen } from "@/features/first-run/first-run-screen";
 import type { FirstRunStatus } from "@/features/first-run/types";
 import { apiGetJson } from "@/lib/api";
@@ -173,7 +170,7 @@ const ROUTE_FOCUS_WATCHDOG_DELAY_MS = 15_000;
 type FirstRunLoadState =
   | { phase: "loading"; status: null }
   | { phase: "loaded"; status: FirstRunStatus }
-  | { phase: "failed"; status: null };
+  | { phase: "failed"; status: null; error: unknown };
 
 const DataScreen = lazy(() => import("@/screens/data-screen").then((module) => ({ default: memo(module.DataScreen) })));
 const TodayScreen = lazy(() => import("@/screens/today-screen").then((module) => ({ default: memo(module.TodayScreen) })));
@@ -270,9 +267,9 @@ function AppRoot() {
           setFirstRunState({ phase: "loaded", status: value });
         }
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         if (active) {
-          setFirstRunState({ phase: "failed", status: null });
+          setFirstRunState({ phase: "failed", status: null, error });
         }
       });
     return () => { active = false; };
@@ -326,6 +323,7 @@ function AppRoot() {
     return (
       <ActivationStatusGate
         phase="failed"
+        error={firstRunState.error}
         onRetry={() => setFirstRunAttempt((attempt) => attempt + 1)}
       />
     );
@@ -352,56 +350,6 @@ function AppRoot() {
       demoModeProbeBusy={demoModeProbing}
       onRetryDemoModeProbe={() => setDemoModeAttempt((attempt) => attempt + 1)}
     />
-  );
-}
-
-function ActivationStatusGate({
-  phase,
-  onRetry
-}: {
-  phase: "loading" | "failed";
-  onRetry?: () => void;
-}) {
-  const loading = phase === "loading";
-  return (
-    <main
-      className="flex min-h-screen items-center justify-center bg-background px-5 py-10 text-foreground"
-      aria-labelledby="activation-status-title"
-    >
-      <PanelSurface className="w-full max-w-xl p-6" elevated>
-        <div
-          className="flex items-start gap-3"
-          role={loading ? "status" : "alert"}
-          aria-label={loading ? "Activation status check" : undefined}
-          aria-live={loading ? "polite" : "assertive"}
-        >
-          {loading
-            ? <LoaderCircle className="mt-0.5 size-5 animate-spin text-primary" aria-hidden="true" />
-            : <AlertTriangle className="mt-0.5 size-5 text-danger" aria-hidden="true" />}
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-              Meridian workstation
-            </p>
-            <h1 id="activation-status-title" className="mt-2 text-xl font-semibold">
-              {loading ? "Checking activation status" : "Activation status unavailable"}
-            </h1>
-            <p className="mt-2 text-sm leading-6 text-muted-foreground">
-              {loading
-                ? "Meridian is confirming whether this workstation is ready or still needs first-run setup."
-                : "Activation state is unknown. Meridian has not opened the workstation or assumed setup is complete."}
-            </p>
-          </div>
-        </div>
-        {!loading ? (
-          <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-border pt-4">
-            <Button type="button" onClick={onRetry}>Retry activation check</Button>
-            <span className="text-xs text-muted-foreground">
-              Check that the Meridian host is running, then retry this read-only status request.
-            </span>
-          </div>
-        ) : null}
-      </PanelSurface>
-    </main>
   );
 }
 
