@@ -43,7 +43,13 @@ public sealed class CompositeSinkOutageTests : IDisposable
         await using (var ledger = new PersistentDedupLedger(dedupDirectory))
         {
             await ledger.InitializeAsync();
-            var parquet = new OutageSink(new ParquetStorageSink(storage), down: true, acceptsAppends);
+            // An outage that accepts appends fails every write, the final one on disposal included.
+            // Events stored there instead would be redelivered, and how many depends on when the first
+            // flush runs.
+            var parquet = new OutageSink(
+                new ParquetStorageSink(storage, null,
+                    static (_, _, _) => Task.FromException(new IOException("synthetic write outage"))),
+                refusesAppends: !acceptsAppends);
             await using var pipeline = new EventPipeline(
                 Create(healthyPath, parquet), EventPipelinePolicy.DurableStreaming,
                 flushInterval: TimeSpan.FromMilliseconds(50), wal: OpenWal(), dedupLedger: ledger);
@@ -61,7 +67,7 @@ public sealed class CompositeSinkOutageTests : IDisposable
         {
             await ledger.InitializeAsync();
             await using var pipeline = new EventPipeline(
-                Create(healthyPath, new OutageSink(new ParquetStorageSink(storage), down: false)),
+                Create(healthyPath, new OutageSink(new ParquetStorageSink(storage), refusesAppends: false)),
                 EventPipelinePolicy.DurableStreaming, wal: OpenWal(), dedupLedger: ledger);
             await pipeline.RecoverAsync();
         }
@@ -106,13 +112,13 @@ public sealed class CompositeSinkOutageTests : IDisposable
             await Task.Delay(20, timeout.Token);
     }
 
-    private sealed class OutageSink(IStorageSink inner, bool down, bool acceptsAppends = false) : IStorageSink
+    // Wraps Parquet in both runs: the backlog is named after the sink type.
+    private sealed class OutageSink(IStorageSink inner, bool refusesAppends) : IStorageSink
     {
         public ValueTask AppendAsync(MarketEvent evt, CancellationToken ct = default) =>
-            down && !acceptsAppends ? ValueTask.FromException(new IOException("synthetic outage")) : inner.AppendAsync(evt, ct);
+            refusesAppends ? ValueTask.FromException(new IOException("synthetic outage")) : inner.AppendAsync(evt, ct);
 
-        public Task FlushAsync(CancellationToken ct = default) =>
-            down && acceptsAppends ? Task.FromException(new IOException("synthetic flush outage")) : inner.FlushAsync(ct);
+        public Task FlushAsync(CancellationToken ct = default) => inner.FlushAsync(ct);
 
         public ValueTask DisposeAsync() => inner.DisposeAsync();
     }
