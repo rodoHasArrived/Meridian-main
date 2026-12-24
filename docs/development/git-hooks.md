@@ -73,6 +73,32 @@ attention, 1 blocked, 2 invalid base or output path. Comparing the working tree 
 write unreferenced Git objects, as `regen` does; nothing else is written except an explicit
 `--output` file, which may not be a tracked file.
 
+### Check the merge before CI does (`--merge-preview`)
+
+The hook and local checks see your branch. A pull request run tests its merge with `main`. On
+2026-12-23 a file had 2,000 lines on `main` and 2,000 on a branch, and 2,001 once merged: every local
+check passed, `main` went red, and the open branches failed with it. When the branch is behind its
+base, `push-readiness` says so and points here:
+
+```bash
+git fetch origin main
+python build/python/cli/buildctl.py push-readiness --merge-preview   # or: make push-readiness MERGE=1
+```
+
+It merges `HEAD` with `--base` in memory, exports the result to a temporary directory, and reports:
+
+| Check | Meaning |
+| --- | --- |
+| `merge-preview` | `blocked` for files that conflict; `attention` when only generated files do (merge, then `regen --fix`) |
+| `merge-check` | One of the `scripts/ci.sh` source checks fails on the merged tree. It is rerun on the base and on `HEAD`, so the message says whether the base already fails (`attention`), this branch fails alone, or only the combination does (`blocked`) |
+| `merge-names` | One side removes a type or package and the other adds a use of it. Git sees no conflict, but the merged code may not compile |
+
+The checks are read from `scripts/ci.sh`: every `build/scripts/ci/check-*.py` step that needs only the
+source tree. A run takes about 15 seconds, or about 30 when a check fails. It tests commits, not
+uncommitted changes, needs Git 2.38 or newer, and leaves the checkout, index, refs and configuration
+alone. It compiles nothing, runs no tests and does not predict stale generated files, so a clean
+preview does not replace a build or the hosted gates.
+
 ## Check overlap with other open pull requests
 
 ```bash
