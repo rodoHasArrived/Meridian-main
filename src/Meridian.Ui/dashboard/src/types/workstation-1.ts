@@ -911,6 +911,36 @@ export interface PromotionEvaluationResult {
   citableEvidenceReferences?: string[] | null;
   /** Reasons the approval cannot go ahead whatever the reviewer enters. */
   approvalBlockers?: Array<{ code: string; message: string }> | null;
+  /** The live cooling-off wait; null for a paper promotion or when no wait is configured. */
+  coolingOff?: PromotionCoolingOffStatus | null;
+  /** The investment theses the run was researched under, with their trial counts. Never a gate. */
+  theses?: PromotionThesisLink[] | null;
+}
+
+/** TimeSpan values serialize as .NET "d.hh:mm:ss" strings. */
+export interface PromotionCoolingOffStatus {
+  period: string;
+  revisionFirstSeenAt: string;
+  endsAt: string;
+  remaining: string;
+  strategyArtifactId: string | null;
+  isActive: boolean;
+}
+
+export interface PromotionThesisLink {
+  thesisId: string;
+  title: string;
+  relation: string;
+  rationale: string;
+  invalidatedBy: string | null;
+  expectedSign: string | null;
+  status: string;
+  latestConclusion: string | null;
+  candidateCount: number;
+  withdrawnCandidateCount: number;
+  backtestsOfCandidateVersions: number;
+  otherBacktestsOfCandidateStrategies: number;
+  trialStatement: string;
 }
 
 /** `id` changes with the text, so an acknowledgement names what was read. */
@@ -1012,6 +1042,8 @@ export interface PromotionDecisionResult {
   reason: string;
   auditReference?: string | null;
   approvedBy?: string | null;
+  /** Stable code of the refusal, e.g. PROMOTION_COOLING_OFF or RUN_RETIRED; null otherwise. */
+  blockerCode?: string | null;
 }
 
 export interface PromotionRecord {

@@ -12,13 +12,31 @@ public static partial class WorkstationServiceCollectionExtensions
     {
         AddGovernanceRecords(services);
 
-        // Retained investment theses. A research record only: promotion, live authorization and
-        // order admission do not read it.
+        // Retained investment theses. A research record only: the promotion review shows the
+        // theses a run was researched under, but no gate, live authorization or order admission
+        // decides on them.
         services.TryAddSingleton<IInvestmentThesisStore>(sp => new JsonlInvestmentThesisStore(ResolveConfigDataRoot(sp)));
         services.TryAddSingleton(sp => new InvestmentThesisService(
             sp.GetRequiredService<IStrategyRepository>(),
             sp.GetRequiredService<IInvestmentThesisStore>(),
             sp.GetService<TimeProvider>()));
+
+        // Retirement post-mortems. Retiring an open run stops it through the lifecycle manager's
+        // run-scoped stop first, which refuses when the strategy holds another run; without a
+        // manager, an open run is refused rather than marked retired while trading.
+        services.TryAddSingleton<IStrategyRetirementStore>(sp => new JsonlStrategyRetirementStore(ResolveConfigDataRoot(sp)));
+        services.TryAddSingleton(sp =>
+        {
+            var lifecycle = sp.GetService<StrategyLifecycleManager>();
+            return new StrategyRetirementService(
+                sp.GetRequiredService<IStrategyRepository>(),
+                sp.GetRequiredService<IStrategyRetirementStore>(),
+                sp.GetService<IPromotionRecordStore>(),
+                sp.GetService<InvestmentThesisService>(),
+                lifecycle is null ? null : (strategyId, runId, ct) => lifecycle.StopRunAsync(strategyId, runId, ct),
+                sp.GetService<Microsoft.Extensions.Logging.ILogger<StrategyRetirementService>>(),
+                sp.GetService<TimeProvider>());
+        });
 
         // Retained deployment drafts. A draft approves, starts and reserves nothing; the promotion
         // service reads a cited draft through IDeploymentDraftPromotionEvidence. The gate is

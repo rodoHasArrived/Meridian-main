@@ -905,6 +905,16 @@ public static partial class WorkstationServiceCollectionExtensions
         });
         services.TryAddSingleton<StrategyRunReviewPacketService>();
         services.TryAddSingleton<BacktestToLivePromoter>();
+        // Live cooling-off: one day between the last change of a strategy and a live approval of
+        // it unless the host configures otherwise (0 disables). Invalid values fail at resolution.
+        services.TryAddSingleton(sp =>
+        {
+            var options = new Meridian.Strategies.Promotions.PromotionCoolingOffOptions();
+            (hostConfiguration ?? sp.GetService<IConfiguration>())?
+                .GetSection(Meridian.Strategies.Promotions.PromotionCoolingOffOptions.SectionKey)
+                .Bind(options);
+            return options.EnsureValid();
+        });
         services.TryAddSingleton<PromotionService>();
         services.TryAddSingleton<ISecurityMasterWorkbenchQueryService, SecurityMasterWorkbenchQueryService>();
         services.TryAddSingleton<ISecurityMasterImpactScopeAccessor, WorkstationImpactScopeAccessor>();

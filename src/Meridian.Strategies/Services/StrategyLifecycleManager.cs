@@ -537,6 +537,54 @@ public sealed class StrategyLifecycleManager : IAsyncDisposable
             token => StopCoreAsync(strategyId, token));
     }
 
+    /// <summary>
+    /// Stops <paramref name="strategyId"/> only while <paramref name="runId"/> is the run it holds:
+    /// its current run and, when an engine session is bound, the session's run. Returns null and
+    /// stops nothing when the strategy is not registered or holds another run, so a caller acting
+    /// on one run never halts a different run of the same strategy. The check and the stop run
+    /// under the same per-strategy command gate as every other lifecycle command.
+    /// </summary>
+    public Task<VerifiedOperationOutcome?> StopRunAsync(
+        string strategyId,
+        string runId,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(strategyId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(runId);
+        return ExecuteSerializedAsync<VerifiedOperationOutcome?>(
+            strategyId,
+            ct,
+            async token =>
+            {
+                lock (_lock)
+                {
+                    if (!_registered.ContainsKey(strategyId))
+                    {
+                        return null;
+                    }
+                }
+
+                var (_, currentRun) = await GetRegisteredEntryWithHistoryAsync(strategyId, token)
+                    .ConfigureAwait(false);
+                string? sessionRunId;
+                lock (_lock)
+                {
+                    sessionRunId = _sessions.TryGetValue(strategyId, out var session) ? session.RunId : null;
+                }
+
+                if (!string.Equals(currentRun?.RunId, runId, StringComparison.Ordinal) ||
+                    (sessionRunId is not null && !string.Equals(sessionRunId, runId, StringComparison.Ordinal)))
+                {
+                    _logger.LogWarning(
+                        "Run-scoped stop of strategy {StrategyId} refused: run {RunId} is not the run it holds ({CurrentRunId})",
+                        strategyId, runId, currentRun?.RunId);
+                    return null;
+                }
+
+                return await StopCoreAsync(strategyId, token).ConfigureAwait(false);
+            });
+    }
+
     private async Task<VerifiedOperationOutcome> StopCoreAsync(
         string strategyId,
         CancellationToken ct)

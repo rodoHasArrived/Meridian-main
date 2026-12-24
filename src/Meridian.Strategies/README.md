@@ -516,6 +516,47 @@ checklist-blocked, missing-evidence, invalid-evidence, and execution-control-blo
 attempts are written to the durable execution audit trail with source run, target mode, required
 override kind, checklist count, evidence reference count, and control rejection evidence so
 operations review can trace human approval gates even when no live run is created.
+A live approval also waits out a solo-operator cooling-off (`PromotionCoolingOffOptions`, section
+`Strategies:Promotion:CoolingOff`, `LivePeriod` default one day in hosts, `0` disables, negative or
+over 90 days refused at startup). Artifacts are content-addressed and carry no timestamp, so the
+revision is first seen at the start of the earliest retained run of the same strategy artifact; until
+`LivePeriod` has passed since then, the evaluation carries a `PROMOTION_COOLING_OFF` approval blocker
+with the time remaining, the readiness preview blocks the `PROMOTION_COOLING_OFF` gate, and the
+approval is refused with `BlockerCode = PROMOTION_COOLING_OFF` and a blocked audit entry. Paper
+promotions and retained approved decisions are not affected; a direct construction without options
+applies no wait. The evaluation also lists the investment theses the run was researched under
+(`Theses`, with each thesis's trial counts and optional expected sign); no gate reads them.
+Every approval records an `ExpectedBehaviourEnvelope` on the promotion record
+(`PromotionService.ReviewEvidence.cs`): per-trade net return percentiles (FIFO lots, basis points),
+hit rate, mean holding period, daily return percentiles, mean daily turnover, commission cost and the
+research slippage assumption, with sample sizes. "Daily P&L" is recorded as day-on-day equity
+returns in basis points, not currency amounts, so a paper or live run of another size is comparable.
+It is read on the test windows of the research run's retained walk-forward report when every window's
+test run still resolves with its input hash and retained detail, and otherwise on the research
+backtest itself, flagged in-sample (for a paper run, the nearest backtest it descends from with the
+same artifact). When the research retained only summary figures (`retainedDetail=summary` with
+trimmed fills or snapshots, or a summary-only import) the envelope's basis is `detail-not-retained`
+and it holds no figures. A failure to build it records none and never refuses the approval. `StrategyRunReadService.GetExpectedBehaviourAsync` (route
+`/api/workstation/runs/{runId}/expected-behaviour`) reads a promoted run against the envelope of the
+promotion that created it; a measure with fewer than 20 observations on either side is
+`insufficient-sample`, and placement is descriptive, not a significance test. Nothing is placed
+against a `detail-not-retained` envelope (`envelope-detail-not-retained`), from the whole-account
+figures of an account-bound paper session (`figures-withheld`, the same decision every other read
+model applies), or from a realized run that kept only summary figures (`realized-detail-not-retained`).
+`StrategyRetirementService` retires a paper or live run (`POST /api/workstation/runs/{runId}/retirement`):
+it requires a reason from `Decay`, `Data`, `ExecutionCost`, `Capacity`, `Operator` or `Other` plus
+free text, stops an open run through `StrategyLifecycleManager.StopRunAsync` first (which stops
+nothing and is refused when the strategy currently holds a different run, so retiring an orphaned
+run never halts another; also refused when the stop fails or no lifecycle manager is wired), and
+appends one post-mortem per run to `strategies/retirements/retirements.jsonl` with the artifact,
+linked theses, the envelope comparison at retirement and the realized figures. A retained
+post-mortem marks the run retired: when the store is wired, `PromotionService` adds a `RUN_RETIRED`
+approval blocker and readiness gate and refuses the approval (`BlockerCode = RUN_RETIRED`), including
+a retry of an earlier approved decision. Retiring does not revoke a live authorization, and there is
+no lifecycle "retired" state, so lifecycle start/resume do not read the post-mortem. Promotion
+approval is not yet a segregation-of-duties `SensitiveAction` in
+`src/Meridian.Audit/Compliance/ComplianceServices.cs`: adding it would require a second approver and
+block solo operation, so the cooling-off stands in for it.
 Reconciliation also projects Security Master accounting inputs for Operations Continuity: fixed
 coupon accruals, expected journal previews, and factor-schedule principal paydowns are generated
 from resolved Security Master economic definitions before ledger/reconciliation gate posture is

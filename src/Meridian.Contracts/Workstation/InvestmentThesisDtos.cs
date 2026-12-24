@@ -70,6 +70,14 @@ public static class InvestmentThesisTokens
 
     public static readonly IReadOnlyList<string> Conclusions =
         [ConclusionSupportedSoFar, ConclusionNotSupported, ConclusionInconclusive, ConclusionWithdrawn];
+
+    /// <summary>The thesis expects the strategy's net return to be above zero.</summary>
+    public const string ExpectedSignPositive = "positive";
+
+    /// <summary>The thesis expects the strategy's net return to be below zero (for example, a hedge that costs carry).</summary>
+    public const string ExpectedSignNegative = "negative";
+
+    public static readonly IReadOnlyList<string> ExpectedSigns = [ExpectedSignPositive, ExpectedSignNegative];
 }
 
 /// <summary>
@@ -91,7 +99,11 @@ public sealed record InvestmentThesisCriterionRequest(
     string? Stage,
     string? Note = null);
 
-/// <summary>One wording of a thesis. A revision adds a wording; it never replaces an earlier one.</summary>
+/// <summary>
+/// One wording of a thesis. A revision adds a wording; it never replaces an earlier one.
+/// <paramref name="ExpectedSign"/> is the direction of net return the thesis predicts, one of
+/// <see cref="InvestmentThesisTokens.ExpectedSigns"/>; null on wordings that stated none.
+/// </summary>
 public sealed record InvestmentThesisRevisionDto(
     int Revision,
     string Title,
@@ -104,7 +116,8 @@ public sealed record InvestmentThesisRevisionDto(
     IReadOnlyList<InvestmentThesisCriterionDto> Criteria,
     string StatedBy,
     DateTimeOffset StatedAt,
-    string? RevisionReason);
+    string? RevisionReason,
+    string? ExpectedSign = null);
 
 /// <summary>A strategy version put forward to test the thesis, named by the backtest that is its research.</summary>
 public sealed record InvestmentThesisCandidateDto(
@@ -232,7 +245,8 @@ public sealed record StrategyRunThesisLinkDto(
     string Rationale,
     string? InvalidatedBy,
     string? LatestConclusion,
-    string Detail);
+    string Detail,
+    string? ExpectedSign = null);
 
 /// <summary>The theses a run was researched under, found through its strategy version.</summary>
 public sealed record StrategyRunThesesDto(
@@ -252,7 +266,8 @@ public sealed record StateInvestmentThesisRequest(
     string? InvalidatedBy = null,
     IReadOnlyList<InvestmentThesisCriterionRequest>? Criteria = null,
     string? CandidateRunId = null,
-    string? CandidateLabel = null);
+    string? CandidateLabel = null,
+    string? ExpectedSign = null);
 
 public sealed record ReviseInvestmentThesisRequest(
     int ExpectedRevision,
@@ -264,7 +279,8 @@ public sealed record ReviseInvestmentThesisRequest(
     string? Horizon = null,
     string? Benchmark = null,
     string? InvalidatedBy = null,
-    IReadOnlyList<InvestmentThesisCriterionRequest>? Criteria = null);
+    IReadOnlyList<InvestmentThesisCriterionRequest>? Criteria = null,
+    string? ExpectedSign = null);
 
 public sealed record LinkInvestmentThesisCandidateRequest(string? RunId, string? Label = null);
 

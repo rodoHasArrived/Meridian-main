@@ -655,4 +655,35 @@ public sealed class InvestmentThesisTests : IDisposable
         refused.Outcome.Should().Be(InvestmentThesisOutcome.Invalid);
         refused.Errors.Should().Contain(e => e.Contains("cannot be confirmed complete"));
     }
+
+    [Fact]
+    public async Task ExpectedSign_IsRetainedPerWordingAndShownWhereTheRunIsLinked()
+    {
+        await _runs.RecordRunAsync(Backtest("bt-sign", Version('a'), 0.12m, 0.05m));
+        var stated = await _service.StateAsync(Momentum("bt-sign") with { ExpectedSign = " Positive " }, Scope, Analyst);
+        stated.Outcome.Should().Be(InvestmentThesisOutcome.Ok, string.Join("; ", stated.Errors));
+        stated.Thesis!.Current.ExpectedSign.Should().Be(Tokens.ExpectedSignPositive);
+
+        var revised = await _service.ReviseAsync(stated.Thesis.ThesisId, new ReviseInvestmentThesisRequest(
+            1, "Recast as a hedge that pays carry", "Momentum crashes", "It costs carry in calm markets.",
+            ExpectedSign: Tokens.ExpectedSignNegative), Scope, Analyst);
+        revised.Outcome.Should().Be(InvestmentThesisOutcome.Ok, string.Join("; ", revised.Errors));
+        var links = await _service.GetForRunAsync("bt-sign", Scope);
+
+        revised.Thesis!.Current.ExpectedSign.Should().Be(Tokens.ExpectedSignNegative);
+        revised.Thesis.EarlierRevisions.Single().ExpectedSign.Should().Be(Tokens.ExpectedSignPositive);
+        links!.Theses.Single().ExpectedSign.Should().Be(Tokens.ExpectedSignNegative);
+    }
+
+    [Fact]
+    public async Task ExpectedSign_IsOptional_AndAnUnknownSignIsRefused()
+    {
+        var unsigned = await _service.StateAsync(Momentum(), Scope, Analyst);
+        var refused = await _service.StateAsync(Momentum() with { ExpectedSign = "sideways" }, Scope, Analyst);
+
+        unsigned.Thesis!.Current.ExpectedSign.Should().BeNull();
+        refused.Outcome.Should().Be(InvestmentThesisOutcome.Invalid);
+        refused.Errors.Should().Contain(error => error.Contains("expected sign") && error.Contains(Tokens.ExpectedSignNegative));
+        (await _service.ListAsync(Scope)).Theses.Should().ContainSingle();
+    }
 }

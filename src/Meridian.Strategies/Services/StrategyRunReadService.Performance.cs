@@ -15,6 +15,9 @@ public sealed partial class StrategyRunReadService
     /// <summary>Returns monetary P&amp;L only when supported by retained run evidence.</summary>
     public static decimal? GetRetainedNetPnl(StrategyRunEntry run) => ReadPerformance(run).NetPnl;
 
+    /// <summary>The figures every read model shows for a run, with withheld figures left null.</summary>
+    internal static RunPerformance ReadRetainedPerformance(StrategyRunEntry run) => ReadPerformance(run);
+
     /// <summary>
     /// Decides the figures of a run whose retained metrics are not its own measurement: an
     /// account-bound paper session (whole-account figures, all withheld) or a Lean import (only

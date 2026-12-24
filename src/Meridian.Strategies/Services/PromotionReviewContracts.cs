@@ -43,6 +43,9 @@ public static class PromotionApprovalBlockerCodes
 {
     public const string EvidenceReferenceMissing = "EVIDENCE_REFERENCE_MISSING";
     public const string SimulatedData = "SIMULATED_DATA";
+
+    /// <summary>The run was retired through the lifecycle; a retired run is not promoted further.</summary>
+    public const string RunRetired = "RUN_RETIRED";
 }
 
 /// <summary>A reason, known at evaluation, that no reviewer input can overcome for this run.</summary>
@@ -145,6 +148,19 @@ public sealed record PromotionEvaluationResult(
     /// </summary>
     public IReadOnlyList<PromotionApprovalBlocker> ApprovalBlockers { get; init; } = [];
 
+    /// <summary>
+    /// The cooling-off reading for a live promotion; null for a paper promotion or when the host
+    /// applies no wait. While it is active the approval is refused with
+    /// <see cref="PromotionCoolingOff.BlockerCode"/>.
+    /// </summary>
+    public PromotionCoolingOffStatus? CoolingOff { get; init; }
+
+    /// <summary>
+    /// The investment theses the run was researched under, with how much was tried under each.
+    /// Shown for the reviewer; no gate reads it. Empty when none is linked or theses are unavailable.
+    /// </summary>
+    public IReadOnlyList<PromotionThesisLink> Theses { get; init; } = [];
+
     public static PromotionEvaluationResult NotFound(string runId) => new(
         RunId: runId, StrategyId: null, StrategyName: null,
         SourceMode: null, TargetMode: null, IsEligible: false,
@@ -204,4 +220,29 @@ public sealed record PromotionDecisionResult(
     string? NewRunId,
     string Reason,
     string? AuditReference = null,
-    string? ApprovedBy = null);
+    string? ApprovedBy = null,
+    string? BlockerCode = null);
+
+/// <summary>
+/// A thesis a run was researched under, as the promotion review shows it.
+/// </summary>
+/// <param name="Relation">How the run relates to the thesis; one of the thesis relation tokens.</param>
+/// <param name="CandidateCount">Strategy versions put forward under the thesis and not withdrawn.</param>
+/// <param name="WithdrawnCandidateCount">Versions put forward and later withdrawn: trials all the same.</param>
+/// <param name="BacktestsOfCandidateVersions">Backtests retained for the versions put forward.</param>
+/// <param name="OtherBacktestsOfCandidateStrategies">Backtests of other versions of the same strategies.</param>
+/// <param name="TrialStatement">The thesis' own statement of how much was tried.</param>
+public sealed record PromotionThesisLink(
+    string ThesisId,
+    string Title,
+    string Relation,
+    string Rationale,
+    string? InvalidatedBy,
+    string? ExpectedSign,
+    string Status,
+    string? LatestConclusion,
+    int CandidateCount,
+    int WithdrawnCandidateCount,
+    int BacktestsOfCandidateVersions,
+    int OtherBacktestsOfCandidateStrategies,
+    string TrialStatement);
