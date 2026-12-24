@@ -17,6 +17,7 @@ public sealed class MissingConfigurationGuardTests : IDisposable
 {
     private const string DataRootVariable = "MDC_DATA_ROOT";
     private readonly string? _originalDataRoot = Environment.GetEnvironmentVariable(DataRootVariable);
+    private readonly string _originalDirectory = Environment.CurrentDirectory;
     private readonly TestArtifactDirectory _artifacts = TestArtifactDirectory.Create(nameof(MissingConfigurationGuardTests));
 
     public MissingConfigurationGuardTests() => Environment.SetEnvironmentVariable(DataRootVariable, null);
@@ -27,6 +28,7 @@ public sealed class MissingConfigurationGuardTests : IDisposable
 
     public void Dispose()
     {
+        Environment.CurrentDirectory = _originalDirectory;
         Environment.SetEnvironmentVariable(DataRootVariable, _originalDataRoot);
         _artifacts.Dispose();
     }
@@ -176,6 +178,146 @@ public sealed class MissingConfigurationGuardTests : IDisposable
         FriendlyErrorFormatter.Format(error).Code.Should().Be("Meridian-CFG-005");
         ErrorCodeExtensions.FromException(error).Should().Be(ErrorCode.ConfigurationMissing);
     }
+
+    [Theory]
+    [InlineData("config/appsettings.json")]
+    [InlineData("appsettings.json")]
+    public void FileLostFromAnAncestor_AfterAStartThatUsedIt_Refuses(string file)
+    {
+        StartFrom("opt/meridian/bin");
+        WriteData(_artifacts.RootPath, Path.Combine("opt/meridian", file));
+        var used = DefaultConfigPathResolver.Resolve();
+        used.Should().Be(Path.Combine(_artifacts.RootPath, "opt/meridian", file));
+        MissingConfigurationGuard.EnsureCanStart(used);
+        File.Delete(used);
+
+        StartOnDefaultPath().Should().Throw<LostConfigurationException>().Which.Message
+            .Should().Contain(used + MissingConfigurationGuard.StartedWithFileSuffix);
+    }
+
+    [Theory]
+    [InlineData("opt/meridian/config/appsettings.json.backup-20260101-000000")]
+    [InlineData("opt/meridian/data/.started-with-configuration")]
+    [InlineData("opt/meridian/data/_catalog/manifest.json")]
+    [InlineData("opt/appsettings.json.last-known-good")]
+    public void MeridianRecordsInAnAncestor_Refuse(string file)
+    {
+        StartFrom("opt/meridian/bin");
+        WriteData(_artifacts.RootPath, file);
+
+        StartOnDefaultPath().Should().Throw<LostConfigurationException>();
+    }
+
+    [Fact]
+    public async Task SavedProviderCredentialsInAnAncestor_Refuse()
+    {
+        StartFrom("opt/meridian/bin");
+        await new FileProviderCredentialStore(Path.Combine(_artifacts.RootPath, "opt", "meridian", "data")).SaveAsync(new("alpaca",
+            new Dictionary<string, string?> { ["KeyId"] = "vault-key", ["SecretKey"] = "vault-secret" }, "paper"));
+
+        StartOnDefaultPath().Should().Throw<LostConfigurationException>();
+    }
+
+    [Fact]
+    public void LinkToALostFileInAnAncestor_Refuses()
+    {
+        StartFrom("opt/meridian/bin");
+        var directory = Directory.CreateDirectory(Path.Combine(_artifacts.RootPath, "opt", "meridian", "config")).FullName;
+        File.CreateSymbolicLink(Path.Combine(directory, "appsettings.json"), Path.Combine(directory, "mounted.json"));
+
+        StartOnDefaultPath().Should().Throw<LostConfigurationException>();
+    }
+
+    [Fact]
+    public void UnrelatedFilesInAnAncestor_AreNotEvidence()
+    {
+        StartFrom("home/operator/meridian");
+        foreach (var file in new[]
+        {
+            "home/operator/data/photos/holiday.jpg", "home/operator/appsettings.Development.json", "home/operator/notes.txt",
+            "home/config" /* a file, not a directory */, "home/data" /* likewise */
+        })
+            WriteData(_artifacts.RootPath, file);
+
+        StartOnDefaultPath().Should().NotThrow();
+        StartOnDefaultPath().Should().NotThrow("the first start left a record");
+    }
+
+    [Fact]
+    public void ExplicitPath_DoesNotLookInAncestors()
+    {
+        StartFrom("opt/meridian/bin");
+        WriteData(_artifacts.RootPath, "opt/meridian/config/appsettings.json.host-started");
+        var chosen = Path.Combine(_artifacts.RootPath, "opt", "meridian", "other", "appsettings.json");
+
+        var start = () => MissingConfigurationGuard.EnsureCanStart(chosen);
+
+        start.Should().NotThrow("the operator named one place, and nothing was lost from it");
+    }
+
+    [Fact]
+    public void AnotherConfigurationSharingTheDataRoot_DoesNotWithdrawTheRecord()
+    {
+        var shared = Path.Combine(_artifacts.RootPath, "mounted");
+        Environment.SetEnvironmentVariable(DataRootVariable, shared);
+        Start().Should().NotThrow();
+        WriteData(shared, "governance/user-accounts.json");
+        WriteData(shared, "demo-workspace/appsettings.demo.json");
+
+        MissingConfigurationGuard.EnsureCanStart(Path.Combine(shared, "demo-workspace", "appsettings.demo.json"));
+
+        Start().Should().NotThrow("running the demo does not give the ordinary host a configuration file");
+    }
+
+    [Theory]
+    [InlineData("opt/meridian/bin/appsettings.json")]
+    [InlineData("opt/meridian/bin/config/appsettings.json")]
+    [InlineData("opt/meridian/config/appsettings.json")]
+    public void TheConfigurationTheFreshStartWasMissing_WithdrawsTheRecord(string file)
+    {
+        var shared = Path.Combine(_artifacts.RootPath, "mounted");
+        Environment.SetEnvironmentVariable(DataRootVariable, shared);
+        StartFrom("opt/meridian/bin");
+        StartOnDefaultPath().Should().NotThrow();
+        WriteData(shared, "governance/user-accounts.json");
+        WriteData(_artifacts.RootPath, file);
+        StartOnDefaultPath().Should().NotThrow();
+
+        // The whole configuration directory is lost, as when a container is created again.
+        Directory.Delete(Path.Combine(_artifacts.RootPath, "opt"), recursive: true);
+        StartFrom("opt/meridian/bin");
+
+        StartOnDefaultPath().Should().Throw<LostConfigurationException>();
+    }
+
+    [Fact]
+    public void Command_LeavesARecordOnlyWhenItSavedData()
+    {
+        var record = Path.Combine(DataRoot, MissingConfigurationGuard.StartedWithoutFileName);
+        using (MissingConfigurationGuard.RecordCommand(ConfigPath))
+            File.Exists(record).Should().BeTrue("an interrupted import must not leave data without a record");
+        File.Exists(record).Should().BeFalse();
+
+        using (MissingConfigurationGuard.RecordCommand(ConfigPath))
+            WriteData(DataRoot, "historical/SPY.jsonl");
+
+        Start().Should().NotThrow();
+    }
+
+    [Fact]
+    public void Command_DoesNotHideALostFile()
+    {
+        WriteData(DataRoot, "governance/user-accounts.json");
+        using (MissingConfigurationGuard.RecordCommand(ConfigPath))
+            WriteData(DataRoot, "historical/SPY.jsonl");
+
+        Start().Should().Throw<LostConfigurationException>();
+    }
+
+    private void StartFrom(string directory)
+        => Environment.CurrentDirectory = Directory.CreateDirectory(Path.Combine(_artifacts.RootPath, directory)).FullName;
+
+    private static Action StartOnDefaultPath() => () => MissingConfigurationGuard.EnsureCanStart(DefaultConfigPathResolver.Resolve());
 
     private Action Start() => () => MissingConfigurationGuard.EnsureCanStart(ConfigPath);
 

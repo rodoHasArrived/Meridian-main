@@ -155,10 +155,23 @@ does not bypass this. Any of these counts as an existing installation:
   demo workspace and the lifecycle supervisor's own files are ignored;
 - any of these places that cannot be read.
 
+Without `--config` or `MDC_CONFIG_PATH`, Meridian looks for `config/appsettings.json` and then
+`appsettings.json` in the current directory and in every directory above it. All of those places are
+checked, so a file lost from `/opt/meridian/config` is noticed when the host starts in
+`/opt/meridian/bin`. In the directories above the current one, only what Meridian itself writes counts:
+the configuration copies and records above, and in `data` a credential vault, the
+`.started-with-configuration` record or the storage catalog (`_catalog/manifest.json`). Other files
+there, and a `data` directory that cannot be read, are ignored.
+
+An import or other one-shot command that saves data on a new installation, before any configuration
+file exists, leaves the `.started-without-configuration` record too, so the first host start after it is
+allowed. The record names the missing file. A later start with that file removes the record; a start with
+another configuration that shares the data root, such as the seeded demo, does not.
+
 To recover, restore the file at the path in the error message and start again. To start fresh on
 purpose, create a new file there from the sample, or run `--quickstart`. State the deployment mode
-again on a production host, because the new file replaces what the lost one said. Command-line tools,
-collector runs and backfills are not refused; they log a warning.
+again on a production host, because the new file replaces what the lost one said. One-shot commands,
+collector runs and backfills are not refused. Collector and backfill runs log a warning.
 
 A file that exists but is malformed or unreadable always stops startup; it is never replaced by defaults.
 

@@ -60,7 +60,9 @@ public sealed class StartupOrchestrator
             // Phase 1 — Command dispatch
             var commandRunner = new CommandModeRunner(_log);
             var commandStopwatch = StartPhase(correlationId, "command-dispatch");
-            var commandResult = await commandRunner.TryRunAsync(ctx, ctx.CancellationToken);
+            int? commandResult;
+            using (MissingConfigurationGuard.RecordCommand(ctx.ConfigPath))
+                commandResult = await commandRunner.TryRunAsync(ctx, ctx.CancellationToken);
             CompletePhase(correlationId, "command-dispatch", commandStopwatch, commandResult.HasValue ? "one-shot-command" : "continue");
             if (commandResult.HasValue)
             {

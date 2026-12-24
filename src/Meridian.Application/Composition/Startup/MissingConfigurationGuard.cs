@@ -1,4 +1,5 @@
 using Meridian.Contracts.Configuration;
+using Meridian.Core.Config;
 using Meridian.Core.Exceptions;
 using Meridian.Core.Logging;
 using Meridian.DataIntegration.Credentials;
@@ -17,6 +18,9 @@ namespace Meridian.Application.Composition.Startup;
 /// one in the data root before anything else is written there, so the host's own output does not make
 /// its next start look like a lost file. The record says nothing about saved credentials or
 /// configuration copies: those need a configuration file to exist, so they always count.</para>
+/// <para>When the missing path is the default one, the file may have been lost from any place the
+/// default search looks, so all of them are checked. A directory above the starting one may hold
+/// anything, so there only names that Meridian itself writes count, not every file under <c>data</c>.</para>
 /// </remarks>
 public static class MissingConfigurationGuard
 {
@@ -34,8 +38,16 @@ public static class MissingConfigurationGuard
     private static readonly string[] NotEvidence =
         [
             "_logs", "postgresql", Path.Combine("runtime", "lifecycle"),
-            DemoWorkspaceLayout.DemoWorkspaceFolderName, "lost+found", ".gitkeep"
+            DemoWorkspaceLayout.DemoWorkspaceFolderName, "lost+found", ".gitkeep", StartedWithoutFileName
         ];
+
+    // Every host that has served from a data root leaves this there.
+    private static readonly string CatalogManifest = Path.Combine("_catalog", "manifest.json");
+
+    private const string MissingFilePrefix = "Missing configuration file: ";
+
+    private static readonly StringComparer PathComparer =
+        OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
     /// <summary>Allows an API host to start, and records whether it started with a configuration file.</summary>
     /// <exception cref="LostConfigurationException">The file is missing from an existing installation.</exception>
@@ -56,6 +68,21 @@ public static class MissingConfigurationGuard
             LoggingSetup.ForContext(typeof(MissingConfigurationGuard)).Warning(
                 "Configuration file {ConfigPath} is missing from an existing installation ({Evidence}); this run uses defaults, and the workstation will not start until the file is restored or replaced",
                 configPath, evidence);
+    }
+
+    /// <summary>
+    /// Records a one-shot command that starts without a file on a new installation, before it can save
+    /// anything, so that data it saves (an import, for example) does not stop the first host start.
+    /// Never refuses or warns. Dispose the result when the command ends: that withdraws the record
+    /// again when the command saved nothing.
+    /// </summary>
+    public static IDisposable RecordCommand(string configPath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(configPath);
+        configPath = Path.GetFullPath(configPath);
+        return new CommandRecord(Probe(configPath) == FileState.Missing && FindExistingInstallation(configPath) is null
+            ? RecordWithoutFile(configPath, quiet: true)
+            : []);
     }
 
     /// <summary>Returns what shows an existing installation when the file is missing; otherwise records the start.</summary>
@@ -81,49 +108,118 @@ public static class MissingConfigurationGuard
     /// or returns null. Reads only names, never content, and creates nothing.
     /// </summary>
     internal static string? FindExistingInstallation(string configPath)
-        => ConfigurationDirectories(configPath).Select(directory => FindCopy(directory, configPath))
-            .Concat(DataRoots(configPath).Select(FindRetainedData))
-            .FirstOrDefault(evidence => evidence is not null);
-
-    private static string? FindCopy(string directory, string configPath)
     {
-        var name = Path.GetFileName(configPath);
-        var own = string.Equals(directory, Path.GetDirectoryName(configPath), StringComparison.Ordinal);
+        var searched = SearchedPaths(configPath);
+        var directories = ConfigurationDirectories(configPath);
+        var dataRoots = DataRoots(configPath);
+        var elsewhere = searched.Where(path => !directories.Contains(Path.GetDirectoryName(path)!, PathComparer)).ToArray();
+        return directories.Select(directory => FindCopy(directory, Path.GetFileName(configPath), searched))
+            .Concat(dataRoots.Select(FindRetainedData))
+            .Concat(elsewhere.Select(FindCopyElsewhere))
+            .Concat(elsewhere.SelectMany(DataRoots).Except(dataRoots, PathComparer).Select(FindDataElsewhere))
+            .FirstOrDefault(evidence => evidence is not null);
+    }
+
+    /// <summary>The paths where the missing file could have been: one, unless the default search chose it.</summary>
+    private static string[] SearchedPaths(string configPath)
+        => PathComparer.Equals(configPath, Path.GetFullPath(DefaultConfigPathResolver.Resolve()))
+            ? [.. DefaultConfigPathResolver.EnumerateCandidates(Path.GetDirectoryName(configPath)!)]
+            : [configPath];
+
+    private static string? FindCopy(string directory, string name, string[] searched)
+    {
         try
         {
-            foreach (var entry in Directory.EnumerateFileSystemEntries(directory))
-            {
-                var file = Path.GetFileName(entry);
-                if (own && file.Equals(name, StringComparison.Ordinal))
-                    return $"'{entry}' is a link to a file that does not exist";
-                if (CopySuffixes.Any(suffix => file.StartsWith(name + suffix, StringComparison.OrdinalIgnoreCase)))
-                    return $"'{entry}' was left by an earlier configuration file";
-            }
+            return FindCopyByListing(directory, name, searched);
         }
         catch (DirectoryNotFoundException) when (!Path.Exists(directory))
         {
+            return null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return $"'{directory}' could not be checked for earlier configuration files ({ex.GetType().Name})";
         }
+    }
+
+    private static string? FindCopyByListing(string directory, string name, string[] searched)
+    {
+        foreach (var entry in Directory.EnumerateFileSystemEntries(directory))
+        {
+            var file = Path.GetFileName(entry);
+            if (searched.Contains(entry, StringComparer.Ordinal))
+                return $"'{entry}' is a link to a file that does not exist";
+            if (CopySuffixes.Any(suffix => file.StartsWith(name + suffix, StringComparison.OrdinalIgnoreCase)))
+                return $"'{entry}' was left by an earlier configuration file";
+        }
 
         return null;
+    }
+
+    /// <summary>Checks a place above the starting directory, which may well be one that only its owner can list.</summary>
+    private static string? FindCopyElsewhere(string candidate)
+    {
+        try
+        {
+            return FindCopyByListing(Path.GetDirectoryName(candidate)!, Path.GetFileName(candidate), [candidate]);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Not listable, not a directory, or not there. The exact names can still be asked for.
+        }
+
+        try
+        {
+            return new[] { string.Empty }.Concat(CopySuffixes).Select(suffix => candidate + suffix).FirstOrDefault(Exists) is { } path
+                ? $"'{path}' was left by an earlier configuration file"
+                : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return $"'{candidate}' could not be checked ({ex.GetType().Name})";
+        }
+    }
+
+    /// <summary>
+    /// Looks in a data root above the starting directory for what only Meridian writes. One that cannot
+    /// be read is passed over, because a <c>data</c> directory there may belong to anything.
+    /// </summary>
+    private static string? FindDataElsewhere(string dataRoot)
+    {
+        try
+        {
+            return FindRecordedUse(dataRoot)
+                ?? (!Exists(Path.Combine(dataRoot, StartedWithoutFileName)) && Exists(Path.Combine(dataRoot, CatalogManifest))
+                    ? $"'{Path.Combine(dataRoot, CatalogManifest)}' is saved data"
+                    : null);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Finds what a data root holds only when a configuration file existed.</summary>
+    private static string? FindRecordedUse(string dataRoot)
+    {
+        var vault = new FileProviderCredentialStore(dataRoot).VaultPath;
+        foreach (var path in new[] { vault, vault + ".bak" })
+        {
+            if (Exists(path))
+                return $"'{path}' holds saved provider credentials";
+        }
+
+        return Exists(Path.Combine(dataRoot, StartedWithFileName))
+            ? $"'{dataRoot}' was used by a host that had a configuration file"
+            : null;
     }
 
     private static string? FindRetainedData(string dataRoot)
     {
         try
         {
-            var vault = new FileProviderCredentialStore(dataRoot).VaultPath;
-            foreach (var path in new[] { vault, vault + ".bak" })
-            {
-                if (Exists(path))
-                    return $"'{path}' holds saved provider credentials";
-            }
-
-            if (Exists(Path.Combine(dataRoot, StartedWithFileName)))
-                return $"'{dataRoot}' was used by a host that had a configuration file";
+            if (FindRecordedUse(dataRoot) is { } use)
+                return use;
             if (Exists(Path.Combine(dataRoot, StartedWithoutFileName)))
                 return null;
             return FindFile(dataRoot) is { } file ? $"'{file}' is saved data" : null;
@@ -161,7 +257,11 @@ public static class MissingConfigurationGuard
     {
         var roots = DataRoots(configPath);
         foreach (var root in roots)
-            TryWrite(() => File.Delete(Path.Combine(root, StartedWithoutFileName)), root);
+        {
+            var withoutFile = Path.Combine(root, StartedWithoutFileName);
+            if (File.Exists(withoutFile) && IsAbout(withoutFile, configPath))
+                TryWrite(() => File.Delete(withoutFile), withoutFile);
+        }
 
         var record = configPath + StartedWithFileSuffix;
         var fallback = Path.Combine(roots[0], StartedWithFileName);
@@ -172,15 +272,39 @@ public static class MissingConfigurationGuard
         TryWrite(() => AtomicFileWriter.Write(fallback, content), fallback);
     }
 
-    private static void RecordWithoutFile(string configPath)
+    /// <summary>
+    /// Whether the start that left this record would have used <paramref name="configPath"/>, had it
+    /// existed. Another configuration, such as the seeded demo's, can share the data root through
+    /// <c>MDC_DATA_ROOT</c> and must not withdraw it. A record that cannot be read is withdrawn.
+    /// </summary>
+    private static bool IsAbout(string record, string configPath)
     {
-        foreach (var root in DataRoots(configPath))
+        try
+        {
+            var line = File.ReadLines(record).FirstOrDefault();
+            if (line?.StartsWith(MissingFilePrefix, StringComparison.Ordinal) != true)
+                return true;
+            var missing = line[MissingFilePrefix.Length..];
+            return !Path.IsPathFullyQualified(missing)
+                || PathComparer.Equals(missing, configPath)
+                || DefaultConfigPathResolver.EnumerateCandidates(Path.GetDirectoryName(missing) ?? missing).Contains(configPath, PathComparer);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
+    }
+
+    /// <summary>Returns the data roots that did not have the record yet.</summary>
+    private static string[] RecordWithoutFile(string configPath, bool quiet = false)
+    {
+        var content = $"{MissingFilePrefix}{configPath}\n" +
+            "Everything saved here so far came from runs without that file. See docs/start/README.md.\n";
+        return [.. DataRoots(configPath).Where(root =>
         {
             var record = Path.Combine(root, StartedWithoutFileName);
-            if (!File.Exists(record))
-                TryWrite(() => AtomicFileWriter.Write(record,
-                    "Everything saved here so far came from runs without a configuration file. See docs/start/README.md.\n"), record);
-        }
+            return !File.Exists(record) && TryWrite(() => AtomicFileWriter.Write(record, content), record, quiet);
+        })];
     }
 
     private static bool TryWrite(Action write, string path, bool quiet = false)
@@ -244,6 +368,19 @@ public static class MissingConfigurationGuard
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return FileState.Unreadable;
+        }
+    }
+
+    private sealed class CommandRecord(string[] roots) : IDisposable
+    {
+        public void Dispose()
+        {
+            foreach (var root in roots)
+                TryWrite(() =>
+                {
+                    if (FindFile(root) is null)
+                        File.Delete(Path.Combine(root, StartedWithoutFileName));
+                }, root, quiet: true);
         }
     }
 
