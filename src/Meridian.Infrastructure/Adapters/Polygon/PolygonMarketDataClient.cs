@@ -314,11 +314,15 @@ public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISu
 
     /// <inheritdoc/>
     protected override Task HandleMessageAsync(string message)
+        => string.IsNullOrWhiteSpace(message)
+            ? Task.CompletedTask
+            : HandleUtf8MessageAsync(Encoding.UTF8.GetBytes(message));
+
+    /// <inheritdoc/>
+    protected override Task HandleUtf8MessageAsync(ReadOnlyMemory<byte> utf8Message)
     {
-        if (string.IsNullOrWhiteSpace(message))
-            return Task.CompletedTask;
         RecordActivity();
-        ProcessMessage(message);
+        ProcessMessage(utf8Message);
         return Task.CompletedTask;
     }
 
@@ -628,17 +632,17 @@ public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISu
 
 
     /// <summary>
-    /// Processes an incoming WebSocket message (string form, called by the base receive loop).
+    /// Processes an incoming WebSocket message (UTF-8 form, called by the base receive loop).
     /// </summary>
-    private void ProcessMessage(string message)
+    private void ProcessMessage(ReadOnlyMemory<byte> utf8Message)
     {
         try
         {
-            using var doc = JsonDocument.Parse(message);
+            using var doc = JsonDocument.Parse(utf8Message);
 
             if (doc.RootElement.ValueKind != JsonValueKind.Array)
             {
-                Log.Warning("Unexpected Polygon message format (not array), length: {Length}", message.Length);
+                Log.Warning("Unexpected Polygon message format (not array), length: {Length}", utf8Message.Length);
                 return;
             }
 
@@ -684,7 +688,7 @@ public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISu
         }
         catch (JsonException ex)
         {
-            Log.Warning(ex, "Failed to parse Polygon message, length: {Length}", message.Length);
+            Log.Warning(ex, "Failed to parse Polygon message, length: {Length}", utf8Message.Length);
         }
     }
 
@@ -1035,7 +1039,7 @@ public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISu
     /// <summary>
     /// Injects a raw WebSocket message for unit testing without a live connection.
     /// </summary>
-    internal void ProcessTestMessage(string message) => ProcessMessage(message);
+    internal void ProcessTestMessage(string message) => ProcessMessage(Encoding.UTF8.GetBytes(message));
 
     internal ChannelAcknowledgments SubscriptionAcknowledgments => _acknowledgments;
 

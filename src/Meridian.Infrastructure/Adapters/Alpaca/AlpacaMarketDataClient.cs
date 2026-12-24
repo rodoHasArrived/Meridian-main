@@ -257,16 +257,19 @@ public partial class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAsse
 
     /// <inheritdoc/>
     protected override Task HandleMessageAsync(string message)
-    {
-        if (string.IsNullOrWhiteSpace(message))
-            return Task.CompletedTask;
+        => string.IsNullOrWhiteSpace(message)
+            ? Task.CompletedTask
+            : HandleUtf8MessageAsync(Encoding.UTF8.GetBytes(message));
 
+    /// <inheritdoc/>
+    protected override Task HandleUtf8MessageAsync(ReadOnlyMemory<byte> utf8Message)
+    {
         RecordActivity();
 
         // Alpaca sends arrays of objects: [{"T":"success",...}, {"T":"t",...}]
         try
         {
-            using var doc = JsonDocument.Parse(message);
+            using var doc = JsonDocument.Parse(utf8Message);
             var admitted = _canPublish?.Invoke() != false;
             HandleControlMessages(doc.RootElement);
             if (doc.RootElement.ValueKind == JsonValueKind.Array)
@@ -284,7 +287,7 @@ public partial class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAsse
             lock (_controlSync)
                 _pendingSubscription?.Completion.TrySetException(ex);
             // A malformed frame can end inside a credential. Never log its raw contents.
-            Log.Warning(ex, "Failed to parse Alpaca WebSocket message ({Length} characters)", message.Length);
+            Log.Warning(ex, "Failed to parse Alpaca WebSocket message ({Length} bytes)", utf8Message.Length);
         }
         catch (Exception ex)
         {

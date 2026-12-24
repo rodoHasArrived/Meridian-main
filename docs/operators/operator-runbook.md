@@ -333,6 +333,9 @@ WAL or validation work per batch; host CPU pressure.
 2. Check `mdc_sink_write_failures_total`, `Failed to flush` lines in `<data-root>/_logs`, and disk
    latency and free space on the data root.
 3. For provider-side delay, which this alert does not measure, check `GET /api/providers/latency`.
+4. For delay between the socket and the publish, check
+   `mdc_websocket_message_handling_seconds{provider}`. The receive loop does not read the socket
+   while a message is being handled, so rising handling time means frames are backing up.
 
 ## Slow Requests
 

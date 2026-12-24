@@ -58,6 +58,9 @@
     <!-- Logging -->
     <PackageReference Include="Serilog" />
 
+    <!-- Metrics -->
+    <PackageReference Include="prometheus-net" />
+
     <!-- Performance -->
     <PackageReference Include="SSH.NET" Condition="'$(EnableSftp)' == 'true'" />
 

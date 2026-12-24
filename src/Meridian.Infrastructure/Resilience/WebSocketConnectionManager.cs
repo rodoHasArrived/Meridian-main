@@ -1,10 +1,13 @@
+using System.Buffers;
 using System.Net.WebSockets;
 using System.Net;
 using System.Security.Authentication;
 using System.Text;
+using System.Text.Unicode;
 using System.Threading;
 using Meridian.Core.Logging;
 using Polly;
+using Prometheus;
 using Serilog;
 
 namespace Meridian.Infrastructure.Resilience;
@@ -27,11 +30,14 @@ namespace Meridian.Infrastructure.Resilience;
 public sealed class WebSocketConnectionManager : IAsyncDisposable
 {
     private static readonly TimeSpan DefaultShutdownTimeout = TimeSpan.FromSeconds(10);
+    private const int InitialReceiveBufferBytes = 64 * 1024;
+    private const int MaxRetainedReceiveBufferBytes = 1024 * 1024;
     private readonly WebSocketConnectionConfig _config;
     private readonly ResiliencePipeline _resiliencePipeline;
     private readonly ProviderConnectionSupervisor _supervisor;
     private readonly ILogger _log;
     private readonly string _providerName;
+    private readonly Histogram.Child _messageHandlingSeconds;
     private readonly TimeSpan _shutdownTimeout;
     private readonly object _disposeSync = new();
 
@@ -161,6 +167,7 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
         _config = config ?? WebSocketConnectionConfig.Default;
         _log = logger ?? LoggingSetup.ForContext<WebSocketConnectionManager>();
         _shutdownTimeout = shutdownTimeout;
+        _messageHandlingSeconds = WebSocketMetrics.MessageHandlingSeconds.WithLabels(_providerName);
         _supervisor = new ProviderConnectionSupervisor(
             _providerName,
             _config.MaxReconnectAttempts,
@@ -320,6 +327,17 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
     /// <param name="messageHandler">Handler called for each received text message.</param>
     /// <param name="ct">Cancellation token.</param>
     public void StartReceiveLoop(Func<string, Task> messageHandler, CancellationToken ct = default)
+        => StartUtf8ReceiveLoop(utf8 => messageHandler(Encoding.UTF8.GetString(utf8.Span)), ct);
+
+    /// <summary>
+    /// Starts the receive loop with a handler that parses each message's UTF-8 bytes directly.
+    /// </summary>
+    /// <param name="messageHandler">
+    /// Handler called for each received message. The bytes belong to a pooled buffer that the next
+    /// message overwrites, so the handler must copy anything it keeps past its returned task.
+    /// </param>
+    /// <param name="ct">Cancellation token.</param>
+    public void StartUtf8ReceiveLoop(Func<ReadOnlyMemory<byte>, Task> messageHandler, CancellationToken ct = default)
     {
         if (_webSocket == null)
             throw new InvalidOperationException("WebSocket not connected. Call ConnectAsync first.");
@@ -352,7 +370,8 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
         if (_receiveTask != null || _receiveLoopCts != null)
             throw new InvalidOperationException("ReadOneMessageAsync can only be called before StartReceiveLoop is started.");
         var buffer = new byte[4096];
-        var sb = new StringBuilder();
+        // Decode once, at the end: a character can be split across chunks.
+        var message = new ArrayBufferWriter<byte>();
 
         WebSocketReceiveResult result;
         do
@@ -361,11 +380,11 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
             if (result.MessageType == WebSocketMessageType.Close)
                 return null;
             if (result.MessageType == WebSocketMessageType.Text)
-                sb.Append(Encoding.UTF8.GetString(buffer, 0, result.Count));
+                message.Write(buffer.AsSpan(0, result.Count));
         }
         while (!result.EndOfMessage);
 
-        return sb.ToString();
+        return Encoding.UTF8.GetString(message.WrittenSpan);
     }
 
     /// <summary>
@@ -724,25 +743,31 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
     }
 
 
-    private async Task ReceiveLoopAsync(Func<string, Task> messageHandler, CancellationToken ct)
+    private async Task ReceiveLoopAsync(Func<ReadOnlyMemory<byte>, Task> messageHandler, CancellationToken ct)
     {
         if (_webSocket == null)
             return;
 
-        var buffer = new byte[64 * 1024];
-        var messageBuilder = new StringBuilder(128 * 1024);
+        // Chunks are received straight into one pooled buffer and handed over as whole messages.
+        var buffer = ArrayPool<byte>.Shared.Rent(InitialReceiveBufferBytes);
 
         try
         {
             while (!ct.IsCancellationRequested && _webSocket.State == WebSocketState.Open)
             {
-                messageBuilder.Clear();
-                WebSocketReceiveResult result;
+                if (buffer.Length > MaxRetainedReceiveBufferBytes)
+                    buffer = ReplaceBuffer(buffer, bytesToKeep: 0, InitialReceiveBufferBytes);
+
+                var length = 0;
+                ValueWebSocketReceiveResult result;
                 var oversized = false;
 
                 do
                 {
-                    result = await _webSocket.ReceiveAsync(buffer, ct).ConfigureAwait(false);
+                    if (length == buffer.Length)
+                        buffer = ReplaceBuffer(buffer, length, (int)Math.Min(buffer.Length * 2L, Array.MaxLength));
+
+                    result = await _webSocket.ReceiveAsync(buffer.AsMemory(length), ct).ConfigureAwait(false);
 
                     if (result.MessageType == WebSocketMessageType.Close)
                     {
@@ -757,14 +782,14 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
                     // draining frames but discard the content.
                     if (!oversized)
                     {
-                        messageBuilder.Append(Encoding.UTF8.GetString(buffer, 0, result.Count));
+                        length += result.Count;
 
-                        if (messageBuilder.Length > _config.MaxMessageSizeBytes)
+                        if (length > _config.MaxMessageSizeBytes)
                         {
                             _log.Warning(
                                 "{Provider} WebSocket message exceeds max size {MaxBytes} bytes — discarding",
                                 _providerName, _config.MaxMessageSizeBytes);
-                            messageBuilder.Clear();
+                            length = 0;
                             oversized = true;
                         }
                     }
@@ -774,15 +799,21 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
                 if (oversized)
                     continue;
 
-                var message = messageBuilder.ToString();
-                if (!string.IsNullOrWhiteSpace(message))
+                var message = new ReadOnlyMemory<byte>(buffer, 0, length);
+                if (!IsBlank(message.Span))
                 {
+                    // The transport validates text messages but not binary ones. Replace invalid
+                    // sequences, as decoding always did, so one bad string cannot fail a whole frame.
+                    if (result.MessageType == WebSocketMessageType.Binary && !Utf8.IsValid(message.Span))
+                        message = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(message.Span));
+
                     // Record activity for heartbeat monitoring
                     RecordPongReceived();
                     _lastMessageReceivedAt = DateTimeOffset.UtcNow;
 
                     try
                     {
+                        using var timer = _messageHandlingSeconds.NewTimer();
                         await messageHandler(message).ConfigureAwait(false);
                     }
                     catch (OperationCanceledException)
@@ -814,6 +845,26 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
             _log.Error(ex, "{Provider} unexpected error in receive loop", _providerName);
             await RaiseConnectionLostIfActiveAsync(ex).ConfigureAwait(false);
         }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
+    private static byte[] ReplaceBuffer(byte[] buffer, int bytesToKeep, int minimumLength)
+    {
+        var replacement = ArrayPool<byte>.Shared.Rent(minimumLength);
+        buffer.AsSpan(0, bytesToKeep).CopyTo(replacement);
+        ArrayPool<byte>.Shared.Return(buffer);
+        return replacement;
+    }
+
+    private static bool IsBlank(ReadOnlySpan<byte> utf8)
+    {
+        var text = utf8.TrimStart(" \t\r\n"u8);
+        // Real messages start with '{' or '['; only unusual ones need the full Unicode test.
+        return text.IsEmpty ||
+            (text[0] is < (byte)'!' or >= 0x80 && string.IsNullOrWhiteSpace(Encoding.UTF8.GetString(text)));
     }
 
     private Task OnConnectionLostAsync()
