@@ -1083,6 +1083,7 @@ erDiagram
         bigint version
         text updated_by
         timestamp_with_time_zone updated_at
+        uuid counterparty_entity_id
     }
     security_master_otc_netting_sets {
         uuid netting_set_id PK
@@ -2184,7 +2185,7 @@ erDiagram
 | `otc_contracts` | table | 16 | `contract_id` | 2 | 4 | Bilateral contracts: one trade against a counterparty on a Security Master instrument, in a netting set, with its notional, direction, dates and lifecycle status. Many contracts share one instrument. |
 | `otc_exposure_snapshots` | table | 18 | `snapshot_id` | 2 | 3 | Append-only exposure and credit support snapshots of one netting set on one date: valued contracts, netting basis, gross and net exposure, collateral held and the movement each side implies. Recomputing a date appends the next version. |
 | `otc_margin_calls` | table | 19 | `call_id` | 3 | 4 | Margin calls issued from an exposure snapshot: one movement (delivery or return, by the fund or the counterparty) with its called, agreed and settled amounts and its lifecycle status. At most one call per netting set, mover and movement kind is open at a time. |
-| `otc_master_agreements` | table | 12 | `agreement_id` | 0 | 2 | Master agreements (ISDA, GMRA, GMSLA) between a fund legal entity and a counterparty. Every bilateral contract hangs off one through its netting set. |
+| `otc_master_agreements` | table | 13 | `agreement_id` | 0 | 3 | Master agreements (ISDA, GMRA, GMSLA) between a fund legal entity and a counterparty. Every bilateral contract hangs off one through its netting set. |
 | `otc_netting_sets` | table | 8 | `netting_set_id` | 2 | 2 | Sets of contracts under one master agreement whose exposures net on close-out, optionally margined under one collateral agreement. |
 | `other_security_projection` | table | 10 | `security_id` | 0 | 2 | Relational projection of OtherSecurity asset-specific terms, keyed by security_id. Additive read model over securities.asset_specific_terms. |
 | `outbox_message` | table | 10 | `outbox_message_id` | 0 | 4 | - |

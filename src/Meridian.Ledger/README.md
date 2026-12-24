@@ -55,6 +55,11 @@ unbound ledger for callers outside the posting chart. Durable, hash-chained run 
 `Meridian.Storage.Ledger.FileLedgerJournalLog`; see
 [ledger architecture](../../docs/architecture/ledger-architecture.md#bound-ledgers-ledgerpolicy).
 
+`JournalAccountingDate` gives the date that placed a retained journal in its accounting period: the UTC day it
+occurred on, or the exchange trade date of an automatic fill. `LedgerReportPackBuilder` places journals by
+timestamp, so a caller building a period pack posts `PlaceOnAccountingDate` copies and passes `occurrenceTimes`
+to keep the real time in `gl-detail.csv`.
+
 `LedgerJournalReversal` preserves explicit transaction/functional currency and acquisition FX
 while swapping both functional and transaction debit/credit amounts. A correction never drops the
 currency evidence from its immutable source.

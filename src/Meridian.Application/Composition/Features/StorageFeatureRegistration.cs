@@ -133,7 +133,7 @@ internal sealed class StorageFeatureRegistration : IServiceFeatureRegistration
         {
             var configStore = sp.GetRequiredService<ConfigStore>();
             var config = configStore.Load();
-            var compressionEnabled = config.Compress ?? false;
+            var compressionEnabled = config.Compress;
             var dataRoot = configStore.GetDataRoot(config);
 
             return config.Storage?.ToStorageOptions(dataRoot, compressionEnabled)
@@ -666,6 +666,12 @@ internal sealed class StorageFeatureRegistration : IServiceFeatureRegistration
         services.TryAddSingleton<ISecurityMasterHeldAmendmentStore, InMemorySecurityMasterHeldAmendmentStore>();
         services.TryAddSingleton<ISecurityMasterRedirectStore, InMemorySecurityMasterRedirectStore>();
         services.TryAddSingleton<Meridian.Contracts.EntityMaster.IEntityMasterStore, Meridian.Storage.EntityMaster.InMemoryEntityMasterStore>();
+        // ADR-033 stage 1: OTC counterparties link to the entity master by LEI, and exposure groups by ultimate parent.
+        services.TryAddSingleton<Meridian.Application.EntityMaster.OtcCounterpartyEntityLinker>();
+        services.TryAddSingleton(sp => new Meridian.Application.EntityMaster.CounterpartyConcentrationService(
+            sp.GetService<IOtcContractStore>(),
+            sp.GetService<IOtcCollateralStore>(),
+            sp.GetService<Meridian.Contracts.EntityMaster.IEntityMasterStore>()));
         services.TryAddSingleton<ISecurityMasterExceptionCaseStore, InMemorySecurityMasterExceptionCaseStore>();
         services.TryAddSingleton<SecurityMasterExceptionCaseSync>();
         services.TryAddSingleton<ISecurityFactorObservationStore, InMemorySecurityFactorObservationStore>();

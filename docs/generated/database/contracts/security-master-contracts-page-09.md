@@ -518,6 +518,7 @@ classDiagram
         +Guid? AgreementId
         +OtcMasterAgreementType AgreementType
         +string Counterparty
+        +Guid? CounterpartyEntityId
         +string? CounterpartyLei
         +string? GoverningLaw
         +string? Notes

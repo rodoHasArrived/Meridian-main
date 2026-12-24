@@ -36,6 +36,43 @@ public class WebSocketConnectionManagerTests
     }
 
     [Fact]
+    public async Task ReceiveLoop_JoinsFramesBeforeDecoding_AndDropsOnlyTheOversizedMessage()
+    {
+        using var probe = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        probe.Start();
+        var port = ((IPEndPoint)probe.LocalEndpoint).Port;
+        probe.Stop();
+        using var listener = new HttpListener();
+        listener.Prefixes.Add($"http://127.0.0.1:{port}/");
+        listener.Start();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var serving = Task.Run(async () =>
+        {
+            var context = await (await listener.GetContextAsync()).AcceptWebSocketAsync(null);
+            async Task Send(byte[] bytes, bool last) =>
+                await context.WebSocket.SendAsync(bytes, WebSocketMessageType.Text, last, timeout.Token);
+            var euro = "{\"s\":\"€\"}"u8.ToArray();
+            // The euro sign is three bytes; the first frame ends after its first one.
+            await Send(euro[..7], last: false);
+            await Send(euro[7..], last: true);
+            await Send(new byte[70_000].Select(static _ => (byte)'x').ToArray(), last: false);
+            await Send("tail"u8.ToArray(), last: true);
+            await Send("{\"n\":1}"u8.ToArray(), last: true);
+            return context.WebSocket;
+        });
+        await using var manager = new WebSocketConnectionManager("test-provider",
+            new WebSocketConnectionConfig { MaxMessageSizeBytes = 1_000 });
+        var received = System.Threading.Channels.Channel.CreateUnbounded<string>();
+
+        await manager.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/"), ct: timeout.Token);
+        manager.StartReceiveLoop(message => received.Writer.WriteAsync(message).AsTask());
+
+        (await received.Reader.ReadAsync(timeout.Token)).Should().Be("{\"s\":\"€\"}");
+        (await received.Reader.ReadAsync(timeout.Token)).Should().Be("{\"n\":1}");
+        await serving;
+    }
+
+    [Fact]
     public async Task DisposeAsync_WithoutConnect_DoesNotThrow()
     {
         var manager = new WebSocketConnectionManager(

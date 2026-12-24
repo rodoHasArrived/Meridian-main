@@ -16,12 +16,13 @@ public sealed partial class ConsolidationService
         LedgerBookRecord book, CancellationToken ct, IReadOnlySet<string>? formerMembers = null)
     {
         var version = book.AccountingPolicyVersion;
-        var translates = version is "w10-v3" or "w10-v4";
-        var income = version == "w10-v4";
+        var translates = ConsolidationRuleVersions.Translates(version);
+        var income = ConsolidationRuleVersions.EliminatesIncome(version);
         var bindingStore = accountBindings ?? throw new InvalidOperationException("Governed account mapping authority is unavailable.");
         var perimeter = await perimeterResolver.ResolveAsync(request.OrganizationId, request.OwnershipRootId,
             new DateTimeOffset(request.AsOf.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero), ct,
-            allowMultipleEntities: true, allowTranslation: translates).ConfigureAwait(false);
+            allowMultipleEntities: true, allowTranslation: translates,
+            allowMajorityOwned: ConsolidationRuleVersions.AdmitsMajorityOwnedMembers(version)).ConfigureAwait(false);
         if (book.FundStructureNodeId != request.OwnershipRootId || book.FundStructureNodeKind != FundStructureNodeKindDto.Fund ||
             book.AccountingBasis != AccountingBasisKindDto.Primary ||
             (!translates && !string.Equals(book.BaseCurrency, perimeter.Currency, StringComparison.OrdinalIgnoreCase)))
