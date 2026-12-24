@@ -155,8 +155,8 @@ internal sealed class SetupReadinessCommand : ICliCommand
         try
         {
             var builder = new ConfigurationBuilder();
-            // Without a file the host starts with new-installation settings, so the answer must too.
-            if (!File.Exists(configPath))
+            // Before its file exists a new installation starts with these settings, so the answer must too.
+            if (NewInstallationDefaults.IsNewInstallation(configPath))
                 builder.AddInMemoryCollection(NewInstallationDefaults.HostSettings);
             var configuration = builder
                 .AddJsonFile(Path.GetFullPath(configPath), optional: true, reloadOnChange: false)

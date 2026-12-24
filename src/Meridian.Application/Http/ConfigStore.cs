@@ -309,7 +309,7 @@ public sealed class ConfigStore
         // A whole-document save, such as the setup wizard's, can create or replace the file without loading it.
         var document = NewInstallationDefaults.ForWrite(next, ConfigPath);
         // A host running without a file already has the new-installation settings; writing them changes nothing.
-        if (!File.Exists(ConfigPath))
+        if (NewInstallationDefaults.IsNewInstallation(ConfigPath))
             current = NewInstallationDefaults.Apply(current);
         var validated = ProviderConfigurationCredentialGuard.Prepare(document, _ownershipPolicy);
         var json = JsonSerializer.Serialize(validated, AppConfigJsonOptions.Write);
@@ -424,7 +424,8 @@ public sealed class ConfigStore
             else
             {
                 root = new JsonObject();
-                NewInstallationDefaults.AddTo(root);
+                if (NewInstallationDefaults.IsNewInstallation(ConfigPath))
+                    NewInstallationDefaults.AddTo(root);
             }
 
             var section = root["FeatureCapabilities"] as JsonObject ?? new JsonObject();

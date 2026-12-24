@@ -164,7 +164,7 @@ public sealed class UiServer : IAsyncDisposable
                         string.Join(", ", overriddenKeys));
                 }
             }
-            else
+            else if (NewInstallationDefaults.IsNewInstallation(configPath))
             {
                 HostConfigurationLayering.AddNewInstallationDefaults(builder.Configuration);
             }

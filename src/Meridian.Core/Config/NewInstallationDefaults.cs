@@ -8,9 +8,9 @@ namespace Meridian.Core.Config;
 /// accepts simulated (paper) orders. Live execution stays off.
 /// </summary>
 /// <remarks>
-/// A new installation is one without a configuration file. Meridian applies these when it creates
-/// that file, and to a host that starts before it exists. An existing file is never changed, and
-/// one that does not mention paper orders keeps refusing them.
+/// Meridian applies these when it creates the configuration file of a new installation, and to a
+/// host that starts before the file exists. See <see cref="IsNewInstallation"/>. An existing file
+/// is never switched on, and one that does not mention paper orders keeps refusing them.
 /// </remarks>
 public static class NewInstallationDefaults
 {
@@ -26,68 +26,59 @@ public static class NewInstallationDefaults
     public static IReadOnlyDictionary<string, string?> HostSettings { get; } =
         new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase) { [PaperOrdersKey] = "true" };
 
-    /// <summary>Adds the settings to a configuration about to be saved for the first time.</summary>
+    /// <summary>
+    /// True when nothing at <paramref name="path"/> shows an earlier choice: no file, no retained,
+    /// backed-up or damaged copy of one beside it, and no environment-specific or working-directory
+    /// settings file that already states whether paper orders are accepted.
+    /// </summary>
+    public static bool IsNewInstallation(string path)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        path = Path.GetFullPath(path);
+        return !File.Exists(path) && !HasEarlierCopy(path) && !OtherSettingsFiles(path).Any(MayStatePaperOrders);
+    }
+
+    /// <summary>Adds the settings unless the configuration already has an execution section.</summary>
     public static AppConfig Apply(AppConfig config)
     {
         ArgumentNullException.ThrowIfNull(config);
-        if (config.AdditionalSections?.Keys.Any(IsSection) == true)
+        if (HasSection(config))
             return config;
-
         using var section = JsonDocument.Parse(CreateSection().ToJsonString());
         return WithSection(config, Section, section.RootElement);
     }
 
-    /// <summary>Adds the settings to the sections a new document carries beyond its own model.</summary>
-    public static void AddTo(IDictionary<string, JsonElement> sections)
-    {
-        ArgumentNullException.ThrowIfNull(sections);
-        if (sections.Keys.Any(IsSection))
-            return;
-        using var section = JsonDocument.Parse(CreateSection().ToJsonString());
-        sections[Section] = section.RootElement.Clone();
-    }
-
-    private static AppConfig WithSection(AppConfig config, string name, JsonElement value)
-    {
-        var sections = config.AdditionalSections is null
-            ? new Dictionary<string, JsonElement>()
-            : new Dictionary<string, JsonElement>(config.AdditionalSections);
-        sections[name] = value.Clone();
-        return config with { AdditionalSections = sections };
-    }
-
     /// <summary>
     /// The document to write to <paramref name="path"/> for a caller that replaces the whole file.
-    /// A new file gets these settings. When a file is already there and the replacement says nothing
-    /// about execution, the file's own execution section is kept, whatever it says.
+    /// A new installation gets these settings. When a file is already there and the replacement says
+    /// nothing about execution, the file's own execution section is kept, whatever it says.
     /// </summary>
     public static AppConfig ForWrite(AppConfig config, string path)
     {
         ArgumentNullException.ThrowIfNull(config);
-        if (!File.Exists(path))
-            return Apply(config);
-        if (config.AdditionalSections?.Keys.Any(IsSection) == true)
+        if (HasSection(config))
             return config;
+        if (IsNewInstallation(path))
+            return Apply(config);
+        if (ReadSection(path) is not { } retained)
+            return config;
+        using var section = JsonDocument.Parse(retained.Value?.ToJsonString() ?? "null");
+        return WithSection(config, retained.Key, section.RootElement);
+    }
 
-        try
-        {
-            using var existing = JsonDocument.Parse(File.ReadAllText(path),
-                new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
-            if (existing.RootElement.ValueKind == JsonValueKind.Object)
-            {
-                foreach (var property in existing.RootElement.EnumerateObject())
-                {
-                    if (IsSection(property.Name))
-                        return WithSection(config, property.Name, property.Value);
-                }
-            }
-        }
-        catch (JsonException)
-        {
-            // Setup may replace a damaged file. What it said about orders is unknown, so paper orders stay off.
-        }
-
-        return config;
+    /// <summary>
+    /// Prepares a template for <paramref name="path"/>. Over an existing file the file's execution
+    /// section replaces the template's, and is left out when the file has none.
+    /// </summary>
+    public static void PrepareTemplate(JsonObject template, string path)
+    {
+        ArgumentNullException.ThrowIfNull(template);
+        if (!File.Exists(path))
+            return;
+        foreach (var name in template.Select(property => property.Key).Where(IsSection).ToArray())
+            template.Remove(name);
+        if (ReadSection(path) is { } retained)
+            template[retained.Key] = retained.Value;
     }
 
     /// <summary>
@@ -98,18 +89,98 @@ public static class NewInstallationDefaults
     {
         ArgumentNullException.ThrowIfNull(next);
         ArgumentNullException.ThrowIfNull(current);
-        if (next.AdditionalSections?.Keys.Any(IsSection) == true)
+        if (HasSection(next))
             return next;
         var retained = current.AdditionalSections?.FirstOrDefault(section => IsSection(section.Key));
         return retained is { Key: not null } section ? WithSection(next, section.Key, section.Value) : next;
     }
 
-    /// <summary>Adds the settings to a new configuration document. A document with its own execution section is left as it is.</summary>
+    /// <summary>Adds the settings to a new document. One with its own execution section is left as it is.</summary>
     public static void AddTo(JsonObject document)
     {
         ArgumentNullException.ThrowIfNull(document);
         if (!document.Any(property => IsSection(property.Key)))
             document[Section] = CreateSection();
+    }
+
+    private static bool HasEarlierCopy(string path)
+    {
+        var directory = Path.GetDirectoryName(path);
+        if (!Directory.Exists(directory))
+            return false;
+        var name = Path.GetFileName(path);
+        string[] copies = [name + ".last-known-good", name + ".invalid-", name + ".backup"];
+        return Directory.EnumerateFiles(directory, name + ".*").Select(Path.GetFileName)
+            .Any(file => copies.Any(copy => file!.StartsWith(copy, StringComparison.OrdinalIgnoreCase)));
+    }
+
+    private static IEnumerable<string> OtherSettingsFiles(string path)
+    {
+        // The host also reads settings files from its working directory, below this one.
+        var working = Directory.GetCurrentDirectory();
+        string?[] environments =
+        [
+            Environment.GetEnvironmentVariable("MDC_ENVIRONMENT"),
+            Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT"),
+            Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT"),
+            "Production"
+        ];
+        var names = environments.Where(name => !string.IsNullOrWhiteSpace(name)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var beside = names.Select(name => Path.ChangeExtension(path, null) + "." + name + Path.GetExtension(path));
+        return beside
+            .Concat(names.Select(name => Path.Combine(working, $"appsettings.{name}.json")))
+            .Append(Path.Combine(working, "appsettings.json"))
+            .Where(File.Exists);
+    }
+
+    private static bool MayStatePaperOrders(string path)
+    {
+        try
+        {
+            return States(JsonNode.Parse(File.ReadAllText(path), documentOptions: ReadOptions), string.Empty);
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
+
+        static bool States(JsonNode? node, string key) => node is JsonObject section
+            ? section.Any(property => States(property.Value, key.Length == 0 ? property.Key : $"{key}:{property.Key}"))
+            : key.Equals(PaperOrdersKey, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static KeyValuePair<string, JsonNode?>? ReadSection(string path)
+    {
+        if (!File.Exists(path))
+            return null;
+        try
+        {
+            if (JsonNode.Parse(File.ReadAllText(path), documentOptions: ReadOptions) is JsonObject document)
+            {
+                foreach (var property in document)
+                {
+                    if (IsSection(property.Key))
+                        return new(property.Key, property.Value?.DeepClone());
+                }
+            }
+        }
+        catch (JsonException)
+        {
+            // Setup may replace a damaged file. What it said about orders is unknown, so paper orders stay off.
+        }
+
+        return null;
+    }
+
+    private static JsonDocumentOptions ReadOptions => new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
+
+    private static AppConfig WithSection(AppConfig config, string name, JsonElement value)
+    {
+        var sections = config.AdditionalSections is null
+            ? new Dictionary<string, JsonElement>()
+            : new Dictionary<string, JsonElement>(config.AdditionalSections);
+        sections[name] = value.Clone();
+        return config with { AdditionalSections = sections };
     }
 
     private static JsonObject CreateSection() => new()
@@ -123,5 +194,8 @@ public static class NewInstallationDefaults
         }
     };
 
-    private static bool IsSection(string name) => name.Equals(Section, StringComparison.OrdinalIgnoreCase);
+    private static bool HasSection(AppConfig config) => config.AdditionalSections?.Keys.Any(IsSection) == true;
+
+    private static bool IsSection(string name) =>
+        name.Equals(Section, StringComparison.OrdinalIgnoreCase) || name.StartsWith(Section + ":", StringComparison.OrdinalIgnoreCase);
 }

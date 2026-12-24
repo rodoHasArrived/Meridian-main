@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
@@ -102,14 +103,19 @@ public class ConfigService : IConfigService
         var json = JsonSerializer.Serialize(config, _jsonOptions);
         UiConfigurationSaveGuard.ValidateWholeDocumentJson(existingJson, json);
         // Added after the guard, which rightly refuses execution settings that come from a caller.
-        // The draft keeps them, so saving it again is not read as a request to remove them.
-        if (isNewFile)
+        JsonObject? created = null;
+        if (isNewFile && NewInstallationDefaults.IsNewInstallation(ConfigPath))
         {
-            NewInstallationDefaults.AddTo(config.AdditionalSections ??= []);
-            json = JsonSerializer.Serialize(config, _jsonOptions);
+            created = JsonNode.Parse(json)!.AsObject();
+            NewInstallationDefaults.AddTo(created);
+            json = created.ToJsonString(_jsonOptions);
         }
 
         await AtomicFileWriter.WriteAsync(ConfigPath, json, ct).ConfigureAwait(false);
+        // Only a saved draft keeps the added section: it stops the next save from removing it, and a
+        // failed save can be retried unchanged.
+        if (created is not null)
+            config.AdditionalSections = JsonSerializer.Deserialize<AppConfig>(json, _jsonOptions)!.AdditionalSections;
         _loadedSnapshots.Remove(config);
         _loadedSnapshots.Add(config, new LoadedSnapshot(Fingerprint(json)));
     }

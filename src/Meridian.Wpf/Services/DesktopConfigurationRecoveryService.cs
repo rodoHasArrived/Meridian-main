@@ -112,7 +112,9 @@ public sealed class DesktopConfigurationRecoveryService
                     InvalidConfigurationPath: null, RecoveryReceiptPath: null, FailureReason: null);
             }
             var document = JsonNode.Parse(SerializeDefaultConfiguration())!.AsObject();
-            NewInstallationDefaults.AddTo(document);
+            // A retained or damaged copy may have refused paper orders; only a new installation accepts them.
+            if (NewInstallationDefaults.IsNewInstallation(_configPath))
+                NewInstallationDefaults.AddTo(document);
             PersistValidConfiguration(document.ToJsonString(DesktopJsonOptions.PrettyPrint), ct);
             return new DesktopConfigurationRecoveryResult(
                 ConfigurationProvisioningResult.CreatedDefault,

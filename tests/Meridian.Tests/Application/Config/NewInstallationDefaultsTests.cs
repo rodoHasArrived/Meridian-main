@@ -89,6 +89,56 @@ public sealed class NewInstallationDefaultsTests
         State(path).Should().Be(SetupPaperOrderState.Admitted);
     }
 
+    [Theory]
+    [InlineData("appsettings.json.last-known-good")]
+    [InlineData("appsettings.json.invalid-20261224-1.bak")]
+    [InlineData("appsettings.json.backup-20261224-120000")]
+    public async Task MissingFileWithAnEarlierCopy_IsNotANewInstallation(string copy)
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(MissingFileWithAnEarlierCopy_IsNotANewInstallation));
+        var path = Path.Combine(artifacts.RootPath, "appsettings.json");
+        await File.WriteAllTextAsync(Path.Combine(artifacts.RootPath, copy), "{ damaged");
+        State(path).Should().Be(SetupPaperOrderState.PaperOrdersDisabled);
+
+        await new ConfigStore(path).UpdateAsync(config => config with { Compress = true });
+
+        State(path).Should().Be(SetupPaperOrderState.PaperOrdersDisabled, "the earlier file may have refused them");
+    }
+
+    [Theory]
+    [InlineData("""{ "Execution": { "Brokerage": { "BrokerFlows": { "paper": { "PaperOrderFlowEnabled": false } } } } }""", false)]
+    [InlineData("""{ "Execution:Brokerage:BrokerFlows:paper:PaperOrderFlowEnabled": false }""", false)]
+    [InlineData("{ damaged", false)]
+    [InlineData("""{ "Execution": { "Brokerage": { "MaxOpenOrders": 3 } } }""", true)]
+    public async Task EnvironmentSpecificFileThatStatesTheChoice_IsNotOverruledByTheNewFile(string environmentFile, bool added)
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(EnvironmentSpecificFileThatStatesTheChoice_IsNotOverruledByTheNewFile));
+        var path = Path.Combine(artifacts.RootPath, "appsettings.json");
+        await File.WriteAllTextAsync(Path.Combine(artifacts.RootPath, "appsettings.Production.json"), environmentFile);
+
+        (NewInstallationDefaults.ForWrite(new AppConfig(), path).AdditionalSections?.Count ?? 0).Should().Be(added ? 1 : 0);
+        NewInstallationDefaults.IsNewInstallation(path).Should().Be(added);
+    }
+
+    [Theory]
+    [InlineData("""{ "Execution": { "Brokerage": { "BrokerFlows": { "paper": { "PaperOrderFlowEnabled": false } } } } }""")]
+    [InlineData("""{ "DataRoot": "data" }""")]
+    [InlineData("{ damaged")]
+    public async Task GeneratingATemplateOverAnExistingFile_DoesNotSwitchPaperOrdersOn(string existing)
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(GeneratingATemplateOverAnExistingFile_DoesNotSwitchPaperOrdersOn));
+        var path = Path.Combine(artifacts.RootPath, "appsettings.json");
+        await File.WriteAllTextAsync(path, existing);
+        var command = new ConfigCommands(new Meridian.Application.Services.ConfigurationService(log: Serilog.Core.Logger.None), Serilog.Core.Logger.None);
+
+        (await command.ExecuteAsync(["--generate-config", "--template", "production", "--output", path])).ExitCode.Should().Be(0);
+
+        State(path).Should().Be(SetupPaperOrderState.PaperOrdersDisabled);
+        var fresh = Path.Combine(artifacts.RootPath, "new", "appsettings.json");
+        await command.ExecuteAsync(["--generate-config", "--template", "production", "--output", fresh]);
+        State(fresh).Should().Be(SetupPaperOrderState.Admitted);
+    }
+
     [Fact]
     public void ANewDocumentThatStatesItsOwnExecutionSettings_IsNotChanged()
     {
