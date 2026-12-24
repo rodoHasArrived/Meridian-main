@@ -462,7 +462,22 @@ public sealed partial class StatementImportService(
         };
         if ((backfillReplayRunId ?? compatibleDuplicateKeys.FirstOrDefault(retainedImportIds.Contains)) is { } retainedRunId)
         {
-            return await DuplicateResultAsync(retainedRunId).ConfigureAwait(false);
+            // An attempt that stopped before its comparison was finished, for example because the
+            // Security Master could not be read, compared nothing yet: finish it, as the operator who
+            // started it. Bank deliveries resume below, through their published receipt.
+            if (publication?.ReceiptId is not null
+                || !string.Equals(retainedRunId, matchRequest.DuplicateKey, StringComparison.OrdinalIgnoreCase)
+                || await workflow.GetAsync(retainedRunId, ct).ConfigureAwait(false) is not { IsIncomplete: true } stopped)
+            {
+                return await DuplicateResultAsync(retainedRunId).ConfigureAwait(false);
+            }
+
+            matchRequest = matchRequest with
+            {
+                ImportedBy = stopped.Import.ImportedBy ?? matchRequest.ImportedBy,
+                OriginalFileName = stopped.Import.OriginalFileName ?? matchRequest.OriginalFileName,
+                SourcePath = stopped.Import.SourcePath ?? matchRequest.SourcePath
+            };
         }
 
         StatementRunWorkflowResult result;

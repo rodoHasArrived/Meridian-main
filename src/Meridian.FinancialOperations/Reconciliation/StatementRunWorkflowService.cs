@@ -488,6 +488,9 @@ public sealed partial class StatementRunWorkflowService(
             return null;
         var securities = await StatementSecurityIdentity.ResolveAsync(securityResolver, canonical.Rows, populations, logger, ct)
             .ConfigureAwait(false);
+        // As with an unreadable book: a text comparison made during an outage is not a fresh comparison.
+        if (WasSecurityMasterUnavailable(securities))
+            return null;
         var preview = BuildMatchArtifact(canonical, canonical.Import.ImportedBy, tolerance, populations, securities);
         return new StatementMatchingPreviewDto(preview.MatchCount, preview.Breaks.Count,
             HashMatchArtifact(preview) == retained.MatchArtifactSha256
@@ -535,13 +538,21 @@ public sealed partial class StatementRunWorkflowService(
 
     /// <summary>
     /// A run that already retained its match artifact is verified with the answers it recorded, so a
-    /// later Security Master change cannot make the replay disagree with its own evidence.
+    /// later Security Master change cannot make the replay disagree with its own evidence. Until then
+    /// an unreadable Security Master stops the run: the artifact is never replaced, so retaining it now
+    /// would keep the outage as the statement's permanent comparison.
     /// </summary>
     private async Task<IReadOnlyList<StatementSecurityResolution>?> ReadSecuritiesAsync(
         BrokerStatementImportResult imported, InternalReconciliationPopulations populations, CancellationToken ct)
-        => await _matchArtifactStore.GetAsync(imported.Import.ImportId, ct).ConfigureAwait(false) is { } retained
-            ? retained.SecurityResolutions
-            : await StatementSecurityIdentity.ResolveAsync(securityResolver, imported.Rows, populations, logger, ct).ConfigureAwait(false);
+    {
+        if (await _matchArtifactStore.GetAsync(imported.Import.ImportId, ct).ConfigureAwait(false) is { } retained)
+            return retained.SecurityResolutions;
+        var securities = await StatementSecurityIdentity.ResolveAsync(securityResolver, imported.Rows, populations, logger, ct).ConfigureAwait(false);
+        return WasSecurityMasterUnavailable(securities) ? throw new StatementSecurityMasterUnavailableException() : securities;
+    }
+
+    private static bool WasSecurityMasterUnavailable(IReadOnlyList<StatementSecurityResolution>? securities)
+        => securities?.Any(static item => item.Status == StatementSecurityResolutionStatuses.Unavailable) == true;
 
     private static bool SameSecurities(IReadOnlyList<StatementSecurityResolution>? left, IReadOnlyList<StatementSecurityResolution>? right)
         => left is null || right is null ? ReferenceEquals(left, right)
@@ -1035,9 +1046,17 @@ public sealed partial class StatementRunWorkflowService(
             MatchArtifactSha256 = verifiedMatch is null ? null : checkpoint?.MatchArtifact?.Sha256,
             BankReview = await ReadBankReviewAsync(verifiedMatch, import, cancellationToken).ConfigureAwait(false),
             AutoMatchedStatementCount = verifiedMatch?.MatchGroupAllocations?.Values.Sum(group => group.SourceAllocations.Count),
-            CaseMatchEvidence = verifiedMatch?.CaseMatchEvidence
+            CaseMatchEvidence = verifiedMatch?.CaseMatchEvidence,
+            IsIncomplete = IsIncomplete(checkpoint)
         };
     }
+
+    public async Task<bool> IsIncompleteAsync(string runId, CancellationToken ct = default)
+        => IsIncomplete(await _recoveryRepository.GetAsync(runId, ct).ConfigureAwait(false));
+
+    // A run from before checkpoints were kept has none, and is complete.
+    private static bool IsIncomplete(StatementRunRecoveryCheckpoint? checkpoint)
+        => checkpoint is not (null or { Stage: StatementRunRecoveryStage.Completed, Status: StatementRunRecoveryStatus.Completed });
 
     public Task<IReadOnlyList<ReconciliationBreakRecord>> ListOpenBreaksAsync(CancellationToken cancellationToken = default)
         => breakStore.ListOpenAsync(cancellationToken);

@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using FluentAssertions;
 using Meridian.Contracts.Integrity;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
 using Meridian.Domain.Reconciliation;
@@ -16,6 +17,7 @@ using Meridian.FinancialOperations.Reconciliation.Connectors.IbFlex;
 using Meridian.FinancialOperations.Reconciliation.Connectors.Ofx;
 using Meridian.DataIntegration.Reconciliation;
 using Meridian.Tests.TestHelpers;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Reconciliation.Connectors;
@@ -1354,6 +1356,35 @@ public sealed partial class StatementImportServiceTests : IDisposable
         (await File.ReadAllTextAsync(Path.Combine(_root, first.RetainedCanonicalPath))).Should().Be(
             firstArtifact,
             "a later import must not replace the normalized evidence referenced by the first run");
+    }
+
+    [Fact]
+    public async Task Commit_AfterASecurityMasterOutage_ComparesTheStatement_InsteadOfReportingADuplicate()
+    {
+        var securities = Substitute.For<ISecurityResolver>();
+        var outage = true;
+        securities.ResolveCanonicalAsync(Arg.Any<ResolveSecurityRequest>(), Arg.Any<CancellationToken>()).Returns(_ => outage
+            ? throw new TimeoutException("Synthetic outage.") : SecurityCanonicalResolution.NotFound);
+        var statementStore = new JsonCanonicalStatementStore(_root, new AtomicFileWriterAdapter());
+        var workflow = StatementRunWorkflowService.CreateEphemeralForTesting(statementStore,
+            new JsonReconciliationCaseStore(_root, new AtomicFileWriterAdapter()),
+            new JsonReconciliationBreakStore(_root, new AtomicFileWriterAdapter()), new CsvBrokerStatementService(statementStore),
+            new StatementReconciliationContextAdapter(new StatementReconciliationService()), securityResolver: securities);
+        var service = new StatementImportService(_registry, _catalog, workflow, _root);
+        var request = CommitRequest(FixtureDocument("csv-mixed-kinds.csv"));
+
+        await service.Invoking(item => item.CommitAsync(request)).Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*Security Master could not be read*");
+        await service.Invoking(item => item.CommitAsync(request)).Should().ThrowAsync<InvalidOperationException>("the outage continues");
+        outage = false;
+        // Another operator may finish what the first one started.
+        var retried = await service.CommitAsync(request with { ImportedBy = "second-operator" });
+
+        retried.Status.Should().Be("Imported");
+        retried.Duplicate.Should().BeFalse("nothing was compared before");
+        retried.BreakCount.Should().BeGreaterThan(0);
+        (await workflow.ListImportsAsync()).Should().ContainSingle().Which.ImportId.Should().Be(retried.RunId);
+        (await service.CommitAsync(request)).Status.Should().Be("Duplicate", "a completed comparison is never made again");
     }
 
     [Fact]

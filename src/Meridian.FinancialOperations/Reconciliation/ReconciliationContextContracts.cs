@@ -76,6 +76,9 @@ public sealed record StatementRunWorkflowResult(
     public bool? BankActivityCurrent => BankReview?.Current;
     public int? AutoMatchedStatementCount { get; init; }
     public IReadOnlyDictionary<string, RetainedStatementMatchEvidence>? CaseMatchEvidence { get; init; }
+
+    /// <summary>The run stopped before its comparison was finished, so having no breaks proves nothing.</summary>
+    public bool IsIncomplete { get; init; }
 }
 
 /// <summary>
@@ -94,6 +97,9 @@ public interface IStatementRunWorkflowService
     /// <summary>Recompute against current populations without replacing certified evidence or casework.</summary>
     Task<StatementMatchingPreviewDto?> PreviewMatchingAsync(StatementRunWorkflowResult retained, CancellationToken ct = default)
         => Task.FromResult<StatementMatchingPreviewDto?>(null);
+
+    /// <summary>Whether the run stopped before its comparison was finished. Creating it again resumes it.</summary>
+    Task<bool> IsIncompleteAsync(string runId, CancellationToken ct = default) => Task.FromResult(false);
 
     Task<IReadOnlyList<CanonicalStatementImport>> ListImportsAsync(CancellationToken cancellationToken = default);
     Task<StatementRunWorkflowResult> CreateAsync(StatementRunRequest request, CancellationToken cancellationToken = default);

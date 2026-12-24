@@ -410,10 +410,21 @@ CUSIP, then ISIN, then ticker.
 |---|---|---|
 | One security | By security | An ordinary break. A reused ticker does not match its later owner. |
 | Several securities, or none | By text, as before | Break classified `security-mapping`, shown as a security identifier mismatch. The case names the identifier, date and reason. |
-| Could not be read | By text, as before | An ordinary break whose case says the Security Master could not be read. |
+| Could not be read | None. The run stops before a comparison is retained. | No break. The import fails and names the Security Master. |
 
-For a `security-mapping` break, add or correct the identifier in the Security Master, then import the
-statement again. The break blocks close like any other.
+A completed comparison is never made again. Importing the same file for the same account and period returns the
+original run (`status: Duplicate`) with its original breaks, even after the Security Master has been corrected. For
+a `security-mapping` break:
+
+1. Add or correct the identifier in the Security Master. Later statements then match by security.
+2. Select **Re-run matching** on the run. It compares the statement with the current mapping and leaves the run
+   and its casework unchanged, so use it to confirm that the correction pairs the rows.
+3. Resolve the break as casework, with the Security Master revision as evidence. It blocks close until it is resolved.
+
+An outage is different: nothing was compared, so nothing is kept. The statement itself is retained, the run is shown
+as `Failed`, and the report workflow is `Failed` with the reason. When the Security Master is available again, resume
+the workflow or import the same file again; the run then compares the statement for the first time.
+**Re-run matching** also gives no result while the Security Master cannot be read.
 
 Each run keeps the answers it used (`securityResolutions` in its match artifact). A resumed run uses those
 answers even if the Security Master has changed since. Earlier runs, bank statement comparisons and hosts
