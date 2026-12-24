@@ -5,12 +5,13 @@ using Meridian.Identity.Auth;
 using Meridian.Reporting;
 using Meridian.Strategies.Services;
 using Meridian.Ui.Shared.Endpoints;
+using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
-namespace Meridian.Ui.Shared.Services;
+namespace Meridian.Ui.Shared.Workflows;
 
 /// <summary>What reading one page's record returned.</summary>
 public enum InvestigationRecordReadOutcome
