@@ -1,8 +1,8 @@
-using Meridian.Application.ProviderRouting;
+using Meridian.Application.UI;
 using Meridian.Execution.Sdk;
 using Microsoft.Extensions.Logging;
 
-namespace Meridian.Ui.Shared.Services;
+namespace Meridian.Application.ProviderRouting;
 
 /// <summary>
 /// Stops new broker orders once every saved connection that names the gateway's account is disabled

@@ -13,7 +13,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Xunit;
-using CoreConfigStore = Meridian.Application.UI.ConfigStore;
+using ConfigStore = Meridian.Application.UI.ConfigStore;
 using ExecutionMode = Meridian.Execution.Sdk.ExecutionMode;
 
 namespace Meridian.Tests.Ui;
@@ -240,11 +240,11 @@ public sealed class OrderConnectionAuthorityTests : IDisposable
     {
         // The core store: the workstation's save guard checks unrelated sections this test leaves out.
         var path = Path.Combine(_root, "appsettings.json");
-        await new CoreConfigStore(path).SaveAsync(new AppConfig(DataRoot: _root, ProviderConnections: section));
+        await new ConfigStore(path).SaveAsync(new AppConfig(DataRoot: _root, ProviderConnections: section));
         return new ConfigStore(path);
     }
 
-    private static Task DisableAsync(ConfigStore store) => new CoreConfigStore(store.ConfigPath).UpdateAsync(config => config with
+    private static Task DisableAsync(ConfigStore store) => store.UpdateAsync(config => config with
     {
         ProviderConnections = config.ProviderConnections! with
         {
