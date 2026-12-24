@@ -441,6 +441,11 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
             return Blocked("Plaid transfer authorization is currently limited to USD.", request, environment);
         }
 
+        if (TransferTermsRefusal(payment, request) is { } termsRefusal)
+        {
+            return Blocked(termsRefusal, request, environment);
+        }
+
         var item = await _repository.GetItemAsync(request.ItemId, ct).ConfigureAwait(false);
         if (item is null)
         {
@@ -563,6 +568,34 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
     public static string BuildTransferIdempotencyKey(Guid pendingPaymentId)
         => $"meridian-pay-{pendingPaymentId:N}";
 
+    /// <summary>
+    /// Why the requested direction and external account are not what was approved, or null when they
+    /// match exactly. A payment approved without them is refused, never completed from the request.
+    /// </summary>
+    private static string? TransferTermsRefusal(PendingPaymentDto payment, PlaidTransferRequest request)
+    {
+        var approvedDirection = payment.Direction switch
+        {
+            PaymentDirection.Debit => "debit",
+            PaymentDirection.Credit => "credit",
+            _ => null
+        };
+        if (approvedDirection is null || string.IsNullOrWhiteSpace(payment.ExternalBankAccountId))
+        {
+            return "The approved Meridian payment does not state a direction and an external bank account, so its approval " +
+                   "does not cover this transfer. Initiate a new payment that states both, have it approved, and request the transfer for that payment.";
+        }
+
+        if (!string.Equals(request.Direction, approvedDirection, StringComparison.Ordinal))
+        {
+            return $"Plaid transfer direction must match the approved Meridian payment, which was approved as '{approvedDirection}'.";
+        }
+
+        return string.Equals(request.PlaidAccountId, payment.ExternalBankAccountId, StringComparison.Ordinal)
+            ? null
+            : "Plaid transfer account must be the external bank account named on the approved Meridian payment.";
+    }
+
     private const string DuplicateTransferMessage =
         "A Plaid transfer has already been authorized, created, or left uncertain for this payment; reconcile it instead of submitting again.";
 
@@ -662,7 +695,8 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
             ItemId: request.ItemId,
             Environment: environment,
             Amount: request.Amount,
-            Currency: request.Currency);
+            Currency: request.Currency,
+            Direction: request.Direction);
 
     private static PlaidTransferResult Record(
         PlaidTransferStatusDto status,
@@ -684,7 +718,8 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
             environment,
             idempotencyKey,
             request.Amount,
-            request.Currency);
+            request.Currency,
+            request.Direction);
 
     private static string? MaskOnly(string? value)
         => string.IsNullOrWhiteSpace(value) ? null : value.Trim()[^Math.Min(value.Trim().Length, 4)..];

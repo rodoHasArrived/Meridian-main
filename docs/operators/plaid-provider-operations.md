@@ -209,9 +209,20 @@ Plaid transfer creation remains blocked unless all of these are true:
 - Plaid identity sync has recorded the account holder's name. Meridian sends that name as
   `user.legal_name`; it never sends the operator's name.
 - Meridian can verify an approved payment workflow for the requested entity, currency, and amount.
+- The approved payment states a direction (`Debit` pulls money from the external account, `Credit`
+  pays into it) and the external bank account, and the request matches both exactly. `direction` on
+  the transfer request is the lowercase Plaid value, `debit` or `credit`.
 - The payment has no earlier `Authorized`, `Created`, or `Uncertain` transfer record. `Rejected` and
   `Blocked` attempts do not count.
 - Plaid transfer authorization returns approved before transfer creation.
+
+State the direction and account when the payment is initiated: `direction` and
+`externalBankAccountId` (the Plaid `account_id` from `GET /api/plaid/accounts`) on
+`POST /api/banking/payments`. Send both or neither. The approver sees them on the payment queue, and
+nothing can change them afterwards. A payment approved without them is refused for transfer, and
+Meridian never fills them in from the transfer request. To recover, initiate a new payment that
+states both, have it approved, and request the transfer for that payment. Every transfer record
+keeps the direction and account it was sent with.
 
 Each authorization carries the idempotency key `meridian-pay-{paymentId}`. Before calling
 `/transfer/create`, Meridian appends an `Authorized` record to `plaid/transfers.jsonl`. If

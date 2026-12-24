@@ -842,6 +842,8 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
   `PaymentCommandRules` shares payment initiation, human-origin, rejection-reason and currency
   remediation validation, plus pending-payment selection; atomic review and evidence writes remain
   backend-owned.
+  A payment states its direction and external bank account together or states neither; both are
+  fixed at initiation and are part of the bank-evidence identity when present.
 
 `ConfiguredLedgerAccountResolver` can be composed without accounting configuration, but refuses
 account resolution when its host has no authoritative configuration service.
