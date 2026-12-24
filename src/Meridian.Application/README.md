@@ -1977,6 +1977,8 @@ version dated on or before the projection date and carries the curve key, versio
 into `RateSource`; several definitions for one index are logged and leave the leg flat forward.
 `GetProjectionAsOfAsync` projects as of a requested date and reads curves as of that date;
 `GetProjectionAsync` is that method at `UtcNow`, so existing callers are unchanged.
+A stored leg or reset schedule that cannot be read returns a blocked projection with code
+`InvalidEconomicSchedule` and the failing path, including when only an earlier term period is malformed.
 With an explicit knowledge cutoff, the security valuation dispatcher selects the governing
 ADR-034 revision at the economic instant and includes its stream version and recording time
 in the result. Multiple governing periods block historical DCF because its projection uses one
