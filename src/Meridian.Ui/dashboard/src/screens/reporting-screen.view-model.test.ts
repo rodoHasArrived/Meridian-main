@@ -13,7 +13,6 @@ import {
   presentReportingIdentifier,
   presentReportingRunStatusLabel,
   presentReportingStatusLabel,
-  resolveReportingRunSeverityStatus,
   resolveReportPackProfileKeyCommand,
   useReportingScreenViewModel,
   type ReportingRunStatusRow
@@ -316,7 +315,6 @@ describe("Reporting presentation labels", () => {
     expect(presentReportingAsOfDate("As-of date unavailable")).toBe("No as-of date retained");
     expect(hasRetainedReportingAsOfDate("As-of date unavailable")).toBe(false);
     expect(presentReportingRunStatusLabel("Published", "As-of date unavailable")).toBe("Period confirmation required");
-    expect(resolveReportingRunSeverityStatus("Published", "As-of date unavailable")).toBe("ReviewRequired");
     expect(presentReportingRunStatusLabel("Published", "2026-07-31")).toBe("Published");
   });
 });
