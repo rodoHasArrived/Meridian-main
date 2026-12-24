@@ -58,7 +58,7 @@ export function actionLabelForOperatorWorkItem(item: OperatorWorkItem): string {
     case "BrokerageSync":
       return "Fix provider setup";
     case "SecurityMasterCoverage":
-      return "Open Security Master";
+      return item.workItemId.startsWith("exercise-notice-") && item.auditReference ? "Review exercise notice" : "Open Security Master";
     case "ReconciliationBreak":
       return "Open break queue";
     case "LedgerPeriodClose":
