@@ -1,3 +1,5 @@
+using Meridian.FSharp.Ledger;
+
 namespace Meridian.FinancialOperations.Reconciliation;
 
 public sealed record StatementToleranceProfile(
@@ -24,15 +26,13 @@ public sealed record CashToleranceRule(
     decimal? BasisPointCashTolerance,
     TimeSpan SettlementDateTolerance)
 {
+    internal CashTolerance Limits => new(AbsoluteCashTolerance, BasisPointCashTolerance, SettlementDateTolerance);
+
     public bool Allows(decimal expectedAmountBase, decimal actualAmountBase, TimeSpan settlementDateDelta, out decimal allowedTolerance)
     {
-        var absolute = Math.Abs(AbsoluteCashTolerance);
-        var bps = BasisPointCashTolerance is { } basisPoints
-            ? Math.Abs(expectedAmountBase) * Math.Abs(basisPoints) / 10_000m
-            : 0m;
-        allowedTolerance = Math.Max(absolute, bps);
-        return Math.Abs(actualAmountBase - expectedAmountBase) <= allowedTolerance
-            && settlementDateDelta.Duration() <= SettlementDateTolerance.Duration();
+        var limits = Limits;
+        allowedTolerance = limits.AllowedFor(expectedAmountBase);
+        return limits.Allows(expectedAmountBase, actualAmountBase, settlementDateDelta);
     }
 }
 
@@ -42,10 +42,10 @@ public sealed record PositionToleranceRule(
     decimal MarketValueTolerance,
     decimal PriceTolerance)
 {
+    internal PositionTolerance Limits => new(QuantityTolerance, MarketValueTolerance, PriceTolerance);
+
     public bool Allows(decimal expectedQuantity, decimal actualQuantity, decimal expectedMarketValue, decimal actualMarketValue, decimal expectedPrice, decimal actualPrice) =>
-        Math.Abs(actualQuantity - expectedQuantity) <= Math.Abs(QuantityTolerance)
-        && Math.Abs(actualMarketValue - expectedMarketValue) <= Math.Abs(MarketValueTolerance)
-        && Math.Abs(actualPrice - expectedPrice) <= Math.Abs(PriceTolerance);
+        Limits.Allows(expectedQuantity, actualQuantity, expectedMarketValue, actualMarketValue, expectedPrice, actualPrice);
 }
 
 public sealed record TransactionToleranceRule(
