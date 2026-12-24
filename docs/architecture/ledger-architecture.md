@@ -847,6 +847,13 @@ Each `ReconciliationResult` carries a `ReconciliationStatus`:
 | `TimingMismatch` | Settlement outside the tolerance window |
 | `MissingActual` | Expected flow has no corresponding event |
 
+### Shared matching decisions (ReconciliationMatching)
+
+`ReconciliationMatchKernel` in `Meridian.FinancialOperations` calls the F# `ReconciliationMatching` for two decisions used by both matching engines, bank activity and book receipts:
+
+- `SelectAssignment` walks pairs ordered best-first and takes each one whose members are all still free.
+- `FindSplit` finds two or more same-sign amounts that add up to a target: smallest difference first, then fewest legs, then lowest ids. A unique search reports a second qualifying split, or too many candidates, as ambiguous.
+
 ### Matching rules (ReconciliationRules)
 
 `ReconciliationRules.apply` evaluates a single `MatchingRule` against a `MatchCandidate`:
