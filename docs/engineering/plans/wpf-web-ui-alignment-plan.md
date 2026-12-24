@@ -452,6 +452,13 @@ python3 build/scripts/docs/validate-roadmap-registry.py --summary
 python3 build/scripts/docs/validate-docs-structure.py --summary
 ```
 
+### Market data live detail parity
+
+The browser Market data screen takes the selected symbol's quote, trades and order book from one
+`/api/workstation/stream` frame (`?detail=`, `MarketDetailSnapshot`), so the three panels change
+together. `LiveDataViewerPage` still polls the separate quote, trade and order book routes. Those routes
+are unchanged. A desktop change would read the same stream and contract.
+
 ### Data workspace alignment parity
 
 WPF Time Series Alignment uses the shared `/api/alignment/preview` and `/api/alignment/create`

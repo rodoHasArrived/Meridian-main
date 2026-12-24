@@ -374,6 +374,33 @@ public sealed class ParquetStorageSinkTests : TempDirectoryAsyncTestBase
             "a fresh day file should hold the newly flushed event");
     }
 
+    [Theory]
+    [InlineData("*trade*.parquet")]
+    [InlineData("*trade*.parquet-part")]
+    public async Task Merge_WhenAHealthyFileCannotBeReadJustNow_LeavesItInPlaceAndMergesLater(string lockedPattern)
+    {
+        _sink = CreateSink(bufferSize: 10000);
+        await _sink.AppendAsync(CreateTradeEvent("SPY"));
+        await _sink.FlushAsync();
+        await CloseHourAsync();
+        await _sink.AppendAsync(CreateTradeEvent("SPY"));
+        await _sink.FlushAsync();
+
+        // Another process holds the file, so reading it fails although its content is fine.
+        var locked = Directory.GetFiles(TestDataRoot, lockedPattern, SearchOption.AllDirectories)
+            .Single(path => path.EndsWith(lockedPattern[(lockedPattern.LastIndexOf('.'))..], StringComparison.Ordinal));
+        await using (new FileStream(locked, FileMode.Open, FileAccess.Read, FileShare.None))
+            await CloseHourAsync();
+
+        Directory.GetFiles(TestDataRoot, "*.corrupt-*", SearchOption.AllDirectories).Should().BeEmpty();
+        File.Exists(locked).Should().BeTrue();
+
+        await _sink.FlushAsync();
+        var dayFile = Directory.GetFiles(TestDataRoot, "*trade*", SearchOption.AllDirectories)
+            .Single(path => path.EndsWith(".parquet", StringComparison.Ordinal));
+        (await CountRowsAsync(dayFile)).Should().Be(2);
+    }
+
     [Fact]
     public async Task AppendAsync_AfterDispose_ThrowsObjectDisposedException()
     {
