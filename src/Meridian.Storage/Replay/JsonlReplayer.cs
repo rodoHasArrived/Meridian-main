@@ -18,23 +18,29 @@ namespace Meridian.Storage.Replay;
 /// Reads previously captured JSONL events (optionally compressed) from a file or directory and
 /// replays them as <see cref="MarketEvent"/> objects in deterministic timestamp order.
 /// </summary>
-public sealed class JsonlReplayer
+public sealed partial class JsonlReplayer
 {
     internal const int SortRunRecordLimit = 4096;
     internal const int MaxMergeReaders = 16;
     private const int MaxReplayIoHandles = 128;
     private const int MaxOpenHandlesPerSort = MaxMergeReaders + 1;
+    // A chunk this full is spooled at a source-file boundary that would break its order, so a file
+    // already in replay order stays one sorted segment. Smaller chunks keep filling: many short
+    // files must not become as many segments.
+    private const int MinFileBoundaryChunkDivisor = 16;
     internal const int MaxConcurrentReplaySorts = MaxReplayIoHandles / MaxOpenHandlesPerSort;
     internal const int ReplayPageRecordLimit = 128;
 
-    // Spool streams match the 64 KiB source-archive buffer. On Linux each async FileStream refill
-    // is a thread-pool hop, so 4 KiB buffers (about ten events) dominated merge and page reads.
-    // Worst case is MaxReplayIoHandles * 64 KiB = 8 MiB of buffers across all admitted sorts.
+    // Spool buffers match the 64 KiB source-archive buffer. On Linux each async file refill is a
+    // thread-pool hop, so 4 KiB buffers (about ten events) dominated merge and page reads. Worst
+    // case is MaxReplayIoHandles * 64 KiB = 8 MiB of buffers across all admitted sorts, plus the
+    // retained merge buffers bounded in JsonlReplayer.Spool.cs.
     private const int SpoolBufferSize = 64 * 1024;
 
-    // Admission is taken atomically for each complete external-sort preparation. Seven admitted
-    // sorts can open at most 7 * (16 input readers + 1 output writer) = 119 handles, below the
-    // global budget. Page loads use the same gate and release it before any event is yielded.
+    // Admission is taken atomically for each complete external-sort preparation. A merge reads all
+    // its segments through one input handle, so an admitted sort stays far below the 16 input
+    // readers + 1 output writer the budget reserves. Page loads use the same gate and release it
+    // before any event is yielded.
     private static readonly SemaphoreSlim ReplayIoAdmissions = new(
         MaxConcurrentReplaySorts,
         MaxConcurrentReplaySorts);
@@ -186,7 +192,8 @@ public sealed class JsonlReplayer
             yield break;
 
         var spoolDirectory = Path.Combine(_spoolRoot, $"meridian-replay-sort-{Guid.NewGuid():N}");
-        var runs = new List<string>();
+        SpoolRunWriter? spoolWriter = null;
+        SpoolPageReader? pages = null;
         var lifecycle = EffectiveObservations ? new TradeLifecycle() : null;
         var originals = EffectiveObservations || OrderByReceipt ? new NativeTradeIndex() : null;
         var replayCompleted = false;
@@ -204,8 +211,12 @@ public sealed class JsonlReplayer
                     UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 
             // Storage sinks retain arrival order, which can include late provider events. Produce
-            // fixed-size sorted runs while opening only one physical source partition at a time.
-            var chunk = new List<ReplayRecord>(_sortRunRecordLimit);
+            // fixed-size sorted chunks while opening only one physical source partition at a time.
+            // The spool is one file: a chunk that continues the previous one in replay order extends
+            // its segment, so ordered sources need no merge pass and often no sort.
+            spoolWriter = new SpoolRunWriter(NewSpoolPath(spoolDirectory, "run"));
+            var chunk = new SortChunk(_sortRunRecordLimit);
+            var minBoundaryChunk = Math.Max(1, _sortRunRecordLimit / MinFileBoundaryChunkDivisor);
             for (var fileIndex = 0; fileIndex < files.Count; fileIndex++)
             {
                 ct.ThrowIfCancellationRequested();
@@ -241,9 +252,12 @@ public sealed class JsonlReplayer
                         excluded[key] = excluded.GetValueOrDefault(key) + 1;
                         continue;
                     }
-                    chunk.Add(record with { Event = item, FileIndex = fileIndex });
+                    var next = new ReplayRecord(SortKey(item, fileIndex, record.LineNumber), item);
+                    if (chunk.Count >= minBoundaryChunk && chunk.StartsNewFileOutOfOrder(next.Key))
+                        await FlushChunkAsync(chunk, spoolWriter, ct).ConfigureAwait(false);
+                    chunk.Add(next);
                     if (chunk.Count == _sortRunRecordLimit)
-                        await FlushRunAsync(chunk, runs, spoolDirectory, ct).ConfigureAwait(false);
+                        await FlushChunkAsync(chunk, spoolWriter, ct).ConfigureAwait(false);
                 }
             }
 
@@ -257,47 +271,28 @@ public sealed class JsonlReplayer
                     row.Bars, row.Granularity, row.Symbol, _path);
             }
 
-            if (chunk.Count > 0)
-                await FlushRunAsync(chunk, runs, spoolDirectory, ct).ConfigureAwait(false);
+            await FlushChunkAsync(chunk, spoolWriter, ct).ConfigureAwait(false);
+            var spool = await spoolWriter.CompleteAsync(ct).ConfigureAwait(false);
 
-            if (runs.Count == 0)
+            if (spool.Segments.Count == 0)
                 yield break;
 
-            // Collapse to one run before yielding. No input handle survives a merge pass, and every
-            // pass has a bounded fan-in reserved by the replay-level admission above.
-            while (runs.Count > 1)
-            {
-                var nextRuns = new List<string>();
-                for (var offset = 0; offset < runs.Count; offset += _maxMergeReaders)
-                {
-                    ct.ThrowIfCancellationRequested();
-                    var batch = runs.Skip(offset).Take(_maxMergeReaders).ToArray();
-                    var output = Path.Combine(spoolDirectory, $"merge-{Guid.NewGuid():N}.jsonl");
-                    await WriteMergedRunAsync(batch, output, ct).ConfigureAwait(false);
-                    nextRuns.Add(output);
-                    foreach (var consumedRun in batch)
-                        File.Delete(consumedRun);
-                }
+            pages = await PreparePagesAsync(spool, spoolDirectory, ct).ConfigureAwait(false);
 
-                runs = nextRuns;
-            }
-
-            // Retain one final run, load a bounded page by byte offset, close its handle and
-            // release admission before yielding. Do not duplicate the run into page files.
+            // Retain one private spool file, load a bounded page from it, close its handle and
+            // release admission before yielding. Do not duplicate the spool into page files.
             ReplayIoAdmissions.Release();
             admissionHeld = false;
 
             // The existing external sort puts all publications with the same economic
             // timestamp together, including those straddling a page boundary.
             List<MarketEvent>? pending = null;
-            long pageOffset = 0;
             while (true)
             {
-                var page = await ReadSpoolPageAsync(runs[0], pageOffset, ct).ConfigureAwait(false);
-                if (page.Records.Count == 0)
+                var page = await pages.ReadPageAsync(ct).ConfigureAwait(false);
+                if (page.Count == 0)
                     break;
-                pageOffset = page.NextOffset;
-                foreach (var evt in page.Records)
+                foreach (var evt in page)
                 {
                     ct.ThrowIfCancellationRequested();
                     if (originals is not null && evt.Payload is Trade print && !originals.Add(evt.Source, print))
@@ -336,8 +331,11 @@ public sealed class JsonlReplayer
         }
         finally
         {
+            pages?.Dispose();
             try
             {
+                if (spoolWriter is not null)
+                    await spoolWriter.DisposeAsync().ConfigureAwait(false);
                 if (Directory.Exists(spoolDirectory))
                     Directory.Delete(spoolDirectory, recursive: true);
             }
@@ -356,163 +354,6 @@ public sealed class JsonlReplayer
                     ReplayIoAdmissions.Release();
             }
         }
-    }
-
-    private static async Task<(IReadOnlyList<MarketEvent> Records, long NextOffset)> ReadSpoolPageAsync(
-        string path, long offset, CancellationToken ct)
-    {
-        await ReplayIoAdmissions.WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
-            // Unbuffered: the line reader's pooled buffer is the only read buffer, so a page load
-            // allocates no stream buffer and decodes no UTF-16 line before deserializing.
-            await using var reader = new SpoolLineReader(path, offset);
-            var records = new List<MarketEvent>(ReplayPageRecordLimit);
-            while (records.Count < ReplayPageRecordLimit &&
-                   await reader.MoveNextAsync(ct).ConfigureAwait(false))
-            {
-                records.Add(ParseSpoolEvent(reader.Line.Span, path));
-            }
-            return (records, offset + reader.BytesConsumed);
-        }
-        finally
-        {
-            ReplayIoAdmissions.Release();
-        }
-    }
-
-    private static FileStream CreateSpoolStream(string path)
-    {
-        var options = new FileStreamOptions
-        {
-            Mode = FileMode.CreateNew,
-            Access = FileAccess.Write,
-            Share = FileShare.None,
-            // SpoolRunWriter batches whole lines into its own pooled buffer.
-            BufferSize = 0,
-            Options = FileOptions.Asynchronous
-        };
-        if (!OperatingSystem.IsWindows())
-            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-        return new FileStream(path, options);
-    }
-
-    private async Task FlushRunAsync(
-        List<ReplayRecord> chunk,
-        List<string> runs,
-        string spoolDirectory,
-        CancellationToken ct)
-    {
-        chunk.Sort(CompareRecords);
-        var path = Path.Combine(spoolDirectory, $"run-{runs.Count:D8}-{Guid.NewGuid():N}.jsonl");
-        await WriteRunAsync(chunk, path, ct).ConfigureAwait(false);
-        runs.Add(path);
-        chunk.Clear();
-    }
-
-    private static async Task WriteMergedRunAsync(
-        IReadOnlyList<string> inputRuns,
-        string output,
-        CancellationToken ct)
-    {
-        // Merge passes order by the spooled sort key and copy each line's bytes verbatim. The event
-        // JSON was produced once when its sorted run was written and is parsed again only on read-back.
-        await using var writer = new SpoolRunWriter(CreateSpoolStream(output));
-        var readers = new SpoolLineReader?[inputRuns.Count];
-        var heap = new PriorityQueue<int, SpoolKey>(inputRuns.Count);
-        try
-        {
-            for (var index = 0; index < inputRuns.Count; index++)
-            {
-                var reader = new SpoolLineReader(inputRuns[index], offset: 0);
-                readers[index] = reader;
-                if (await reader.MoveNextAsync(ct).ConfigureAwait(false))
-                    heap.Enqueue(index, ParseSpoolKey(reader.Line.Span, inputRuns[index], out _));
-            }
-
-            while (heap.Count > 0)
-            {
-                ct.ThrowIfCancellationRequested();
-                var index = heap.Dequeue();
-                var reader = readers[index]!;
-                await writer.WriteLineAsync(reader.Line, ct).ConfigureAwait(false);
-                if (await reader.MoveNextAsync(ct).ConfigureAwait(false))
-                    heap.Enqueue(index, ParseSpoolKey(reader.Line.Span, inputRuns[index], out _));
-            }
-        }
-        finally
-        {
-            foreach (var reader in readers)
-            {
-                if (reader is not null)
-                    await reader.DisposeAsync().ConfigureAwait(false);
-            }
-        }
-    }
-
-    private async Task WriteRunAsync(
-        IReadOnlyList<ReplayRecord> records,
-        string output,
-        CancellationToken ct)
-    {
-        await using var writer = new SpoolRunWriter(CreateSpoolStream(output));
-        foreach (var record in records)
-        {
-            ct.ThrowIfCancellationRequested();
-            // Spool line: UTC ticks, symbol rank, receipt order, file index, line, then event JSON. The
-            // prefix is the complete sort key, so merge passes never deserialize the event.
-            await writer.WriteRecordAsync(
-                SortKey(record),
-                record.Event,
-                ct).ConfigureAwait(false);
-        }
-    }
-
-    private static SpoolKey ParseSpoolKey(ReadOnlySpan<byte> line, string path, out int jsonStart)
-    {
-        // Five tab-separated key fields, then the event JSON (which never contains a raw tab).
-        Span<Range> fields = stackalloc Range[5];
-        var position = 0;
-        for (var field = 0; field < fields.Length; field++)
-        {
-            var tab = line[position..].IndexOf((byte)'\t');
-            if (tab < 0)
-                throw new InvalidDataException($"Malformed replay spool record in '{path}'.");
-            fields[field] = new Range(position, position + tab);
-            position += tab + 1;
-        }
-
-        if (!long.TryParse(line[fields[0]], NumberStyles.None, CultureInfo.InvariantCulture, out var utcTicks) ||
-            !int.TryParse(line[fields[1]], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var rank) ||
-            !long.TryParse(line[fields[2]], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var receiptOrder) ||
-            !int.TryParse(line[fields[3]], NumberStyles.None, CultureInfo.InvariantCulture, out var fileIndex) ||
-            !long.TryParse(line[fields[4]], NumberStyles.None, CultureInfo.InvariantCulture, out var lineNumber) ||
-            fileIndex < 0 ||
-            lineNumber <= 0)
-        {
-            throw new InvalidDataException($"Malformed replay spool position in '{path}'.");
-        }
-
-        jsonStart = position;
-        return new SpoolKey(utcTicks, rank, receiptOrder, fileIndex, lineNumber);
-    }
-
-    private static MarketEvent ParseSpoolEvent(ReadOnlySpan<byte> line, string path)
-    {
-        ParseSpoolKey(line, path, out var jsonStart);
-        MarketEvent? evt;
-        try
-        {
-            evt = JsonSerializer.Deserialize<MarketEvent>(
-                line[jsonStart..],
-                MarketDataJsonContext.HighPerformanceOptions);
-        }
-        catch (JsonException ex)
-        {
-            throw new InvalidDataException($"Malformed replay spool event in '{path}'.", ex);
-        }
-
-        return evt ?? throw new InvalidDataException($"Null replay spool event in '{path}'.");
     }
 
     private static bool HasMatchingPayload(MarketEvent evt) => evt.Type switch
@@ -610,7 +451,7 @@ public sealed class JsonlReplayer
         return 0;
     }
 
-    private static async IAsyncEnumerable<ReplayRecord> ReadFileAsync(
+    private static async IAsyncEnumerable<(MarketEvent Event, long LineNumber)> ReadFileAsync(
         string file,
         [EnumeratorCancellation] CancellationToken ct)
     {
@@ -661,7 +502,7 @@ public sealed class JsonlReplayer
                         $"Null JSONL record in replay file '{sourceFile}' at line {lineNumber}.");
                 }
 
-                yield return new ReplayRecord(evt, lineNumber, FileIndex: 0);
+                yield return (evt, lineNumber);
             }
         }
         finally
@@ -684,243 +525,11 @@ public sealed class JsonlReplayer
         return (_fromUtcDate is not { } from || date >= from) && (_toUtcDate is not { } to || date <= to);
     }
 
-    private SpoolKey SortKey(ReplayRecord record) =>
-        new(record.Event.Timestamp.UtcTicks, SymbolRank(record.Event),
-            OrderByReceipt && record.Event.ReceivedAtUtc != default ? record.Event.ReceivedAtMonotonic : 0,
-            record.FileIndex, record.LineNumber);
-
-    private int CompareRecords(ReplayRecord left, ReplayRecord right) =>
-        SortKey(left).CompareTo(SortKey(right));
+    private SpoolKey SortKey(MarketEvent evt, int fileIndex, long lineNumber) =>
+        new(evt.Timestamp.UtcTicks, SymbolRank(evt),
+            OrderByReceipt && evt.ReceivedAtUtc != default ? evt.ReceivedAtMonotonic : 0,
+            fileIndex, lineNumber);
 
     // Without a rank map every rank is zero, so ordering falls through to file and line position.
     private int SymbolRank(MarketEvent evt) => _symbolOrder is null ? 0 : _symbolOrder[evt.EffectiveSymbol];
-
-    private readonly record struct ReplayRecord(MarketEvent Event, long LineNumber, int FileIndex);
-
-    /// <summary>Replay order: UTC timestamp, requested symbol rank, optional receipt order, source file, source line.</summary>
-    private readonly record struct SpoolKey(long UtcTicks, int SymbolRank, long ReceiptOrder, int FileIndex, long LineNumber)
-        : IComparable<SpoolKey>
-    {
-        public int CompareTo(SpoolKey other)
-        {
-            var comparison = UtcTicks.CompareTo(other.UtcTicks);
-            if (comparison != 0)
-                return comparison;
-            comparison = SymbolRank.CompareTo(other.SymbolRank);
-            if (comparison != 0)
-                return comparison;
-            comparison = ReceiptOrder.CompareTo(other.ReceiptOrder);
-            if (comparison != 0)
-                return comparison;
-            comparison = FileIndex.CompareTo(other.FileIndex);
-            return comparison != 0 ? comparison : LineNumber.CompareTo(other.LineNumber);
-        }
-    }
-
-    /// <summary>
-    /// Writes spool lines as UTF-8 into a pooled buffer and hands the file whole 64 KiB batches.
-    /// The event JSON is serialized straight to UTF-8 with the same options, so no UTF-16 copy of
-    /// the line is built.
-    /// </summary>
-    private sealed class SpoolRunWriter : IBufferWriter<byte>, IAsyncDisposable
-    {
-        private static readonly JsonWriterOptions JsonOptions = new()
-        {
-            // HighPerformanceOptions is compact and uses the default encoder. A spool line must
-            // never contain a raw newline, so indentation is fixed off here.
-            Encoder = MarketDataJsonContext.HighPerformanceOptions.Encoder,
-            Indented = false,
-            SkipValidation = true
-        };
-
-        private readonly FileStream _stream;
-        private readonly Utf8JsonWriter _json;
-        private byte[] _buffer = ArrayPool<byte>.Shared.Rent(SpoolBufferSize * 2);
-        private int _written;
-
-        public SpoolRunWriter(FileStream stream)
-        {
-            _stream = stream;
-            _json = new Utf8JsonWriter(this, JsonOptions);
-        }
-
-        public async ValueTask WriteRecordAsync(SpoolKey key, MarketEvent evt, CancellationToken ct)
-        {
-            WriteNumber(key.UtcTicks);
-            WriteByte((byte)'\t');
-            WriteNumber(key.SymbolRank);
-            WriteByte((byte)'\t');
-            WriteNumber(key.ReceiptOrder);
-            WriteByte((byte)'\t');
-            WriteNumber(key.FileIndex);
-            WriteByte((byte)'\t');
-            WriteNumber(key.LineNumber);
-            WriteByte((byte)'\t');
-            JsonSerializer.Serialize(_json, evt, MarketDataJsonContext.HighPerformanceOptions);
-            _json.Flush();
-            _json.Reset();
-            WriteByte((byte)'\n');
-            if (_written >= SpoolBufferSize)
-                await FlushAsync(ct).ConfigureAwait(false);
-        }
-
-        public async ValueTask WriteLineAsync(ReadOnlyMemory<byte> line, CancellationToken ct)
-        {
-            line.Span.CopyTo(GetSpan(line.Length + 1));
-            Advance(line.Length);
-            WriteByte((byte)'\n');
-            if (_written >= SpoolBufferSize)
-                await FlushAsync(ct).ConfigureAwait(false);
-        }
-
-        public void Advance(int count) => _written += count;
-
-        public Memory<byte> GetMemory(int sizeHint = 0)
-        {
-            Ensure(sizeHint);
-            return _buffer.AsMemory(_written);
-        }
-
-        public Span<byte> GetSpan(int sizeHint = 0)
-        {
-            Ensure(sizeHint);
-            return _buffer.AsSpan(_written);
-        }
-
-        public async ValueTask DisposeAsync()
-        {
-            try
-            {
-                if (_written > 0)
-                    await FlushAsync(CancellationToken.None).ConfigureAwait(false);
-            }
-            finally
-            {
-                await _json.DisposeAsync().ConfigureAwait(false);
-                await _stream.DisposeAsync().ConfigureAwait(false);
-                ArrayPool<byte>.Shared.Return(_buffer);
-                _buffer = [];
-            }
-        }
-
-        private async ValueTask FlushAsync(CancellationToken ct)
-        {
-            await _stream.WriteAsync(_buffer.AsMemory(0, _written), ct).ConfigureAwait(false);
-            _written = 0;
-        }
-
-        private void WriteNumber(long value)
-        {
-            if (!value.TryFormat(GetSpan(20), out var count, default, CultureInfo.InvariantCulture))
-                throw new InvalidOperationException("Replay spool key field did not fit its buffer.");
-            Advance(count);
-        }
-
-        private void WriteByte(byte value)
-        {
-            GetSpan(1)[0] = value;
-            Advance(1);
-        }
-
-        private void Ensure(int sizeHint)
-        {
-            var required = _written + Math.Max(sizeHint, 1);
-            if (required <= _buffer.Length)
-                return;
-            var larger = ArrayPool<byte>.Shared.Rent(Math.Max(required, _buffer.Length * 2));
-            _buffer.AsSpan(0, _written).CopyTo(larger);
-            ArrayPool<byte>.Shared.Return(_buffer);
-            _buffer = larger;
-        }
-    }
-
-    /// <summary>
-    /// Reads LF-terminated spool lines as UTF-8 from a byte offset, through one pooled buffer.
-    /// <see cref="Line"/> is valid until the next <see cref="MoveNextAsync"/>. Writers emit only
-    /// digits, tabs and compact JSON, which escapes control characters, so LF is the only line
-    /// terminator that can occur. A final line without LF is still returned, as
-    /// <see cref="StreamReader.ReadLineAsync(CancellationToken)"/> did.
-    /// </summary>
-    private sealed class SpoolLineReader : IAsyncDisposable
-    {
-        private readonly FileStream _stream;
-        private byte[] _buffer = ArrayPool<byte>.Shared.Rent(SpoolBufferSize);
-        private int _next;
-        private int _end;
-        private bool _eof;
-
-        public SpoolLineReader(string path, long offset)
-        {
-            _stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
-                bufferSize: 0, useAsync: true);
-            _stream.Position = offset;
-        }
-
-        public ReadOnlyMemory<byte> Line { get; private set; }
-
-        /// <summary>Bytes consumed from the starting offset, including each line's LF.</summary>
-        public long BytesConsumed { get; private set; }
-
-        public async ValueTask<bool> MoveNextAsync(CancellationToken ct)
-        {
-            var scanned = 0;
-            while (true)
-            {
-                var pending = _buffer.AsSpan(_next + scanned, _end - _next - scanned);
-                var newline = pending.IndexOf((byte)'\n');
-                if (newline >= 0)
-                {
-                    var length = scanned + newline;
-                    Line = _buffer.AsMemory(_next, length);
-                    _next += length + 1;
-                    BytesConsumed += length + 1;
-                    return true;
-                }
-
-                scanned = _end - _next;
-                if (_eof)
-                {
-                    if (scanned == 0)
-                    {
-                        Line = default;
-                        return false;
-                    }
-
-                    Line = _buffer.AsMemory(_next, scanned);
-                    _next = _end;
-                    BytesConsumed += scanned;
-                    return true;
-                }
-
-                if (_next > 0)
-                {
-                    // Keep the partial line and refill behind it.
-                    _buffer.AsSpan(_next, scanned).CopyTo(_buffer);
-                    _next = 0;
-                    _end = scanned;
-                }
-                else if (_end == _buffer.Length)
-                {
-                    var larger = ArrayPool<byte>.Shared.Rent(_buffer.Length * 2);
-                    _buffer.AsSpan(0, _end).CopyTo(larger);
-                    ArrayPool<byte>.Shared.Return(_buffer);
-                    _buffer = larger;
-                }
-
-                var read = await _stream.ReadAsync(_buffer.AsMemory(_end), ct).ConfigureAwait(false);
-                if (read == 0)
-                    _eof = true;
-                else
-                    _end += read;
-            }
-        }
-
-        public async ValueTask DisposeAsync()
-        {
-            await _stream.DisposeAsync().ConfigureAwait(false);
-            Line = default;
-            ArrayPool<byte>.Shared.Return(_buffer);
-            _buffer = [];
-        }
-    }
 }
