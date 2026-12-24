@@ -72,6 +72,33 @@ public sealed class PolygonCorporateActionFetcherTests : IDisposable
         factory.Requests.Should().HaveCount(1);
     }
 
+    [Theory]
+    [InlineData("USD", "USD")]
+    [InlineData("GBp", "GBX")]
+    [InlineData("ZAr", null)]
+    public async Task FetchAndPersistAsync_MinorUnitCurrency_IsKeptOrRefused(string stated, string? persisted)
+    {
+        var commands = new StubSecurityMasterCorporateActionCommandService();
+        var factory = JsonResponses(
+            $$"""{"status":"OK","results":[{"id":"dividend-1","cash_amount":12.5,"ex_dividend_date":"2026-01-02","currency":"{{stated}}"}]}""",
+            """{"status":"OK","results":[]}""");
+
+        var fetch = () => CreateFetcher(factory, commands).FetchAndPersistAsync("VOD", Guid.NewGuid(), CancellationToken.None);
+
+        if (persisted is null)
+        {
+            (await fetch.Should().ThrowAsync<PolygonCorporateActionFetchException>())
+                .Which.FailureKind.Should().Be(PolygonCorporateActionFailureKind.InvalidResponse);
+            commands.Requests.Should().BeEmpty();
+            return;
+        }
+
+        (await fetch()).IsComplete.Should().BeTrue();
+        var action = commands.Requests.Should().ContainSingle().Subject.CorporateAction;
+        action.Currency.Should().Be(persisted);
+        action.DividendPerShare.Should().Be(12.5m);
+    }
+
     [Fact]
     public async Task FetchAndPersistAsync_NumericActions_ReturnsCompleteAcknowledgedCounts()
     {

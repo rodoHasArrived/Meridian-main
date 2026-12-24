@@ -131,6 +131,19 @@ public sealed class FinnhubCorporateActionProviderTests
     }
 
     [Fact]
+    public async Task FetchAsync_PenceStaysPence_AndOtherMinorUnitsAreWithheld()
+    {
+        const string row = """{"symbol":"ACME","date":"2024-01-03","amount":12.5,"adjustedAmount":12.5,"currency":"GBp","declarationDate":"2023-12-15","recordDate":"2024-01-04","payDate":"2024-01-11"}""";
+
+        var pence = await FetchRowsAsync(row, "");
+        pence.Actions.Should().ContainSingle().Which.Currency.Should().Be("GBX");
+
+        var cents = await FetchRowsAsync(row.Replace("GBp", "ZAr", StringComparison.Ordinal), "");
+        cents.Actions.Should().BeEmpty();
+        cents.Failures.Should().Contain(failure => failure.Code == "currency-unsupported");
+    }
+
+    [Fact]
     public async Task FetchAsync_WithoutApiKey_ReturnsEmptyWithoutCreatingClient()
     {
         var factory = Substitute.For<IHttpClientFactory>();

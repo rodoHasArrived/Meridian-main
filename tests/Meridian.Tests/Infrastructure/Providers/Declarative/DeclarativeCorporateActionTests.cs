@@ -201,6 +201,31 @@ public sealed class DeclarativeCorporateActionTests : IDisposable
     }
 
     [Theory]
+    [InlineData("GBP", "GBP")]
+    [InlineData("GBp", "GBX")]
+    [InlineData("ZAr", null)]
+    public async Task Fetch_MappedMinorUnitCurrency_IsKeptOrWithheld(string stated, string? expected)
+    {
+        var definition = ActionsDefinition.Replace("\"cashAmount\": \"$.cash\"", "\"cashAmount\": \"$.cash\", \"currency\": \"$.ccy\"", StringComparison.Ordinal);
+        var row = Event("CD", "2026-02-07", cash: "12.5", id: "div-1").Replace("{", $"{{\"ccy\":\"{stated}\",", StringComparison.Ordinal);
+
+        var result = await Activate(StubHandler.Json(Events(null, row)), definition: definition).FetchCorporateActionsAsync("ACME", SecurityId);
+
+        if (expected is null)
+        {
+            result.IsComplete.Should().BeFalse();
+            result.Failures.Should().Contain(failure => failure.Code == "currency-unsupported");
+            result.Observations.Should().BeEmpty();
+            return;
+        }
+
+        result.IsComplete.Should().BeTrue();
+        var dividend = result.Actions.Should().ContainSingle().Subject;
+        dividend.Currency.Should().Be(expected);
+        dividend.Amount.Should().Be(12.5m);
+    }
+
+    [Theory]
     [InlineData("""{"kind":"CD","ex":"2026-02-07","id":"d","rev":"1","ticker":"ACME"}""", "missing-field")]
     [InlineData("""{"kind":"CD","ex":"2026-02-07","cash":null,"id":"d","rev":"1","ticker":"ACME"}""", "missing-field")]
     [InlineData("""{"kind":"CD","ex":"2026-02-07","cash":-0.1,"id":"d","rev":"1","ticker":"ACME"}""", "invalid-record")]

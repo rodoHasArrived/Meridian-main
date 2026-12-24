@@ -194,6 +194,18 @@ public sealed class HistoricalSourceResolutionTests
         refused.Bars.Should().OnlyContain(b => b.PriceBasis == HistoricalPriceBasis.Raw);
     }
 
+    [Theory]
+    [InlineData("gbp", "GBP")]
+    [InlineData("GBp", "GBX")]
+    [InlineData("ZAr", null)]
+    public void ADeclaredMinorUnit_NeverBecomesTheMajorCurrency(string declared, string? expected)
+    {
+        var candidate = new HistoricalSourceCandidate("lse", "native", "active", 1, HistoricalPriceBasis.Raw, "USD", [], null);
+
+        ResolvedHistoricalSourceReader.ApplyDeclaration(candidate, new HistoricalSourceDeclarationConfig("lse", Currency: declared))
+            .DeclaredCurrency.Should().Be(expected);
+    }
+
     [Fact]
     public async Task EveryEligibleSourceEmpty_IsReportedAsEmpty_AndCancellationPropagates()
     {

@@ -41,8 +41,8 @@ public sealed partial class AlpacaCorporateActionProvider
         // Process date is operational evidence, not an ex-date or a legal effective date.
         _ = ParseOptionalDate(action.ProcessDate);
 
-        var currency = string.IsNullOrWhiteSpace(action.Currency) ? null : action.Currency.Trim().ToUpperInvariant();
-        if (currency is not null && (currency.Length != 3 || currency.Any(static c => c is < 'A' or > 'Z')))
+        if (!ProviderCurrencyCodes.TryNormalize(action.Currency, out var currency, out _)
+            || currency is not null && (currency.Length != 3 || currency.Any(static c => c is < 'A' or > 'Z')))
             return null;
 
         string actionType;

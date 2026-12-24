@@ -155,7 +155,7 @@ public static class SecurityIncomeCashFlowProjector
                 action.RecordDate,
                 payDate,
                 amount.Value,
-                action.Currency.Trim().ToUpperInvariant(),
+                ProviderCurrencyCodes.Canonicalize(action.Currency)!,
                 IsIncome: component is not SecurityIncomeComponent.ReturnOfCapital));
         }
 
