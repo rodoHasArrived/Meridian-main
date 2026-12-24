@@ -18,7 +18,7 @@ public sealed partial class ManualJournalEntryWorkbenchService
 
     // A linked bank draft stays editable, but it cannot be submitted or posted as a different movement.
     private async Task ValidateBankMovementAsync(
-        ManualJournalEntryDraftDto draft, string? cashAccountName, List<AccountingConfigurationValidationIssueDto> issues, CancellationToken ct)
+        ManualJournalEntryDraftDto draft, Func<string, string?> accountName, List<AccountingConfigurationValidationIssueDto> issues, CancellationToken ct)
     {
         if (draft.BankMovement is not { } movement)
             return;
@@ -31,10 +31,12 @@ public sealed partial class ManualJournalEntryWorkbenchService
                 NormalizeOptional(draft.TenantId), NormalizeOptional(draft.CompanyId)).ConfigureAwait(false);
             if (movement.FindDuplicate(bookDrafts, draft.JournalEntryId) is { } recorded)
                 issues.Add(Issue(BankMovementDuplicate, AccountingConfigurationValidationSeverityDto.Critical,
-                    $"Journal {recorded.JournalEntryId:D} ({recorded.Status}) already records bank transaction {movement.ExternalTransactionId}.",
+                    $"Journal {recorded.JournalEntryId:D} ({recorded.Status}) already records bank transaction {string.Join(" or ", movement.Sides.Select(side => side.ExternalTransactionId))}.",
                     "bankMovement", "Keep one journal for this bank transaction. Validate this draft, then reject it."));
             else
-                await ValidateBankMovementIsNotPostedAsync(draft, movement, cashAccountName, issues, ct).ConfigureAwait(false);
+                // Either side of a transfer can already be in the ledger on its own.
+                foreach (var side in movement.Sides)
+                    await ValidateBankMovementIsNotPostedAsync(draft, side, accountName(side.CashAccountPath), issues, ct).ConfigureAwait(false);
         }
         if (movement.FindDifference(draft) is { } difference)
             issues.Add(Issue("manual-je.bank-movement-changed", AccountingConfigurationValidationSeverityDto.Critical,
@@ -178,5 +180,15 @@ public sealed partial class ManualJournalEntryWorkbenchService
         AddMetadataTag(tags, "bankMovement.proposalFingerprint", movement.ProposalFingerprint);
         AddMetadataTag(tags, "settlementDate", movement.ValueDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
         AddMetadataTag(tags, BankMovementJournalSource.TransactionTypeTag, movement.TransactionType);
+        if (movement.Counterpart is not { } other)
+            return;
+        void AddOther(string name, string? value) =>
+            AddMetadataTag(tags, BankMovementJournalSource.AccountTag(other.FinancialAccountId, name), value);
+        AddOther("externalTransactionId", other.ExternalTransactionId);
+        AddOther("settlementDate", other.ValueDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        AddOther(BankMovementJournalSource.TransactionTypeTag, other.TransactionType);
+        AddOther("reconciliationBreakId", other.ReconciliationBreakId);
+        AddOther("statementLineId", other.StatementLineId.ToString("D"));
+        AddOther("bankLineId", other.BankLineId.ToString("D"));
     }
 }
