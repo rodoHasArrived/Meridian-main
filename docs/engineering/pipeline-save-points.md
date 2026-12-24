@@ -46,9 +46,13 @@ The limits of that guarantee:
 
 ## Which sinks use it
 
-Only a sink that implements `IReplaySuppressingSink` and reports `CanSuppressStoredReplay`. That is the
-plain JSONL sink, the default. Parquet, composite and compressed JSONL sinks still sync on every batch
+Only a sink that implements `IReplaySuppressingSink` and reports `CanSuppressStoredReplay`: the JSONL
+sink writing uncompressed files. Parquet, composite and compressed JSONL sinks still sync on every batch
 of 100, because a larger window would let a crash store more events twice.
+
+**The default configuration does not qualify.** With no storage profile set, `StorageProfilePresets` applies
+`Research`, which gzips day files even when `"Compress": false`. Set `"Profile": "LowLatency"` to write
+uncompressed files.
 
 ## What changes for operators
 

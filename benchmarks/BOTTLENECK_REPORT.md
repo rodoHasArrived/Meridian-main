@@ -89,6 +89,8 @@ events with none lost or repeated; in 53 of them recovery had to skip events alr
 in total. A process kill keeps the operating system's cache, so this does not prove power-loss behaviour.
 
 **Still open, not changed here.**
+- **These figures are for uncompressed day files, which is not the default.** With no profile set, the
+  `Research` profile gzips day files even when `"Compress": false`, and save points stay off.
 - Parquet, composite and compressed sinks still sync on every batch.
 - Each event is serialized twice, once for the WAL and once for its day file.
 - A burst still queues: 20,000 events/s at 500 symbols had a p99 of 139 ms.
