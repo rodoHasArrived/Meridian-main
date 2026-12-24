@@ -167,10 +167,22 @@ public sealed class SecurityMasterDataQualityService : ISecurityMasterDataQualit
                     yield return ZeroCouponViolation(security, assetClass, "fixed-coupon", now);
                 }
             }
-            else if (string.Equals(couponType, "InflationLinked", StringComparison.OrdinalIgnoreCase)
-                && TryReadDecimalField(security.AssetSpecificTerms, "couponRate") == 0m)
+            else if (string.Equals(couponType, "InflationLinked", StringComparison.OrdinalIgnoreCase))
             {
-                yield return ZeroCouponViolation(security, assetClass, "inflation-linked", now);
+                // couponRate holds a linker's real rate; without it the bond reads as a 0% real coupon.
+                var realRate = TryReadDecimalField(security.AssetSpecificTerms, "couponRate");
+                if (realRate is null)
+                {
+                    yield return Violation(
+                        "MA002", "Missing Real Coupon Rate", DataQualityRuleCategory.MinimumAttribute,
+                        security.SecurityId, "assetSpecificTerms.couponRate",
+                        $"Inflation-linked {assetClass} securities require a real coupon rate.",
+                        DataQualityRuleSeverity.Error, now);
+                }
+                else if (realRate == 0m)
+                {
+                    yield return ZeroCouponViolation(security, assetClass, "inflation-linked", now);
+                }
             }
         }
 
@@ -202,7 +214,8 @@ public sealed class SecurityMasterDataQualityService : ISecurityMasterDataQualit
 
     // Creates and amendments once stored a missing rate as 0, so the row alone cannot say which it is.
     // MA002 owns the visibly missing rate; this rule lists only stored zeros, for a check against the
-    // source documents.
+    // source documents. It is Info because 0% can be right: a Warning would open a dated case that nobody
+    // could close, since the condition stays observed after the check.
     private static DataQualityRuleViolationDto ZeroCouponViolation(
         SecurityProjectionRecord security, string assetClass, string structure, DateTimeOffset now)
         => Violation(
@@ -210,7 +223,7 @@ public sealed class SecurityMasterDataQualityService : ISecurityMasterDataQualit
             security.SecurityId, "assetSpecificTerms.couponRate",
             $"This {structure} {assetClass} is stored with a 0% coupon. A stored 0 cannot be told apart from a coupon that was missing when the record was written. "
             + "Check the source document; amend the rate, or the coupon type, if 0% is wrong.",
-            DataQualityRuleSeverity.Warning, now);
+            DataQualityRuleSeverity.Info, now);
 
     // The work list for ADR-024 v7: records whose cash flows are refused until the reference-data owner
     // supplies the missing conventions with evidence. The scan names them and never fills one in.
