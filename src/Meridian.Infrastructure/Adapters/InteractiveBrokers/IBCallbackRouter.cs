@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using Meridian.Contracts.Domain;
 using Meridian.Contracts.Domain.Enums;
 using Meridian.Contracts.Domain.Models;
@@ -144,9 +145,9 @@ public sealed class IBCallbackRouter
     // ---------------------------
     // Tick-by-tick trades
     // ---------------------------
-    public void OnTickByTickAllLast(int reqId, int tickType, long time, double price, double size, string exchange, string specialConditions)
+    public void OnTickByTickAllLast(int reqId, int tickType, long time, double price, decimal size, string exchange, string specialConditions)
     {
-        if (!_tradeTickerMap.TryGetValue(reqId, out var symbol))
+        if (!_tradeTickerMap.TryGetValue(reqId, out var symbol) || !IsTradeSize(size))
             return;
 
         // IB provides epoch seconds in 'time'
@@ -165,7 +166,8 @@ public sealed class IBCallbackRouter
             StreamId: "IB-TBT",
             Venue: exchange,
             Source: MarketDataSources.Ib
-        );
+        )
+        { ExactSize = FractionalSize(size) };
 
         _tradeCollector.OnTrade(trade);
     }
@@ -476,11 +478,12 @@ public sealed class IBCallbackRouter
         if (parts.Length < 6)
             return;
 
-        if (!double.TryParse(parts[0], out var price))
+        // TWS always writes a period, whatever the culture of this machine.
+        if (!decimal.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var price))
             return;
-        if (!double.TryParse(parts[1], out var size))
+        if (!decimal.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var size) || !IsTradeSize(size))
             return;
-        if (!long.TryParse(parts[2], out var timeMs))
+        if (!long.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out var timeMs))
             return;
 
         var timestamp = DateTimeOffset.FromUnixTimeMilliseconds(timeMs);
@@ -489,17 +492,25 @@ public sealed class IBCallbackRouter
         var trade = new MarketTradeUpdate(
             Timestamp: timestamp,
             Symbol: symbol,
-            Price: (decimal)price,
+            Price: price,
             Size: (long)Math.Round(size),
             Aggressor: AggressorSide.Unknown,
             SequenceNumber: 0,
             StreamId: "IB-RTV",
             Venue: null,
             Source: MarketDataSources.Ib
-        );
+        )
+        { ExactSize = FractionalSize(size) };
 
         _tradeCollector.OnTrade(trade);
     }
+
+    // TWS sends decimal.MaxValue for an unset size.
+    private static bool IsTradeSize(decimal size) => size is >= 0m and <= long.MaxValue;
+
+    // Size stays the rounded share count that whole-share consumers read; ExactSize carries what it
+    // cannot hold. Whole sizes leave it null, so their stored form and dedup identity do not change.
+    private static decimal? FractionalSize(decimal size) => decimal.IsInteger(size) ? null : size;
 
     /// <summary>
     /// Internal state for building quotes from separate tick callbacks.
