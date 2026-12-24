@@ -135,6 +135,8 @@ export interface StatementMatchCandidate {
   activity: string;
   tradeDate: string;
   symbol?: string | null;
+  /** The label the instrument was compared under when the two sides name one security differently. */
+  comparedAs?: string | null;
   quantity: string;
   recordId: string;
 }

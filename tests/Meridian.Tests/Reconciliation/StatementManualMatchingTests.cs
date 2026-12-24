@@ -73,6 +73,17 @@ public sealed class StatementManualMatchingTests
     }
 
     [Fact]
+    public void One_security_named_differently_on_each_side_can_still_be_matched()
+    {
+        var statement = Row("statement", "-1000", true) with { Symbol = "037833100", ComparedAs = "AAPL" };
+        var ledger = Row("ledger", "-1000") with { Symbol = "AAPL" };
+
+        StatementManualMatching.Prepare(Workspace(statement, ledger), Select(statement, ledger), "analyst", Now)
+            .Members.Select(item => item.Symbol).Should().Equal("AAPL", "037833100");
+        JsonSerializer.Serialize(ledger).Should().NotContain("ComparedAs", "a match retained earlier keeps its bytes");
+    }
+
+    [Fact]
     public void Rejects_stale_unbalanced_duplicate_or_incompatible_selections()
     {
         var workspace = Workspace(Split);

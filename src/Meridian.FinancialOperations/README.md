@@ -808,7 +808,8 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
   record's date is compared as text and never takes the security it named on another date. One that is
   simply unknown on that date still matches the same text, even when the other side was resolved.
 - `Reconciliation/StatementRunMatchingService.cs` - normalizes imported statement rows and projects the sided `StatementMatchingEngine` results into break records and per-row match outcomes for the live workflow; `ToleranceBreached` is computed from the actual variance.
-- `Reconciliation/StatementRunWorkflowService.cs` completes or resumes a run. A run whose Security Master could not be read
+- `Reconciliation/StatementStatedIdentifiers.cs` puts the identifier each record stated back into the match evidence
+  after matching, and keeps the shared label beside it (`comparedAs`). A run whose Security Master could not be read
   stops with `StatementSecurityMasterUnavailableException` before its match artifact is saved; creating it again resumes it.
 - `Reconciliation/InternalReconciliationBook.cs` - the internal-book seam (`IInternalReconciliationBookSource`) supplying the positions, cash balances, and ledger transactions a statement run is reconciled against; the default `EmptyInternalReconciliationBookSource` yields honest unmatched breaks until a real source is registered.
 - `Reconciliation/Connectors/StatementIngressLimits.cs` - the single PRD-010 ingress bound shared by

@@ -144,6 +144,26 @@ public sealed class StatementSecurityIdentityTests : IDisposable
         (await Workflow(Book("AAPL"), master).PreviewMatchingAsync(result)).Should().BeNull("a text comparison would report breaks the run does not have");
     }
 
+    [Fact]
+    public async Task RetainedMatch_ShowsTheIdentifierEachSideStated()
+    {
+        var matched = await RunAsync(Position("037833100"), Book("AAPL"), Master());
+        var group = (await ArtifactAsync(matched)).MatchGroupAllocations!.Values.Should().ContainSingle().Subject;
+        group.SourceAllocations.Single().Instrument.Should().Be("037833100", "that is what the statement stated");
+        group.LedgerAllocations.Single().Instrument.Should().Be("AAPL");
+        group.SourceAllocations.Single().ComparedAs.Should().Be("AAPL");
+        group.LedgerAllocations.Single().ComparedAs.Should().BeNull("the book's own identifier is the shared label");
+
+        // A quantity variance is a candidate pair: one break whose evidence names both records.
+        var varied = await RunAsync(Position("037833100").Replace(",100,195,19500,", ",90,195,17550,", StringComparison.Ordinal),
+            Book("AAPL"), Master(), "varied.csv");
+        var evidence = (await ArtifactAsync(varied)).CaseMatchEvidence!.Values.Should().ContainSingle(item => item.LedgerAllocations.Count == 1
+            && item.SourceAllocations.Count == 1).Subject;
+        evidence.SourceAllocations.Single().Instrument.Should().Be("037833100");
+        evidence.LedgerAllocations.Single().Instrument.Should().Be("AAPL");
+        evidence.Residuals.Should().Contain(item => item.Measure == "Quantity" && item.Residual == "-10", "the two records are still one security");
+    }
+
     private static readonly DateOnly DayBefore = MonthEnd.AddDays(-1);
 
     [Theory]

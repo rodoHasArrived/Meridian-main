@@ -426,6 +426,9 @@ as `Failed`, and the report workflow is `Failed` with the reason. When the Secur
 the workflow or import the same file again; the run then compares the statement for the first time.
 **Re-run matching** also gives no result while the Security Master cannot be read.
 
+Match evidence shows the identifier each side stated. When the two differ, it also shows the label they were compared
+under (`comparedAs`).
+
 Each run keeps the answers it used (`securityResolutions` in its match artifact). A resumed run uses those
 answers even if the Security Master has changed since. Earlier runs, bank statement comparisons and hosts
 without a Security Master compare text only, and clearing is not inferred between the two kinds of run.

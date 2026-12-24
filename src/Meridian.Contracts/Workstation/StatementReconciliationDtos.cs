@@ -402,7 +402,15 @@ public sealed record StatementRunExceptionDto(
 /// <summary>One exact allocation from a verified statement run. Both sides of a proposed pair share a case.</summary>
 public sealed record StatementMatchCandidateDto(
     string BreakId, long Version, bool IsStatement, string Reference, string Amount, string Currency,
-    string Activity, DateOnly TradeDate, string? Symbol, string Quantity, string RecordId);
+    string Activity, DateOnly TradeDate, string? Symbol, string Quantity, string RecordId)
+{
+    /// <summary>
+    /// The label the instrument was compared under when both sides name one security differently.
+    /// Null when <see cref="Symbol"/> itself was compared.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ComparedAs { get; init; }
+}
 
 public sealed record StatementManualMatchGroupDto(
     string MatchGroupId, string Actor, string Reason, DateTimeOffset MatchedAtUtc,
