@@ -56,15 +56,14 @@ import {
 import { CapabilityMatrixRegion } from "@/screens/data-screen.capability-matrix";
 import { useInstrumentAvailabilityPanel } from "@/screens/data-screen.instrument-availability.view-model";
 import { InstrumentAvailabilityRegion } from "@/screens/data-screen.instrument-availability";
-import {
-  useCorporateActionInboxPanel
-} from "@/screens/data-screen.corporate-action-inbox.view-model";
+import { useCorporateActionInboxPanel } from "@/screens/data-screen.corporate-action-inbox.view-model";
 import { CorporateActionInboxRegion } from "@/screens/data-screen.corporate-action-inbox";
 import { useCoverageGapsPanel } from "@/screens/data-screen.coverage-gaps.view-model";
 import { CoverageGapsRegion, DataQualityRegion } from "@/screens/data-screen.data-regions";
 import { DataOverviewHub, RouteFocusCard } from "@/screens/data-screen-navigation-panels";
 import { CanonicalSymbolRegistryRegion } from "@/screens/data-screen.canonical-symbols";
 import { ProviderAccountingRegion } from "@/screens/data-screen.provider-accounting";
+import { isBankSetupLink, useBankSetupLink } from "@/screens/data-screen.bank-setup-link";
 import { useHistoryLoadLink } from "@/screens/data-screen.history-load-link";
 import { FailoverRegion } from "@/screens/data-screen.failover";
 import { AlpacaFeedRegion } from "@/screens/data-screen.alpaca-feed";
@@ -280,7 +279,7 @@ function DataScreenContent({
     providerRoutingTrustSnapshots
   ]);
   // Provider status belongs to the header Refresh; routing evidence is re-read with it on the provider route.
-  const vm = useHistoryLoadLink(useDataViewModel(data, pathname, undefined, providerSetupLifecycle, providerEvidence), Boolean(data));
+  const vm = useBankSetupLink(useHistoryLoadLink(useDataViewModel(data, pathname, undefined, providerSetupLifecycle, providerEvidence), Boolean(data)));
   // Remounts per-operator panels when the signed-in operator changes; never the desk-label displayName.
   const operatorUsername = useSignedInUsername();
   useOnGlobalRefresh(() => { if (vm.workstream === "providers") void onProviderRoutingRefresh?.(); });
@@ -1261,7 +1260,7 @@ function ProviderSetupEntry({ vm, connections, onSaved }: {
   connections: readonly ProviderRoutingConnection[];
   onSaved?: (() => Promise<void> | void) | undefined;
 }) {
-  const [manual, setManual] = useState(false);
+  const [manual, setManual] = useState(isBankSetupLink(useLocation().search));
   return manual ? <ProviderSetupDialog vm={vm} /> : <ProviderConnectionTemplatesDialog
     connections={connections} onClose={vm.closeProviderSetup} onManual={() => setManual(true)} onSaved={onSaved} />;
 }
