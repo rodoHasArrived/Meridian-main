@@ -23,6 +23,7 @@ public sealed partial class BankJournalDraftTests
         var result = await s.Adjustments.PrepareAsync(s.Scope, request, "preparer");
 
         var draft = result.Draft;
+        draft.BankMovement!.SettlementId.Should().Be(request.SettlementId);
         draft.ValidationIssues.Should().BeEmpty();
         draft.Status.Should().Be(ManualJournalEntryStatusDto.Draft);
         draft.EntryType.Should().Be(ManualJournalEntryTypeDto.CapitalCall);
@@ -133,6 +134,40 @@ public sealed partial class BankJournalDraftTests
             await s.H.Service.Awaiting(service => service.PrepareSettlementAsync(item, option, movement, "preparer", default))
                 .Should().ThrowAsync<ReconciliationBreakAdjustmentConflictException>().WithMessage("*already retained*");
         }
+    }
+
+    [Fact]
+    public async Task Deposit_LinkedToTheWrongCall_IsLinkedAgainOnlyAfterThatJournalIsRejected()
+    {
+        var s = await StartDepositAsync();
+        var options = (await DepositProposalAsync(s)).Settlements!;
+        var first = await DepositRequestAsync(s, options[0].Id);
+        var wrong = (await s.Adjustments.PrepareAsync(s.Scope, first, "preparer")).Draft;
+        var second = first with { SettlementId = options[1].Id };
+        await s.Adjustments.Awaiting(a => a.PrepareAsync(s.Scope, second, "preparer"))
+            .Should().ThrowAsync<ReconciliationBreakAdjustmentConflictException>().WithMessage("*already links this case to another open item*");
+        var rejected = await s.RejectAsync(wrong);
+
+        second = second with { ExpectedVersion = (await CaseAsync(s, "case")).Version };
+        var result = await s.Adjustments.PrepareAsync(s.Scope, second, "preparer");
+
+        result.DraftAlreadyExisted.Should().BeFalse();
+        var draft = result.Draft;
+        (draft.JournalEntryId, draft.Status, draft.Version).Should().Be((wrong.JournalEntryId, ManualJournalEntryStatusDto.Draft, rejected.Version + 1));
+        draft.ValidationIssues.Should().BeEmpty();
+        PrivateCapitalPostingAuthority.Deserialize(draft.PrivateCapitalAuthorityJson!).CommitmentId.Should().Be("b");
+        draft.TreasuryContext!.InvestorId.Should().Be("investor-b");
+        draft.TreasuryContext.IdempotencyKey.Should().NotBe(wrong.TreasuryContext!.IdempotencyKey);
+        draft.Lines.Single(line => line.Side == AccountingTemplateLineSideDto.Credit).LedgerAccountFinancialAccountId.Should().Be("investor-b");
+        s.H.RetainedCash.Should().ContainSingle();
+        (await CaseAsync(s, "case")).EvidenceLinks!.Should().ContainSingle(link => link.StartsWith(ReconciliationBreakAdjustmentService.JournalLinkScheme));
+        (await s.Adjustments.PrepareAsync(s.Scope, second, "preparer")).DraftAlreadyExisted.Should().BeTrue();
+        (await s.SubmitAsync(draft, "preparer")).Status.Should().Be(ManualJournalEntryStatusDto.Submitted);
+
+        // A browser resave of a rejected journal still cannot change what it settles.
+        rejected = await s.RejectAsStandsAsync((await s.Drafts.ListAsync("fund")).Single());
+        (await s.SaveAsync(rejected with { BankMovement = wrong.BankMovement, PrivateCapitalAuthorityJson = wrong.PrivateCapitalAuthorityJson }))
+            .BankMovement!.SettlementId.Should().Be(options[1].Id);
     }
 
     [Theory]

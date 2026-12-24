@@ -348,6 +348,11 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
             throw new InvalidOperationException("Reconciliation fee evidence requires server-authorized preparation from retained source observations.");
         EnsureAssetAccountingSaveAuthority(request.Draft, existing, trustedAutomatedIntake);
         EnsureOpeningBalanceSaveAuthority(request.Draft, existing, trustedAutomatedIntake);
+        // The case may link its rejected journal to another open item. The server then states the source facts again.
+        var relinked = trustedAutomatedIntake && existing is { Status: ManualJournalEntryStatusDto.Rejected, BankMovement: { SettlementId: not null } rejected } &&
+            request.Draft.BankMovement is { SettlementId: not null } movement && movement.FinancialAccountId == rejected.FinancialAccountId &&
+            string.Equals(movement.ExternalTransactionId, rejected.ExternalTransactionId, StringComparison.OrdinalIgnoreCase) &&
+            request.Draft.ReconciliationBreakId == existing.ReconciliationBreakId;
         var normalizedDraft = await NormalizeAndValidateAsync(request.Draft with
         {
             TenantId = requestedTenantId,
@@ -380,7 +385,7 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
                 ? request.Draft.IntercompanyAccrualEvidenceJson : existing?.IntercompanyAccrualEvidenceJson,
             IntercompanyAccrualEvidenceDigest = trustedAutomatedIntake && CanReplaceAccrualEvidence(existing)
                 ? request.Draft.IntercompanyAccrualEvidenceDigest : existing?.IntercompanyAccrualEvidenceDigest,
-            PrivateCapitalAuthorityJson = existing is null
+            PrivateCapitalAuthorityJson = existing is null || relinked
                 ? (trustedAutomatedIntake ? request.Draft.PrivateCapitalAuthorityJson : null)
                 : existing.PrivateCapitalAuthorityJson,
             DistributionDeclarationJson = existing is null
@@ -390,10 +395,10 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
             ReconciliationBreakId = existing is null
                 ? (trustedAutomatedIntake ? NormalizeOptional(request.Draft.ReconciliationBreakId) : null)
                 : existing.ReconciliationBreakId,
-            BankMovement = existing is null
+            BankMovement = existing is null || relinked
                 ? (trustedAutomatedIntake ? request.Draft.BankMovement : null)
                 : existing.BankMovement,
-            TreasuryContext = existing is not null &&
+            TreasuryContext = existing is not null && !relinked &&
                 (existing.PrivateCapitalAuthorityJson is not null ||
                  DistributionDeclarationDraftProducer.IsDeclarationDraft(existing) ||
                  FundUnitCapitalJournals.IsRegisterKey(existing.TreasuryContext?.IdempotencyKey) ||

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Meridian.Contracts.Api;
+using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Reconciliation;
 using Meridian.Contracts.Workstation;
 using Meridian.FinancialOperations.Reconciliation;
@@ -36,13 +37,16 @@ public static partial class WorkstationEndpoints
             blocked is not null && command.Enabled && command.Action is ("Resolve" or "SignOff" or "Waive")
                 ? command with { Enabled = false, DisabledReason = blocked } : command).ToList();
         BankJournalReview? bank = null;
-        if (!linked && detail.Status is ReconciliationBreakQueueStatus.Open or ReconciliationBreakQueueStatus.InReview)
+        // A rejected journal frees its deposit or payment to be linked to the right open item.
+        var relink = review?.Status == nameof(ManualJournalEntryStatusDto.Rejected) &&
+            (BankJournalProposalPolicy.IsDeposit(detail) || BankJournalProposalPolicy.IsPayment(detail));
+        if ((!linked || relink) && detail.Status is ReconciliationBreakQueueStatus.Open or ReconciliationBreakQueueStatus.InReview)
         {
             var permitted = canRead && CanMutateReconciliationBreakQueue(context) && TryResolveCurrentUser(context, out _);
             if (permitted && service is not null && detail.StatementEvidence?.Match.BankActivity is not null &&
                 context.RequestServices.GetService<BankJournalReviewAdapter>() is { } proposals)
             {
-                bank = await proposals.ReviewAsync(detail, context.RequestAborted).ConfigureAwait(false);
+                bank = await proposals.ReviewAsync(ReconciliationBreakAdjustmentService.WithoutJournalLink(detail), context.RequestAborted).ConfigureAwait(false);
                 if (bank.Proposal?.Settlements?.All(option => BankSettlementOption.IsPayable(option.Id)) == false && !HasSettlementAccess(context))
                     bank = BankJournalReview.Block("Capital-call access is required to link this deposit.");
             }

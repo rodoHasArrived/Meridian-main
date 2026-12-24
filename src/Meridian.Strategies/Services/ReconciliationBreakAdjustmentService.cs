@@ -167,15 +167,17 @@ public sealed partial class ReconciliationBreakAdjustmentService
         var draft = await _drafts.GetAsync(fundProfileId, draftId, ct, tenantId, companyId).ConfigureAwait(false);
         if (draft is null && boundId != item.BreakId)
             throw new ReconciliationBreakAdjustmentConflictException("The original adjusting journal is unavailable.");
-        var alreadyExisted = draft is not null;
+        var alreadyExisted = draft is not null && !CanRelink(draft, request);
         if (draft is not null)
         {
             if (!string.Equals(draft.ReconciliationBreakId, boundId, StringComparison.Ordinal) ||
                 draft.LedgerBookId != ledgerBookId)
                 throw new ReconciliationBreakAdjustmentConflictException(
                     "The retained adjusting journal identity belongs to another break or ledger book.");
+            if (alreadyExisted)
+                RequireSameSettlement(draft, request);
         }
-        else
+        if (!alreadyExisted)
         {
             if (item.Version != request.ExpectedVersion)
                 throw new ReconciliationBreakAdjustmentConflictException(
@@ -187,7 +189,7 @@ public sealed partial class ReconciliationBreakAdjustmentService
             var memo = $"Adjustment for reconciliation break {item.BreakId}: {request.Reason.Trim()}";
             if (isBankProposal)
             {
-                (movement, amount, _, settlement) = await ConfirmBankProposalAsync(item, request, currency, ct).ConfigureAwait(false);
+                (movement, amount, _, settlement) = await ConfirmBankProposalAsync(WithoutJournalLink(item), request, currency, ct).ConfigureAwait(false);
                 var bookDrafts = await _drafts.ListAsync(fundProfileId, ledgerBookId, ct, tenantId, companyId).ConfigureAwait(false);
                 if (movement.FindDuplicate(bookDrafts, draftId) is { } recorded)
                     throw new ReconciliationBreakAdjustmentConflictException(
@@ -226,7 +228,7 @@ public sealed partial class ReconciliationBreakAdjustmentService
                 PreparedBy: actor,
                 CreatedAtUtc: default,
                 UpdatedAtUtc: default,
-                Version: 0,
+                Version: draft?.Version ?? 0,
                 Lines:
                 [
                     new ManualJournalEntryLineDto(
@@ -249,7 +251,7 @@ public sealed partial class ReconciliationBreakAdjustmentService
                 CompanyId: companyId)
             {
                 IsAdjustingEntry = true,
-                ReconciliationBreakId = item.BreakId,
+                ReconciliationBreakId = boundId,
                 BankMovement = movement,
                 DataProvenanceToken = item.DataProvenanceToken
             };
@@ -261,8 +263,8 @@ public sealed partial class ReconciliationBreakAdjustmentService
             draft = await _saveDraft(save, ct).ConfigureAwait(false);
         }
 
-        item = await LinkJournalAsync(scope, item, draft, request.Reason, actor, actionOrigin, ct).ConfigureAwait(false);
-        return new ReconciliationBreakAdjustmentResult(draft, item, alreadyExisted);
+        item = await LinkJournalAsync(scope, item, draft!, request.Reason, actor, actionOrigin, ct).ConfigureAwait(false);
+        return new ReconciliationBreakAdjustmentResult(draft!, item, alreadyExisted);
     }
 
     private async Task<ReconciliationBreakQueueItem> LinkJournalAsync(ReconciliationBreakQueueScope scope, ReconciliationBreakQueueItem item,

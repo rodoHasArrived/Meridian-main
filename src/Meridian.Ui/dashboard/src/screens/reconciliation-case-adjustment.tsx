@@ -135,7 +135,13 @@ export function CaseAdjustment({ item, onUpdated, disabled }: {
 }) {
   const available = item.permittedCommands?.find((entry) => entry.action === "PrepareAdjustment");
   const [open, setOpen] = useState(false);
-  if (hasAdjustment(item)) return <JournalReview item={item} />;
+  if (hasAdjustment(item)) {
+    const relink = item.adjustmentReview?.status === "Rejected" && available ? item.bankProposal : null;
+    return <><JournalReview item={item} />
+      {relink?.settlements ? <><p className="text-sm">This journal was rejected. Choose again to prepare it with new terms.</p>
+        <BankProposalForm key={relink.fingerprint} item={item} proposal={relink} disabled={disabled || !available?.enabled} onUpdated={onUpdated} /></> :
+        item.adjustmentReview?.status === "Rejected" && available?.disabledReason ? <p className="text-sm">{available.disabledReason}</p> : null}</>;
+  }
   if (!available) return null;
   // A new fingerprint is a different proposal: remount so no earlier account choice carries over.
   if (item.bankProposal) return <BankProposalForm key={item.bankProposal.fingerprint} item={item} proposal={item.bankProposal}

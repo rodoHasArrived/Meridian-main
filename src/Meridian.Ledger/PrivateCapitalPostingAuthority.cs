@@ -66,8 +66,10 @@ public static class PrivateCapitalPostingAuthority
         => first.BankTransactionId != second.BankTransactionId && first.EntityId == second.EntityId
            && string.Equals(first.Currency, second.Currency, StringComparison.OrdinalIgnoreCase) && first.Amount == second.Amount
            && (StatementAccount(first) is null) != (StatementAccount(second) is null)
-           && (first.EffectiveDate == second.EffectiveDate || first.EffectiveDate == second.SettlementDate
-               || first.SettlementDate == second.EffectiveDate || first.SettlementDate == second.SettlementDate);
+           && ReceiptDates(first).Intersect(ReceiptDates(second)).Any();
+
+    // An observation can be dated earlier than it settles, and a bank may report either day.
+    private static DateOnly[] ReceiptDates(BankTransactionDto source) => [source.TransactionDate, source.EffectiveDate, source.SettlementDate];
 
     /// <summary>True when posted funding already rests on other evidence of what may be the same cash.</summary>
     public static bool HasPossibleDuplicateReceipt(BankTransactionDto source, IEnumerable<PrivateCapitalPostingReceiptDto> receipts,
