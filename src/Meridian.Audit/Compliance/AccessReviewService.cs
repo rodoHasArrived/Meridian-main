@@ -1,5 +1,7 @@
+using System.Text.Json;
 using Meridian.Identity;
 using Meridian.Identity.Auth;
+using Meridian.Storage.Archival;
 
 namespace Meridian.Audit.Compliance;
 
@@ -96,13 +98,29 @@ public sealed class AccessReviewService
     private readonly SemaphoreSlim _reviewGate = new(1, 1);
     private readonly object _reviewsLock = new();
     private readonly List<AccessReviewRecord> _reviews = [];
+    private readonly string? _persistencePath;
 
+    /// <param name="roleStore">Authority for role reads and removals.</param>
+    /// <param name="timeProvider">Clock for dormancy and record timestamps.</param>
+    /// <param name="persistencePath">
+    /// Append-only JSONL file that retains every review. Null keeps reviews in memory only, for tests
+    /// and hosts without a data root. One process may write a file at a time.
+    /// </param>
     public AccessReviewService(
         IAccessRoleAssignmentStore roleStore,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        string? persistencePath = null)
     {
         _roleStore = roleStore ?? throw new ArgumentNullException(nameof(roleStore));
         _timeProvider = timeProvider ?? TimeProvider.System;
+        if (persistencePath is null)
+        {
+            return;
+        }
+
+        ArgumentException.ThrowIfNullOrWhiteSpace(persistencePath);
+        _persistencePath = persistencePath;
+        LoadPersistedReviews(persistencePath);
     }
 
     /// <summary>
@@ -162,6 +180,18 @@ public sealed class AccessReviewService
             }
 
             var reviewId = $"access-{Guid.NewGuid():N}";
+            // Retain the intent first. If the final result cannot be written, a later review finds no
+            // roles left and would otherwise be the only record, hiding the revocation.
+            Retain(new AccessReviewRecord(
+                ReviewId: reviewId,
+                ReviewedAtUtc: now,
+                ReviewedBy: normalizedReviewer,
+                ActorId: normalizedActor,
+                RolesBefore: rolesBefore,
+                RolesAfter: null,
+                RemovedRoles: [],
+                Outcome: AccessReviewOutcome.RemediationStarted,
+                Reason: "Role removal started. Its result was not retained; check the identity audit for this review ID."));
             Exception? mutationFailure = null;
             try
             {
@@ -272,11 +302,103 @@ public sealed class AccessReviewService
     {
         lock (_reviewsLock)
         {
-            _reviews.Add(review);
+            Persist(review);
+            Publish(review);
         }
 
         return review;
     }
+
+    // A result replaces the start record of the same review; every other review is appended.
+    private void Publish(AccessReviewRecord review)
+    {
+        var started = _reviews.FindIndex(existing => existing.ReviewId == review.ReviewId);
+        if (started < 0)
+        {
+            _reviews.Add(review);
+            return;
+        }
+
+        if (_reviews[started].Outcome != AccessReviewOutcome.RemediationStarted)
+        {
+            throw new InvalidDataException($"Access review '{review.ReviewId}' already has a retained result.");
+        }
+
+        _reviews[started] = review;
+    }
+
+    // Persist before publishing, so a review listed by GetReviews is always on disk. The role store
+    // audits the mutation itself under the same review id, so a failure here leaves that trail to
+    // recover from; the message carries the id for it.
+    private void Persist(AccessReviewRecord review)
+    {
+        if (_persistencePath is null)
+        {
+            return;
+        }
+
+        try
+        {
+            if (Path.GetDirectoryName(_persistencePath) is { Length: > 0 } directory)
+            {
+                Directory.CreateDirectory(directory);
+            }
+
+            var line = JsonSerializer.Serialize(review, AccessReviewJsonContext.Default.AccessReviewRecord);
+            AtomicFileWriter.AppendLinesAsync(_persistencePath, [line], CancellationToken.None).GetAwaiter().GetResult();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            throw new InvalidOperationException(
+                $"Access review '{review.ReviewId}' reached {review.Outcome} but could not be retained. " +
+                "Check the account's current role and its identity audit entry before running the review again.",
+                exception);
+        }
+    }
+
+    private void LoadPersistedReviews(string path)
+    {
+        if (!File.Exists(path))
+        {
+            return;
+        }
+
+        var lineNumber = 0;
+        foreach (var line in File.ReadLines(path))
+        {
+            lineNumber++;
+            AccessReviewRecord? review;
+            try
+            {
+                review = JsonSerializer.Deserialize(line, AccessReviewJsonContext.Default.AccessReviewRecord);
+            }
+            catch (JsonException exception)
+            {
+                throw Corrupt(path, lineNumber, exception);
+            }
+
+            if (review is null || string.IsNullOrWhiteSpace(review.ReviewId) || string.IsNullOrWhiteSpace(review.ActorId)
+                || string.IsNullOrWhiteSpace(review.ReviewedBy) || string.IsNullOrWhiteSpace(review.Reason)
+                || review.ReviewedAtUtc == default || review.RolesBefore is null || review.RemovedRoles is null
+                || !Enum.IsDefined(review.Outcome))
+            {
+                throw Corrupt(path, lineNumber, null);
+            }
+
+            try
+            {
+                Publish(review);
+            }
+            catch (InvalidDataException exception)
+            {
+                throw Corrupt(path, lineNumber, exception);
+            }
+        }
+    }
+
+    private static InvalidDataException Corrupt(string path, int lineNumber, Exception? inner) => new(
+        $"Retained access review history '{path}' is unreadable at line {lineNumber}. " +
+        "Restore it from a verified backup; it is not replaced by an empty history.", inner);
 
     private static IReadOnlyList<string> NormalizeRoles(IEnumerable<string> roles)
         => roles

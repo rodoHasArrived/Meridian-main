@@ -1,4 +1,5 @@
 import type { SecurityMasterChangeHistoryItem } from "@/lib/api/security-master-workbench.api";
+import type { SecurityMasterTrustPosture, SecurityMasterTrustSnapshotEconomicDefinition } from "./security-master-trust";
 import type { ProviderIntegrationIdentityDecision } from "./provider-integration-identity";
 import type {
   MetricSnapshot,
@@ -107,16 +108,11 @@ export interface SecurityMasterOpenLotReadModel {
  * has more fields; the dashboard surfaces only the passport version (the governed-write concurrency
  * token) and the asset class / currency the editor header needs.
  */
-export interface SecurityMasterTrustSnapshotEconomicDefinition {
-  version: number;
-  assetClass: string;
-  currency: string;
-}
-
 export interface SecurityMasterTrustSnapshot {
   securityId: string;
   retrievedAtUtc: string;
   economicDefinition?: SecurityMasterTrustSnapshotEconomicDefinition | null;
+  trustPosture?: SecurityMasterTrustPosture | null;
   scheduleSummary?: SecurityMasterScheduleSummary | null;
   lotModel?: SecurityMasterLotModel | null;
   scheduleBook?: SecurityMasterScheduleBook | null;

@@ -66,6 +66,7 @@ public sealed partial class AlpacaActivityStatementConnector : IFetchingStatemen
         // explicit headline amounts here so a missing JSON property cannot become a reported zero.
         snapshotOptions.TypeInfoResolver = AlpacaStatementSnapshotJsonContext.Default.WithAddedModifier(static typeInfo =>
         {
+            AlpacaMaterializationBudget.Attach(typeInfo);
             if (typeInfo.Type != typeof(BrokerageBalanceSnapshotDto) && typeInfo.Type != typeof(BrokerageAccountSnapshotDto))
                 return;
             foreach (var property in typeInfo.Properties)
@@ -194,11 +195,29 @@ public sealed partial class AlpacaActivityStatementConnector : IFetchingStatemen
         AlpacaStatementSnapshot? snapshot = null;
         try
         {
-            snapshot = JsonSerializer.Deserialize(document.Content.Span, _snapshotTypeInfo);
+            snapshot = new AlpacaMaterializationBudget(_limits.MaxDocumentEntries)
+                .Deserialize(document.Content.Span, _snapshotTypeInfo);
+        }
+        catch (AlpacaMaterializationBudget.ExceededException)
+        {
+            issues.Add(_limits.TooManyEntries());
+            return Task.FromResult(EmptyResult(document.MappingProfileId, issues));
         }
         catch (JsonException ex)
         {
             issues.Add(StatementParseIssue.Error("INVALID_SNAPSHOT", $"The file is not a valid Alpaca statement snapshot: {ex.Message}"));
+        }
+
+        // JSON null can stand where the contract requires an object; mapping would dereference it.
+        if (snapshot is { Portfolio: { Account: null } }
+            || HasNull(snapshot?.Activity?.Activities) || HasNull(snapshot?.Activity?.Fills)
+            || HasNull(snapshot?.Activity?.CashTransactions) || HasNull(snapshot?.Activity?.CorporateActions)
+            || HasNull(snapshot?.Portfolio?.Positions) || HasNull(snapshot?.Portfolio?.TaxLots)
+            || HasNull(snapshot?.Portfolio?.BorrowPositions)
+            || HasNull(snapshot?.Activity?.CashTransactions?.Select(static row => row.TransactionType))
+            || HasNull(snapshot?.Activity?.CorporateActions?.Select(static row => row.EventType)))
+        {
+            snapshot = null;
         }
 
         if (snapshot is null)
@@ -242,6 +261,8 @@ public sealed partial class AlpacaActivityStatementConnector : IFetchingStatemen
 
         return ParseSnapshotAsync(document, snapshot, issues, ct);
     }
+
+    private static bool HasNull<T>(IEnumerable<T>? rows) where T : class => rows?.Any(static row => row is null) == true;
 
     private async Task<StatementParseResult> ParseSnapshotAsync(
         StatementSourceDocument document,
@@ -738,7 +759,6 @@ public sealed partial class AlpacaActivityStatementConnector : IFetchingStatemen
             content,
             new JsonReaderOptions { MaxDepth = _jsonDepthCeiling });
         var tokens = 0;
-        var objects = 0;
 
         try
         {
@@ -749,33 +769,8 @@ public sealed partial class AlpacaActivityStatementConnector : IFetchingStatemen
                     return _limits.TooManyNodes();
                 }
 
-                // An UPPER bound, not an exact count. One JSON object is at most one materialized
-                // object once Deserialize runs, but unknown properties are skipped by the deserializer,
-                // so objects underneath them are charged here and never allocated. The conservatism is
-                // structural rather than sloppy - a pre-scan must refuse before the allocation it
-                // prevents, so it can only bound what the payload contains, not what the deserializer
-                // decides to keep. It is still a prediction, and this comment used to claim it counted
-                // "exactly what the deserializer will allocate", which was not true.
-                //
-                // It also cannot fire at the default limits. Every object costs at least two tokens, so
-                // MaxParseNodes (500,000) is reached at roughly 250,000 objects, well before
-                // MaxDocumentEntries (500,000) - which means the compact-array case below is caught by
-                // the token budget, not by this one. This is an operator knob for deployments wanting a
-                // materialization ceiling stricter than the traversal budget, and only bites when set
-                // below about half of MaxParseNodes.
-                //
-                // Deliberately MaxDocumentEntries and not MaxRecords. MaxRecords bounds retained rows,
-                // and rows and materialized objects are different counts in both directions here: three
-                // rich activities retain six rows, while corporate actions with no Amount retain their
-                // events and no records at all. Deriving an allocation ceiling from the record allowance
-                // is the mistake that produced every false refusal on this branch. This is the same
-                // budget, and the same code, OfxDocumentParser uses for the identical shape - one
-                // materialized object per array element, built before anything is mapped.
-                if (reader.TokenType == JsonTokenType.StartObject && ++objects > _limits.MaxDocumentEntries)
-                {
-                    return _limits.TooManyEntries();
-                }
-
+                // Object count is not predicted here. AlpacaMaterializationBudget charges each object as
+                // the deserializer builds it, so objects under skipped unknown properties cost nothing.
                 if (reader.CurrentDepth > _limits.MaxNestingDepth)
                 {
                     return _limits.NestingTooDeep();

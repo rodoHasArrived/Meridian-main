@@ -2795,7 +2795,6 @@ describe("accounting-screen view model", () => {
     expect(state).toMatchObject({
       ariaLabel: "Security Master command deck",
       title: "Security Master command deck",
-      detailTitle: "Security detail page",
       detailSubtitle: "Equity · Active",
       detailStatusLabel: "Active",
       detailStatusBadgeVariant: "success"

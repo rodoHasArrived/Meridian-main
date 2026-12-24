@@ -65,6 +65,7 @@ public sealed class BacktestStudioRunOrchestrator : IAsyncDisposable
         }
 
         var engine = ResolveEngine(request.Engine);
+        var datasetIdentity = await ResolveSealedDatasetAsync(request.NativeRequest, ct).ConfigureAwait(false);
         string? artifactId = null;
         if (_artifacts is not null && request.Strategy is { } strategy)
         {
@@ -103,6 +104,8 @@ public sealed class BacktestStudioRunOrchestrator : IAsyncDisposable
             SweepObjective = request.SweepObjective
         };
 
+        if (datasetIdentity is not null)
+            entry = entry.WithDatasetIdentity(datasetIdentity);
         if (artifactId is not null)
             entry = entry.WithStrategyArtifact(artifactId);
         await _repository.RecordRunAsync(entry, ct).ConfigureAwait(false);
@@ -197,6 +200,21 @@ public sealed class BacktestStudioRunOrchestrator : IAsyncDisposable
         try
         {
             var result = await engine.GetCanonicalResultAsync(handle.EngineRunHandle, waitToken).ConfigureAwait(false);
+            if (initialEntry.DatasetIdentity is { } expected &&
+                !string.Equals(expected, result.ResearchWorkingSet?.DatasetIdentity, StringComparison.Ordinal))
+            {
+                // The admitted input hash names a dataset this result does not attest to.
+                _logger.LogWarning(
+                    "Backtest Studio run {RunId} was started on sealed dataset {ExpectedDataset} but its result reports {ReportedDataset}",
+                    handle.RunId, expected, result.ResearchWorkingSet?.DatasetIdentity);
+                await TryPersistTerminalStateAsync(
+                    initialEntry.Fail(reason: "The engine did not confirm the sealed dataset this run was started on."),
+                    handle.RunId,
+                    terminalState: "failed",
+                    persistenceToken).ConfigureAwait(false);
+                return;
+            }
+
             await TryPersistTerminalStateAsync(
                 initialEntry.Complete(result),
                 handle.RunId,
@@ -260,6 +278,22 @@ public sealed class BacktestStudioRunOrchestrator : IAsyncDisposable
             return handle;
 
         throw new InvalidOperationException($"Backtest Studio run '{runId}' is not being tracked by the orchestrator.");
+    }
+
+    /// <summary>
+    /// Reads the identity of the working set a request names, so it can be hashed before the run
+    /// starts. The engine re-hashes the sealed files itself, and completion requires it to report
+    /// this same identity.
+    /// </summary>
+    private static async Task<string?> ResolveSealedDatasetAsync(BacktestRequest request, CancellationToken ct)
+    {
+        if (request.ResearchWorkingSetId is not { } workingSetId)
+            return null;
+
+        var store = new FileResearchWorkingSetStore(new StorageOptions { RootPath = request.DataRoot });
+        var manifest = await store.GetAsync(workingSetId, ct).ConfigureAwait(false);
+        return manifest?.DatasetIdentity ?? throw new InvalidOperationException(
+            $"Research working set check failed: '{workingSetId}' was not found under the run's data root.");
     }
 
     private static string? ComputeSweepDefinitionHash(BacktestStudioRunRequest request)

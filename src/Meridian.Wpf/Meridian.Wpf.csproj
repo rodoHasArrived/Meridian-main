@@ -147,6 +147,11 @@
     <Content Include="Assets\Brand\meridian-tile-256.png">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
+    <!-- The font licences must be readable beside the published app, not only inside the assembly. -->
+    <Content Include="Assets\Fonts\OFL-*.txt" Link="licenses\%(Filename)%(Extension)">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
   </ItemGroup>
 
   <!-- Copy sample configuration to output -->

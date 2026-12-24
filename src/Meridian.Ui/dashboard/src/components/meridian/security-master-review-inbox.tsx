@@ -10,21 +10,22 @@ import {
   type SecurityMasterPendingRevision
 } from "@/lib/api/security-master-workbench.api";
 
+import type { SecurityMasterQueueOutstandingProps } from "./security-master-queue-outstanding";
 import { isCreationRevision, SecurityRevisionReview, type SecurityRevisionReviewService } from "./security-revision-review";
 
 /**
  * Review inbox (Security Master review P5/D1): governed revisions awaiting action across every security,
  * oldest first. Under the Institutional profile the approver must differ from the drafter, so a reviewer
  * needs to find a colleague's submitted draft without opening each passport. Opening a row reviews that
- * revision here, from submission to publication, and hands an existing security to the surrounding screen
- * for context; discarding withdraws an abandoned revision.
+ * revision here, from submission to publication; its security opens separately, so reading the record does
+ * not interrupt the review. Discarding withdraws an abandoned revision.
  */
-export interface SecurityMasterReviewInboxPanelProps {
+export interface SecurityMasterReviewInboxPanelProps extends SecurityMasterQueueOutstandingProps {
   load?: () => Promise<SecurityMasterPendingRevision[]>;
   discard?: (row: SecurityMasterPendingRevision, reason: string) => Promise<unknown>;
   /** Injectable client for the opened revision's review. */
   reviewService?: Partial<SecurityRevisionReviewService>;
-  onOpenSecurity?: (securityId: string, revisionId: string) => void;
+  onOpenSecurity?: (securityId: string) => void;
 }
 
 type InboxState =
@@ -42,7 +43,7 @@ export function formatRevisionAge(ageHours: number): string {
   return `${Math.round(ageHours / 24)}d`;
 }
 
-export function SecurityMasterReviewInboxPanel({ load, discard, reviewService, onOpenSecurity }: SecurityMasterReviewInboxPanelProps) {
+export function SecurityMasterReviewInboxPanel({ load, discard, reviewService, onOpenSecurity, onOutstandingChange }: SecurityMasterReviewInboxPanelProps) {
   const [state, setState] = useState<InboxState>({ status: "loading" });
   const [reloadCount, setReloadCount] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
@@ -57,18 +58,24 @@ export function SecurityMasterReviewInboxPanel({ load, discard, reviewService, o
       .then((rows) => {
         if (cancelled) return;
         setState({ status: "ready", rows });
+        onOutstandingChange?.({
+          status: "ready",
+          count: rows.length,
+          detail: rows.length === 0 ? "Nothing is awaiting action." : `Oldest waiting ${formatRevisionAge(Math.max(...rows.map((row) => row.ageHours)))}.`
+        });
         // A published revision leaves the inbox; its review stays open to show the outcome.
         setOpened((current) => rows.find((row) => row.revisionId === current?.revisionId) ?? current);
       })
       .catch((error: unknown) => {
         if (!cancelled) {
           setState({ status: "error", message: error instanceof Error ? error.message : "The review inbox could not be loaded." });
+          onOutstandingChange?.({ status: "unavailable" });
         }
       });
     return () => {
       cancelled = true;
     };
-  }, [load, reloadCount]);
+  }, [load, onOutstandingChange, reloadCount]);
 
   const onDiscard = useCallback(
     async (row: SecurityMasterPendingRevision) => {
@@ -135,13 +142,15 @@ export function SecurityMasterReviewInboxPanel({ load, discard, reviewService, o
               {
                 id: "actions", label: "", srLabel: "Actions", render: row => (
                   <div className="flex gap-2">
-                    <Button size="sm" variant="outline" onClick={() => {
-                      setOpened(row);
-                      // A proposed security has no record for the screen to select yet.
-                      if (!isCreationRevision(row)) onOpenSecurity?.(row.securityId, row.revisionId);
-                    }}>
+                    <Button size="sm" variant="outline" onClick={() => setOpened(row)}>
                       Open
                     </Button>
+                    {/* A proposed security has no record to open yet. */}
+                    {onOpenSecurity && !isCreationRevision(row) && (
+                      <Button size="sm" variant="outline" onClick={() => onOpenSecurity(row.securityId)}>
+                        Open security
+                      </Button>
+                    )}
                     {(row.state === "Draft" || row.state === "Submitted") && (
                       <Button
                         size="sm"

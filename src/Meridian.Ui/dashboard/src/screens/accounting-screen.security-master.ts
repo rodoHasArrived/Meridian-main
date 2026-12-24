@@ -12,7 +12,7 @@ import {
   type ReferenceDataWorkbenchCoverage
 } from "@/lib/api";
 import { describeApiError, type ApiErrorDisplay } from "@/lib/api-errors";
-import { formatCount as formatCountValue, VALUE_STATE_LABELS } from "@/lib/format";
+import { formatCount as formatCountValue, pluralizeCount, VALUE_STATE_LABELS } from "@/lib/format";
 import { useOnGlobalRefresh } from "@/lib/global-refresh";
 import { type ReferenceDataWorkbenchEndpointSeed } from "@/lib/workstation-endpoints";
 import type {
@@ -155,13 +155,9 @@ export interface SecurityMasterPageViewState {
   coveragePosture: SecurityMasterCoveragePostureViewModel;
   conflictMetric: SecurityMasterPageMetricViewModel & { openCount: number | null };
   metrics: SecurityMasterPageMetricViewModel[];
-  detailEyebrow: string;
-  detailTitle: string;
   detailSubtitle: string;
-  detailDescription: string;
   detailStatusLabel: string;
   detailStatusBadgeVariant: "success" | "warning" | "outline";
-  detailToolbarAriaLabel: string;
   detailSections: SecurityMasterDetailSectionViewModel[];
 }
 
@@ -1072,7 +1068,7 @@ export function buildSecurityMasterPageViewState({
     : identityLoading
       ? "Loading identifiers"
       : "No identifiers loaded";
-  const aliasesLabel = identity ? formatCount(identity.aliases?.length ?? 0, "alias") : "No aliases loaded";
+  const aliasesLabel = identity ? pluralizeCount(identity.aliases?.length ?? 0, "alias", { plural: "aliases" }) : "No aliases loaded";
   const corporateActionLabel = corporateActions
     ? formatCount(corporateActions.length, "corporate action")
     : selectedSecurityId
@@ -1268,19 +1264,13 @@ export function buildSecurityMasterPageViewState({
         tone: passportControlTone
       }
     ],
-    detailEyebrow: "Security detail",
-    detailTitle: "Security detail page",
     detailSubtitle: selectedSecurityId ? `${selectedClass} · ${statusLabel}` : "Select a security",
-    detailDescription: selectedSecurityId
-      ? `${selectedName} reference data, schedules, trading controls, lots, and audit evidence are grouped below the selected master row.`
-      : "Select a security from the master table to inspect its reference record.",
     detailStatusLabel: statusLabel,
     detailStatusBadgeVariant: selectedSecurityId
       ? statusLabel.toLowerCase() === "active"
         ? "success"
         : "warning"
       : "outline",
-    detailToolbarAriaLabel: selectedSecurityId ? `Security detail sections for ${selectedName}` : "Security detail sections",
     detailSections: [
       { id: "overview", label: "Overview", value: identifiersLabel, active: true },
       { id: "reference", label: "Reference", value: referenceDataLabel },
@@ -1441,7 +1431,7 @@ export function buildSecurityIdentityDrillInState(
     panelId: SECURITY_IDENTITY_DETAIL_PANEL_ID,
     title: `Identity drill-in · ${identity.displayName}`,
     subtitle: `${identity.assetClass || "Unclassified"} · ${identity.status || "Status unavailable"}`,
-    description: `${formatCount(identifiers.length, "identifier")} · ${formatCount(aliases.length, "alias")} · effective ${effectiveRange}`,
+    description: `${formatCount(identifiers.length, "identifier")} · ${pluralizeCount(aliases.length, "alias", { plural: "aliases" })} · effective ${effectiveRange}`,
     ariaLabel: `Security identity detail for ${identity.displayName}`,
     statusLabel: identity.status || "Unknown",
     statusBadgeVariant: statusBadgeVariantForSecurityIdentity(identity.status),

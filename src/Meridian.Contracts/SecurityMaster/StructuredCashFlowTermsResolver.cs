@@ -72,7 +72,16 @@ public static class StructuredCashFlowTermsResolver
     public static IReadOnlyList<string> LegSpellings(string path) => LegSpellingsByPath[path];
 
     /// <summary>Resolves the typed cash flow terms for <paramref name="security"/>.</summary>
-    public static StructuredCashFlowTerms Resolve(SecurityDetailDto security)
+    public static StructuredCashFlowTerms Resolve(SecurityDetailDto security) => Resolve(security, readLegs: true);
+
+    /// <summary>
+    /// Resolves the record-level terms and leaves <see cref="StructuredCashFlowTerms.Legs"/> null, for
+    /// callers that compare record terms and never project legs. It lets an amendment repair a stored
+    /// record whose legs <see cref="Resolve(SecurityDetailDto)"/> refuses.
+    /// </summary>
+    public static StructuredCashFlowTerms ResolveRecordTerms(SecurityDetailDto security) => Resolve(security, readLegs: false);
+
+    private static StructuredCashFlowTerms Resolve(SecurityDetailDto security, bool readLegs)
     {
         ArgumentNullException.ThrowIfNull(security);
 
@@ -93,9 +102,11 @@ public static class StructuredCashFlowTermsResolver
         // A financing trade (repo) declares its start and end dates as its issue and maturity.
         var assetClass = security.AssetClass;
         var descriptor = SecurityAssetClassCatalog.GetOrDefault(assetClass);
+        var maturity = SecurityTermReader.ReadDate(sources, Spellings(assetClass, SecurityCashFlowTermRole.Maturity));
+        var issue = SecurityTermReader.ReadDate(sources, Spellings(assetClass, SecurityCashFlowTermRole.Issue));
         return new StructuredCashFlowTerms(
-            MaturityDate: SecurityTermReader.ReadDate(sources, Spellings(assetClass, SecurityCashFlowTermRole.Maturity)),
-            IssueDate: SecurityTermReader.ReadDate(sources, Spellings(assetClass, SecurityCashFlowTermRole.Issue)),
+            MaturityDate: maturity,
+            IssueDate: issue,
             PrincipalFace: SecurityTermReader.ReadDecimal(sources, Spellings(assetClass, SecurityCashFlowTermRole.PrincipalFace)),
             CurrentFactor: SecurityTermReader.ReadDecimal(sources, Spellings(assetClass, SecurityCashFlowTermRole.CurrentFactor)),
             // Discount yield is not a contractual coupon: bills and discount paper pay principal
@@ -107,7 +118,8 @@ public static class StructuredCashFlowTermsResolver
             PaymentFrequency: SecurityTermReader.ReadString(sources, Spellings(assetClass, SecurityCashFlowTermRole.PaymentFrequency)),
             DayCountConvention: SecurityTermReader.ReadString(sources, Spellings(assetClass, SecurityCashFlowTermRole.DayCount)),
             FactorSchedule: schedules.FactorSchedule.Entries,
-            Legs: ReadLegs(sources) ?? ReadBondFloatingLeg(assetClass, sources, couponKind, rateUnit),
+            Legs: !readLegs ? null
+                : ReadLegs(assetClass, sources, issue, maturity) ?? ReadBondFloatingLeg(assetClass, sources, couponKind, rateUnit),
             PrincipalSchedule: schedules.PrincipalSchedule.IsPresent ? schedules.PrincipalSchedule.Entries : null,
             StepCouponSchedule: schedules.StepCouponSchedule.IsPresent ? schedules.StepCouponSchedule.Entries : null,
             InflationIndex: SecurityTermReader.ReadString(sources, Spellings(assetClass, SecurityCashFlowTermRole.InflationIndex)),
@@ -150,14 +162,16 @@ public static class StructuredCashFlowTermsResolver
 
         // An explicitly empty governed fixing schedule asserts no observations. Do not resurrect
         // lower-priority pass-through fixings, which would turn forecasts into observed rates.
-        IReadOnlyList<JsonElement> resets = [];
+        var reader = new SecurityLegScheduleReader();
+        StructuredCashFlowResetFixing[] resets = [];
         var hasDeclaredResets = false;
         foreach (var source in sources)
         {
-            if (LegResetScheduleAliases.Any(alias => SecurityTermReader.TryGetProperty(source, alias, out var value)
-                && value.ValueKind == JsonValueKind.Array))
+            if (reader.ReadRows(source, LegResetScheduleAliases, string.Empty) is not null)
             {
-                resets = ReadScheduleItems(source, LegResetScheduleAliases);
+                reader.ThrowIfInvalid();
+                resets = reader.ReadResets(source, string.Empty, LegResetScheduleAliases, ResetDateAliases, ResetFixingAliases);
+                reader.ThrowIfInvalid();
                 hasDeclaredResets = true;
                 break;
             }
@@ -174,11 +188,7 @@ public static class StructuredCashFlowTermsResolver
                 PaymentFrequency: SecurityTermReader.ReadString(sources, Spellings(assetClass, SecurityCashFlowTermRole.PaymentFrequency)),
                 DayCountConvention: SecurityTermReader.ReadString(sources, Spellings(assetClass, SecurityCashFlowTermRole.DayCount)),
                 ExchangesPrincipal: true,
-                ResetSchedule: resets.Select(static item => (
-                        Date: SecurityTermReader.ReadDate(item, ResetDateAliases),
-                        Rate: SecurityTermReader.ReadDecimal(item, ResetFixingAliases)))
-                    .Where(static item => item.Date.HasValue)
-                    .Select(static item => new StructuredCashFlowResetFixing(item.Date!.Value, item.Rate)).ToArray())
+                ResetSchedule: resets)
             {
                 CapRate = SecurityTermReader.ReadDecimal(sources, "capRate"),
                 FloorRate = SecurityTermReader.ReadDecimal(sources, "floorRate"),
@@ -193,46 +203,49 @@ public static class StructuredCashFlowTermsResolver
     private static string[] Spellings(string assetClass, SecurityCashFlowTermRole role)
         => SecurityCashFlowTermRoles.Spellings(assetClass, role);
 
-    private static IReadOnlyList<StructuredCashFlowLeg>? ReadLegs(IReadOnlyList<JsonElement> sources)
+    // A malformed leg or schedule row refuses the whole read. Skipping one would silently change the
+    // swap's economics; the write path has always refused the same rows.
+    private static IReadOnlyList<StructuredCashFlowLeg>? ReadLegs(
+        string assetClass, IReadOnlyList<JsonElement> sources, DateOnly? issue, DateOnly? maturity)
     {
+        // Only a swap is written with the rule that notional steps fall within its life.
+        var isSwap = SecurityAssetClassCatalog.GetOrDefault(assetClass).CashFlowBehavior == SecurityCashFlowBehavior.SwapLegs;
+        var reader = new SecurityLegScheduleReader();
         foreach (var source in sources)
         {
             foreach (var alias in LegContainerAliases)
             {
-                if (!SecurityTermReader.TryGetProperty(source, alias, out var array) || array.ValueKind != JsonValueKind.Array)
+                // Only the swap write path defines this member. Elsewhere it can be an unrelated text field.
+                if (!isSwap && SecurityTermReader.TryGetProperty(source, alias, out var declared)
+                    && declared.ValueKind != JsonValueKind.Array)
                 {
                     continue;
                 }
 
-                var legs = new List<StructuredCashFlowLeg>();
-                var ordinal = 0;
-                foreach (var item in array.EnumerateArray())
+                var rows = reader.ReadRows(source, [alias], string.Empty);
+                reader.ThrowIfInvalid();
+                if (rows is not { Count: > 0 })
                 {
-                    ordinal++;
-                    if (item.ValueKind != JsonValueKind.Object)
-                    {
-                        continue;
-                    }
-
-                    legs.Add(ReadLeg(item, ordinal));
+                    continue;
                 }
 
-                if (legs.Count > 0)
-                {
-                    // First container that yields usable rows wins, mirroring alias priority.
-                    return legs;
-                }
+                // First container that declares rows wins, mirroring alias priority.
+                var legs = rows.Select((row, index) => ReadLeg(
+                    reader, row.Row, row.Path, index + 1, isSwap ? issue : null, isSwap ? maturity : null)).ToArray();
+                reader.ThrowIfInvalid();
+                return legs;
             }
         }
 
         return null;
     }
 
-    private static StructuredCashFlowLeg ReadLeg(JsonElement leg, int ordinal)
+    private static StructuredCashFlowLeg ReadLeg(
+        SecurityLegScheduleReader reader, JsonElement leg, string path, int ordinal, DateOnly? firstStep, DateOnly? lastStep)
     {
         var rateKindToken = SecurityTermReader.ReadString(leg, LegRateKindAliases);
         var directionToken = SecurityTermReader.ReadString(leg, LegDirectionAliases);
-        var fixedRate = SecurityTermReader.ReadDecimal(leg, LegFixedRateAliases);
+        var fixedRate = reader.ReadOptionalDecimal(leg, path, LegFixedRateAliases);
         var indexName = SecurityTermReader.ReadString(leg, LegIndexAliases);
 
         return new StructuredCashFlowLeg(
@@ -241,39 +254,18 @@ public static class StructuredCashFlowTermsResolver
             Direction: ResolveDirection(directionToken) ?? ResolveDirection(rateKindToken),
             FixedRate: fixedRate,
             IndexName: indexName,
-            SpreadBps: SecurityTermReader.ReadDecimal(leg, LegSpreadBpsAliases),
-            CurrentIndexRate: SecurityTermReader.ReadDecimal(leg, LegCurrentIndexRateAliases),
-            Notional: SecurityTermReader.ReadDecimal(leg, LegNotionalAliases),
+            SpreadBps: reader.ReadOptionalDecimal(leg, path, LegSpreadBpsAliases),
+            CurrentIndexRate: reader.ReadOptionalDecimal(leg, path, LegCurrentIndexRateAliases),
+            Notional: reader.ReadOptionalDecimal(leg, path, LegNotionalAliases, mustBePositive: true),
             PaymentFrequency: SecurityTermReader.ReadString(leg, LegPaymentFrequencyAliases),
             DayCountConvention: SecurityTermReader.ReadString(leg, LegDayCountAliases),
-            ExchangesPrincipal: ReadBoolean(leg, LegPrincipalExchangeAliases),
-            NotionalSchedule: ReadScheduleItems(leg, LegNotionalScheduleAliases)
-                .Select(static item => (Date: SecurityTermReader.ReadDate(item, NotionalStepDateAliases), Notional: SecurityTermReader.ReadDecimal(item, NotionalStepAmountAliases)))
-                .Where(static step => step.Date is not null && step.Notional is > 0m)
-                .Select(static step => new StructuredCashFlowNotionalStep(step.Date!.Value, step.Notional!.Value))
-                .ToArray(),
-            ResetSchedule: ReadScheduleItems(leg, LegResetScheduleAliases)
-                .Select(static item => (Date: SecurityTermReader.ReadDate(item, ResetDateAliases), Fixing: SecurityTermReader.ReadDecimal(item, ResetFixingAliases)))
-                .Where(static entry => entry.Date is not null)
-                .Select(static entry => new StructuredCashFlowResetFixing(entry.Date!.Value, entry.Fixing))
-                .ToArray())
+            ExchangesPrincipal: reader.ReadOptionalBoolean(leg, path, LegPrincipalExchangeAliases),
+            NotionalSchedule: reader.ReadNotionalSteps(
+                leg, path, LegNotionalScheduleAliases, NotionalStepDateAliases, NotionalStepAmountAliases, firstStep, lastStep),
+            ResetSchedule: reader.ReadResets(leg, path, LegResetScheduleAliases, ResetDateAliases, ResetFixingAliases))
         {
             Currency = SecurityTermReader.ReadString(leg, LegCurrencyAliases)
         };
-    }
-
-    // Read-side tolerance: an entry that cannot be typed is skipped (the write path refuses it).
-    private static IReadOnlyList<JsonElement> ReadScheduleItems(JsonElement leg, string[] aliases)
-    {
-        foreach (var alias in aliases)
-        {
-            if (SecurityTermReader.TryGetProperty(leg, alias, out var value) && value.ValueKind == JsonValueKind.Array)
-            {
-                return value.EnumerateArray().Where(static item => item.ValueKind == JsonValueKind.Object).ToArray();
-            }
-        }
-
-        return [];
     }
 
     private static CashFlowLegRateKind ResolveRateKind(string? token, decimal? fixedRate, string? indexName)
@@ -314,29 +306,6 @@ public static class StructuredCashFlowTermsResolver
         }
 
         return normalized.Contains("REC", StringComparison.Ordinal) ? CashFlowLegDirection.Receive : null;
-    }
-
-    private static bool ReadBoolean(JsonElement source, string[] propertyNames)
-    {
-        foreach (var propertyName in propertyNames)
-        {
-            if (!SecurityTermReader.TryGetProperty(source, propertyName, out var property))
-            {
-                continue;
-            }
-
-            if (property.ValueKind is JsonValueKind.True or JsonValueKind.False)
-            {
-                return property.GetBoolean();
-            }
-
-            if (property.ValueKind == JsonValueKind.String && bool.TryParse(property.GetString(), out var parsed))
-            {
-                return parsed;
-            }
-        }
-
-        return false;
     }
 
     /// <summary>

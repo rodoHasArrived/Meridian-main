@@ -24,6 +24,9 @@ public sealed partial class StatementMatchingEngine
     private const string TransactionBreakRuleId = "statement-transaction-break-v1";
     private const int MaxTransactionSplitLegs = 4;
 
+    /// <summary>Quantity agrees, but no FX rate allowed the stated market value to be compared.</summary>
+    internal const string PositionValueUnavailableBreakCode = "POSITION_MARKET_VALUE_UNAVAILABLE";
+
     public StatementMatchingResult Run(StatementMatchingRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -55,6 +58,7 @@ public sealed partial class StatementMatchingEngine
             PositionIdentityPartition,
             (statement, internalPosition) => SamePositionIdentity(statement, internalPosition)
                 && statement.Quantity == internalPosition.Quantity
+                && (request.AcceptUncomparedMarketValue || statement.MarketValueNotCompared is null)
                 && OptionalMarketValueEquals(statement.MarketValue, internalPosition.MarketValue)
                 && (tolerance.Rules is null || OptionalPriceEquals(PositionPrice(statement), PositionPrice(internalPosition))),
             static (_, _) => 0m,
@@ -83,6 +87,7 @@ public sealed partial class StatementMatchingEngine
                 PositionIdentityPartition,
                 PositionIdentityPartition,
                 (statement, internalPosition) => SamePositionIdentity(statement, internalPosition)
+                    && (request.AcceptUncomparedMarketValue || statement.MarketValueNotCompared is null)
                     && Abs(statement.Quantity - internalPosition.Quantity) <= tolerance.PositionQuantity
                     && OptionalMarketValueWithinTolerance(statement.MarketValue, internalPosition.MarketValue, tolerance.PositionMarketValue),
                 static (statement, internalPosition) => PositionVariance(statement, internalPosition).LargestAbsoluteAmount,
@@ -107,15 +112,27 @@ public sealed partial class StatementMatchingEngine
             static internalPosition => Partition(internalPosition.Account, internalPosition.SecurityId),
             (statement, internalPosition) => SameText(statement.Account, internalPosition.Account) && SameText(statement.SecurityId, internalPosition.SecurityId),
             (statement, internalPosition) => PositionVariance(statement, internalPosition).LargestAbsoluteAmount + Math.Abs(statement.AsOfDate.DayNumber - internalPosition.AsOfDate.DayNumber),
-            (statement, internalPosition) => CreatePositionResult(
-                statement,
-                internalPosition,
-                StatementMatchTier.Candidate,
-                0.55m,
-                [PositionCandidateRuleId],
-                PositionVariance(statement, internalPosition),
-                new StatementMatchTolerance(tolerance.PositionQuantity, StatementMarketValueTolerance(statement, internalPosition, tolerance)),
-                "Position candidate shares account and security but requires operator review for date or amount variance."),
+            (statement, internalPosition) =>
+            {
+                // Everything comparable agrees; only the unavailable value keeps this from being accepted.
+                var valueUnavailable = !request.AcceptUncomparedMarketValue
+                    && statement.MarketValueNotCompared is not null
+                    && SamePositionIdentity(statement, internalPosition)
+                    && Abs(statement.Quantity - internalPosition.Quantity) <= tolerance.PositionQuantity;
+                return CreatePositionResult(
+                    statement,
+                    internalPosition,
+                    StatementMatchTier.Candidate,
+                    0.55m,
+                    [PositionCandidateRuleId],
+                    PositionVariance(statement, internalPosition),
+                    new StatementMatchTolerance(tolerance.PositionQuantity, StatementMarketValueTolerance(statement, internalPosition, tolerance)),
+                    valueUnavailable
+                        ? "Position candidate agrees on account, security, as-of date, and quantity, but requires operator review because its market value could not be compared."
+                        : "Position candidate shares account and security but requires operator review for date or amount variance.")
+                with
+                { BreakCode = valueUnavailable ? PositionValueUnavailableBreakCode : null };
+            },
             results);
 
         AddUnmatchedPositions(request.StatementPositions, request.InternalPositions, matchedStatements, matchedInternal, tolerance, results);
@@ -887,6 +904,12 @@ public sealed record StatementMatchingRequest(
     /// <summary>The authorized inclusive trade-date window of the retained statement run.</summary>
     public DateOnly? StatementPeriodStart { get; init; }
     public DateOnly? StatementPeriodEnd { get; init; }
+
+    /// <summary>
+    /// Reproduces matcher revisions before v5, which accepted a position on quantity alone when its
+    /// market value had no FX rate. Only replay of evidence retained by those revisions sets it.
+    /// </summary>
+    internal bool AcceptUncomparedMarketValue { get; init; }
 }
 
 public sealed record StatementMatchingToleranceProfile(
@@ -923,8 +946,12 @@ public sealed record NormalizedStatementPosition(
     /// <summary>Unit price in the same currency as the monetary amount, when explicitly available.</summary>
     public decimal? Price { get; init; }
 
-    /// <summary>Why a stated market value could not be normalized for comparison; evidence only, never a match input.</summary>
+    /// <summary>
+    /// Why a stated market value could not be normalized for comparison. Such a position can only be a
+    /// candidate: agreement on quantity alone is not enough to accept it.
+    /// </summary>
     internal string? MarketValueNotCompared { get; init; }
+    internal Meridian.Contracts.Reconciliation.StatementFxConversion? FxConversion { get; init; }
 
     string IStatementMatchItem.MatchId => PositionId;
 }
@@ -940,6 +967,7 @@ public sealed record NormalizedStatementCashBalance(
 {
     internal string? ComparisonCurrency { get; init; }
 
+    internal Meridian.Contracts.Reconciliation.StatementFxConversion? FxConversion { get; init; }
     string IStatementMatchItem.MatchId => CashBalanceId;
 }
 
@@ -959,6 +987,7 @@ public sealed record NormalizedStatementTransaction(
     /// <summary>Unit price in the same currency as the monetary amount, when explicitly available.</summary>
     public decimal? Price { get; init; }
 
+    internal Meridian.Contracts.Reconciliation.StatementFxConversion? FxConversion { get; init; }
     string IStatementMatchItem.MatchId => TransactionId;
 }
 
@@ -995,6 +1024,7 @@ public sealed record InternalCashBalance(
 {
     internal string? ComparisonCurrency { get; init; }
 
+    internal Meridian.Contracts.Reconciliation.StatementFxConversion? FxConversion { get; init; }
     string IStatementMatchItem.MatchId => CashBalanceId;
 }
 
@@ -1016,6 +1046,7 @@ public sealed record InternalLedgerTransaction(
 
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyList<Guid> LedgerEntryIds { get; init; } = [];
+    internal Meridian.Contracts.Reconciliation.StatementFxConversion? FxConversion { get; init; }
     string IStatementMatchItem.MatchId => TransactionId;
 }
 

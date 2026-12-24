@@ -22,7 +22,9 @@ public static class StrategyDecisionTriggers
 /// </summary>
 /// <param name="Source">The provider that supplied it; null when it did not say.</param>
 /// <param name="Sequence">The provider sequence number; null when there is none.</param>
-/// <param name="ContentSha256">SHA-256 of the observation's payload as JSON.</param>
+/// <param name="ContentSha256">
+/// SHA-256 of the observation's payload as JSON, without the canonical trade conditions storage adds.
+/// </param>
 public sealed record StrategyDecisionData(string? Source, long? Sequence, string ContentSha256);
 
 /// <summary>
