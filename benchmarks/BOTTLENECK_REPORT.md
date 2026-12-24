@@ -51,6 +51,41 @@ path before promoting it to the production `MemoryMappedJsonlReader`.
 
 ---
 
+## Durable Live Pipeline (2026-12-24)
+
+**Scope:** queue → WAL → data files → dedup commit, as the live host composes it. The benchmarks above stop
+at memory; `EndToEndPipelineBenchmarks` implies about 557,000 events/s where the host sustained 5,300.
+
+| Finding | Cause | Fix |
+|---|---|---|
+| Ingest slowed as the day went on: 231 events/s for a symbol with a 150 MB day file | The default profile forced gzip, and a compressed append replaces the whole file | Files are written plain while their period is open and gzipped after it closes. `"Compress": false` now wins over the profile |
+| 15,719 data-file flushes for 50,000 events | Every batch flushed each file it touched, although its WAL records were already on disk | Batches share a checkpoint each second or 20,000 events: data, identities, then WAL commit. Recovery asks the sink which replayed events it already holds |
+| Each paper fill replayed the whole session | The book was rebuilt from every fill to add one | A fill that sorts last is applied to a copy one fill behind. Others, and fills 256, 512, 1,024 and so on, still replay everything |
+| Order admission read the whole execution journal | Linear scans under the journal gate | Indexed by scope, account and order |
+
+| Measurement | Before | After |
+|---|---:|---:|
+| Default configuration, 50 symbols | 5,250–5,480/s | 34,400–36,000/s |
+| One symbol, 150 MB day file | 231–234/s | 13,600/s |
+| Publish to on-disk log at 3,000/s, p99 | 242.7 ms | 0.94 ms |
+| 50,000/s burst of 150,000 events, dropped | 52% | 0% |
+| Paper fill 501–600 of a session, p50 | 35.1 ms | 4.6 ms |
+
+`DurablePipelineProbe` (`--durable-pipeline`) runs in the `Pipeline Budget Benchmark` workflow and fails on
+more than 0.02 data-file flushes per event, on a 150 MB day file running at under half the speed of an
+empty one, or below 2,000 events/s. Method, crash check and limits:
+[results/durable-pipeline-2026-12-24](results/durable-pipeline-2026-12-24/README.md).
+
+**Still open, not changed here.**
+- A composite sink, for example with Parquet enabled, still flushes every batch: Parquet cannot yet say
+  which events it holds after a crash.
+- Paper fill, acknowledgement and settlement logs are still copied on every append, because they refuse a
+  damaged line and an in-place append can leave one after a crash.
+- An accepted order still makes about six journal and audit flushes, one inside the pre-trade gate.
+- Stored-data queries still find files by listing directories and parse each file from its start.
+
+---
+
 ## Backtest Replay and Ledger Account Reads (2026-12-07)
 
 `RetainedEvidenceReplayBenchmarks.Replay` replays daily bars for 10 symbols with a strategy that trades
@@ -924,7 +959,11 @@ _currentWalFile.Flush(flushToDisk: true);  // synchronous fsync!
 for milliseconds to hundreds of milliseconds. Called while holding `_writeLock`, so all
 concurrent WAL writers are blocked. In `EveryWrite` sync mode, this fires on every event.
 
-**Fix:** Use `await _currentWalFile.FlushAsync(ct)` or batch fsync more aggressively.
+**Status (2026-12-24): withdrawn.** `FlushAsync` does not force data to disk, so it is not a
+substitute in `EveryWrite` mode, whose callers acknowledge orders and postings on the strength of the
+flush. The live pipeline uses `BatchedSync`, which opens the segment write-through and therefore needs no
+fsync. Dropping write-through from `EveryWrite` segments, which also fsync, was tried and reverted: it
+made no measurable difference (0.133 ms against 0.152 ms per append at p50).
 
 ---
 
