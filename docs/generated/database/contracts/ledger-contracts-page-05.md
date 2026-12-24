@@ -351,6 +351,7 @@ classDiagram
         +decimal? HighWaterMark
         +DateOnly? HighWaterMarkDate
         +decimal? HurdleAmount
+        +DateOnly? OpeningBalanceDate
         +decimal? RatePercent
         +decimal? YearBasisDays
     }
