@@ -292,7 +292,7 @@ describe("accounting-screen reconciliation view model", () => {
           runId: "statement-run-1",
           importId: "import-1",
           startedAtUtc: "2026-05-01T00:00:00Z",
-          completedAtUtc: null,
+          completedAtUtc: "",
           positionMatches: 0,
           cashMatches: 0,
           transactionMatches: 0,
