@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ChartCard, DivergingBars, divergingBarsHeight } from "@/components/charts";
 import { FinancialValue } from "@/components/meridian/financial-value";
@@ -7,10 +7,11 @@ import { AsOfText } from "@/components/ui/as-of-text";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ErrorNotice } from "@/components/ui/error-notice";
 import { Input } from "@/components/ui/input";
 import { TechnicalDetails } from "@/components/ui/technical-details";
-import { compareHoldingsScenarioSince, keepHoldingsScenario, listHoldingsScenarioRecords, readHoldingsScenarioRecord } from "@/lib/api/holdings-scenario.api";
+import { compareHoldingsScenarioSince, deleteHoldingsScenarioRecord, keepHoldingsScenario, listHoldingsScenarioRecords, readHoldingsScenarioRecord } from "@/lib/api/holdings-scenario.api";
 import { formatAmountWithCode, formatNumber, formatPercent } from "@/lib/format";
 import { choicesHrefForRecord } from "@/screens/portfolio-choices.form";
 import { ScenarioResult } from "@/screens/portfolio-scenario-result";
@@ -148,6 +149,11 @@ export function PortfolioKeptScenarios({ shown, latest, onReuse }: {
   const [busy, setBusy] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [note, setNote] = useState("");
+  const titleId = useId();
+  const descriptionId = useId();
+  const [doomed, setDoomed] = useState<HoldingsScenarioRecordSummary | null>(null);
+  // Starting another action would cancel one that changes what is kept, and hide how it ended.
+  const locked = busy === "keep" || busy === "delete";
   const listing = useRef<AbortController | null>(null);
   const action = useRef<AbortController | null>(null);
 
@@ -166,6 +172,7 @@ export function PortfolioKeptScenarios({ shown, latest, onReuse }: {
     setList(null);
     setListError(null);
     setOpened(null);
+    setDoomed(null);
     setError(null);
     setBusy(null);
     return () => {
@@ -213,6 +220,14 @@ export function PortfolioKeptScenarios({ shown, latest, onReuse }: {
   const compare = (row: HoldingsScenarioRecordSummary) =>
     run(`since:${row.recordId}`, options => compareHoldingsScenarioSince(row.recordId, fundAccountId, options), value => setOpened({ kind: "since", value }));
 
+  function remove(row: HoldingsScenarioRecordSummary) {
+    setDoomed(null);
+    run("delete", options => deleteHoldingsScenarioRecord(row.recordId, fundAccountId, options), () => {
+      setOpened(current => current?.value.recordId === row.recordId ? null : current);
+      load();
+    });
+  }
+
   return (
     <section aria-label="Kept scenarios" className="grid min-w-0 gap-3 border-t pt-4">
       <h3 className="text-sm font-semibold">Kept scenarios</h3>
@@ -221,7 +236,7 @@ export function PortfolioKeptScenarios({ shown, latest, onReuse }: {
           <label className="grid gap-1 text-sm">Name<Input value={name} maxLength={80} autoComplete="off" onChange={event => setName(event.target.value)} /></label>
           <label className="grid gap-1 text-sm">Why you are keeping it (optional)<Input value={note} maxLength={500} autoComplete="off" onChange={event => setNote(event.target.value)} /></label>
           <Button type="submit" size="sm" variant="outline" busy={busy === "keep"} busyLabel="Keeping…" disabled={!name.trim()}>Keep this scenario</Button>
-          <p className="text-xs text-muted-foreground sm:col-span-3">Prices are read again when you keep it, so the kept figures can differ slightly from those above. The holdings and prices used are kept with it, and it cannot be changed or deleted here.</p>
+          <p className="text-xs text-muted-foreground sm:col-span-3">Prices are read again when you keep it, so the kept figures can differ slightly from those above. The holdings and prices used are kept with it. It cannot be changed later, only deleted.</p>
         </form>
       ) : null}
       {listError ? <ErrorNotice error={listError} title="Kept scenarios could not be listed." onRetry={load} /> : null}
@@ -239,10 +254,11 @@ export function PortfolioKeptScenarios({ shown, latest, onReuse }: {
               ) },
               { id: "actions", label: "", srLabel: "Actions", render: row => (
                 <div className="flex flex-wrap gap-2">
-                  <Button type="button" size="sm" variant="outline" aria-label={`Open ${row.name}`} busy={busy === `open:${row.recordId}`} busyLabel="Opening…" disabled={busy === "keep"} onClick={() => open(row)}>Open</Button>
-                  <Button type="button" size="sm" variant="outline" aria-label={`Compare ${row.name} with today`} busy={busy === `since:${row.recordId}`} busyLabel="Comparing…" disabled={busy === "keep"} onClick={() => compare(row)}>Compare with today</Button>
+                  <Button type="button" size="sm" variant="outline" aria-label={`Open ${row.name}`} busy={busy === `open:${row.recordId}`} busyLabel="Opening…" disabled={locked} onClick={() => open(row)}>Open</Button>
+                  <Button type="button" size="sm" variant="outline" aria-label={`Compare ${row.name} with today`} busy={busy === `since:${row.recordId}`} busyLabel="Comparing…" disabled={locked} onClick={() => compare(row)}>Compare with today</Button>
                   <Button type="button" size="sm" variant="ghost" aria-label={`Run ${row.name} on today's holdings`} onClick={() => onReuse(row.assumptions)}>Run again</Button>
                   <Button asChild size="sm" variant="ghost"><Link to={choicesHrefForRecord(row, fundAccountId)} aria-label={`Try trades on ${row.name}`}>Try trades</Link></Button>
+                  <Button type="button" size="sm" variant="ghost" aria-label={`Delete ${row.name}`} disabled={locked} onClick={() => setDoomed(row)}>Delete</Button>
                 </div>
               ) }
             ]} />
@@ -255,6 +271,22 @@ export function PortfolioKeptScenarios({ shown, latest, onReuse }: {
         </>
       ) : null}
       {error ? <ErrorNotice error={error} title="That did not work." /> : null}
+      <Dialog open={doomed !== null} onOpenChange={next => { if (!next) setDoomed(null); }}>
+        {doomed ? (
+          <DialogContent className="max-w-md" aria-labelledby={titleId} aria-describedby={descriptionId}>
+            <DialogHeader>
+              <DialogTitle id={titleId}>Delete {doomed.name}?</DialogTitle>
+              <DialogDescription id={descriptionId}>
+                It is deleted for everyone who can view this portfolio, with the holdings and prices kept in it. This cannot be undone. Your actual holdings are not affected.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="mt-4 flex justify-end gap-2">
+              <Button type="button" variant="outline" onClick={() => setDoomed(null)}>Cancel</Button>
+              <Button type="button" variant="destructive" onClick={() => remove(doomed)}>Delete for good</Button>
+            </div>
+          </DialogContent>
+        ) : null}
+      </Dialog>
       {opened?.kind === "record" ? <KeptResult record={opened.value} /> : null}
       {opened?.kind === "since" ? <Since since={opened.value} /> : null}
     </section>

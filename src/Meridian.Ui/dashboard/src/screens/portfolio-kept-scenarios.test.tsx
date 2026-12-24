@@ -2,18 +2,19 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { axe } from "jest-axe";
 import { MemoryRouter, useNavigate } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { compareHoldingsScenarioSince, evaluateHoldingsScenario, keepHoldingsScenario, listHoldingsScenarioRecords, readHoldingsScenarioRecord } from "@/lib/api/holdings-scenario.api";
+import { compareHoldingsScenarioSince, deleteHoldingsScenarioRecord, evaluateHoldingsScenario, keepHoldingsScenario, listHoldingsScenarioRecords, readHoldingsScenarioRecord } from "@/lib/api/holdings-scenario.api";
 import { describeAssumptions } from "@/screens/portfolio-kept-scenarios";
 import { PortfolioScenarioPanel } from "@/screens/portfolio-scenario";
 import type { HoldingsScenario, HoldingsScenarioMeasure, HoldingsScenarioRecord, HoldingsScenarioRecordSummary, HoldingsScenarioRequest, HoldingsScenarioSince } from "@/types/holdings-scenario";
 
 vi.mock("@/lib/api/holdings-scenario.api", () => ({
-  evaluateHoldingsScenario: vi.fn(), keepHoldingsScenario: vi.fn(), listHoldingsScenarioRecords: vi.fn(), readHoldingsScenarioRecord: vi.fn(), compareHoldingsScenarioSince: vi.fn(), compareHoldingsChoices: vi.fn()
+  evaluateHoldingsScenario: vi.fn(), keepHoldingsScenario: vi.fn(), listHoldingsScenarioRecords: vi.fn(), readHoldingsScenarioRecord: vi.fn(), compareHoldingsScenarioSince: vi.fn(), deleteHoldingsScenarioRecord: vi.fn(), compareHoldingsChoices: vi.fn()
 }));
 const evaluate = vi.mocked(evaluateHoldingsScenario);
 const keep = vi.mocked(keepHoldingsScenario);
 const list = vi.mocked(listHoldingsScenarioRecords);
 const read = vi.mocked(readHoldingsScenarioRecord);
+const erase = vi.mocked(deleteHoldingsScenarioRecord);
 const since = vi.mocked(compareHoldingsScenarioSince);
 
 const ID = "a".repeat(32);
@@ -102,6 +103,35 @@ describe("kept scenarios", () => {
     expect(screen.getByRole("button", { name: "Compare Before earnings with today" })).toBeDisabled();
     finish(record);
     await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+  });
+
+  it("deletes one only after it is confirmed, and closes it if it was open", async () => {
+    erase.mockResolvedValue(null);
+    open("/portfolio?fundAccountId=abc");
+    fireEvent.click(await screen.findByRole("button", { name: "Open Before earnings" }));
+    await screen.findByRole("region", { name: "Before earnings as kept" });
+    fireEvent.click(screen.getByRole("button", { name: "Delete Before earnings" }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete Before earnings?" });
+    expect(dialog).toHaveTextContent("This cannot be undone");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(erase).not.toHaveBeenCalled();
+
+    list.mockResolvedValue({ records: [], unreadable: 0, notShown: 0 });
+    fireEvent.click(screen.getByRole("button", { name: "Delete Before earnings" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete for good" }));
+    expect(await screen.findByText(/None kept for this account yet/)).toBeInTheDocument();
+    expect(erase).toHaveBeenCalledExactlyOnceWith(ID, "abc", expect.anything());
+    expect(screen.queryByRole("region", { name: "Before earnings as kept" })).not.toBeInTheDocument();
+  });
+
+  it("says when a scenario could not be deleted and keeps it listed", async () => {
+    erase.mockRejectedValue(new Error("The host is unavailable."));
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: "Delete Before earnings" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete for good" }));
+    expect(await screen.findByText("That did not work.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open Before earnings" })).toBeInTheDocument();
   });
 
   it("reopens one, runs it again on today's holdings and links to trades on it", async () => {

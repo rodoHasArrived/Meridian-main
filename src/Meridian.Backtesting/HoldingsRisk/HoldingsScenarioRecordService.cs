@@ -36,7 +36,8 @@ public sealed class HoldingsScenarioConflictException(string message) : InvalidO
 
 /// <summary>
 /// Keeps scenarios with everything they read, and answers what changed since. Records are analysis
-/// only: they hold copies, nothing reads them as positions or balances, and none is ever rewritten.
+/// only: they hold copies, nothing reads them as positions or balances, and none is ever rewritten. One
+/// can be deleted, because no other record or control depends on it.
 /// </summary>
 /// <remarks>
 /// Each account has its own directory and a record is looked up only in the caller's, so an id from
@@ -102,6 +103,9 @@ public sealed class HoldingsScenarioRecordService(HoldingsScenarioService scenar
     /// <exception cref="InvalidDataException">It is damaged, was edited, or has a format this version cannot read.</exception>
     public async Task<HoldingsScenarioRecordDto?> GetAsync(Guid? fundAccountId, string recordId, CancellationToken ct = default) =>
         (await ReadAsync(fundAccountId, recordId, ct).ConfigureAwait(false))?.Record;
+
+    /// <summary>Deletes a record for good, damaged or not. False when this account has none with that id.</summary>
+    public Task<bool> DeleteAsync(Guid? fundAccountId, string recordId, CancellationToken ct = default) => Store(fundAccountId).DeleteAsync(recordId, ct);
 
     /// <summary>What the kept assumptions would do to <paramref name="book"/>, and why that differs. Null when there is no such record.</summary>
     /// <exception cref="InvalidDataException">The record cannot be relied on; see <see cref="GetAsync"/>.</exception>

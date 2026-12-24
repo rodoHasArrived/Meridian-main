@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Meridian.Ui.Shared.Endpoints;
 
@@ -65,6 +66,26 @@ public static partial class WorkstationEndpoints
         .ProducesProblem(404)
         .ProducesProblem(409)
         .ProducesProblem(422)
+        .ProducesProblem(503);
+
+        portfolioGroup.MapDelete(PortfolioSubroute(UiApiRoutes.PortfolioScenarioRecordById), (
+            string recordId, HttpContext context, CancellationToken ct) => WithScenarioRecordsAsync(context, async (records, scope, _) =>
+        {
+            if (!await records.DeleteAsync(scope.FundAccountId, recordId, ct).ConfigureAwait(false))
+                return NoScenarioRecord();
+            context.RequestServices.GetService<ILoggerFactory>()?.CreateLogger("Meridian.HoldingsScenarioRecords")
+                .LogInformation("Kept holdings scenario {RecordId} of account {FundAccountId} deleted by {Actor}", recordId, scope.FundAccountId, ResolveCurrentActor(context));
+            return Results.NoContent();
+        }))
+        .WithName("DeletePortfolioScenarioRecord")
+        .WithDescription("Deletes one kept scenario for good. It removes analysis only; no order, position, balance or risk limit is changed.")
+        .RequirePermission(UserPermission.ViewTrades)
+        .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+        .Produces(204)
+        .ProducesProblem(400)
+        .Produces(403)
+        .ProducesProblem(404)
+        .ProducesProblem(409)
         .ProducesProblem(503);
 
         portfolioGroup.MapPost(PortfolioSubroute(UiApiRoutes.PortfolioScenarioRecordSince), (

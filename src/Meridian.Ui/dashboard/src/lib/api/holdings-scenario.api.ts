@@ -1,6 +1,6 @@
 // Client for holdings scenarios, kept ones and choices side by side. They describe the caller's own
 // holdings, so none of these falls back to development fixtures.
-import { apiGetJson, apiPostJson, type ApiRequestOptions } from "@/lib/api/http-client";
+import { apiGetJson, apiPostJson, deleteJson, type ApiRequestOptions } from "@/lib/api/http-client";
 import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
 import type { HoldingsChoices, HoldingsChoicesRequest } from "@/types/holdings-choices";
 import type { HoldingsScenario, HoldingsScenarioRecord, HoldingsScenarioRecordList, HoldingsScenarioRequest, HoldingsScenarioSince } from "@/types/holdings-scenario";
@@ -25,6 +25,11 @@ export function listHoldingsScenarioRecords(fundAccountId: string | null, option
 
 export function readHoldingsScenarioRecord(recordId: string, fundAccountId: string | null, options: ApiRequestOptions = {}) {
   return apiGetJson<HoldingsScenarioRecord>(scoped(recordRoute(UI_API_ROUTES.PortfolioScenarioRecordById, recordId), fundAccountId), live(options));
+}
+
+/** Deletes it for good; nothing else depends on it. */
+export function deleteHoldingsScenarioRecord(recordId: string, fundAccountId: string | null, options: ApiRequestOptions = {}) {
+  return deleteJson<null>(scoped(recordRoute(UI_API_ROUTES.PortfolioScenarioRecordById, recordId), fundAccountId), live(options));
 }
 
 export function compareHoldingsScenarioSince(recordId: string, fundAccountId: string | null, options: ApiRequestOptions = {}) {

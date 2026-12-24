@@ -94,7 +94,7 @@ Effort: S days, M one to two weeks, L longer. **Built** items are in this change
 | 20 | Stress a missed coupon and its effect on cash | Treasurer | M | Later; receipt stress covers the declared case |
 | 21 | Carry a kept scenario into a report as labelled evidence | Reporter | M | Later; reporting must accept hypotheticals |
 | 22 | Read exercise style and deliverable from the Security Master | Options trader | S | Next |
-| 23 | Delete or expire kept scenarios under a retention rule | Administrator | S | Next; needs a decision |
+| 23 | Delete a kept scenario | Portfolio manager | S | **Built**, by the owner's decision. Nothing expires on its own |
 | 24 | Expose kept scenarios to MCP clients, read only | Researcher | S | Later |
 | 25 | Recommend the best choice | Everyone | M | Reject: it needs probabilities nobody has |
 | 26 | Block orders when a kept loss is exceeded | Risk reviewer | M | Reject: a hypothetical is not a control |
@@ -119,7 +119,7 @@ Effort: S days, M one to two weeks, L longer. **Built** items are in this change
 
 ## Limits and open questions
 
-- Kept scenarios cannot be deleted. Who may, and after how long, is a decision for the owner (23).
+- Anyone who can view a portfolio's trades can keep and delete its scenarios. There is no limit on how many.
 - The digest shows damage or an edit. Someone who can write the file could also rewrite the digest.
 - A record is found under the scope it was kept in. Whole-book records are not shown once the host is linked to
   a broker account, and return if it is unlinked.

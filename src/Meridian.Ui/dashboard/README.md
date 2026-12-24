@@ -1059,7 +1059,7 @@ Portfolio → **What could these holdings lose?** (`portfolio-risk-studies.tsx`)
 a time: the loss study, the period replay, the scenario and trades side by side. The `riskStudy` query key, or a link to a
 study's section, says which. Hidden studies keep their inputs and send no request.
 
-Under the scenario, `portfolio-kept-scenarios.tsx` keeps a result and lists, reopens and compares kept ones
+Under the scenario, `portfolio-kept-scenarios.tsx` keeps a result and lists, reopens, compares and deletes kept ones
 (`/api/portfolio/scenario/records`). It clears when the account changes. `portfolio-choices.tsx` posts to
 `POST /api/portfolio/scenario/choices`; its rows live as one JSON value in the `choicesInputs` query key,
 and an address that cannot be read whole is ignored. See the

@@ -75,6 +75,10 @@ public sealed partial class WorkstationEndpointsTests
             today.Choices.Single().Changes.Should().Equal(-43_000m);
             today.Choices.Single().CashAfter.Should().Be(-100_000m, "the test book has 100,000 in cash and 2,000 shares cost 200,000");
             (await ChoicesAsync(record.RecordId)).DoingNothing!.Changes.Should().Equal(-4_000m);
+
+            (await client.DeleteAsync($"{ScenarioRecordsRoute}/{record.RecordId}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+            (await client.DeleteAsync($"{ScenarioRecordsRoute}/{record.RecordId}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+            (await client.GetAsync($"{ScenarioRecordsRoute}/{record.RecordId}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
             more.Positions["AAPL"].Quantity.Should().Be(150);
         }
         finally
@@ -106,6 +110,7 @@ public sealed partial class WorkstationEndpointsTests
             (await client.GetAsync(ScenarioRecordsRoute + other)).StatusCode.Should().Be(HttpStatusCode.Conflict);
             (await client.GetAsync(missing + other)).StatusCode.Should().Be(HttpStatusCode.Conflict);
             (await client.PostAsJsonAsync(ScenarioChoicesRoute + other, fall, ServerJsonOptions)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+            (await client.DeleteAsync(missing + other)).StatusCode.Should().Be(HttpStatusCode.Conflict);
             (await client.GetAsync(missing)).StatusCode.Should().Be(HttpStatusCode.NotFound);
             (await client.PostAsync($"{missing}/since", null)).StatusCode.Should().Be(HttpStatusCode.NotFound);
             (await client.PostAsJsonAsync(ScenarioChoicesRoute, fall with { RecordId = "../x" }, ServerJsonOptions)).StatusCode.Should().Be(HttpStatusCode.NotFound);
@@ -120,6 +125,7 @@ public sealed partial class WorkstationEndpointsTests
             var outsider = denied.GetTestClient();
             (await outsider.GetAsync(ScenarioRecordsRoute)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
             (await outsider.GetAsync(missing)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+            (await outsider.DeleteAsync(missing)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
             (await outsider.PostAsync($"{missing}/since", null)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
             (await outsider.PostAsJsonAsync(ScenarioRecordsRoute, new HoldingsScenarioKeepRequest(new(), "x"), ServerJsonOptions)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
             (await outsider.PostAsJsonAsync(ScenarioChoicesRoute, fall, ServerJsonOptions)).StatusCode.Should().Be(HttpStatusCode.Forbidden);

@@ -8,7 +8,8 @@ namespace Meridian.Storage.Store;
 /// <summary>
 /// Write-once retention of analysis records, one JSON file per record in one directory. A record is
 /// never rewritten: of several writers racing for one id exactly one succeeds, and the file it
-/// published stays as it was produced. A later analysis is a new record.
+/// published stays as it was produced. A later analysis is a new record. A record can be removed whole,
+/// where its owner allows that, but never changed.
 /// </summary>
 /// <param name="directory">Directory that holds only this store's records. It is created on the first save.</param>
 /// <param name="type">Serialization contract of a record.</param>
@@ -72,6 +73,31 @@ public sealed class WriteOnceJsonStore<T>(string directory, JsonTypeInfo<T> type
         {
             throw new InvalidDataException($"Retained {noun} {id} could not be read.", ex);
         }
+    }
+
+    /// <summary>
+    /// Removes a record for good, whether or not it can still be read. False when none has that id, so of
+    /// two callers removing the same one only the first is told it did.
+    /// </summary>
+    public async Task<bool> DeleteAsync(string? id, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (PathFor(id) is not { } path || !File.Exists(path))
+            return false;
+        // Renaming is the single step that decides who removed it; File.Delete does not say.
+        var removed = path + "." + Guid.NewGuid().ToString("N") + ".removed";
+        try
+        {
+            File.Move(path, removed);
+        }
+        catch (FileNotFoundException)
+        {
+            return false;
+        }
+
+        File.Delete(removed);
+        await AtomicFileWriter.SyncDirectoryOrThrowAsync(directory, CancellationToken.None).ConfigureAwait(false);
+        return true;
     }
 
     /// <summary>The most recently written records first. Unreadable files are skipped and counted.</summary>

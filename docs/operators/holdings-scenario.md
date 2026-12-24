@@ -40,8 +40,7 @@ With trades, each figure is shown for the holdings now and after the trades. A t
 
 Give the result a name and select **Keep this scenario**. Meridian prices your holdings again at that moment
 and keeps the result with the holdings, prices and instrument facts it used. A kept scenario belongs to one
-account, or to the whole book, and only people who can view that portfolio can see it. It cannot be edited,
-and there is no way to delete one from the page.
+account, or to the whole book, and only people who can view that portfolio can see it. It cannot be edited.
 
 | Action | What it does |
 | --- | --- |
@@ -49,6 +48,7 @@ and there is no way to delete one from the page.
 | Compare with today | Applies the same assumptions to your holdings now and explains the difference. |
 | Run again | Fills in the same inputs and runs them on today's holdings. |
 | Try trades | Opens [Trades side by side](holdings-choices.md) on the kept holdings and prices. |
+| Delete | Deletes it for good, for everyone who can view that portfolio, after you confirm. The host log records who did. |
 
 **Compare with today** first works the kept result out again from its own inputs. **Kept result reproduced**
 means the model still gives the same figures. If it does not, the page says by how much; the kept result

@@ -276,6 +276,28 @@ public sealed class HoldingsScenarioRecordServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Delete_RemovesOnlyThatRecordOfThatAccount_EvenWhenItIsDamaged()
+    {
+        var book = Book(100_000m, Held("AAA", 100m, 10_000m));
+        var (gone, stays, damaged) = (await KeepAsync(book, new()), await KeepAsync(book, new()), await KeepAsync(book, new()));
+        var folder = Path.Combine(_root, "risk", "holdings-scenarios", "whole-book");
+        await File.WriteAllTextAsync(Path.Combine(folder, $"{damaged.RecordId}.json"), "{");
+
+        (await Records().DeleteAsync(Guid.NewGuid(), gone.RecordId)).Should().BeFalse("it belongs to another account");
+        (await Records().DeleteAsync(null, $"../whole-book/{gone.RecordId}")).Should().BeFalse();
+        (await Records().GetAsync(null, gone.RecordId)).Should().NotBeNull();
+
+        var attempts = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(() => Records().DeleteAsync(null, gone.RecordId))));
+        attempts.Count(static removed => removed).Should().Be(1, "only one caller removed it");
+        (await Records().DeleteAsync(null, damaged.RecordId)).Should().BeTrue();
+
+        (await Records().GetAsync(null, gone.RecordId)).Should().BeNull();
+        (await Records().ListAsync(null)).Should().BeEquivalentTo(new { Unreadable = 0, NotShown = 0 });
+        Directory.GetFiles(folder).Should().ContainSingle().Which.Should().EndWith($"{stays.RecordId}.json");
+        book.Positions.Single().Quantity.Should().Be(100m);
+    }
+
+    [Fact]
     public async Task Records_ThatWereEditedOrDamaged_AreRefusedInsteadOfShown()
     {
         var edited = await KeepAsync(Book(100_000m, Held("AAA", 100m, 10_000m)), new(-20m));
