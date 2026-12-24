@@ -1,3 +1,6 @@
+using Meridian.Execution.Sdk;
+using Meridian.Execution.Services;
+using Meridian.Storage.Ledger;
 using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Services;
 using Meridian.Strategies.Storage;
@@ -18,7 +21,12 @@ public static partial class WorkstationServiceCollectionExtensions
         services.TryAddSingleton(sp => new InvestmentThesisService(
             sp.GetRequiredService<IStrategyRepository>(),
             sp.GetRequiredService<IInvestmentThesisStore>(),
-            sp.GetService<TimeProvider>()));
+            sp.GetService<TimeProvider>(),
+            new StrategyRetirementChecks(
+                sp.GetService<IOrderManager>(),
+                sp.GetService<RiskEscalationQueueService>() is { } queue ? queue.GetUnresolved : null,
+                sp.GetService<StrategyLiveAuthorizationService>(),
+                sp.GetService<ILedgerJournalLogFactory>())));
 
         // Retained deployment drafts. A draft approves, starts and reserves nothing; the promotion
         // service reads a cited draft through IDeploymentDraftPromotionEvidence. The gate is

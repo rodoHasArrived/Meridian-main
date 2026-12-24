@@ -199,7 +199,49 @@ public sealed record InvestmentThesisDto(
     IReadOnlyList<InvestmentThesisConclusionDto> EarlierConclusions,
     string EvidenceFingerprint,
     IReadOnlyList<string> Notes,
-    string Method);
+    string Method)
+{
+    /// <summary>Strategy versions retired under this thesis, latest first.</summary>
+    public IReadOnlyList<StrategyRetirementDto> Retirements { get; init; } = [];
+}
+
+/// <summary>
+/// The closing record of one strategy version: the thesis outcome, what its last deployed run did
+/// beside its research, and what was found when it was retired. It is never changed afterwards.
+/// </summary>
+/// <param name="Conclusion">The thesis conclusion in force when the version was retired.</param>
+/// <param name="Lessons">What the person retiring it learned.</param>
+/// <param name="Deployed">The deployed criteria read on the latest paper or live run; null when there was none.</param>
+/// <param name="Comparison">That run beside its backtest; null when there was no such run.</param>
+/// <param name="HoldingsNote">What became of positions the runs' own records do not show closed; null when none were left.</param>
+public sealed record StrategyRetirementDto(
+    string RetirementId,
+    string CandidateId,
+    string StrategyId,
+    string StrategyName,
+    string StrategyArtifactId,
+    string? Label,
+    int ThesisRevision,
+    InvestmentThesisConclusionDto Conclusion,
+    string Lessons,
+    InvestmentThesisStageEvidenceDto? Research,
+    InvestmentThesisStageEvidenceDto? Deployed,
+    StrategyRunResearchComparisonDto? Comparison,
+    IReadOnlyList<StrategyRetirementRunDto> Runs,
+    string? HoldingsNote,
+    string RetiredBy,
+    DateTimeOffset RetiredAt);
+
+/// <summary>What was found for one paper or live run of a version when it was retired.</summary>
+/// <param name="Flat">Whether the run's own fills leave no position; null when its record cannot show it.</param>
+/// <param name="LiveAuthorization">None, Revoked or Expired for a live run; null for a paper run.</param>
+public sealed record StrategyRetirementRunDto(
+    string RunId,
+    string RunMode,
+    DateTimeOffset EndedAt,
+    bool? Flat,
+    string Holdings,
+    string? LiveAuthorization);
 
 /// <summary>
 /// A thesis in a list. <c>LatestConclusion</c> is the conclusion as recorded; whether it still
@@ -275,3 +317,11 @@ public sealed record WithdrawInvestmentThesisCandidateRequest(string? CandidateI
 /// conclusion is refused when the figures have changed since.
 /// </summary>
 public sealed record ConcludeInvestmentThesisRequest(string? Conclusion, string? Reason, string? ExpectedFingerprint);
+
+/// <summary>
+/// Retires one candidate's strategy version. It is refused while the thesis has no conclusion that
+/// matches <paramref name="ExpectedFingerprint"/>, or while a run of the version can still trade.
+/// </summary>
+/// <param name="HoldingsNote">Required when a run's own record does not show its positions closed.</param>
+public sealed record RetireStrategyVersionRequest(
+    string? CandidateId, string? Lessons, string? ExpectedFingerprint, string? HoldingsNote = null);

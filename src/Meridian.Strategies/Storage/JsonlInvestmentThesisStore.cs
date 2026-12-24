@@ -80,6 +80,8 @@ public sealed class JsonlInvestmentThesisStore : IInvestmentThesisStore
             InvestmentThesisEventKinds.CandidateWithdrawn => stored.WithdrawnCandidateId is { Length: > 0 },
             InvestmentThesisEventKinds.Concluded =>
                 stored.Conclusion is { Conclusion.Length: > 0, EvidenceFingerprint.Length: > 0 },
+            InvestmentThesisEventKinds.Retired =>
+                stored.Retirement is { StrategyArtifactId.Length: > 0, Conclusion: not null, Runs: not null },
             _ => false
         };
 

@@ -256,6 +256,7 @@ Before this, the run library held results with no retained reason for them. A re
 | `POST …/{thesisId}/revisions` | Add a wording. Needs the current revision number and a reason. Earlier wordings are kept. |
 | `POST …/{thesisId}/candidates`, `POST …/{thesisId}/candidate-withdrawals` | Link a strategy version by naming the backtest that is its research; withdraw a candidate with a reason. |
 | `POST …/{thesisId}/conclusions` | Record a conclusion on the reading the caller saw. |
+| `POST …/{thesisId}/retirements` | Retire a candidate's strategy version with what was learned. |
 | `GET /api/workstation/runs/{runId}/theses` | The theses a run's strategy version was researched under. |
 
 Reads need `ViewStrategies` or `ManageStrategies`; writes need `ManageStrategies` and name the signed-in caller. A thesis is visible only in the tenant and company that recorded it, and reads only runs visible there. The browser Strategy screen shows the panel on a selected run: the rationale, each criterion read per candidate, the trial counts and the conclusion. From a backtest it can state a thesis, link the backtest to a thesis of the same strategy, and record a conclusion. Revising and withdrawing are API-only.
@@ -292,6 +293,18 @@ Limits a reader should keep in mind:
 - Thresholds are absolute. There is no benchmark-relative or cost-adjusted criterion, and the benchmark field is text.
 - The conclusion identifier and the fingerprint are unkeyed hashes. They detect change and damage, not a deliberate rewrite of the file.
 - Storage is the append-only file `strategies/theses/theses.jsonl` under the data root. There is no migration; an older binary ignores the file.
+
+### Retiring a strategy version
+
+A retirement keeps the thesis conclusion, the latest paper or live run read beside its backtest, and what was learned. It is refused unless:
+
+- the thesis has a conclusion on its current figures;
+- every paper and live run of the version has ended;
+- no order of the version is open or held for risk approval;
+- any live authorization is revoked or expired;
+- each run is flat by its own fills. When a run's record shows a position, or is incomplete, the caller must state what became of it. The note is kept beside the reading. Without it, a position closed at the broker would block retirement for good, because the run never sees that trade.
+
+Orders, runs and authorizations that cannot be read count against retiring, and no note overrides them. A version is retired once. The record closes and revokes nothing, and promotion does not read it, so a retired version can still be promoted.
 
 ## Planning a rebalance across sleeves
 

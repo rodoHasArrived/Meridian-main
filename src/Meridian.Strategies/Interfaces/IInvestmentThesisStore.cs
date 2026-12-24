@@ -10,6 +10,7 @@ public static class InvestmentThesisEventKinds
     public const string CandidateLinked = "candidate-linked";
     public const string CandidateWithdrawn = "candidate-withdrawn";
     public const string Concluded = "concluded";
+    public const string Retired = "retired";
 }
 
 /// <summary>
@@ -28,7 +29,8 @@ public sealed record StoredInvestmentThesisEvent(
     InvestmentThesisCandidateDto? Candidate = null,
     string? WithdrawnCandidateId = null,
     string? Reason = null,
-    InvestmentThesisConclusionDto? Conclusion = null);
+    InvestmentThesisConclusionDto? Conclusion = null,
+    StrategyRetirementDto? Retirement = null);
 
 /// <summary>What the store holds. A line that cannot be read is counted, never repaired or ignored.</summary>
 public sealed record InvestmentThesisLoad(IReadOnlyList<StoredInvestmentThesisEvent> Events, int UnreadableLines);
