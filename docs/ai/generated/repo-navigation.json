@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-24T23:17:27Z",
+  "generatedAt": "2026-12-24T23:34:52Z",
   "generatorVersion": "1.3",
   "repositoryRoot": "Meridian-main",
   "subsystems": [
@@ -6100,6 +6100,14 @@
   ],
   "recentChanges": [
     {
+      "path": "src/Meridian.Contracts.Workflows/README.md",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-12-24T23:21:48+00:00",
+      "lastCommit": "91e0f3cec",
+      "lastSummary": "Refresh navigation and reviewed docs for Meridian.Contracts.Workflows",
+      "touches": 2
+    },
+    {
       "path": "src/Meridian.Application/Meridian.Application.csproj",
       "subsystem": "Host and Composition",
       "lastModified": "2026-12-24T22:29:07+00:00",
@@ -6196,7 +6204,7 @@
       "touches": 1
     },
     {
-      "path": "src/Meridian.Contracts.Workflows/README.md",
+      "path": "src/Meridian.Contracts/WorkflowContractSources.props",
       "subsystem": "Host and Composition",
       "lastModified": "2026-12-24T22:29:07+00:00",
       "lastCommit": "ac3ba4fae",
@@ -6204,12 +6212,156 @@
       "touches": 1
     },
     {
-      "path": "src/Meridian.Contracts/WorkflowContractSources.props",
+      "path": "src/Meridian/UiServer.cs",
       "subsystem": "Host and Composition",
-      "lastModified": "2026-12-24T22:29:07+00:00",
-      "lastCommit": "ac3ba4fae",
-      "lastSummary": "Compile workflow contracts in their own assembly",
-      "touches": 1
+      "lastModified": "2026-12-24T19:49:48+00:00",
+      "lastCommit": "2f9d4175b",
+      "lastSummary": "Block Alpaca's early-close late session and finish the review follow-ups",
+      "touches": 33
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/lib/api/execution-workflows.api.ts",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-24T19:49:48+00:00",
+      "lastCommit": "2f9d4175b",
+      "lastSummary": "Block Alpaca's early-close late session and finish the review follow-ups",
+      "touches": 29
+    },
+    {
+      "path": "src/Meridian.Infrastructure/Adapters/InteractiveBrokers/IBBrokerageGateway.cs",
+      "subsystem": "Providers and Storage",
+      "lastModified": "2026-12-24T19:49:48+00:00",
+      "lastCommit": "2f9d4175b",
+      "lastSummary": "Block Alpaca's early-close late session and finish the review follow-ups",
+      "touches": 27
+    },
+    {
+      "path": "src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-24T19:49:48+00:00",
+      "lastCommit": "2f9d4175b",
+      "lastSummary": "Block Alpaca's early-close late session and finish the review follow-ups",
+      "touches": 27
+    },
+    {
+      "path": "src/Meridian.Execution.Sdk/ExecutionWorkflows.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-24T19:49:48+00:00",
+      "lastCommit": "2f9d4175b",
+      "lastSummary": "Block Alpaca's early-close late session and finish the review follow-ups",
+      "touches": 26
+    },
+    {
+      "path": "src/Meridian.Execution.Sdk/IBrokerageGateway.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-24T19:49:48+00:00",
+      "lastCommit": "2f9d4175b",
+      "lastSummary": "Block Alpaca's early-close late session and finish the review follow-ups",
+      "touches": 26
+    },
+    {
+      "path": "src/Meridian.Execution/OrderManagement/OrderAdmissionPolicy.BrokerOrderTerms.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-24T19:49:48+00:00",
+      "lastCommit": "2f9d4175b",
+      "lastSummary": "Block Alpaca's early-close late session and finish the review follow-ups",
+      "touches": 26
+    },
+    {
+      "path": "src/Meridian.Execution/OrderManagement/OrderAdmissionPolicy.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-24T19:49:48+00:00",
+      "lastCommit": "2f9d4175b",
+      "lastSummary": "Block Alpaca's early-close late session and finish the review follow-ups",
+      "touches": 26
+    },
+    {
+      "path": "src/Meridian.Infrastructure/Adapters/Alpaca/AlpacaBrokerageGateway.cs",
+      "subsystem": "Providers and Storage",
+      "lastModified": "2026-12-24T19:49:48+00:00",
+      "lastCommit": "2f9d4175b",
+      "lastSummary": "Block Alpaca's early-close late session and finish the review follow-ups",
+      "touches": 26
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Endpoints/ExecutionEndpointDtos.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-24T19:49:48+00:00",
+      "lastCommit": "2f9d4175b",
+      "lastSummary": "Block Alpaca's early-close late session and finish the review follow-ups",
+      "touches": 26
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Services/EquityOrderSessionPolicy.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-24T19:49:48+00:00",
+      "lastCommit": "2f9d4175b",
+      "lastSummary": "Block Alpaca's early-close late session and finish the review follow-ups",
+      "touches": 26
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/screens/trading-screen.broker-order-terms.test.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-24T19:49:48+00:00",
+      "lastCommit": "2f9d4175b",
+      "lastSummary": "Block Alpaca's early-close late session and finish the review follow-ups",
+      "touches": 26
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/screens/trading-screen.broker-order-terms.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-24T19:49:48+00:00",
+      "lastCommit": "2f9d4175b",
+      "lastSummary": "Block Alpaca's early-close late session and finish the review follow-ups",
+      "touches": 26
+    },
+    {
+      "path": "src/Meridian.Wpf/Views/TradingHoursPage.xaml",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-24T19:49:48+00:00",
+      "lastCommit": "2f9d4175b",
+      "lastSummary": "Block Alpaca's early-close late session and finish the review follow-ups",
+      "touches": 26
+    },
+    {
+      "path": "src/Meridian/ExchangeCalendarCli.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-12-24T19:49:48+00:00",
+      "lastCommit": "2f9d4175b",
+      "lastSummary": "Block Alpaca's early-close late session and finish the review follow-ups",
+      "touches": 3
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Services/RecurringJournalRunner.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-24T18:58:44+00:00",
+      "lastCommit": "5bd33440b",
+      "lastSummary": "Decide a corrected year end by whether it is still in effect",
+      "touches": 33
+    },
+    {
+      "path": "src/Meridian.Ledger/PerformanceFeeBasis.cs",
+      "subsystem": "Domain, Ledger, and F#",
+      "lastModified": "2026-12-24T18:58:44+00:00",
+      "lastCommit": "5bd33440b",
+      "lastSummary": "Decide a corrected year end by whether it is still in effect",
+      "touches": 7
+    },
+    {
+      "path": "src/Meridian.FinancialOperations/FundAdministration/PerformanceFeeScheduleHistory.cs",
+      "subsystem": "Accounting preparation, reconciliation, and close",
+      "lastModified": "2026-12-24T18:58:44+00:00",
+      "lastCommit": "5bd33440b",
+      "lastSummary": "Decide a corrected year end by whether it is still in effect",
+      "touches": 4
+    },
+    {
+      "path": "src/Meridian.FinancialOperations/FundAdministration/RecurringJournalSettlement.cs",
+      "subsystem": "Accounting preparation, reconciliation, and close",
+      "lastModified": "2026-12-24T18:58:44+00:00",
+      "lastCommit": "5bd33440b",
+      "lastSummary": "Decide a corrected year end by whether it is still in effect",
+      "touches": 3
     },
     {
       "path": "src/Meridian.Storage/FundAccounts/PostgresFundAccountStore.cs",
@@ -6236,188 +6388,36 @@
       "touches": 1
     },
     {
-      "path": "src/Meridian.Ui/dashboard/README.md",
+      "path": "src/Meridian.Ui.Shared/Services/RecurringJournalCalculations.cs",
       "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-24T17:44:51+00:00",
-      "lastCommit": "b35962032",
-      "lastSummary": "Stop showing prices as live when stream frames stop arriving",
-      "touches": 58
+      "lastModified": "2026-12-24T17:53:39+00:00",
+      "lastCommit": "236243a6a",
+      "lastSummary": "Keep performance fees from being charged twice or hidden by a new version",
+      "touches": 30
     },
     {
-      "path": "src/Meridian.Ui/dashboard/src/screens/watchlist-screen.view-model.test.ts",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-24T17:44:51+00:00",
-      "lastCommit": "b35962032",
-      "lastSummary": "Stop showing prices as live when stream frames stop arriving",
-      "touches": 28
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/screens/live-quotes-screen.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-24T17:44:51+00:00",
-      "lastCommit": "b35962032",
-      "lastSummary": "Stop showing prices as live when stream frames stop arriving",
-      "touches": 27
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/screens/live-quotes-screen.view-model.ts",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-24T17:44:51+00:00",
-      "lastCommit": "b35962032",
-      "lastSummary": "Stop showing prices as live when stream frames stop arriving",
-      "touches": 27
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/hooks/use-quotes-stream.ts",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-24T17:44:51+00:00",
-      "lastCommit": "b35962032",
-      "lastSummary": "Stop showing prices as live when stream frames stop arriving",
-      "touches": 26
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/lib/quotes-stream.test.ts",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-24T17:44:51+00:00",
-      "lastCommit": "b35962032",
-      "lastSummary": "Stop showing prices as live when stream frames stop arriving",
-      "touches": 26
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/lib/quotes-stream.ts",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-24T17:44:51+00:00",
-      "lastCommit": "b35962032",
-      "lastSummary": "Stop showing prices as live when stream frames stop arriving",
-      "touches": 26
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/screens/watchlist-screen.test.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-24T17:44:51+00:00",
-      "lastCommit": "b35962032",
-      "lastSummary": "Stop showing prices as live when stream frames stop arriving",
-      "touches": 26
-    },
-    {
-      "path": "src/Meridian.Ui.Shared/Streaming/StreamBroadcaster.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-24T17:44:51+00:00",
-      "lastCommit": "b35962032",
-      "lastSummary": "Stop showing prices as live when stream frames stop arriving",
-      "touches": 25
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/components/ui/freshness-chip.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-24T17:44:51+00:00",
-      "lastCommit": "b35962032",
-      "lastSummary": "Stop showing prices as live when stream frames stop arriving",
-      "touches": 25
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/components/ui/freshness-chip.view-model.test.ts",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-24T17:44:51+00:00",
-      "lastCommit": "b35962032",
-      "lastSummary": "Stop showing prices as live when stream frames stop arriving",
-      "touches": 25
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/components/ui/freshness-chip.view-model.ts",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-24T17:44:51+00:00",
-      "lastCommit": "b35962032",
-      "lastSummary": "Stop showing prices as live when stream frames stop arriving",
-      "touches": 25
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/hooks/use-quotes-stream.test.ts",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-24T17:44:51+00:00",
-      "lastCommit": "b35962032",
-      "lastSummary": "Stop showing prices as live when stream frames stop arriving",
-      "touches": 25
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/screens/live-quotes-screen.stream.test.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-24T17:44:51+00:00",
-      "lastCommit": "b35962032",
-      "lastSummary": "Stop showing prices as live when stream frames stop arriving",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.FinancialOperations/Ledger/ArrangementAmortizedCostPreview.cs",
+      "path": "src/Meridian.FinancialOperations/FundAdministration/FundFeeScheduleService.cs",
       "subsystem": "Accounting preparation, reconciliation, and close",
-      "lastModified": "2026-12-24T16:48:57+00:00",
-      "lastCommit": "4ed974a25",
-      "lastSummary": "[Level 2] Stop rounding from compounding in the amortized-cost preview",
-      "touches": 3
+      "lastModified": "2026-12-24T17:53:39+00:00",
+      "lastCommit": "236243a6a",
+      "lastSummary": "Keep performance fees from being charged twice or hidden by a new version",
+      "touches": 9
     },
     {
-      "path": "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementFinancials.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-12-24T16:48:57+00:00",
-      "lastCommit": "4ed974a25",
-      "lastSummary": "[Level 2] Stop rounding from compounding in the amortized-cost preview",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/screens/settings-provider-ownership-panel.test.tsx",
+      "path": "src/Meridian.Ui/dashboard/src/screens/fund-fees-schedule-form.tsx",
       "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-24T16:38:33+00:00",
-      "lastCommit": "fe2881ec3",
-      "lastSummary": "Keep a looked-up account with the environment it was found in",
-      "touches": 26
+      "lastModified": "2026-12-24T17:53:39+00:00",
+      "lastCommit": "236243a6a",
+      "lastSummary": "Keep performance fees from being charged twice or hidden by a new version",
+      "touches": 6
     },
     {
-      "path": "src/Meridian.Ui/dashboard/src/screens/settings-provider-ownership-panel.tsx",
+      "path": "src/Meridian.Ui/dashboard/src/screens/fund-fees.view-model.ts",
       "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-24T16:38:33+00:00",
-      "lastCommit": "fe2881ec3",
-      "lastSummary": "Keep a looked-up account with the environment it was found in",
-      "touches": 26
-    },
-    {
-      "path": "src/Meridian.Ui.Shared/Services/BrokeragePortfolioSyncService.ConnectionAccounts.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-24T16:38:33+00:00",
-      "lastCommit": "fe2881ec3",
-      "lastSummary": "Keep a looked-up account with the environment it was found in",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/components/data/provider-account-lookup.test.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-24T16:38:33+00:00",
-      "lastCommit": "fe2881ec3",
-      "lastSummary": "Keep a looked-up account with the environment it was found in",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/components/data/provider-account-lookup.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-24T16:38:33+00:00",
-      "lastCommit": "fe2881ec3",
-      "lastSummary": "Keep a looked-up account with the environment it was found in",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/screens/settings-connection-accounts-panel.test.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-24T16:38:33+00:00",
-      "lastCommit": "fe2881ec3",
-      "lastSummary": "Keep a looked-up account with the environment it was found in",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/screens/settings-connection-accounts-panel.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-24T16:38:33+00:00",
-      "lastCommit": "fe2881ec3",
-      "lastSummary": "Keep a looked-up account with the environment it was found in",
-      "touches": 2
+      "lastModified": "2026-12-24T17:53:39+00:00",
+      "lastCommit": "236243a6a",
+      "lastSummary": "Keep performance fees from being charged twice or hidden by a new version",
+      "touches": 6
     }
   ],
   "recentChangesWindowDays": 14,

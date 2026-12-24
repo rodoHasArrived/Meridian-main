@@ -1,6 +1,6 @@
 # Meridian AI Repo Navigation
 
-> Auto-generated on 2026-12-24T23:17:27Z by `build/scripts/docs/generate-ai-navigation.py`. Do not edit manually.
+> Auto-generated on 2026-12-24T23:34:52Z by `build/scripts/docs/generate-ai-navigation.py`. Do not edit manually.
 
 ## Quick Start
 
@@ -341,6 +341,7 @@ Recent source-file activity from the last 14 days.
 
 | File | Subsystem | Last commit | Touches |
 |---|---|---|---|
+| `src/Meridian.Contracts.Workflows/README.md` | Host and Composition | `91e0f3cec` (2026-12-24T23:21:48+00:00) | 2 |
 | `src/Meridian.Application/Meridian.Application.csproj` | Host and Composition | `ac3ba4fae` (2026-12-24T22:29:07+00:00) | 27 |
 | `src/Meridian.Contracts/Meridian.Contracts.csproj` | Host and Composition | `ac3ba4fae` (2026-12-24T22:29:07+00:00) | 26 |
 | `src/Meridian.Ui.Shared/Meridian.Ui.Shared.csproj` | Desktop and UI Workflows | `ac3ba4fae` (2026-12-24T22:29:07+00:00) | 26 |
@@ -353,7 +354,6 @@ Recent source-file activity from the last 14 days.
 | `src/Meridian.Storage.Accounting/Meridian.Storage.Accounting.csproj` | Accounting preparation, reconciliation, and close | `ac3ba4fae` (2026-12-24T22:29:07+00:00) | 25 |
 | `src/Meridian.Ui.Services/Meridian.Ui.Services.csproj` | Desktop and UI Workflows | `ac3ba4fae` (2026-12-24T22:29:07+00:00) | 25 |
 | `src/Meridian.Contracts.Workflows/Meridian.Contracts.Workflows.csproj` | Host and Composition | `ac3ba4fae` (2026-12-24T22:29:07+00:00) | 1 |
-| `src/Meridian.Contracts.Workflows/README.md` | Host and Composition | `ac3ba4fae` (2026-12-24T22:29:07+00:00) | 1 |
 | `src/Meridian.Contracts/WorkflowContractSources.props` | Host and Composition | `ac3ba4fae` (2026-12-24T22:29:07+00:00) | 1 |
-| `src/Meridian.Storage/FundAccounts/PostgresFundAccountStore.cs` | Providers and Storage | `d80450607` (2026-12-24T18:01:21+00:00) | 28 |
+| `src/Meridian/UiServer.cs` | Host and Composition | `2f9d4175b` (2026-12-24T19:49:48+00:00) | 33 |
 
