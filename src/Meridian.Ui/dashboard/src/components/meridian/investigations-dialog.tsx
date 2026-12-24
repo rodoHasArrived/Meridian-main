@@ -22,6 +22,8 @@ import {
 import { formatCompactTimestamp } from "@/lib/format";
 
 interface InvestigationsDialogProps {
+  /** Whose investigations these are (see lib/investigations); null when nobody is signed in. */
+  owner: string | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** The page the operator is on, offered as the next page to add. Null on pages without a name. */
@@ -44,20 +46,18 @@ const ADD_OUTCOME_TEXT: Record<AddInvestigationPageOutcome, string> = {
  * Lists the operator's investigations and the pages gathered for the active one. Everything here
  * is personal and kept in this browser: an entry reopens a page, it never copies or changes a record.
  */
-export function InvestigationsDialog({ open, onOpenChange, currentPage }: InvestigationsDialogProps) {
-  const state = useInvestigations();
+export function InvestigationsDialog({ owner, open, onOpenChange, currentPage }: InvestigationsDialogProps) {
+  const state = useInvestigations(owner);
   const active = getActiveInvestigation(state);
   const titleId = useId();
   const helpId = useId();
   const [question, setQuestion] = useState("");
-  const [notes, setNotes] = useState(active?.notes ?? "");
   const [message, setMessage] = useState<string | null>(null);
   const [armedDelete, setArmedDelete] = useState<string | null>(null);
 
   useEffect(() => {
-    setNotes(active?.notes ?? "");
     setArmedDelete(null);
-  }, [active?.id, active?.notes]);
+  }, [active?.id]);
 
   useEffect(() => {
     if (!open) {
@@ -70,7 +70,7 @@ export function InvestigationsDialog({ open, onOpenChange, currentPage }: Invest
   const atLimit = state.investigations.length >= INVESTIGATION_LIMIT;
   const close = () => onOpenChange(false);
   const start = () => {
-    const created = startInvestigation(question, currentPage);
+    const created = startInvestigation(owner, question, currentPage);
     if (!created) {
       setMessage(atLimit
         ? `You can keep at most ${INVESTIGATION_LIMIT} investigations. Close one first.`
@@ -88,8 +88,11 @@ export function InvestigationsDialog({ open, onOpenChange, currentPage }: Invest
         <DialogHeader>
           <DialogTitle id={titleId}>Investigations</DialogTitle>
           <DialogDescription id={helpId}>
-            Keep a question and the pages you used to answer it, with their scope and filters. Saved in this browser
-            for you only. Reopening a page shows the record as it is now, which may differ from when you added it.
+            Keep a question and the pages you used to answer it, with their scope and filters.{" "}
+            {owner === null
+              ? "You are not signed in, so these are not saved and last only until this page reloads."
+              : "Saved in this browser for you only."}{" "}
+            Reopening a page shows the record as it is now, which may differ from when you added it.
           </DialogDescription>
         </DialogHeader>
 
@@ -132,7 +135,7 @@ export function InvestigationsDialog({ open, onOpenChange, currentPage }: Invest
                       type="button"
                       aria-pressed={item.id === state.activeId}
                       className="min-w-0 flex-1 truncate text-left font-medium focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40"
-                      onClick={() => setActiveInvestigation(item.id === state.activeId ? null : item.id)}
+                      onClick={() => setActiveInvestigation(owner, item.id === state.activeId ? null : item.id)}
                     >
                       {item.question}
                     </button>
@@ -160,7 +163,7 @@ export function InvestigationsDialog({ open, onOpenChange, currentPage }: Invest
                     variant="outline"
                     disabled={active.pages.some((page) => page.route === currentPage.route)}
                     disabledReason={active.pages.some((page) => page.route === currentPage.route) ? "This page is already in the investigation" : null}
-                    onClick={() => setMessage(ADD_OUTCOME_TEXT[addInvestigationPage(active.id, currentPage)])}
+                    onClick={() => setMessage(ADD_OUTCOME_TEXT[addInvestigationPage(owner, active.id, currentPage)])}
                   >
                     Add {currentPage.label}
                   </Button>
@@ -188,7 +191,7 @@ export function InvestigationsDialog({ open, onOpenChange, currentPage }: Invest
                         size="sm"
                         variant="ghost"
                         aria-label={`Remove ${page.label} from this investigation`}
-                        onClick={() => removeInvestigationPage(active.id, page.route)}
+                        onClick={() => removeInvestigationPage(owner, active.id, page.route)}
                       >
                         Remove
                       </Button>
@@ -199,13 +202,11 @@ export function InvestigationsDialog({ open, onOpenChange, currentPage }: Invest
 
               <TextArea
                 label="Your notes (not a record; only you see them)"
-                value={notes}
+                value={active.notes}
                 maxLength={INVESTIGATION_NOTES_MAX}
                 rows={4}
-                onChange={(event) => setNotes(event.target.value)}
-                onBlur={() => {
-                  if (notes !== active.notes) setInvestigationNotes(active.id, notes);
-                }}
+                // Saved as typed: Escape and a click outside close the dialog without a blur.
+                onChange={(event) => setInvestigationNotes(owner, active.id, event.target.value)}
               />
 
               <div className="flex justify-end gap-2">
@@ -217,7 +218,7 @@ export function InvestigationsDialog({ open, onOpenChange, currentPage }: Invest
                       size="sm"
                       variant="destructive"
                       onClick={() => {
-                        deleteInvestigation(active.id);
+                        deleteInvestigation(owner, active.id);
                         setMessage("Investigation closed. No records were changed.");
                       }}
                     >

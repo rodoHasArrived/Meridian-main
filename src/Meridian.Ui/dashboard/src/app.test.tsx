@@ -1,4 +1,6 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
+import { startInvestigation } from "@/lib/investigations";
+import { strategyDraftOwner } from "@/lib/strategy-draft-storage";
 import * as authApi from "@/lib/api/auth.api";
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
@@ -1069,6 +1071,24 @@ describe("App", () => {
     await screen.findByRole("group", { name: /Signed in as bob/ });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(mockedUseWorkstationData.mock.calls.at(-1)?.[0]?.sessionKey).not.toBe(previousSession);
+  });
+
+  it("keeps each operator's investigations out of the next operator's palette", async () => {
+    const user = userEvent.setup();
+    const alice = strategyDraftOwner("alice", "company-a");
+    startInvestigation(alice, "Why did alice's mark move?");
+    vi.mocked(authApi.getSignedInOperator).mockResolvedValueOnce({ username: "alice", companyId: "company-a", identity: "company-a:alice" });
+    renderWithRouter(<App />, { initialEntries: ["/trading"] });
+    await screen.findByRole("group", { name: /Signed in as alice/ });
+    await user.keyboard("{Control>}k{/Control}");
+    expect(await screen.findByText("Open investigation: Why did alice's mark move?")).toBeInTheDocument();
+
+    vi.mocked(authApi.getSignedInOperator).mockResolvedValueOnce({ username: "bob", companyId: "company-a", identity: "company-a:bob" });
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    await screen.findByRole("group", { name: /Signed in as bob/ });
+    await user.keyboard("{Control>}k{/Control}");
+    expect(await screen.findByText("Open investigations")).toBeInTheDocument();
+    expect(screen.queryByText(/alice's mark/)).not.toBeInTheDocument();
   });
 
   it("announces the active workspace's failed refresh even when no global error was set", async () => {

@@ -8,8 +8,11 @@ An **investigation** keeps a question you are working on, the pages you used to 
 own notes. Use it when an answer needs several pages, such as a provider difference that reaches
 quotes, positions and a reconciliation break, and you want to stop and come back later.
 
-Investigations are in the browser workstation. They are kept in this browser for you only. They are
-not a record, an approval or shared state, and they cannot change anything.
+Investigations are in the browser workstation. They are kept in this browser, separately for each
+sign-in name and company, so the next person to sign in here does not see yours. They are not
+encrypted: anyone who can open this browser profile's stored data can read them. If you are not
+signed in, nothing is saved and an investigation lasts only until the page reloads or someone signs
+in. They are not a record, an approval or shared state, and they cannot change anything.
 
 ## Start and return
 
@@ -21,7 +24,11 @@ not a record, an approval or shared state, and they cannot change anything.
 4. To return, open the investigation and choose a page. It reopens with the same scope and filters.
 
 Choosing an investigation in the list makes it active; choosing it again clears the active one.
-Notes are saved when you leave the notes box.
+Notes are saved as you type, so closing the dialog in any way keeps them.
+
+Tabs signed in as the same person show the same investigations, and a change in one tab appears in
+the others. The active investigation is shared too. If two tabs edit the same notes at once, the
+last change is kept.
 
 ## What a reopened page shows
 
