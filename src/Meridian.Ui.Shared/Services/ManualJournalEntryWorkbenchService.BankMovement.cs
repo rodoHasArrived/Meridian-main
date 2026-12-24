@@ -13,6 +13,7 @@ namespace Meridian.Ui.Shared.Services;
 public sealed partial class ManualJournalEntryWorkbenchService
 {
     private const string BankMovementDuplicate = "manual-je.bank-movement-duplicate";
+    private const string CapitalAuthorityRequired = "manual-je.capital-authority-required";
     private const string StatementLineTag = "bankMovement.statementLineId";
     private readonly Lazy<IAccountQueryService?> _accountQueries;
 
@@ -184,11 +185,12 @@ public sealed partial class ManualJournalEntryWorkbenchService
             .Where(static alias => !string.IsNullOrWhiteSpace(alias)).Select(static alias => alias!.Trim()).ToArray();
     }
 
-    // A duplicate can never be submitted or posted, so an independent reviewer may reject it where it stands.
+    // Movements that were settled or recorded another way can never be submitted or posted, so an
+    // independent reviewer may reject the draft where it stands.
     private static ManualJournalEntryDraftDto RequireRejectable(ManualJournalEntryDraftDto draft) =>
         draft.Status is ManualJournalEntryStatusDto.Draft or ManualJournalEntryStatusDto.NeedsFix
             or ManualJournalEntryStatusDto.Approved &&
-        draft.ValidationIssues.Any(static issue => issue.Code == BankMovementDuplicate)
+        draft.BankMovement is not null && draft.ValidationIssues.Any(static issue => issue.Code is BankMovementDuplicate or CapitalAuthorityRequired)
             ? draft
             : RequireStatus(draft, ManualJournalEntryStatusDto.Submitted, JournalEntryLifecycleActionDto.Reject);
 

@@ -434,7 +434,11 @@ transaction can fund only one call.
 
 If you linked the wrong call, submit the draft and have it rejected. The case
 then lists the open calls again, and saving prepares the same journal with your
-new choice. A different call cannot be saved while the draft is still active.
+new choice. The journal keeps the earlier rejection and attachments. A different
+call cannot be saved while the draft is still active.
+
+If the call is funded another way first, the draft can no longer be submitted or
+posted. Another person can reject it as it stands, and you can choose again.
 
 If funding with the same amount and date was already posted from an uploaded
 bank observation, the case is blocked because it may be the same cash. The

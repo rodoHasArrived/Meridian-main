@@ -146,6 +146,8 @@ public sealed partial class BankJournalDraftTests
         var second = first with { SettlementId = options[1].Id };
         await s.Adjustments.Awaiting(a => a.PrepareAsync(s.Scope, second, "preparer"))
             .Should().ThrowAsync<ReconciliationBreakAdjustmentConflictException>().WithMessage("*already links this case to another open item*");
+        wrong = await s.Workbench.AttachEvidenceAsync(new(wrong.JournalEntryId, "fund", "preparer", wrong.Version,
+            new("att-1", "Wire advice", "bank-notice", "evidence://wire-advice", "bank", DateTimeOffset.UnixEpoch, "preparer"), LedgerBookId: wrong.LedgerBookId));
         var rejected = await s.RejectAsync(wrong);
 
         second = second with { ExpectedVersion = (await CaseAsync(s, "case")).Version };
@@ -162,12 +164,54 @@ public sealed partial class BankJournalDraftTests
         s.H.RetainedCash.Should().ContainSingle();
         (await CaseAsync(s, "case")).EvidenceLinks!.Should().ContainSingle(link => link.StartsWith(ReconciliationBreakAdjustmentService.JournalLinkScheme));
         (await s.Adjustments.PrepareAsync(s.Scope, second, "preparer")).DraftAlreadyExisted.Should().BeTrue();
-        (await s.SubmitAsync(draft, "preparer")).Status.Should().Be(ManualJournalEntryStatusDto.Submitted);
+
+        // The next reviewer sees the first rejection, what was attached then, and what changed.
+        draft.LifecycleTransitions.Select(step => step.Action).Should().Equal(JournalEntryLifecycleActionDto.Submit,
+            JournalEntryLifecycleActionDto.Reject, JournalEntryLifecycleActionDto.Relink);
+        draft.LifecycleTransitions[1].Should().Be(rejected.LifecycleTransitions[1]);
+        draft.LifecycleTransitions[2].Notes.Should().ContainAll(options[0].Id, options[1].Id);
+        draft.EvidenceLinks.Should().Contain(rejected.EvidenceLinks);
+        draft.EvidenceAttachments.Should().BeEquivalentTo(rejected.EvidenceAttachments);
+        draft.EvidenceAttachments.Should().NotBeEmpty();
+        (await s.Queue.GetAuditHistoryAsync(s.Scope, "case")).Should().Contain(entry => (entry.CommandId ?? "").StartsWith("break-adjustment-relink:"));
+
+        // The same reviewer reuses a correlation ID. The earlier rejection must not answer for the new terms.
+        var rejectedAgain = await s.RejectAsync(draft);
+        rejectedAgain.Version.Should().Be(draft.Version + 2);
+        rejectedAgain.LifecycleTransitions.Count(step => step.Action == JournalEntryLifecycleActionDto.Reject).Should().Be(2);
+        // A late copy of the earlier request cannot revive it.
+        await s.Adjustments.Awaiting(a => a.PrepareAsync(s.Scope, second, "preparer"))
+            .Should().ThrowAsync<ReconciliationBreakAdjustmentConflictException>().WithMessage("*changed (version*");
 
         // A browser resave of a rejected journal still cannot change what it settles.
-        rejected = await s.RejectAsStandsAsync((await s.Drafts.ListAsync("fund")).Single());
-        (await s.SaveAsync(rejected with { BankMovement = wrong.BankMovement, PrivateCapitalAuthorityJson = wrong.PrivateCapitalAuthorityJson }))
+        (await s.SaveAsync(rejectedAgain with { BankMovement = wrong.BankMovement, PrivateCapitalAuthorityJson = wrong.PrivateCapitalAuthorityJson }))
             .BankMovement!.SettlementId.Should().Be(options[1].Id);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DepositDraft_WhoseCallIsFundedAnotherWay_CanBeRejectedAndLinkedToAnotherCall(bool approved)
+    {
+        var s = await StartDepositAsync();
+        var options = (await DepositProposalAsync(s)).Settlements!;
+        var request = await DepositRequestAsync(s, options[0].Id);
+        var draft = (await s.Adjustments.PrepareAsync(s.Scope, request, "preparer")).Draft;
+        if (approved)
+            draft = await s.ApproveAsync(await s.SubmitAsync(draft, "preparer"));
+        else
+            await s.Awaiting(x => x.RejectAsStandsAsync(draft)).Should().ThrowAsync<InvalidOperationException>().WithMessage("*requires status 'Submitted'*");
+        Fund(s, "a", 100m);
+        if (!approved)
+            await s.Awaiting(x => x.SubmitAsync(draft, "preparer")).Should().ThrowAsync<InvalidOperationException>();
+
+        (await s.RejectAsStandsAsync(draft)).Status.Should().Be(ManualJournalEntryStatusDto.Rejected);
+
+        var item = await CaseAsync(s, "case");
+        var proposal = (await s.H.Service.ReviewAsync(ReconciliationBreakAdjustmentService.WithoutJournalLink(item), default)).Proposal!;
+        var open = proposal.Settlements!.Should().ContainSingle().Subject;
+        (await s.Adjustments.PrepareAsync(s.Scope, request with
+        { SettlementId = open.Id, ProposalFingerprint = proposal.Fingerprint, ExpectedVersion = item.Version }, "preparer")).Draft.ValidationIssues.Should().BeEmpty();
     }
 
     [Theory]

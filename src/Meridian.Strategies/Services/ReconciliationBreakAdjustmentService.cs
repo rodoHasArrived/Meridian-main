@@ -260,6 +260,8 @@ public sealed partial class ReconciliationBreakAdjustmentService
             var save = new SaveManualJournalEntryDraftRequest(
                 prepared, actor, CorrelationId: idempotencyKey, EvidenceLinks: [breakLink],
                 LedgerBookId: ledgerBookId, TenantId: tenantId, CompanyId: companyId);
+            if (draft is not null)
+                item = await RecordRelinkAsync(scope, item, draft, request, actor, actionOrigin, ct).ConfigureAwait(false);
             draft = await _saveDraft(save, ct).ConfigureAwait(false);
         }
 

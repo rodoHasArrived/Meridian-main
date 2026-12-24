@@ -54,6 +54,24 @@ public sealed partial class ReconciliationBreakAdjustmentService
                 $"Journal {draft.JournalEntryId:D} ({draft.Status}) already links this case to another open item. Submit and reject that journal, then choose again.");
     }
 
+    // Recorded before the save, so the case never lacks a change its journal shows. It also moves the case
+    // version on, so a late copy of this request cannot revive the journal if it is rejected again.
+    private async Task<ReconciliationBreakQueueItem> RecordRelinkAsync(ReconciliationBreakQueueScope scope, ReconciliationBreakQueueItem item,
+        ManualJournalEntryDraftDto rejected, PrepareReconciliationBreakAdjustmentRequest request, string actor,
+        OperationsActionOriginDto actionOrigin, CancellationToken ct)
+    {
+        var command = new ReconciliationCaseworkCommand(item.BreakId, ReconciliationCaseworkAction.LinkEvidence, actor,
+            CommandId: $"break-adjustment-relink:{rejected.JournalEntryId:N}:{rejected.Version}:{item.Version}",
+            CorrelationId: "recon-break-adjustment|" + item.BreakId, Source: CommandSource, ExpectedVersion: item.Version,
+            Reason: request.Reason.Trim(),
+            Note: $"Preparing rejected journal {rejected.JournalEntryId:D} again for {request.SettlementId!.Trim()} (was {rejected.BankMovement!.SettlementId}).",
+            EvidenceLinks: [BuildJournalLink(item.FundProfileId!, rejected.JournalEntryId)], ActionOrigin: actionOrigin);
+        var transition = await _applyCasework(scope, command, ct).ConfigureAwait(false);
+        return transition is { Status: ReconciliationBreakQueueTransitionStatus.Success, Item: { } updated } ? updated
+            : throw new ReconciliationBreakAdjustmentConflictException(
+                $"The case could not record the new choice: {transition.Error ?? transition.Status.ToString()}. Reload the case and try again.");
+    }
+
     private async Task<ManualJournalEntryDraftDto> ApplySettlementAsync(ManualJournalEntryDraftDto draft, ReconciliationBreakQueueItem item,
         BankSettlementOption option, BankMovementJournalSource movement, string actor, CancellationToken ct)
     {
