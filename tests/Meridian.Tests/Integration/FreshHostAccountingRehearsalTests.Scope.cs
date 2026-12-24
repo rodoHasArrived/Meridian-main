@@ -41,9 +41,13 @@ public sealed partial class FreshHostAccountingRehearsalTests
     {
         var now = DateTimeOffset.UtcNow;
         // Fills are dated by the exchange trading day, which is not always the UTC day. The period must
-        // hold that day, and opening cash is dated at its start so it never falls after the fill.
+        // hold that day. Opening cash occurs at the period's start, which must already have passed: on a
+        // weekend before a new month the trading day is still ahead, so the period also holds this month.
         var tradeDate = ExchangeTradeDate.For(now);
-        var start = new DateOnly(tradeDate.Year, tradeDate.Month, 1);
+        var utcDate = DateOnly.FromDateTime(now.UtcDateTime);
+        var first = tradeDate < utcDate ? tradeDate : utcDate;
+        var start = new DateOnly(first.Year, first.Month, 1);
+        var end = new DateOnly(tradeDate.Year, tradeDate.Month, 1).AddMonths(1).AddDays(-1);
         var formed = new DateTimeOffset(2020, 1, 1, 0, 0, 0, TimeSpan.Zero);
         var account = Guid.NewGuid();
         var entity = Guid.NewGuid();
@@ -78,7 +82,7 @@ public sealed partial class FreshHostAccountingRehearsalTests
             AccountingPolicyId: "rehearsal-fill-policy", AccountingPolicyVersion: "v1");
         await setup.SaveLedgerBookAsync(book, ct);
         var period = await setup.SavePeriodAsync(new(Guid.NewGuid(), book.LedgerBookId, start.Year, start.Month,
-            "Synthetic current month", start, start.AddMonths(1).AddDays(-1), "Open", now, null, 0), 0, ct: ct);
+            "Synthetic current month", start, end, "Open", now, null, 0), 0, ct: ct);
         var chart = new ChartOfAccountsNodeDto[]
         {
             new("cash", "Assets:Cash", "Cash", "Asset"),
@@ -126,7 +130,7 @@ public sealed partial class FreshHostAccountingRehearsalTests
         var scope = new Scope(root, database.Options, structureOptions, reference.SecurityOptions,
             reference.PositionOptions, account, securityId, period, options, context);
         var journals = CreateJournals(scope);
-        await journals.AppendAsync(Opening(scope, now), ct);
+        await journals.AppendAsync(Opening(scope), ct);
         var policies = new AccountingPolicyService();
         var policy = await policies.CreatePolicyAsync(new CreateAccountingPolicyRequest(AccountingBasisKindDto.Primary,
             grantReference.PolicyId, grantReference.PolicyVersion, "Reviewed synthetic fill policy", start,
@@ -177,26 +181,27 @@ public sealed partial class FreshHostAccountingRehearsalTests
         return journals;
     }
 
-    private static LedgerJournalEntryWrite Opening(Scope scope, DateTimeOffset now)
+    private static LedgerJournalEntryWrite Opening(Scope scope)
     {
         var grant = scope.Options.Grant!;
         var id = Guid.NewGuid();
         var commandId = Guid.NewGuid();
         var date = scope.Period.StartDate;
+        var at = new DateTimeOffset(date.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
         const string description = "Reviewed synthetic opening cash";
-        var entry = new JournalEntry(id, now, description,
+        var entry = new JournalEntry(id, at, description,
         [
-            new(Guid.NewGuid(), id, now, new LedgerAccount("Cash", LedgerAccountType.Asset, FinancialAccountId: grant.FinancialAccountId),
+            new(Guid.NewGuid(), id, at, new LedgerAccount("Cash", LedgerAccountType.Asset, FinancialAccountId: grant.FinancialAccountId),
                 100000m, 0m, description, currency: new LedgerEntryCurrency("USD", "USD", 100000m, 0m, 1m)),
-            new(Guid.NewGuid(), id, now, new LedgerAccount("Capital", LedgerAccountType.Equity, FinancialAccountId: grant.FinancialAccountId),
+            new(Guid.NewGuid(), id, at, new LedgerAccount("Capital", LedgerAccountType.Equity, FinancialAccountId: grant.FinancialAccountId),
                 0m, 100000m, description, currency: new LedgerEntryCurrency("USD", "USD", 0m, 100000m, 1m))
         ], new JournalEntryMetadata(ActivityType: "opening-balance", FinancialAccountId: grant.FinancialAccountId,
             LedgerBook: grant.LedgerBookId.ToString("D"), EffectiveDate: date, IdempotencyKey: "rehearsal-opening:" + id));
-        var command = new AccountingPostingCommandDto(commandId, grant.LedgerBookId, grant.PeriodId, date, now,
+        var command = new AccountingPostingCommandDto(commandId, grant.LedgerBookId, grant.PeriodId, date, at,
             entry.Metadata.IdempotencyKey!, SourceEventId: id, ExpectedVersion: scope.Period.Version,
             SourceEventType: "synthetic.reviewed-opening", ApprovalState: AccountingPostingApprovalStateDto.Approved,
             ApprovalId: "synthetic-opening-review", Evidence: [new("synthetic-opening-review", "evidence://rehearsal/opening",
-                AccountingPostingEvidenceKindDto.Source, "Synthetic", now, "synthetic-preparer")], LedgerBookId: grant.LedgerBookId)
+                AccountingPostingEvidenceKindDto.Source, "Synthetic", at, "synthetic-preparer")], LedgerBookId: grant.LedgerBookId)
         { Actor = "synthetic-opening-poster", Provenance = DataProvenance.Simulated };
         return new(entry, grant.LedgerBookId, grant.PeriodId, commandId, AccountingPolicyId: grant.PolicyId,
             AccountingPolicyVersion: grant.PolicyVersion, SourceEventId: id, PostingCommand: command, LedgerBookId: grant.LedgerBookId);
