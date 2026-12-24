@@ -22,19 +22,53 @@ const item: ReconciliationBreakQueueItem = {
 };
 
 describe("case adjusting journal", () => {
-  it("shows the bank proposal at exact native precision without using the aggregate variance", () => {
-    const proposal = {
-      fingerprint: "proposal", category: "Bank fee", rule: "bank-class-fee-v1", statementLineId: "line", bankLineId: "bank",
-      accountingDate: "2026-05-15", amount: "9007199254740992.123456", currency: "USD", cashSide: "Credit" as const,
-      cashAccountPath: "Assets:Cash", offsetAccountPaths: ["Expenses:Bank fees"], chartVersion: "v3"
-    };
-    render(<CaseAdjustment item={{ ...item, bankProposal: proposal, varianceExact: "0" }} onUpdated={vi.fn()} disabled={false} />);
-    const preview = screen.getByRole("region", { name: "Suggested bank journal" });
-    expect(preview).toHaveTextContent("Credit 9,007,199,254,740,992.123456 USD");
-    expect(preview).toHaveTextContent("Debit 9,007,199,254,740,992.123456 USD");
-    expect(preview).toHaveTextContent("Assets:Cash");
-    expect(preview).toHaveTextContent("Expenses:Bank fees");
-    expect(prepareReconciliationAdjustment).not.toHaveBeenCalled();
+  const proposal = {
+    fingerprint: "proposal", category: "Bank fee", rule: "bank-class-fee-v1", statementLineId: "line", bankLineId: "bank",
+    accountingDate: "2026-05-15", amount: "9007199254740992.123456", currency: "USD", cashSide: "Credit" as const,
+    cashAccountPath: "Assets:Cash", offsetAccountPaths: ["Expenses:Bank fees", "Expenses:Other"], chartVersion: "v3"
+  };
+
+  it("saves the reviewed bank proposal with its fingerprint and chosen offset, never an amount", async () => {
+    const user = userEvent.setup();
+    const linked = { ...item, version: 8 };
+    vi.mocked(prepareReconciliationAdjustment).mockReset().mockResolvedValue({
+      draft: { reconciliationBreakId: "cash:1", fundProfileId: "fund-1", ledgerBookId: "book-1" } as ManualJournalEntryDraft,
+      break: linked, draftAlreadyExisted: false
+    });
+    const updated = vi.fn();
+    render(<CaseAdjustment item={{ ...item, bankProposal: proposal, varianceExact: "0" }} onUpdated={updated} disabled={false} />);
+    const form = screen.getByRole("form", { name: "Suggested bank journal" });
+    expect(form).toHaveTextContent("Credit 9,007,199,254,740,992.123456 USD");
+    expect(form).toHaveTextContent("Debit 9,007,199,254,740,992.123456 USD");
+    expect(form).toHaveTextContent("Assets:Cash");
+    const save = screen.getByRole("button", { name: "Save linked draft" });
+    await user.type(screen.getByLabelText("Adjustment rationale"), "Monthly fee");
+    expect(save).toBeDisabled();
+    await user.selectOptions(screen.getByLabelText("Offset account"), "Expenses:Bank fees");
+    await user.click(save);
+    expect(prepareReconciliationAdjustment).toHaveBeenCalledExactlyOnceWith({
+      breakId: "cash:1", expectedVersion: 7, accountingDate: "2026-05-15", periodId: "period-1", currency: "USD",
+      debitAccountPath: "Expenses:Bank fees", creditAccountPath: "Assets:Cash", reason: "Monthly fee", proposalFingerprint: "proposal"
+    });
+    expect(updated).toHaveBeenCalledWith(linked);
+  });
+
+  it("debits cash for interest income, reports a refused save and drops the old choice when the proposal changes", async () => {
+    const user = userEvent.setup();
+    vi.mocked(prepareReconciliationAdjustment).mockReset().mockRejectedValue(new Error("The bank evidence changed."));
+    const income = { ...proposal, cashSide: "Debit" as const, offsetAccountPaths: ["Income:Interest"] };
+    const updated = vi.fn();
+    const view = render(<CaseAdjustment item={{ ...item, bankProposal: income }} onUpdated={updated} disabled={false} />);
+    expect(screen.getByLabelText("Offset account")).toHaveValue("Income:Interest");
+    await user.type(screen.getByLabelText("Adjustment rationale"), "Interest");
+    await user.click(screen.getByRole("button", { name: "Save linked draft" }));
+    expect(await screen.findByRole("alert")).toBeVisible();
+    expect(prepareReconciliationAdjustment).toHaveBeenCalledWith(expect.objectContaining({
+      debitAccountPath: "Assets:Cash", creditAccountPath: "Income:Interest" }));
+    expect(updated).not.toHaveBeenCalled();
+    view.rerender(<CaseAdjustment item={{ ...item, bankProposal: { ...proposal, fingerprint: "newer" } }} onUpdated={updated} disabled={false} />);
+    expect(screen.getByLabelText("Offset account")).toHaveValue("");
+    expect(screen.getByLabelText("Adjustment rationale")).toHaveValue("");
   });
 
   it("prepares a linked draft without posting or serializing a rounded amount", async () => {

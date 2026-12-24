@@ -943,6 +943,10 @@ public sealed record ManualJournalEntryDraftDto(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ReconciliationBreakId { get; init; }
 
+    /// <summary>Verified bank movement behind a reconciliation draft. Server-retained, like the break link.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Meridian.Contracts.Reconciliation.BankMovementJournalSource? BankMovement { get; init; }
+
     public IReadOnlyList<JournalEntryLifecycleTransitionDto> LifecycleTransitions { get; init; } =
         LifecycleTransitions ?? [];
 

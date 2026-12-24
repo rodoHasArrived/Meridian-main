@@ -633,10 +633,31 @@ accepted bond holdings with a liability profile you supply. The current methodol
   identify displaced flows. Reopening uses saved evidence and authorizes no trades or postings.
   Results carry `alm-funding-stress-v1`. For example, Fixture A with receipts 10 days late keeps
   the USD 20,000 closing balance. Its worst gap deepens from USD 20,000 to USD 60,000.
+- **Funding headroom and tolerances.** A stress tests a value you guess. This block (`alm-funding-resilience-v1`)
+  finds the value at which each complete contractual ladder breaks:
+
+  | Limit | Meaning |
+  |---|---|
+  | Lowest cash above reserve | Smallest day-end liquidity above the reserve, and the day it occurs. It is the settled cash that could leave on the analysis start without a breach within the horizon. Negative means the cash that must be added. |
+  | All receipts can be late by | Most whole days that every positive receipt can be late together |
+  | Projected payments can rise by | Largest uniform increase of `Projected` payments; contractual payments are never scaled |
+  | Loss that can be absorbed, per holding | Largest share of that holding's receipts that can be lost, with no recovery, and the shortfall if all are lost |
+
+  Each limit has the meaning of the matching stress lever and changes one input alone, so limits cannot be
+  combined. Amounts and percentages round down. A ladder that is already short reports no tolerance, and an incomplete
+  ladder reports nothing. Forecast receipts count and are disclosed. Payments after the horizon are not
+  covered, so free cash may still be needed for them. The limits are not probabilities or forecasts.
+
+  For example, cash is 100 with a reserve of 20. Bond A pays 60 on day 10 and bond B pays 70 on day 20. A
+  contractual 100 is due on day 25 and a projected 50 on day 40. Liquidity after the last payment is 80, so
+  headroom is 60. Receipts can be 15 days late, and the projected payment can rise by 120%. Losing A leaves exactly the
+  reserve. Losing B leaves 10 too little, so funding depends on B.
 - **Economic valuation.** Liabilities are discounted only on an explicitly selected basis: a retained
   Discount curve version (rejected when recorded after the knowledge cutoff or dated after the
-  analysis start) or a stated flat annual-effective rate with currency and label. Asset yields are never
-  substituted. Asset value, DV01 and scenarios come from the shared bond risk model.
+  analysis start) or a stated flat annual-effective rate with currency and label. A profile in several
+  currencies needs one basis per currency: `liabilityDiscount` names the first and
+  `additionalLiabilityDiscounts` up to 10 more. Two bases for one currency are refused, and a currency without
+  a basis stays unavailable. Asset yields are never substituted. Asset value, DV01 and scenarios come from the shared bond risk model.
 - **Surplus and sensitivity.** Surplus, funding ratio, DV01, effective duration, leverage-adjusted
   duration gap and a first-order surplus change (labelled an approximation) per currency. Parallel
   up/down and steepening rows are full revaluations of both sides with the bond model's continuously
@@ -677,7 +698,8 @@ accepted bond holdings with a liability profile you supply. The current methodol
 Each run is retained under its run ID with its request; retrying the same inputs returns the retained
 result and different inputs under the same ID are refused. Revise a liability projection as a new run:
 earlier runs keep their original projection. The comparison route reports which inputs changed
-(holdings, profile, discount basis, economic date) and per-currency measure differences.
+(holdings, profile, discount basis, economic date) and per-currency measure differences, including funding
+headroom. Runs retained before headroom was calculated show it as unavailable.
 
 **Why the surplus changed.** Open the earlier run and compare it with the later one. For each currency the
 comparison splits the surplus change into effects that sum exactly to it (`alm-surplus-attribution-v1`):
@@ -781,7 +803,7 @@ refused. A proposal is analytical: it creates no order, holding, journal, transf
 **Test portfolio alternatives** (below the dedicated funding proposal) answers: *if I made these trades, or
 this bond were called, which liability measures would improve and which would worsen?* It starts from one
 retained asset-liability run, so the liabilities, discount basis, dates and stated assumptions stay the same.
-The methodology is `alm-alternatives-v1`, routed at
+The methodology is `alm-alternatives-v2`, routed at
 `POST /api/ledger/books/{book}/accounts/{account}/asset-liability-alternatives`, with `GET` on the same route
 for retained evaluations and `GET …/asset-liability-alternatives/{runId}` for one request and result.
 
@@ -803,8 +825,8 @@ for retained evaluations and `GET …/asset-liability-alternatives/{runId}` for 
   forecast receipts because the exercise is not confirmed. Only funding is evaluated: economic value, surplus
   and rate exposure are unavailable. Floating, inflation-linked and mid-coupon exercises are refused, including
   a call moved off its coupon date by a business-day calendar. The base run's funding stresses are not re-run.
-- **Results.** For each currency: the largest shortfall, surplus including cash, net DV01 and the largest net
-  key-rate DV01, each marked improved, unchanged, worsened or unavailable. Immunization checks that change
+- **Results.** For each currency: the largest shortfall, funding headroom (since `alm-alternatives-v2`), surplus
+  including cash, net DV01 and the largest net key-rate DV01, each marked improved, unchanged, worsened or unavailable. Immunization checks that change
   status are listed. Measures are not weighted or scored, and no alternative is recommended.
 - **From a proposal.** The panel can add a retained dedicated funding proposal's purchases and new money, if
   it was solved for the same start date and liability profile and stated a price for each purchase. The base run's

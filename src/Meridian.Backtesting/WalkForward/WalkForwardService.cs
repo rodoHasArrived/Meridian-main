@@ -63,6 +63,10 @@ public sealed class WalkForwardService : IWalkForwardService
     /// Splits an inclusive date range into walk-forward windows. Exposed for testability and for
     /// UI layers that want to preview the window layout before launching a sweep.
     /// </summary>
+    /// <summary>First warm-up date for a window starting on <paramref name="windowFrom"/>; null without warm-up.</summary>
+    internal static DateOnly? WarmupStart(DateOnly windowFrom, int warmupDays) =>
+        warmupDays > 0 ? windowFrom.AddDays(-warmupDays) : null;
+
     public static IReadOnlyList<WalkForwardWindow> BuildWindows(
         DateOnly from,
         DateOnly to,
@@ -122,6 +126,10 @@ public sealed class WalkForwardService : IWalkForwardService
         ArgumentNullException.ThrowIfNull(request.StrategyFactory);
         if (request.ParameterGrid.Count == 0)
             throw new ArgumentException("Walk-forward requires a non-empty parameter grid.", nameof(request));
+        if (request.WarmupDays is < 0)
+            throw new ArgumentException("Warm-up days cannot be negative.", nameof(request));
+        if (request.WarmupDays is > 0 && request.BaseRequest.CorporateActionMode != BacktestCorporateActionMode.Legacy)
+            throw new ArgumentException("A warm-up replay is not supported with canonical corporate-action replay.", nameof(request));
 
         var windows = BuildWindows(
             request.BaseRequest.From,
@@ -184,6 +192,7 @@ public sealed class WalkForwardService : IWalkForwardService
         {
             From = window.TrainFrom,
             To = window.TrainTo,
+            WarmupFrom = WarmupStart(window.TrainFrom, request.EffectiveWarmupDays),
             LedgerJournalScopeId = BatchBacktestService.ChildJournalScope(
                 request.BaseRequest.LedgerJournalScopeId, "walk-forward-training", window.Index)
         };
@@ -263,6 +272,7 @@ public sealed class WalkForwardService : IWalkForwardService
             {
                 From = window.TestFrom,
                 To = window.TestTo,
+                WarmupFrom = WarmupStart(window.TestFrom, request.EffectiveWarmupDays),
                 LedgerJournalScopeId = BatchBacktestService.ChildJournalScope(
                     request.BaseRequest.LedgerJournalScopeId, "walk-forward-test", window.Index)
             },

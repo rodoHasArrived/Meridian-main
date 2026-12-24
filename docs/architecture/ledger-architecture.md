@@ -871,7 +871,7 @@ Each `ReconciliationResult` carries a `ReconciliationStatus`:
 2. Configured tolerance rules in order. Without a profile, one set of limits applies instead.
 3. Candidates that need operator review.
 
-Positions and cash take the closest pair first. A position whose stated market value cannot be compared, for example without an FX rate, can only be a candidate. Transactions differ:
+Positions and cash take the closest pair first. A position whose stated market value cannot be compared, for example without an FX rate, can only be a candidate when the internal position states a market value. When it states none, there was nothing to compare and the position matches on quantity. Transactions differ:
 
 - Transactions outside the statement window are not compared.
 - Rows sharing an external ID are compared only with each other. A repeated ID goes to review.

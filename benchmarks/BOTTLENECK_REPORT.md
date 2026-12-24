@@ -1,6 +1,6 @@
 # Bottleneck Analysis Report
 
-**Date:** 2026-03-04 | **Updated:** 2026-12-23
+**Date:** 2026-03-04 | **Updated:** 2026-12-24
 **Scope:** Event pipeline hot paths — publish → canonicalize → deduplicate → WAL → storage;
 backtest replay and ledger account reads; report pack line provenance and trial-balance proof binding (2026-12-07);
 three-way fill pairing and report-amount contributing journals (2026-12-08);
@@ -13,7 +13,8 @@ ledger summary benchmark fixture ids (2026-12-20);
 Security Master universe and validation reads (2026-12-22);
 backtest retained input history (2026-12-23);
 fund unit register views and statements, and symbol profit-and-loss in the ledger export (2026-12-23);
-live ingest save points, paper-session logs and replay spool segments (2026-12-24)
+live ingest save points, paper-session logs and replay spool segments (2026-12-24);
+ledger posting audit check (2026-12-24)
 
 ---
 
@@ -1409,3 +1410,26 @@ limits and the ranked opportunity list:
 
 **Still open, not changed here.** Each reviewed activity still builds an input digest over the whole
 history that the review does not use.
+
+---
+
+## Ledger Posting Audit Check (2026-12-24)
+
+**Scope:** `PostgresLedgerJournalStore.LockAndVerifyLedgerAuditAsync`, which every durable posting and
+period save runs under the ledger-wide audit lock before it writes.
+
+| Finding | Cause | Fix |
+|---|---|---|
+| One post took 10.8 s with 10,000 journals retained | Each retained snapshot was parsed again for every column of its journal and legs | Parse it once, and accept a journal that still renders to exactly its retained text before comparing by column |
+| One post allocated 217 MB | Snapshots were decoded to strings and encoded again to hash them | Hash the bytes as received |
+
+| Benchmark | Journals retained | Before | After |
+|---|---:|---:|---:|
+| `LedgerPostingAuditBenchmarks.PostJournal` | 1,000 | 973 ms, 22.1 MB | 151 ms, 3.2 MB |
+| `LedgerPostingAuditBenchmarks.PostJournal` | 10,000 | 10,823 ms, 216.8 MB | 1,212 ms, 28.3 MB |
+
+Every post still verifies every retained fact. Evidence, limits and the ranked opportunity list:
+[results/ledger-posting-audit-2026-12-24](results/ledger-posting-audit-2026-12-24/README.md).
+
+**Still open, not changed here.** The cost still grows with the journals retained, by about 0.12 s per
+1,000. Removing that growth means a post no longer checks old journals, which is a control decision.

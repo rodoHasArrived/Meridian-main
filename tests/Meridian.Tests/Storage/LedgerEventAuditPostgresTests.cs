@@ -9,7 +9,7 @@ using Npgsql;
 namespace Meridian.Tests.Storage;
 
 [Trait("Category", "Integration")]
-public sealed class LedgerEventAuditPostgresTests
+public sealed partial class LedgerEventAuditPostgresTests
 {
     [LedgerDatabaseFact]
     public async Task PostReverseCloseReopen_RetainsActualActorsAndOneAuditPerCommittedFact()

@@ -801,8 +801,15 @@ a connection from its own last test, discovery and sync. The vault retains the t
 `ProviderConnectionOutcomeStore` retains the last discovery and sync in
 `_status/connection-outcomes.json`, keyed by tenant, connection, external account and environment.
 A failure stands until the same check or a deeper one (test, then discovery, then sync) succeeds.
+A success counts only for the saved credentials it signed in with: replacing or deleting them returns the
+connection to unknown. A read with the connection's own login retains the vault's random id for those
+credentials, never a secret. The host-selected connection reads through the shared adapter, which cannot
+name its credentials, so its success counts while it is no older than the saved ones; until the host
+restarts, that adapter can still hold the earlier ones. A retained file that cannot be opened is left
+alone, so one failed read never drops other connections' outcomes.
 The snapshot carries the failure kind in `Status` and the outcome's time in `CheckedAt`. A read refused
-over scope, discarded because the link changed, or cancelled by the caller records nothing, and a
+over scope, discarded because the link changed, cancelled by the caller, or stopped by a fault in the
+host's own retained activity files records nothing, and a
 connection with no outcome is unknown, never healthy. An impaired connection is unhealthy to the
 router: it can fail over, or be refused where its policy forbids failover.
 
@@ -813,6 +820,13 @@ and `Events` have no canonical kind, and the report says so. `ManifestConnection
 tenant's manifest connections to the capability, entitlement and institution reports with
 `Source = IntegrationManifest` and state `NotRouted`. The router does not read them. Connection
 identifiers are chosen separately in the two places, so match on `Source` as well as `ConnectionId`.
+
+An operator can link a manifest connection to a routed one
+(`PUT /api/provider-routing/manifest-connections/{connectionId}/link`). `ManifestConnectionLinkService`
+retains the link, with who set it and when, apart from both connection records: saving a link cannot
+restore an old activation state, and saving setup again cannot erase the link. A linked connection
+takes the routed connection's institution in the reports. The link changes no route, credential or
+account evidence.
 
 `ProviderConnectionCapabilitySupport` is the one rule for whether a connection offers a
 capability; the router and the capability report both call it. A capability is offered when the

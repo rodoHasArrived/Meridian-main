@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Meridian.Backtesting.Sdk.Strategies.Composed;
 
 namespace Meridian.Backtesting.StrategyBuilder;
@@ -146,7 +147,16 @@ public sealed record StrategyBuilderBacktestRequest(
     bool IncludeDailySeries = false,
     string? RegimeSeries = null,
     IReadOnlyList<string>? BarSources = null,
-    string? WorkingSetId = null);
+    string? WorkingSetId = null)
+{
+    /// <summary>
+    /// Optional first day of history replayed to the rules before <see cref="From"/> so rolling
+    /// series are formed when the window opens; nothing trades before <see cref="From"/>. Set by
+    /// walk-forward studies (backtesting-010). Null starts the rules cold.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateOnly? WarmupFrom { get; init; }
+}
 
 /// <summary>Headline results of a backtest.</summary>
 public sealed record StrategyBuilderBacktestSummary(
@@ -241,6 +251,15 @@ public sealed record StrategyBuilderBacktestResponse(
     IReadOnlyList<StrategyBuilderEconomicInputEvidence>? EconomicInputs = null)
 {
     internal IReadOnlyList<StrategyBuilderSecurityTermInput>? SecurityTermInputs { get; init; }
+
+    /// <summary>
+    /// The engine's warnings and cautions about this run that could flatter its result (heavy
+    /// volume participation, positions held after their data ended, discarded warm-up orders, and
+    /// similar). Null when there are none.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<BiasDisclosureItem>? BiasWarnings { get; init; }
+
     // The replay can see more bars than the journal has sessions. Never infer this from warning text.
     internal bool RepeatedSessions { get; init; }
 }

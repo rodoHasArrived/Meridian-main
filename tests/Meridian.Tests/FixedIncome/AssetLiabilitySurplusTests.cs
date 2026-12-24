@@ -90,7 +90,10 @@ public sealed class AssetLiabilitySurplusTests
 
         Refused(Attribute(second, first, 0.10m), "starts after the compared run");
         Refused(Attribute(first, second, 0.11m), "cannot be reproduced");
-        Refused(AssetLiabilitySurplusAttribution.Build(first, second, null, "The curve is gone.").Single(), "The curve is gone.");
+        Refused(AssetLiabilitySurplusAttribution.Build(first, second, new Dictionary<string, AlmRetainedFactor>
+        { ["USD"] = new(null, "The curve is gone.") }).Single(), "The curve is gone.");
+        Refused(AssetLiabilitySurplusAttribution.Build(first, second, new Dictionary<string, AlmRetainedFactor>
+        { ["EUR"] = new((_, _) => 1m, null) }).Single(), "no USD liability discount basis");
         Refused(Attribute(first, Run(OneYear, 0.10m, 0m, [Flow("benefit", TwoYears, null)], []), 0.10m), "liability flow has no retained");
         Refused(Attribute(first, Run(OneYear, 0.10m, 0m, [Flow("benefit", TwoYears, 121m)], [Bond(A, 100m, null)]), 0.10m), "holding has no retained");
         var altered = second with { Assets = [second.Assets[0] with { PresentValue = 96m }] };
@@ -199,7 +202,8 @@ public sealed class AssetLiabilitySurplusTests
         => result.Immunization.Single(c => c.Condition == condition).Status;
 
     private static AlmSurplusAttributionDto Attribute(AssetLiabilityAnalysisResult first, AssetLiabilityAnalysisResult second, decimal baseRate)
-        => AssetLiabilitySurplusAttribution.Build(first, second, (valuation, payment) => Factor(baseRate, valuation, payment), null).Single();
+        => AssetLiabilitySurplusAttribution.Build(first, second, new Dictionary<string, AlmRetainedFactor>
+        { ["USD"] = new((valuation, payment) => Factor(baseRate, valuation, payment), null) }).Single();
 
     private static decimal? Factor(decimal rate, DateOnly valuation, DateOnly payment)
         => payment <= valuation ? 1m : (decimal)Math.Pow(1d + (double)rate, -(payment.DayNumber - valuation.DayNumber) / 365d);
