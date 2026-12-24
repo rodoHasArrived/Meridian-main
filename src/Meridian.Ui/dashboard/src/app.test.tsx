@@ -1,5 +1,5 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
-import { startInvestigation } from "@/lib/investigations";
+import { getInvestigations, resetInvestigationsCache, startInvestigation } from "@/lib/investigations";
 import { strategyDraftOwner } from "@/lib/strategy-draft-storage";
 import * as authApi from "@/lib/api/auth.api";
 import userEvent from "@testing-library/user-event";
@@ -1089,6 +1089,64 @@ describe("App", () => {
     await user.keyboard("{Control>}k{/Control}");
     expect(await screen.findByText("Open investigations")).toBeInTheDocument();
     expect(screen.queryByText(/alice's mark/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["no scope", {}, null],
+    ["its own scope", { fundId: "fund-a", fundAccountId: "account-a" }, "fund-a"]
+  ])("reopens an investigation page captured with %s in that scope", async (_name, captured, fundId) => {
+    const user = userEvent.setup();
+    const owner = strategyDraftOwner("carol", "company-a");
+    startInvestigation(owner, "Which positions moved?");
+    vi.mocked(authApi.getSignedInOperator).mockResolvedValue({ username: "carol", companyId: "company-a", identity: "company-a:carol" });
+    function LocationProbe() {
+      const location = useLocation();
+      return <output aria-label="Current route">{location.pathname}{location.search}</output>;
+    }
+    try {
+      writeStoredOperatingScope(captured);
+      const first = renderWithRouter(<App />, { initialEntries: ["/portfolio"] });
+      await screen.findByRole("group", { name: /Signed in as carol/ });
+      await user.keyboard("{Control>}k{/Control}");
+      await user.click(await screen.findByText(/^Add .* to investigation$/));
+      await waitFor(() => expect(getInvestigations(owner).investigations[0]?.pages).toHaveLength(1));
+      first.unmount();
+
+      writeStoredOperatingScope({ entityId: "entity-b", fundId: "fund-b", fundAccountId: "account-b" });
+      renderWithRouter(<><App /><LocationProbe /></>, { initialEntries: ["/trading"] });
+      await screen.findByRole("group", { name: /Signed in as carol/ });
+      await user.keyboard("{Control>}k{/Control}");
+      await user.click(await screen.findByText("Open investigation: Which positions moved?"));
+      await user.click(await screen.findByRole("link", { name: /^Reopen / }));
+
+      await waitFor(() => expect(screen.getByLabelText("Current route")).toHaveTextContent("/portfolio"));
+      const params = new URLSearchParams((screen.getByLabelText("Current route").textContent ?? "").split("?")[1]);
+      expect(params.get("fundId")).toBe(fundId);
+      expect(params.get("entityId")).toBeNull();
+      expect(readStoredOperatingScope()).toMatchObject({ fundId: "fund-b" });
+    } finally {
+      vi.mocked(authApi.getSignedInOperator).mockReset().mockImplementation(async () => signedInUsername.value
+        ? { username: signedInUsername.value, identity: signedInUsername.value } : null);
+    }
+  });
+
+  it("warns when a page added from the palette could not be saved", async () => {
+    const user = userEvent.setup();
+    const owner = strategyDraftOwner("dana", "company-a");
+    startInvestigation(owner, "Which positions moved?");
+    vi.mocked(authApi.getSignedInOperator).mockResolvedValueOnce({ username: "dana", companyId: "company-a", identity: "company-a:dana" });
+    renderWithRouter(<App />, { initialEntries: ["/portfolio"] });
+    await screen.findByRole("group", { name: /Signed in as dana/ });
+    await user.keyboard("{Control>}k{/Control}");
+    const add = await screen.findByText(/^Add .* to investigation$/);
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("quota"); });
+    try {
+      await user.click(add);
+      expect(await screen.findByText(/was added, but it is not saved/)).toBeInTheDocument();
+    } finally {
+      setItem.mockRestore();
+      resetInvestigationsCache();
+    }
   });
 
   it("announces the active workspace's failed refresh even when no global error was set", async () => {

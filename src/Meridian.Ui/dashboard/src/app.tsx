@@ -20,7 +20,7 @@ import {
   appendOperatingScopeToRoute,
   buildOperatingScopeFromSearch,
   carryOperatingScopeIntoSearch,
-  carryScopeToSharedView,
+  completeScopeSearch,
   describeOperatingScopeForRoute,
   hasExplicitRecordScope,
   operatingScopeApplicabilityForRoute,
@@ -118,7 +118,7 @@ import { resolveShellFreshness } from "@/app-shell.trust-strip";
 import { WorkspaceSectionNav } from "@/components/meridian/workspace-section-nav";
 import { PageReadinessNotice } from "@/features/setup-assistant/page-readiness-notice";
 import { recordRecentPage, togglePinnedPage, useSavedPages } from "@/lib/recent-pages";
-import { addInvestigationPage, useActiveInvestigationPages } from "@/lib/investigations";
+import { addInvestigationPage, areInvestigationsUnsaved, useActiveInvestigationPages } from "@/lib/investigations";
 import { DesignSystemMasthead } from "@/design-system/masthead";
 import {
   WorkstationStatusBar,
@@ -478,11 +478,7 @@ function AppShell({
   const recordLink = hasExplicitRecordScope(locationSearch) || recordWorkspaceContext !== null;
   const search = useMemo(() => {
     if (!visitScope || recordLink || completeLink) return locationSearch;
-    const destination = new URL("https://workstation.invalid");
-    destination.pathname = pathname;
-    destination.search = locationSearch;
-    carryScopeToSharedView(destination, visitScope);
-    return destination.search;
+    return completeScopeSearch(pathname, locationSearch, visitScope);
   }, [completeLink, locationSearch, pathname, recordLink, visitScope]);
   // Data loading still needs a workspace lane; the Daily Control Tower (no workspace) keeps the
   // Trading lane it has always loaded. Presentation reads shell.routePresentation instead.
@@ -1006,6 +1002,12 @@ function AppShell({
   // Kept per operator and company, like the strategy drafts.
   const investigationOwner = strategyDraftOwner(operator.username, operator.companyId);
   const activeInvestigation = useActiveInvestigationPages(investigationOwner);
+  // An investigation page reopens in the scope it was captured with, including none selected, so
+  // the scope in use at that later moment cannot fill in what this one left empty.
+  const investigationPageRoute = useMemo(
+    () => `${pathname}${completeScopeSearch(pathname, search, operatingScopeInput)}`,
+    [operatingScopeInput, pathname, search]
+  );
   const investigationActionItems = useMemo<CommandPaletteActionItem[]>(() => {
     const items: CommandPaletteActionItem[] = [{
       id: "investigations-open",
@@ -1017,7 +1019,7 @@ function AppShell({
       }
     }];
     if (activeInvestigation && typeof currentPageLabel === "string") {
-      const present = activeInvestigation.pages.some((page) => page.route === currentPageRoute);
+      const present = activeInvestigation.pages.some((page) => page.route === investigationPageRoute);
       items.push({
         id: "investigations-add-page",
         verbLabel: `Add ${currentPageLabel} to investigation`,
@@ -1026,7 +1028,14 @@ function AppShell({
         disabled: present,
         disabledReason: present ? "This page is already in the investigation." : null,
         run: async () => {
-          const outcome = addInvestigationPage(investigationOwner, activeInvestigation.id, { route: currentPageRoute, label: currentPageLabel });
+          const outcome = addInvestigationPage(investigationOwner, activeInvestigation.id, { route: investigationPageRoute, label: currentPageLabel });
+          if (outcome === "added" && areInvestigationsUnsaved(investigationOwner)) {
+            return {
+              title: `${currentPageLabel} was added, but it is not saved.`,
+              detail: "This browser could not store the change, so it will be lost when this page reloads.",
+              tone: "warning" as const
+            };
+          }
           return outcome === "added"
             ? { title: `Added ${currentPageLabel} to the investigation.`, tone: "success" as const }
             : { title: "The page was not added.", detail: outcome === "full" ? "The investigation is full. Remove a page first." : undefined, tone: "warning" as const };
@@ -1034,7 +1043,7 @@ function AppShell({
       });
     }
     return items;
-  }, [activeInvestigation, currentPageLabel, currentPageRoute, investigationOwner]);
+  }, [activeInvestigation, currentPageLabel, investigationPageRoute, investigationOwner]);
   const headerWorkspace = useMemo(
     () => buildHeaderWorkspaceSummary(shell.routePresentation, shell.activeWorkspace),
     [shell.routePresentation, shell.activeWorkspace]
@@ -1409,7 +1418,7 @@ function AppShell({
         owner={investigationOwner}
         open={investigationsOpen}
         onOpenChange={setInvestigationsOpen}
-        currentPage={typeof currentPageLabel === "string" ? { route: currentPageRoute, label: currentPageLabel } : null}
+        currentPage={typeof currentPageLabel === "string" ? { route: investigationPageRoute, label: currentPageLabel } : null}
       />
       <CommandPalette
         open={commandOpen}

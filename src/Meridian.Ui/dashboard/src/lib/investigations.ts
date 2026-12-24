@@ -11,7 +11,7 @@ import { useMemo, useSyncExternalStore } from "react";
 import { getLocalStorage } from "@/lib/theme";
 
 export interface InvestigationPage {
-  /** Path and query, e.g. "/accounting/reconciliation?fundAccountId=…&reconciliationBreak=…". */
+  /** Path and query, including the scope it was captured with (see completeScopeSearch). */
   route: string;
   /** The page name the operator saw when adding it. */
   label: string;
@@ -41,8 +41,11 @@ export const INVESTIGATION_NOTES_MAX = 4000;
 
 type Listener = () => void;
 const listeners = new Set<Listener>();
-/** `raw` is the stored text last read or written, so a write by another tab can be recognised. */
-const cache = new Map<string | null, { state: InvestigationsState; raw: string | null }>();
+/**
+ * `raw` is the stored text last read or written, so a write by another tab can be recognised.
+ * `unsaved` is true while the browser has refused to store this owner's latest change.
+ */
+const cache = new Map<string | null, { state: InvestigationsState; raw: string | null; unsaved: boolean }>();
 let listeningForOtherTabs = false;
 let clock: () => Date = () => new Date();
 
@@ -106,7 +109,7 @@ function refresh(owner: string | null): InvestigationsState {
   const raw = readRaw(owner);
   if (known && (raw === undefined || raw === known.raw)) return known.state;
   const state = parse(raw ?? null);
-  cache.set(owner, { state, raw: raw ?? null });
+  cache.set(owner, { state, raw: raw ?? null, unsaved: false });
   if (known) notify();
   return state;
 }
@@ -119,6 +122,7 @@ function snapshot(owner: string | null): InvestigationsState {
 
 function publish(owner: string | null, state: InvestigationsState) {
   let raw = cache.get(owner)?.raw ?? null;
+  let unsaved = owner !== null;
   if (owner !== null) {
     try {
       const next = JSON.stringify(state);
@@ -126,12 +130,14 @@ function publish(owner: string | null, state: InvestigationsState) {
       if (storage) {
         storage.setItem(investigationsKey(owner), next);
         raw = next;
+        unsaved = false;
       }
     } catch {
-      // Storage full, blocked or private: the change lasts for this session only.
+      // Storage full, blocked or private: the change lasts for this session only, and
+      // areInvestigationsUnsaved lets the screen say so.
     }
   }
-  cache.set(owner, { state, raw });
+  cache.set(owner, { state, raw, unsaved });
   notify();
 }
 
@@ -227,6 +233,14 @@ export function getInvestigations(owner: string | null): InvestigationsState {
   return refresh(owner);
 }
 
+/**
+ * True when the browser refused to store this owner's latest change, so it lasts only until the
+ * page reloads. Without a signed-in operator nothing is ever stored; that is not a failure.
+ */
+export function areInvestigationsUnsaved(owner: string | null): boolean {
+  return cache.get(owner)?.unsaved ?? false;
+}
+
 export function getActiveInvestigation(state: InvestigationsState): Investigation | null {
   return state.investigations.find((item) => item.id === state.activeId) ?? null;
 }
@@ -249,6 +263,10 @@ function subscribe(listener: Listener) {
 
 export function useInvestigations(owner: string | null): InvestigationsState {
   return useSyncExternalStore(subscribe, () => snapshot(owner));
+}
+
+export function useInvestigationsUnsaved(owner: string | null): boolean {
+  return useSyncExternalStore(subscribe, () => areInvestigationsUnsaved(owner));
 }
 
 /** The active investigation without its notes, so the shell does not re-render while they are typed. */

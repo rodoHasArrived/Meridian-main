@@ -25,7 +25,7 @@ function renderDialog(page: typeof currentPage | null = currentPage, owner: stri
 
 describe("InvestigationsDialog", () => {
   beforeEach(() => { localStorage.clear(); resetInvestigationsCache(); });
-  afterEach(() => { localStorage.clear(); resetInvestigationsCache(); });
+  afterEach(() => { vi.restoreAllMocks(); localStorage.clear(); resetInvestigationsCache(); });
 
   it("says it is personal and that reopened pages show current records", () => {
     renderDialog();
@@ -99,6 +99,18 @@ describe("InvestigationsDialog", () => {
     expect(screen.getByLabelText(/Your notes/)).toHaveValue("");
     fireEvent.click(rows[1]!);
     expect(screen.getByLabelText(/Your notes/)).toHaveValue("About the first");
+  });
+
+  it("says so when the browser refuses to store a change", () => {
+    startInvestigation(OWNER, "Mark difference");
+    renderDialog();
+    expect(screen.queryByRole("alert")).toBeNull();
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("quota"); });
+    fireEvent.change(screen.getByLabelText(/Your notes/), { target: { value: "Provider B reported late." } });
+
+    expect(screen.getByRole("alert").textContent).toContain("Not saved");
+    expect(screen.queryByText(/Saved in this browser for you only/)).toBeNull();
+    expect(screen.getByLabelText(/Your notes/)).toHaveValue("Provider B reported late.");
   });
 
   it("says that nothing is saved when nobody is signed in", () => {

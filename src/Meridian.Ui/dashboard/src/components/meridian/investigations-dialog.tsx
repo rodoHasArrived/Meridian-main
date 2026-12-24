@@ -17,6 +17,7 @@ import {
   setInvestigationNotes,
   startInvestigation,
   useInvestigations,
+  useInvestigationsUnsaved,
   type AddInvestigationPageOutcome
 } from "@/lib/investigations";
 import { formatCompactTimestamp } from "@/lib/format";
@@ -48,6 +49,7 @@ const ADD_OUTCOME_TEXT: Record<AddInvestigationPageOutcome, string> = {
  */
 export function InvestigationsDialog({ owner, open, onOpenChange, currentPage }: InvestigationsDialogProps) {
   const state = useInvestigations(owner);
+  const unsaved = useInvestigationsUnsaved(owner);
   const active = getActiveInvestigation(state);
   const titleId = useId();
   const helpId = useId();
@@ -91,7 +93,7 @@ export function InvestigationsDialog({ owner, open, onOpenChange, currentPage }:
             Keep a question and the pages you used to answer it, with their scope and filters.{" "}
             {owner === null
               ? "You are not signed in, so these are not saved and last only until this page reloads."
-              : "Saved in this browser for you only."}{" "}
+              : unsaved ? "For you only, in this browser." : "Saved in this browser for you only."}{" "}
             Reopening a page shows the record as it is now, which may differ from when you added it.
           </DialogDescription>
         </DialogHeader>
@@ -120,6 +122,13 @@ export function InvestigationsDialog({ owner, open, onOpenChange, currentPage }:
               </Button>
             </div>
           </section>
+
+          {unsaved ? (
+            <p role="alert" className="text-sm text-danger">
+              Not saved. This browser could not store your latest change, so it will be lost when this page reloads.
+              Copy anything you need, then free up or allow site data for this browser.
+            </p>
+          ) : null}
 
           {message ? <p role="status" aria-live="polite" className="text-sm text-muted-foreground">{message}</p> : null}
 

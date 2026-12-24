@@ -21,10 +21,13 @@ in. They are not a record, an approval or shared state, and they cannot change a
    and choose **Start**. The page you are on becomes the first page.
 3. On each page that helps, press **Ctrl+K** and choose **Add *page* to investigation**, or open
    the investigation and choose **Add *page***. A page is kept with its scope and filters.
-4. To return, open the investigation and choose a page. It reopens with the same scope and filters.
+4. To return, open the investigation and choose a page. It reopens with the same scope and filters,
+   including when no scope was selected. As with a shared link, your own saved scope is not changed.
 
 Choosing an investigation in the list makes it active; choosing it again clears the active one.
-Notes are saved as you type, so closing the dialog in any way keeps them.
+Notes are saved as you type, so closing the dialog in any way keeps them. If the browser cannot store
+a change, because its site data is full or blocked, Meridian says **Not saved**: the change is lost
+when the page reloads.
 
 Tabs signed in as the same person show the same investigations, and a change in one tab appears in
 the others. The active investigation is shared too. If two tabs edit the same notes at once, the

@@ -4,6 +4,7 @@ import {
   INVESTIGATION_LIMIT,
   INVESTIGATION_PAGE_LIMIT,
   addInvestigationPage,
+  areInvestigationsUnsaved,
   deleteInvestigation,
   getActiveInvestigation,
   getInvestigations,
@@ -117,6 +118,19 @@ describe("investigations", () => {
     const created = startInvestigation(OWNER, "Session only", breakPage);
     expect(created).not.toBeNull();
     expect(getActiveInvestigation(getInvestigations(OWNER))?.id).toBe(created?.id);
+  });
+
+  it("reports a change the browser refused to store until a later write succeeds", () => {
+    const created = startInvestigation(OWNER, "Mine")!;
+    expect(areInvestigationsUnsaved(OWNER)).toBe(false);
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("quota"); });
+    setInvestigationNotes(OWNER, created.id, "Lost on reload");
+    expect(areInvestigationsUnsaved(OWNER)).toBe(true);
+
+    setItem.mockRestore();
+    addInvestigationPage(OWNER, created.id, breakPage);
+    expect(areInvestigationsUnsaved(OWNER)).toBe(false);
+    expect(stored().investigations[0]).toMatchObject({ notes: "Lost on reload", pages: [{ route: breakPage.route }] });
   });
 
   /** Another tab writes the whole store without this module knowing. */
