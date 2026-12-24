@@ -1272,6 +1272,8 @@ public static class UiApiRoutes
     public const string RunsResearchComparison = "/api/workstation/runs/{runId}/research-comparison";
     public const string RunsRevisionAssessment = "/api/workstation/runs/{runId}/revision-assessment";
     public const string RunsReviews = "/api/workstation/runs/{runId}/reviews";
+    /// <summary>What a paper or live run has done so far, beside its research and its loss tolerance. Read-only.</summary>
+    public const string RunsMonitoring = "/api/workstation/runs/{runId}/monitoring";
     /// <summary>The paper and live runs that need a reviewer, most pressing first. Read-only.</summary>
     public const string RunReviewQueue = "/api/workstation/run-reviews/queue";
     public const string RunsLedgerTrialBalance = "/api/workstation/runs/{runId}/ledger/trial-balance";

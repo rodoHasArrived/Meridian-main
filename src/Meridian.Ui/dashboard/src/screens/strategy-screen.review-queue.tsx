@@ -12,7 +12,9 @@ const STATES: Record<StrategyRunReviewQueueState, { label: string; severity: "bl
   "review-superseded": { label: "Changed since its review", severity: "review" },
   "awaiting-review": { label: "Ended without a review", severity: "review" },
   "review-stale": { label: "Review is old", severity: "review" },
-  observing: { label: "Under observation", severity: "info" }
+  observing: { label: "Under observation", severity: "info" },
+  "running-attention": { label: "Running and needs attention", severity: "review" },
+  "running-review-due": { label: "Running without a review", severity: "review" }
 };
 
 /** Age limits offered for "a review is old after". The empty value asks for no limit. */
@@ -29,6 +31,7 @@ function plural(count: number, one: string, many: string): string {
 export function reviewQueueCountsText(counts: StrategyRunReviewQueueCounts): string {
   if (counts.deployedRuns === 0) return "No paper or live run is retained, so there is nothing to review.";
   const parts = [
+    [counts.runningAttention ?? 0, "running and needing attention"],
     [counts.adverseReview, "with a review that concludes against it"],
     [counts.reviewSuperseded, "changed since its review"],
     [counts.awaitingReview, "ended without a review"],
@@ -36,7 +39,8 @@ export function reviewQueueCountsText(counts: StrategyRunReviewQueueCounts): str
     [counts.observing, "under observation"],
     [counts.reviewedCurrent, "reviewed and unchanged"],
     [counts.earlierUnreviewed, "earlier and unreviewed, stood for by a later run"],
-    [counts.notEnded, "not ended, so not yet reviewable"]
+    [counts.runningReviewDue ?? 0, "running for longer than the age limit without a review"],
+    [counts.notEnded, "still open with nothing to report"]
   ] as const;
   const listed = parts.filter(([count]) => count > 0).map(([count, text]) => `${count} ${text}`);
   return `${plural(counts.deployedRuns, "paper or live run", "paper and live runs")} read: ${listed.join("; ")}.`;
@@ -56,9 +60,14 @@ function QueueItem({ item, canOpen, onOpenRun }: { item: StrategyRunReviewQueueI
           {item.strategyName} · {item.runMode} run <span className="font-mono">{item.runId}</span>
           {item.endedAt ? `, ended ${formatTimestamp(item.endedAt)}` : ", not ended"}
         </span>
-        <StatusBadge status={state.severity} label={state.label} />
+        <StatusBadge status={item.state === "running-attention" && item.urgency === "act" ? "blocked" : state.severity} label={state.label} />
       </div>
       <p>{item.reason}</p>
+      {item.runningFindings?.length ? (
+        <ul aria-label={`What run ${item.runId} shows`} className="list-disc space-y-0.5 pl-5">
+          {item.runningFindings.map((finding) => <li key={finding.code}>{finding.detail}</li>)}
+        </ul>
+      ) : null}
       {item.changedSinceReview.length > 1 ? (
         <ul aria-label={`Changed since the review of ${item.runId}`} className="list-disc space-y-0.5 pl-5">
           {item.changedSinceReview.map((change) => <li key={change}>{change}</li>)}

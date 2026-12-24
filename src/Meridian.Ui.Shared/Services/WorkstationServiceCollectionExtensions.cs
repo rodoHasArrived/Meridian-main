@@ -378,7 +378,8 @@ public static partial class WorkstationServiceCollectionExtensions
             sp.GetRequiredService<IStrategyRepository>(),
             sp.GetRequiredService<IStrategyRunReviewStore>(),
             sp.GetRequiredService<StrategyRunReviewService>(),
-            sp.GetService<TimeProvider>()));
+            sp.GetService<TimeProvider>(),
+            sp.GetService<StrategyRunMonitoringService>()));
         services.TryAddSingleton(sp => new StrategyRevisionAssessmentService(
             sp.GetRequiredService<IStrategyRepository>(),
             sp.GetRequiredService<StrategyVersionDiffService>(),
