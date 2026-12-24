@@ -186,10 +186,7 @@ public sealed class MarketDataDispositionAssessor
     /// <summary>Most items a preview lists.</summary>
     public const int MaxPreviewItems = 2000;
 
-    // Parquet day files are partitions like their JSONL siblings: without them, a composite
-    // JSONL + Parquet store grew past its age and byte limits (data-pipeline-014). Hourly
-    // ".parquet-part" files are not listed; the Parquet sink merges them into the day file.
-    private static readonly string[] MarketDataExtensions = [".jsonl", ".jsonl.gz", ".parquet"];
+    private static readonly string[] MarketDataExtensions = [".jsonl", ".jsonl.gz"];
 
     private readonly StorageOptions _options;
     private readonly JsonlStoragePolicy _pathPolicy;
@@ -551,7 +548,7 @@ public sealed class MarketDataDispositionAssessor
     }
 
     /// <summary>
-    /// Expired <c>.jsonl</c>/<c>.jsonl.gz</c>/<c>.parquet</c> files under the root, outside system directories
+    /// Expired <c>.jsonl</c>/<c>.jsonl.gz</c> files under the root, outside system directories
     /// (a leading underscore or dot), in a stable order.
     /// </summary>
     public IEnumerable<FileInfo> EnumerateExpiredMarketDataFiles(DateTime cutoffUtc)
