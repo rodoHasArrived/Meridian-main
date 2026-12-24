@@ -401,6 +401,12 @@
       "rule_id": "migration-truncate",
       "reason": "Requires human schema/storage review. The lexical TRUNCATE match declares only a BEFORE TRUNCATE rejection trigger protecting the new, append-only intercompany settlement records (ADR-039). The migration executes no TRUNCATE command and removes no table, column, row or retained fact. PostgreSQL regression coverage (PostgresIntercompanySettlementStoreTests.RetainedRecordsCannotBeRewrittenInTheDatabase) attempts update, delete and truncate and verifies refusal. Preserve this rejection trigger and the UPDATE/DELETE protection. This exact path/rule exception is technical review, not a claim of independent human approval.",
       "review_after": "2027-06-24"
+    },
+    {
+      "path": "src/Meridian.Storage/FundStructure/Migrations/010_entity_master_links.sql",
+      "rule_id": "migration-truncate",
+      "reason": "Requires human schema/storage review. The lexical TRUNCATE matches declare only BEFORE TRUNCATE rejection triggers protecting the new, append-only legal-entity master links and entity-master link proposals (ADR-033 stage 2). The migration executes no TRUNCATE command and removes no table, column, row or retained fact. PostgreSQL regression coverage (EntityMasterLinkStoreTests) exercises the append-only stores. Preserve these rejection triggers and the UPDATE/DELETE protections. This exact path/rule exception follows 009 and is technical review, not a claim of independent human approval.",
+      "review_after": "2027-06-24"
     }
   ],
   "removed_migrations": [

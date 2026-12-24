@@ -38,20 +38,16 @@ begin
 end;
 $$;
 
-drop trigger if exists legal_entity_master_link_immutable on __SCHEMA__.legal_entity_master_link;
-create trigger legal_entity_master_link_immutable before update or delete
+create or replace trigger legal_entity_master_link_immutable before update or delete
 on __SCHEMA__.legal_entity_master_link for each row
 execute function __SCHEMA__.refuse_entity_master_link_rewrite();
-drop trigger if exists legal_entity_master_link_no_truncate on __SCHEMA__.legal_entity_master_link;
-create trigger legal_entity_master_link_no_truncate before truncate
+create or replace trigger legal_entity_master_link_no_truncate before truncate
 on __SCHEMA__.legal_entity_master_link for each statement
 execute function __SCHEMA__.refuse_entity_master_link_rewrite();
 
-drop trigger if exists entity_master_link_proposal_immutable on __SCHEMA__.entity_master_link_proposal;
-create trigger entity_master_link_proposal_immutable before update or delete
+create or replace trigger entity_master_link_proposal_immutable before update or delete
 on __SCHEMA__.entity_master_link_proposal for each row
 execute function __SCHEMA__.refuse_entity_master_link_rewrite();
-drop trigger if exists entity_master_link_proposal_no_truncate on __SCHEMA__.entity_master_link_proposal;
-create trigger entity_master_link_proposal_no_truncate before truncate
+create or replace trigger entity_master_link_proposal_no_truncate before truncate
 on __SCHEMA__.entity_master_link_proposal for each statement
 execute function __SCHEMA__.refuse_entity_master_link_rewrite();

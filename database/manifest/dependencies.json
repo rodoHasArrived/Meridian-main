@@ -80510,6 +80510,43 @@
       "target": "database:fund_structure.entity_lifecycle_revision.tenant_id"
     },
     {
+      "constraint": "entity_master_link_proposal_entity_id_fkey",
+      "kind": "foreign-key",
+      "label": "entity_id",
+      "source": "database:fund_structure.entity_master_link_proposal",
+      "target": "database:fund_structure.legal_entity"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_structure.entity_master_link_proposal_entity_id_fkey on fund_structure.entity_master_link_proposal",
+      "target": "database:fund_structure.legal_entity.entity_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_structure.entity_master_link_proposal_entity_id_fkey on fund_structure.entity_master_link_proposal",
+      "target": "database:fund_structure.legal_entity_pkey"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_structure.entity_master_link_proposal_status_check on fund_structure.entity_master_link_proposal",
+      "target": "database:fund_structure.entity_master_link_proposal.status"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_structure.entity_master_link_proposal_tenant_id_check on fund_structure.entity_master_link_proposal",
+      "target": "database:fund_structure.entity_master_link_proposal.tenant_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_structure.entity_master_link_proposal_version_check on fund_structure.entity_master_link_proposal",
+      "target": "database:fund_structure.entity_master_link_proposal.version"
+    },
+    {
       "kind": "normal",
       "label": "",
       "source": "database:fund_structure.fund_structure_tenant_backfill_receipt_operator_id_check on fund_structure.fund_structure_tenant_backfill_receipt",
@@ -80736,6 +80773,37 @@
       "label": "entity_id",
       "source": "database:fund_structure.legal_entity",
       "target": "schema:banking"
+    },
+    {
+      "constraint": "legal_entity_master_link_entity_id_fkey",
+      "kind": "foreign-key",
+      "label": "entity_id",
+      "source": "database:fund_structure.legal_entity_master_link",
+      "target": "database:fund_structure.legal_entity"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_structure.legal_entity_master_link_entity_id_fkey on fund_structure.legal_entity_master_link",
+      "target": "database:fund_structure.legal_entity.entity_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_structure.legal_entity_master_link_entity_id_fkey on fund_structure.legal_entity_master_link",
+      "target": "database:fund_structure.legal_entity_pkey"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_structure.legal_entity_master_link_tenant_id_check on fund_structure.legal_entity_master_link",
+      "target": "database:fund_structure.legal_entity_master_link.tenant_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_structure.legal_entity_master_link_version_check on fund_structure.legal_entity_master_link",
+      "target": "database:fund_structure.legal_entity_master_link.version"
     },
     {
       "constraint": "accounting_configuration_chart_nodes_workspace_fkey",
@@ -83054,6 +83122,66 @@
       "label": "",
       "source": "database:ledger.intercompany_proposals_tenant_id_check on ledger.intercompany_proposals",
       "target": "database:ledger.intercompany_proposals.tenant_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.intercompany_settlement_records_check on ledger.intercompany_settlement_records",
+      "target": "database:ledger.intercompany_settlement_records.accounting_arrangement_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.intercompany_settlement_records_check on ledger.intercompany_settlement_records",
+      "target": "database:ledger.intercompany_settlement_records.confirmation_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.intercompany_settlement_records_check on ledger.intercompany_settlement_records",
+      "target": "database:ledger.intercompany_settlement_records.record_kind"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.intercompany_settlement_records_check1 on ledger.intercompany_settlement_records",
+      "target": "database:ledger.intercompany_settlement_records.accounting_arrangement_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.intercompany_settlement_records_check1 on ledger.intercompany_settlement_records",
+      "target": "database:ledger.intercompany_settlement_records.record_kind"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.intercompany_settlement_records_check2 on ledger.intercompany_settlement_records",
+      "target": "database:ledger.intercompany_settlement_records.record_kind"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.intercompany_settlement_records_check2 on ledger.intercompany_settlement_records",
+      "target": "database:ledger.intercompany_settlement_records.version"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.intercompany_settlement_records_record_kind_check on ledger.intercompany_settlement_records",
+      "target": "database:ledger.intercompany_settlement_records.record_kind"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.intercompany_settlement_records_tenant_id_check on ledger.intercompany_settlement_records",
+      "target": "database:ledger.intercompany_settlement_records.tenant_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.intercompany_settlement_records_version_check on ledger.intercompany_settlement_records",
+      "target": "database:ledger.intercompany_settlement_records.version"
     },
     {
       "constraint": "journal_entry_integrity_seals_journal_entry_id_fkey",
@@ -86578,6 +86706,18 @@
     {
       "kind": "normal",
       "label": "",
+      "source": "database:security_master.ck_otc_master_agreements_entity_link_requires_lei on security_master.otc_master_agreements",
+      "target": "database:security_master.otc_master_agreements.counterparty_entity_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:security_master.ck_otc_master_agreements_entity_link_requires_lei on security_master.otc_master_agreements",
+      "target": "database:security_master.otc_master_agreements.counterparty_lei"
+    },
+    {
+      "kind": "normal",
+      "label": "",
       "source": "database:security_master.ck_securities_terms_format on security_master.securities",
       "target": "database:security_master.securities.terms_format"
     },
@@ -89529,6 +89669,12 @@
       "kind": "contains",
       "label": "",
       "source": "schema:fund_structure",
+      "target": "database:fund_structure.entity_master_link_proposal"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:fund_structure",
       "target": "database:fund_structure.fund"
     },
     {
@@ -89620,6 +89766,12 @@
       "label": "",
       "source": "schema:fund_structure",
       "target": "database:fund_structure.legal_entity"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:fund_structure",
+      "target": "database:fund_structure.legal_entity_master_link"
     },
     {
       "kind": "contains",
@@ -89922,6 +90074,12 @@
       "label": "",
       "source": "schema:ledger",
       "target": "database:ledger.intercompany_proposals"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:ledger",
+      "target": "database:ledger.intercompany_settlement_records"
     },
     {
       "kind": "contains",
@@ -125282,6 +125440,47 @@
       "label": "fund_structure.entity_lifecycle_revision_tenant_id_check on fund_structure.entity_lifecycle_revision"
     },
     {
+      "id": "database:fund_structure.entity_master_link_proposal",
+      "kind": "database-table",
+      "label": "fund_structure.entity_master_link_proposal",
+      "schema": "fund_structure"
+    },
+    {
+      "id": "database:fund_structure.entity_master_link_proposal.status",
+      "kind": "database-object",
+      "label": "fund_structure.entity_master_link_proposal.status"
+    },
+    {
+      "id": "database:fund_structure.entity_master_link_proposal.tenant_id",
+      "kind": "database-object",
+      "label": "fund_structure.entity_master_link_proposal.tenant_id"
+    },
+    {
+      "id": "database:fund_structure.entity_master_link_proposal.version",
+      "kind": "database-object",
+      "label": "fund_structure.entity_master_link_proposal.version"
+    },
+    {
+      "id": "database:fund_structure.entity_master_link_proposal_entity_id_fkey on fund_structure.entity_master_link_proposal",
+      "kind": "database-object",
+      "label": "fund_structure.entity_master_link_proposal_entity_id_fkey on fund_structure.entity_master_link_proposal"
+    },
+    {
+      "id": "database:fund_structure.entity_master_link_proposal_status_check on fund_structure.entity_master_link_proposal",
+      "kind": "database-object",
+      "label": "fund_structure.entity_master_link_proposal_status_check on fund_structure.entity_master_link_proposal"
+    },
+    {
+      "id": "database:fund_structure.entity_master_link_proposal_tenant_id_check on fund_structure.entity_master_link_proposal",
+      "kind": "database-object",
+      "label": "fund_structure.entity_master_link_proposal_tenant_id_check on fund_structure.entity_master_link_proposal"
+    },
+    {
+      "id": "database:fund_structure.entity_master_link_proposal_version_check on fund_structure.entity_master_link_proposal",
+      "kind": "database-object",
+      "label": "fund_structure.entity_master_link_proposal_version_check on fund_structure.entity_master_link_proposal"
+    },
+    {
       "id": "database:fund_structure.fund",
       "kind": "database-table",
       "label": "fund_structure.fund",
@@ -125586,6 +125785,37 @@
       "id": "database:fund_structure.legal_entity.entity_id",
       "kind": "database-object",
       "label": "fund_structure.legal_entity.entity_id"
+    },
+    {
+      "id": "database:fund_structure.legal_entity_master_link",
+      "kind": "database-table",
+      "label": "fund_structure.legal_entity_master_link",
+      "schema": "fund_structure"
+    },
+    {
+      "id": "database:fund_structure.legal_entity_master_link.tenant_id",
+      "kind": "database-object",
+      "label": "fund_structure.legal_entity_master_link.tenant_id"
+    },
+    {
+      "id": "database:fund_structure.legal_entity_master_link.version",
+      "kind": "database-object",
+      "label": "fund_structure.legal_entity_master_link.version"
+    },
+    {
+      "id": "database:fund_structure.legal_entity_master_link_entity_id_fkey on fund_structure.legal_entity_master_link",
+      "kind": "database-object",
+      "label": "fund_structure.legal_entity_master_link_entity_id_fkey on fund_structure.legal_entity_master_link"
+    },
+    {
+      "id": "database:fund_structure.legal_entity_master_link_tenant_id_check on fund_structure.legal_entity_master_link",
+      "kind": "database-object",
+      "label": "fund_structure.legal_entity_master_link_tenant_id_check on fund_structure.legal_entity_master_link"
+    },
+    {
+      "id": "database:fund_structure.legal_entity_master_link_version_check on fund_structure.legal_entity_master_link",
+      "kind": "database-object",
+      "label": "fund_structure.legal_entity_master_link_version_check on fund_structure.legal_entity_master_link"
     },
     {
       "id": "database:fund_structure.legal_entity_pkey",
@@ -127397,6 +127627,67 @@
       "id": "database:ledger.intercompany_proposals_tenant_id_check on ledger.intercompany_proposals",
       "kind": "database-object",
       "label": "ledger.intercompany_proposals_tenant_id_check on ledger.intercompany_proposals"
+    },
+    {
+      "id": "database:ledger.intercompany_settlement_records",
+      "kind": "database-table",
+      "label": "ledger.intercompany_settlement_records",
+      "schema": "ledger"
+    },
+    {
+      "id": "database:ledger.intercompany_settlement_records.accounting_arrangement_id",
+      "kind": "database-object",
+      "label": "ledger.intercompany_settlement_records.accounting_arrangement_id"
+    },
+    {
+      "id": "database:ledger.intercompany_settlement_records.confirmation_id",
+      "kind": "database-object",
+      "label": "ledger.intercompany_settlement_records.confirmation_id"
+    },
+    {
+      "id": "database:ledger.intercompany_settlement_records.record_kind",
+      "kind": "database-object",
+      "label": "ledger.intercompany_settlement_records.record_kind"
+    },
+    {
+      "id": "database:ledger.intercompany_settlement_records.tenant_id",
+      "kind": "database-object",
+      "label": "ledger.intercompany_settlement_records.tenant_id"
+    },
+    {
+      "id": "database:ledger.intercompany_settlement_records.version",
+      "kind": "database-object",
+      "label": "ledger.intercompany_settlement_records.version"
+    },
+    {
+      "id": "database:ledger.intercompany_settlement_records_check on ledger.intercompany_settlement_records",
+      "kind": "database-object",
+      "label": "ledger.intercompany_settlement_records_check on ledger.intercompany_settlement_records"
+    },
+    {
+      "id": "database:ledger.intercompany_settlement_records_check1 on ledger.intercompany_settlement_records",
+      "kind": "database-object",
+      "label": "ledger.intercompany_settlement_records_check1 on ledger.intercompany_settlement_records"
+    },
+    {
+      "id": "database:ledger.intercompany_settlement_records_check2 on ledger.intercompany_settlement_records",
+      "kind": "database-object",
+      "label": "ledger.intercompany_settlement_records_check2 on ledger.intercompany_settlement_records"
+    },
+    {
+      "id": "database:ledger.intercompany_settlement_records_record_kind_check on ledger.intercompany_settlement_records",
+      "kind": "database-object",
+      "label": "ledger.intercompany_settlement_records_record_kind_check on ledger.intercompany_settlement_records"
+    },
+    {
+      "id": "database:ledger.intercompany_settlement_records_tenant_id_check on ledger.intercompany_settlement_records",
+      "kind": "database-object",
+      "label": "ledger.intercompany_settlement_records_tenant_id_check on ledger.intercompany_settlement_records"
+    },
+    {
+      "id": "database:ledger.intercompany_settlement_records_version_check on ledger.intercompany_settlement_records",
+      "kind": "database-object",
+      "label": "ledger.intercompany_settlement_records_version_check on ledger.intercompany_settlement_records"
     },
     {
       "id": "database:ledger.journal_entries",
@@ -131384,6 +131675,11 @@
       "label": "security_master.ck_operations_workflow_audit_event_type on security_master.operations_workflow_audit"
     },
     {
+      "id": "database:security_master.ck_otc_master_agreements_entity_link_requires_lei on security_master.otc_master_agreements",
+      "kind": "database-object",
+      "label": "security_master.ck_otc_master_agreements_entity_link_requires_lei on security_master.otc_master_agreements"
+    },
+    {
       "id": "database:security_master.ck_securities_terms_format on security_master.securities",
       "kind": "database-object",
       "label": "security_master.ck_securities_terms_format on security_master.securities"
@@ -132887,6 +133183,16 @@
       "id": "database:security_master.otc_master_agreements.agreement_type",
       "kind": "database-object",
       "label": "security_master.otc_master_agreements.agreement_type"
+    },
+    {
+      "id": "database:security_master.otc_master_agreements.counterparty_entity_id",
+      "kind": "database-object",
+      "label": "security_master.otc_master_agreements.counterparty_entity_id"
+    },
+    {
+      "id": "database:security_master.otc_master_agreements.counterparty_lei",
+      "kind": "database-object",
+      "label": "security_master.otc_master_agreements.counterparty_lei"
     },
     {
       "id": "database:security_master.otc_master_agreements_pkey",

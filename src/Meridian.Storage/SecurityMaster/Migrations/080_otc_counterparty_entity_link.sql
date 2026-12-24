@@ -9,11 +9,18 @@
 alter table __SCHEMA__.otc_master_agreements
     add column if not exists counterparty_entity_id uuid;
 
-alter table __SCHEMA__.otc_master_agreements
-    drop constraint if exists ck_otc_master_agreements_entity_link_requires_lei;
-alter table __SCHEMA__.otc_master_agreements
-    add constraint ck_otc_master_agreements_entity_link_requires_lei
-    check (counterparty_entity_id is null or counterparty_lei is not null);
+do $$
+begin
+    if not exists (
+        select 1 from pg_constraint
+        where conname = 'ck_otc_master_agreements_entity_link_requires_lei'
+          and conrelid = '__SCHEMA__.otc_master_agreements'::regclass) then
+        alter table __SCHEMA__.otc_master_agreements
+            add constraint ck_otc_master_agreements_entity_link_requires_lei
+            check (counterparty_entity_id is null or counterparty_lei is not null);
+    end if;
+end;
+$$;
 
 create index if not exists ix_otc_master_agreements_counterparty_entity
     on __SCHEMA__.otc_master_agreements (counterparty_entity_id)

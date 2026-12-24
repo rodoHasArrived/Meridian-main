@@ -29,11 +29,9 @@ create or replace function __SCHEMA__.refuse_intercompany_settlement_record_rewr
 returns trigger language plpgsql as $$
 begin raise exception 'Intercompany settlement records are append-only; retain the next version'; end;
 $$;
-drop trigger if exists tr_intercompany_settlement_record_immutable on __SCHEMA__.intercompany_settlement_records;
-create trigger tr_intercompany_settlement_record_immutable
+create or replace trigger tr_intercompany_settlement_record_immutable
 before update or delete on __SCHEMA__.intercompany_settlement_records
 for each row execute function __SCHEMA__.refuse_intercompany_settlement_record_rewrite();
-drop trigger if exists tr_intercompany_settlement_record_no_truncate on __SCHEMA__.intercompany_settlement_records;
-create trigger tr_intercompany_settlement_record_no_truncate
+create or replace trigger tr_intercompany_settlement_record_no_truncate
 before truncate on __SCHEMA__.intercompany_settlement_records
 for each statement execute function __SCHEMA__.refuse_intercompany_settlement_record_rewrite();

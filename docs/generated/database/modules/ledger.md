@@ -2,9 +2,9 @@
 
 # `ledger` schema
 
-- Relations: 78
-- Functions/procedures: 44
-- Triggers: 91
+- Relations: 79
+- Functions/procedures: 45
+- Triggers: 93
 - Row-level security policies: 0
 
 The SQL migrations and the PostgreSQL catalog are authoritative. Object identifiers and hashes are normalized for review.
@@ -470,6 +470,19 @@ erDiagram
         uuid target_book_id
         uuid target_journal_id
         text last_error
+    }
+    ledger_intercompany_settlement_records {
+        text record_kind PK
+        uuid record_id PK
+        bigint version PK
+        text tenant_id
+        text company_id
+        text party_one_company_id
+        text party_two_company_id
+        uuid accounting_arrangement_id
+        uuid confirmation_id
+        jsonb payload
+        timestamp_with_time_zone recorded_at
     }
     ledger_journal_entries {
         bigint global_sequence PK
@@ -1104,6 +1117,7 @@ erDiagram
 | `intercompany_proposal_links` | table | 10 | `tenant_id`, `request_id` | 1 | 1 | - |
 | `intercompany_proposal_retries` | table | 6 | `tenant_id`, `request_id` | 1 | 1 | - |
 | `intercompany_proposals` | table | 15 | `proposal_id` | 2 | 4 | - |
+| `intercompany_settlement_records` | table | 11 | `record_kind`, `record_id`, `version` | 0 | 3 | - |
 | `journal_entries` | table | 19 | `global_sequence` | 0 | 20 | - |
 | `journal_entries_global_sequence_seq` | sequence | 0 | - | 0 | 0 | - |
 | `journal_entry_integrity_seals` | table | 3 | `journal_entry_id` | 1 | 1 | - |
