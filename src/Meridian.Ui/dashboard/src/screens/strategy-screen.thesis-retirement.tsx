@@ -1,13 +1,12 @@
 import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
+import { TextArea } from "@/components/ui/text-area";
 import { Select } from "@/components/ui/select";
 import { apiPostJson } from "@/lib/api";
 import { investmentThesisRetirementsEndpoint } from "@/lib/workstation-endpoints.strategy-lifecycle";
 import type { InvestmentThesis, StrategyRetirement } from "@/types";
 import { MeasureItem } from "./strategy-screen.research-comparison";
 import { thesisConclusionLabel, thesisErrorMessages } from "./strategy-screen.thesis.format";
-
-const TEXTAREA = "mt-1 min-h-16 w-full rounded border border-border bg-background p-2 text-sm";
 
 function Retirement({ retirement }: { retirement: StrategyRetirement }) {
   const name = retirement.label ?? retirement.strategyName;
@@ -86,11 +85,11 @@ export function ThesisRetirements({ thesis, onChanged }: { thesis: InvestmentThe
               </Select>
             </label>
             <label className="block">What was learned
-              <textarea aria-label="What was learned" className={TEXTAREA} value={lessons} required maxLength={2000}
+              <TextArea aria-label="What was learned" value={lessons} required maxLength={2000}
                 onChange={(event) => setLessons(event.target.value)} />
             </label>
             <label className="block">What became of any remaining positions (optional)
-              <textarea aria-label="What became of any remaining positions" className={TEXTAREA} value={holdingsNote} maxLength={2000}
+              <TextArea aria-label="What became of any remaining positions" value={holdingsNote} maxLength={2000}
                 onChange={(event) => setHoldingsNote(event.target.value)} />
             </label>
             <p className="text-xs text-muted-foreground">
