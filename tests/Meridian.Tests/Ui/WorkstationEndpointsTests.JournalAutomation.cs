@@ -47,7 +47,14 @@ public sealed partial class WorkstationEndpointsTests
             ServerJsonOptions);
         var rearmResponse = await client.PostAsJsonAsync(
             UiApiRoutes.LedgerJournalAutomationMonthlySchedules,
-            owned,
+            owned with
+            {
+                ShortDividendAcknowledgements =
+                [
+                    new ShortDividendAcknowledgement(Guid.Parse("5d000000-0000-0000-0000-0000000000d1"), "short-account",
+                        "Lot covered before the charge", "evidence://journals/41", AcknowledgedBy: "someone.else")
+                ]
+            },
             ServerJsonOptions);
         var rearmed = await rearmResponse.Content.ReadFromJsonAsync<AutomatedJournalScheduleWorkItem>(ServerJsonOptions);
         var staleResponse = await client.PostAsJsonAsync(
@@ -67,6 +74,9 @@ public sealed partial class WorkstationEndpointsTests
             history.Actor == "ops-user" &&
             history.PreviousVersion == owned.Version &&
             history.ResultVersion == rearmed.Version);
+        var acknowledged = rearmed.ShortDividendAcknowledgements.Should().ContainSingle().Subject;
+        acknowledged.AcknowledgedBy.Should().Be("ops-user", "the server names the actor, not the request");
+        acknowledged.AcknowledgedAtUtc.Should().NotBeNull();
         staleResponse.StatusCode.Should().Be(HttpStatusCode.Conflict);
         using (var staleProblem = JsonDocument.Parse(await staleResponse.Content.ReadAsStringAsync()))
         {

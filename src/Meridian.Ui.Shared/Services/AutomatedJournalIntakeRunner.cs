@@ -26,7 +26,12 @@ public sealed record RunDividendDraftIntakeRequest(
     decimal WithholdingTaxRate = 0m,
     DateTimeOffset? AsOf = null,
     decimal MinimumEvidenceConfidence = 0.75m,
-    int MaximumPositionAgeDays = 7);
+    int MaximumPositionAgeDays = 7)
+{
+    /// <summary>Read from the retained schedule, never from a request body.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<ShortDividendAcknowledgement> ShortDividendAcknowledgements { get; init; } = [];
+}
 
 /// <summary>
 /// Request to accrue period fees from fund fee terms and land the drafts in the manual
@@ -117,6 +122,9 @@ public sealed record AutomatedJournalIntakeRunResult(
         EvidenceAssessments ?? new Dictionary<string, AutomatedJournalEvidenceAssessmentDto>(StringComparer.OrdinalIgnoreCase);
 
     public IReadOnlyList<string> ReadinessBlockers { get; init; } = ReadinessBlockers ?? [];
+
+    /// <summary>Short-carry journals, created earlier, that record a payment in lieu this run found owed.</summary>
+    public IReadOnlyList<Guid> RecognizedJournalEntryIds { get; init; } = [];
 }
 
 /// <summary>Valuation evidence and workbench intake outcome for one daily-close run.</summary>
@@ -258,7 +266,8 @@ public sealed partial class AutomatedJournalIntakeRunner
                     production.EvidenceAssessments),
                 ct).ConfigureAwait(false);
 
-        return new AutomatedJournalIntakeRunResult(production.Skipped, intake, production.EvidenceAssessments);
+        var (skipped, recognized) = await ResolvePaymentsInLieuAsync(request, production.Skipped, ct).ConfigureAwait(false);
+        return new AutomatedJournalIntakeRunResult(skipped, intake, production.EvidenceAssessments) { RecognizedJournalEntryIds = recognized };
     }
 
     /// <summary>

@@ -2974,10 +2974,14 @@ after the run's as-of, drafts `DividendReceived` (Dr Cash / Cr Dividend Receivab
 amount. A posted withholding accrual is treated as retained at source: cash is drafted net and
 `DividendWithholdingSettled` clears the payable against the receivable. Unposted accruals are left
 alone; a cancelled or undated action, a pay date before the window, or a withholding accrual still
-awaiting posting is reported as a skip. A dividend whose latest pre-ex-date position is zero or
-short is reported with `isInformational: true`: the schedule shows it in the run summary and does
-not block on it. Dividends of 25% or more, due bills and payments in lieu follow other entitlement
-rules and need the reviewed corporate-action workflow. `AutomatedJournalIntakeRunner` chains producer →
+awaiting posting is reported as a skip. A dividend whose latest pre-ex-date position is zero is
+reported with `isInformational: true`: the schedule shows it in the run summary and does not block
+on it. A short position is an open skip with `paymentInLieu`: the month needs investigation and does
+not advance until matching short-carry journals exist or the schedule's
+`shortDividendAcknowledgements` accept it (`AutomatedJournalIntakeRunner.PaymentInLieu.cs`, see
+[short carrying charges](../../docs/domain/short-carry-charges.md#short-positions-over-an-ex-date)).
+Dividends of 25% or more and due bills follow other entitlement rules and need the reviewed
+corporate-action workflow. `AutomatedJournalIntakeRunner` chains producer →
 intake and is exposed at `/api/ledger/journal-automation/dividend-intake` and
 `/api/ledger/journal-automation/fee-accrual-intake` (ledger-mutation permission, fund-scoped
 write tenant, mutation rate limit); the dividend lane returns a conflict when the Security Master

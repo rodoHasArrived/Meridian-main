@@ -172,6 +172,11 @@ public sealed class AutomatedJournalDraftIntakeService
             ct).ConfigureAwait(false);
     }
 
+    /// <summary>The workbench journals already retained in one fund, book and owner scope.</summary>
+    internal Task<IReadOnlyList<ManualJournalEntryDraftDto>> ListDraftsAsync(
+        string fundProfileId, Guid ledgerBookId, string? tenantId, string? companyId, CancellationToken ct)
+        => _draftStore.ListAsync(fundProfileId, ledgerBookId, ct, tenantId, companyId);
+
     /// <summary>
     /// Admits prebuilt drafts (for example period-close closing entries) into the workbench
     /// queue with the same idempotent dedup, chart mapping, and human approve lifecycle as

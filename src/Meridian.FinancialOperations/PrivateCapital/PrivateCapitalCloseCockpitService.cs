@@ -1432,16 +1432,20 @@ public sealed partial class PrivateCapitalCloseCockpitService : IPrivateCapitalC
 
         var normalizedPeriodId = NormalizeOptional(periodId);
         var normalizedEntityId = NormalizeOptional(entityId);
+        // A payment in lieu is booked on its pay date, often in a later month and without an entity, so
+        // only the schedule's own journal list, applied by the lane, says which period it settles.
+        static bool IsShortCarry(ManualJournalEntryDraftDto draft)
+            => draft.TreasuryContext?.IdempotencyKey?.StartsWith("short-carry|", StringComparison.OrdinalIgnoreCase) == true;
         return workbench.Drafts
-            .Where(static draft => draft.TreasuryContext?.IdempotencyKey is { } key &&
+            .Where(static draft => IsShortCarry(draft) || draft.TreasuryContext?.IdempotencyKey is { } key &&
                 (key.StartsWith("mgmt-fee|", StringComparison.OrdinalIgnoreCase) ||
                  key.StartsWith("perf-fee|", StringComparison.OrdinalIgnoreCase) ||
                  key.StartsWith("corp-act-dividend|", StringComparison.OrdinalIgnoreCase) ||
                  key.StartsWith("corp-act-dividend-wht|", StringComparison.OrdinalIgnoreCase)))
-            .Where(draft => normalizedPeriodId is null ||
+            .Where(draft => IsShortCarry(draft) || normalizedPeriodId is null ||
                             string.Equals(draft.PeriodId, normalizedPeriodId, StringComparison.OrdinalIgnoreCase) ||
                             MatchesPeriod(draft.AccountingDate, normalizedPeriodId))
-            .Where(draft => normalizedEntityId is null ||
+            .Where(draft => IsShortCarry(draft) || normalizedEntityId is null ||
                             string.Equals(draft.EntityId, normalizedEntityId, StringComparison.OrdinalIgnoreCase))
             .ToArray();
     }

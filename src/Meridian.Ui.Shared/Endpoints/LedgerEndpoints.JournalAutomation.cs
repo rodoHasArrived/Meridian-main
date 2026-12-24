@@ -177,7 +177,8 @@ public static partial class LedgerEndpoints
                     EvidenceLinks = [],
                     Blockers = [],
                     RunHistory = runHistory,
-                    CapitalAccountReconciliation = null
+                    CapitalAccountReconciliation = null,
+                    ShortDividendAcknowledgements = StampAcknowledgements(request, existing, actor, now)
                 }, context.RequestAborted).ConfigureAwait(false);
                 return Results.Json(saved, jsonOptions);
             }
@@ -1009,4 +1010,16 @@ public static partial class LedgerEndpoints
         .RequireFundScopedWriteTenant()
         .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
     }
+
+    /// <summary>
+    /// A new or changed acknowledgement is stamped with the authenticated actor and the server's time;
+    /// one that is unchanged keeps the stamp it was first retained with.
+    /// </summary>
+    private static ShortDividendAcknowledgement[] StampAcknowledgements(
+        AutomatedJournalScheduleWorkItem request, AutomatedJournalScheduleWorkItem? existing, string actor, DateTimeOffset now)
+        => request.ShortDividendAcknowledgements
+            .Select(item => existing?.ShortDividendAcknowledgements.FirstOrDefault(retained =>
+                    retained with { AcknowledgedBy = null, AcknowledgedAtUtc = null } == item with { AcknowledgedBy = null, AcknowledgedAtUtc = null })
+                ?? item with { AcknowledgedBy = actor, AcknowledgedAtUtc = now })
+            .ToArray();
 }

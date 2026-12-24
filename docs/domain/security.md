@@ -83,9 +83,11 @@ snapshot that could precede the opening agrees: those between 21:00Z that day an
 the last one before 21:00Z when the decision falls after it. If the quantities differ, that dividend is
 reported as a blocker that asks for the listing market; it is never recorded as "no draft required".
 Snapshot age counts back from the last weekday, so a Friday snapshot serves a Monday ex-date. Shares sold on
-the ex-date still accrue; shares bought on it do not. A zero or short position is recorded as a note and
-does not block the schedule. Dividends of 25% or more, due bills and payments in lieu follow other rules and
-need the reviewed workflow.
+the ex-date still accrue; shares bought on it do not. A zero position is recorded as a note and does not
+block the schedule. An account that is short owes the dividend to its lender, so the schedule keeps the month
+open and names the amount until the [payment in lieu](short-carry-charges.md#short-positions-over-an-ex-date)
+is recorded or acknowledged. Dividends of 25% or more and due bills follow other rules and need the reviewed
+workflow.
 
 A rate scenario moves only coupons that are not yet known. A floating-leg period that has already reset
 keeps its fixing in every scenario. A scenario receipt retained before this rule replays the number it

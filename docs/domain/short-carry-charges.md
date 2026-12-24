@@ -45,6 +45,26 @@ of the instruction, so re-running the same reviewed instruction queues nothing n
 is a distinct charge. Tags retain the lot, period, quantity, model version and the lender statement or
 dividend notice the inputs came from.
 
+## Short positions over an ex-date
+
+The monthly dividend schedule reads the position held when the ex-date opens. If an account is short then, the
+run ends **Needs investigation** and names the account, the ex-date, the pay date and the payment in lieu, for
+example USD 500.00 for 1,000 shares at $0.50. Dividends owed to long holdings are still drafted. The schedule
+does not move to the next month, because a month that has moved on cannot be re-armed. Clear it one way:
+
+- **Record the charge.** Queue it through the intake above with `accrualEnd` equal to the dividend's pay date.
+  Several lots can share the amount; each may differ by one minor unit of rounding. Then re-arm the schedule
+  (`POST /api/ledger/journal-automation/monthly-schedules` with its current version). The next run recognises the
+  charges for that security, account and pay date, attaches them to the month, and the close waits until they
+  are posted. A rejected or reversed charge, or a total that differs from the amount owed, does not count.
+- **Acknowledge it.** When no short-carry journal can be made, for example because the lot was covered before the
+  charge was drafted or the charge is in another currency, add an entry to `shortDividendAcknowledgements` when
+  re-arming: the corporate action, the account, a reason and an evidence reference. The server records who
+  acknowledged it and when, and the run history keeps the text. An acknowledgement covers that month only.
+
+If a dividend draft of the same month is still awaiting approval, post or reject it first; the schedule
+cannot be re-armed while its drafts are pending.
+
 ## Current limits
 
 - The queued draft can be edited before approval like other automated drafts; approval review is the

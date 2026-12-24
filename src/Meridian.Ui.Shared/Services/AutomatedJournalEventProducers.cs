@@ -11,7 +11,12 @@ namespace Meridian.Ui.Shared.Services;
 /// <paramref name="IsInformational"/> entry records a correct absence (nothing was owed), so it is
 /// shown but never blocks a scheduled run.
 /// </summary>
-public sealed record AutomatedJournalEventProductionSkip(string Subject, string Reason, bool IsInformational = false);
+public sealed record AutomatedJournalEventProductionSkip(string Subject, string Reason, bool IsInformational = false)
+{
+    /// <summary>The payment in lieu this account owes because it was short before the ex-date; null for any other skip.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ShortDividendObligation? PaymentInLieu { get; init; }
+}
 
 /// <summary>
 /// Events produced for automated journal intake plus the skips that need attention.
@@ -202,19 +207,25 @@ public sealed class CorporateActionDividendEventProducer
                         continue;
                     }
 
-                    // A zero or short quantity in the latest authoritative pre-ex-date snapshot means
-                    // no dividend receivable is due for this account. It is not an evidence gap, so
-                    // the note is informational: visible, but not something to investigate.
-                    if (position.Quantity <= 0m)
+                    var basis = position.PositionAsOfUtc is { } snapshotAsOf
+                        ? FormattableString.Invariant($"in the latest snapshot before the ex-date ({snapshotAsOf.ToUniversalTime():yyyy-MM-dd HH:mm}Z)")
+                        : "as supplied";
+                    // A short holder owes the dividend to the lender, so it is work to do, not a note.
+                    if (position.Quantity < 0m)
                     {
-                        var held = position.Quantity == 0m ? "is zero" : "is short";
-                        var basis = position.PositionAsOfUtc is { } snapshotAsOf
-                            ? FormattableString.Invariant($"in the latest snapshot before the ex-date ({snapshotAsOf.ToUniversalTime():yyyy-MM-dd HH:mm}Z)")
-                            : "as supplied";
+                        skipped.Add(OwePaymentInLieu(symbol, securityId.Value, security, position, dividend, terms, basis));
+                        continue;
+                    }
+
+                    // A zero quantity in the latest authoritative pre-ex-date snapshot means no dividend
+                    // receivable is due for this account. It is not an evidence gap, so the note is
+                    // informational: visible, but not something to investigate.
+                    if (position.Quantity == 0m)
+                    {
                         skipped.Add(new AutomatedJournalEventProductionSkip(
                             symbol,
                             FormattableString.Invariant(
-                                $"No dividend is receivable for ex-date {dividend.ExDate:yyyy-MM-dd} on account {position.FinancialAccountId ?? "-"}: the position {held} {basis}."),
+                                $"No dividend is receivable for ex-date {dividend.ExDate:yyyy-MM-dd} on account {position.FinancialAccountId ?? "-"}: the position is zero {basis}."),
                             IsInformational: true));
                         continue;
                     }
@@ -349,6 +360,26 @@ public sealed class CorporateActionDividendEventProducer
         }
 
         return new AutomatedJournalEventProduction(events, skipped, evidenceAssessments);
+    }
+
+    private static AutomatedJournalEventProductionSkip OwePaymentInLieu(
+        string symbol, Guid securityId, SecurityDetailDto security, DividendAccrualPosition position,
+        CorporateActionDto dividend, CashDistributionCorporateActionTerms terms, string basis)
+    {
+        var currency = ProviderCurrencyCodes.Canonicalize(dividend.Currency);
+        decimal? amount = currency is not null
+            && LotQuantity.TryFor(security.AssetClass, -position.Quantity, security.AssetSpecificTerms, out var borrowed, out _)
+            && terms.GrossAmountFor(borrowed) is { } gross
+                ? RoundCurrency(gross, currency) : null;
+        var owed = new ShortDividendObligation(
+            securityId, dividend.CorpActId, symbol, position.FinancialAccountId, dividend.ExDate, dividend.PayDate, amount, currency);
+        var payment = amount is { } value ? $"a payment in lieu of {ShortDividendObligation.Money(currency, value)}" : "a payment in lieu whose amount could not be resolved";
+        return new AutomatedJournalEventProductionSkip(
+            symbol,
+            FormattableString.Invariant(
+                $"Account {position.FinancialAccountId ?? "-"} is short {-position.Quantity:0.########} {basis}, so {payment} is owed for ex-date {dividend.ExDate:yyyy-MM-dd} (pay date {(dividend.PayDate is { } payDate ? payDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) : "not declared")})."),
+            IsInformational: amount == 0m)
+        { PaymentInLieu = amount == 0m ? null : owed };
     }
 
     private static AutomatedJournalEvidenceAssessmentDto AssessEvidence(

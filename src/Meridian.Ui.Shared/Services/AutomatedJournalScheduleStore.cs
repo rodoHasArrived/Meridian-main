@@ -54,6 +54,19 @@ public sealed record AutomatedJournalScheduleRunHistory(
 }
 
 /// <summary>
+/// An operator's audited decision that no short-carry journal will record one payment in lieu, for
+/// example because the lot was covered before the charge was drafted and it was booked manually. The
+/// server stamps who acknowledged it and when; it applies to the current period only.
+/// </summary>
+public sealed record ShortDividendAcknowledgement(
+    Guid CorporateActionId,
+    string FinancialAccountId,
+    string Reason,
+    string EvidenceReference,
+    string? AcknowledgedBy = null,
+    DateTimeOffset? AcknowledgedAtUtc = null);
+
+/// <summary>
 /// Persisted configuration and durable current-cycle cursor for one recurring monthly
 /// fund/book/entity/currency scope. Completed cycles remain immutable in <see cref="RunHistory"/>;
 /// fee-basis values and their capital-account reconciliation never roll into a later month.
@@ -120,6 +133,16 @@ public sealed record AutomatedJournalScheduleWorkItem(
 
     public IReadOnlyList<AutomatedJournalPositionSnapshotScope> PositionSnapshotScopes { get; init; } =
         PositionSnapshotScopes ?? [];
+
+    private readonly IReadOnlyList<ShortDividendAcknowledgement>? _shortDividendAcknowledgements;
+
+    /// <summary>Payments in lieu of this period that the operator accepted without a short-carry journal.</summary>
+    public IReadOnlyList<ShortDividendAcknowledgement> ShortDividendAcknowledgements
+    {
+        // Schedules retained before this field deserialize it as null.
+        get => _shortDividendAcknowledgements ?? [];
+        init => _shortDividendAcknowledgements = value;
+    }
 }
 
 /// <summary>Durable source for explicitly configured monthly automated-journal work.</summary>
@@ -426,9 +449,24 @@ internal static class AutomatedJournalScheduleProjection
             RequireRate(item.PerformanceFeeRate, "Performance fee rate");
         }
 
+        if (item.Kind != AutomatedJournalScheduleKind.DividendCapture && item.ShortDividendAcknowledgements.Count > 0)
+            throw new ArgumentException("A payment in lieu can be acknowledged only on a dividend schedule.", nameof(item));
+        if (item.ShortDividendAcknowledgements.Any(static acknowledged => acknowledged.CorporateActionId == Guid.Empty))
+            throw new ArgumentException("An acknowledged payment in lieu names its corporate action.", nameof(item));
+
         var scheduledForUtc = ResolveDueAtUtc(item.DueDate, item.DueTimeLocal, timeZoneId);
         return item with
         {
+            ShortDividendAcknowledgements = item.ShortDividendAcknowledgements
+                .Select(static acknowledged => acknowledged with
+                {
+                    FinancialAccountId = Require(acknowledged.FinancialAccountId, "Acknowledged payment-in-lieu account"),
+                    Reason = Require(acknowledged.Reason, "Acknowledged payment-in-lieu reason"),
+                    EvidenceReference = Require(acknowledged.EvidenceReference, "Acknowledged payment-in-lieu evidence"),
+                    AcknowledgedBy = Require(acknowledged.AcknowledgedBy, "Acknowledged payment-in-lieu actor")
+                })
+                .DistinctBy(static acknowledged => (acknowledged.CorporateActionId, acknowledged.FinancialAccountId.ToUpperInvariant()))
+                .ToArray(),
             ScheduleId = scheduleId,
             FundProfileId = fundProfileId,
             PeriodId = periodId,
