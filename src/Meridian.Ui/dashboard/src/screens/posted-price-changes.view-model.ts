@@ -1,6 +1,6 @@
 // Decisions behind Accounting → Price changes: how a changed price reads, where its correction is made,
 // and what an incomplete check may and may not claim.
-import type { PostedPriceChange, PostedPriceChangeReport, PostedPricePeriodState, ResearchUsingPrice } from "@/lib/api/posted-price-changes.api";
+import type { PostedPriceChange, PostedPriceChangeReport, PostedPriceCorrection, PostedPricePeriodState, ResearchUsingPrice } from "@/lib/api/posted-price-changes.api";
 import { isApiError } from "@/lib/api-errors";
 import { pluralizeCount } from "@/lib/format";
 import { WORKSTATION_ROUTE_CATALOG } from "@/lib/workspace";
@@ -13,38 +13,67 @@ export const PERIOD_STATES: Record<PostedPricePeriodState, { label: string; stat
   Unknown: { label: "Unknown", status: "warning" }
 };
 
+/** A posted adjustment settles the price. A routine period-end reversal does not. */
+export function isCorrected(change: PostedPriceChange): boolean {
+  return change.correction?.state === "Posted" && !change.correction.isPeriodEndReversal;
+}
+
 export function changeStatus(change: PostedPriceChange): { label: string; status: string } {
+  if (isCorrected(change)) return { label: "Correction posted", status: "ready" };
   if (change.review) return { label: "Accepted as posted", status: "ready" };
+  if (change.correction && !change.correction.isPeriodEndReversal) return { label: "Correction in progress", status: "action" };
   if (change.kind === "MarkUnavailable") return { label: "Could not compare", status: "warning" };
   return { label: change.kind === "SourceChanged" ? "Source record changed" : "Needs review", status: "action" };
 }
 
-/** Where the correction is made. A closed or unknown period is never offered a direct re-mark. */
+/**
+ * Where the correction is made. No web page can value a past date again, so an open period says so.
+ * Only a locked period may use a prior-period adjustment, and only when none exists already.
+ */
 export function correctionPath(change: PostedPriceChange, report: PostedPriceChangeReport): { label: string; href: string; note: string } {
+  if (change.correction) return existingCorrection(change.correction, report);
   const href = `${WORKSTATION_ROUTE_CATALOG.accounting}/workflow?${new URLSearchParams({
     fundProfileId: report.fundProfileId, ledgerBookId: report.ledgerBookId, ...(change.periodId ? { periodId: change.periodId } : {})
   })}`;
-  if (change.periodState === "Open") {
-    return { label: "Open valuation", href, note: "The period is open. Rerun the valuation there to draft a new price adjustment for approval." };
+  switch (change.periodState) {
+    case "HardClosed":
+      return { label: "Open prior-period adjustments", href, note: "The period is closed and stays closed. A correction goes through a prior-period adjustment in a later open period." };
+    case "SoftClosed":
+      return { label: "Open period work", href, note: "This posting is closed but its period is not locked, so it cannot be corrected yet. Have the period reopened with approval to change it there, or locked so that a prior-period adjustment can be made." };
+    case "Open":
+      return { label: "Open period work", href, note: `The period is open, but no page here can value ${change.valuationDate} again. Ask an administrator to rerun the daily valuation for that date. It drafts an adjustment for approval.` };
+    default:
+      return { label: "Open period work", href, note: "The period state could not be read. Treat it as closed until it is confirmed." };
   }
-  if (change.periodState === "Unknown") {
-    return { label: "Open period work", href, note: "The period state could not be read. Treat it as closed until it is confirmed." };
+}
+
+function existingCorrection(correction: PostedPriceCorrection, report: PostedPriceChangeReport) {
+  const href = entryHref(correction.journalEntryId, correction.periodId, report);
+  const posted = correction.state === "Posted";
+  if (correction.isPeriodEndReversal) {
+    return { label: "Open the period-end reversal", href, note: `A routine period-end reversal of this posting ${posted ? "is already posted" : "is already drafted"}. Another adjustment would reverse it twice.` };
   }
-  return { label: "Open prior-period adjustments", href, note: "The period is closed and stays closed. A correction goes through a prior-period adjustment in an open period." };
+  return posted
+    ? { label: "Open the posted correction", href, note: "A prior-period adjustment has reversed this posting. It reverses the whole amount and does not post the new price." }
+    : { label: "Open the drafted correction", href, note: "A prior-period adjustment for this posting is waiting to be posted. Finish or reject it before making another." };
+}
+
+function entryHref(journalEntryId: string, periodId: string | null, report: PostedPriceChangeReport): string {
+  return `${WORKSTATION_ROUTE_CATALOG.accountingJournalEntries}?${new URLSearchParams({
+    fundProfileId: report.fundProfileId, ledgerBookId: report.ledgerBookId, periodId: periodId ?? "", journalEntryId
+  })}`;
 }
 
 export function journalHref(change: PostedPriceChange, report: PostedPriceChangeReport): string {
-  return `${WORKSTATION_ROUTE_CATALOG.accountingJournalEntries}?${new URLSearchParams({
-    fundProfileId: report.fundProfileId, ledgerBookId: report.ledgerBookId, periodId: change.periodId ?? "", journalEntryId: change.journalEntryId
-  })}`;
+  return entryHref(change.journalEntryId, change.periodId, report);
 }
 
 export function reportSummary(report: PostedPriceChangeReport): { tone: "success" | "warning" | "info"; title: string } {
   if (!report.isComplete) return { tone: "warning", title: "This check is incomplete" };
   if (report.postedPriceCount === 0) return { tone: "info", title: "No price was posted in this book for these dates" };
-  const open = report.changes.filter((change) => !change.review).length;
+  const open = report.changes.filter((change) => !change.review && !isCorrected(change)).length;
   if (open > 0) return { tone: "warning", title: `${pluralizeCount(open, "posted price")} ${open === 1 ? "needs" : "need"} review` };
-  return { tone: "success", title: report.changes.length > 0 ? "Every changed price has been reviewed" : "No posted price has changed" };
+  return { tone: "success", title: report.changes.length > 0 ? "Every changed price has been reviewed or corrected" : "No posted price has changed" };
 }
 
 /** The market days research would have read: when each price was observed, not only the valuation date. */

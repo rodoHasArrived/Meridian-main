@@ -15,6 +15,15 @@ export interface PostedPriceReview {
   reviewedAtUtc: string;
 }
 
+/** A prior-period adjustment that reverses the journal behind a posted price. */
+export interface PostedPriceCorrection {
+  journalEntryId: string;
+  state: "InProgress" | "Posted";
+  /** The routine next-period reversal of a period-end mark. It does not correct the price. */
+  isPeriodEndReversal: boolean;
+  periodId: string | null;
+}
+
 export interface PostedPriceChange {
   /** Names the exact old and new values; a further revision has another key. */
   changeKey: string;
@@ -38,6 +47,7 @@ export interface PostedPriceChange {
   periodLabel: string | null;
   periodId: string | null;
   review: PostedPriceReview | null;
+  correction: PostedPriceCorrection | null;
 }
 
 export interface PostedPriceChangeReport {

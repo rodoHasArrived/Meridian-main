@@ -1881,7 +1881,8 @@ input fingerprint changed. Nothing schedules this check or raises a work item fr
 `fundProfileId`, `ledgerBookId`, `from` and `to`, needs ledger read permission, and wraps the same
 check with the amount each journal posted, the period state and any saved review. `isComplete` is
 false, with `problems`, when a price, evidence, period or review could not be read; an unknown
-period is never reported as open. `POST /api/ledger/posted-price-changes/reviews` records "accepted
+period is never reported as open. `correction` names an existing prior-period adjustment of the same
+journal, so the screen links to it instead of offering a second one. `POST /api/ledger/posted-price-changes/reviews` records "accepted
 as posted" with a reason. It rereads the source first and answers 409 when the change is no longer
 the one reviewed. `FilePostedPriceReviewStore` keeps one immutable file per tenant, company and
 exact old/new values under `accounting/posted-price-reviews`, so a further revision has no review.

@@ -36,7 +36,7 @@ public sealed class PostedPriceChangeReviewService(
         var reviewsUnread = reviews is null;
         foreach (var finding in checkedMarks.Findings)
         {
-            var change = Describe(finding, periods);
+            var change = Describe(finding, periods) with { Correction = FindCorrection(finding.JournalEntryId, checkedMarks.PriorPeriodAdjustments) };
             if (reviews is not null)
             {
                 try
@@ -59,7 +59,7 @@ public sealed class PostedPriceChangeReviewService(
         if (unavailable > 0)
             problems.Add($"The price source returned no price for {unavailable} posted price(s). They could not be compared.");
         if (changes.Any(static change => change.PeriodState == PostedPricePeriodState.Unknown))
-            problems.Add("The accounting period of some changes could not be read. Treat it as closed until it is confirmed.");
+            problems.Add("The accounting period of some changes could not be identified. Treat it as closed until it is confirmed.");
 
         return new PostedPriceChangeReport(
             checkedMarks.CheckedAt, fundProfileId, ledgerBookId, bookName, from, to,
@@ -97,6 +97,8 @@ public sealed class PostedPriceChangeReviewService(
             ?? throw new PostedPriceChangeStaleException("This price has changed again, or no longer differs. Check prices again before reviewing it.");
         if (finding.CurrentPrice is not { } newPrice)
             throw new ArgumentException("The source returned no new price, so there is nothing to accept.");
+        if (FindCorrection(finding.JournalEntryId, current.PriorPeriodAdjustments) is { State: PostedPriceCorrectionState.Posted, IsPeriodEndReversal: false })
+            throw new ArgumentException("A posted prior-period adjustment already corrected this price, so it no longer stands as posted.");
 
         return await reviews.AddAsync(scope, new PostedPriceReview(
             request.ChangeKey, request.FundProfileId, request.LedgerBookId, finding.JournalEntryId, finding.Symbol,
@@ -170,12 +172,18 @@ public sealed class PostedPriceChangeReviewService(
     {
         var journal = finding.PostedJournal
             ?? throw new InvalidOperationException("A posted price change must name the journal that posted it.");
+        // Periods of one book may overlap, so the period the journal names decides. Dates decide only
+        // for a journal that names none.
         var covering = periods.Where(period => journal.AccountingDate >= period.StartDate && journal.AccountingDate <= period.EndDate).ToArray();
-        var period = covering.Length == 1 ? covering[0] : null;
+        var period = Guid.TryParse(journal.PeriodId, out var periodId)
+            ? periods.FirstOrDefault(candidate => candidate.PeriodId == periodId)
+            : covering.Length == 1 ? covering[0] : null;
         var state = period?.Status switch
         {
             // A journal locked by the close says more than a period row that still reads as open.
             "Open" when journal.Status == ManualJournalEntryStatusDto.CloseLocked => PostedPricePeriodState.SoftClosed,
+            // The ledger refuses new postings on dates another hard-closed period of the book covers.
+            "Open" when covering.Any(static other => other.Status == "HardClosed") => PostedPricePeriodState.SoftClosed,
             "Open" => PostedPricePeriodState.Open,
             "SoftClosed" => PostedPricePeriodState.SoftClosed,
             "HardClosed" => PostedPricePeriodState.HardClosed,
@@ -190,6 +198,30 @@ public sealed class PostedPriceChangeReviewService(
             postedSource is not null && newSource is not null && !string.Equals(postedSource, newSource, StringComparison.OrdinalIgnoreCase),
             PostedAmount(journal), journal.Currency, state, period?.Label, journal.PeriodId);
     }
+
+    /// <summary>
+    /// The adjustment that reverses this journal, when one stands. A rejected or later reversed
+    /// adjustment, and the reversal of an adjustment, leave the posted price needing review.
+    /// </summary>
+    private static PostedPriceCorrection? FindCorrection(Guid journalEntryId, IReadOnlyList<ManualJournalEntryDraftDto> adjustments)
+        => adjustments
+            .Where(draft => draft.PriorPeriodAdjustmentSource is { } source
+                && source.SourceJournalEntryId == journalEntryId
+                && source.Correction is not { ReverseSides: true }
+                && draft.Status is not (ManualJournalEntryStatusDto.Rejected or ManualJournalEntryStatusDto.Reversed or ManualJournalEntryStatusDto.Rebooked))
+            .Select(static draft => (Draft: draft, Correction: new PostedPriceCorrection(
+                draft.JournalEntryId,
+                draft.Status is ManualJournalEntryStatusDto.Posted or ManualJournalEntryStatusDto.CloseLocked
+                    ? PostedPriceCorrectionState.Posted
+                    : PostedPriceCorrectionState.InProgress,
+                draft.PriorPeriodAdjustmentSource!.ReversePeriodEndMark,
+                draft.PeriodId)))
+            .OrderByDescending(static item => item.Correction.State)
+            .ThenBy(static item => item.Correction.IsPeriodEndReversal)
+            .ThenByDescending(static item => item.Draft.UpdatedAtUtc)
+            .ThenBy(static item => item.Draft.JournalEntryId)
+            .Select(static item => item.Correction)
+            .FirstOrDefault();
 
     /// <summary>
     /// The amount the journal posted: its debits, when they are balanced, in one currency, and belong

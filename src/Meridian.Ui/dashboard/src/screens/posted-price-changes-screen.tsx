@@ -19,7 +19,7 @@ import { formatTimestamp } from "@/lib/format";
 import { utcToday } from "@/lib/local-date";
 import { FailureBanner, LedgerBookPicker, type PageFailure, type PageLoad } from "@/screens/ledger-book-picker";
 import { ResearchUsingPricePanel } from "@/screens/posted-price-changes-research";
-import { changeStatus, correctionPath, describePriceChangeError, journalHref, PERIOD_STATES, reportSummary } from "@/screens/posted-price-changes.view-model";
+import { changeStatus, correctionPath, describePriceChangeError, isCorrected, journalHref, PERIOD_STATES, reportSummary } from "@/screens/posted-price-changes.view-model";
 
 const PRICE_CURRENCY_NOTE = "The posted record does not state the currency this price is quoted in.";
 
@@ -150,9 +150,9 @@ function ChangeDetail({ report, change, onReviewed }: { report: PostedPriceChang
           <Link className="underline" to={path.href}>{path.label}</Link>
           <Link className="underline" to={journalHref(change, report)}>Open the posted journal</Link>
         </div>
-        {change.review ? (
+        {change.review && !isCorrected(change) ? (
           <StatusBanner tone="success" title={`Accepted as posted by ${change.review.reviewedBy} at ${formatTimestamp(change.review.reviewedAtUtc)}`} detail={change.review.reason} />
-        ) : change.kind === "MarkUnavailable" ? (
+        ) : isCorrected(change) ? null : change.kind === "MarkUnavailable" ? (
           <p className="text-sm text-muted-foreground">There is no new price to accept. Check again when the source is available.</p>
         ) : report.canReview ? <AcceptForm report={report} change={change} onReviewed={onReviewed} /> : (
           <p className="text-xs text-muted-foreground">Accepting a posted price needs Manage ledger reports.</p>

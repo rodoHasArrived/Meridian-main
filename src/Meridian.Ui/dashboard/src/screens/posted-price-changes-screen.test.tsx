@@ -18,7 +18,7 @@ const mocked = vi.mocked(api);
 const change = (overrides: Partial<PostedPriceChange> = {}): PostedPriceChange => ({
   changeKey: "key-aapl", kind: "PriceChanged", journalEntryId: "journal-1", symbol: "AAPL", securityId: null, financialAccountId: "acct-1", valuationDate: "2026-07-15",
   postedPrice: 100, postedObservedOn: "2026-07-14", postedSource: "alpaca", newPrice: 101.25, newObservedOn: "2026-07-15", newSource: "alpaca", sourcesDiffer: false,
-  postedAmount: 250, currency: "USD", periodState: "Open", periodLabel: "July 2026", periodId: "2026-07", review: null, ...overrides
+  postedAmount: 250, currency: "USD", periodState: "Open", periodLabel: "July 2026", periodId: "2026-07", review: null, correction: null, ...overrides
 });
 const report = (overrides: Partial<PostedPriceChangeReport> = {}): PostedPriceChangeReport => ({
   checkedAtUtc: "2026-08-01T09:00:00Z", fundProfileId: "fund-alpha", ledgerBookId: BOOK_ID, bookName: "Alpha primary", from: "2026-07-01", to: "2026-07-31",
@@ -55,8 +55,9 @@ describe("PostedPriceChangesScreen", () => {
     expect(row).toHaveTextContent("250.00 USD");
     expect(mocked.getResearchUsingPrice).not.toHaveBeenCalled();
     await open();
-    expect(await screen.findByRole("link", { name: "Open valuation" })).toHaveAttribute("href",
+    expect(await screen.findByRole("link", { name: "Open period work" })).toHaveAttribute("href",
       `/accounting/workflow?fundProfileId=fund-alpha&ledgerBookId=${BOOK_ID}&periodId=2026-07`);
+    expect(screen.getByText(/no page here can value 2026-07-15 again/)).toBeInTheDocument();
     expect((await axe(container)).violations).toEqual([]);
   });
 
@@ -80,16 +81,40 @@ describe("PostedPriceChangesScreen", () => {
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });
 
-  it.each([["SoftClosed", "Closed"], ["HardClosed", "Closed and locked"]] as const)("keeps a %s period closed", async (periodState, label) => {
-    mocked.getPostedPriceChanges.mockResolvedValue(report({ changes: [change({ periodState, postedAmount: null })] }));
+  it("sends a locked period to prior-period adjustments", async () => {
+    mocked.getPostedPriceChanges.mockResolvedValue(report({ changes: [change({ periodState: "HardClosed", postedAmount: null })] }));
     await check();
     const table = await screen.findByRole("table", { name: "Prices changed after posting" });
-    expect(within(table).getByText(label)).toBeInTheDocument();
+    expect(within(table).getByText("Closed and locked")).toBeInTheDocument();
     expect(within(table).getByText("The journal's amount cannot be tied to this price alone.")).toBeInTheDocument();
     await open();
     expect(await screen.findByText(/stays closed/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open prior-period adjustments" })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Open valuation" })).not.toBeInTheDocument();
+  });
+
+  it("does not offer a prior-period adjustment while a closed period is not locked", async () => {
+    mocked.getPostedPriceChanges.mockResolvedValue(report({ changes: [change({ periodState: "SoftClosed" })] }));
+    await check();
+    expect(within(await screen.findByRole("table", { name: "Prices changed after posting" })).getByText("Closed")).toBeInTheDocument();
+    await open();
+    expect(await screen.findByText(/its period is not locked, so it cannot be corrected yet/)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Open prior-period adjustments" })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    { state: "Posted", isPeriodEndReversal: false, status: "Correction posted", summary: "Every changed price has been reviewed or corrected", link: "Open the posted correction", canAccept: false },
+    { state: "InProgress", isPeriodEndReversal: false, status: "Correction in progress", summary: "1 posted price needs review", link: "Open the drafted correction", canAccept: true },
+    { state: "Posted", isPeriodEndReversal: true, status: "Needs review", summary: "1 posted price needs review", link: "Open the period-end reversal", canAccept: true }
+  ] as const)("shows an existing adjustment ($status, $link) instead of offering another", async ({ state, isPeriodEndReversal, status, summary, link, canAccept }) => {
+    mocked.getPostedPriceChanges.mockResolvedValue(report({ changes: [change({ periodState: "HardClosed",
+      correction: { journalEntryId: "journal-2", state, isPeriodEndReversal, periodId: "2026-08" } })] }));
+    await check();
+    expect(within(await screen.findByRole("table", { name: "Prices changed after posting" })).getByText(status)).toBeInTheDocument();
+    expect(screen.getByText(summary)).toBeInTheDocument();
+    await open();
+    expect(await screen.findByRole("link", { name: link })).toHaveAttribute("href", expect.stringContaining("periodId=2026-08&journalEntryId=journal-2"));
+    expect(screen.queryByRole("link", { name: "Open prior-period adjustments" })).not.toBeInTheDocument();
+    expect(screen.queryAllByRole("button", { name: "Accept as posted" })).toHaveLength(canAccept ? 1 : 0);
   });
 
   it("records a reason for exactly the change shown", async () => {
@@ -103,7 +128,7 @@ describe("PostedPriceChangesScreen", () => {
     fireEvent.click(screen.getByRole("button", { name: "Accept as posted" }));
     expect(await screen.findByText(/Accepted as posted by controller/)).toBeInTheDocument();
     expect(mocked.acceptPostedPriceChange).toHaveBeenCalledWith(shown, shown.changes[0], "Below tolerance");
-    expect(screen.getByText("Every changed price has been reviewed")).toBeInTheDocument();
+    expect(screen.getByText("Every changed price has been reviewed or corrected")).toBeInTheDocument();
   });
 
   it("offers no acceptance to a reader or for a price the source no longer returns", async () => {

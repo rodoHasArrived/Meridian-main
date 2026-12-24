@@ -57,7 +57,15 @@ public sealed record ValuationMarkCorrectionReport(
     int PostedMarkCount,
     int UnchangedCount,
     IReadOnlyList<ValuationMarkCorrectionFinding> Findings,
-    IReadOnlyList<string> Unreadable);
+    IReadOnlyList<string> Unreadable)
+{
+    /// <summary>
+    /// The prior-period adjustments in the journals this check read. They carry no mark evidence, so
+    /// they never supersede a finding here. For callers in this process; not part of the wire contract.
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlyList<ManualJournalEntryDraftDto> PriorPeriodAdjustments { get; init; } = [];
+}
 
 /// <summary>
 /// Detects price corrections after the fact: re-resolves the source price for each posted
@@ -189,7 +197,10 @@ public sealed class ValuationMarkCorrectionService
             unchanged++;
         }
 
-        return new ValuationMarkCorrectionReport(_time.GetUtcNow(), latest.Length, unchanged, findings, unreadable);
+        return new ValuationMarkCorrectionReport(_time.GetUtcNow(), latest.Length, unchanged, findings, unreadable)
+        {
+            PriorPeriodAdjustments = [.. drafts.Where(static draft => draft.PriorPeriodAdjustmentSource is not null)]
+        };
     }
 
     private static string Format(DateOnly? date)

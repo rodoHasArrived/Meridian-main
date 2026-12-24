@@ -25,9 +25,22 @@ posts nothing.
 
 | Period | Correction |
 | --- | --- |
-| Open | **Open valuation** and rerun it. That drafts a new adjustment for approval. |
-| Closed | **Open prior-period adjustments**. The period stays closed. |
+| Open | No web page can value a past date again; **Run due valuation schedules** uses the schedule's next date only. An administrator reruns that date as described below. |
+| Closed | Nothing yet. Have the period reopened with approval, or locked so that a prior-period adjustment is possible. |
+| Closed and locked | **Open prior-period adjustments**. The period stays closed. |
 | Unknown | Treat it as closed until the period state is confirmed. |
+
+To value a past date again, send `POST /api/ledger/journal-automation/daily-mark-to-market-intake` with `asOf` set to
+that date, the open period, the positions held then and the approved pricing policy. It needs Manage ledger reports and
+drafts an adjustment for approval; it posts nothing. Marks already posted for later dates in the same account were
+calculated from the old value, so rerun those dates too, oldest first.
+
+A prior-period adjustment reverses the whole posted amount in a later open period. It does not post the new price.
+Once one exists, the row links to it and does not offer another:
+
+- **Correction in progress**: the adjustment is not posted yet, so the price still counts as needing review.
+- **Correction posted**: the price no longer needs review and cannot be accepted as posted.
+- A routine period-end reversal is linked too, but it does not correct the price. The row stays **Needs review**.
 
 If the posted price should stand, give a reason and select **Accept as posted**. Meridian keeps the reason, the
 person and the time. It changes no accounting record. The review covers those exact old and new values: if the

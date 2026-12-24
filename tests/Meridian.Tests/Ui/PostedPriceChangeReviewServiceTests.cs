@@ -102,6 +102,93 @@ public sealed class PostedPriceChangeReviewServiceTests : TempDirectoryTestBase
     }
 
     [Fact]
+    public async Task Read_OverlappingPeriods_UsesThePeriodTheJournalNames()
+    {
+        var july = Period("July 2026", new(2026, 7, 1), new(2026, 7, 31), "Open");
+        var quarter = Period("Q3 2026", new(2026, 7, 1), new(2026, 9, 30), "SoftClosed");
+        PeriodsAre(july, quarter);
+        Posted(Journal("AAPL", 100m, 250m) with { PeriodId = july.PeriodId.ToString("D") });
+        PriceIs("AAPL", 101m);
+
+        var report = await ReadAsync();
+
+        report.IsComplete.Should().BeTrue(string.Join(" ", report.Problems));
+        report.Changes.Single().Should().BeEquivalentTo(new { PeriodState = PostedPricePeriodState.Open, PeriodLabel = "July 2026" });
+
+        // Without a usable period id, two covering periods are ambiguous; an id outside the book is never guessed.
+        foreach (var periodId in new[] { "2026-07", Guid.NewGuid().ToString("D") })
+        {
+            Posted(Journal("AAPL", 100m, 250m) with { PeriodId = periodId });
+            var unknown = await ReadAsync();
+            unknown.IsComplete.Should().BeFalse();
+            unknown.Changes.Single().PeriodState.Should().Be(PostedPricePeriodState.Unknown);
+        }
+
+        // The ledger refuses postings on dates another hard-closed period covers, so this is not open.
+        PeriodsAre(july, quarter with { Status = "HardClosed" });
+        Posted(Journal("AAPL", 100m, 250m) with { PeriodId = july.PeriodId.ToString("D") });
+        (await ReadAsync()).Changes.Single().PeriodState.Should().Be(PostedPricePeriodState.SoftClosed);
+    }
+
+    [Theory]
+    [InlineData(ManualJournalEntryStatusDto.Draft, PostedPriceCorrectionState.InProgress)]
+    [InlineData(ManualJournalEntryStatusDto.Approved, PostedPriceCorrectionState.InProgress)]
+    [InlineData(ManualJournalEntryStatusDto.Posted, PostedPriceCorrectionState.Posted)]
+    [InlineData(ManualJournalEntryStatusDto.CloseLocked, PostedPriceCorrectionState.Posted)]
+    [InlineData(ManualJournalEntryStatusDto.Rejected, null)]
+    [InlineData(ManualJournalEntryStatusDto.Reversed, null)]
+    public async Task Read_PriorPeriodAdjustmentOfTheJournal_IsNamed_OnlyWhileItStands(
+        ManualJournalEntryStatusDto status, PostedPriceCorrectionState? expected)
+    {
+        PeriodIs("HardClosed");
+        var corrected = Journal("AAPL", 100m, 250m);
+        var other = Journal("MSFT", 50m, 900m);
+        var adjustment = Adjustment(corrected, status);
+        Posted(corrected, other, adjustment);
+        PriceIs("AAPL", 101m);
+        PriceIs("MSFT", 51m);
+
+        var report = await ReadAsync();
+
+        report.Changes.Should().HaveCount(2, "a corrected price stays listed");
+        report.Changes.Single(static change => change.Symbol == "MSFT").Correction.Should().BeNull();
+        report.Changes.Single(static change => change.Symbol == "AAPL").Correction.Should().Be(
+            expected is { } state ? new PostedPriceCorrection(adjustment.JournalEntryId, state, false, "2026-08") : null);
+    }
+
+    [Fact]
+    public async Task Read_ReversalOfAnAdjustment_IsNotACorrection_AndAPeriodEndReversalIsMarkedAsRoutine()
+    {
+        PeriodIs("HardClosed");
+        var journal = Journal("AAPL", 100m, 250m);
+        var undone = Adjustment(journal, ManualJournalEntryStatusDto.Reversed);
+        var undoing = Adjustment(journal, ManualJournalEntryStatusDto.Posted);
+        undoing = undoing with { PriorPeriodAdjustmentSource = undoing.PriorPeriodAdjustmentSource! with { Correction = new(undone.JournalEntryId, true, "Wrong") } };
+        PriceIs("AAPL", 101m);
+
+        Posted(journal, undone, undoing);
+        (await ReadAsync()).Changes.Single().Correction.Should().BeNull();
+
+        Posted(journal, Adjustment(journal, ManualJournalEntryStatusDto.Posted, periodEndReversal: true));
+        var routine = (await ReadAsync()).Changes.Single();
+        routine.Correction!.IsPeriodEndReversal.Should().BeTrue();
+        (await AcceptAsync(routine)).ChangeKey.Should().Be(routine.ChangeKey);
+    }
+
+    [Fact]
+    public async Task Accept_AfterThePriceWasCorrected_IsRefused()
+    {
+        PeriodIs("HardClosed");
+        var journal = Journal("AAPL", 100m, 250m);
+        Posted(journal, Adjustment(journal, ManualJournalEntryStatusDto.Posted));
+        PriceIs("AAPL", 101m);
+        var change = (await ReadAsync()).Changes.Single();
+
+        await FluentActions.Invoking(() => AcceptAsync(change)).Should().ThrowAsync<ArgumentException>().WithMessage("*already corrected*");
+        (await Store().GetAsync(Scope, change.ChangeKey)).Should().BeNull();
+    }
+
+    [Fact]
     public async Task Read_PeriodsThatCannotBeRead_AreUnknownAndIncomplete_NeverOpen()
     {
         Posted(Journal("AAPL", 100m, 250m));
@@ -241,9 +328,28 @@ public sealed class PostedPriceChangeReviewServiceTests : TempDirectoryTestBase
         => _prices.GetMarkPriceAsync(symbol, Day, Arg.Any<CancellationToken>())
             .Returns(new MarkPriceQuote(price, provider, Reference(symbol, price, provider, price == 70m ? "a" : record), FairValueLevel.Level1, Day));
 
-    private void PeriodIs(string status)
-        => _ledger.ListPeriodsAsync(BookId, null, null, null, Arg.Any<CancellationToken>()).Returns(
-            [new LedgerAccountingPeriod(Guid.NewGuid(), BookId, 2026, 7, "July 2026", new(2026, 7, 1), new(2026, 7, 31), status, Now, null, 1)]);
+    private void PeriodIs(string status) => PeriodsAre(Period("July 2026", new(2026, 7, 1), new(2026, 7, 31), status));
+
+    private void PeriodsAre(params LedgerAccountingPeriod[] periods)
+        => _ledger.ListPeriodsAsync(BookId, null, null, null, Arg.Any<CancellationToken>()).Returns(periods);
+
+    private static LedgerAccountingPeriod Period(string label, DateOnly start, DateOnly end, string status)
+        => new(Guid.NewGuid(), BookId, 2026, 7, label, start, end, status, Now, null, 1);
+
+    /// <summary>The inverse journal the prior-period path prepares: no mark evidence, only its source.</summary>
+    private static ManualJournalEntryDraftDto Adjustment(
+        ManualJournalEntryDraftDto source, ManualJournalEntryStatusDto status, bool periodEndReversal = false)
+        => source with
+        {
+            JournalEntryId = Guid.NewGuid(),
+            Status = status,
+            AccountingDate = new(2026, 8, 3),
+            PeriodId = "2026-08",
+            ValuationMarkEvidenceJson = null,
+            ReversalOfJournalEntryId = source.JournalEntryId,
+            PriorPeriodAdjustmentSource = new PriorPeriodAdjustmentSourceDto(
+                source.JournalEntryId, Guid.NewGuid(), Day, Guid.NewGuid(), new(2026, 8, 3), "intent-1", "Price corrected", periodEndReversal)
+        };
 
     private static string Reference(string symbol, decimal price, string provider = "alpaca", string record = "a")
         => $"meridian://accounting-close/v1?provider={provider}&feed=sip&symbol={symbol}&session=2026-07-15&basis=raw&close={price}&sha256={record}";

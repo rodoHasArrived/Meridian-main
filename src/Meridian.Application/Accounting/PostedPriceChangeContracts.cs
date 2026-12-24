@@ -26,6 +26,25 @@ public sealed record PostedPriceReview(
     string ReviewedBy,
     DateTimeOffset ReviewedAtUtc);
 
+/// <summary>How far a prior-period adjustment of a posted price has come.</summary>
+public enum PostedPriceCorrectionState
+{
+    /// <summary>Drafted, submitted or approved, but not posted.</summary>
+    InProgress,
+    Posted
+}
+
+/// <summary>A prior-period adjustment that reverses the journal behind a posted price.</summary>
+/// <param name="IsPeriodEndReversal">
+/// The routine reversal of a period-end mark on the first day of the next period. It does not correct the
+/// price, but a second adjustment would reverse the mark twice.
+/// </param>
+public sealed record PostedPriceCorrection(
+    Guid JournalEntryId,
+    PostedPriceCorrectionState State,
+    bool IsPeriodEndReversal,
+    string? PeriodId);
+
 /// <summary>One posted price the source now reports differently, or can no longer confirm.</summary>
 /// <param name="ChangeKey">Digest of the exact posted and current values. A further revision has another key.</param>
 /// <param name="PostedAmount">Debits the journal posted; null when no amount belongs to this price alone.</param>
@@ -50,7 +69,8 @@ public sealed record PostedPriceChange(
     PostedPricePeriodState PeriodState,
     string? PeriodLabel,
     string? PeriodId,
-    PostedPriceReview? Review = null);
+    PostedPriceReview? Review = null,
+    PostedPriceCorrection? Correction = null);
 
 /// <summary>Posted prices whose source changed. When <see cref="IsComplete"/> is false, an empty list proves nothing.</summary>
 public sealed record PostedPriceChangeReport(
