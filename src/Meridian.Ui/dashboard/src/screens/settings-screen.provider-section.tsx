@@ -818,10 +818,8 @@ export function SettingsProviderSection({ requestedConnectionId, vm, showProvide
             )}
           </section>
         ))}
-        {showProviderSetupControls && inlineProviderManagementEnabled && session && !scopedSetup ? <>
-          <ConnectionLastWorkedPanel />
-          <ManifestConnectionsPanel />
-        </> : null}
+        {showProviderSetupControls && inlineProviderManagementEnabled && session && !scopedSetup ? <ManifestConnectionsPanel /> : null}
+        {session && !scopedSetup ? <ConnectionLastWorkedPanel /> : null}
         </div>
       </CardContent>
     </Card>
