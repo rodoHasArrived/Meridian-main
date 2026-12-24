@@ -1069,7 +1069,8 @@ sleeve targets, holdings, prices, working orders and settled cash to
 `POST /api/fund-structure/sleeves/rebalance/preview` and shows the host's netted proposal, what
 settled cash covers and the findings to read first. The browser parses text and does no sizing.
 Empty cash is sent as unknown, never zero. Loading from the execution account copies outright
-equity rows and reported cash only, and says what it left out. The panel has no submit action;
+equity rows and says what it left out. Settled cash comes only from the broker's own settled figure for
+that account and currency; otherwise the field stays empty with a reason. The panel has no submit action;
 editing any input clears a prepared plan.
 
 Every registered figure also has a fixed population and comparison basis (`KPI_DEFINITIONS`),
@@ -1153,6 +1154,11 @@ Workflow features (UX Phase E):
   `components/meridian/variance-columns.tsx` adds Prior, Variance and Variance % with materiality
   flags; `components/meridian/period-comparison-panel.tsx` renders any `PeriodComparisonDto`
   (NAV at `/portfolio/nav`, run attribution, cash ladder) from `lib/api/period-comparison.api.ts`.
+- `/portfolio/nav` explains the change (`nav-comparison-screen.movement.tsx`) when the fund has exactly
+  one legal-entity ledger book. With none or several it says so and links to the unit register.
+- Portfolio → Brokerage sync reviews returns by method (`portfolio-screen.return-figures.tsx`) and what
+  moved an account's value (`portfolio-screen.value-bridge.tsx`). The server does the arithmetic.
+- `cash-forecast-guide.tsx` says which question each of the four cash forecasts answers and links them.
 - At `/portfolio/nav` the ledger comparison precedes observed account snapshots and history.
   Choose a prior date or use **Compare from** in ledger history to select an available earlier
   observation. The request uses the last tick of the UTC date. Both windows, the source note,

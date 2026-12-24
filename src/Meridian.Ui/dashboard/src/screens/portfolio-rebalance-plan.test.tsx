@@ -3,6 +3,7 @@ import { axe } from "jest-axe";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api-errors";
 import { getExecutionAccountSnapshot, getExecutionBlotter } from "@/lib/api/execution-blotter.api";
+import { getBrokerReportedAccountStates } from "@/lib/api/provider-ownership.api";
 import { previewSleeveRebalance } from "@/lib/api/sleeve-rebalance.api";
 import { PortfolioRebalancePlanPanel } from "@/screens/portfolio-rebalance-plan";
 import type { SleeveRebalanceLine, SleeveRebalancePlan } from "@/types/sleeve-rebalance";
@@ -11,6 +12,7 @@ vi.mock("@/lib/api/sleeve-rebalance.api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api/sleeve-rebalance.api")>();
   return { ...actual, previewSleeveRebalance: vi.fn() };
 });
+vi.mock("@/lib/api/provider-ownership.api", () => ({ getBrokerReportedAccountStates: vi.fn() }));
 vi.mock("@/lib/api/execution-blotter.api", () => ({ getExecutionAccountSnapshot: vi.fn(), getExecutionBlotter: vi.fn() }));
 
 function line(overrides: Partial<SleeveRebalanceLine>): SleeveRebalanceLine {
@@ -57,6 +59,7 @@ function fillValidPlan() {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.mocked(getBrokerReportedAccountStates).mockResolvedValue([]);
 });
 
 describe("PortfolioRebalancePlanPanel", () => {
@@ -170,10 +173,43 @@ describe("PortfolioRebalancePlanPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: /Load holdings and cash/ }));
 
     await waitFor(() => expect(screen.getByLabelText(/Holdings and prices/)).toHaveValue("AAPL, 300, 200"));
-    expect(screen.getByLabelText(/Settled cash/)).toHaveValue("25000");
+    expect(screen.getByLabelText(/Settled cash/)).toHaveValue("");
     expect(screen.getByRole("status")).toHaveTextContent("1 position was left out");
     expect(screen.getByRole("status")).toHaveTextContent("simulated book");
-    expect(screen.getByRole("status")).toHaveTextContent("lower it to the settled amount");
+    expect(screen.getByRole("status")).toHaveTextContent("Settled cash is left empty: the simulated book does not separate settled from unsettled cash.");
+    expect(screen.getByRole("status")).toHaveTextContent("total cash is 25,000.00");
+  });
+
+  const fundAccountId = "11111111-1111-1111-1111-111111111111";
+  const brokerReport = { fundAccountId, settledCash: 18000.5, currency: "USD", reportedAt: "2026-12-14T14:55:00Z" };
+  const load = async (reports: unknown) => {
+    vi.mocked(getExecutionAccountSnapshot).mockResolvedValue({ cash: 25000, portfolioValue: 125000, unrealisedPnl: 0, realisedPnl: 0, positionCount: 1, asOf: "2026-12-14T15:00:00Z" });
+    vi.mocked(getExecutionBlotter).mockResolvedValue({
+      isBrokerBacked: true, isLive: false, source: "Broker", statusMessage: "", asOf: "2026-12-14T15:00:00Z",
+      positions: [{ positionKey: `${fundAccountId.replace(/-/g, "")}/abc`, symbol: "AAPL", underlyingSymbol: "AAPL", productDescription: "", quantity: 300, averageCostBasis: 150, marketPrice: 200, marketValue: 60000, unrealisedPnl: 0, realisedPnl: 0, assetClass: "equity", side: "long" }]
+    });
+    if (reports instanceof Error) vi.mocked(getBrokerReportedAccountStates).mockRejectedValue(reports);
+    else vi.mocked(getBrokerReportedAccountStates).mockResolvedValue(reports as never);
+    render(<PortfolioRebalancePlanPanel />);
+    fireEvent.click(screen.getByRole("button", { name: /Load holdings and cash/ }));
+    await waitFor(() => expect(screen.getByLabelText(/Holdings and prices/)).toHaveValue("AAPL, 300, 200"));
+  };
+
+  it("fills settled cash with the broker's own figure for the same account, not total cash", async () => {
+    await load([{ ...brokerReport, fundAccountId: "22222222-2222-2222-2222-222222222222", settledCash: 999 }, brokerReport]);
+    expect(screen.getByLabelText(/Settled cash/)).toHaveValue("18000.5");
+    expect(screen.getByRole("status")).toHaveTextContent("Settled cash is what the broker reported on Dec 14, 2026");
+  });
+
+  it.each([
+    ["the broker did not report it", [{ ...brokerReport, settledCash: null }]],
+    ["reports in EUR and the plan is in USD", [{ ...brokerReport, currency: "EUR" }]],
+    ["could not be identified", [{ ...brokerReport, fundAccountId: "22222222-2222-2222-2222-222222222222" }]],
+    ["account report could not be read", new Error("403")]
+  ])("leaves settled cash empty when %s", async (reason, reports) => {
+    await load(reports);
+    expect(screen.getByLabelText(/Settled cash/)).toHaveValue("");
+    expect(screen.getByRole("status")).toHaveTextContent(reason);
   });
 
   it("keeps the typed inputs when the execution account cannot be read", async () => {

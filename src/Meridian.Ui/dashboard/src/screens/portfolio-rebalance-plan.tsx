@@ -8,12 +8,14 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { TextArea } from "@/components/ui/text-area";
 import { getExecutionAccountSnapshot, getExecutionBlotter } from "@/lib/api/execution-blotter.api";
+import { getBrokerReportedAccountStates } from "@/lib/api/provider-ownership.api";
 import { previewSleeveRebalance, sleeveRebalanceRefusal } from "@/lib/api/sleeve-rebalance.api";
 import { formatNumber } from "@/lib/format";
 import {
   EMPTY_REBALANCE_PLAN_FORM,
   holdingsFromBlotter,
   parseRebalancePlanForm,
+  settledCashFromBroker,
   type RebalancePlanForm
 } from "@/screens/portfolio-rebalance-plan.form";
 import type { SleeveRebalanceFunding, SleeveRebalanceLine, SleeveRebalancePlan } from "@/types/sleeve-rebalance";
@@ -91,15 +93,19 @@ export function PortfolioRebalancePlanPanel() {
     setBusy(true);
     setError("");
     setNotice("");
-    Promise.all([getExecutionAccountSnapshot({ allowDevelopmentFallback: false }), getExecutionBlotter({ allowDevelopmentFallback: false })])
-      .then(([account, blotter]) => {
+    Promise.all([
+      getExecutionAccountSnapshot({ allowDevelopmentFallback: false }), getExecutionBlotter({ allowDevelopmentFallback: false }),
+      getBrokerReportedAccountStates().catch(() => null)
+    ])
+      .then(([account, blotter, reports]) => {
+        const settled = settledCashFromBroker(blotter, reports, form.currency);
         const loaded = holdingsFromBlotter(blotter);
-        setForm(current => ({ ...current, holdings: loaded.text, settledCash: String(account.cash) }));
+        setForm(current => ({ ...current, holdings: loaded.text, settledCash: settled.text }));
         setPlan(null);
-        setNotice(`Loaded ${loaded.taken} equity position${loaded.taken === 1 ? "" : "s"} and cash of ${money(account.cash)} from ${blotter.source || "the execution account"}`
+        setNotice(`Loaded ${loaded.taken} equity position${loaded.taken === 1 ? "" : "s"} from ${blotter.source || "the execution account"}`
           + `${blotter.isBrokerBacked ? " (broker reported)" : " (simulated book)"}.`
           + (loaded.skipped > 0 ? ` ${loaded.skipped} position${loaded.skipped === 1 ? " was" : "s were"} left out because quantity times price is not their value.` : "")
-          + " The cash figure is the account's reported cash: lower it to the settled amount if some is unsettled. Working orders are not loaded; add them below.");
+          + ` ${settled.note} The account's total cash is ${money(account.cash)}, which can include trades that have not settled. Working orders are not loaded; add them below.`);
       })
       .catch(cause => setError(cause instanceof Error && cause.message
         ? `The execution account could not be read: ${cause.message}`
