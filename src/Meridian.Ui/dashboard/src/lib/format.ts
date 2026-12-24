@@ -17,8 +17,7 @@
 // codes, decimals, timestamps and the display time zone).
 
 import { DEFAULT_DISPLAY_TIME_ZONE, getDisplayTimeZone } from "@/lib/display-time-zone";
-import { formatExactMagnitude, parseExactDecimal, type MoneyValue } from "@/lib/exact-decimal";
-import { currencyMinorUnits } from "@/lib/exact-financial-value";
+import { currencyMinorUnits, formatExactMagnitude, parseExactDecimal, type MoneyValue } from "@/lib/exact-decimal";
 
 export type { MoneyValue } from "@/lib/exact-decimal";
 

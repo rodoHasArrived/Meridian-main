@@ -47,7 +47,7 @@ rounded all three to 2 decimals. Forecasts saved then are not rewritten; see
 `Bai2StatementConnector` also used a private table until then. It lacked only BYR, so BYR statement
 amounts were divided by 100. Statements imported earlier keep the amounts saved with them.
 
-`currencyMinorUnits` in the dashboard's `exact-financial-value.ts` is the one remaining copy of the
+`currencyMinorUnits` in the dashboard's `exact-decimal.ts` is the one remaining copy of the
 table, because the browser cannot call the C# rule. `exact-financial-value.test.ts` reads the C#
 source and fails if any currency code has a different precision in the dashboard.
 

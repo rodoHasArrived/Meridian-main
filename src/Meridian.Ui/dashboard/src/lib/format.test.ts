@@ -24,7 +24,7 @@ import {
   pluralizeCount,
   withIndefiniteArticle
 } from "@/lib/format";
-import { currencyMinorUnits } from "@/lib/exact-financial-value";
+import { currencyMinorUnits } from "@/lib/exact-decimal";
 
 describe("formatNumber", () => {
   it("groups thousands and caps fraction digits at two by default", () => {
