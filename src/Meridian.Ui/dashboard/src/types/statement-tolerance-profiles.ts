@@ -45,7 +45,7 @@ export interface StatementToleranceRules {
    * The most one run may accept inside tolerance in total (base currency), summed over the absolute
    * amount differences of its within-tolerance matches. Null means no limit. Exceeding it raises one
    * `TOLERANCE_AGGREGATE_EXCEEDED` review break; raising or removing it loosens matching. A bank-statement
-   * run converts its total from the account's currency first, or raises
+   * run converts its total from the account currency first, or raises
    * `TOLERANCE_AGGREGATE_NOT_COMPARABLE` when no dated rate is available.
    */
   absorbedVarianceCap?: number | null;
