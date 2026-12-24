@@ -61,10 +61,10 @@ public sealed class ProviderOwnershipAdministrationViewModelTests
         var client = Substitute.For<IWorkstationProviderOwnershipApiClient>();
         client.GetConnectionsAsync(Arg.Any<CancellationToken>()).Returns(ApiResponse<ProviderConnectionDto[]>.Ok([Connection("paper-a")]));
         client.GetConnectionCapabilitiesAsync(Arg.Any<CancellationToken>()).Returns(ApiResponse<ProviderConnectionCapabilityReportDto[]>.Ok(
-            [Routing("PAPER-A", "NotRouted", canBind: true), Routing("paper-a", "Routed", canBind: false, source: "IntegrationManifest")]));
+            [Routing("PAPER-A", "NotRouted", canBind: true), Routing("paper-a", "Bound", canBind: false, source: "IntegrationManifest")]));
         BindProviderConnectionCapabilitiesRequest? sent = null;
         client.BindCapabilitiesAsync("paper-a", Arg.Do<BindProviderConnectionCapabilitiesRequest>(request => sent = request), Arg.Any<CancellationToken>())
-            .Returns(ApiResponse<ProviderConnectionCapabilityReportDto>.Ok(Routing("paper-a", "Routed", canBind: false)));
+            .Returns(ApiResponse<ProviderConnectionCapabilityReportDto>.Ok(Routing("paper-a", "Bound", canBind: false)));
         var view = new ProviderOwnershipAdministrationViewModel(client) { ProviderId = "alpaca" };
         await view.LoadConnectionsCommand.ExecuteAsync(null);
         view.RoutingText.Should().BeEmpty();
@@ -76,7 +76,7 @@ public sealed class ProviderOwnershipAdministrationViewModelTests
         await view.RouteCommand.ExecuteAsync(null);
 
         sent!.Capabilities.Should().Equal("HistoricalBars");
-        view.RoutingText.Should().Be("Routed. Routed summary.");
+        view.RoutingText.Should().Be("Bound. Bound summary.");
         view.RouteCommand.CanExecute(null).Should().BeFalse();
     }
 

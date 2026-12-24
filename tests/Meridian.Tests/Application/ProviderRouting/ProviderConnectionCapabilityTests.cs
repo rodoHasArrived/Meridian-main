@@ -409,10 +409,10 @@ public sealed class ProviderConnectionCapabilityTests : IDisposable
         saved.Routing!.State.Should().Be("NotRouted");
         Row(saved, "HistoricalBars").CanBind.Should().BeTrue();
 
-        var routed = await Service(store).BindForTenantAsync("BARS", Tenant, ["HistoricalBars"]);
-        await Service(store).BindForTenantAsync("bars", Tenant, ["HistoricalBars"]);
+        var routed = await Service(store).BindForTenantAsync("BARS", Tenant, ["HistoricalBars"], "operator-1");
+        await Service(store).BindForTenantAsync("bars", Tenant, ["HistoricalBars"], "operator-1");
 
-        routed!.Routing!.State.Should().Be("Routed");
+        routed!.Routing!.State.Should().Be("Bound");
         Row(routed, "HistoricalBars").CanBind.Should().BeFalse();
         store.LoadRequired().ProviderConnections!.Bindings.Should().ContainSingle("a repeated request adds nothing");
         (await RouteBarsAsync(store)).SelectedDecision!.ConnectionId.Should().Be("bars");
@@ -425,8 +425,8 @@ public sealed class ProviderConnectionCapabilityTests : IDisposable
             [Vendor("first"), Vendor("second"), Vendor("fund") with { Scope = new ProviderConnectionScope(FundProfileId: "fund-1") }],
             [Bind("first-bars", ProviderCapabilityKind.HistoricalBars, "first", accountId: null) with { Priority = 300 }]);
 
-        await Service(store).BindForTenantAsync("second", Tenant, ["HistoricalBars"]);
-        await Service(store).BindForTenantAsync("fund", Tenant, ["HistoricalBars"]);
+        await Service(store).BindForTenantAsync("second", Tenant, ["HistoricalBars"], "operator-1");
+        await Service(store).BindForTenantAsync("fund", Tenant, ["HistoricalBars"], "operator-1");
 
         var bindings = store.LoadRequired().ProviderConnections!.Bindings!;
         bindings.Select(binding => (binding.ConnectionId, binding.Priority)).Should().Equal(("first", 300), ("second", 310), ("fund", 320));
@@ -442,12 +442,13 @@ public sealed class ProviderConnectionCapabilityTests : IDisposable
         var report = (await Service(store).GetReportsForTenantAsync(Tenant)).Single();
         report.Routing!.State.Should().Be("NotRouted");
         report.Routing.Summary.Should().Contain("Account sync does not need a binding");
-        report.Capabilities.Where(row => row.CanBind).Select(row => row.Capability).Should().Equal("ReconciliationFeed");
+        report.Capabilities.Should().NotContain(row => row.CanBind);
+        Row(report, "ReconciliationFeed").BindNote.Should().Contain("reported as covered");
         Row(report, "OrderExecution").BindNote.Should().Contain("sends instructions");
         Row(report, "AccountBalances").BindNote.Should().Contain("one fund account");
 
-        var orders = () => Service(store).BindForTenantAsync("broker", Tenant, ["ReconciliationFeed", "OrderExecution"]);
-        var numeric = () => Service(store).BindForTenantAsync("broker", Tenant, [((int)ProviderCapabilityKind.OrderExecution).ToString()]);
+        var orders = () => Service(store).BindForTenantAsync("broker", Tenant, ["AccountBalances", "OrderExecution"], "operator-1");
+        var numeric = () => Service(store).BindForTenantAsync("broker", Tenant, [((int)ProviderCapabilityKind.OrderExecution).ToString()], "operator-1");
         await orders.Should().ThrowAsync<InvalidOperationException>();
         await numeric.Should().ThrowAsync<ArgumentException>();
         store.LoadRequired().ProviderConnections!.Bindings.Should().BeEmpty("one refused capability adds none of them");
@@ -458,11 +459,77 @@ public sealed class ProviderConnectionCapabilityTests : IDisposable
     {
         var store = await SaveAsync([Broker("broker", ProviderConnectionMode.Live) with { Scope = new ProviderConnectionScope(AccountId: Account) }], []);
 
-        var report = await Service(store).BindForTenantAsync("broker", Tenant, ["AccountBalances"]);
+        var report = await Service(store).BindForTenantAsync("broker", Tenant, ["AccountBalances"], "operator-1");
 
         Row(report!, "AccountBalances").State.Should().Be("Configured");
         Row(report!, "OrderExecution").CanBind.Should().BeFalse();
         store.LoadRequired().ProviderConnections!.Bindings.Should().ContainSingle().Which.Target!.AccountId.Should().Be(Account);
+    }
+
+    [Fact]
+    public async Task ReconciliationFeed_NeedsAConnectionForOneFundAccount_WhateverThePolicySays()
+    {
+        var store = await SaveAsync(
+            [Broker("wide", ProviderConnectionMode.ReadOnly), Broker("one", ProviderConnectionMode.ReadOnly) with { Scope = new ProviderConnectionScope(AccountId: Account) }],
+            [],
+            policies: [new ProviderPolicyConfig("feed", ProviderCapabilityKind.ReconciliationFeed, ProviderSafetyMode.NoAutomaticFailover, RequireExplicitBinding: false)]);
+
+        var wide = () => Service(store).BindForTenantAsync("wide", Tenant, ["ReconciliationFeed"], "operator-1");
+        await wide.Should().ThrowAsync<InvalidOperationException>().WithMessage("*other accounts would be reported as covered*");
+        Row((await Service(store).BindForTenantAsync("one", Tenant, ["ReconciliationFeed"], "operator-1"))!, "ReconciliationFeed").State.Should().Be("Configured");
+
+        var binding = store.LoadRequired().ProviderConnections!.Bindings.Should().ContainSingle().Subject;
+        binding.Target!.AccountId.Should().Be(Account);
+        binding.Notes.Should().Contain("operator-1");
+    }
+
+    [Fact]
+    public async Task ConnectionSyncingSeveralAccounts_IsNotOfferedAccountData()
+    {
+        var several = Broker("broker", ProviderConnectionMode.ReadOnly) with
+        {
+            Scope = new ProviderConnectionScope(AccountId: Account),
+            ExternalAccountId = "A-1",
+            Accounts = [new("A-1"), new("A-2")]
+        };
+        var both = (await Service(await SaveAsync([several], [])).GetReportsForTenantAsync(Tenant)).Single();
+        var oneOn = (await Service(await SaveAsync([several with { Accounts = [new("A-1"), new("A-2", Enabled: false)] }], []))
+            .GetReportsForTenantAsync(Tenant)).Single();
+
+        foreach (var capability in new[] { "AccountBalances", "ReconciliationFeed" })
+        {
+            Row(both, capability).BindNote.Should().Contain("cannot say which one");
+            Row(oneOn, capability).CanBind.Should().BeTrue();
+        }
+    }
+
+    [Fact]
+    public async Task Bound_NamesOtherConnectionsForTheSameCapability_ButNeverAnotherTenants()
+    {
+        var store = await SaveAsync(
+            [Vendor("mine"), Vendor("rival"), Vendor("off") with { Enabled = false }, Vendor("theirs") with { TenantId = "tenant-b" }],
+            [.. new[] { "mine", "rival", "off", "theirs" }.Select(id => Bind(id, ProviderCapabilityKind.HistoricalBars, id, accountId: null))]);
+
+        var routing = (await Service(store).GetReportsForTenantAsync(Tenant)).Single(report => report.ConnectionId == "mine").Routing!;
+
+        routing.State.Should().Be("Bound");
+        routing.Summary.Should().Contain("may be used first: rival.").And.NotContain("theirs").And.NotContain("off");
+    }
+
+    [Fact]
+    public async Task BackupOnly_NeedsAUsablePrimaryOfTheSameTenant_AndAPolicyThatAllowsIt()
+    {
+        async Task<string> StateAsync(ProviderConnectionConfig primary, ProviderSafetyMode? tighter = null)
+        {
+            var store = await SaveAsync([primary, Vendor("backup")],
+                [Bind("bars", ProviderCapabilityKind.HistoricalBars, "primary", accountId: null) with { FailoverConnectionIds = ["backup"], SafetyModeOverride = tighter }]);
+            return (await Service(store).GetReportsForTenantAsync(Tenant)).Single(report => report.ConnectionId == "backup").Routing!.State;
+        }
+
+        (await StateAsync(Vendor("primary"))).Should().Be("BackupOnly");
+        (await StateAsync(Vendor("primary") with { Enabled = false })).Should().Be("NotRouted");
+        (await StateAsync(Vendor("primary") with { TenantId = "tenant-b" })).Should().Be("NotRouted");
+        (await StateAsync(Vendor("primary"), ProviderSafetyMode.NoAutomaticFailover)).Should().Be("NotRouted");
     }
 
     [Fact]
@@ -477,7 +544,7 @@ public sealed class ProviderConnectionCapabilityTests : IDisposable
             ProviderConnections: new ProviderConnectionsConfig(Connections: [Vendor("bars")])));
         var behindDefault = (await Service(store).GetReportsForTenantAsync(Tenant)).Single();
         Row(behindDefault, "HistoricalBars").BindNote.Should().Contain("default data source");
-        var act = () => Service(store).BindForTenantAsync("bars", Tenant, ["HistoricalBars"]);
+        var act = () => Service(store).BindForTenantAsync("bars", Tenant, ["HistoricalBars"], "operator-1");
         await act.Should().ThrowAsync<InvalidOperationException>();
     }
 
@@ -498,12 +565,12 @@ public sealed class ProviderConnectionCapabilityTests : IDisposable
         (await Service(store).GetReportsForTenantAsync(Tenant)).ToDictionary(report => report.ConnectionId, report => report.Routing!.State)
             .Should().Equal(new Dictionary<string, string>
             {
-                ["primary"] = "Routed",
+                ["primary"] = "Bound",
                 ["backup"] = "BackupOnly",
                 ["off"] = "Disabled",
                 ["blocked"] = "Blocked"
             });
-        (await Service(store).BindForTenantAsync("theirs", Tenant, ["HistoricalBars"])).Should().BeNull();
+        (await Service(store).BindForTenantAsync("theirs", Tenant, ["HistoricalBars"], "operator-1")).Should().BeNull();
     }
 
     private static ProviderConnectionConfig Vendor(string id)

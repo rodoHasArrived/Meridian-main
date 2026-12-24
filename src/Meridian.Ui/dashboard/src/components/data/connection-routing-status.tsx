@@ -15,16 +15,16 @@ export interface ConnectionRoutingStatusProps {
 }
 
 const title: Record<ProviderConnectionRouting["state"], string> = {
-  Routed: "Routed",
+  Bound: "Bound",
   BackupOnly: "Backup only",
-  Blocked: "Bound, but not routed",
+  Blocked: "Bound, but unusable",
   NotRouted: "Saved, not routed",
   NothingToRoute: "Nothing to route",
   Disabled: "Disabled, not routed"
 };
 
 /**
- * Whether anything is routed to a saved connection, with the missing bindings setup may add. Order
+ * Whether anything is bound to a saved connection, with the missing bindings setup may add. Order
  * capabilities are never offered; the server decides what is.
  */
 export function ConnectionRoutingStatus({ connectionId, onChanged, api = {} }: ConnectionRoutingStatusProps) {

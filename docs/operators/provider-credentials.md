@@ -334,10 +334,10 @@ select it in **Settings**, Meridian says which of these applies:
 
 | State | Meaning |
 | --- | --- |
-| Routed | At least one capability is routed to it. |
+| Bound | At least one capability is bound to it. If other connections are bound for the same capability, they are named, because a request may use one of them first. |
 | Saved, not routed | No binding routes anything to it. |
-| Backup only | Another connection's binding lists it as a backup. |
-| Bound, but not routed | It has bindings, but none can be used as configured. |
+| Backup only | It can stand in for another of your connections, and the policy allows it. |
+| Bound, but unusable | It has bindings, but none can be used as configured. |
 | Nothing to route | It offers no capability that needs routing. |
 
 Choose the capabilities you want and select **Route to this connection**. In the desktop app, load the owned
@@ -346,6 +346,12 @@ connections under **Ownership administration** and select one; the button there 
 - A new binding ranks after the ones a capability already has. If the connection is limited to a fund
   or account, its binding has the same limit, and is preferred for requests within it.
 - Order capabilities are never offered here.
+- **Reconciliation feed** is offered only when the connection is limited to one fund account. A wider one would
+  report other accounts as covered.
+- Account capabilities and the reconciliation feed are not offered while the connection syncs more than one
+  account, because the binding cannot say which one it is for.
+- The binding records who added it. There is no screen to remove one yet; an administrator removes it from the
+  provider configuration.
 - An account capability is offered only when the connection is limited to one fund account, unless the policy
   allows a wider binding.
 - A capability served by the host's default data source is not offered, because the binding would replace

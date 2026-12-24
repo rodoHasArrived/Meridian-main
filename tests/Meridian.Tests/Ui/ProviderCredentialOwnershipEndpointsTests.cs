@@ -170,7 +170,7 @@ public sealed class ProviderCredentialOwnershipEndpointsTests : IDisposable
     {
         await using var app = await CreateAppAsync();
         var connections = new ProviderConnectionService(Config);
-        await connections.UpsertForTenantAsync(new("own", "alpaca", "Own", "Brokerage", ExternalAccountId: "A-1"), "tenant-a", "paper");
+        await connections.UpsertForTenantAsync(new("own", "alpaca", "Own", "Brokerage", ExternalAccountId: "A-1", Scope: new() { AccountId = Guid.NewGuid() }), "tenant-a", "paper");
         await connections.UpsertForTenantAsync(new("foreign", "alpaca", "Foreign", "Brokerage", ExternalAccountId: "A-2"), "tenant-b", "paper");
         Task<HttpResponseMessage> BindAsync(string id, params string[] capabilities)
             => app.GetTestClient().PostAsJsonAsync(UiApiRoutes.ProviderRoutingConnectionBindings.Replace("{connectionId}", id), new { capabilities });
@@ -181,7 +181,7 @@ public sealed class ProviderCredentialOwnershipEndpointsTests : IDisposable
         var foreign = await BindAsync("foreign", "ReconciliationFeed");
 
         added.StatusCode.Should().Be(HttpStatusCode.OK);
-        (await added.Content.ReadFromJsonAsync<ProviderConnectionCapabilityReportDto>())!.Routing!.State.Should().Be("Routed");
+        (await added.Content.ReadFromJsonAsync<ProviderConnectionCapabilityReportDto>())!.Routing!.State.Should().Be("Bound");
         orders.StatusCode.Should().Be(HttpStatusCode.Conflict);
         none.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         foreign.StatusCode.Should().Be(HttpStatusCode.NotFound);

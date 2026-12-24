@@ -351,7 +351,7 @@ public sealed record ProviderConnectionCapabilityRowDto(
 /// Whether the router can select a saved connection. A connection is saved without a binding, so it can
 /// be tested and complete while nothing is ever routed to it.
 /// </summary>
-/// <param name="State">Routed, BackupOnly, Blocked, NotRouted, NothingToRoute or Disabled.</param>
+/// <param name="State">Bound, BackupOnly, Blocked, NotRouted, NothingToRoute or Disabled.</param>
 public sealed record ProviderConnectionRoutingDto(string State, string Summary);
 
 /// <summary>Adds a binding for each named capability of one connection.</summary>

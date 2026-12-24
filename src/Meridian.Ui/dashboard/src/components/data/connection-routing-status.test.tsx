@@ -12,9 +12,9 @@ const unrouted = report("NotRouted", [row("HistoricalBars"), row("SymbolSearch")
 
 describe("connection routing status", () => {
   it("says a saved connection is not routed and routes only the chosen capabilities", async () => {
-    const bind = vi.fn().mockResolvedValue(report("Routed", [row("HistoricalBars", { state: "Configured", canBind: false })]));
+    const bind = vi.fn().mockResolvedValue(report("Bound", [row("HistoricalBars", { state: "Configured", canBind: false })]));
     const onChanged = vi.fn();
-    const load = vi.fn().mockResolvedValue([report("Routed", [], { source: "IntegrationManifest" }), unrouted]);
+    const load = vi.fn().mockResolvedValue([report("Bound", [], { source: "IntegrationManifest" }), unrouted]);
     render(<ConnectionRoutingStatus connectionId="VENDOR-A" onChanged={onChanged} api={{ load, bind }} />);
 
     expect(await screen.findByText("Saved, not routed")).toBeInTheDocument();
@@ -25,7 +25,7 @@ describe("connection routing status", () => {
 
     await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
     expect(bind).toHaveBeenCalledWith("VENDOR-A", ["HistoricalBars"]);
-    expect(screen.getByText("Routed.")).toBeInTheDocument();
+    expect(screen.getByText("Bound.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Route to this connection" })).toBeNull();
   });
 

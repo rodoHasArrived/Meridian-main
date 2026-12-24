@@ -76,7 +76,7 @@ public static class ProviderCredentialOwnershipEndpoints
             {
                 try
                 {
-                    return await service.BindForTenantAsync(connectionId, tenant, request.Capabilities ?? [], context.RequestAborted)
+                    return await service.BindForTenantAsync(connectionId, tenant, request.Capabilities ?? [], actor, context.RequestAborted)
                         .ConfigureAwait(false) is { } report
                         ? Results.Json(report, jsonOptions)
                         : ConnectionNotFound();

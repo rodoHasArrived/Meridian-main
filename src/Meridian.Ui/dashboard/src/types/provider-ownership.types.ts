@@ -307,7 +307,7 @@ export interface ProviderConnectionCertificationSummary {
 
 /** Whether the router can select a saved connection. Saving one adds no binding. */
 export interface ProviderConnectionRouting {
-  state: "Routed" | "BackupOnly" | "Blocked" | "NotRouted" | "NothingToRoute" | "Disabled";
+  state: "Bound" | "BackupOnly" | "Blocked" | "NotRouted" | "NothingToRoute" | "Disabled";
   summary: string;
 }
 

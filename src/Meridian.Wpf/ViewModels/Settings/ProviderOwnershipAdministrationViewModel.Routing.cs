@@ -39,9 +39,9 @@ public sealed partial class ProviderOwnershipAdministrationViewModel
 
     private static string RoutingTitle(string state) => state switch
     {
-        "Routed" => "Routed",
+        "Bound" => "Bound",
         "BackupOnly" => "Backup only",
-        "Blocked" => "Bound, but not routed",
+        "Blocked" => "Bound, but unusable",
         "NotRouted" => "Saved, not routed",
         "NothingToRoute" => "Nothing to route",
         "Disabled" => "Disabled, not routed",
@@ -88,7 +88,7 @@ public sealed partial class ProviderOwnershipAdministrationViewModel
                 throw new InvalidOperationException("The answer names another connection.");
             _routing[connection.ConnectionId] = response.Data;
             RaiseRoutingChanged();
-            StatusText = $"Routed {string.Join(", ", capabilities)} to {connection.ConnectionId}.";
+            StatusText = $"Bound {string.Join(", ", capabilities)} to {connection.ConnectionId}.";
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { if (generation == _generation) StatusText = $"The routing was not confirmed; load owned connections before trying again: {ex.Message}"; }

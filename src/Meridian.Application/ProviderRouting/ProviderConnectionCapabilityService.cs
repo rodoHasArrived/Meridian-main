@@ -2,6 +2,8 @@ using Meridian.Contracts.Api;
 using Meridian.Contracts.Integrations;
 using Meridian.Core.Config;
 using Meridian.ProviderSdk;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Meridian.Application.ProviderRouting;
 
@@ -33,19 +35,22 @@ public sealed class ProviderConnectionCapabilityService
     private readonly TimeProvider _time;
     private readonly ProviderConnectionRuntimeService? _runtime;
     private readonly IProviderIntegrationManifestStore? _manifests;
+    private readonly ILogger _logger;
 
     public ProviderConnectionCapabilityService(
         UI.ConfigStore store,
         IProviderFamilyCatalogService catalog,
         TimeProvider? timeProvider = null,
         ProviderConnectionRuntimeService? runtime = null,
-        IProviderIntegrationManifestStore? manifests = null)
+        IProviderIntegrationManifestStore? manifests = null,
+        ILogger<ProviderConnectionCapabilityService>? logger = null)
     {
         _store = store;
         _catalog = catalog;
         _time = timeProvider ?? TimeProvider.System;
         _runtime = runtime;
         _manifests = manifests;
+        _logger = logger ?? NullLogger<ProviderConnectionCapabilityService>.Instance;
     }
 
     /// <summary>Reports every connection retained for the authorized tenant, routed or set up through an integration manifest.</summary>
@@ -95,7 +100,7 @@ public sealed class ProviderConnectionCapabilityService
                 return ProviderConnectionRouting.Describe(cfg, connection,
                     BuildReport(connection, adapter, bindings, policies, configuredPolicies, certification, now)
                         with
-                    { Runtime = _runtime?.Describe(cfg, connection) });
+                    { Runtime = _runtime?.Describe(cfg, connection) }, _catalog.GetFamily);
             })
             .Select(report => manifests is null ? report with { Notes = [.. report.Notes, ManifestConnectionReports.UnreadableNote] } : report)
             .Concat((manifests ?? []).Select(connection => ManifestConnectionReports.Build(connection, byId, policies, configuredPolicies)))
@@ -114,9 +119,11 @@ public sealed class ProviderConnectionCapabilityService
         string connectionId,
         string tenantId,
         IReadOnlyList<string> capabilities,
+        string actor,
         CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(actor);
         ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
         ArgumentNullException.ThrowIfNull(capabilities);
         // Names only: a number would parse as a kind the operator was never shown.
@@ -125,6 +132,7 @@ public sealed class ProviderConnectionCapabilityService
             throw new ArgumentException("Choose at least one capability from the connection's own list.", nameof(capabilities));
 
         var id = connectionId.Trim();
+        ProviderBindingConfig[] added = [];
         var found = await _store.UpdateRequiredAsync(cfg =>
         {
             var connection = ManifestConnectionLinkService.OwnedBy(cfg, tenantId.Trim())
@@ -144,13 +152,20 @@ public sealed class ProviderConnectionCapabilityService
                     continue;
                 if (!row.CanBind)
                     throw new InvalidOperationException($"{name} was not routed. {row.BindNote ?? row.Reason}");
-                bindings.Add(ProviderConnectionRouting.NewBinding(connection, Enum.Parse<ProviderCapabilityKind>(name), bindings));
+                bindings.Add(ProviderConnectionRouting.NewBinding(connection, Enum.Parse<ProviderCapabilityKind>(name), bindings, actor));
             }
+
+            added = [.. bindings.Skip(retained)];
 
             return bindings.Count == retained
                 ? (cfg, true)
                 : (cfg with { ProviderConnections = section with { Bindings = [.. bindings] } }, true);
         }, ct).ConfigureAwait(false);
+        foreach (var binding in added)
+        {
+            _logger.LogInformation("Binding {BindingId} for {Capability} added to provider connection {ConnectionId} for tenant {TenantId} by {Actor}.",
+                binding.BindingId, binding.Capability, binding.ConnectionId, tenantId, actor);
+        }
 
         return found
             ? (await GetReportsForTenantAsync(tenantId, ct).ConfigureAwait(false))
@@ -166,7 +181,7 @@ public sealed class ProviderConnectionCapabilityService
             EffectivePolicies(cfg),
             configuredPolicies: new HashSet<ProviderCapabilityKind>(),
             certification: null,
-            _time.GetUtcNow()));
+            _time.GetUtcNow()), _catalog.GetFamily);
 
     private static Dictionary<ProviderCapabilityKind, ProviderSafetyPolicy> EffectivePolicies(AppConfig cfg)
         => ProviderRoutingConfigExtensions.GetEffectivePolicies(cfg)
