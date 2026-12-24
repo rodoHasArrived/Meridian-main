@@ -126,6 +126,33 @@ public sealed class LiveStrategyRunSessionDecisionTests
         data.ContentSha256.Should().HaveLength(64);
     }
 
+    [Theory]
+    [InlineData(true, 7L)]
+    [InlineData(false, null)]
+    public async Task Quote_KeepsItsSequence_OnlyWhenTheProviderSentIt(bool isProviderSequence, long? expected)
+    {
+        var quote = BboQuotePayload.FromUpdate(EventTime, "AAPL", 100m, 1, 101m, 1, 7)
+            with
+        { IsProviderSequence = isProviderSequence };
+        using var fixture = new Fixture(static ctx => ctx.PlaceMarketOrder("AAPL", 10),
+            new LiveMarketEvent(EventTime, "AAPL", quote) { Source = "ALPACA", Sequence = 7 });
+
+        await fixture.RunAsync();
+
+        fixture.Submitted.Should().ContainSingle().Which.StrategyDecision!.Data!.Sequence.Should().Be(expected);
+    }
+
+    [Fact]
+    public void ObservationHash_IgnoresConditionsStorageAdds_ButNotTheProvidersOwn()
+    {
+        var seen = new Trade(EventTime, "AAPL", 100.25m, 5, AggressorSide.Buy, 41) { RawConditions = ["@"] };
+        var hash = LiveStrategyExecutionContext.HashObservation(seen);
+
+        LiveStrategyExecutionContext.HashObservation(seen with { CanonicalConditions = [CanonicalTradeCondition.Regular] })
+            .Should().Be(hash);
+        LiveStrategyExecutionContext.HashObservation(seen with { RawConditions = ["T"] }).Should().NotBe(hash);
+    }
+
     [Fact]
     public void ObservationHash_SurvivesStorage_AndChangesWhenThePriceIsRevised()
     {
@@ -216,6 +243,7 @@ public sealed class LiveStrategyRunSessionDecisionTests
 
         public override void Initialize(IBacktestContext ctx) => OnInitialize?.Invoke(ctx);
         public override void OnTrade(Trade trade, IBacktestContext ctx) => onTrade(ctx);
+        public override void OnQuote(BboQuotePayload quote, IBacktestContext ctx) => onTrade(ctx);
         public override void OnOrderFill(FillEvent fill, IBacktestContext ctx) => OnFill?.Invoke(ctx);
 
         public Task StartAsync(IExecutionContext ctx, CancellationToken ct = default)
