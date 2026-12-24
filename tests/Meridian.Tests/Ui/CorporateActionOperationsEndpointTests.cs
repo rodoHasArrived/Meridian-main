@@ -16,6 +16,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using NSubstitute;
 using Xunit;
+using CorporateActionCaseTransitions = Meridian.FSharp.Ledger.CorporateActionCaseTransitions;
 
 namespace Meridian.Tests.Ui;
 
@@ -715,7 +716,7 @@ public sealed class CorporateActionOperationsEndpointTests
                 CanManageOptions: true,
                 CanTransition: true,
                 CanApproveAccounting: false,
-                CorporateActionCaseTransitionPolicy.GetAllowedTargets(CorporateActionCaseStates.TermsConfirmed),
+                CorporateActionCaseTransitions.GetAllowedTargets(CorporateActionCaseStates.TermsConfirmed),
                 Blockers: []),
             SourceSnapshot: new CorporateActionCaseSourceSnapshotDto(
                 Dividend(),

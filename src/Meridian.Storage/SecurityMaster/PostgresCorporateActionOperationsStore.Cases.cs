@@ -3,6 +3,7 @@ using System.Text.Json;
 using Meridian.Contracts.SecurityMaster;
 using Npgsql;
 using NpgsqlTypes;
+using CorporateActionCaseTransitions = Meridian.FSharp.Ledger.CorporateActionCaseTransitions;
 
 namespace Meridian.Storage.SecurityMaster;
 
@@ -619,7 +620,7 @@ public sealed partial class PostgresCorporateActionOperationsStore
             throw new CorporateActionPermissionDeniedException(request.ToState, requiredAuthority);
         }
 
-        if (!CorporateActionCaseTransitionPolicy.CanTransition(processingCase.State, request.ToState))
+        if (!CorporateActionCaseTransitions.CanTransition(processingCase.State, request.ToState))
         {
             throw new CorporateActionStateConflictException(
                 processingCase.CaseId,
@@ -679,9 +680,11 @@ public sealed partial class PostgresCorporateActionOperationsStore
         string targetState,
         CancellationToken ct)
     {
-        if (!CorporateActionCaseTransitionPolicy.RequiresConflictFreeTerms(
-                processingCase.State,
-                targetState))
+        // A transition into a state that relies on confirmed terms re-checks the durable conflict set
+        // at this versioned write boundary, including returns from Blocked and RestatementRequired
+        // into AccountingReview.
+        if (!CorporateActionCaseTransitions.CanTransition(processingCase.State, targetState)
+            || !CorporateActionCaseStates.PresupposesConfirmedTerms(targetState))
         {
             return;
         }
