@@ -109,6 +109,16 @@ else:
 '''
 
 
+class FullBenchmarkCompileCoverageTests(unittest.TestCase):
+    def test_dotnet_lane_compiles_the_benchmarks_this_lane_leaves_out(self):
+        solution = json.loads((ROOT / "Meridian.WebWorkstation.slnf").read_text())["solution"]
+        self.assertIn("benchmarks\\Meridian.Benchmarks\\Meridian.Benchmarks.csproj", solution["projects"])
+        build = [line for line in (ROOT / "scripts/ci.sh").read_text().splitlines()
+                 if "dotnet build Meridian.WebWorkstation.slnf" in line]
+        self.assertEqual(1, len(build))
+        self.assertNotIn("MeridianPipelineBudgetOnly", build[0])
+
+
 class PipelineBenchmarkSdkWorkflowTests(unittest.TestCase):
     def test_sdk_configuration_preserves_root_version_and_only_disables_roll_forward(self):
         workflow = (ROOT / ".github/workflows/pipeline-benchmark.yml").read_text()

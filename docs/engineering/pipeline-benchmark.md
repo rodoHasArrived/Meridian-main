@@ -51,7 +51,9 @@ initial build and BenchmarkDotNet's generated build. The
 compiles only `PipelineBudgetBenchmarks`, `Program.cs` and the budget registry, and
 references `Meridian.Application`, `Core`, `Domain` and `Storage`: 26 projects in the
 graph instead of 43. The measured code and its dependencies are the same. Without the
-property, the project builds every benchmark. If a pipeline stage needs another
+property, the project builds every benchmark; `verify-dotnet` compiles that full version
+through `Meridian.WebWorkstation.slnf`, so a pull request that breaks another benchmark
+still fails CI. If a pipeline stage needs another
 project, move that reference out of the conditional group.
 
 ### Changing the profile
