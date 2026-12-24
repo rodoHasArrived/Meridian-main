@@ -26,9 +26,13 @@ internal static class UniverseDiscovery
         IReadOnlyList<string>? requestedSymbols,
         DateOnly from,
         DateOnly to,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        StudyReplayInputs? studyInputs = null)
     {
-        var available = await DiscoverAvailableSymbolsAsync(catalogService, dataRoot, from, to, ct);
+        var available = studyInputs is null
+            ? await DiscoverAvailableSymbolsAsync(catalogService, dataRoot, from, to, ct)
+            : await studyInputs.AvailableSymbolsAsync(
+                dataRoot, token => DiscoverAvailableSymbolsAsync(catalogService, dataRoot, from, to, token), ct);
 
         if (requestedSymbols is null or { Count: 0 })
             return available;

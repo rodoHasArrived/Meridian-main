@@ -18,7 +18,7 @@ namespace Meridian.Storage.Replay;
 /// Reads previously captured JSONL events (optionally compressed) from a file or directory and
 /// replays them as <see cref="MarketEvent"/> objects in deterministic timestamp order.
 /// </summary>
-public sealed class JsonlReplayer
+public sealed partial class JsonlReplayer
 {
     internal const int SortRunRecordLimit = 4096;
     internal const int MaxMergeReaders = 16;
@@ -146,42 +146,7 @@ public sealed class JsonlReplayer
     {
         if (OrderByReceipt && EffectiveObservations)
             throw new InvalidOperationException("Choose either receipt-order replay or a restated financial projection.");
-        if (!JsonlArchiveFiles.Exists(_path) && !Directory.Exists(_path))
-        {
-            if (VerifiedPartitions is not null)
-                throw new InvalidDataException("The sealed data root disappeared before replay.");
-            yield break;
-        }
-
-        IReadOnlyList<string> files = JsonlArchiveFiles.Exists(_path)
-            ? [_path]
-            : JsonlArchiveFiles.Enumerate(_path)
-                .OrderBy(static file => file, StringComparer.Ordinal)
-                .ToArray();
-
-        if (VerifiedPartitions is { } verified)
-        {
-            // Match relative names before opening anything. The manifest cannot supply
-            // an arbitrary path, and a newly rotated partition is outside this replay.
-            var scope = verified.Where(p => JsonlArchiveFiles.IsCanonicalArchivePath(p.RelativePath))
-                .ToDictionary(p => p.RelativePath, StringComparer.Ordinal);
-            files = files.Where(path => scope.ContainsKey(Path.GetRelativePath(_path, path).Replace('\\', '/'))).ToArray();
-            if (files.Count != scope.Keys.Select(JsonlArchiveFiles.LogicalPath).Distinct(StringComparer.Ordinal).Count())
-                throw new InvalidDataException("A verified research partition disappeared before replay.");
-            foreach (var path in files)
-            {
-                var entry = scope[Path.GetRelativePath(_path, path).Replace('\\', '/')];
-                var (length, digest) = await FileResearchWorkingSetStore.HashAsync(path, ct).ConfigureAwait(false);
-                if (length != entry.SizeBytes || !Meridian.Contracts.Integrity.Sha256Digest.FixedEquals(digest, entry.Sha256))
-                    throw new InvalidDataException("A verified research partition changed before replay.");
-            }
-        }
-
-        // A partition copied between tiers (a verified copy that kept its source, or a retrieved
-        // archive) would otherwise be read once per tier. Receipts say which files are copies.
-        if (files.Count > 1)
-            files = await Meridian.Storage.Lifecycle.MarketDataTierCopyFilter.ExcludeRedundantCopiesAsync(_path, files, ct).ConfigureAwait(false);
-
+        var files = await ResolveSourceFilesAsync(ct).ConfigureAwait(false);
         if (files.Count == 0)
             yield break;
 
@@ -250,12 +215,7 @@ public sealed class JsonlReplayer
             NonDailyBarsExcluded = excluded
                 .Select(static pair => new NonDailyBarExclusion(pair.Key.Symbol, pair.Key.Granularity, pair.Value))
                 .OrderBy(static row => row.Symbol, StringComparer.Ordinal).ThenBy(static row => row.Granularity).ToArray();
-            foreach (var row in NonDailyBarsExcluded)
-            {
-                LoggingSetup.ForContext<JsonlReplayer>().Warning(
-                    "Left {Bars} {Granularity} bars of {Symbol} out of replay of {Path}: they are not daily bars",
-                    row.Bars, row.Granularity, row.Symbol, _path);
-            }
+            LogExclusions(NonDailyBarsExcluded);
 
             if (chunk.Count > 0)
                 await FlushRunAsync(chunk, runs, spoolDirectory, ct).ConfigureAwait(false);
@@ -355,6 +315,60 @@ public sealed class JsonlReplayer
                 if (admissionHeld)
                     ReplayIoAdmissions.Release();
             }
+        }
+    }
+
+    /// <summary>
+    /// Physical source files in replay order, after the sealed-set and tier-copy checks.
+    /// </summary>
+    private async Task<IReadOnlyList<string>> ResolveSourceFilesAsync(CancellationToken ct)
+    {
+        if (!JsonlArchiveFiles.Exists(_path) && !Directory.Exists(_path))
+        {
+            if (VerifiedPartitions is not null)
+                throw new InvalidDataException("The sealed data root disappeared before replay.");
+            return [];
+        }
+
+        IReadOnlyList<string> files = JsonlArchiveFiles.Exists(_path)
+            ? [_path]
+            : JsonlArchiveFiles.Enumerate(_path)
+                .OrderBy(static file => file, StringComparer.Ordinal)
+                .ToArray();
+
+        if (VerifiedPartitions is { } verified)
+        {
+            // Match relative names before opening anything. The manifest cannot supply
+            // an arbitrary path, and a newly rotated partition is outside this replay.
+            var scope = verified.Where(p => JsonlArchiveFiles.IsCanonicalArchivePath(p.RelativePath))
+                .ToDictionary(p => p.RelativePath, StringComparer.Ordinal);
+            files = files.Where(path => scope.ContainsKey(Path.GetRelativePath(_path, path).Replace('\\', '/'))).ToArray();
+            if (files.Count != scope.Keys.Select(JsonlArchiveFiles.LogicalPath).Distinct(StringComparer.Ordinal).Count())
+                throw new InvalidDataException("A verified research partition disappeared before replay.");
+            foreach (var path in files)
+            {
+                var entry = scope[Path.GetRelativePath(_path, path).Replace('\\', '/')];
+                var (length, digest) = await FileResearchWorkingSetStore.HashAsync(path, ct).ConfigureAwait(false);
+                if (length != entry.SizeBytes || !Meridian.Contracts.Integrity.Sha256Digest.FixedEquals(digest, entry.Sha256))
+                    throw new InvalidDataException("A verified research partition changed before replay.");
+            }
+        }
+
+        // A partition copied between tiers (a verified copy that kept its source, or a retrieved
+        // archive) would otherwise be read once per tier. Receipts say which files are copies.
+        if (files.Count > 1)
+            files = await Meridian.Storage.Lifecycle.MarketDataTierCopyFilter.ExcludeRedundantCopiesAsync(_path, files, ct).ConfigureAwait(false);
+
+        return files;
+    }
+
+    private void LogExclusions(IReadOnlyList<NonDailyBarExclusion> exclusions)
+    {
+        foreach (var row in exclusions)
+        {
+            LoggingSetup.ForContext<JsonlReplayer>().Warning(
+                "Left {Bars} {Granularity} bars of {Symbol} out of replay of {Path}: they are not daily bars",
+                row.Bars, row.Granularity, row.Symbol, _path);
         }
     }
 
@@ -610,7 +624,7 @@ public sealed class JsonlReplayer
         return 0;
     }
 
-    private static async IAsyncEnumerable<ReplayRecord> ReadFileAsync(
+    private async IAsyncEnumerable<ReplayRecord> ReadFileAsync(
         string file,
         [EnumeratorCancellation] CancellationToken ct)
     {
@@ -619,13 +633,14 @@ public sealed class JsonlReplayer
         await gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            await using var fs = await JsonlArchiveFiles.OpenReadAsync(file, ct, FileShare.None)
-                .ConfigureAwait(false);
-            // Closed-capture lease: an active sink returns IOException instead of exposing a partial
-            // tail to the parser. No source lease survives sort preparation or a public replay yield.
-            var sourceFile = fs.Name;
-            var stream = CompressedJsonlStream.Decompress(fs, sourceFile);
-            using var reader = new StreamReader(stream);
+            // A partial tail never reaches the parser: an unknown writer is refused, and a file the live
+            // sink holds ends at its last complete line. No source lease survives sort preparation or a
+            // public replay yield.
+            var sealedLength = VerifiedPartitions?.Single(entry => string.Equals(
+                entry.RelativePath, Path.GetRelativePath(_path, file).Replace('\\', '/'), StringComparison.Ordinal)).SizeBytes;
+            await using var capture = await JsonlCapture.OpenAsync(file, ct, sealedLength).ConfigureAwait(false);
+            var sourceFile = capture.Name;
+            using var reader = new StreamReader(capture.Content);
             long lineNumber = 0;
             while (true)
             {
