@@ -42,18 +42,14 @@ public sealed class DesktopRenderingScaleTests
             if (pageTag != "Shell")
             {
                 facade.OpenCommandPalettePage(pageTag);
-                var pageType = NavigationService.Instance.GetPageType(pageTag);
-                pageType.Should().NotBeNull();
-                VisibleDescendants(facade.Page).Should().Contain(
-                    element => pageType!.IsInstanceOfType(element),
-                    "the render must show {0}",
-                    pageTag);
             }
 
             var page = facade.Page;
             var size = new Size(width, height);
-            page.Width = width;
-            page.Height = height;
+            var hostedPages = LoadHostedPages(page, size, scale);
+            var expectedPage = NavigationService.Instance.GetPageType(facade.ViewModel.CurrentPageTag);
+            hostedPages.Select(hosted => hosted.GetType()).Should().Contain(expectedPage!, "the render must show the page");
+
             LayOut(page, size, scale);
             // Layout can create elements, such as list rows, that start at the process scale.
             LayOut(page, size, scale);
@@ -65,8 +61,36 @@ public sealed class DesktopRenderingScaleTests
             labels.Should().OnlyContain(
                 label => VisualTreeHelper.GetDpi(label).DpiScaleX == scale,
                 "every label must be laid out at the scale under test");
-            labels.Where(IsClipped).Select(Describe).Distinct().Should().BeEmpty();
+            var cutOff = labels.Select(label => DescribeIfCutOff(label, page)).OfType<string>().Distinct().ToArray();
+
+            foreach (var hosted in hostedPages)
+            {
+                hosted.RaiseEvent(new RoutedEventArgs(FrameworkElement.UnloadedEvent, hosted));
+            }
+
+            cutOff.Should().BeEmpty();
         });
+    }
+
+    // WPF raises Loaded only inside a shown window. Pages fill themselves in on Loaded, and a host
+    // page adds the page inside it then, so raise it on each hosted page as it appears.
+    private static List<Page> LoadHostedPages(Page shell, Size size, double scale)
+    {
+        var loaded = new List<Page>();
+        while (true)
+        {
+            LayOut(shell, size, scale);
+            var next = VisibleDescendants(shell).OfType<Page>()
+                .FirstOrDefault(page => page != shell && !loaded.Contains(page));
+            if (next is null)
+            {
+                return loaded;
+            }
+
+            loaded.Add(next);
+            next.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent, next));
+            RunMatUiAutomationFacade.DrainDispatcher();
+        }
     }
 
     // Outside a per-monitor-aware process an element does not take the scale of the parent it is
@@ -79,6 +103,8 @@ public sealed class DesktopRenderingScaleTests
             element.InvalidateMeasure();
         }
 
+        page.Width = size.Width;
+        page.Height = size.Height;
         page.Measure(size);
         page.Arrange(new Rect(size));
         page.UpdateLayout();
@@ -91,22 +117,45 @@ public sealed class DesktopRenderingScaleTests
             && !string.IsNullOrWhiteSpace(label.Text)
             && label.TextTrimming == TextTrimming.None;
 
-    // WPF records a layout clip on an element whose content needs more room than it was given.
-    // Half a device-independent pixel allows for snapping.
-    private static bool IsClipped(TextBlock label)
-        => LayoutInformation.GetLayoutClip(label) is { } clip
-            && (label.ActualWidth - clip.Bounds.Width > 0.5 || label.ActualHeight - clip.Bounds.Height > 0.5);
-
-    private static string Describe(TextBlock label)
+    // WPF records a layout clip on an element whose content needs more room than it was given. The
+    // clip on a container also cuts off the labels inside it, so check every container up to the
+    // nearest scroll viewport. Half a device-independent pixel allows for snapping.
+    private static string? DescribeIfCutOff(TextBlock label, Page page)
     {
-        var clip = LayoutInformation.GetLayoutClip(label)!.Bounds;
-        var owner = label.Name;
-        for (DependencyObject? parent = label; owner.Length == 0 && parent is not null; parent = VisualTreeHelper.GetParent(parent))
+        var text = new Rect(0, 0, label.ActualWidth, label.ActualHeight);
+        for (DependencyObject? current = label; current is not null and not ScrollContentPresenter; current = VisualTreeHelper.GetParent(current))
         {
-            owner = (parent as FrameworkElement)?.Name ?? string.Empty;
+            if (current is FrameworkElement element && LayoutInformation.GetLayoutClip(element) is { } clip)
+            {
+                var bounds = label.TransformToAncestor(element).TransformBounds(text);
+                var shown = Rect.Intersect(bounds, clip.Bounds);
+                if (shown.IsEmpty || bounds.Width - shown.Width > 0.5 || bounds.Height - shown.Height > 0.5)
+                {
+                    return $"'{label.Text}' in {NameOf(label)}: needs {bounds.Width:F1}x{bounds.Height:F1}, "
+                        + $"shows {(shown.IsEmpty ? "nothing" : $"{shown.Width:F1}x{shown.Height:F1}")}, cut by {element.GetType().Name} {NameOf(element)}";
+                }
+            }
+
+            if (ReferenceEquals(current, page))
+            {
+                break;
+            }
         }
 
-        return $"'{label.Text}' in {owner}: needs {label.ActualWidth:F1}x{label.ActualHeight:F1}, shows {clip.Width:F1}x{clip.Height:F1}";
+        return null;
+    }
+
+    private static string NameOf(FrameworkElement element)
+    {
+        for (DependencyObject? current = element; current is not null; current = VisualTreeHelper.GetParent(current))
+        {
+            if (current is FrameworkElement { Name.Length: > 0 } named)
+            {
+                return named.Name;
+            }
+        }
+
+        return "(unnamed)";
     }
 
     // The page is never shown in a window, so visibility is read from each element, not IsVisible.

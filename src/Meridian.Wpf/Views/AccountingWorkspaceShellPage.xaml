@@ -432,6 +432,7 @@
                             <TextBlock Text="Needs Attention"
                                        Style="{StaticResource CardHeaderStyle}" />
                             <TextBlock x:Name="QueueSummaryText"
+                                       TextWrapping="Wrap"
                                        Margin="0,6,0,0"
                                        FontSize="12"
                                        Foreground="{StaticResource ConsoleTextSecondaryBrush}"
@@ -552,26 +553,31 @@
                     <Border Style="{StaticResource WorkspaceInspectorCardStyle}">
                         <StackPanel>
                             <TextBlock Text="Active Accounting Context"
+                                       TextWrapping="Wrap"
                                        Style="{StaticResource CardHeaderStyle}" />
                             <TextBlock x:Name="FundSummaryTitleText"
+                                       TextWrapping="Wrap"
                                        Margin="0,10,0,0"
                                        FontSize="16"
                                        FontWeight="SemiBold"
                                        Foreground="{StaticResource ConsoleTextPrimaryBrush}"
                                        Text="No scope selected" />
                             <TextBlock x:Name="FundSummaryDetailText"
+                                       TextWrapping="Wrap"
                                        Margin="0,6,0,0"
                                        FontSize="12"
                                        Foreground="{StaticResource ConsoleTextSecondaryBrush}"
                                        Text="Switch to a fund-linked context to unlock Accounting review." />
                             <TextBlock x:Name="FundSummaryMetaText"
+                                       TextWrapping="Wrap"
                                        Margin="0,6,0,0"
                                        FontSize="11"
                                        Foreground="{StaticResource ConsoleTextMutedBrush}"
                                        Text="No current fund context." />
 
-                            <UniformGrid Columns="3" Margin="0,14,0,0">
-                                <Border Style="{StaticResource WorkspaceQueueCardStyle}" Margin="0,0,8,0">
+                            <!-- Wraps instead of squeezing three tiles into a narrow inspector. -->
+                            <WrapPanel Margin="0,14,0,0">
+                                <Border Style="{StaticResource WorkspaceQueueCardStyle}" MinWidth="92" Margin="0,0,8,8">
                                     <StackPanel>
                                         <TextBlock Text="Cash"
                                                    FontSize="10"
@@ -585,7 +591,7 @@
                                     </StackPanel>
                                 </Border>
 
-                                <Border Style="{StaticResource WorkspaceQueueCardStyle}" Margin="0,0,8,0">
+                                <Border Style="{StaticResource WorkspaceQueueCardStyle}" MinWidth="92" Margin="0,0,8,8">
                                     <StackPanel>
                                         <TextBlock Text="Open Breaks"
                                                    FontSize="10"
@@ -599,7 +605,7 @@
                                     </StackPanel>
                                 </Border>
 
-                                <Border Style="{StaticResource WorkspaceQueueCardStyle}" Margin="0">
+                                <Border Style="{StaticResource WorkspaceQueueCardStyle}" MinWidth="92" Margin="0,0,8,8">
                                     <StackPanel>
                                         <TextBlock Text="Journal"
                                                    FontSize="10"
@@ -612,7 +618,7 @@
                                                    Text="—" />
                                     </StackPanel>
                                 </Border>
-                            </UniformGrid>
+                            </WrapPanel>
                         </StackPanel>
                     </Border>
 
@@ -624,6 +630,7 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Text="Accounting Configuration"
+                                           TextWrapping="Wrap"
                                            Style="{StaticResource CardHeaderStyle}" />
                                 <Button Grid.Column="1"
                                         Content="Configure"
@@ -632,6 +639,7 @@
                                         Style="{StaticResource LinkButtonStyle}" />
                             </Grid>
                             <TextBlock x:Name="AccountingConfigurationStatusText"
+                                       TextWrapping="Wrap"
                                        Margin="0,6,0,0"
                                        FontSize="14"
                                        FontWeight="SemiBold"
@@ -643,8 +651,9 @@
                                        Foreground="{StaticResource ConsoleTextSecondaryBrush}"
                                        TextWrapping="Wrap"
                                        Text="Configuration readiness loads from the shared accounting configuration service." />
-                            <UniformGrid Columns="3" Margin="0,12,0,0">
-                                <Border Style="{StaticResource WorkspaceQueueCardStyle}" Margin="0,0,8,0">
+                            <!-- Wraps instead of squeezing three tiles into a narrow inspector. -->
+                            <WrapPanel Margin="0,12,0,0">
+                                <Border Style="{StaticResource WorkspaceQueueCardStyle}" MinWidth="92" Margin="0,0,8,8">
                                     <StackPanel>
                                         <TextBlock Text="Chart"
                                                    FontSize="10"
@@ -657,7 +666,7 @@
                                                    Text="-" />
                                     </StackPanel>
                                 </Border>
-                                <Border Style="{StaticResource WorkspaceQueueCardStyle}" Margin="0,0,8,0">
+                                <Border Style="{StaticResource WorkspaceQueueCardStyle}" MinWidth="92" Margin="0,0,8,8">
                                     <StackPanel>
                                         <TextBlock Text="Templates"
                                                    FontSize="10"
@@ -670,7 +679,7 @@
                                                    Text="-" />
                                     </StackPanel>
                                 </Border>
-                                <Border Style="{StaticResource WorkspaceQueueCardStyle}">
+                                <Border Style="{StaticResource WorkspaceQueueCardStyle}" MinWidth="92" Margin="0,0,8,8">
                                     <StackPanel>
                                         <TextBlock Text="Rules"
                                                    FontSize="10"
@@ -683,8 +692,9 @@
                                                    Text="-" />
                                     </StackPanel>
                                 </Border>
-                            </UniformGrid>
+                            </WrapPanel>
                             <TextBlock x:Name="AccountingConfigurationAuditText"
+                                       TextWrapping="Wrap"
                                        Margin="0,10,0,0"
                                        FontSize="11"
                                        Foreground="{StaticResource ConsoleTextMutedBrush}"

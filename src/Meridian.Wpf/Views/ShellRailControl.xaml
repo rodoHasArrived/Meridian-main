@@ -177,7 +177,8 @@
                         </ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Button Width="94"
+                                <!-- 195 pixels are available: two tiles and their 4-pixel margins must fit. -->
+                                <Button Width="93"
                                         MinHeight="68"
                                         Command="{Binding DataContext.NavigateToPageCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                         CommandParameter="{Binding HomePageTag}"
