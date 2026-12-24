@@ -495,101 +495,15 @@ public static partial class ExecutionEndpoints
                 return Results.Problem("Execution operator controls are not available.", statusCode: StatusCodes.Status503ServiceUnavailable);
             }
 
-            var snapshot = await controls
-                .SetCircuitBreakerAsync(request.IsOpen, request.Reason, actor, request.CorrelationId, context.RequestAborted)
-                .ConfigureAwait(false);
-
-            // Opening the breaker is the kill switch: beyond blocking new submissions it must
-            // sweep the open book, or resting orders keep filling while routing is "halted".
-            // The cancel sweep runs after the durable breaker flip so a crash between the two
-            // restarts into the halted state, and its outcome is audited separately from the
-            // activation so a failed sweep is visible rather than silently absorbed.
-            KillSwitchSweepResult? sweepOutcome = null;
-            if (request.IsOpen && context.RequestServices.GetService<IOrderManager>() is { } oms)
-            {
-                var auditTrail = context.RequestServices.GetService<ExecutionAuditTrailService>();
-                var openCount = oms.GetOpenOrders().Count;
-                try
-                {
-                    // A null sweep is an order manager that established nothing about the book.
-                    // Fail closed on it rather than dereferencing: the kill switch reporting
-                    // "object reference not set" tells an operator nothing about their orders.
-                    var killSwitch = OrderSubmissionAuthority.ForKillSwitch(
-                        actor,
-                        string.IsNullOrWhiteSpace(request.CorrelationId) ? GenerateActionId() : request.CorrelationId);
-                    var sweep = await oms.CancelAllAsync(new OrderCancelAllCommand(killSwitch), context.RequestAborted).ConfigureAwait(false)
-                        ?? KillSwitchSweepResult.Unestablished(openCount);
-                    sweepOutcome = sweep;
-
-                    // Outcome, not invocation. The Failed branch below fires only on a thrown
-                    // exception, so a broker that merely refuses a cancellation never reaches it —
-                    // which is how a half-fired kill switch used to be audited as Completed.
-                    if (sweep.RequiresOperatorAction)
-                    {
-                        GetLogger(context.RequestServices).LogError(
-                            "Circuit breaker opened by {Actor} but the cancel-all sweep did not establish an empty broker book: {StillWorking} order(s) still working, broker view unavailable: {BrokerViewUnavailable}, broker listing uncertified: {BrokerListingUncertified}; manual cancellation or broker verification is required",
-                            actor,
-                            sweep.StillWorking.Count,
-                            sweep.BrokerViewUnavailable,
-                            sweep.BrokerListingUncertified);
-                    }
-                    else
-                    {
-                        GetLogger(context.RequestServices).LogInformation(
-                            "Circuit breaker opened by {Actor}; cancel-all emptied the book of {Count} open order(s)",
-                            actor, sweep.Requested);
-                    }
-
-                    if (auditTrail is not null)
-                    {
-                        await auditTrail.RecordAsync(
-                                "controls",
-                                "CircuitBreakerCancelAll",
-                                sweep.Outcome.ToString(),
-                                actor: actor,
-                                correlationId: request.CorrelationId,
-                                message: sweep.Describe(),
-                                ct: CancellationToken.None)
-                            .ConfigureAwait(false);
-                    }
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    GetLogger(context.RequestServices).LogError(
-                        ex,
-                        "Circuit breaker opened by {Actor} but the cancel-all sweep failed; open orders may remain working",
-                        actor);
-                    if (auditTrail is not null)
-                    {
-                        await auditTrail.RecordAsync(
-                                "controls",
-                                "CircuitBreakerCancelAll",
-                                "Failed",
-                                actor: actor,
-                                correlationId: request.CorrelationId,
-                                message: $"Kill-switch cancel-all failed with {openCount} open order(s); manual cancellation is required.",
-                                reason: ex.Message,
-                                ct: CancellationToken.None)
-                            .ConfigureAwait(false);
-                    }
-
-                    sweepOutcome = KillSwitchSweepResult.Unestablished(openCount);
-                }
-            }
-
-            // The activation response carries what the sweep achieved. Returning the plain snapshot
-            // either way meant a caller pulling the kill switch got an identical 200 whether the
-            // book emptied or orders were still working, and could only discover the difference by
-            // separately querying the audit trail.
-            return Results.Json(
-                sweepOutcome is null
-                    ? snapshot
-                    : (object)ExecutionCircuitBreakerActivationResponse.From(snapshot, sweepOutcome),
-                jsonOptions);
+            return request.IsOpen
+                ? await OpenCircuitBreakerAsync(context, controls, request, actor, jsonOptions).ConfigureAwait(false)
+                : await CloseCircuitBreakerAsync(context, controls, request, actor, jsonOptions).ConfigureAwait(false);
         })
         .WithName("UpdateExecutionCircuitBreaker").RequirePermission(UserPermission.ManageOrders)
         .Produces<ExecutionControlSnapshot>(200)
+        .Produces(400)
         .Produces(403)
+        .Produces(409)
         .Produces(429)
         .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
         .Produces(503);

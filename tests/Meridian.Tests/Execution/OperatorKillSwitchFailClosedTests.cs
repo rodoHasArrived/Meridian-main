@@ -1,0 +1,104 @@
+using FluentAssertions;
+using Meridian.Execution.Sdk;
+using Meridian.Execution.Services;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace Meridian.Tests.Execution;
+
+/// <summary>
+/// The operator kill switch must never leave the breaker closed. When the controls snapshot cannot
+/// be saved, the open is held in memory and recorded in the pending-trip marker, the same
+/// fail-closed posture the risk engine takes for an automated trip.
+/// </summary>
+public sealed class OperatorKillSwitchFailClosedTests : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "meridian-tests", "kill-switch-fail-closed", Guid.NewGuid().ToString("N"));
+
+    public OperatorKillSwitchFailClosedTests() => Directory.CreateDirectory(_root);
+
+    public void Dispose()
+    {
+        try
+        { Directory.Delete(_root, recursive: true); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+
+    [Fact]
+    public async Task Open_WhenTheSnapshotSaves_IsPersisted()
+    {
+        var controls = Create(Path.Combine(_root, "controls"));
+
+        var result = await controls.OpenCircuitBreakerFailClosedAsync("manual halt", "ops");
+
+        result.Persisted.Should().BeTrue();
+        result.MarkerWritten.Should().BeFalse();
+        result.Snapshot.CircuitBreaker.IsOpen.Should().BeTrue();
+        Create(Path.Combine(_root, "controls")).GetSnapshot().CircuitBreaker.IsOpen.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Open_WhenTheSnapshotCannotBeSaved_StaysOpenAndSurvivesARestartThroughTheMarker()
+    {
+        var root = Path.Combine(_root, "controls");
+        var controls = Create(root);
+        // A directory where the snapshot file belongs: every snapshot write fails, the marker does not.
+        Directory.CreateDirectory(Path.Combine(root, "controls.json"));
+
+        var result = await controls.OpenCircuitBreakerFailClosedAsync("manual halt", "ops");
+
+        result.Persisted.Should().BeFalse();
+        result.MarkerWritten.Should().BeTrue();
+        result.Error.Should().NotBeNullOrWhiteSpace();
+        controls.GetSnapshot().CircuitBreaker.IsOpen.Should().BeTrue("a failed save must not roll the halt back");
+        controls.GetSnapshot().CircuitBreaker.ChangedBy.Should().Be("ops");
+        controls.EvaluateOrder(BuyOrder(), portfolioState: null).RejectCode.Should().Be("CIRCUIT_BREAKER_OPEN");
+
+        Create(root).GetSnapshot().CircuitBreaker.IsOpen.Should().BeTrue("the pending-trip marker reopens the breaker after a restart");
+    }
+
+    [Fact]
+    public async Task Open_WhenNeitherSnapshotNorMarkerCanBeSaved_StillHaltsThisProcess()
+    {
+        // The controls root is a file, so nothing under it can be written.
+        var root = Path.Combine(_root, "controls-file");
+        var controls = Create(root);
+        await File.WriteAllTextAsync(root, "not a directory");
+
+        var result = await controls.OpenCircuitBreakerFailClosedAsync("manual halt", "ops");
+
+        result.Persisted.Should().BeFalse();
+        result.MarkerWritten.Should().BeFalse();
+        controls.GetSnapshot().CircuitBreaker.IsOpen.Should().BeTrue();
+        controls.EvaluateOrder(BuyOrder(), portfolioState: null).IsApproved.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Open_LaterMutationPersistsTheHeldOpenBreaker()
+    {
+        var root = Path.Combine(_root, "controls");
+        var controls = Create(root);
+        var blocker = Path.Combine(root, "controls.json");
+        Directory.CreateDirectory(blocker);
+        await controls.OpenCircuitBreakerFailClosedAsync("manual halt", "ops");
+
+        // Once the store recovers, the next control change saves the open breaker with it.
+        Directory.Delete(blocker);
+        await controls.SetDefaultPositionLimitAsync(500m, "ops", "limit");
+
+        File.Delete(Path.Combine(root, "pending-circuit-breaker-trip.txt"));
+        Create(root).GetSnapshot().CircuitBreaker.IsOpen.Should().BeTrue();
+    }
+
+    private static ExecutionOperatorControlService Create(string root) =>
+        new(new ExecutionOperatorControlOptions(root), NullLogger<ExecutionOperatorControlService>.Instance);
+
+    private static OrderRequest BuyOrder() => new()
+    {
+        Symbol = "AAPL",
+        Side = OrderSide.Buy,
+        Type = OrderType.Market,
+        Quantity = 1m
+    };
+}

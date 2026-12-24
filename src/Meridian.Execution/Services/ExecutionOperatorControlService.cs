@@ -108,6 +108,17 @@ public sealed record ExecutionControlDecision(
 }
 
 /// <summary>
+/// The outcome of an operator kill-switch open. The breaker is open in memory in every case;
+/// <paramref name="Persisted"/> says whether the open state is durably committed and
+/// <paramref name="MarkerWritten"/> whether a pending-trip marker will reopen it after a restart.
+/// </summary>
+public sealed record CircuitBreakerOpenResult(
+    ExecutionControlSnapshot Snapshot,
+    bool Persisted,
+    bool MarkerWritten,
+    string? Error);
+
+/// <summary>
 /// Result of evaluating a Paper -&gt; Live promotion request against the current controls.
 /// </summary>
 public sealed record LivePromotionControlDecision(bool IsAllowed, string? RejectReason = null)
@@ -251,6 +262,57 @@ public sealed class ExecutionOperatorControlService : IRiskCircuitBreakerControl
             ct).ConfigureAwait(false);
 
         return snapshot;
+    }
+
+    /// <summary>
+    /// Opens the breaker for an operator kill switch and never leaves it closed. The halt is owed
+    /// to the desk, not to the request that asked for it, so the caller's cancellation is not
+    /// honoured. If the snapshot cannot be written, the breaker stays open in memory and a
+    /// pending-trip marker is written so a restart still comes up halted, the same fail-closed
+    /// posture the risk engine takes for an automated trip.
+    /// </summary>
+    /// <returns>
+    /// The current snapshot, with <c>Persisted</c> false when the open could not be durably
+    /// committed (the halt is then in force in memory and, if <c>MarkerWritten</c>, after a restart).
+    /// </returns>
+    public async Task<CircuitBreakerOpenResult> OpenCircuitBreakerFailClosedAsync(
+        string? reason,
+        string? changedBy,
+        string? correlationId = null)
+    {
+        try
+        {
+            var snapshot = await SetCircuitBreakerAsync(isOpen: true, reason, changedBy, correlationId, CancellationToken.None)
+                .ConfigureAwait(false);
+            return new CircuitBreakerOpenResult(snapshot, Persisted: true, MarkerWritten: false, Error: null);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            // The durable flip may or may not have landed (the audit write or marker clean-up can fail
+            // after it). Either way the breaker must read open from here on.
+            bool persisted;
+            lock (_lock)
+            {
+                persisted = _circuitBreaker.IsOpen;
+                if (!_circuitBreaker.IsOpen)
+                {
+                    _circuitBreaker = new ExecutionCircuitBreakerState(
+                        IsOpen: true,
+                        Reason: string.IsNullOrWhiteSpace(reason) ? "Execution circuit breaker opened." : reason,
+                        ChangedBy: NormalizeActor(changedBy),
+                        ChangedAt: DateTimeOffset.UtcNow);
+                }
+            }
+
+            _logger.LogCritical(
+                exception,
+                "Operator circuit-breaker open by {Actor} could not be completed; the breaker is held open in memory",
+                NormalizeActor(changedBy));
+
+            var markerWritten = persisted
+                || await TryRecordPendingCircuitBreakerTripAsync(reason, CancellationToken.None).ConfigureAwait(false);
+            return new CircuitBreakerOpenResult(GetSnapshot(), persisted, markerWritten && !persisted, exception.Message);
+        }
     }
 
     /// <summary>

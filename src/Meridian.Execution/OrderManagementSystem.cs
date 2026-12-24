@@ -1275,6 +1275,9 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                 // second sighting of the same child a no-op.
                 RegisterGatewayChildOrders(orderId!, updatedState, report);
 
+                if (isFillReport)
+                    await FlagBrokerOverfillAsync(orderId!, updatedState, originalReport).ConfigureAwait(false);
+
                 if (isFillReport && updatedState.FilledQuantity <= previousFilledQuantity)
                 {
                     // The cumulative books nothing, which for an adopted order may mean an
@@ -1365,6 +1368,81 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
             }
         }
     }
+
+    /// <summary>
+    /// A broker that reports more executed than the order authorised has over-filled it. The order
+    /// state and the booked fills stop at the authorised quantity, because nothing granted the
+    /// excess, but the excess is real at the broker: the position there is larger than the book,
+    /// and exposure is understated until it is reconciled. Recovery and reconciliation already refuse
+    /// this shape; on the live stream it is logged and audited as needing attention so the break is
+    /// visible the moment it happens rather than at the next position reconciliation.
+    /// </summary>
+    private async Task FlagBrokerOverfillAsync(string orderId, OrderState state, ExecutionReport report)
+    {
+        if (report.FilledQuantity <= state.Quantity
+            || state.Side != report.Side
+            || !string.Equals(state.Symbol, report.Symbol, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        // A broker resending the same cumulative must not flood the audit trail; a further advance
+        // past the last flagged quantity is new evidence and is flagged again.
+        var flagged = false;
+        _flaggedOverfills.AddOrUpdate(
+            orderId,
+            _ => { flagged = true; return report.FilledQuantity; },
+            (_, previous) =>
+            {
+                flagged = report.FilledQuantity > previous;
+                return flagged ? report.FilledQuantity : previous;
+            });
+        if (!flagged)
+            return;
+
+        var excess = report.FilledQuantity - state.Quantity;
+        _logger.LogError(
+            "Broker reported {ReportedFilled} executed on order {OrderId} ({Symbol}), which authorised {Authorised}; {Excess} executed beyond the order is not booked and the broker position must be reconciled",
+            report.FilledQuantity,
+            LogSanitizer.Sanitize(orderId),
+            LogSanitizer.Sanitize(state.Symbol),
+            state.Quantity,
+            excess);
+
+        try
+        {
+            await _executionAudit.RecordLifecycleAsync(
+                action: BrokerOverfillAuditAction,
+                outcome: "AttentionRequired",
+                orderId: orderId,
+                state: state,
+                report: report,
+                message: $"The broker reported {report.FilledQuantity:G29} executed against an order for {state.Quantity:G29}. "
+                    + $"The {excess:G29} beyond the order is not booked; reconcile the {state.Symbol} position at the broker.",
+                ct: CancellationToken.None,
+                metadata: new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["reportedFilledQuantity"] = report.FilledQuantity.ToString("G29", System.Globalization.CultureInfo.InvariantCulture),
+                    ["authorisedQuantity"] = state.Quantity.ToString("G29", System.Globalization.CultureInfo.InvariantCulture),
+                    ["excessQuantity"] = excess.ToString("G29", System.Globalization.CultureInfo.InvariantCulture),
+                    ["symbol"] = state.Symbol,
+                    ["side"] = state.Side.ToString()
+                }).ConfigureAwait(false);
+        }
+        catch (Exception auditException)
+        {
+            // Evidence, not control flow: an audit failure must not stall the report pump.
+            _logger.LogError(
+                auditException,
+                "Could not audit the broker over-fill on order {OrderId}",
+                LogSanitizer.Sanitize(orderId));
+        }
+    }
+
+    private readonly ConcurrentDictionary<string, decimal> _flaggedOverfills = new(StringComparer.Ordinal);
+
+    /// <summary>Audit action recorded when a broker reports more executed than an order authorised.</summary>
+    public const string BrokerOverfillAuditAction = "BrokerOverfillNotBooked";
 
     private async Task RecordSessionOrderUpdateAsync(
         string? sessionId,

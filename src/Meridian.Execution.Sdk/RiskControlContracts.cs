@@ -14,4 +14,13 @@ public interface IRiskControlAuditWriter
 {
     Task RecordCircuitBreakerSweepAsync(string outcome, string? actor, string? message,
         string? reason, CancellationToken ct = default);
+
+    /// <summary>
+    /// Records the sweep outcome together with whether an operator still has to act on it. A
+    /// Completed outcome over an uncertified or unavailable broker listing still needs the broker
+    /// book verified by hand, and a breaker reset reads this flag rather than the outcome alone.
+    /// </summary>
+    Task RecordCircuitBreakerSweepAsync(string outcome, string? actor, string? message,
+        string? reason, bool requiresOperatorAction, CancellationToken ct = default) =>
+        RecordCircuitBreakerSweepAsync(outcome, actor, message, reason, ct);
 }
