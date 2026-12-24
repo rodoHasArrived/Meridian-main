@@ -349,7 +349,6 @@ classDiagram
         +bool Crystallize
         +string? ExpenseId
         +decimal? HighWaterMark
-        +DateOnly? HighWaterMarkDate
         +decimal? HurdleAmount
         +decimal? RatePercent
         +decimal? YearBasisDays
