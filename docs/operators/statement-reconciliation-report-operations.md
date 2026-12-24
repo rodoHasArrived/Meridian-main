@@ -410,13 +410,14 @@ CUSIP, ISIN, SEDOL, FIGI and OCC option symbol where the text has that format, t
 |---|---|---|
 | One security | By security | An ordinary break. A reused ticker does not match its later owner. |
 | No record for that date, but only one security was ever recorded with the identifier | By security. The run retains `AssumedFromCurrentRecord` | An ordinary break. |
-| Recorded for other dates only, and which security it named is not certain | By text, as before | An ordinary break whose case says from when the identifier is recorded. |
+| Recorded for other dates only, and which security it named is not certain | By text, as before | An ordinary break whose case says for how many securities the identifier is recorded, and from when. |
 | Several securities, or none | By text, as before | Break classified `security-mapping`, shown as a security identifier mismatch. The case names the identifier, date and reason. |
 | Could not be read, or the run needed more than 5,000 lookups | By text, as before | An ordinary break whose case says so. |
 
 Imports and provider feeds date an identifier from the day it was loaded, so an older statement usually has no
 record for its date. A ticker is then used only if every record of it starts later and the security did not
 carry another ticker before, because tickers are reused. Duplicates that were merged count as the survivor.
+A retired security no longer answers for a ticker after it ended once another security is recorded with it.
 Trades that share an external ID but name different instruments get the same explanation.
 
 For a `security-mapping` break, add or correct the identifier in the Security Master, then import the

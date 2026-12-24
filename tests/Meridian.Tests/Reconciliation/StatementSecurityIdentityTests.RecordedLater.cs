@@ -88,6 +88,24 @@ public sealed partial class StatementSecurityIdentityTests
     }
 
     [Fact]
+    public async Task RetiredHolder_IsNotNamed_OnceAnotherSecurityIsRecordedWithTheTicker()
+    {
+        // Meta gave the ticker up long ago and nobody closed it; Apple is recorded with it from its load.
+        var master = LoadedLater();
+        master.Claims.Add((SecurityIdentifierKind.Ticker, "AAPL", MetaPlatforms, new DateOnly(2010, 1, 1), null));
+        master.Retired[MetaPlatforms] = new DateOnly(2015, 1, 1);
+
+        var result = await RunAsync(Position("AAPL"), Book("037833100"), master);
+
+        var ticker = (await ArtifactAsync(result)).SecurityResolutions!.Single(item => item.Identifier == "AAPL");
+        ticker.Status.Should().Be("NotRecordedOnDate");
+        ticker.SecurityId.Should().BeNull();
+        ticker.CandidateSecurityIds.Should().BeEquivalentTo([Apple, MetaPlatforms]);
+        result.Cases.Should().Contain(item => item.Rationale.Contains("Ticker 'AAPL' is recorded in the Security Master, but for no security on 2026-05-29")
+            && item.Rationale.Contains("recorded for 2 securities, first from 2010-01-01"));
+    }
+
+    [Fact]
     public async Task IdentifierOnlyTheRetiredDuplicateCarried_NamesTheSurvivor()
     {
         var master = Master();

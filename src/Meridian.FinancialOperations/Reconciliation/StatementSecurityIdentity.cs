@@ -336,7 +336,7 @@ internal static class StatementSecurityIdentity
                 $"Security mapping: {item.IdentifierKind} '{item.Identifier}' names {item.CandidateSecurityIds.Count} securities on {date}, so it was compared as text."),
             Statuses.NotFound => $"Security mapping: '{item.Identifier}' is not in the Security Master as a {string.Join(" or ", Kinds(item.Identifier).Select(Name))} on {date}, so it was compared as text.",
             Statuses.NotRecordedOnDate => string.Create(CultureInfo.InvariantCulture,
-                $"{item.IdentifierKind} '{item.Identifier}' is recorded in the Security Master, but for no security on {date} ({(item.RecordedFrom is { } from ? $"it is recorded from {Day(from)}" : "its dates are open")}, for {item.CandidateSecurityIds.Count} {(item.CandidateSecurityIds.Count == 1 ? "security" : "securities")}), so it was compared as text."),
+                $"{item.IdentifierKind} '{item.Identifier}' is recorded in the Security Master, but for no security on {date} (it is recorded for {item.CandidateSecurityIds.Count} {(item.CandidateSecurityIds.Count == 1 ? "security" : "securities")}{(item.RecordedFrom is { } from ? $", first from {Day(from)}" : "")}), so it was compared as text."),
             Statuses.NotChecked => string.Create(CultureInfo.InvariantCulture,
                 $"The run reached its limit of {MaxLookups} Security Master lookups, so '{item.Identifier}' was compared as text."),
             Statuses.Unavailable => $"The Security Master could not be read, so '{item.Identifier}' was compared as text.",

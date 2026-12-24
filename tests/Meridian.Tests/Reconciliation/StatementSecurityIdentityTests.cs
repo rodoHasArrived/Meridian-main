@@ -285,6 +285,8 @@ public sealed partial class StatementSecurityIdentityTests : IDisposable
     {
         public List<(SecurityIdentifierKind Kind, string Value, Guid SecurityId, DateOnly? From, DateOnly? To)> Claims { get; } = [];
         public Dictionary<Guid, Guid> Merged { get; } = [];
+        /// <summary>Securities that were retired, and when. Their identifiers stay open.</summary>
+        public Dictionary<Guid, DateOnly> Retired { get; } = [];
         public HashSet<(SecurityIdentifierKind Kind, string Value)> FollowAnotherValue { get; } = [];
         public bool Fail { get; set; }
 
@@ -320,8 +322,10 @@ public sealed partial class StatementSecurityIdentityTests : IDisposable
         private SecurityIdentityClaimWindow[] Windows(SecurityIdentifierKind kind, string value) =>
         [
             .. Claims.Where(claim => claim.Kind == kind && claim.Value == SecurityIdentifierNormalizer.NormalizeValue(kind, value))
-                .Select(claim => new SecurityIdentityClaimWindow(claim.SecurityId, !Merged.ContainsKey(claim.SecurityId), At(claim.From), At(claim.To))
+                .Select(claim => new SecurityIdentityClaimWindow(claim.SecurityId,
+                    !Merged.ContainsKey(claim.SecurityId) && !Retired.ContainsKey(claim.SecurityId), At(claim.From), At(claim.To))
                 {
+                    SecurityEndedAt = Retired.TryGetValue(claim.SecurityId, out var ended) ? At(ended) : null,
                     MergedInto = Merged.TryGetValue(claim.SecurityId, out var survivor) ? new(survivor, true) : null,
                     FollowsAnotherValue = FollowAnotherValue.Contains((kind, claim.Value))
                 })
