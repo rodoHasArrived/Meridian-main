@@ -932,6 +932,8 @@ Behavior:
   `no_pending_revision` (`404`). An approved version records `approvedBy`, `approvedAtUtc` and
   `effectiveFrom`, and applies only to statement periods ending on or after `effectiveFrom`. An
   `effectiveFrom` before the approval date needs `acknowledgeEarlierPeriods` (`effective_date_in_past`, `400`).
+- A version that only narrows what matches is saved at once and keeps the `effectiveFrom` of the version it
+  narrows, so no statement period becomes looser than the version in force for it.
 - `rules` may carry `candidateDateWindowDays` (0 to 31 business days, default 2) and
   `absorbedVarianceCap` (non-negative base-currency amount, default none).
 - Thresholds must be non-negative, settlement windows at most 31 days, basis points at most 10,000,

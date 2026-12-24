@@ -341,4 +341,49 @@ public sealed class StatementToleranceProfileStoreTests : IDisposable
         StatementToleranceProfileStore.ValidateRules(Rules() with { AbsorbedVarianceCap = -1m })
             .Should().ContainSingle(problem => problem.Contains("cannot be negative"));
     }
+
+    [Fact]
+    public async Task TighteningAnApprovedLoosening_NeverReachesPeriodsBeforeItsEffectiveDate()
+    {
+        // v1 allows 0.01; v2 allows 5.00 from 2027-01-01. A one-person "tightening" to 4.99 must not
+        // apply 4.99 to December, which v1 still governs.
+        var store = Store();
+        await store.CreateAsync(new CreateStatementToleranceProfileRequest("custody-cash", Rules(cash: 0.01m), "Start"), "maker");
+        await store.ReviseAsync("custody-cash",
+            new ReviseStatementToleranceProfileRequest(1, Rules(cash: 5m), "Wider", AcknowledgeLoosening: true), "maker");
+        await store.ApproveAsync("custody-cash",
+            new ApproveStatementToleranceRevisionRequest(2, "From January", new DateOnly(2027, 1, 1)), "checker");
+
+        var tightened = await store.ReviseAsync("custody-cash",
+            new ReviseStatementToleranceProfileRequest(2, Rules(cash: 4.99m), "Slightly tighter"), "maker");
+
+        tightened.Current.Version.Should().Be(3);
+        tightened.Current.EffectiveFrom.Should().Be(new DateOnly(2027, 1, 1), "a tightening inherits the effective date it narrows");
+        var december = await store.GetProfileAsync("custody-cash", new DateOnly(2026, 12, 31));
+        december.Version.Should().Be(1);
+        december.CashRules[0].AbsoluteCashTolerance.Should().Be(0.01m);
+        (await store.GetProfileAsync("custody-cash", new DateOnly(2027, 1, 31))).CashRules[0].AbsoluteCashTolerance.Should().Be(4.99m);
+        (await store.GetProfileAsync("custody-cash")).Version.Should().Be(1, "today is still governed by version 1");
+    }
+
+    [Fact]
+    public async Task Tightening_LeavesNoPeriodLooserThanTheVersionInForceForIt()
+    {
+        var store = Store();
+        await store.CreateAsync(new CreateStatementToleranceProfileRequest("custody-cash", Rules(cash: 1m), "Start"), "maker");
+        await store.ReviseAsync("custody-cash",
+            new ReviseStatementToleranceProfileRequest(1, Rules(cash: 3m), "Wider", AcknowledgeLoosening: true), "maker");
+        await store.ApproveAsync("custody-cash",
+            new ApproveStatementToleranceRevisionRequest(2, "From March", new DateOnly(2027, 3, 1)), "checker");
+        var before = new Dictionary<DateOnly, decimal>();
+        DateOnly[] periods = [new(2026, 12, 31), new(2027, 2, 28), new(2027, 3, 31), new(2027, 6, 30)];
+        foreach (var period in periods)
+            before[period] = (await store.GetProfileAsync("custody-cash", period)).CashRules[0].AbsoluteCashTolerance;
+
+        await store.ReviseAsync("custody-cash", new ReviseStatementToleranceProfileRequest(2, Rules(cash: 2m), "Narrower"), "maker");
+
+        foreach (var period in periods)
+            (await store.GetProfileAsync("custody-cash", period)).CashRules[0].AbsoluteCashTolerance
+                .Should().BeLessThanOrEqualTo(before[period], $"the period ending {period:yyyy-MM-dd} must not loosen");
+    }
 }

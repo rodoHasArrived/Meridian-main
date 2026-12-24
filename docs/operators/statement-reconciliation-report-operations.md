@@ -140,7 +140,9 @@ schedule that names an unknown profile is refused when the schedule is saved.
 3. If any threshold widens what matches, confirm the loosening. Without that confirmation the save
    is refused with `loosening_not_acknowledged`. A looser profile can turn differences that are
    breaks today into matches on later runs.
-4. Save. A change that only narrows what matches becomes the next version at once. A confirmed
+4. Save. A change that only narrows what matches becomes the next version at once. It keeps the
+   effective date of the version it narrows, so statement periods before that date stay on the version
+   already in force for them. A confirmed
    loosening does not: it waits as a **pending** revision and changes no run until someone else
    approves it (`POST /api/reconciliation/tolerance-profiles/{profileId}/pending/approve`). Its maker
    cannot approve it (`self_approval`), and only one loosening can wait at a time

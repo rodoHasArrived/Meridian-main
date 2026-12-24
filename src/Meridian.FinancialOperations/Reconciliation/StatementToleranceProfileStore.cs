@@ -155,7 +155,13 @@ public sealed partial class StatementToleranceProfileStore : IStatementTolerance
                     Audit = [.. state.Audit, new StoredAudit(now, actor, "ProposedLoosening", profile.ProfileId, pending.ProposedVersion, reason)]
                 }, profile.ProfileId);
             }
-            var version = new StatementToleranceProfileVersionDto(current.Version + 1, rules, actor, now, reason, StatementToleranceProfileOrigins.Edited);
+            // A tightening applies only where the version it narrows applies. Inheriting that version's
+            // effective date keeps every earlier period on the version already in force for it, so a
+            // one-person tightening of a loosening approved for a later date cannot reach earlier periods.
+            var version = new StatementToleranceProfileVersionDto(current.Version + 1, rules, actor, now, reason, StatementToleranceProfileOrigins.Edited)
+            {
+                EffectiveFrom = current.EffectiveFrom
+            };
             var updated = profile with { Versions = [.. profile.Versions, version] };
             return (state with
             {

@@ -37,7 +37,7 @@ public sealed class StatementMatchingEngine
     private readonly IAccountingCalendar? _calendar;
 
     /// <param name="calendar">Business days for settlement and candidate windows; weekends only when omitted.</param>
-    /// <param name="calendarDayWindows">Measure every window in calendar days, as matcher revisions before v6 did.</param>
+    /// <param name="calendarDayWindows">Measure every window in calendar days, as matcher revisions before v7 did.</param>
     public StatementMatchingEngine(IAccountingCalendar? calendar = null, bool calendarDayWindows = false) =>
         _calendar = calendarDayWindows ? null : calendar ?? BusinessDayAccountingCalendar.Default;
 
