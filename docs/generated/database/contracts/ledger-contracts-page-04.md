@@ -2,7 +2,7 @@
 
 # `ledger-contracts` data objects - page 4 of 10
 
-Objects 241-320 of 723. References crossing pages remain available in the dependency manifest.
+Objects 241-320 of 749. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -652,6 +652,9 @@ classDiagram
         +IntercompanyFeeAccrualRequestDto Accrual
         +string ExpectedEvidenceDigest
     }
+    class Meridian_Contracts_Ledger_CreateIntercompanySettlementDraftsRequest["CreateIntercompanySettlementDraftsRequest"] {
+        +IntercompanyBalanceConfirmationPartyDto? Party
+    }
     class Meridian_Contracts_Ledger_CreateLateAdjustmentRequestDto["CreateLateAdjustmentRequestDto"] {
         +OperationsActionOriginDto ActionOrigin
         +decimal Amount
@@ -682,12 +685,6 @@ classDiagram
         +Guid LedgerBookId
         +int PeriodNo
         +DateOnly StartDate
-    }
-    class Meridian_Contracts_Ledger_CreatePreparedClosePlanRequestDto["CreatePreparedClosePlanRequestDto"] {
-        +OperationsActionOriginDto ActionOrigin
-        +string? Actor
-        +string IdempotencyKey
-        +Guid PreviewId
     }
     Meridian_Contracts_Ledger_CaptureClosePlanTemplateRequestDto --> Meridian_Contracts_Ledger_CloseDeadlineRuleDto
     Meridian_Contracts_Ledger_CaptureClosePlanTemplateRequestDto --> Meridian_Contracts_Ledger_ClosePreparationCalendarDto

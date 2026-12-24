@@ -47,6 +47,12 @@ public sealed class ExecutionAlertService(ExecutionJournal journal, TimeProvider
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
     private readonly SemaphoreSlim _settingsGate = new(1, 1);
 
+    // How far each account's journal has been turned into notifications by this process. A notification
+    // is retained once under its own id, so scanning an entry again would add nothing.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<(Guid AccountId, string Scope), ScanState> _scans = new();
+
+    private sealed record ScanState(int Position, IReadOnlyList<JournalOrder> Orders);
+
     public async Task<ExecutionAlertSettings> SettingsAsync(Guid accountId, string scope, CancellationToken ct = default) =>
         (await journal.ReadAsync(accountId, ct).ConfigureAwait(false))
         .LastOrDefault(entry => entry.Scope == scope && entry.Settings is not null)?.Settings ?? new(accountId);
@@ -84,11 +90,16 @@ public sealed class ExecutionAlertService(ExecutionJournal journal, TimeProvider
     public async Task<IReadOnlyList<PendingExecutionWebhook>> PendingWebhookDeliveriesAsync(Guid accountId, string scope, CancellationToken ct = default)
     {
         var retained = (await journal.ReadAsync(accountId, ct).ConfigureAwait(false)).Where(entry => entry.Scope == scope).ToArray();
+        var eventIds = retained.Select(static entry => entry.EventId).ToHashSet(StringComparer.Ordinal);
+        const string attemptPrefix = "attempt:";
+        var attempts = retained.Select(static entry => entry.EventId)
+            .Where(static id => id.StartsWith(attemptPrefix, StringComparison.Ordinal) && id.IndexOf(':', attemptPrefix.Length) > 0)
+            .CountBy(static id => id[attemptPrefix.Length..id.IndexOf(':', attemptPrefix.Length)])
+            .ToDictionary(StringComparer.Ordinal);
         return retained.Where(entry => entry.Notification is not null).Select(entry => entry.Notification!)
             .Where(notification => notification.Title != "External alert delivery failed"
-                && !retained.Any(entry => entry.EventId == $"delivered:{notification.Id}"))
-            .Select(notification => new PendingExecutionWebhook(notification,
-                retained.Count(entry => entry.EventId.StartsWith($"attempt:{notification.Id}:", StringComparison.Ordinal))))
+                && !eventIds.Contains($"delivered:{notification.Id}"))
+            .Select(notification => new PendingExecutionWebhook(notification, attempts.GetValueOrDefault(notification.Id)))
             .Where(delivery => delivery.PreviousAttempts < 4).OrderBy(delivery => delivery.Notification.Timestamp).Take(4).ToArray();
     }
 
@@ -121,7 +132,8 @@ public sealed class ExecutionAlertService(ExecutionJournal journal, TimeProvider
     public async Task ScanAsync(Guid accountId, string scope, Func<DateTimeOffset, DateTimeOffset, double> regularMinutes,
         CancellationToken ct = default)
     {
-        var entries = await journal.ReadAsync(accountId, ct).ConfigureAwait(false);
+        var state = _scans.GetValueOrDefault((accountId, scope));
+        var (entries, position) = await journal.ReadSinceAsync(state?.Position ?? 0, accountId, ct).ConfigureAwait(false);
         var settings = await SettingsAsync(accountId, scope, ct).ConfigureAwait(false);
         foreach (var entry in entries.Where(entry => entry.Scope == scope && entry.Report is not null))
         {
@@ -145,7 +157,13 @@ public sealed class ExecutionAlertService(ExecutionJournal journal, TimeProvider
         foreach (var entry in entries.Where(entry => entry.Scope == scope && entry.Kind is "CancelOutcomeUnconfirmed" or "ReplaceOutcomeUnconfirmed"))
             await PublishAsync(accountId, scope, $"unconfirmed:{entry.EventId}", "warning", "Order operation outcome unconfirmed",
                 entry.Detail ?? "Inspect retained order and broker evidence before retrying.", entry.RecordedAt, entry.OrderId, ct).ConfigureAwait(false);
-        var orders = await journal.OrdersAsync(accountId, take: int.MaxValue, ct: ct, scope: scope).ConfigureAwait(false);
+        // Alerts and equity observations do not change an order, so an otherwise quiet journal keeps the
+        // orders already projected. Only their age has to be looked at again.
+        var orders = state is not null && entries.All(static entry => entry.Kind is "Notification" or "EquityObservation" or "AlertSettings")
+            ? state.Orders
+            : await journal.OrdersAsync(accountId, take: int.MaxValue, ct: ct, scope: scope).ConfigureAwait(false);
+        // Recorded only now: if publishing failed above, the next scan starts from the same entries.
+        _scans[(accountId, scope)] = new ScanState(position, orders);
         foreach (var order in orders.Where(order => order.Scope == scope && order.Status is "Accepted" or "PartiallyFilled" or "PendingNew" or "PendingCancel"))
         {
             if (regularMinutes(order.UpdatedAt, _clock.GetUtcNow()) < settings.StaleOrderMinutes)
