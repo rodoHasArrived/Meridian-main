@@ -63,6 +63,38 @@ public sealed class PlaidHttpClientTransferTests
         body.RootElement.GetProperty("description").GetString()!.Length.Should().BeLessThanOrEqualTo(15);
     }
 
+    [Fact]
+    public async Task GetTransfer_ReadsTheTransferWithItsExactStatusAndFailure()
+    {
+        var handler = new RecordingHandler("""
+            {"transfer":{"id":"transfer-1","authorization_id":"auth-1","account_id":"account-1","type":"debit","amount":"42.50",
+             "status":"returned","failure_reason":{"failure_code":"R01","description":"Insufficient funds"}}}
+            """);
+        var client = new PlaidHttpClient(new HttpClient(handler));
+
+        var observed = await client.GetTransferAsync(SandboxCredentials, "transfer-1");
+
+        observed.Should().Be(new PlaidTransferObservation(
+            "transfer-1", "returned", "auth-1", "account-1", "debit", 42.50m, "R01", "Insufficient funds"));
+        handler.LastUri!.AbsoluteUri.Should().Be("https://sandbox.plaid.com/transfer/get");
+        using var body = JsonDocument.Parse(handler.LastBody!);
+        body.RootElement.EnumerateObject().Select(property => property.Name).Should().BeEquivalentTo("client_id", "secret", "transfer_id");
+    }
+
+    [Theory]
+    [InlineData("""{"transfer":{"id":"transfer-2","status":"posted"}}""")]
+    [InlineData("""{"transfer":{"id":"transfer-1"}}""")]
+    [InlineData("""{"transfer":{"id":"transfer-1","status":"posted","amount":"lots"}}""")]
+    [InlineData("{}")]
+    public async Task GetTransfer_RefusesAnUnusableAnswer(string response)
+    {
+        var client = new PlaidHttpClient(new HttpClient(new RecordingHandler(response)));
+
+        var act = () => client.GetTransferAsync(SandboxCredentials, "transfer-1");
+
+        await act.Should().ThrowAsync<InvalidDataException>();
+    }
+
     private static PlaidTransferRequest Request(Guid paymentId, string requestedBy = "operator")
         => new("item-1", "plaid-account-1", paymentId, Guid.NewGuid(), 42m, "USD", "credit", "ccd", requestedBy);
 

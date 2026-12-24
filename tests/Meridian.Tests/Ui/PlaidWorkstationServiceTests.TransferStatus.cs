@@ -1,0 +1,223 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using FluentAssertions;
+using Meridian.Contracts.Api;
+using Meridian.Contracts.Operations;
+using Meridian.Contracts.Plaid;
+using Meridian.Contracts.Workstation;
+using Microsoft.AspNetCore.TestHost;
+using Xunit;
+
+namespace Meridian.Tests.Ui;
+
+public sealed partial class PlaidWorkstationServiceTests
+{
+    [Theory]
+    [InlineData("pending", PlaidTransferStateDto.Pending, true)]
+    [InlineData("posted", PlaidTransferStateDto.Posted, true)]
+    [InlineData("settled", PlaidTransferStateDto.Settled, true)]
+    [InlineData("funds_available", PlaidTransferStateDto.FundsAvailable, true)]
+    [InlineData("returned", PlaidTransferStateDto.Returned, false)]
+    [InlineData("failed", PlaidTransferStateDto.Failed, false)]
+    [InlineData("cancelled", PlaidTransferStateDto.Cancelled, false)]
+    [InlineData("Under_Review", PlaidTransferStateDto.UnknownProviderStatus, true)]
+    public async Task RefreshTransfer_RetainsEachStatusAndNeverReleasesThePayment(
+        string plaidStatus, PlaidTransferStateDto state, bool laterChangeNeedsAnotherRead)
+    {
+        var (fixture, paymentId) = await CreatedTransferAsync();
+        fixture.Client.TransferStatus = plaidStatus;
+
+        var read = await fixture.Service.RefreshTransferAsync(paymentId, fixture.EntityId);
+
+        read!.State.Should().Be(state);
+        read.ProviderStatusText.Should().Be(plaidStatus);
+        read.RefreshNeeded.Should().BeFalse();
+        read.BlocksFurtherTransfers.Should().BeTrue();
+        read.History.Select(record => record.ProviderStatusText).Should().Equal(null, "pending", plaidStatus);
+
+        await fixture.Service.RecordWebhookAsync(TransferWebhook("later", DateTimeOffset.UtcNow.AddMinutes(1)));
+        (await fixture.Service.GetTransferAsync(paymentId, fixture.EntityId))!.RefreshNeeded.Should().Be(laterChangeNeedsAnotherRead);
+
+        var again = await fixture.Service.CreateSandboxTransferAsync(TransferRequest(fixture, paymentId));
+        again.Status.Should().Be(PlaidTransferStatusDto.Blocked);
+        fixture.Client.CreateCalls.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task RefreshTransfer_ReturnedTransfer_KeepsTheReturnReason()
+    {
+        var (fixture, paymentId) = await CreatedTransferAsync();
+        fixture.Client.TransferStatus = "returned";
+        fixture.Client.TransferObservation = observed => observed with { FailureCode = "R01", FailureReason = "Insufficient funds" };
+
+        var read = await fixture.Service.RefreshTransferAsync(paymentId, fixture.EntityId);
+
+        (read!.State, read.FailureCode, read.FailureReason).Should().Be((PlaidTransferStateDto.Returned, "R01", "Insufficient funds"));
+        read.Summary.Should().Contain("returned").And.Contain("stays blocked");
+    }
+
+    [Fact]
+    public async Task RefreshTransfer_WorksAfterTransfersAreTurnedOff()
+    {
+        var (fixture, paymentId) = await CreatedTransferAsync();
+        fixture.Client.TransferStatus = "settled";
+        var transfersOff = new Meridian.Ui.Shared.Services.PlaidWorkstationService(
+            fixture.Client, fixture.Repository, fixture.CredentialStore, PlaidOptions.Default,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<Meridian.Ui.Shared.Services.PlaidWorkstationService>.Instance,
+            fixture.FundAccounts, fixture.Banking);
+
+        (await transfersOff.RefreshTransferAsync(paymentId, fixture.EntityId))!.State.Should().Be(PlaidTransferStateDto.Settled);
+        (await transfersOff.CreateSandboxTransferAsync(TransferRequest(fixture, paymentId))).Message.Should().Contain("disabled");
+    }
+
+    [Fact]
+    public async Task UncertainTransfer_IsNotReadOrReleasedUntilAnOperatorResolvesIt()
+    {
+        var (fixture, paymentId) = await UncertainTransferAsync();
+
+        var view = await fixture.Service.GetTransferAsync(paymentId, fixture.EntityId);
+        var refresh = () => fixture.Service.RefreshTransferAsync(paymentId, fixture.EntityId);
+
+        (view!.State, view.RequiresResolution, view.BlocksFurtherTransfers).Should().Be((PlaidTransferStateDto.Uncertain, true, true));
+        await refresh.Should().ThrowAsync<InvalidOperationException>().WithMessage("*no Plaid transfer id*");
+        fixture.Client.TransferReads.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task ResolveTransfer_ConfirmedNotCreated_ReleasesThePaymentAndKeepsTheFinding()
+    {
+        var (fixture, paymentId) = await UncertainTransferAsync();
+
+        var resolved = await fixture.Service.ResolveTransferAsync(paymentId, fixture.EntityId, new PlaidTransferResolutionRequest(
+            PlaidTransferResolutionOutcomeDto.ConfirmedNotCreated, " No transfer for auth-1 in the dashboard ", ResolvedBy: "owner"));
+
+        (resolved!.State, resolved.BlocksFurtherTransfers, resolved.RequiresResolution)
+            .Should().Be((PlaidTransferStateDto.ConfirmedNotCreated, false, false));
+        fixture.Client.CreateTransferException = null;
+        var retry = await fixture.Service.CreateSandboxTransferAsync(TransferRequest(fixture, paymentId));
+        retry.Status.Should().Be(PlaidTransferStatusDto.Created);
+        retry.IdempotencyKey.Should().Be($"meridian-pay-{paymentId:N}", "Plaid must still recognise a repeat of the same payment");
+
+        var after = await fixture.Service.GetTransferAsync(paymentId, fixture.EntityId);
+        after!.BlocksFurtherTransfers.Should().BeTrue();
+        var finding = after.History.Should().ContainSingle(record => record.Resolution != null).Which.Resolution!;
+        (finding.Reason, finding.ResolvedBy).Should().Be(("No transfer for auth-1 in the dashboard", "owner"));
+    }
+
+    [Fact]
+    public async Task ResolveTransfer_ConfirmedCreated_StaysBlockedAndIsCheckedAgainstPlaid()
+    {
+        var (fixture, paymentId) = await UncertainTransferAsync();
+        PlaidTransferResolutionRequest Created(string id) => new(
+            PlaidTransferResolutionOutcomeDto.ConfirmedCreated, "Found in the dashboard", id, "owner");
+
+        var resolved = await fixture.Service.ResolveTransferAsync(paymentId, fixture.EntityId, Created("transfer-9"));
+        (resolved!.State, resolved.TransferId, resolved.RefreshNeeded, resolved.BlocksFurtherTransfers)
+            .Should().Be((PlaidTransferStateDto.Created, "transfer-9", true, true));
+
+        // A mistyped id that belongs to another transfer is refused, and the operator can correct it.
+        fixture.Client.TransferObservation = observed => observed with { AuthorizationId = "auth-other" };
+        var wrong = () => fixture.Service.RefreshTransferAsync(paymentId, fixture.EntityId);
+        await wrong.Should().ThrowAsync<InvalidOperationException>().WithMessage("*different authorization*");
+        await fixture.Service.ResolveTransferAsync(paymentId, fixture.EntityId, Created("transfer-1"));
+
+        fixture.Client.TransferObservation = null;
+        fixture.Client.TransferStatus = "posted";
+        (await fixture.Service.RefreshTransferAsync(paymentId, fixture.EntityId))!.State.Should().Be(PlaidTransferStateDto.Posted);
+
+        // Once Plaid itself has reported the transfer, no operator finding can release the payment.
+        var release = () => fixture.Service.ResolveTransferAsync(paymentId, fixture.EntityId,
+            new PlaidTransferResolutionRequest(PlaidTransferResolutionOutcomeDto.ConfirmedNotCreated, "changed my mind", ResolvedBy: "owner"));
+        await release.Should().ThrowAsync<InvalidOperationException>().WithMessage("*Plaid has confirmed*");
+    }
+
+    [Fact]
+    public async Task ResolveTransfer_RefusesIncompleteFindingsAutomationAndInFlightSubmissions()
+    {
+        var (fixture, paymentId) = await UncertainTransferAsync();
+        var valid = new PlaidTransferResolutionRequest(PlaidTransferResolutionOutcomeDto.ConfirmedNotCreated, "checked", ResolvedBy: "owner");
+        Func<Task> Resolve(PlaidTransferResolutionRequest request) => () => fixture.Service.ResolveTransferAsync(paymentId, fixture.EntityId, request);
+
+        await Resolve(valid with { Reason = " " }).Should().ThrowAsync<ArgumentException>();
+        await Resolve(valid with { ResolvedBy = null }).Should().ThrowAsync<ArgumentException>();
+        await Resolve(valid with { TransferId = "transfer-9" }).Should().ThrowAsync<ArgumentException>();
+        await Resolve(valid with { Outcome = PlaidTransferResolutionOutcomeDto.ConfirmedCreated }).Should().ThrowAsync<ArgumentException>();
+        await Resolve(valid with { Outcome = default }).Should().ThrowAsync<ArgumentException>();
+        await Resolve(valid with { ActionOrigin = OperationsActionOriginDto.AutomationAssistant }).Should().ThrowAsync<HumanOperatorRequiredException>();
+        var otherEntity = () => fixture.Service.ResolveTransferAsync(paymentId, Guid.NewGuid(), valid);
+        await otherEntity.Should().ThrowAsync<KeyNotFoundException>();
+        (await fixture.Repository.GetTransfersForPaymentAsync(paymentId)).Should().HaveCount(2);
+
+        // A write-ahead record with no outcome may still be in flight, then becomes resolvable.
+        var inFlight = await ApprovedPaymentAsync(fixture);
+        var submitting = new PlaidTransferResult(PlaidTransferStatusDto.Authorized, "submitting", "auth-2",
+            PendingPaymentId: inFlight, CreatedAt: DateTimeOffset.UtcNow);
+        await fixture.Repository.RecordTransferAsync(submitting);
+        var early = () => fixture.Service.ResolveTransferAsync(inFlight, fixture.EntityId, valid);
+        await early.Should().ThrowAsync<InvalidOperationException>().WithMessage("*in flight*");
+        await fixture.Repository.RecordTransferAsync(submitting with { CreatedAt = DateTimeOffset.UtcNow.AddMinutes(-16) });
+        (await early())!.State.Should().Be(PlaidTransferStateDto.ConfirmedNotCreated);
+    }
+
+    [Fact]
+    public async Task TransferWebhook_IsRetainedOnceAndLeavesItemsAlone()
+    {
+        var (fixture, paymentId) = await CreatedTransferAsync();
+        await fixture.Repository.UpdateItemStatusAsync("item-1", PlaidItemStatusDto.Revoked, null, null, null);
+        var webhook = TransferWebhook("event-1", DateTimeOffset.UtcNow.AddMinutes(1)) with { ItemId = "item-1" };
+
+        (await fixture.Service.RecordWebhookAsync(webhook)).Duplicate.Should().BeFalse();
+        (await fixture.Service.RecordWebhookAsync(webhook)).Duplicate.Should().BeTrue();
+
+        (await fixture.Repository.GetItemAsync("item-1"))!.Status.Should().Be(PlaidItemStatusDto.Revoked);
+        var view = await fixture.Service.GetTransferAsync(paymentId, fixture.EntityId);
+        (view!.RefreshNeeded, view.LastTransferWebhookAt).Should().Be((true, webhook.ReceivedAt));
+    }
+
+    [Fact]
+    public async Task TransferEndpoints_AttributeTheOperatorAndRefuseMissingActors()
+    {
+        var (fixture, paymentId) = await UncertainTransferAsync();
+        string Url(string route, Guid entityId) => route.Replace("{pendingPaymentId:guid}", paymentId.ToString("D")) + $"?entityId={entityId:D}";
+        using var forged = new StringContent(
+            """{"outcome":"ConfirmedCreated","reason":"found it","transferId":"transfer-1","resolvedBy":"forged"}""", Encoding.UTF8, "application/json");
+
+        await using (var anonymous = await CreateEndpointAppAsync(fixture, includeActor: false))
+        {
+            (await anonymous.GetTestClient().GetAsync(Url(UiApiRoutes.PlaidTransfer, fixture.EntityId))).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+            (await anonymous.GetTestClient().PostAsync(Url(UiApiRoutes.PlaidTransferStatusRead, fixture.EntityId), null)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        }
+
+        await using var app = await CreateEndpointAppAsync(fixture, includeActor: true);
+        var client = app.GetTestClient();
+        (await client.GetAsync(Url(UiApiRoutes.PlaidTransfer, Guid.NewGuid()))).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await client.PostAsync(Url(UiApiRoutes.PlaidTransferStatusRead, fixture.EntityId), null)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var view = JsonDocument.Parse(await client.GetStringAsync(Url(UiApiRoutes.PlaidTransfer, fixture.EntityId))).RootElement;
+        view.GetProperty("state").GetString().Should().Be("Uncertain");
+
+        // This host authenticates no interactive session, so the resolution is refused as automation.
+        (await client.PostAsync(Url(UiApiRoutes.PlaidTransferResolution, fixture.EntityId), forged)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await fixture.Repository.GetTransfersForPaymentAsync(paymentId)).Should().HaveCount(2);
+    }
+
+    private static PlaidWebhookEventDto TransferWebhook(string eventId, DateTimeOffset receivedAt)
+        => new(eventId, "unknown", "TRANSFER", "TRANSFER_EVENTS_UPDATE", receivedAt);
+
+    private static async Task<(PlaidFixture Fixture, Guid PaymentId)> CreatedTransferAsync()
+    {
+        var fixture = await LinkedTransferFixtureAsync();
+        var paymentId = await ApprovedPaymentAsync(fixture);
+        (await fixture.Service.CreateSandboxTransferAsync(TransferRequest(fixture, paymentId))).Status.Should().Be(PlaidTransferStatusDto.Created);
+        return (fixture, paymentId);
+    }
+
+    private static async Task<(PlaidFixture Fixture, Guid PaymentId)> UncertainTransferAsync()
+    {
+        var fixture = await LinkedTransferFixtureAsync();
+        var paymentId = await ApprovedPaymentAsync(fixture);
+        fixture.Client.CreateTransferException = new HttpRequestException("connection reset after send");
+        (await fixture.Service.CreateSandboxTransferAsync(TransferRequest(fixture, paymentId))).Status.Should().Be(PlaidTransferStatusDto.Uncertain);
+        return (fixture, paymentId);
+    }
+}

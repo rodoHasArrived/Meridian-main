@@ -339,6 +339,13 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
     public async Task<PlaidWebhookEventDto> RecordWebhookAsync(PlaidWebhookEventDto webhook, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(webhook);
+        // Plaid's transfer notification names no item and no transfer. It is retained in both modes,
+        // so every open transfer shows that it needs another read, and it never touches an item.
+        if (webhook.WebhookType == "TRANSFER")
+        {
+            var retained = await _repository.TryAppendTransferWebhookAsync(webhook, ct).ConfigureAwait(false);
+            return webhook with { Duplicate = !retained };
+        }
         if (_scopes?.Governed == true)
         {
             var binding = _scopes.RequireBinding(webhook.ItemId);
@@ -489,7 +496,7 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
         // Refuse a second transfer for a payment that has already reached Plaid. This check runs before
         // authorization; TryBeginTransferAsync repeats it atomically before /transfer/create.
         var prior = await _repository.GetTransfersForPaymentAsync(request.PendingPaymentId, ct).ConfigureAwait(false);
-        if (prior.Any(static record => FilePlaidConnectionRepository.BlocksFurtherTransfers(record.Status)))
+        if (FilePlaidConnectionRepository.BlocksFurtherTransfers(prior))
         {
             return Blocked(DuplicateTransferMessage, request, environment);
         }
@@ -556,7 +563,12 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
             environment,
             idempotencyKey,
             authorization.AuthorizationId,
-            transfer.TransferId);
+            transfer.TransferId) with
+        {
+            ProviderStatus = ParseProviderStatus(transfer.Status),
+            ProviderStatusText = transfer.Status,
+            ProviderStatusObservedAt = DateTimeOffset.UtcNow
+        };
         await _repository.RecordTransferAsync(result, CancellationToken.None).ConfigureAwait(false);
         return result;
     }
