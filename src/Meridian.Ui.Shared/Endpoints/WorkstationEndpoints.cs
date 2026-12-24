@@ -212,6 +212,7 @@ public static partial class WorkstationEndpoints
         MapOperatorScopePreferenceEndpoints(group, jsonOptions);
         MapOperatorPreferencesEndpoints(group, jsonOptions);
         MapOperatorWorklistEndpoints(group, jsonOptions);
+        MapInvestigationEndpoints(group, jsonOptions);
         MapLocalFirstWorkspaceEndpoints(group, jsonOptions);
         MapScopeOptionEndpoints(group, jsonOptions);
         MapOperatorSurfaceVisitEndpoints(group, jsonOptions);

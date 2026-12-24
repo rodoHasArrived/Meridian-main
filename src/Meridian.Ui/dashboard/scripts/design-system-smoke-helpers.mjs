@@ -100,6 +100,10 @@ export function readOnlySmokeResponse(url, method = "GET") {
     // never answer for a person. This operator holds no permission that would enable a write.
     body = { username: "synthetic-smoke-operator", permissionNames: [] };
     limitation = "Synthetic signed-in operator with no permissions; authentication is not exercised.";
+  } else if (pathname === "/api/workstation/operator/investigations") {
+    // The shell reads the operator's investigations on every page load.
+    body = [];
+    limitation = "Synthetic empty investigations list; persistence is not exercised.";
   } else if (pathname === "/api/workstation/operations/continuity/79f1f386-0bb1-4aef-9a85-fb9d6de8e1f6/checklist/history") {
     body = {
       workflowId: "79f1f386-0bb1-4aef-9a85-fb9d6de8e1f6", asOf: "2026-11-11T00:00:00Z",
