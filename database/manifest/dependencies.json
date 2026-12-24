@@ -86840,6 +86840,12 @@
       "target": "database:security_master.security_master_redirects.survivor_security_id"
     },
     {
+      "kind": "normal",
+      "label": "",
+      "source": "database:security_master.ck_security_raw_prices_quote_currency on security_master.security_raw_prices",
+      "target": "database:security_master.security_raw_prices.quote_currency"
+    },
+    {
       "constraint": "commitment_guarantee_covenant_projection_security_id_fkey",
       "kind": "foreign-key",
       "label": "security_id",
@@ -91186,6 +91192,18 @@
       "label": "",
       "source": "schema:security_master",
       "target": "database:security_master.security_cashflow_source_assignments"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:security_master",
+      "target": "database:security_master.security_cashflow_source_history"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:security_master",
+      "target": "database:security_master.security_cashflow_source_history_history_id_seq"
     },
     {
       "kind": "contains",
@@ -131729,6 +131747,11 @@
       "label": "security_master.ck_security_master_redirects_distinct on security_master.security_master_redirects"
     },
     {
+      "id": "database:security_master.ck_security_raw_prices_quote_currency on security_master.security_raw_prices",
+      "kind": "database-object",
+      "label": "security_master.ck_security_raw_prices_quote_currency on security_master.security_raw_prices"
+    },
+    {
       "id": "database:security_master.commercial_paper_projection",
       "kind": "database-table",
       "label": "security_master.commercial_paper_projection",
@@ -133499,6 +133522,18 @@
       "label": "security_master.security_cashflow_source_assignments_security_id_fkey on security_master.security_cashflow_source_assignments"
     },
     {
+      "id": "database:security_master.security_cashflow_source_history",
+      "kind": "database-table",
+      "label": "security_master.security_cashflow_source_history",
+      "schema": "security_master"
+    },
+    {
+      "id": "database:security_master.security_cashflow_source_history_history_id_seq",
+      "kind": "database-sequence",
+      "label": "security_master.security_cashflow_source_history_history_id_seq",
+      "schema": "security_master"
+    },
+    {
       "id": "database:security_master.security_close_price_approvals",
       "kind": "database-table",
       "label": "security_master.security_close_price_approvals",
@@ -134075,6 +134110,11 @@
       "id": "database:security_master.security_raw_prices.price_unit",
       "kind": "database-object",
       "label": "security_master.security_raw_prices.price_unit"
+    },
+    {
+      "id": "database:security_master.security_raw_prices.quote_currency",
+      "kind": "database-object",
+      "label": "security_master.security_raw_prices.quote_currency"
     },
     {
       "id": "database:security_master.security_raw_prices_security_id_fkey on security_master.security_raw_prices",

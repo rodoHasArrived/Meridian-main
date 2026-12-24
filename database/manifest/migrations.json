@@ -694,6 +694,24 @@
       "sha256": "b0a75d07b65529dc7f29d070ac8da432049ee97f6e14adf9ec92df5700dab4f6"
     },
     {
+      "filename": "080_security_cashflow_source_history.sql",
+      "immutable": true,
+      "migration_set_id": "security-master",
+      "ordinal": 80,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/080_security_cashflow_source_history.sql",
+      "schema": "security_master",
+      "sha256": "076109c7f078f0a6ea124ca04df683545de04fe546a896a04d41ce3860570654"
+    },
+    {
+      "filename": "081_security_raw_price_quote_currency.sql",
+      "immutable": true,
+      "migration_set_id": "security-master",
+      "ordinal": 81,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/081_security_raw_price_quote_currency.sql",
+      "schema": "security_master",
+      "sha256": "8d18ac1ee717ce04acb4aaee08b772be59c34ff9eb14c928d8b989f742bb6a54"
+    },
+    {
       "filename": "001_direct_lending.sql",
       "immutable": true,
       "migration_set_id": "direct-lending",
@@ -899,6 +917,15 @@
       "path": "src/Meridian.Storage/AssetOperations/Migrations/007_position_projection_lineage_history.sql",
       "schema": "asset_operations",
       "sha256": "f4d79bc0adef3b9d06b75c3f857874001747612040401255b7ada1a9d4d14283"
+    },
+    {
+      "filename": "008_asset_accounting_event_security_revision.sql",
+      "immutable": true,
+      "migration_set_id": "asset-operations",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/AssetOperations/Migrations/008_asset_accounting_event_security_revision.sql",
+      "schema": "asset_operations",
+      "sha256": "b03e57b9b4d074db77ada7050b1716790ab87db1fff5a55c6bb75fd5b8c3df7c"
     },
     {
       "filename": "V_ledger_001__journal_entries.sql",
@@ -2126,7 +2153,7 @@
     }
   ],
   "findings": [],
-  "fingerprint": "e68f3d07937bac05834ad37a9c83e98dfb63d679fa2549d125858262f269628d",
+  "fingerprint": "60c7ace7d70c8d7b783d455c7b81824fd56c7495f46209bffc0f095ff843ffb2",
   "format": "meridian.migration-manifest.v1",
   "migration_sets": [
     {
@@ -2434,9 +2461,9 @@
   ],
   "summary": {
     "errors": 0,
-    "files": 236,
+    "files": 239,
     "migration_sets": 13,
-    "waivers": 67,
+    "waivers": 68,
     "warnings": 0
   },
   "waivers": [
@@ -2900,6 +2927,13 @@
       "path": "src/Meridian.Storage/SecurityMaster/Migrations/074_corporate_actions_append_only_guard.sql",
       "reason": "Requires human schema/storage review. The lexical TRUNCATE match declares a BEFORE TRUNCATE trigger that rejects truncation of the append-only Security Master economic event log (security_events); no data is truncated. PostgreSQL regression coverage attempts update, delete and truncate and verifies refusal.",
       "review_after": "2027-05-01",
+      "rule_id": "migration-truncate"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/080_security_cashflow_source_history.sql",
+      "reason": "Requires human schema/storage review. The lexical TRUNCATE match declares only a BEFORE TRUNCATE rejection trigger protecting the new append-only security_cashflow_source_history table. The migration executes no TRUNCATE command and removes no table, column, row or retained fact. PostgreSQL regression coverage (SecurityCashFlowSourceRecorderTests) attempts update, delete and truncate and verifies refusal. Preserve this rejection trigger and the UPDATE/DELETE protection. This exact path/rule exception is technical review, not a claim of independent human approval.",
+      "review_after": "2027-06-14",
       "rule_id": "migration-truncate"
     },
     {
