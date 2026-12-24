@@ -2,11 +2,66 @@
 
 # `ledger-contracts` data objects - page 10 of 10
 
-Objects 721-733 of 733. References crossing pages remain available in the dependency manifest.
+Objects 721-739 of 739. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_ReviewLateAdjustmentRequestDto["ReviewLateAdjustmentRequestDto"] {
+        +OperationsActionOriginDto ActionOrigin
+        +string Actor
+        +string? CorrelationId
+        +ManualJournalEntryStatusDto Decision
+        +IReadOnlyList~string~ EvidenceLinks
+        +string Notes
+        +string RequestId
+        +Guid WorkflowId
+    }
+    class Meridian_Contracts_Ledger_ReviewedPostingRuleDto["ReviewedPostingRuleDto"] {
+        +string RuleDefinitionDigest
+        +string RuleId
+        +string RuleVersion
+    }
+    class Meridian_Contracts_Ledger_ReviseLedgerBookPolicyRequestDto["ReviseLedgerBookPolicyRequestDto"] {
+        +DateOnly EffectiveFrom
+        +string ExpectedPolicyId
+        +string ExpectedPolicyVersion
+        +string PolicyId
+        +string PolicyVersion
+        +string Reason
+    }
+    class Meridian_Contracts_Ledger_RevokeAutomatedPostingGrantRequest["RevokeAutomatedPostingGrantRequest"] {
+        +OperationsActionOriginDto ActionOrigin
+        +long ExpectedVersion
+    }
+    class Meridian_Contracts_Ledger_RuleDryRunRequestDto["RuleDryRunRequestDto"] {
+        +string Actor
+        +string? CompanyId
+        +string? CorrelationId
+        +string? CounterpartyId
+        +string Currency
+        +LedgerDimensionSetDto? Dimensions
+        +IReadOnlyDictionary~string__decimal~? EconomicComponents
+        +string? EconomicComponentSource
+        +DateOnly EffectiveDate
+        +decimal EventAmount
+        +string FundProfileId
+        +bool IncludeRuleEvidence
+    }
+    class Meridian_Contracts_Ledger_RuleDryRunResultDto["RuleDryRunResultDto"] {
+        +string Currency
+        +DateOnly EffectiveDate
+        +decimal EventAmount
+        +string FundProfileId
+        +IReadOnlyList~AccountingJournalPreviewLineDto~ GeneratedLines
+        +IReadOnlyList~GeneratedPostingLineDto~ GeneratedPostingLines
+        +bool IsPostingBalanced
+        +Guid? LedgerBookId
+        +PostingRuleEvidenceDto? RuleEvidence
+        +IReadOnlyList~AccountingRuleDryRunMatchDto~ RuleMatches
+        +string? SelectedRuleId
+        +string SourceEventType
+    }
     class Meridian_Contracts_Ledger_RulePromotionApprovalDto["RulePromotionApprovalDto"] {
         +string ApprovalId
         +ManualJournalEntryStatusDto ApprovalState

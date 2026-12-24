@@ -1,5 +1,11 @@
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_CreatePreparedClosePlanRequestDto["CreatePreparedClosePlanRequestDto"] {
+        +OperationsActionOriginDto ActionOrigin
+        +string? Actor
+        +string IdempotencyKey
+        +Guid PreviewId
+    }
     class Meridian_Contracts_Ledger_CreatePrivateCapitalCommitmentRequest["CreatePrivateCapitalCommitmentRequest"] {
         +string CapitalAccountId
         +DateOnly CommitmentDate
@@ -413,6 +419,8 @@ classDiagram
     }
     class Meridian_Contracts_Ledger_IIntercompanyProfileCoverageSource["IIntercompanyProfileCoverageSource"] {
     }
+    class Meridian_Contracts_Ledger_IIntercompanySettlementStore["IIntercompanySettlementStore"] {
+    }
     class Meridian_Contracts_Ledger_ILedgerBookService["ILedgerBookService"] {
     }
     class Meridian_Contracts_Ledger_ILedgerEventAuditVerifier["ILedgerEventAuditVerifier"] {
@@ -483,18 +491,6 @@ classDiagram
         +IReadOnlyList~string~ ReceivableAccountNodeIds
         +IntercompanyAccountRoleDto Role
     }
-    class Meridian_Contracts_Ledger_IntercompanyAccrualPrincipalMovementDto["IntercompanyAccrualPrincipalMovementDto"] {
-        +DateOnly EffectiveDate
-        +Guid JournalEntryId
-        +decimal SignedAmount
-    }
-    class Meridian_Contracts_Ledger_IntercompanyAccrualProposalDto["IntercompanyAccrualProposalDto"] {
-        +IntercompanyAccrualPreviewDto Computation
-        +IReadOnlyList~string~ Diagnostics
-        +ManualJournalEntryDraftDto? Draft
-        +IntercompanyAccrualEvidenceDto? Evidence
-        +string? EvidenceDigest
-    }
     Meridian_Contracts_Ledger_DepreciationPreviewDto --> Meridian_Contracts_Ledger_DepreciationPreviewRunDto
     Meridian_Contracts_Ledger_DepreciationPreviewRunDto --> Meridian_Contracts_Ledger_DepreciationPreviewAssetDto
     Meridian_Contracts_Ledger_ExternalGlExportPackageDto --> Meridian_Contracts_Ledger_ExternalGlExportCertificationDto
@@ -522,5 +518,3 @@ classDiagram
     Meridian_Contracts_Ledger_IntercompanyAccrualEvidenceDto --> Meridian_Contracts_Ledger_IntercompanyAccrualCompoundingEvidenceDto
     Meridian_Contracts_Ledger_IntercompanyAccrualEvidenceDto --> Meridian_Contracts_Ledger_IntercompanyAccrualPrincipalEvidenceDto
     Meridian_Contracts_Ledger_IntercompanyAccrualPrincipalEvidenceDto --> Meridian_Contracts_Ledger_IntercompanyAccountRoleDto
-    Meridian_Contracts_Ledger_IntercompanyAccrualPrincipalEvidenceDto --> Meridian_Contracts_Ledger_IntercompanyAccrualPrincipalMovementDto
-    Meridian_Contracts_Ledger_IntercompanyAccrualProposalDto --> Meridian_Contracts_Ledger_IntercompanyAccrualEvidenceDto
