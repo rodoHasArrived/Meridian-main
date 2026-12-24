@@ -1364,6 +1364,8 @@ export interface StrategyBuilderWalkForwardEvidence {
   testDays: number;
   stepDays: number;
   anchoredTraining: boolean;
+  /** Days left unused between each training period and its test period; omitted when zero. */
+  embargoDays?: number;
   objective: StrategyBuilderObjective;
   parameters: StrategyBuilderParameterRange[];
   windows: number;
