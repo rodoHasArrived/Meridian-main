@@ -861,6 +861,7 @@ describe("explicit Meridian development modes", () => {
     ["GET", WORKSTATION_API_ENDPOINTS.session],
     ["GET", WORKSTATION_API_ENDPOINTS.firstRunStatus],
     ["GET", "/api/demo/mode"],
+    ["GET", "/api/auth/me"],
     ["HEAD", WORKSTATION_API_ENDPOINTS.session],
     ["POST", QUANT_API_ENDPOINTS.parameters]
   ])("serves supported %s fixtures without probing even an available backend", async (method, url) => {
@@ -876,6 +877,16 @@ describe("explicit Meridian development modes", () => {
     if (method === "HEAD") expect(response.body).toBe("");
     else expect(JSON.parse(response.body)).toBeDefined();
     expect(isAvailable).not.toHaveBeenCalled();
+  });
+
+  it("never answers who is signed in for a session that has a host", async () => {
+    const isAvailable = vi.fn(async () => false);
+    const bypass = createMeridianApiFallbackBypass("http://localhost:8080", { isAvailable }, "backend-connected");
+    const response = new FakeResponse();
+    const request = { method: "GET", url: "/api/auth/me" } as IncomingMessage;
+
+    expect(await bypass(request, response as unknown as ServerResponse, {} as ProxyOptions)).toBeUndefined();
+    expect(response.writableEnded).toBe(false);
   });
 
   it.each([
