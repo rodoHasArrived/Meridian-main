@@ -41,7 +41,7 @@ internal sealed partial class BankJournalReviewAdapter
         var entity = accrual.Dimensions?.EntityId ??
             (book?.FundStructureNodeKind == FundStructureNodeKindDto.Entity ? book.FundStructureNodeId.ToString("D") : null);
         return new(null, entity, ManualJournalEntryTypeDto.General, null, LedgerDimensionMapper.ToDto(accrual.Dimensions),
-            accrual.Account.FinancialAccountId, $"Payment of accrual {accrual.JournalEntryId:D}")
+            accrual.Account.FinancialAccountId, FormattableString.Invariant($"Payment of {accrual.Description} (accrued {accrual.AccruedOn:yyyy-MM-dd})"))
         { Payable = new(accrual.JournalEntryId, option.OffsetAccountPath, accrual.Account.FinancialAccountId) };
     }
 }

@@ -26,6 +26,7 @@ public sealed partial class BankJournalDraftTests
 
         draft.ValidationIssues.Should().BeEmpty();
         draft.EntryType.Should().Be(ManualJournalEntryTypeDto.General);
+        draft.Memo.Should().StartWith($"Payment of Audit fee April (accrued {s.H.Booking.AddDays(-40):yyyy-MM-dd}). ");
         draft.BankMovement!.Payable!.AccrualJournalEntryId.Should().Be(accrual);
         draft.Lines.Select(line => (line.Side, line.Amount, line.AccountPath, line.LedgerAccountFinancialAccountId)).Should().Equal(
             (AccountingTemplateLineSideDto.Debit, 40m, "Liabilities:Accrued expenses", "fund"),
