@@ -110,6 +110,7 @@ export type * from "./types/strategy-builder-fundamentals.types";
 export type * from "./types/strategy-builder.types";
 export type * from "./types/strategy-builder-placebo.types";
 export type * from "./types/strategy-builder-trials.types";
+export type * from "./types/strategy-builder-sweep-experiments.types";
 export type * from "./types/research-working-sets.types";
 export type * from "./types/strategy-lifecycle";
 export type * from "./types/investment-thesis";

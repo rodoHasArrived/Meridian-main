@@ -552,7 +552,7 @@ public sealed partial class StrategyBuilderResearchService(StrategyBuilderBackte
         if (StrategyBuilderEconomicEvidence.QualificationGap(definition, response.EconomicInputs) is { } gap)
             return new StrategyBuilderResearchRun(parameters, Error: gap);
 
-        return Score(parameters, response, summary, objective) with { WorkingSet = response.WorkingSet };
+        return Score(parameters, response, summary, objective) with { WorkingSet = response.WorkingSet, DataSources = response.DataSources };
     }
 
     /// <summary>Turns one finished backtest into a study row scored by <paramref name="objective"/>.</summary>

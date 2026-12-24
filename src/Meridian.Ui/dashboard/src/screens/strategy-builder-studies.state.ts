@@ -301,6 +301,8 @@ export function useStrategyBuilderStudies(builder: BuilderSeam) {
 
   return {
     trialCount,
+    /** The saved definition sweeps are counted and kept for; null while the definition is unsaved. */
+    countedDefinitionId,
     walkScope: {
       from: backtestForm.from, to: backtestForm.to, sealed: Boolean(backtestForm.workingSetId?.trim()),
       hasRules: definition.rules.length > 0

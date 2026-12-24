@@ -734,6 +734,8 @@ export interface StrategyBuilderSweepResponse {
   stability?: StrategyBuilderParameterStability | null;
   /** Null when the study did not run, or from a server that does not measure it. */
   overfitting?: StrategyBuilderOverfittingEvidence | null;
+  /** The retained experiment a counted sweep was kept as; absent when it was not kept. */
+  experimentId?: string | null;
 }
 
 export interface StrategyBuilderWalkForwardRequest {

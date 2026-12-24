@@ -59,6 +59,8 @@ namespace Meridian.Backtesting.StrategyBuilder;
 [JsonSerializable(typeof(StrategyBuilderDividendImportResult))]
 [JsonSerializable(typeof(StrategyBuilderTrialLedgerFile))]
 [JsonSerializable(typeof(StrategyBuilderTrialSummary))]
+[JsonSerializable(typeof(StrategyBuilderSweepExperiment))]
+[JsonSerializable(typeof(StrategyBuilderSweepExperimentList))]
 [JsonSerializable(typeof(StrategyBuilderThesis))]
 [JsonSerializable(typeof(StrategyBuilderThesisRevision))]
 [JsonSerializable(typeof(StrategyBuilderEvidenceRecord))]

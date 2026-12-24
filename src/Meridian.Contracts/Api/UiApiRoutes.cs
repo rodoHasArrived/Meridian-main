@@ -1524,6 +1524,8 @@ public static class UiApiRoutes
     public const string WorkstationStrategyBuilderTrials = "/api/workstation/strategy/builder/definitions/{definitionId}/research/trials";
     public const string WorkstationStrategyBuilderTrialBacktest = "/api/workstation/strategy/builder/definitions/{definitionId}/research/trials/backtest";
     public const string WorkstationStrategyBuilderTrialSweep = "/api/workstation/strategy/builder/definitions/{definitionId}/research/trials/sweep";
+    public const string WorkstationStrategyBuilderSweepExperiments = "/api/workstation/strategy/builder/definitions/{definitionId}/research/sweeps";
+    public const string WorkstationStrategyBuilderSweepExperimentById = "/api/workstation/strategy/builder/definitions/{definitionId}/research/sweeps/{experimentId}";
 
     public const string WorkstationStrategyBacktestSupport = "/api/workstation/strategy/backtest-support";
 
