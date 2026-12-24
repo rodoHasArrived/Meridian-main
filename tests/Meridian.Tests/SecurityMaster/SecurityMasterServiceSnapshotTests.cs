@@ -19,8 +19,7 @@ public sealed partial class SecurityMasterServiceSnapshotTests
         var store = CreateDurableProjectionStore();
         var options = new SecurityMasterOptions
         {
-            SnapshotIntervalVersions = 50,
-            ResolveInactiveByDefault = true
+            SnapshotIntervalVersions = 50
         };
         var rebuilder = new SecurityMasterAggregateRebuilder(eventStore, snapshotStore);
         var service = new SecurityMasterService(
@@ -74,8 +73,7 @@ public sealed partial class SecurityMasterServiceSnapshotTests
         var conflictService = Substitute.For<ISecurityMasterConflictService>();
         var options = new SecurityMasterOptions
         {
-            SnapshotIntervalVersions = 50,
-            ResolveInactiveByDefault = true
+            SnapshotIntervalVersions = 50
         };
         var rebuilder = new SecurityMasterAggregateRebuilder(eventStore, snapshotStore);
         var service = new SecurityMasterService(
@@ -131,8 +129,7 @@ public sealed partial class SecurityMasterServiceSnapshotTests
         var store = CreateDurableProjectionStore();
         var options = new SecurityMasterOptions
         {
-            SnapshotIntervalVersions = 50,
-            ResolveInactiveByDefault = true
+            SnapshotIntervalVersions = 50
         };
         var rebuilder = new SecurityMasterAggregateRebuilder(eventStore, snapshotStore);
 
@@ -220,8 +217,7 @@ public sealed partial class SecurityMasterServiceSnapshotTests
         var store = CreateDurableProjectionStore();
         var options = new SecurityMasterOptions
         {
-            SnapshotIntervalVersions = 50,
-            ResolveInactiveByDefault = true
+            SnapshotIntervalVersions = 50
         };
         var rebuilder = new SecurityMasterAggregateRebuilder(eventStore, snapshotStore);
 
@@ -1814,8 +1810,7 @@ public sealed partial class SecurityMasterServiceSnapshotTests
         var store = CreateDurableProjectionStore();
         var options = new SecurityMasterOptions
         {
-            SnapshotIntervalVersions = 50,
-            ResolveInactiveByDefault = true
+            SnapshotIntervalVersions = 50
         };
         var rebuilder = new SecurityMasterAggregateRebuilder(eventStore, snapshotStore);
 
@@ -1849,8 +1844,7 @@ public sealed partial class SecurityMasterServiceSnapshotTests
         var store = CreateDurableProjectionStore();
         var options = new SecurityMasterOptions
         {
-            SnapshotIntervalVersions = 50,
-            ResolveInactiveByDefault = true
+            SnapshotIntervalVersions = 50
         };
         var rebuilder = new SecurityMasterAggregateRebuilder(eventStore, snapshotStore);
 
@@ -1920,8 +1914,7 @@ public sealed partial class SecurityMasterServiceSnapshotTests
         var store = CreateDurableProjectionStore();
         var options = new SecurityMasterOptions
         {
-            SnapshotIntervalVersions = 50,
-            ResolveInactiveByDefault = true
+            SnapshotIntervalVersions = 50
         };
         var rebuilder = new SecurityMasterAggregateRebuilder(eventStore, snapshotStore);
 
@@ -1964,8 +1957,7 @@ public sealed partial class SecurityMasterServiceSnapshotTests
         var store = CreateDurableProjectionStore();
         var options = new SecurityMasterOptions
         {
-            SnapshotIntervalVersions = 50,
-            ResolveInactiveByDefault = true
+            SnapshotIntervalVersions = 50
         };
         var rebuilder = new SecurityMasterAggregateRebuilder(eventStore, snapshotStore);
 
@@ -2018,8 +2010,7 @@ public sealed partial class SecurityMasterServiceSnapshotTests
         var store = CreateDurableProjectionStore();
         var options = new SecurityMasterOptions
         {
-            SnapshotIntervalVersions = 50,
-            ResolveInactiveByDefault = true
+            SnapshotIntervalVersions = 50
         };
         var rebuilder = new SecurityMasterAggregateRebuilder(eventStore, snapshotStore);
 
@@ -2123,8 +2114,7 @@ public sealed partial class SecurityMasterServiceSnapshotTests
         var store = CreateDurableProjectionStore();
         var options = new SecurityMasterOptions
         {
-            SnapshotIntervalVersions = 50,
-            ResolveInactiveByDefault = true
+            SnapshotIntervalVersions = 50
         };
         var rebuilder = new SecurityMasterAggregateRebuilder(eventStore, snapshotStore);
         var service = new SecurityMasterService(
@@ -2178,8 +2168,7 @@ public sealed partial class SecurityMasterServiceSnapshotTests
         var store = CreateDurableProjectionStore();
         var options = new SecurityMasterOptions
         {
-            SnapshotIntervalVersions = 50,
-            ResolveInactiveByDefault = true
+            SnapshotIntervalVersions = 50
         };
         var rebuilder = new SecurityMasterAggregateRebuilder(eventStore, snapshotStore);
         var service = new SecurityMasterService(
@@ -2232,8 +2221,7 @@ public sealed partial class SecurityMasterServiceSnapshotTests
         var store = CreateDurableProjectionStore();
         var options = new SecurityMasterOptions
         {
-            SnapshotIntervalVersions = 50,
-            ResolveInactiveByDefault = true
+            SnapshotIntervalVersions = 50
         };
         var rebuilder = new SecurityMasterAggregateRebuilder(eventStore, snapshotStore);
         var service = new SecurityMasterService(
@@ -2300,8 +2288,7 @@ public sealed partial class SecurityMasterServiceSnapshotTests
         var store = CreateDurableProjectionStore();
         var options = new SecurityMasterOptions
         {
-            SnapshotIntervalVersions = 50,
-            ResolveInactiveByDefault = true
+            SnapshotIntervalVersions = 50
         };
         var rebuilder = new SecurityMasterAggregateRebuilder(eventStore, snapshotStore);
         var service = new SecurityMasterService(
@@ -2398,8 +2385,7 @@ public sealed partial class SecurityMasterServiceSnapshotTests
         var store = CreateDurableProjectionStore();
         var options = new SecurityMasterOptions
         {
-            SnapshotIntervalVersions = 50,
-            ResolveInactiveByDefault = true
+            SnapshotIntervalVersions = 50
         };
         var rebuilder = new SecurityMasterAggregateRebuilder(eventStore, snapshotStore);
 
@@ -2696,8 +2682,7 @@ public sealed partial class SecurityMasterServiceSnapshotTests
         var fieldProvenance = Substitute.For<ISecurityFieldProvenanceStore>();
         var options = new SecurityMasterOptions
         {
-            SnapshotIntervalVersions = 50,
-            ResolveInactiveByDefault = true
+            SnapshotIntervalVersions = 50
         };
         var rebuilder = new SecurityMasterAggregateRebuilder(eventStore, snapshotStore);
         var service = new SecurityMasterService(
@@ -2758,8 +2743,7 @@ public sealed partial class SecurityMasterServiceSnapshotTests
         var store = CreateDurableProjectionStore();
         var options = new SecurityMasterOptions
         {
-            SnapshotIntervalVersions = 50,
-            ResolveInactiveByDefault = true
+            SnapshotIntervalVersions = 50
         };
         var rebuilder = new SecurityMasterAggregateRebuilder(eventStore, snapshotStore);
         var service = new SecurityMasterService(
@@ -2829,8 +2813,7 @@ public sealed partial class SecurityMasterServiceSnapshotTests
         var store = CreateDurableProjectionStore();
         var options = new SecurityMasterOptions
         {
-            SnapshotIntervalVersions = 50,
-            ResolveInactiveByDefault = true
+            SnapshotIntervalVersions = 50
         };
         var rebuilder = new SecurityMasterAggregateRebuilder(eventStore, snapshotStore);
         var service = new SecurityMasterService(
@@ -2910,8 +2893,7 @@ public sealed partial class SecurityMasterServiceSnapshotTests
         var store = CreateDurableProjectionStore();
         var options = new SecurityMasterOptions
         {
-            SnapshotIntervalVersions = 50,
-            ResolveInactiveByDefault = true
+            SnapshotIntervalVersions = 50
         };
         var rebuilder = new SecurityMasterAggregateRebuilder(eventStore, snapshotStore);
         var service = new SecurityMasterService(
@@ -2985,8 +2967,7 @@ public sealed partial class SecurityMasterServiceSnapshotTests
             new SecurityMasterAggregateRebuilder(eventStore, snapshotStore),
             new SecurityMasterOptions
             {
-                SnapshotIntervalVersions = 50,
-                ResolveInactiveByDefault = true
+                SnapshotIntervalVersions = 50
             },
             NullLogger<SecurityMasterService>.Instance,
             assetProfileCatalog: Meridian.ReferenceData.SecurityMaster.StaticSecurityAssetProfileCatalog.CreateDefault());
@@ -3049,8 +3030,7 @@ public sealed partial class SecurityMasterServiceSnapshotTests
         var store = CreateDurableProjectionStore();
         var options = new SecurityMasterOptions
         {
-            SnapshotIntervalVersions = 50,
-            ResolveInactiveByDefault = true
+            SnapshotIntervalVersions = 50
         };
         var rebuilder = new SecurityMasterAggregateRebuilder(eventStore, snapshotStore);
         var service = new SecurityMasterService(
@@ -3118,8 +3098,7 @@ public sealed partial class SecurityMasterServiceSnapshotTests
         var store = CreateDurableProjectionStore();
         var options = new SecurityMasterOptions
         {
-            SnapshotIntervalVersions = 50,
-            ResolveInactiveByDefault = true
+            SnapshotIntervalVersions = 50
         };
         var rebuilder = new SecurityMasterAggregateRebuilder(eventStore, snapshotStore);
         var service = new SecurityMasterService(
@@ -3189,8 +3168,7 @@ public sealed partial class SecurityMasterServiceSnapshotTests
         var store = CreateDurableProjectionStore();
         var options = new SecurityMasterOptions
         {
-            SnapshotIntervalVersions = 50,
-            ResolveInactiveByDefault = true
+            SnapshotIntervalVersions = 50
         };
         var rebuilder = new SecurityMasterAggregateRebuilder(eventStore, snapshotStore);
         var service = new SecurityMasterService(
@@ -3293,8 +3271,7 @@ public sealed partial class SecurityMasterServiceSnapshotTests
         var store = CreateDurableProjectionStore();
         var options = new SecurityMasterOptions
         {
-            SnapshotIntervalVersions = 50,
-            ResolveInactiveByDefault = true
+            SnapshotIntervalVersions = 50
         };
         var rebuilder = new SecurityMasterAggregateRebuilder(eventStore, snapshotStore);
 
@@ -3397,8 +3374,7 @@ public sealed partial class SecurityMasterServiceSnapshotTests
         var store = CreateDurableProjectionStore();
         var options = new SecurityMasterOptions
         {
-            SnapshotIntervalVersions = 50,
-            ResolveInactiveByDefault = true
+            SnapshotIntervalVersions = 50
         };
         var rebuilder = new SecurityMasterAggregateRebuilder(eventStore, snapshotStore);
 
@@ -3497,8 +3473,7 @@ public sealed partial class SecurityMasterServiceSnapshotTests
         var store = CreateDurableProjectionStore();
         var options = new SecurityMasterOptions
         {
-            SnapshotIntervalVersions = 50,
-            ResolveInactiveByDefault = true
+            SnapshotIntervalVersions = 50
         };
         var rebuilder = new SecurityMasterAggregateRebuilder(eventStore, snapshotStore);
 
@@ -3600,8 +3575,7 @@ public sealed partial class SecurityMasterServiceSnapshotTests
         var fieldProvenance = Substitute.For<ISecurityFieldProvenanceStore>();
         var options = new SecurityMasterOptions
         {
-            SnapshotIntervalVersions = snapshotIntervalVersions,
-            ResolveInactiveByDefault = true
+            SnapshotIntervalVersions = snapshotIntervalVersions
         };
         var rebuilder = new SecurityMasterAggregateRebuilder(eventStore, snapshotStore);
 

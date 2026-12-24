@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Windows.Media;
 using Meridian.Ui.Services.Services;
+using BrushRegistry = Meridian.Wpf.Services.BrushRegistry;
 
 namespace Meridian.Wpf.ViewModels;
 
@@ -141,30 +142,23 @@ public sealed partial class QualityArchiveViewModel : BindableBase, IDisposable
         // Grey for no data
         if (!hasData)
         {
-            return MakeFrozenBrush(Colors.LightGray);
+            return BrushRegistry.Border;
         }
 
         // Green for > 90%
         if (score > 0.90)
         {
-            return MakeFrozenBrush(Color.FromRgb(34, 139, 34)); // ForestGreen
+            return BrushRegistry.Success;
         }
 
         // Amber for 70-90%
         if (score >= 0.70)
         {
-            return MakeFrozenBrush(Color.FromRgb(255, 165, 0)); // Orange
+            return BrushRegistry.Warning;
         }
 
         // Red for < 70%
-        return MakeFrozenBrush(Color.FromRgb(178, 34, 34)); // FireBrick
-    }
-
-    private static Brush MakeFrozenBrush(Color color)
-    {
-        var brush = new SolidColorBrush(color);
-        brush.Freeze();
-        return brush;
+        return BrushRegistry.Error;
     }
 
     public void Dispose()

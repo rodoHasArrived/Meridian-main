@@ -136,6 +136,37 @@ research evidence from the Strategy Builder. Its **Reproduce** action reruns it 
 characters). The host retains the manifest as evidence. Retired sets are excluded from active
 retention checks and cannot be selected for runs. Retiring an already retired set leaves it unchanged.
 
+## How a retained run records its dataset
+
+A retained backtest that reads a sealed working set includes the set's `datasetIdentity` in its
+input hash (`meridian.strategy-run-input.v7`). Two runs with the same inputs but different sealed
+data therefore have different hashes. The run store refuses a run whose hash omits its sealed
+dataset, and refuses to change or remove the identity later. Runs without a sealed dataset keep
+their existing hashes.
+
+The run list has a **Market data** column for backtests. The desktop app shows the same text in
+the selected run's context line.
+
+| Value | Meaning |
+| --- | --- |
+| **Sealed** | The input hash includes the identity of a sealed working set, or of the content-hashed snapshot that a Strategy Designer replay retains. |
+| **Mutable** | The run read stored data that can change afterwards. It is not reproducible by construction. |
+
+Paper and live runs read a feed, so the column does not apply to them. **Sealed** covers market
+data only. Security Master and corporate-action inputs have their own fingerprint in the run detail.
+
+What can record a sealed run today:
+
+- **Strategy Designer** replays are always **Sealed**.
+- **Backtest Studio** requests that name a working set are **Sealed**. The host records the identity
+  when the run starts. If the engine's result does not report the same identity, the run ends as
+  failed. No workstation screen sends these requests yet.
+- **Quant Lab** scripts cannot select a working set, so their runs are **Mutable**.
+- **Strategy Builder** keeps its own evidence, described above, and does not add to the run list.
+
+A run started on a sealed set that did not complete shows the set it was started on. Only a
+completed run shows that the engine verified it.
+
 ## What this establishes
 
 Verification shows that the requested files matched their recorded hashes at check time.

@@ -37,7 +37,7 @@ public sealed partial class PostgresDirectLendingCommandServiceTests
         else
         {
             var action = () => fixture.Service.RestructureLoanAsync(fixture.LoanId, request, fixture.Metadata);
-            (await action.Should().ThrowAsync<PostgresException>()).Which.Should().BeSameAs(failure);
+            await AssertUnresolvedRaceAsync(action, failure);
         }
         fixture.SaveCount.Should().Be(1);
     }
@@ -90,7 +90,7 @@ public sealed partial class PostgresDirectLendingCommandServiceTests
     [Theory]
     [InlineData("40001", null)]
     [InlineData("23505", "ux_loan_event_command_id")]
-    public async Task LifecycleCommand_PostgresRaceWithoutCommittedReceipt_PropagatesOriginalFailure(string sqlState, string? constraint)
+    public async Task LifecycleCommand_PostgresRaceWithoutCommittedReceipt_SavesNothingAndReportsTheRace(string sqlState, string? constraint)
     {
         var fixture = new LifecycleRetryFixture();
         var failure = LifecyclePostgresFailure(sqlState, constraint);
@@ -101,10 +101,21 @@ public sealed partial class PostgresDirectLendingCommandServiceTests
             new AssessFeeRequest("Admin", 5m, fixture.Date, null),
             new DirectLendingCommandMetadataDto(Guid.NewGuid(), null, null, "synthetic-race", false));
 
-        (await action.Should().ThrowAsync<PostgresException>()).Which.Should().BeSameAs(failure);
+        await AssertUnresolvedRaceAsync(action, failure);
         fixture.SaveAttempts.Should().Be(1);
         fixture.CommittedJournalWrites.Should().BeEmpty();
         JsonSerializer.Serialize(fixture.History).Should().Be(retained);
+    }
+
+    // A serialization rollback means another request changed the loan first: a conflict the caller can
+    // retry, not a database fault. A command-id violation without its receipt stays the original failure.
+    private static async Task AssertUnresolvedRaceAsync<T>(Func<Task<T>> action, PostgresException failure)
+    {
+        if (failure.SqlState == PostgresErrorCodes.SerializationFailure)
+            (await action.Should().ThrowAsync<DirectLendingCommandException>())
+                .Which.Error.Code.Should().Be(DirectLendingErrorCode.ConcurrencyConflict);
+        else
+            (await action.Should().ThrowAsync<PostgresException>()).Which.Should().BeSameAs(failure);
     }
 
     [Theory]

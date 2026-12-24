@@ -64,6 +64,41 @@ public sealed class SecurityMasterDataQualityServiceTests
     }
 
     [Fact]
+    public async Task RunQualityChecksAsync_ReportsAnUnreadableSchedule_AndFinishesTheScan()
+    {
+        var (sut, store) = BuildSut();
+        SecurityProjectionRecord Pool(object terms) => MakeSecurity(Guid.NewGuid(), "StructuredCredit", currency: "USD", terms);
+        var unreadable = Pool(new { tranche = "A-1", legs = new object[] { 7 } });
+        var incomplete = Pool(new { tranche = "A-1", originalFace = 1_000_000m, maturity = "2091-06-15", dayCount = "30/360" });
+        store.LoadActiveAsync(Arg.Any<CancellationToken>()).Returns(new[] { unreadable, incomplete });
+
+        var report = await sut.RunQualityChecksAsync();
+
+        report.Violations.Where(v => v.RuleId.StartsWith("SC", StringComparison.Ordinal))
+            .Select(v => (v.SecurityId, v.RuleId)).Should().BeEquivalentTo(new[]
+            {
+                (unreadable.SecurityId, "SC003"),
+                (incomplete.SecurityId, "SC001")
+            });
+        report.Violations.Single(v => v.RuleId == "SC003").Message.Should().Contain("legs[0]");
+    }
+
+    [Fact]
+    public void AStoredMalformedLeg_DoesNotBlockTheAmendmentThatRepairsIt()
+    {
+        var stored = MakeSecurity(Guid.NewGuid(), "Swap", "USD",
+            new { maturityDate = "2030-01-01", legs = new[] { new { legId = "fixed", notional = 0m } } });
+        var repaired = stored with
+        {
+            AssetSpecificTerms = JsonSerializer.SerializeToElement(
+                new { maturityDate = "2031-01-01", legs = new[] { new { legId = "fixed", notional = 5m } } })
+        };
+
+        SecurityMasterConflictDetection.ChangedGovernedFieldPaths(stored, repaired)
+            .Should().Contain("EconomicTerms.maturityDate");
+    }
+
+    [Fact]
     public async Task RunQualityChecksAsync_ReportsListingIdentityInconsistencies_AndNothingForAConsistentRecord()
     {
         var (sut, store) = BuildSut();

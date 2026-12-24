@@ -151,8 +151,9 @@ decision price but does have a decision.
   `order-book`, `order-fill`, `order-terminated` or `day-end`.
 - `decisionId` is derived from the run ID, `activationId` and `sequence`. A restarted run keeps
   its run ID and counts from one again; the activation keeps the two apart.
-- `data` is present for a market event: the provider, its sequence number, and a SHA-256 of the
-  exact observation the strategy was handed. If the stored copy of that observation hashes to
+- `data` is present for a market event: the provider, its sequence number (absent when the provider
+  sent none), and a SHA-256 of the exact observation the strategy was handed. The hash leaves out the
+  canonical trade conditions that storage may add later. If the stored copy of that observation hashes to
   another value, what is stored now is not what the strategy saw. Meridian records the hash; it
   does not yet compare it with stored data.
 

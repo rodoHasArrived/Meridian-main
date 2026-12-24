@@ -226,8 +226,7 @@ public sealed class SecurityMasterPreferredEquityAmendmentTests
     {
         var options = new SecurityMasterOptions
         {
-            SnapshotIntervalVersions = 50,
-            ResolveInactiveByDefault = true
+            SnapshotIntervalVersions = 50
         };
         var rebuilder = new SecurityMasterAggregateRebuilder(eventStore, snapshotStore);
         return new SecurityMasterService(
