@@ -327,7 +327,7 @@ See [`docs/ai/claude/CLAUDE.testing.md`](../../../../docs/ai/claude/CLAUDE.testi
 current roster and conventions.
 
 ### Test Conventions
-- Framework: xUnit (C#), expecto or xUnit (F#)
+- Framework: xUnit (C# and F#)
 - Naming: `MethodUnderTest_Scenario_ExpectedBehavior`
 - Structure: Arrange-Act-Assert
 - Async: `async Task` (never `async void`)

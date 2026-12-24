@@ -17,6 +17,7 @@ using Meridian.Ui.Services.Services;
 using Meridian.Wpf.Features;
 using Meridian.Wpf.Models;
 using WpfServices = Meridian.Wpf.Services;
+using BrushRegistry = Meridian.Wpf.Services.BrushRegistry;
 
 namespace Meridian.Wpf.ViewModels;
 
@@ -37,17 +38,17 @@ public sealed partial class SettingsViewModel : BindableBase
 
     private string _configPath = string.Empty;
     private string _configStatusText = "Valid";
-    private SolidColorBrush _configStatusDot = new(Color.FromRgb(63, 185, 80));
+    private SolidColorBrush _configStatusDot = BrushRegistry.Success;
     private string _collectorStatusText = "Checking…";
-    private SolidColorBrush _collectorStatusDot = new(Color.FromRgb(139, 148, 158));
+    private SolidColorBrush _collectorStatusDot = BrushRegistry.MutedText;
     private string _credentialsStatusText = string.Empty;
-    private SolidColorBrush _credentialsStatusDot = new(Color.FromRgb(63, 185, 80));
+    private SolidColorBrush _credentialsStatusDot = BrushRegistry.Success;
     private string _lastAuthText = "Never";
     private string _lastSyncText = "Checking…";
     private string _storagePreviewText = string.Empty;
     private string _storageSizeEstimateText = string.Empty;
     private string _connectionTestResult = string.Empty;
-    private SolidColorBrush _connectionTestBrush = new(Color.FromRgb(139, 148, 158));
+    private SolidColorBrush _connectionTestBrush = BrushRegistry.MutedText;
     private bool _loadingDesktopPreferences;
     private bool _isConfigValid = true;
     private bool _hasUnsavedChanges;
@@ -455,11 +456,11 @@ public sealed partial class SettingsViewModel : BindableBase
             StatusMessage = DescribeCredentialStatus(s),
             StatusBrush = s.State switch
             {
-                CredentialState.Configured => new SolidColorBrush(Color.FromRgb(63, 185, 80)),
-                CredentialState.Partial => new SolidColorBrush(Color.FromRgb(210, 153, 34)),
-                CredentialState.Missing => new SolidColorBrush(Color.FromRgb(248, 81, 73)),
-                CredentialState.NotRequired => new SolidColorBrush(Color.FromRgb(63, 185, 80)),
-                _ => new SolidColorBrush(Color.FromRgb(139, 148, 158)),
+                CredentialState.Configured => BrushRegistry.Success,
+                CredentialState.Partial => BrushRegistry.Warning,
+                CredentialState.Missing => BrushRegistry.Error,
+                CredentialState.NotRequired => BrushRegistry.Success,
+                _ => BrushRegistry.MutedText,
             },
             ConfigureVisibility = s.State is CredentialState.Missing or CredentialState.Partial
                 ? Visibility.Visible
@@ -470,9 +471,9 @@ public sealed partial class SettingsViewModel : BindableBase
         CredentialsStatusText = summary.Text;
         CredentialsStatusDot = summary.Tone switch
         {
-            CredentialSummaryTone.Healthy => new SolidColorBrush(Color.FromRgb(63, 185, 80)),
-            CredentialSummaryTone.Attention => new SolidColorBrush(Color.FromRgb(210, 153, 34)),
-            _ => new SolidColorBrush(Color.FromRgb(139, 148, 158)),
+            CredentialSummaryTone.Healthy => BrushRegistry.Success,
+            CredentialSummaryTone.Attention => BrushRegistry.Warning,
+            _ => BrushRegistry.MutedText,
         };
         LastAuthText = summary.LastVerifiedAt is { } verifiedAt
             ? verifiedAt.ToLocalTime().ToString("g", System.Globalization.CultureInfo.CurrentCulture)
@@ -626,10 +627,10 @@ public sealed partial class SettingsViewModel : BindableBase
         CollectorStatusText = description.CollectorText;
         CollectorStatusDot = description.Tone switch
         {
-            SystemStatusTone.Healthy => new SolidColorBrush(Color.FromRgb(63, 185, 80)),
-            SystemStatusTone.Attention => new SolidColorBrush(Color.FromRgb(210, 153, 34)),
-            SystemStatusTone.Failed => new SolidColorBrush(Color.FromRgb(248, 81, 73)),
-            _ => new SolidColorBrush(Color.FromRgb(139, 148, 158)),
+            SystemStatusTone.Healthy => BrushRegistry.Success,
+            SystemStatusTone.Attention => BrushRegistry.Warning,
+            SystemStatusTone.Failed => BrushRegistry.Error,
+            _ => BrushRegistry.MutedText,
         };
         LastSyncText = description.LastSyncText;
     }
@@ -718,7 +719,7 @@ public sealed partial class SettingsViewModel : BindableBase
         catch (Exception ex)
         {
             ConfigStatusText = "Error";
-            ConfigStatusDot = new SolidColorBrush(Color.FromRgb(248, 81, 73));
+            ConfigStatusDot = BrushRegistry.Error;
             _notificationService.ShowNotification("Reload Failed", ex.Message, NotificationType.Error);
         }
     }
@@ -807,7 +808,7 @@ public sealed partial class SettingsViewModel : BindableBase
         IsConfigValid = result.IsValid;
         ConfigValidationErrors = string.Join(Environment.NewLine, result.Errors);
         ConfigStatusText = result.IsValid ? "Valid" : "Invalid";
-        ConfigStatusDot = result.IsValid ? new SolidColorBrush(Color.FromRgb(63, 185, 80)) : new SolidColorBrush(Color.FromRgb(248, 81, 73));
+        ConfigStatusDot = result.IsValid ? BrushRegistry.Success : BrushRegistry.Error;
         SaveConfigCommand.NotifyCanExecuteChanged();
         ApplyConfigCommand.NotifyCanExecuteChanged();
         return result;
@@ -852,7 +853,7 @@ public sealed partial class SettingsViewModel : BindableBase
     private async Task TestConnectionAsync(CancellationToken ct = default)
     {
         ConnectionTestResult = "Testing...";
-        ConnectionTestBrush = new SolidColorBrush(Color.FromRgb(139, 148, 158));
+        ConnectionTestBrush = BrushRegistry.MutedText;
 
         try
         {
@@ -862,18 +863,18 @@ public sealed partial class SettingsViewModel : BindableBase
             if (status != null)
             {
                 ConnectionTestResult = "Connected";
-                ConnectionTestBrush = new SolidColorBrush(Color.FromRgb(63, 185, 80));
+                ConnectionTestBrush = BrushRegistry.Success;
             }
             else
             {
                 ConnectionTestResult = "Failed";
-                ConnectionTestBrush = new SolidColorBrush(Color.FromRgb(248, 81, 73));
+                ConnectionTestBrush = BrushRegistry.Error;
             }
         }
         catch (Exception ex) when (ex is HttpRequestException or TimeoutException or TaskCanceledException)
         {
             ConnectionTestResult = "Error";
-            ConnectionTestBrush = new SolidColorBrush(Color.FromRgb(248, 81, 73));
+            ConnectionTestBrush = BrushRegistry.Error;
         }
     }
 

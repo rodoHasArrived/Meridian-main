@@ -58,7 +58,7 @@ Use these when referencing specific abstractions in ideas. File paths are relati
 | Period reopen evidence | `PeriodReopenEvidence` | `src/Meridian.Ledger/PeriodReopenEvidence.cs` |
 | Period lock reader | `ILedgerPeriodLockReader` | `src/Meridian.Application/SecurityMaster/ILedgerPeriodLockReader.cs` |
 | Close management | `AccountingCloseManagementService` | `src/Meridian.FinancialOperations/AccountingClose/AccountingCloseManagementService.cs` |
-| Close posting workbench | `AccountingClosePostingWorkbench` | `src/Meridian.FinancialOperations/AccountingClose/AccountingClosePostingWorkbench.cs` |
+| Close posting workbench | `IAccountingClosePostingWorkbench` | `src/Meridian.FinancialOperations/AccountingClose/AccountingClosePostingWorkbench.cs` |
 | Accounting report package | `AccountingReportPackageService` | `src/Meridian.FinancialOperations/AccountingClose/AccountingReportPackageService.cs` |
 | Approval policy matrix | `OperationsApprovalPolicyMatrixService` | `src/Meridian.FinancialOperations/OperationsContinuity/OperationsApprovalPolicyMatrixService.cs` |
 | Asset accounting event spine | `AssetAccountingEventSpineService` | `src/Meridian.FinancialOperations/Ledger/AssetAccountingEventSpineService.cs` |
@@ -84,7 +84,7 @@ Use these when referencing specific abstractions in ideas. File paths are relati
 | Proof chain builder | `EvidenceProofChainBuilder` | `src/Meridian.Ui.Shared/Evidence/EvidenceProofChainBuilder.cs` |
 | Evidence packet validation | `EvidencePacketValidationService` | `src/Meridian.Ui.Shared/Evidence/EvidencePacketValidationService.cs` |
 | Evidence artifact store | `FileEvidenceArtifactStore` | `src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs` |
-| Document field extraction | `EvidenceDocumentExtraction` | `src/Meridian.Ui.Shared/Evidence/EvidenceDocumentExtraction.cs` |
+| Document field extraction | `IEvidenceDocumentExtractor` | `src/Meridian.Ui.Shared/Evidence/EvidenceDocumentExtraction.cs` |
 | Evidence templates | `EvidenceTemplateRegistry` | `src/Meridian.Ui.Shared/Evidence/EvidenceTemplateRegistry.cs` |
 | Amount-level provenance | `LedgerAmountProvenanceService` | `src/Meridian.Ui.Shared/Services/LedgerAmountProvenanceService.cs` |
 | Hash-chained audit | `AuditChainService` | `src/Meridian.Storage/Services/AuditChainService.cs` |
@@ -99,7 +99,7 @@ Use these when referencing specific abstractions in ideas. File paths are relati
 | Snapshot diff | `ReportSnapshotDiffEngine` | `src/Meridian.Reporting/ReportSnapshotDiffEngine.cs` |
 | Certified snapshot | `CertifiedReportingSnapshotBuilder` | `src/Meridian.Reporting/CertifiedReportingSnapshotBuilder.cs` |
 | NAV attribution | `NavAttributionService` | `src/Meridian.Reporting/NavAttributionService.cs` |
-| Partners-capital projection | `PartnersCapitalProjection` | `src/Meridian.Reporting/PartnersCapitalProjection.cs` |
+| Partners-capital projection | `CertifiedPartnersCapitalProjection` | `src/Meridian.Reporting/PartnersCapitalProjection.cs` |
 | Report pack builder | `LedgerReportPackBuilder` | `src/Meridian.Ledger/LedgerReportPackBuilder.cs` |
 | Report pack signature | `LedgerReportPackSignature` | `src/Meridian.Ledger/LedgerReportPackSignature.cs` |
 | Report pack delivery | `ReportPackDeliveryService` | `src/Meridian.Ui.Shared/Services/ReportPackDeliveryService.cs` |

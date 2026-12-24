@@ -67,6 +67,12 @@ public sealed class StrategyRunToolsTests
         (await Assert.ThrowsAsync<ArgumentException>(() => tools.ListStrategyRunsAsync(mode: "Paper,Simulated")))
             .Message.Should().Contain("Backtest, Paper, Live");
         await Assert.ThrowsAsync<ArgumentException>(() => tools.ListStrategyRunsAsync(status: "Done"));
+        // Separators with no mode between them would otherwise send no filter at all.
+        (await Assert.ThrowsAsync<ArgumentException>(() => tools.ListStrategyRunsAsync(mode: ",")))
+            .Message.Should().Contain("Backtest");
+        await Assert.ThrowsAsync<ArgumentException>(() => tools.ListStrategyRunsAsync(mode: " , "));
+        await Assert.ThrowsAsync<ArgumentException>(() => tools.GetStrategyRunDeploymentDraftsAsync(" .."));
+        await Assert.ThrowsAsync<ArgumentException>(() => tools.GetStrategyDeploymentDraftAsync(".. "));
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => tools.ListStrategyRunsAsync(limit: 0));
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => tools.ListStrategyRunsAsync(limit: 501));
         await Assert.ThrowsAsync<ArgumentException>(() => tools.CompareRunWithResearchAsync("../other"));

@@ -845,8 +845,13 @@ export interface StrategyRunSummaryApiRecord {
   strategyVersionSha256?: string | null;
   dataProvenanceToken?: string | null;
   fundAccountId?: string | null;
+  reproducibility?: StrategyRunReproducibility | null;
+  datasetIdentity?: string | null;
 }
+/** "sealed" when the input hash fixes the market data a backtest read; absent for paper and live runs. */
+export type StrategyRunReproducibility = "sealed" | "mutable";
 export interface StrategyRunRecord {
+  reproducibility?: StrategyRunReproducibility | null;
   searchText?: string | null;
   maxDrawdown?: number | null;
   trendValues?: number[] | null;
@@ -898,7 +903,7 @@ export interface PromotionEvaluationResult {
   walkForwardEvidence?: StrategyRunWalkForwardEvidence | null;
   /** Facts to weigh before approving. None changes eligibility. */
   disclosures?: PromotionDisclosure[] | null;
-  /** The figures behind the selection disclosure of a backtest. */
+  /** The figures behind the selection disclosure; for a paper run, of the backtest it was promoted from. */
   selection?: PromotionSelectionAssessment | null;
   /** The items an approval must confirm, in review order. */
   checklistItems?: string[] | null;
@@ -920,6 +925,8 @@ export interface PromotionDisclosure {
 
 /** Ratios are annualized; the probability runs from 0 to 1. */
 export interface PromotionSelectionAssessment {
+  /** Probability that the true ratio is above zero, before allowing for other variants. */
+  probabilisticSharpeRatio?: number | null;
   trialCount: number;
   rawSharpeRatio: number;
   expectedMaximumSharpeRatio?: number | null;

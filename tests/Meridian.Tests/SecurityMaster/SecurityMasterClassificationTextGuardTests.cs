@@ -97,7 +97,7 @@ public sealed class SecurityMasterClassificationTextGuardTests
             .Returns(Task.CompletedTask);
         store.GetProjectionAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(_ => stored);
         var rebuilder = new SecurityMasterAggregateRebuilder(eventStore, snapshotStore);
-        var options = new SecurityMasterOptions { SnapshotIntervalVersions = 50, ResolveInactiveByDefault = true };
+        var options = new SecurityMasterOptions { SnapshotIntervalVersions = 50 };
         return (new SecurityMasterService(eventStore, snapshotStore, store, rebuilder, options, NullLogger<SecurityMasterService>.Instance), eventStore);
     }
 

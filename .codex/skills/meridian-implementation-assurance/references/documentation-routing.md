@@ -36,8 +36,9 @@ specific existing document. Create a new document only when no existing home cov
   - Use for durable architecture decisions and trade-offs that should be tracked as ADRs.
 - `docs/generated/`
   - Use for generated outputs only. Do not hand-author unless the repo workflow explicitly says to.
-- `docs/evaluations/`
-  - Use for analysis documents, assessments, test/eval reports, and option comparisons.
+- `docs/engineering/`
+  - Use for analysis documents, assessments, test/eval reports, and option comparisons. The former
+    `docs/evaluations/` lane was removed; do not recreate it.
 - Legacy linked areas such as `docs/development/` and `docs/status/` may still contain active
   linked material. `docs/operations/` and `docs/developer/` are retired; do not recreate them. Update an existing legacy doc in place
   when it is the canonical linked home for the topic, but route new operator-facing docs to

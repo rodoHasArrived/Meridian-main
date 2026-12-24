@@ -11,7 +11,8 @@ ROUTES = {
     "adr": "docs/adr/",
     "reference": "docs/reference/",
     "generated": "docs/generated/",
-    "evaluation": "docs/evaluations/",
+    # docs/evaluations/ was removed; assessments and reviews live in docs/engineering/.
+    "evaluation": "docs/engineering/",
     "ai": "docs/ai/",
 }
 

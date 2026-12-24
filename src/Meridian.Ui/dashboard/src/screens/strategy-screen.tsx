@@ -320,6 +320,14 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
       render: (run) => run.engineText
     },
     {
+      id: "reproducibility",
+      label: "Market data",
+      exportValue: run => run.marketData?.label ?? null,
+      render: (run) => run.marketData
+        ? <span title={run.marketData.explanation}>{run.marketData.label}</span>
+        : <span className="text-muted-foreground">Not applicable</span>
+    },
+    {
       id: "status",
       label: "Status",
       exportValue: run => run.statusText,
