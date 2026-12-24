@@ -30370,6 +30370,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunReproducibility"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StrategyRunResearchComparisonDto"
     },
     {
@@ -121138,6 +121144,12 @@
       "id": "contract:Meridian.Contracts.Workstation.StrategyRunReplaySourceCountDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.StrategyRunReplaySourceCountDto"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRunReproducibility",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRunReproducibility"
     },
     {
       "classification": "dto",
