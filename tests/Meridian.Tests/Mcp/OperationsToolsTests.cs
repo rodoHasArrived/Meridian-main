@@ -140,6 +140,41 @@ public sealed class OperationsToolsTests
         (await tools.ListReconciliationBreaksAsync()).Should().Contain("exceeds the MCP response size limit; narrow the filters");
     }
 
+    [Theory]
+    [InlineData(" ..")]
+    [InlineData(".. ")]
+    [InlineData("\u00A0..")]
+    [InlineData(" . ")]
+    public async Task BreakTools_RefuseADotSegmentHiddenByWhitespace_WithoutCallingTheServer(string breakId)
+    {
+        // The identifier is trimmed before it is sent, so " .." would reach the URL as ".." and the
+        // HTTP client would collapse break-queue/../audit into a route that is not allowlisted.
+        var handler = new RecordingHandler(HttpStatusCode.OK, "{}");
+        var tools = CreateTools(handler);
+
+        await Assert.ThrowsAsync<ArgumentException>(() => tools.GetReconciliationBreakAsync(breakId));
+        await Assert.ThrowsAsync<ArgumentException>(() => tools.GetReconciliationBreakHistoryAsync(breakId));
+
+        handler.Requests.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("taxonomy")]
+    [InlineData(" Taxonomy ")]
+    public async Task GetReconciliationBreak_RefusesTheTaxonomyRouteName_WithoutCallingTheServer(string breakId)
+    {
+        // break-queue/taxonomy is a sibling route; as an identifier it would return the case
+        // taxonomy presented as one break.
+        var handler = new RecordingHandler(HttpStatusCode.OK, "{}");
+        var tools = CreateTools(handler);
+
+        (await Assert.ThrowsAsync<ArgumentException>(() => tools.GetReconciliationBreakAsync(breakId)))
+            .Message.Should().Contain("list_reconciliation_breaks");
+        await Assert.ThrowsAsync<ArgumentException>(() => tools.GetReconciliationBreakHistoryAsync(breakId));
+
+        handler.Requests.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task OperationsRead_RefusesRoutesOutsideTheAllowlistAndIncompleteRouteValues()
     {

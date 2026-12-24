@@ -6,6 +6,7 @@ using System.Windows.Media;
 using System.Windows.Navigation;
 using Meridian.Wpf.Models;
 using WpfNavigationService = Meridian.Wpf.Services.NavigationService;
+using BrushRegistry = Meridian.Wpf.Services.BrushRegistry;
 
 namespace Meridian.Wpf.Views;
 
@@ -84,7 +85,7 @@ public partial class SplitPaneHostControl : UserControl
                     HorizontalAlignment = HorizontalAlignment.Stretch,
                     VerticalAlignment = VerticalAlignment.Stretch,
                     Background = TryFindResource("CommandBarBorderBrush") as Brush
-                        ?? new SolidColorBrush(Color.FromRgb(64, 64, 64)),
+                        ?? BrushRegistry.Border,
                     Cursor = System.Windows.Input.Cursors.SizeWE,
                     ShowsPreview = true
                 };

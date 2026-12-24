@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-GENERATOR_VERSION = "1.2"
+GENERATOR_VERSION = "1.3"
 EXCLUDED_PARTS = {"bin", "obj", "node_modules", ".git", ".vs", "__pycache__", ".pytest_cache", "TestResults", "artifacts"}
 DEFAULT_RECENT_CHANGES_DAYS = 14
 DEFAULT_RECENT_CHANGES_LIMIT = 40
@@ -81,6 +81,16 @@ PROJECT_SEEDS: dict[str, ProjectSeed] = {
         ("src/Meridian.Application/Pipeline/EventPipeline.cs",),
         ("Composition", "Pipeline"),
     ),
+    "Meridian.ProcessIsolation": ProjectSeed(
+        "Meridian.ProcessIsolation",
+        "host-shell",
+        "process-isolation",
+        "Contained child-process launch used by hosts that run workers outside their own process.",
+        ("worker process launch", "process containment"),
+        ("process isolation", "worker process", "contained process"),
+        ("src/Meridian.ProcessIsolation/ContainedProcess.cs",),
+        ("WorkerProcessLauncher.cs", "ContainedProcess.cs"),
+    ),
     "Meridian.Launcher": ProjectSeed(
         "Meridian.Launcher",
         "host-shell",
@@ -131,6 +141,16 @@ PROJECT_SEEDS: dict[str, ProjectSeed] = {
         ("src/Meridian.Core/Serialization/MarketDataJsonContext.cs",),
         ("Serialization",),
     ),
+    "Meridian.IbApi.SmokeStub": ProjectSeed(
+        "Meridian.IbApi.SmokeStub",
+        "providers-data",
+        "test-stub",
+        "Compile-time stand-in for the Interactive Brokers API used by smoke builds. It is not a provider and returns no market data.",
+        ("IB API smoke build",),
+        ("ibapi smoke stub", "smoke stub"),
+        ("src/Meridian.IbApi.SmokeStub/IBApiSmokeStub.cs",),
+        ("IBApiSmokeStub.cs",),
+    ),
     "Meridian.ProviderSdk": ProjectSeed(
         "Meridian.ProviderSdk",
         "providers-data",
@@ -180,6 +200,16 @@ PROJECT_SEEDS: dict[str, ProjectSeed] = {
         ("ui services", "viewmodel services", "shared state"),
         ("src/Meridian.Ui.Services",),
         ("",),
+    ),
+    "Meridian.Workstation.Abstractions": ProjectSeed(
+        "Meridian.Workstation.Abstractions",
+        "workstation-ui",
+        "contracts",
+        "ASP.NET-free seams shared by the workstation web adapter, extracted domain services, and the WPF host.",
+        ("shared workstation seam", "endpoint contract", "serialization seam"),
+        ("workstation abstractions", "shared seam"),
+        ("src/Meridian.Workstation.Abstractions/Contracts",),
+        ("Endpoints", "Contracts"),
     ),
     "Meridian.Ui.Shared": ProjectSeed(
         "Meridian.Ui.Shared",
@@ -236,6 +266,26 @@ PROJECT_SEEDS: dict[str, ProjectSeed] = {
         ("strategy analytics", "script", "quant", "analytics"),
         ("src/Meridian.QuantScript",),
         ("Program.cs",),
+    ),
+    "Meridian.QuantScript.Worker": ProjectSeed(
+        "Meridian.QuantScript.Worker",
+        "backtesting-research",
+        "worker",
+        "Out-of-process QuantScript worker host that runs research scripts under process isolation.",
+        ("quantscript worker startup", "script isolation"),
+        ("quantscript worker", "script worker"),
+        ("src/Meridian.QuantScript.Worker/Program.cs",),
+        ("Program.cs",),
+    ),
+    "Meridian.Connectivity.Fix": ProjectSeed(
+        "Meridian.Connectivity.Fix",
+        "execution-risk",
+        "connectivity",
+        "FIX drop-copy session, journal, and execution-report admission. Drop copies are broker-reported evidence, not reconciled state.",
+        ("drop-copy session", "execution report admission", "FIX journal"),
+        ("drop copy", "drop-copy", "fix session", "execution report"),
+        ("src/Meridian.Connectivity.Fix/FixExecutionReportAdmission.cs",),
+        ("FixDropCopyEngine.cs", "FixExecutionReportAdmission.cs"),
     ),
     "Meridian.Execution": ProjectSeed(
         "Meridian.Execution",
@@ -787,6 +837,50 @@ TASK_ROUTE_SEEDS: list[dict[str, Any]] = [
         "recommendedAgent": "code-review-agent",
     },
     {
+        "id": "security-master",
+        "title": "Security Master, identifiers, and corporate actions",
+        "description": "Use for security identity and revisions, identifier resolution, asset packs, and corporate-action cases. An identifier is not an identity, a raw price is not an adjusted price, and an announced corporate action is not a posted one.",
+        "keywords": ["security master", "corporate action", "corporate actions", "stock split", "dividend", "identifier", "isin", "cusip", "figi", "asset pack", "symbol resolution"],
+        "subsystems": ["instrument-economics"],
+        "startProjects": ["Meridian.Application", "Meridian.Contracts", "Meridian.Storage"],
+        "startPaths": [
+            "src/Meridian.Application/SecurityMaster",
+            "src/Meridian.Contracts/SecurityMaster",
+            "src/Meridian.Storage/SecurityMaster",
+        ],
+        "startSymbols": [],
+        "docs": [
+            "docs/domain/security.md",
+            "docs/domain/corporate-action-case.md",
+            "docs/domain/security-asset-pack-admission.md",
+            "docs/reference/security-master-exchange.md",
+        ],
+        "recommendedSkill": "meridian-code-review",
+        "recommendedAgent": "code-review-agent",
+    },
+    {
+        "id": "direct-lending",
+        "title": "Direct lending servicing, accruals, and facilities",
+        "description": "Use for loan and facility servicing, accruals, servicer statements, and the direct-lending aggregates. A financing liability is not economic exposure, a projected accrual is not a posted journal, and nothing here authorizes a drawdown or repayment.",
+        "keywords": ["direct lending", "lending", "loan", "loans", "facility", "drawdown", "accrual", "accruals", "servicer statement", "servicing", "repayment", "borrowing", "covenant"],
+        "subsystems": ["domain-ledger-fsharp"],
+        "startProjects": ["Meridian.FSharp.DirectLending.Aggregates", "Meridian.Application", "Meridian.Contracts", "Meridian.Storage"],
+        "startPaths": [
+            "src/Meridian.Application/DirectLending",
+            "src/Meridian.Contracts/DirectLending",
+            "src/Meridian.Storage/DirectLending",
+            "src/Meridian.FSharp.DirectLending.Aggregates",
+        ],
+        "startSymbols": [],
+        "docs": [
+            "src/Meridian.FSharp.DirectLending.Aggregates/README.md",
+            "docs/operators/cash-and-collateral.md",
+            "docs/ai/context/accounting-context.md",
+        ],
+        "recommendedSkill": "meridian-accounting",
+        "recommendedAgent": "repo-navigation-agent",
+    },
+    {
         "id": "ci-workflows",
         "title": "GitHub Actions, the quality gate, and CI ratchets",
         "description": "Use for a red check, workflow or composite-action edits, ratchet failures, and CI governance. CI governance changes require human review.",
@@ -844,10 +938,11 @@ FINANCIAL_ROUTES: tuple[dict[str, Any], ...] = (
         "title": "Accounting preparation, reconciliation, and close",
         "description": "Trace governed accounting preparation and reconciliation into the ledger without treating projections as posted journals.",
         "modules": ("SRC-DESIGN-FINANCIAL-OPERATIONS", "SRC-STORAGE-ACCOUNTING"),
-        "keywords": ("financial operations", "accounting preparation", "reconciliation", "close", "book context"),
+        "keywords": ("financial operations", "accounting preparation", "reconciliation", "reconcile", "bank statement", "break queue", "close", "book context"),
         "docs": ("docs/ai/context/accounting-context.md", "docs/domain/account-and-book-scopes.md"),
         "relatedSubsystems": ("domain-ledger-fsharp",),
         "relatedProjects": ("Meridian.Ledger",),
+        "skill": "meridian-accounting",
     },
     {
         "id": "instrument-economics",
@@ -863,10 +958,80 @@ FINANCIAL_ROUTES: tuple[dict[str, Any], ...] = (
         "id": "governed-reporting",
         "title": "Governed reporting, retained populations, and shared read models",
         "description": "Trace report generation, retained ledger evidence, and shared reporting reads while preserving release and restatement authority.",
-        "modules": ("SRC-DESIGN-REPORTING", "SRC-REPORTING-READMODELS"),
+        "modules": ("SRC-DESIGN-REPORTING", "SRC-REPORTING-READMODELS", "SRC-DESIGN-DOCUMENTS"),
         "keywords": ("reporting", "report writer", "report pack", "retained population", "restatement", "report generation"),
         "docs": ("docs/architecture/module-map.md", "docs/domain/operational-evidence-graph.md"),
         "relatedSubsystems": (),
+        "relatedProjects": (),
+    },
+    {
+        "id": "portfolio-records",
+        "title": "Portfolio records, positions, and account snapshots",
+        "description": "Find the owners of positions, holdings, account records, statement intake, and broker or margin snapshots. A broker-reported balance is not a reconciled balance, buying power is not available cash, and a missing value is not zero.",
+        "modules": ("SRC-DESIGN-PORTFOLIO-RECORDS",),
+        "keywords": ("portfolio records", "portfolio", "position", "positions", "holdings", "fund account", "statement intake", "margin snapshot", "account snapshot", "account readiness"),
+        "docs": ("docs/domain/brokerage-account-snapshot.md", "docs/domain/account-and-book-scopes.md"),
+        "relatedSubsystems": (),
+        "relatedProjects": (),
+    },
+    {
+        "id": "entities-identity",
+        "title": "Fund structure, legal entities, and scoped access",
+        "description": "Trace organizations, funds, entities, and the identity, role, and session contracts that scope access to them. A signed-in operator is not thereby authorized for an account, and a permitted role does not approve an individual action.",
+        "modules": ("SRC-DESIGN-ENTITIES", "SRC-DESIGN-IDENTITY"),
+        "keywords": ("fund structure", "legal entity", "entities", "organization", "identity", "scoped access", "user permission", "permissions", "role", "session", "authorization"),
+        "docs": ("docs/domain/account-and-book-scopes.md", "docs/reference/high-consequence-api-contracts.md"),
+        "relatedSubsystems": (),
+        "relatedProjects": (),
+    },
+    {
+        "id": "audit-evidence",
+        "title": "Audit evidence, compliance checks, and retained lineage",
+        "description": "Find evidence packets, immutable audit hashes, compliance policy checks, and access-review records. Evidence records what happened; reading or exporting it approves nothing.",
+        "modules": ("SRC-DESIGN-AUDIT",),
+        "keywords": ("audit", "audit trail", "evidence packet", "compliance", "access review", "lineage", "retained manifest"),
+        "docs": ("docs/domain/operational-evidence-graph.md", "docs/domain/account-oversight-evidence.md"),
+        "relatedSubsystems": (),
+        "relatedProjects": (),
+    },
+    {
+        "id": "data-integration",
+        "title": "Ingestion, canonicalization, and data quality",
+        "description": "Trace ETL jobs, event canonicalization, historical market-data queries, and data-quality and SLA monitoring. Keep the time data became available separate from the time it describes, and report a gap as a gap.",
+        "modules": ("SRC-DESIGN-DATA-INTEGRATION",),
+        "keywords": ("data integration", "etl", "ingestion", "canonicalization", "data quality", "data-quality", "clock skew", "data loss", "sla"),
+        "docs": ("docs/architecture/module-map.md",),
+        "relatedSubsystems": ("providers-data",),
+        "relatedProjects": (),
+    },
+    {
+        "id": "portfolio-optimization",
+        "title": "Governed optimization, allocation, and lot relief",
+        "description": "Use for the HiGHS-backed optimizer, portfolio construction, cash-flow matching, and tax-lot relief. An optimal solution is a proposal; it is not an order and carries no authority to trade.",
+        "modules": ("SRC-OPTIMIZATION",),
+        "keywords": ("optimization", "optimizer", "solver", "highs", "minimum variance", "expected shortfall", "lot relief", "tax lot", "allocation"),
+        "docs": ("docs/architecture/module-map.md",),
+        "relatedSubsystems": (),
+        "relatedProjects": (),
+    },
+    {
+        "id": "operator-workflows",
+        "title": "Operator workflows, runbooks, and environment design",
+        "description": "Find workflow definitions, operator actions, presets, and runbook execution. A runbook step being available does not mean the operator may take it.",
+        "modules": ("SRC-DESIGN-WORKFLOW",),
+        "keywords": ("runbook", "runbooks", "operator action", "workflow definition", "preset", "environment design", "continuity path"),
+        "docs": ("docs/architecture/module-map.md",),
+        "relatedSubsystems": (),
+        "relatedProjects": (),
+    },
+    {
+        "id": "platform-runtime",
+        "title": "Platform runtime policy, scheduling, and coordination",
+        "description": "Use for runtime mode resolution, operational scheduling and trading-calendar policy, cluster leases, and coordinator election.",
+        "modules": ("SRC-DESIGN-PLATFORM",),
+        "keywords": ("platform", "runtime policy", "runtime mode", "scheduling", "trading calendar", "cluster lease", "coordinator election", "split-brain"),
+        "docs": ("docs/architecture/module-map.md", "docs/domain/business-day-calendar.md"),
+        "relatedSubsystems": ("host-shell",),
         "relatedProjects": (),
     },
 )
@@ -923,8 +1088,9 @@ def build_financial_routes(root: Path, projects: list[dict[str, Any]]) -> list[d
             "subsystems": [route["id"], *route["relatedSubsystems"]],
             "subsystemTitles": [route["title"], *[SUBSYSTEM_SEEDS[key].title for key in route["relatedSubsystems"]]],
             "startProjects": list(dict.fromkeys(starts + [name for name in route["relatedProjects"] if name in known])),
+            "startPaths": [],
             "startSymbols": [], "authoritativeDocs": list(dict.fromkeys(docs)),
-            "recommendedSkill": "meridian-code-review", "recommendedAgent": "code-review-agent",
+            "recommendedSkill": route.get("skill", "meridian-code-review"), "recommendedAgent": "code-review-agent",
         })
     return routes
 
@@ -1285,6 +1451,8 @@ def build_routes(subsystems: list[dict[str, Any]], symbols: list[dict[str, Any]]
                 "subsystems": item["subsystems"],
                 "subsystemTitles": matched_subsystems,
                 "startProjects": item["startProjects"],
+                # Folders that own the work inside a project several routes share.
+                "startPaths": item.get("startPaths", []),
                 "startSymbols": matched_symbols,
                 "authoritativeDocs": item["docs"],
                 "recommendedSkill": item["recommendedSkill"],
@@ -1473,7 +1641,7 @@ def render_markdown(dataset: dict[str, Any]) -> str:
 
     for route in dataset["taskRoutes"]:
         docs = ", ".join(f"`{path}`" for path in route["authoritativeDocs"][:3])
-        starts = ", ".join(f"`{project}`" for project in route["startProjects"])
+        starts = ", ".join(f"`{start}`" for start in [*route["startProjects"], *route.get("startPaths", [])])
         lines.append(f"| {route['title']} | {starts} | {docs} |")
 
     lines.extend([

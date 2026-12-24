@@ -43,8 +43,7 @@ public sealed class SecurityMasterAssetClassSupportTests
         var rebuilder = new SecurityMasterAggregateRebuilder(eventStore, snapshotStore);
         var options = new SecurityMasterOptions
         {
-            SnapshotIntervalVersions = 50,
-            ResolveInactiveByDefault = true
+            SnapshotIntervalVersions = 50
         };
 
         var service = new SecurityMasterService(
@@ -117,7 +116,7 @@ public sealed class SecurityMasterAssetClassSupportTests
             snapshotStore,
             store,
             rebuilder,
-            new SecurityMasterOptions { SnapshotIntervalVersions = 50, ResolveInactiveByDefault = true },
+            new SecurityMasterOptions { SnapshotIntervalVersions = 50 },
             NullLogger<SecurityMasterService>.Instance);
 
         var detail = await service.CreateAsync(
@@ -164,7 +163,7 @@ public sealed class SecurityMasterAssetClassSupportTests
             snapshotStore,
             store,
             rebuilder,
-            new SecurityMasterOptions { SnapshotIntervalVersions = 50, ResolveInactiveByDefault = true },
+            new SecurityMasterOptions { SnapshotIntervalVersions = 50 },
             NullLogger<SecurityMasterService>.Instance);
 
         var act = () => service.CreateAsync(
@@ -240,7 +239,7 @@ public sealed class SecurityMasterAssetClassSupportTests
             snapshotStore,
             store,
             new SecurityMasterAggregateRebuilder(eventStore, snapshotStore),
-            new SecurityMasterOptions { SnapshotIntervalVersions = 50, ResolveInactiveByDefault = true },
+            new SecurityMasterOptions { SnapshotIntervalVersions = 50 },
             NullLogger<SecurityMasterService>.Instance);
 
         var act = () => service.AmendTermsAsync(
@@ -284,8 +283,7 @@ public sealed class SecurityMasterAssetClassSupportTests
         var rebuilder = new SecurityMasterAggregateRebuilder(eventStore, snapshotStore);
         var options = new SecurityMasterOptions
         {
-            SnapshotIntervalVersions = 50,
-            ResolveInactiveByDefault = true
+            SnapshotIntervalVersions = 50
         };
         var service = new SecurityMasterService(
             eventStore,
@@ -361,8 +359,7 @@ public sealed class SecurityMasterAssetClassSupportTests
         var rebuilder = new SecurityMasterAggregateRebuilder(eventStore, snapshotStore);
         var options = new SecurityMasterOptions
         {
-            SnapshotIntervalVersions = 50,
-            ResolveInactiveByDefault = true
+            SnapshotIntervalVersions = 50
         };
         var service = new SecurityMasterService(
             eventStore,
