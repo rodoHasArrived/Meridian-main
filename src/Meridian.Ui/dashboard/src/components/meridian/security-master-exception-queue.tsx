@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ShieldAlert } from "lucide-react";
+import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -310,13 +311,13 @@ export function SecurityMasterExceptionQueuePanel({
                         </Button>
                       )}
                       {item.row.securityId && findingPassportHref(item.row.securityId, item.row.ruleCode) ? (
-                        <a
+                        <Link
                           className="ml-2 text-sm underline"
-                          href={findingPassportHref(item.row.securityId, item.row.ruleCode) as string}
+                          to={findingPassportHref(item.row.securityId, item.row.ruleCode) as string}
                           aria-label={`Fix ${item.row.ruleCode} in the passport editor`}
                         >
                           Fix in passport
-                        </a>
+                        </Link>
                       ) : null}
                     </>
                   )
