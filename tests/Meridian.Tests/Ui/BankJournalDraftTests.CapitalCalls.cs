@@ -135,6 +135,73 @@ public sealed partial class BankJournalDraftTests
         }
     }
 
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(1, true)] // the value date
+    [InlineData(2, false)]
+    public async Task Deposit_AlreadyFundedFromAnUploadedObservation_IsNotOfferedOrSavedAgain(int days, bool blocked)
+    {
+        var s = await StartDepositAsync();
+        var request = await DepositRequestAsync(s, (await DepositProposalAsync(s)).Settlements![0].Id);
+        Fund(s, "b", 40m);
+        PostObservation(s, 40m, s.H.Booking.AddDays(days));
+
+        var review = await s.H.Service.ReviewAsync(await CaseAsync(s, "case"), default);
+
+        if (!blocked)
+        {
+            review.Proposal.Should().NotBeNull();
+            return;
+        }
+        review.Proposal.Should().BeNull();
+        review.BlockedReason.Should().Contain("may already be recorded");
+        await s.Adjustments.Awaiting(a => a.PrepareAsync(s.Scope, request, "preparer"))
+            .Should().ThrowAsync<ReconciliationBreakAdjustmentConflictException>().WithMessage("*may already be recorded*");
+        s.H.RetainedCash.Should().ContainSingle("only the observation is retained");
+    }
+
+    [Fact]
+    public async Task DepositDraft_WhenAnObservationOfTheSameCashPostsFirst_CannotBeSubmitted()
+    {
+        var s = await StartDepositAsync();
+        var draft = (await s.Adjustments.PrepareAsync(s.Scope,
+            await DepositRequestAsync(s, (await DepositProposalAsync(s)).Settlements![0].Id), "preparer")).Draft;
+        PostObservation(s, 40m, s.H.Booking);
+
+        var validated = await s.Workbench.ValidateDraftAsync(new(draft, "preparer", LedgerBookId: draft.LedgerBookId));
+
+        validated.ValidationIssues.Should().Contain(issue => issue.Severity == AccountingConfigurationValidationSeverityDto.Critical
+            && issue.Message.Contains("may already be recorded"));
+    }
+
+    [Fact]
+    public async Task Deposit_TheBankLaterCorrects_KeepsItsReceiptAndRetainsTheNewTerms()
+    {
+        var s = await StartDepositAsync();
+        var option = (await DepositProposalAsync(s)).Settlements![0];
+        await s.Adjustments.PrepareAsync(s.Scope, await DepositRequestAsync(s, option.Id), "preparer");
+        var draft = (await s.Drafts.ListAsync("fund")).Single();
+
+        var corrected = await s.H.Service.PrepareSettlementAsync(await CaseAsync(s, "case"), option,
+            draft.BankMovement! with { SignedAmount = "39" }, "preparer", default);
+
+        s.H.RetainedCash.Select(row => row.Amount).Should().Equal(40m, 39m);
+        var first = PrivateCapitalPostingAuthority.Deserialize(draft.PrivateCapitalAuthorityJson!);
+        var second = PrivateCapitalPostingAuthority.Deserialize(corrected.PrivateCapitalAuthorityJson!);
+        second.Amount.Should().Be(39m);
+        second.FundingReceiptId.Should().Be(first.FundingReceiptId, "the ledger accepts one funding per receipt");
+        second.BankLineId.Should().NotBe(first.BankLineId);
+    }
+
+    private static void PostObservation(Scenario s, decimal amount, DateOnly date)
+    {
+        var scope = s.H.Calls[0].Scope;
+        var row = new Meridian.Contracts.Banking.BankTransactionDto(Guid.NewGuid(), Guid.Parse(scope.EntityId), "CapitalCallFunding", date, date, date,
+            amount, "USD", """{"kind":"private-capital-bank-observation-v1"}""", DateTimeOffset.UnixEpoch, false, "reviewer");
+        s.H.RetainedCash.Add(row);
+        s.H.Receipts.Add(new("posting", scope, "b", "call-1", "call-1:b", "Funding", amount, Guid.NewGuid(), date, "receipt", row.BankTransactionId.ToString("D")));
+    }
+
     private async Task<Scenario> StartDepositAsync()
     {
         var s = await StartAsync("Deposit", "40", "deposit", valueDays: 1);

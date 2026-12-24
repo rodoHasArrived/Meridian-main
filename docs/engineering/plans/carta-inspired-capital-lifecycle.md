@@ -95,6 +95,11 @@ to use that account. Reviewed observations keep the fund-level cash account. Bot
 same journal approval, posting checks and one-use rule for bank rows. The case route adds no document
 review, because two independent bank sources already agree.
 
+The two routes share no bank identity, so posting refuses funding whose legal entity, currency, amount
+and booking or value date match funding already posted through the other route. A lock per entity and
+currency makes concurrent postings take turns. The case and the journal workbench show the same reason
+earlier.
+
 The reviewed source is one UTF-8 JSON object, for example:
 
 ```json

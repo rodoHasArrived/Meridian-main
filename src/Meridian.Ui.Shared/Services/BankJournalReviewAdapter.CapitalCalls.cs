@@ -28,7 +28,20 @@ internal sealed partial class BankJournalReviewAdapter
             return (null, [], CapitalUnavailable);
         var account = await accounts.GetAccountAsync(item.StatementEvidence!.Match.BankActivity!.AccountId, ct).ConfigureAwait(false);
         var (scope, blocked) = BankJournalProposalPolicy.FindDepositScope(item, run, account?.EntityId, chart);
-        return scope is null ? (null, [], blocked) : (scope, await capital.ListCallsAsync(scope, ct).ConfigureAwait(false), null);
+        if (scope is null)
+            return (null, [], blocked);
+        var movement = item.StatementEvidence.Match.BankActivity!.Classifications![0];
+        var amount = decimal.Parse(movement.Amount, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture);
+        var line = new BankTransactionDto(Guid.Empty, Guid.Parse(scope.EntityId), "CapitalCallFunding", movement.BookingDate, movement.BookingDate,
+            movement.ValueDate, amount, scope.Currency, JsonSerializer.Serialize(new
+            {
+                kind = PrivateCapitalPostingAuthority.StatementEvidenceKind,
+                financialAccountId = item.StatementEvidence.Match.BankActivity!.AccountId.ToString("D")
+            }), DateTimeOffset.UnixEpoch, false);
+        if (PrivateCapitalPostingAuthority.HasPossibleDuplicateReceipt(line, await capital.ListPostingReceiptsAsync(scope, ct).ConfigureAwait(false),
+                await banking.GetBankTransactionsAsync(line.EntityId, ct).ConfigureAwait(false)))
+            return (null, [], PrivateCapitalPostingAuthority.DuplicateReceiptMessage);
+        return (scope, await capital.ListCallsAsync(scope, ct).ConfigureAwait(false), null);
     }
 
     /// <summary>
@@ -54,7 +67,8 @@ internal sealed partial class BankJournalReviewAdapter
             throw new ReconciliationBreakAdjustmentConflictException(changed);
 
         var source = await RetainBankMovementAsync(scope, item, movement, amount, actor, ct).ConfigureAwait(false);
-        var receiptId = "bank-" + source.BankTransactionId.ToString("D");
+        // The receipt follows the bank's own transaction, so a corrected amount or date still funds only once.
+        var receiptId = "bank-" + BankIdentity(scope, movement).ToString("D");
         var commitment = new InvestorCommitment(line.CommitmentId, scope.FundProfileId, scope.LedgerBookId, line.CapitalAccountId,
             line.InvestorId, scope.Currency, line.IssuedAmount, call.NoticeDate, null, CommitmentStatus.Active);
         var authority = new PrivateCapitalPostingAuthorityDto(scope, call.CallId, line.CommitmentId, line.CommitmentRevision, call.PlanHash,
@@ -77,13 +91,17 @@ internal sealed partial class BankJournalReviewAdapter
         { PrivateCapitalAuthorityJson = PrivateCapitalPostingAuthority.Serialize(authority) };
     }
 
-    // One bank transaction has one retained record, whichever case or save reaches it first. A journal
-    // binds to that record's hash, so later evidence can never rewrite what a reviewer approved.
+    private static Guid BankIdentity(PrivateCapitalScopeDto scope, BankMovementJournalSource movement, params string[] terms) =>
+        new(Meridian.Contracts.Integrity.Sha256Digest.ComputeBytesUtf8(string.Join('|', [PrivateCapitalPostingAuthority.StatementEvidenceKind,
+            scope.TenantId, scope.CompanyId, movement.FinancialAccountId.ToString("D"), movement.ExternalTransactionId.ToUpperInvariant(), .. terms])).AsSpan(0, 16));
+
+    // Each version of a bank transaction has one retained record, whichever case or save reaches it first.
+    // A journal binds to that record's hash, so later evidence can never rewrite what a reviewer approved.
     private async Task<BankTransactionDto> RetainBankMovementAsync(PrivateCapitalScopeDto scope, ReconciliationBreakQueueItem item,
         BankMovementJournalSource movement, decimal amount, string actor, CancellationToken ct)
     {
-        var id = new Guid(Meridian.Contracts.Integrity.Sha256Digest.ComputeBytesUtf8(string.Join('|', PrivateCapitalPostingAuthority.StatementEvidenceKind,
-            scope.TenantId, scope.CompanyId, movement.FinancialAccountId.ToString("D"), movement.ExternalTransactionId.ToUpperInvariant())).AsSpan(0, 16));
+        var id = BankIdentity(scope, movement, amount.ToString("0.0000", CultureInfo.InvariantCulture), movement.Currency,
+            movement.BookingDate.ToString("O", CultureInfo.InvariantCulture), movement.ValueDate.ToString("O", CultureInfo.InvariantCulture));
         var now = clock.GetUtcNow();
         var bank = item.StatementEvidence!.Match.BankActivity!;
         var expected = new BankTransactionDto(id, Guid.Parse(scope.EntityId), "CapitalCallFunding", movement.BookingDate, movement.BookingDate,

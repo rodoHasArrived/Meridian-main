@@ -289,24 +289,63 @@ public sealed partial class PostgresLedgerJournalStore
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = $"""
-            select bank_transaction_id,entity_id,transaction_type,effective_date,transaction_date,
-                settlement_date,amount,currency,external_ref,recorded_at,is_voided,recorded_by,
-                pending_payment_id,evidence_id,canonical_input_hash
+            select {CapitalBankColumns}
             from {bankingSchema}.bank_transactions where bank_transaction_id=@bank for share
             """;
         command.Parameters.AddWithValue("bank", bankId);
-        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        if (!await reader.ReadAsync(ct).ConfigureAwait(false))
-            throw new LedgerValidationException("Retained banking authority is unavailable in the ledger database.");
-        var source = new BankTransactionDto(reader.GetGuid(0), reader.GetGuid(1), reader.GetString(2),
+        BankTransactionDto source;
+        await using (var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false))
+        {
+            if (!await reader.ReadAsync(ct).ConfigureAwait(false))
+                throw new LedgerValidationException("Retained banking authority is unavailable in the ledger database.");
+            source = ReadCapitalBankTransaction(reader);
+        }
+        if (!PrivateCapitalPostingAuthority.MatchesBankTransaction(authority, source))
+            throw new LedgerValidationException("Retained bank evidence changed or was voided; renew funding review.");
+
+        // The same cash can arrive as an uploaded observation and as a bank line, for different calls or
+        // investors. Funding for one entity and currency therefore takes turns, so neither can miss the other.
+        await using (var gate = connection.CreateCommand())
+        {
+            gate.Transaction = transaction;
+            gate.CommandText = "select pg_advisory_xact_lock(hashtextextended(@key, 0))";
+            gate.Parameters.AddWithValue("key", string.Join('|', "private-capital-receipt", authority.Scope.TenantId,
+                authority.Scope.CompanyId, authority.Scope.EntityId, authority.Scope.Currency));
+            await gate.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        }
+        await using var others = connection.CreateCommand();
+        others.Transaction = transaction;
+        others.CommandText = $"""
+            select {CapitalBankColumns} from {bankingSchema}.bank_transactions b
+            where b.entity_id=@entity and b.amount=@amount and b.bank_transaction_id<>@bank
+                and exists (select 1 from {Qualified("private_capital_postings")} p
+                    where p.tenant_id=@tenant and p.company_id=@company and p.kind='Funding'
+                        and p.bank_line_id=b.bank_transaction_id::text)
+            """;
+        others.Parameters.AddWithValue("entity", source.EntityId);
+        others.Parameters.AddWithValue("amount", source.Amount);
+        others.Parameters.AddWithValue("bank", bankId);
+        others.Parameters.AddWithValue("tenant", authority.Scope.TenantId);
+        others.Parameters.AddWithValue("company", authority.Scope.CompanyId);
+        await using var posted = await others.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await posted.ReadAsync(ct).ConfigureAwait(false))
+            if (PrivateCapitalPostingAuthority.MayBeSameReceipt(source, ReadCapitalBankTransaction(posted)))
+                throw new LedgerValidationException(PrivateCapitalPostingAuthority.DuplicateReceiptMessage);
+    }
+
+    private const string CapitalBankColumns = """
+        bank_transaction_id,entity_id,transaction_type,effective_date,transaction_date,
+        settlement_date,amount,currency,external_ref,recorded_at,is_voided,recorded_by,
+        pending_payment_id,evidence_id,canonical_input_hash
+        """;
+
+    private static BankTransactionDto ReadCapitalBankTransaction(NpgsqlDataReader reader)
+        => new(reader.GetGuid(0), reader.GetGuid(1), reader.GetString(2),
             reader.GetFieldValue<DateOnly>(3), reader.GetFieldValue<DateOnly>(4), reader.GetFieldValue<DateOnly>(5),
             reader.GetDecimal(6), reader.GetString(7), reader.IsDBNull(8) ? null : reader.GetString(8),
             reader.GetFieldValue<DateTimeOffset>(9), reader.GetBoolean(10), reader.IsDBNull(11) ? null : reader.GetString(11),
             reader.IsDBNull(12) ? null : reader.GetGuid(12), reader.IsDBNull(13) ? null : reader.GetString(13),
             reader.IsDBNull(14) ? null : reader.GetString(14));
-        if (!PrivateCapitalPostingAuthority.MatchesBankTransaction(authority, source))
-            throw new LedgerValidationException("Retained bank evidence changed or was voided; renew funding review.");
-    }
 
     private static void AddCapitalScopeParameters(NpgsqlCommand command, PrivateCapitalScopeDto scope)
     {

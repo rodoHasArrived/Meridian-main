@@ -184,6 +184,7 @@ internal sealed class BankProposalHarness
     /// <summary>The capital-call records and bank evidence store a deposit review reads.</summary>
     public List<PrivateCapitalCallDto> Calls { get; } = [];
     public List<BankTransactionDto> RetainedCash { get; } = [];
+    public List<PrivateCapitalPostingReceiptDto> Receipts { get; } = [];
     public IPrivateCapitalStore Capital { get; } = Substitute.For<IPrivateCapitalStore>();
     public IBankingStore Banking { get; } = Substitute.For<IBankingStore>();
     public IBankTransactionSource BankSource { get; } = Substitute.For<IBankTransactionSource>();
@@ -216,6 +217,7 @@ internal sealed class BankProposalHarness
         Capital.ListCallsAsync(Arg.Any<PrivateCapitalScopeDto>(), Arg.Any<CancellationToken>()).Returns(_ => Calls.ToArray());
         Capital.GetCallAsync(Arg.Any<PrivateCapitalScopeDto>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(call => Calls.SingleOrDefault(row => row.CallId == call.Arg<string>()));
+        Capital.ListPostingReceiptsAsync(Arg.Any<PrivateCapitalScopeDto>(), Arg.Any<CancellationToken>()).Returns(_ => Receipts.ToArray());
         Banking.GetBankTransactionsAsync(Arg.Any<Guid?>(), Arg.Any<CancellationToken>()).Returns(_ => RetainedCash.ToArray());
         BankSource.GetBankTransactionsAsync(Arg.Any<Guid?>(), Arg.Any<CancellationToken>()).Returns(_ => RetainedCash.ToArray());
         Banking.InsertBankTransactionAsync(Arg.Any<BankTransactionDto>(), Arg.Any<CancellationToken>())
