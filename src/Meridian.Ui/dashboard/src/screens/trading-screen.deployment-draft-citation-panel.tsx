@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
+import { FinancialValue } from "@/components/meridian/financial-value";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/design-system/status";
 import { apiGetJson } from "@/lib/api";
-import { formatCurrencyAmount } from "@/lib/format";
 import { deploymentDraftEndpoint, workstationRunDeploymentDraftsEndpoint } from "@/lib/workstation-endpoints.strategy-lifecycle";
 import type { StrategyDeploymentDraft, StrategyRunDeploymentDrafts } from "@/types";
 import { DRAFT_READINESS } from "./strategy-screen.deployment-draft.format";
@@ -65,7 +65,7 @@ export function DeploymentDraftCitationPanel({ runId, evidenceReferences, onEvid
                 const { name, revision, plannedCapital, lossTolerance, currency } = draft.current;
                 const reference = draft.evidenceReference;
                 const isCited = reference !== null && cited?.toLowerCase() === reference.toLowerCase();
-                const money = (value: number) => formatCurrencyAmount(value, currency, { showCode: Boolean(currency) });
+                const money = (value: number) => <FinancialValue value={value} currency={currency ?? undefined} decimals={2} condition="confirmed" />;
                 return (
                   <li key={draft.draftId} aria-label={`Draft ${name}`} className="flex flex-wrap items-start justify-between gap-2 border-t border-border/40 pt-2">
                     <div className="min-w-0 flex-1">
