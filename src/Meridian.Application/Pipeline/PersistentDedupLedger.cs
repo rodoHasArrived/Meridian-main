@@ -653,7 +653,7 @@ public sealed class PersistentDedupLedger : IDedupStore, IAsyncDisposable
     /// the semantic identity fields per event type.
     /// </summary>
     /// <remarks>
-    /// Trade, quote, book snapshot and bar payloads have explicit identities. Other payloads
+    /// Trade, quote, book snapshot, integrity and bar payloads have explicit identities. Other payloads
     /// use sequence identity, which suppresses replays that retain the original sequence, or,
     /// when the event carries no sequence, timestamp identity.
     /// </remarks>
@@ -696,9 +696,13 @@ public sealed class PersistentDedupLedger : IDedupStore, IAsyncDisposable
 
             Contracts.Domain.Models.BboQuotePayload quote => CreateQuoteKey(resolvedPrefix, quote),
 
-            Contracts.Domain.Models.LOBSnapshot snap =>
-                // L2: use sequence + timestamp
-                resolvedPrefix + $"seq:{snap.SequenceNumber}",
+            Contracts.Domain.Models.LOBSnapshot snap => CreateBookKey(resolvedPrefix, snap),
+
+            Contracts.Domain.Models.IntegrityEvent notice => CreateNoticeKey(resolvedPrefix, notice.Timestamp,
+                notice.SequenceNumber, notice.ErrorCode, notice.Description, notice.StreamId, notice.Venue),
+
+            Contracts.Domain.Models.DepthIntegrityEvent notice => CreateNoticeKey(resolvedPrefix, notice.Timestamp,
+                notice.SequenceNumber, errorCode: null, $"{notice.Kind}|{notice.Description}", notice.StreamId, notice.Venue),
 
             Contracts.Domain.Models.HistoricalBar historical when evt.Sequence <= 0 ||
                 historical.AggregateWindow?.MeasurementIdentitySuffix().Length > 0 =>
@@ -768,6 +772,77 @@ public sealed class PersistentDedupLedger : IDedupStore, IAsyncDisposable
             }
         }
     }
+
+    // An unsequenced feed's book numbers its own snapshots and starts again at 1 after a restart or
+    // reset, so the number alone made new books look like retained ones. The time and the book itself
+    // tell them apart; a WAL or provider replay repeats both and is still suppressed.
+    private static string CreateBookKey(string prefix, Contracts.Domain.Models.LOBSnapshot snap)
+    {
+        const int maxFixedLevelBytes = 96; // two decimals, a level, a length and five separators
+        var maxBytes = 64 + Encoding.UTF8.GetMaxByteCount((snap.StreamId?.Length ?? 0) + (snap.Venue?.Length ?? 0));
+        maxBytes += MaxLevelBytes(snap.Bids) + MaxLevelBytes(snap.Asks);
+
+        var buffer = ArrayPool<byte>.Shared.Rent(maxBytes);
+        try
+        {
+            var pos = WriteInt64Utf8(snap.Timestamp.UtcTicks, buffer);
+            buffer[pos++] = (byte)'|';
+            pos += WriteInt64Utf8(snap.SequenceNumber, buffer.AsSpan(pos));
+            buffer[pos++] = (byte)'|';
+            pos += WriteStringUtf8(snap.StreamId, buffer.AsSpan(pos));
+            buffer[pos++] = (byte)'|';
+            pos += WriteStringUtf8(snap.Venue, buffer.AsSpan(pos));
+            pos = WriteLevels(snap.Bids, (byte)'B', buffer, pos);
+            pos = WriteLevels(snap.Asks, (byte)'A', buffer, pos);
+
+            Span<byte> hash = stackalloc byte[32];
+            Sha256Digest.ComputeBytes(buffer.AsSpan(0, pos), hash);
+            return CreateHashedKey(prefix + "book:v2:", hash[..16]);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+
+        static int MaxLevelBytes(IReadOnlyList<Contracts.Domain.Models.OrderBookLevel>? levels)
+        {
+            var bytes = 2;
+            for (var i = 0; i < (levels?.Count ?? 0); i++)
+                bytes += maxFixedLevelBytes + Encoding.UTF8.GetMaxByteCount(levels![i].MarketMaker?.Length ?? 0);
+            return bytes;
+        }
+
+        static int WriteLevels(
+            IReadOnlyList<Contracts.Domain.Models.OrderBookLevel>? levels, byte side, byte[] buffer, int pos)
+        {
+            buffer[pos++] = (byte)'|';
+            buffer[pos++] = side;
+            for (var i = 0; i < (levels?.Count ?? 0); i++)
+            {
+                var level = levels![i];
+                buffer[pos++] = (byte)';';
+                pos += WriteInt64Utf8(level.Level, buffer.AsSpan(pos));
+                buffer[pos++] = (byte)',';
+                pos += WriteDecimalUtf8(NormalizeScale(level.Price), buffer.AsSpan(pos));
+                buffer[pos++] = (byte)',';
+                pos += WriteDecimalUtf8(NormalizeScale(level.Size), buffer.AsSpan(pos));
+                buffer[pos++] = (byte)',';
+                pos += WriteInt64Utf8(level.MarketMaker?.Length ?? 0, buffer.AsSpan(pos));
+                buffer[pos++] = (byte)':';
+                pos += WriteStringUtf8(level.MarketMaker, buffer.AsSpan(pos));
+            }
+
+            return pos;
+        }
+    }
+
+    // One failure can publish several notices with the same time and sequence (a depth failure and
+    // the resync it requests), so what the notice says is part of its identity.
+    private static string CreateNoticeKey(
+        string prefix, DateTimeOffset timestamp, long sequence, ushort? errorCode, string? description,
+        string? streamId, string? venue)
+        => prefix + "notice:v2:" + Sha256Digest.ComputeUtf8(FormattableString.Invariant(
+            $"{timestamp.UtcTicks}|{sequence}|{errorCode}|{streamId?.Length}:{streamId}|{venue?.Length}:{venue}|{description}"));
 
     private static string CreateQuoteKey(string prefix, Contracts.Domain.Models.BboQuotePayload quote)
     {

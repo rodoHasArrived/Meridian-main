@@ -249,6 +249,83 @@ public sealed class PersistentDedupLedgerTests : IAsyncLifetime
                 "two genuine prints that share every other field are told apart by the provider sequence");
     }
 
+    [Fact]
+    public async Task IsDuplicateAsync_UnsequencedBookAfterRestart_KeepsNewSnapshotsAndDropsReplays()
+    {
+        var opened = new DateTimeOffset(2026, 1, 5, 14, 30, 0, TimeSpan.Zero);
+        _firstLedger = new PersistentDedupLedger(_ledgerDirectory);
+        await _firstLedger.InitializeAsync();
+        var before = Enumerable.Range(1, 5).Select(i => BookAt(opened.AddMilliseconds(i), 100m + i, i)).ToArray();
+        foreach (var snapshot in before)
+            (await _firstLedger.IsDuplicateAsync(snapshot, CancellationToken.None)).Should().BeFalse();
+        await _firstLedger.FlushAsync(CancellationToken.None);
+        await _firstLedger.DisposeAsync();
+        _firstLedger = null;
+
+        _secondLedger = new PersistentDedupLedger(_ledgerDirectory);
+        await _secondLedger.InitializeAsync();
+        // The collector counts from 1 again after a restart.
+        for (var i = 1; i <= 5; i++)
+        {
+            (await _secondLedger.IsDuplicateAsync(BookAt(opened.AddMinutes(1).AddMilliseconds(i), 101m + i, i), CancellationToken.None))
+                .Should().BeFalse("a new book reusing sequence {0} is new data", i);
+        }
+
+        foreach (var snapshot in before)
+        {
+            (await _secondLedger.IsDuplicateAsync(snapshot, CancellationToken.None))
+                .Should().BeTrue("a replay repeats the time and the book");
+        }
+    }
+
+    [Fact]
+    public void ComputeKeyForBenchmark_BookSnapshot_IdentifiesTheBookNotItsFormatting()
+    {
+        var at = new DateTimeOffset(2026, 1, 5, 14, 30, 0, TimeSpan.Zero);
+        _firstLedger = new PersistentDedupLedger(_ledgerDirectory);
+        var key = _firstLedger.ComputeKeyForBenchmark(BookAt(at, 100.5m, 1));
+
+        _firstLedger.ComputeKeyForBenchmark(BookAt(at.ToOffset(TimeSpan.FromHours(-5)), 100.50m, 1)).Should().Be(key);
+        _firstLedger.ComputeKeyForBenchmark(BookAt(at, 100.51m, 1)).Should().NotBe(key, "the price differs");
+        _firstLedger.ComputeKeyForBenchmark(BookAt(at, 100.5m, 2)).Should().NotBe(key, "the sequence differs");
+        _firstLedger.ComputeKeyForBenchmark(BookAt(at, 100.5m, 1, bidSize: 11m)).Should().NotBe(key, "the size differs");
+        _firstLedger.ComputeKeyForBenchmark(BookAt(at, 100.5m, 1, maker: "ARCA")).Should().NotBe(key, "the maker differs");
+    }
+
+    [Fact]
+    public void ComputeKeyForBenchmark_BookAtMaximumDecimalWidth_FitsTheIdentityBuffer()
+    {
+        var at = new DateTimeOffset(2026, 1, 5, 14, 30, 0, TimeSpan.Zero);
+        _firstLedger = new PersistentDedupLedger(_ledgerDirectory);
+        var levels = Enumerable.Range(0, 500).Select(i => new OrderBookLevel(
+            OrderBookSide.Bid, (ushort)(65_000 + i), 7.9228162514264337593543950335m, decimal.MaxValue, "\u20ac\u20ac\u20ac\u20ac")).ToArray();
+        var evt = MarketEvent.L2Snapshot(at, "SPY", new LOBSnapshot(at, "SPY", levels, levels, SequenceNumber: long.MaxValue), "TEST");
+
+        _firstLedger.ComputeKeyForBenchmark(evt).Should().NotBeNullOrEmpty();
+    }
+
+    [Fact]
+    public void ComputeKeyForBenchmark_DepthFailureAndItsResyncRequest_AreDistinct()
+    {
+        var at = new DateTimeOffset(2026, 1, 5, 14, 30, 0, TimeSpan.Zero);
+        _firstLedger = new PersistentDedupLedger(_ledgerDirectory);
+        foreach (var sequence in new[] { 0L, 42L })
+        {
+            var failure = MarketEvent.DepthIntegrity(at, "SPY", new DepthIntegrityEvent(
+                at, "SPY", DepthIntegrityKind.Gap, "gap", 0, DepthOperation.Insert, OrderBookSide.Bid, sequence), "TEST");
+            var resync = MarketEvent.ResyncRequested(at, "SPY", "gap", "TEST", seq: sequence);
+
+            _firstLedger.ComputeKeyForBenchmark(resync).Should().NotBe(_firstLedger.ComputeKeyForBenchmark(failure));
+            _firstLedger.ComputeKeyForBenchmark(resync with { }).Should().Be(_firstLedger.ComputeKeyForBenchmark(resync));
+        }
+    }
+
+    private static MarketEvent BookAt(
+        DateTimeOffset at, decimal bid, long sequence, decimal bidSize = 10m, string? maker = null)
+        => MarketEvent.L2Snapshot(at, "SPY", new LOBSnapshot(at, "SPY",
+            [new OrderBookLevel(OrderBookSide.Bid, 0, bid, bidSize, maker)],
+            [new OrderBookLevel(OrderBookSide.Ask, 0, bid + 1m, 10m)], SequenceNumber: sequence), "TEST");
+
     private static MarketEvent TradeAt(DateTimeOffset timestamp, decimal price, long sequence)
         => MarketEvent.Trade(timestamp, "AAPL",
             new Trade(timestamp, "AAPL", price, 100, AggressorSide.Buy, sequence, "TEST", "XNAS"),
