@@ -7,7 +7,7 @@ This catalog is extracted from a disposable PostgreSQL database after every regi
 | Physical schema | Logical migration modules | Relations | Functions | Triggers | Policies | Fingerprint |
 | --- | --- | ---: | ---: | ---: | ---: | --- |
 | [`asset_operations`](modules/asset_operations.md) | `asset-operations` | 19 | 3 | 7 | 0 | `b1cd0c2a6865` |
-| [`banking`](modules/banking.md) | `banking` | 3 | 0 | 0 | 0 | `a6462c689b99` |
+| [`banking`](modules/banking.md) | `banking` | 3 | 0 | 0 | 0 | `ddbddd8cca75` |
 | [`entity_master`](modules/entity_master.md) | `entity-master` | 4 | 0 | 0 | 0 | `3716fe5bb86d` |
 | [`fund_accounts`](modules/fund_accounts.md) | `fund-accounts` | 39 | 0 | 0 | 0 | `53db583c5835` |
 | [`fund_structure`](modules/fund_structure.md) | `fund-structure` | 24 | 6 | 20 | 0 | `42bff6fe8eb3` |

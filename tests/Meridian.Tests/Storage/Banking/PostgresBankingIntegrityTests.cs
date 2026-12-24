@@ -57,6 +57,28 @@ public sealed class PostgresBankingIntegrityTests : IAsyncLifetime
     }
 
     [BankingDatabaseFact]
+    public async Task RequestKey_MatchesSharedServiceContract()
+    {
+        var (_, service) = await CreateServiceAsync("banking_request_key", CancellationToken.None);
+        await BankingServiceContractTests.AssertRequestKeyAsync(service);
+    }
+
+    [BankingDatabaseFact]
+    public async Task SimultaneousRequestsWithOneKey_CreateOnePayment()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var (_, service) = await CreateServiceAsync("banking_request_race", cts.Token);
+        var entity = Guid.NewGuid();
+        var request = new InitiatePaymentRequest(10m, new DateOnly(2026, 2, 1), null, null, "USD", RequestKey: "retry-storm");
+
+        var payments = await Task.WhenAll(Enumerable.Range(0, 8)
+            .Select(_ => Task.Run(() => service.InitiatePaymentAsync(entity, request, cts.Token))));
+
+        payments.Select(payment => payment.PendingPaymentId).Distinct().Should().ContainSingle();
+        (await service.GetPendingPaymentsAsync(entity, cts.Token)).Should().ContainSingle();
+    }
+
+    [BankingDatabaseFact]
     public async Task CompetingReviews_MatchSharedServiceContract()
     {
         var (_, service) = await CreateServiceAsync("banking_reviews", CancellationToken.None);

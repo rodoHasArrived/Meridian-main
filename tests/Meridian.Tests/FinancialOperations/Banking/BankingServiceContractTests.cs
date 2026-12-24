@@ -140,10 +140,13 @@ public sealed partial class BankingServiceContractTests
         private readonly Dictionary<Guid, PendingPaymentDto> _payments = new();
         private readonly Dictionary<(Guid, string), BankTransactionDto> _evidence = new();
 
-        public Task UpsertPendingPaymentAsync(PendingPaymentDto payment, CancellationToken ct = default)
+        public Task<PendingPaymentDto> UpsertPendingPaymentAsync(PendingPaymentDto payment, CancellationToken ct = default)
         {
+            if (payment.RequestKey is not null && _payments.Values.FirstOrDefault(item =>
+                    item.EntityId == payment.EntityId && item.RequestKey == payment.RequestKey) is { } retained)
+                return Task.FromResult(retained);
             _payments.Add(payment.PendingPaymentId, payment);
-            return Task.CompletedTask;
+            return Task.FromResult(payment);
         }
 
         public Task<PendingPaymentDto?> GetPendingPaymentAsync(Guid id, CancellationToken ct = default)

@@ -32,8 +32,8 @@ public sealed class PostgresBankingService : IBankingService
         ArgumentNullException.ThrowIfNull(request);
         var pending = CreatePending(entityId, request);
 
-        await _store.UpsertPendingPaymentAsync(pending, ct);
-        return pending;
+        var retained = await _store.UpsertPendingPaymentAsync(pending, ct).ConfigureAwait(false);
+        return ResolveRequest(retained, pending);
     }
 
     public async Task<PendingPaymentDto?> ApprovePaymentAsync(

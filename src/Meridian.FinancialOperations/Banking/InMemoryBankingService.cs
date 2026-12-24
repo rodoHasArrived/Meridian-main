@@ -38,6 +38,12 @@ public sealed class InMemoryBankingService : IBankingService
 
         lock (_gate)
         {
+            if (pending.RequestKey is not null && _pendingPayments.Values.FirstOrDefault(payment =>
+                    payment.EntityId == entityId && payment.RequestKey == pending.RequestKey) is { } retained)
+            {
+                return Task.FromResult(ResolveRequest(retained, pending));
+            }
+
             _pendingPayments[pending.PendingPaymentId] = pending;
         }
 

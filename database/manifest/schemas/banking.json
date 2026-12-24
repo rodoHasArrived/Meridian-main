@@ -214,7 +214,7 @@
   "enums": [],
   "exists": true,
   "extensions": [],
-  "fingerprint": "a6462c689b99432c8b471b941a0c73afe2e44925b20bc21ad26e43b0e4e59f08",
+  "fingerprint": "ddbddd8cca754d090b5a5d5e0c1845076977b4be17bcbaab14181d759c36bd1c",
   "foreign_tables": [],
   "functions": [],
   "logical_modules": [
@@ -1115,6 +1115,22 @@
           "security_labels": [],
           "type_name": "text",
           "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "1668480097edc2507742ab63cd6b1df32abc248d884d24d713abd2b32a6990eb",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "request_key",
+          "nullable": true,
+          "ordinal_position": 22,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
         }
       ],
       "comment": null,
@@ -1228,7 +1244,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "3f63c4734fb923446e611b0cce7593bce0a013023af52d664f6dc9c041545597",
+      "fingerprint": "a5921ac1f88a7ce0bee5798dee126e8d15474c3d29ef3742c993cb2bc532aa21",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -1315,6 +1331,29 @@
           "owner": "meridian",
           "predicate": null,
           "primary": true,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        },
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX ux_pending_payments_request_key ON banking.pending_payments USING btree (entity_id, request_key) WHERE (request_key IS NOT NULL)",
+          "expression": null,
+          "fingerprint": "fd04f66a92295b5ce4eb45f7c8d3db143e27f79c4ee40722de971a91dc46faa4",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "entity_id",
+            "request_key"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "ux_pending_payments_request_key",
+          "options": [],
+          "owner": "meridian",
+          "predicate": "request_key IS NOT NULL",
+          "primary": false,
           "ready": true,
           "security_labels": [],
           "unique": true,
@@ -2416,6 +2455,22 @@
           "security_labels": [],
           "type_name": "text",
           "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "1668480097edc2507742ab63cd6b1df32abc248d884d24d713abd2b32a6990eb",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "request_key",
+          "nullable": true,
+          "ordinal_position": 22,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
         }
       ],
       "comment": null,
@@ -2529,7 +2584,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "3f63c4734fb923446e611b0cce7593bce0a013023af52d664f6dc9c041545597",
+      "fingerprint": "a5921ac1f88a7ce0bee5798dee126e8d15474c3d29ef3742c993cb2bc532aa21",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -2616,6 +2671,29 @@
           "owner": "meridian",
           "predicate": null,
           "primary": true,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        },
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX ux_pending_payments_request_key ON banking.pending_payments USING btree (entity_id, request_key) WHERE (request_key IS NOT NULL)",
+          "expression": null,
+          "fingerprint": "fd04f66a92295b5ce4eb45f7c8d3db143e27f79c4ee40722de971a91dc46faa4",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "entity_id",
+            "request_key"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "ux_pending_payments_request_key",
+          "options": [],
+          "owner": "meridian",
+          "predicate": "request_key IS NOT NULL",
+          "primary": false,
           "ready": true,
           "security_labels": [],
           "unique": true,

@@ -55,7 +55,13 @@ public sealed record InitiatePaymentRequest(
     /// Provider account id of the linked external bank account the payment uses (for Plaid, the
     /// item's <c>account_id</c>). Never an account or routing number.
     /// </summary>
-    string? ExternalBankAccountId = null)
+    string? ExternalBankAccountId = null,
+    /// <summary>
+    /// Caller-chosen key for this one request, unique within the entity. Repeating the request with
+    /// the same key returns the payment it created, whatever has been decided since; the same key
+    /// with other details is refused. Without a key every request creates a payment.
+    /// </summary>
+    string? RequestKey = null)
 {
     /// <summary>Authenticated tenant the server bound the intent to; never read from the request body.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
@@ -119,7 +125,9 @@ public sealed record PendingPaymentDto(
     /// </summary>
     PaymentDirection? Direction = null,
     /// <summary>Provider account id of the external bank account the approval covers.</summary>
-    string? ExternalBankAccountId = null);
+    string? ExternalBankAccountId = null,
+    /// <summary>The caller's key for the request that created this payment, when it sent one.</summary>
+    string? RequestKey = null);
 
 /// <summary>Whether the calling operator may approve a pending payment, and why not.</summary>
 public sealed record PaymentApproverSeparationDto(bool CanApprove, string? Reason, string Approver);
