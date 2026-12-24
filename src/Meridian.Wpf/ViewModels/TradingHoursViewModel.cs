@@ -217,6 +217,7 @@ public sealed class TradingHoursViewModel : BindableBase
             "Open" => ("Open", GetResource("SuccessColorBrush", Brushes.LimeGreen), GetResource("SuccessColorBrush", Brushes.LimeGreen)),
             "PreMarket" => ("Pre-Market", GetResource("InfoColorBrush", Brushes.CornflowerBlue), GetResource("InfoColorBrush", Brushes.CornflowerBlue)),
             "AfterHours" => ("After-Hours", GetResource("WarningColorBrush", Brushes.Orange), GetResource("WarningColorBrush", Brushes.Orange)),
+            "Overnight" => ("Overnight", GetResource("WarningColorBrush", Brushes.Orange), GetResource("WarningColorBrush", Brushes.Orange)),
             _ => ("Closed", GetResource("ErrorColorBrush", Brushes.Red), GetResource("ErrorColorBrush", Brushes.Red))
         };
 
@@ -358,7 +359,12 @@ public sealed class TradingHoursViewModel : BindableBase
                 "After-hours review",
                 "Extended session is active after the close",
                 "Review late fills, reconciliation notes, and overnight Strategy handoffs before the next open.",
-                "After-hours: 4:00 PM - 8:00 PM ET"),
+                "After-hours: 4:00 PM - 8:00 PM ET (1:00 PM - 5:00 PM after an early close)"),
+            "Overnight" => new SessionBriefing(
+                "Overnight trading",
+                "Overnight session is active",
+                "Liquidity is thin and only limit orders are accepted. Confirm the broker accepts overnight orders before routing.",
+                "Overnight: 9:00 PM - 4:00 AM ET"),
             _ => new SessionBriefing(
                 "Closed planning",
                 "Regular trading is closed",

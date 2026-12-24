@@ -189,6 +189,8 @@ public sealed partial class IBBrokerageGateway :
         SupportsShortSelling = true,
         SupportsFractionalShares = false,
         SupportsExtendedHours = true,
+        // Overnight orders need includeOvernight or the OVERNIGHT exchange, which Meridian does not send.
+        SupportsOvernightTrading = false,
         SupportedAssetClasses = ["equity", "option", "futures", "forex", "bond"],
         SupportedMarkets = ["US", "EU", "APAC"],
         Extensions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)

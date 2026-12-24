@@ -20,7 +20,7 @@ public sealed class ExchangeCalendarCliTests : IDisposable
         evidence.RootElement.GetProperty("status").GetString().Should().Be("Agrees");
         evidence.RootElement.GetProperty("comparedFrom").GetString().Should().Be("1998-01-01");
         evidence.RootElement.GetProperty("differences").EnumerateArray()
-            .Should().OnlyContain(item => item.GetProperty("kind").GetString() == "ExtendedHours");
+            .Should().OnlyContain(item => item.GetProperty("kind").GetString() == "ReferenceError");
     }
 
     [Theory]

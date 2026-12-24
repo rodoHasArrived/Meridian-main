@@ -33,6 +33,15 @@ describe("broker order terms on the ticket", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Robinhood (unofficial) does not accept extended-hours orders through this connection.");
   });
 
+  it("shows overnight trading apart from extended hours", async () => {
+    render(<BrokerOrderTermsPanel orderType="Limit" sessionIntent="RegularOnly"
+      api={{ load: vi.fn().mockResolvedValue(robinhood({ supportsExtendedHours: true, supportsOvernightTrading: false })) }} />);
+
+    await screen.findByText("Order types");
+    expect(screen.getByText("Extended hours").nextSibling).toHaveTextContent(/^Accepted$/);
+    expect(screen.getByText("Overnight (9 PM–4 AM ET)").nextSibling).toHaveTextContent("Not accepted");
+  });
+
   it("says not declared for a gateway that declared nothing, never accepted or not accepted", async () => {
     const paper = robinhood({ brokerName: "Paper simulator", mode: "Paper", basis: "GatewayDeclaration", termsEnforcedAtAdmission: [],
       supportsExtendedHours: null, supportsFractionalShares: null, supportsShortSelling: null, supportsOrderModification: true });
@@ -41,6 +50,7 @@ describe("broker order terms on the ticket", () => {
     await screen.findByText("Short sales");
     expect(screen.getByText("Short sales").nextSibling).toHaveTextContent("Not declared");
     expect(screen.getByText("Extended hours").nextSibling).toHaveTextContent("Not declared");
+    expect(screen.getByText("Overnight (9 PM–4 AM ET)").nextSibling).toHaveTextContent("Not declared");
     expect(screen.getByText("Fractional shares").nextSibling).toHaveTextContent("Not declared");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });

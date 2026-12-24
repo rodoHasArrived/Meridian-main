@@ -24,6 +24,17 @@ public sealed class EquityOrderSessionPolicyTests
     [InlineData("2026-11-26T15:00:00Z", OrderSessionIntent.QueueNextSession, OrderType.Limit, "warning")]
     [InlineData("2026-11-10T12:00:00Z", OrderSessionIntent.ExtendedHours, OrderType.Limit, "passed")]
     [InlineData("2026-11-10T12:00:00Z", OrderSessionIntent.ExtendedHours, OrderType.Market, "blocked")]
+    // Overnight trading takes the extended-hours intent and nothing else.
+    [InlineData("2026-12-08T03:00:00Z", OrderSessionIntent.ExtendedHours, OrderType.Limit, "passed")]
+    [InlineData("2026-12-08T03:00:00Z", OrderSessionIntent.ExtendedHours, OrderType.Market, "blocked")]
+    [InlineData("2026-12-08T03:00:00Z", OrderSessionIntent.RegularOnly, OrderType.Limit, "blocked")]
+    [InlineData("2026-12-08T03:00:00Z", OrderSessionIntent.QueueNextSession, OrderType.Limit, "warning")]
+    [InlineData("2026-12-08T01:30:00Z", OrderSessionIntent.ExtendedHours, OrderType.Limit, "blocked")]
+    [InlineData("2026-12-25T03:00:00Z", OrderSessionIntent.ExtendedHours, OrderType.Limit, "blocked")]
+    // Late session after the December 24 early close.
+    [InlineData("2026-12-24T19:00:00Z", OrderSessionIntent.ExtendedHours, OrderType.Limit, "passed")]
+    [InlineData("2026-12-24T19:00:00Z", OrderSessionIntent.RegularOnly, OrderType.Limit, "blocked")]
+    [InlineData("2026-12-24T22:00:00Z", OrderSessionIntent.ExtendedHours, OrderType.Limit, "blocked")]
     public async Task SessionIntent_RespectsCalendarHalfDaysHolidaysAndOrderEligibility(string at,
         OrderSessionIntent intent, OrderType type, string expected)
     {

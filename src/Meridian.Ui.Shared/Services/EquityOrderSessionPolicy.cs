@@ -48,7 +48,9 @@ public sealed class EquityOrderSessionPolicy(
         {
             if (request.Type != OrderType.Limit || request.TimeInForce is not (TimeInForce.Day or TimeInForce.GoodTilCancelled))
                 return new("EXTENDED_HOURS_INELIGIBLE", "blocked", "Extended-hours execution requires a Day or GTC limit order.");
-            if (status.State is not (MarketState.Open or MarketState.PreMarket or MarketState.AfterHours))
+            if (status.State == MarketState.Overnight)
+                return new(OrderCheck.OvernightSession, "passed", "The overnight session is open. Unfilled quantity may keep working in later sessions.");
+            if (!status.IsAnySessionActive)
                 return new("MARKET_CLOSED", "blocked", "No eligible extended-hours session is currently open.");
         }
         else if (intent == OrderSessionIntent.QueueNextSession)

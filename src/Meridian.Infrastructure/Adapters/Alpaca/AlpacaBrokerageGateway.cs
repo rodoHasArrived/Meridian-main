@@ -198,7 +198,11 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
             partialFills: true,
             shortSelling: true,
             fractional: true,
-            extendedHours: true);
+            extendedHours: true) with
+        {
+            // The same extended_hours limit order reaches the overnight session.
+            SupportsOvernightTrading = true
+        };
 
     string IBrokerageAccountCatalog.ProviderId => GatewayId;
 
