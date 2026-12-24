@@ -121,11 +121,7 @@ public sealed partial class SecurityMasterService
     /// per-field shape is why the nested object cannot be judged present-or-absent: a row can carry
     /// its discriminant flat and one value only nested.
     /// </summary>
-    private static readonly (string Nested, string Flat)[] NestedCouponMembers =
-    [
-        ("kind", "couponType"), ("rate", "couponRate"), ("index", "floatingIndex"),
-        ("spreadBps", "spreadBps"), ("dayCountConvention", "dayCount")
-    ];
+    private static IReadOnlyList<(string Nested, string Flat)> NestedCouponMembers => SecurityCouponStructureEdit.LegacyNestedMembers;
 
     /// <summary>
     /// The coupon structure this record carries that the canonical codec would drop on

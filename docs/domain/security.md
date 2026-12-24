@@ -349,8 +349,10 @@ it needs:
 - `{"couponType":"Fixed","couponRate":4.25}` turns a ZeroCoupon bond into a fixed one.
 - `{"couponType":"ZeroCoupon"}` turns a 0% Fixed bond into a zero-coupon one and clears the rate.
 
-Terms of the old type that the new one does not use are cleared. The day count is kept when the new type
-uses one. While a coupon structure edit is open, the single coupon fields cannot be staged, and the reverse.
+Stored terms the new type does not use are cleared. A stored term it does use is kept unless the edit states
+it, so a floating bond keeps its margin and day count when only the index changes. That includes a term an
+imported bond holds without a coupon type, or only in the older nested `coupon` object. State `null` to
+clear a term. A stored value that cannot be read is refused by name until the edit states it. While a coupon structure edit is open, the single coupon fields cannot be staged, and the reverse.
 
 ## Who may create a security
 

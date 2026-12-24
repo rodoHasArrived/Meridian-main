@@ -8,8 +8,9 @@ namespace Meridian.Contracts.SecurityMaster;
 /// A coupon type and its rate, index or steps are one contract term written as several keys: a type staged
 /// without them cannot publish, and they cannot publish before the type that reads them. The value is a JSON
 /// object of the bond's own coupon keys, for example <c>{"couponType":"Fixed","couponRate":4.25}</c>.
-/// <para>Terms of the previous type that the new one does not read are cleared. A term the value leaves out
-/// is kept while the type stays the same; the day count is kept whenever the new type reads it.</para>
+/// <para>Stored terms the new type does not read are cleared. A stored term it does read is kept unless the
+/// value states it, wherever the bond holds it: an externally authored bond can carry a margin under no
+/// coupon type, or only in the legacy nested <c>coupon</c> object. A stated <c>null</c> clears the term.</para>
 /// </summary>
 public static class SecurityCouponStructureEdit
 {
@@ -27,6 +28,16 @@ public static class SecurityCouponStructureEdit
     [
         "couponRate", "floatingIndex", "spreadBps", "capRate", "floorRate",
         "stepSchedule", "inflationIndex", "inflationBaseIndexValue", "inflationIndexRatio", DayCountKey
+    ];
+
+    /// <summary>
+    /// The members of the legacy nested <c>coupon</c> object that the bond projection falls back to, and the
+    /// flat key each stands for.
+    /// </summary>
+    public static IReadOnlyList<(string Nested, string Flat)> LegacyNestedMembers { get; } =
+    [
+        ("kind", TypeKey), ("rate", "couponRate"), ("index", "floatingIndex"),
+        ("spreadBps", "spreadBps"), ("dayCountConvention", DayCountKey)
     ];
 
     /// <summary>
@@ -160,8 +171,8 @@ public static class SecurityCouponStructureEdit
     public static void Apply(JsonObject terms, string assetClass, string value)
     {
         var edit = JsonNode.Parse(value)!.AsObject();
-        var previous = terms[TypeKey] is JsonValue stored && stored.TryGetValue<string>(out var name) ? name : "Fixed";
         var next = edit[TypeKey]!.GetValue<string>();
+        var nested = terms[LegacyNestedKey] as JsonObject;
 
         Write(TypeKey, JsonValue.Create(next));
         foreach (var key in CompanionKeys)
@@ -169,13 +180,21 @@ public static class SecurityCouponStructureEdit
             var isStated = edit.TryGetPropertyValue(key, out var stated);
             if (stated is not null)
                 Write(key, stated.DeepClone());
-            else if (isStated || !Reads(next, key) || (key != DayCountKey && !string.Equals(previous, next, StringComparison.Ordinal)))
+            else if (isStated || !Reads(next, key))
                 Clear(key);
+            else
+                Keep(key);
         }
 
-        // An externally authored bond can repeat its coupon in a nested object no writer keeps.
-        if (terms[LegacyNestedKey] is JsonObject)
-            terms.Remove(LegacyNestedKey);
+        // Every nested member that stands for a flat key is settled above. One that stands for none stays, so
+        // the amendment treats it as it treats any undeclared stored term.
+        if (nested is not null)
+        {
+            foreach (var name in CompanionKeys.Prepend(TypeKey).SelectMany(NestedNames))
+                nested.Remove(name);
+            if (nested.All(static member => member.Value is null))
+                terms.Remove(LegacyNestedKey);
+        }
 
         void Write(string key, JsonNode? node)
         {
@@ -192,11 +211,48 @@ public static class SecurityCouponStructureEdit
             Write(key, SecurityAssetTermsSchema.Field(assetClass, key)!.Type == SecurityAssetTermFieldType.Array ? new JsonArray() : null);
         }
 
+        // The flat term wins when the codec can read it, as it does for the projection. An unreadable one with
+        // nothing to replace it is left in place, so the write is refused by its name.
+        void Keep(string key)
+        {
+            var names = Names(key);
+            var type = SecurityAssetTermsSchema.Field(assetClass, key)!.Type;
+            if (names.Any(name => IsReadable(terms[name], type)))
+                return;
+
+            var held = NestedNames(key).Select(name => nested?[name])
+                .Concat(Spellings(key).Except(names).Select(name => terms[name]))
+                .FirstOrDefault(IsPopulated);
+            if (held is not null)
+                Write(key, held.DeepClone());
+        }
+
+        List<string> Names(string key)
+            => SecurityAssetTermsSchema.Field(assetClass, key) is { } field ? [field.Key, .. field.Aliases] : [key];
+
+        IEnumerable<string> NestedNames(string key)
+            => LegacyNestedMembers.Where(member => member.Flat == key).Select(static member => member.Nested).Concat(Names(key));
+
         List<string> Spellings(string key)
         {
-            var names = SecurityAssetTermsSchema.Field(assetClass, key) is { } field ? field.Aliases.Prepend(field.Key) : [key];
+            var names = Names(key);
             return terms.Select(static property => property.Key)
                 .Where(present => names.Contains(present, StringComparer.OrdinalIgnoreCase)).ToList();
         }
     }
+
+    private static bool IsPopulated(JsonNode? term) => term?.GetValueKind() switch
+    {
+        null or JsonValueKind.Null => false,
+        JsonValueKind.String => !string.IsNullOrWhiteSpace(term.GetValue<string>()),
+        JsonValueKind.Array => term.AsArray().Count > 0,
+        _ => true
+    };
+
+    private static bool IsReadable(JsonNode? term, SecurityAssetTermFieldType type) => IsPopulated(term) && type switch
+    {
+        SecurityAssetTermFieldType.Decimal or SecurityAssetTermFieldType.Integer => term is JsonValue number && number.TryGetValue<decimal>(out _),
+        SecurityAssetTermFieldType.Array => term is JsonArray,
+        _ => term!.GetValueKind() == JsonValueKind.String
+    };
 }

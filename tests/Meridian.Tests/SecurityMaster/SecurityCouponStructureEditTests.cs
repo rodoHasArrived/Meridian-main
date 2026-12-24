@@ -61,6 +61,41 @@ public sealed class SecurityCouponStructureEditTests
             .Should().Be("""{"couponType":"Floating","floatingIndex":"SONIA","spreadBps":125,"capRate":null}""");
     }
 
+    // An externally authored bond can hold a term under no coupon type, under a type that does not read it, or
+    // only in the nested object. The projection shows it, so an edit that does not name it must not drop it.
+    [Theory]
+    [InlineData("""{"floatingIndex":"SOFR","spreadBps":150,"dayCount":"ACT/360"}""")]
+    [InlineData("""{"couponType":"Floter","spreadBps":150,"dayCount":"ACT/360"}""")]
+    [InlineData("""{"couponType":"Fixed","couponRate":4.25,"spreadBps":150,"dayCount":"ACT/360"}""")]
+    [InlineData("""{"coupon":{"kind":"Floating","index":"SOFR","spreadBps":150,"dayCount":"ACT/360"}}""")]
+    [InlineData("""{"couponType":"Floating","spreadBps":null,"dayCount":"","coupon":{"spreadBps":150,"dayCountConvention":"ACT/360"}}""")]
+    [InlineData("""{"couponType":"Floating","spreadBps":"N/A","coupon":{"rate":4.25,"spreadBps":150,"dayCountConvention":"ACT/360"}}""")]
+    public void ATermTheNewTypeReads_IsKept_WhereverTheStoredBondHoldsIt(string stored)
+    {
+        Terms(stored, """{"couponType":"Floating","floatingIndex":"SONIA"}""")
+            .Should().Be("""{"couponType":"Floating","floatingIndex":"SONIA","spreadBps":150,"dayCount":"ACT/360"}""");
+        Terms(stored, """{"couponType":"Floating","floatingIndex":"SONIA","spreadBps":null}""")
+            .Should().Be("""{"couponType":"Floating","floatingIndex":"SONIA","dayCount":"ACT/360"}""", "a stated null clears the term");
+        Terms(stored, """{"couponType":"ZeroCoupon"}""")
+            .Should().Be("""{"couponType":"ZeroCoupon"}""");
+
+        static string Terms(string stored, string value)
+            => new JsonObject(JsonNode.Parse(Apply(stored, value))!.AsObject()
+                .Where(static property => property.Value is not null)
+                .Select(static property => KeyValuePair.Create(property.Key, property.Value?.DeepClone()))).ToJsonString();
+    }
+
+    [Fact]
+    public void ANestedMemberNoTypeReads_StaysForTheAmendmentToName_AndAnUnreadableFlatTermIsLeftToBeRefused()
+    {
+        var document = JsonNode.Parse("""{"spreadBps":"N/A","coupon":{"kind":"Floating","index":"SOFR","margin":150}}""")!.AsObject();
+
+        SecurityCouponStructureEdit.Apply(document, "Bond", """{"couponType":"Floating","floatingIndex":"SOFR"}""");
+
+        document["coupon"]!.ToJsonString().Should().Be("""{"margin":150}""");
+        document["spreadBps"]!.ToJsonString().Should().Be("\"N/A\"");
+    }
+
     private static bool Validate(string assetClass, string value, out string? error)
         => SecurityAssetTermsFieldEditValidator.TryValidate(assetClass, "assetSpecificTerms.couponStructure", value, out _, out error);
 

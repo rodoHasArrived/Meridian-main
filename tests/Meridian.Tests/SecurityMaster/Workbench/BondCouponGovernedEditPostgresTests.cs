@@ -94,6 +94,43 @@ public sealed class BondCouponGovernedEditPostgresTests(SecurityMasterDatabaseFi
         await desk.StageAsync(id, "assetSpecificTerms.seniority", "Senior");
     }
 
+    // The projection shows this margin and day count, so a reviewer who approves a new index must not lose them.
+    [SecurityMasterDatabaseFact]
+    public Task ABondWithANestedCoupon_KeepsTheTermsACouponStructureEditDoesNotName()
+        => AssertUnnamedTermsSurviveAsync("""{"coupon":{"kind":"Floating","index":"SOFR","spreadBps":150,"dayCount":"ACT/360","quotedBy":"desk"}}""");
+
+    [SecurityMasterDatabaseFact]
+    public Task ABondWithoutACouponType_KeepsTheTermsACouponStructureEditDoesNotName()
+        => AssertUnnamedTermsSurviveAsync("""{"floatingIndex":"SOFR","spreadBps":150,"dayCount":"ACT/360"}""");
+
+    private async Task AssertUnnamedTermsSurviveAsync(string coupon)
+    {
+        using var desk = new Desk(fixture.Options);
+        var id = await desk.SeedBondAsync(coupon);
+
+        var published = await desk.PublishAsync(id, CouponStructure, """{"couponType":"Floating","floatingIndex":"SONIA"}""");
+
+        published.Outcome.Should().Be(SecurityMasterCanonicalMergeOutcomeKind.Merged);
+        var terms = await desk.ReplayedTermsAsync(id);
+        terms.GetProperty("couponType").GetString().Should().Be("Floating");
+        terms.GetProperty("floatingIndex").GetString().Should().Be("SONIA");
+        terms.GetProperty("spreadBps").GetDecimal().Should().Be(150m);
+        terms.GetProperty("dayCount").GetString().Should().Be("ACT/360");
+    }
+
+    [SecurityMasterDatabaseFact]
+    public async Task AnUnreadableStoredTerm_IsNamedAtStaging_UntilTheEditSettlesIt()
+    {
+        using var desk = new Desk(fixture.Options);
+        var id = await desk.SeedBondAsync("""{"couponType":"Floating","floatingIndex":"SOFR","spreadBps":"N/A"}""");
+
+        (await desk.Invoking(d => d.StageAsync(id, CouponStructure, """{"couponType":"Floating","floatingIndex":"SONIA"}""")).Should().ThrowAsync<ArgumentException>())
+            .Which.Message.Should().Contain("spreadBps");
+
+        await desk.PublishAsync(id, CouponStructure, """{"couponType":"Floating","floatingIndex":"SONIA","spreadBps":125}""");
+        (await desk.ReplayedTermsAsync(id)).GetProperty("spreadBps").GetDecimal().Should().Be(125m);
+    }
+
     private sealed class Desk : IDisposable
     {
         private const string Maker = "synthetic.steward";
@@ -147,10 +184,21 @@ public sealed class BondCouponGovernedEditPostgresTests(SecurityMasterDatabaseFi
         /// <summary>The MA002 population: a Fixed bond an earlier build recorded with no rate.</summary>
         public async Task<Guid> SeedBondWithoutItsRateAsync()
         {
+            var id = await SeedBondAsync("""{"couponType":"Fixed","couponRate":null,"dayCount":null}""");
+            (await ReplayedTermsAsync(id)).GetProperty("couponRate").ValueKind.Should().Be(JsonValueKind.Null);
+            return id;
+        }
+
+        /// <summary>A bond recorded with exactly this coupon, which the create would refuse or rewrite.</summary>
+        public async Task<Guid> SeedBondAsync(string coupon)
+        {
             var source = (await _store.GetProjectionAsync(await CreateBondAsync(
                 """{"maturity":"2034-05-15","couponType":"Fixed","couponRate":4.25,"isCallable":false,"subclass":"Corporate"}""")))!;
             var terms = JsonNode.Parse(source.AssetSpecificTerms.GetRawText())!.AsObject();
-            terms["couponRate"] = null;
+            foreach (var key in SecurityCouponStructureEdit.CompanionKeys.Append("couponType"))
+                terms.Remove(key);
+            foreach (var (key, value) in JsonNode.Parse(coupon)!.AsObject())
+                terms[key] = value?.DeepClone();
             var request = Request("{}");
             var stored = source with
             {
@@ -163,7 +211,6 @@ public sealed class BondCouponGovernedEditPostgresTests(SecurityMasterDatabaseFi
                 SecurityEconomicDefinitionAdapter.ToEconomicRecord(stored), "SecurityCreated", Maker, "vendor-file", null, 1,
                 validFrom: stored.EffectiveFrom)], default);
             await _store.UpsertProjectionAsync(stored, default);
-            (await ReplayedTermsAsync(stored.SecurityId)).GetProperty("couponRate").ValueKind.Should().Be(JsonValueKind.Null);
             return stored.SecurityId;
         }
 
