@@ -357,6 +357,9 @@ public static class LedgerPeriodPostingGuard
             normalized.Equals("DiscountAmortizationExpense", StringComparison.OrdinalIgnoreCase) ||
             normalized.Equals("LoanPremium", StringComparison.OrdinalIgnoreCase) ||
             normalized.Equals("PremiumAmortizationIncome", StringComparison.OrdinalIgnoreCase) ||
+            normalized.Equals("UnamortizedLoanPremium", StringComparison.OrdinalIgnoreCase) ||
+            normalized.Equals("DiscountAccretionIncome", StringComparison.OrdinalIgnoreCase) ||
+            normalized.Equals("PremiumAmortizationExpense", StringComparison.OrdinalIgnoreCase) ||
             normalized.Equals("RestructuringLoss", StringComparison.OrdinalIgnoreCase);
     }
 

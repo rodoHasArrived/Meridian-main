@@ -172,7 +172,7 @@ withdraw it and propose it again against the current version.
 **Business days.** Settlement windows of a day or more and the candidate window count business days
 (weekends excluded), so a Friday settlement booked on Monday is one day apart. Statement runs use the
 weekends-only calendar, not the holiday file, so a later holiday edit cannot change how a retained run
-replays. Runs recorded before this change (matcher revision v5 and earlier) keep calendar-day windows
+replays. Runs recorded before this change (matcher revision v6 and earlier) keep calendar-day windows
 when they are verified or replayed.
 
 **What a profile does not change.** Once a row is a break, its severity and whether it becomes a

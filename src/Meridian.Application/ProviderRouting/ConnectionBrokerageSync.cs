@@ -27,6 +27,9 @@ public interface IConnectionBrokerageSync : IAsyncDisposable
     IBrokerageAccountCatalog Catalog { get; }
     IBrokeragePortfolioSync Portfolio { get; }
     IBrokerageActivitySync Activity { get; }
+
+    /// <summary>The vault's id for the saved credentials these adapters sign in with. It is not a secret.</summary>
+    string CredentialGeneration { get; }
 }
 
 /// <summary>Which connections account sync reads with their own credentials.</summary>

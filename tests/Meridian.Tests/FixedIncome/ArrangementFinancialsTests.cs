@@ -205,6 +205,42 @@ public sealed class ArrangementFinancialsTests
         level.TotalAmortization.Should().Be(0m);
     }
 
+    private static ArrangementAccountingPreview LongLoan(string currency, decimal rate, int years) => Account(
+        Bond(fees: new ArrangementFee("upfront", ArrangementFeeKind.Upfront, ArrangementFeeBasis.PercentOfOriginalPrincipal, 1m)) with { Currency = currency, FixedRate = rate, MaturityDate = Start.AddYears(years) },
+        new ArrangementFeeElection("upfront", ArrangementFeeTreatment.EffectiveInterest));
+
+    [Theory]
+    [InlineData("USD")]
+    [InlineData("KWD")]
+    [InlineData("CLF")]
+    [InlineData("UYW")]
+    public void Rounding_beyond_one_minor_unit_a_period_is_refused_in_every_currency(string currency)
+    {
+        // At 40% each period's rounding grows 1.4 times a year. After 20 years the last period would have to
+        // absorb 131 cents (USD), 37 fils (KWD) or 610 ten-thousandths (CLF, UYW); the limit is 21 minor units.
+        var result = LongLoan(currency, 40m, 20);
+
+        result.IsCalculated.Should().BeFalse();
+        result.Schedule.Should().BeEmpty();
+        result.Diagnostics.Should().ContainSingle(d => d.Code == "ScheduleDoesNotReconcile");
+    }
+
+    [Theory]
+    [InlineData("USD", 2)]
+    [InlineData("KWD", 3)]
+    [InlineData("CLF", 4)]
+    [InlineData("UYW", 4)]
+    public void An_ordinary_long_loan_closes_within_rounding_in_every_currency(string currency, int decimals)
+    {
+        // 12% for 30 years drifts 15, 12 and 7 minor units; the limit is 31.
+        var result = LongLoan(currency, 12m, 30);
+
+        result.IsCalculated.Should().BeTrue(string.Join("; ", result.Diagnostics.Select(d => d.Message)));
+        result.Schedule[^1].ClosingCarryingAmount.Should().Be(0m);
+        result.TotalAmortization.Should().Be(1_000m);
+        result.Schedule.Should().OnlyContain(r => r.EffectiveInterest == decimal.Round(r.EffectiveInterest, decimals));
+    }
+
     [Fact]
     public void Unmade_policy_choices_and_unmodeled_methods_are_refused()
     {

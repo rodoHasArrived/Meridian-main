@@ -1686,7 +1686,7 @@ W9-REHEARSAL-012: in_progress; health green; evidence in_progress. Phase 1 imple
 | Priority | medium |
 | Owner lane | Accounting and Ledger |
 | Evidence posture | in_progress |
-| Last reviewed | 2026-12-23 |
+| Last reviewed | 2026-12-24 |
 
 ### Current Summary
 
@@ -1703,6 +1703,7 @@ W10-ALM-001: in_progress; health yellow; evidence in_progress. Registered 2026-1
 - Evidence: [tests/Meridian.Tests/FixedIncome/AssetLiabilityFundingStressTests.cs](../../../tests/Meridian.Tests/FixedIncome/AssetLiabilityFundingStressTests.cs)
 - Evidence: [tests/Meridian.Tests/FixedIncome/AssetLiabilityAlternativeServiceTests.cs](../../../tests/Meridian.Tests/FixedIncome/AssetLiabilityAlternativeServiceTests.cs)
 - Evidence: [tests/Meridian.Tests/FixedIncome/LiabilityProfileCsvAndDuplicateTests.cs](../../../tests/Meridian.Tests/FixedIncome/LiabilityProfileCsvAndDuplicateTests.cs)
+- Evidence: [tests/Meridian.Tests/FixedIncome/AssetLiabilityFundingResilienceTests.cs](../../../tests/Meridian.Tests/FixedIncome/AssetLiabilityFundingResilienceTests.cs)
 
 
 ### Exit Criteria

@@ -49,11 +49,11 @@ public sealed class StatementToleranceAbsorptionTests
         AbsorbedVarianceCap = cap
     };
 
-    private static StatementRunMatchResult Match(decimal? cap, bool calendarDayWindows = false)
+    private static StatementRunMatchResult Match(decimal? cap, StatementMatcherRevision revision = StatementMatcherRevision.Current)
     {
         var (rows, book) = FiftySmallDifferences();
         return StatementRunMatcher.Match(Import(), rows, book, Profile(cap), IdentityReconciliationFxRateProvider.Instance,
-            "USD", CreatedAt, calendarDayWindows: calendarDayWindows);
+            "USD", CreatedAt, revision);
     }
 
     [Fact]
@@ -93,7 +93,7 @@ public sealed class StatementToleranceAbsorptionTests
     [Fact]
     public void EarlierMatcherRevision_IgnoresTheLimitSoRetainedRunsReplayUnchanged()
     {
-        Match(cap: 1.00m, calendarDayWindows: true).Breaks.Should().BeEmpty();
+        Match(cap: 1.00m, StatementMatcherRevision.V6).Breaks.Should().BeEmpty();
     }
 
     [Fact]

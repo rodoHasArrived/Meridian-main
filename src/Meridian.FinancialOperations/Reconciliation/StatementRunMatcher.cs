@@ -25,8 +25,7 @@ internal static class StatementRunMatcher
         IReconciliationFxRateProvider fxRateProvider,
         string baseCurrency,
         DateTimeOffset createdAtUtc,
-        bool beforeFxEvidence = false,
-        bool calendarDayWindows = false)
+        StatementMatcherRevision revision = StatementMatcherRevision.Current)
     {
         ArgumentNullException.ThrowIfNull(import);
         ArgumentNullException.ThrowIfNull(rows);
@@ -84,10 +83,10 @@ internal static class StatementRunMatcher
                 ? NormalizeInternalTransaction(transaction, fxRateProvider, normalizedBase) : transaction)
             .ToArray();
 
-        // Revisions before v6 measured every window in calendar days and had no candidate-window or
+        // Revisions before v7 measured every window in calendar days and had no candidate-window or
         // absorbed-difference settings; replaying them keeps those rules. Statement runs use the
         // weekends-only calendar so a later holiday-file edit cannot change a retained run's replay.
-        var earlierRevision = beforeFxEvidence || calendarDayWindows;
+        var earlierRevision = revision != StatementMatcherRevision.Current;
         if (earlierRevision)
             toleranceProfile = toleranceProfile with
             {
@@ -105,7 +104,7 @@ internal static class StatementRunMatcher
         {
             StatementPeriodStart = import.StatementPeriodStart == default ? null : import.StatementPeriodStart,
             StatementPeriodEnd = statementPeriodEnd == default ? null : statementPeriodEnd,
-            AcceptUncomparedMarketValue = beforeFxEvidence
+            Revision = revision
         });
 
         if (populations.BankActivity is { } bank)
@@ -115,7 +114,8 @@ internal static class StatementRunMatcher
         var breaks = new List<StatementRunBreak>();
         var matchGroups = new List<StatementRunMatchGroupRecord>();
         var groupAllocations = new Dictionary<string, RetainedStatementMatchEvidence>(StringComparer.Ordinal);
-        var matchEvidence = new StatementMatchEvidenceBuilder(normalizedBase, retainFxConversion: !beforeFxEvidence);
+        var retainFxConversion = revision != StatementMatcherRevision.V4;
+        var matchEvidence = new StatementMatchEvidenceBuilder(normalizedBase, retainFxConversion: retainFxConversion);
         var matchCount = 0;
         var breakOrdinal = 0;
         // With no retained internal ledger transactions, every statement movement is structurally
@@ -137,7 +137,7 @@ internal static class StatementRunMatcher
                 // bought between coupons). That is a distinct break on the matched position.
                 if (result.Kind == StatementMatchKind.Position
                     && TryBuildAccruedInterestBreak(import.ImportId, result, rowByEvidence,
-                        accruedTolerance, fxRateProvider, normalizedBase, createdAtUtc, !beforeFxEvidence, ref breakOrdinal) is { } accruedBreak)
+                        accruedTolerance, fxRateProvider, normalizedBase, createdAtUtc, retainFxConversion, ref breakOrdinal) is { } accruedBreak)
                 {
                     breaks.Add(accruedBreak);
                 }
@@ -182,6 +182,16 @@ internal static class StatementRunMatcher
             };
 
             breaks.Add(new StatementRunBreak(record, result, statementRow, matchEvidence.Build(result)));
+
+            // Only the market value kept this holding from matching, so its accrued interest is still
+            // checked. v5 skipped that check.
+            if (revision != StatementMatcherRevision.V5
+                && result.BreakCode == StatementMatchingEngine.PositionValueUnavailableBreakCode
+                && TryBuildAccruedInterestBreak(import.ImportId, result, rowByEvidence,
+                    accruedTolerance, fxRateProvider, normalizedBase, createdAtUtc, retainFxConversion, ref breakOrdinal) is { } accrued)
+            {
+                breaks.Add(accrued);
+            }
         }
 
         // Every within-tolerance match was small enough on its own; their total may not be.
@@ -433,7 +443,7 @@ internal static class StatementRunMatcher
 
         // Market value can only be compared in the base currency. When the row is foreign and no FX
         // rate is available, drop the market value to null rather than compare incomparable-currency
-        // amounts, and say why, so the engine offers the pair for review instead of accepting it.
+        // amounts, and say why, so the engine offers the pair for review when the book states a value.
         decimal? marketValue = fxRateProvider.TryConvert(marketValueSource, row.Currency, baseCurrency, row.TradeDate, out var convertedMarketValue)
             ? convertedMarketValue
             : null;

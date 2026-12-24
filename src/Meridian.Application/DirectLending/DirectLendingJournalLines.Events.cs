@@ -72,8 +72,14 @@ public static partial class DirectLendingJournalLines
         {
             case "loan.drawdown-booked":
                 var drawdownAmount = GetRequiredDecimal(root, eventType, "amount", "Amount");
+                // Cash paid is par less any discount, plus any premium: a discount is credited and a
+                // premium debited. Absent members mean the drawdown was funded at par.
+                var originalDiscount = GetEventDecimal(root, "discountAmount", "DiscountAmount");
+                var originalPremium = GetEventDecimal(root, "premiumAmount", "PremiumAmount");
                 Add(LedgerAccountRole.LoanPrincipal, drawdownAmount, 0m);
-                Add(LedgerAccountRole.Cash, 0m, drawdownAmount);
+                Add(LedgerAccountRole.LoanUnamortizedPremium, originalPremium, 0m);
+                Add(LedgerAccountRole.Cash, 0m, drawdownAmount - originalDiscount + originalPremium);
+                Add(LedgerAccountRole.LoanDiscount, 0m, originalDiscount);
                 break;
 
             case "loan.daily-accrual-posted":
@@ -197,10 +203,12 @@ public static partial class DirectLendingJournalLines
             case "DiscountPremiumAmortized":
                 var discountAmortization = GetEventDecimal(root, "discountAmort", "discountAmortization");
                 var premiumAmortization = GetEventDecimal(root, "premiumAmort", "premiumAmortization");
-                Add(LedgerAccountRole.LoanDiscountAmortizationExpense, discountAmortization, 0m);
-                Add(LedgerAccountRole.LoanDiscount, 0m, discountAmortization);
-                Add(LedgerAccountRole.LoanPremium, premiumAmortization, 0m);
-                Add(LedgerAccountRole.LoanPremiumAmortizationIncome, 0m, premiumAmortization);
+                // Lender side: amortization runs the origination balances down to zero. A discount is
+                // earned as income; a premium is expensed.
+                Add(LedgerAccountRole.LoanDiscount, discountAmortization, 0m);
+                Add(LedgerAccountRole.LoanDiscountAccretionIncome, 0m, discountAmortization);
+                Add(LedgerAccountRole.LoanPremiumAmortizationExpense, premiumAmortization, 0m);
+                Add(LedgerAccountRole.LoanUnamortizedPremium, 0m, premiumAmortization);
                 break;
 
             case "loan.restructured":

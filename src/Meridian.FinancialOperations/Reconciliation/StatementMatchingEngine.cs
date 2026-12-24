@@ -66,10 +66,12 @@ public sealed class StatementMatchingEngine
             request.StatementPositions.Select(row => new StatementPositionRow(
                 row.PositionId, row.EvidenceReference, row.Account, row.SecurityId, row.AsOfDate,
                 row.Quantity, row.MarketValue, row.Price,
-                valueNotComparable: !request.AcceptUncomparedMarketValue && row.MarketValueNotCompared is not null)).ToArray(),
-            request.InternalPositions.Select(static row => new StatementPositionRow(
+                valueNotComparable: request.Revision != StatementMatcherRevision.V4 && row.MarketValueNotCompared is not null)).ToArray(),
+            // v5 also reviewed positions the book states no value for.
+            request.InternalPositions.Select(row => new StatementPositionRow(
                 row.PositionId, row.EvidenceReference, row.Account, row.SecurityId, row.AsOfDate,
-                row.Quantity, row.MarketValue, row.Price, valueNotComparable: false)).ToArray(),
+                row.Quantity, row.MarketValue, row.Price,
+                valueNotComparable: request.Revision == StatementMatcherRevision.V5)).ToArray(),
             tolerance.PositionQuantity,
             tolerance.PositionMarketValue,
             rules?.Select(static rule => rule.Limits).ToArray());
@@ -341,11 +343,8 @@ public sealed record StatementMatchingRequest(
     public DateOnly? StatementPeriodStart { get; init; }
     public DateOnly? StatementPeriodEnd { get; init; }
 
-    /// <summary>
-    /// Reproduces matcher revisions before v5, which accepted a position on quantity alone when its
-    /// market value had no FX rate. Only replay of evidence retained by those revisions sets it.
-    /// </summary>
-    internal bool AcceptUncomparedMarketValue { get; init; }
+    /// <summary>Rules to apply. Only replay of evidence retained by an earlier revision sets it.</summary>
+    internal StatementMatcherRevision Revision { get; init; }
 }
 
 public sealed record StatementMatchingToleranceProfile(

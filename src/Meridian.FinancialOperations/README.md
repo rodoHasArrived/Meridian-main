@@ -787,23 +787,26 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
 - `Reconciliation/StatementRunWorkflowService.cs` - statement-run workflow that imports canonical statements, matches rows against Meridian's internal book through the shared sided `StatementMatchingEngine`, and persists linked breaks and case materialization for shared UI consumers. Rows with no internal counterpart — and internal records missing from the statement — surface as genuine breaks instead of self-matches.
 - `Reconciliation/StatementMatchEvidenceBuilder.cs` retains signed normalized operands, rule evidence,
   and exact decimal residuals for candidates and accepted groups. The run retains the executed
-  tolerance profile by ID, version, statement date, and comparison fingerprint. The v6 comparison
+  tolerance profile by ID, version, statement date, and comparison fingerprint. The v7 comparison
   revision measures settlement and candidate windows in business days (weekends-only calendar) and
-  applies the profile's candidate window and limit on differences accepted inside tolerance; v5 covered
+  applies the profile's candidate window and limit on differences accepted inside tolerance. v6 covered
   external transaction identity, date-window, ambiguity, execution-price, and unconverted-position
-  rules with calendar-day windows. Runs retained by v3, v4 and v5 keep their original evidence and
+  rules with calendar-day windows. Runs retained by v3, v4, v5, and v6 keep their original evidence and
   fingerprint (computed over the profile shape they knew), and replay is verified under the rules that
   produced them. Clearing is not inferred across revisions.
+  Converted amounts retain the original amount, rate, quote date, method, and rate-table revision.
+  When a stated market value has no FX rate to the base currency, evidence says "Market value not
+  compared" with the currency pair and date (`marketValueNotCompared`). If the book states a value it
+  should have been compared with, the position is not accepted: it becomes a Candidate break,
+  `POSITION_MARKET_VALUE_UNAVAILABLE`, and its accrued interest is still checked. If the book states no
+  market value, as `RetainedInternalReconciliationPopulationProvider` currently does for every position,
+  positions match on quantity whether or not a rate exists.
 - `Reconciliation/StatementToleranceAbsorption.cs` - sums what a run accepted inside tolerance (count,
   total and largest money difference) and builds the `TOLERANCE_AGGREGATE_EXCEEDED` review break when
   the profile's `AbsorbedVarianceCap` is exceeded (reconciliation-008).
 - `Reconciliation/StatementToleranceProfileStore.cs` - versioned tolerance profiles. A loosening waits
   as a pending revision until a second person approves it with an effective date; statement runs
   resolve the version in force for their period end (reconciliation-007).
-  Converted amounts retain the original amount, rate, quote date, method, and rate-table revision.
-  A position whose stated market value has no FX rate to the base currency is never accepted
-  automatically: it becomes a Candidate break, `POSITION_MARKET_VALUE_UNAVAILABLE`, whose evidence says
-  "Market value not compared" with the currency pair and date (`marketValueNotCompared`).
 - `Reconciliation/Connectors/StatementIngressLimits.cs` - the single PRD-010 ingress bound shared by
   every statement connector and by `StatementImportService`, with the named diagnostic codes each
   refusal carries. Registered once in `Reconciliation/ReconciliationServiceRegistration.cs`.

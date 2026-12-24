@@ -519,6 +519,25 @@ public sealed class UiServer : IAsyncDisposable
                 builder.Services.AddSingleton<BrokeragePortfolioState>();
                 builder.Services.AddSingleton<IPortfolioState>(sp => sp.GetRequiredService<BrokeragePortfolioState>());
                 builder.Services.AddSingleton<IPositionTracker>(sp => sp.GetRequiredService<BrokeragePortfolioState>());
+                if (tradeFillPostingOptions is { Enabled: true, BrokerLots: { } brokerLots })
+                {
+                    // The broker portfolio is read-only and knows only average cost, so broker
+                    // fills take their cost basis from a lot book Meridian keeps itself.
+                    var brokerLotDirectory = BrokerFillLotBook.DirectoryFor(
+                        Path.Combine(resolvedDataRoot, "execution", "trade-fill-ledger"), tradeFillPostingOptions.LedgerBookId);
+                    builder.Services.AddSingleton<ITradeFillLotEvidenceSource>(sp => new BrokerFillLotBook(
+                        brokerLotDirectory,
+                        brokerLots,
+                        sp.GetRequiredService<Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService>(),
+                        sp.GetService<Meridian.Contracts.Services.IOperationalTradingCalendar>()
+                            ?? new Meridian.Platform.Scheduling.TradingCalendar()));
+                }
+                else if (tradeFillPostingOptions.Enabled)
+                {
+                    Serilog.Log.Warning(
+                        "Broker fills are retained but will not post to the ledger until {Setting} declares the opening lots of each account",
+                        $"{TradeFillLedgerPostingHostOptions.SectionKey}:{nameof(TradeFillLedgerPostingHostOptions.BrokerLots)}");
+                }
             }
             // Order routing is fail-closed: the hosted composition requires the pre-trade risk gate and
             // authoritative portfolio state (live compositions read broker observations; scoped

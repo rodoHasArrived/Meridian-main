@@ -53,7 +53,7 @@ public sealed class StatementMatchingEngineBusinessDayTests
         var results = new StatementMatchingEngine(calendarDayWindows: true).Run(request).Results;
 
         results.Should().NotContain(match => match.MatchTier == StatementMatchTier.Tolerance || match.MatchTier == StatementMatchTier.Exact,
-            "runs retained under matcher v5 must replay with calendar-day windows");
+            "runs retained under matcher v6 must replay with calendar-day windows");
     }
 
     [Fact]

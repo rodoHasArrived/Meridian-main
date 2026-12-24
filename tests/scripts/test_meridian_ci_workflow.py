@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -137,6 +139,44 @@ class MeridianCiWorkflowTests(unittest.TestCase):
             "meridian-ci-dotnet-${{ github.run_number }}-${{ github.run_attempt }}",
         )
         self.assertNotIn("continue-on-error", str(job))
+
+    @unittest.skipUnless(shutil.which("bash"), "requires bash")
+    def test_lane_evidence_keeps_the_original_summary_without_a_second_copy_of_results(self):
+        import yaml
+        jobs = yaml.load(self.workflow, Loader=yaml.BaseLoader)["jobs"]
+        cases = (
+            ("verify-dotnet", "Require the complete roster", "python build/", "dotnet",
+             ("ci-dotnet-test-summary.json", "ci-dotnet-test-summary.md"), "core/core.trx",
+             "artifacts/dotnet-shards/shard-1/dotnet", "artifacts/dotnet-shards/"),
+            ("verify-browser", "Require every dashboard test file", "node src/", "browser",
+             ("summary.json", "summary.md"), "run-1/batch-1.json",
+             "artifacts/browser-shards/shard-1/artifacts/test-results/browser", "artifacts/browser-shards/"),
+        )
+        for job, step_name, merge_command, lane, summaries, result, kept, uploaded in cases:
+            steps = {step["name"]: step for step in jobs[job]["steps"]}
+            staging, merge = steps[step_name]["run"].split(merge_command, 1)
+            self.assertIn("--expected-shards 1", merge)
+            upload = next(step for name, step in steps.items() if name.startswith("Upload "))
+            paths = upload["with"]["path"].split()
+            # The lane results and the original summary both stay in the uploaded evidence.
+            self.assertIn(f"artifacts/test-results/{lane}/", paths)
+            self.assertIn(uploaded, paths)
+            for present in (True, False):
+                with self.subTest(job=job, summary_present=present), \
+                        tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
+                    root = Path(directory)
+                    source = root / "artifacts/test-results" / lane
+                    (source / result).parent.mkdir(parents=True)
+                    (source / result).write_text("result")
+                    if present:
+                        for name in summaries:
+                            (source / name).write_text(f"original {name}")
+                    subprocess.run(["bash", "-c", staging], cwd=root, check=True)
+                    copied = {path.name: path.read_text() for path in (root / uploaded).rglob("*") if path.is_file()}
+                    # A lane that produced no summary stages none, so the merge still rejects it.
+                    self.assertEqual(copied, {name: f"original {name}" for name in summaries} if present else {})
+                    self.assertTrue((root / kept).is_dir())
+                    self.assertTrue((source / result).is_file())
 
     def provider_repeat_step(self):
         import yaml

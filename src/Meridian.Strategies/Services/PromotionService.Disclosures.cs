@@ -100,7 +100,10 @@ public sealed partial class PromotionService
         var sameBar = request.FillTiming == FillTiming.SameBar;
         var noCommission = request.CommissionKind == BacktestCommissionKind.Free ||
             (request.CommissionKind is BacktestCommissionKind.PerShare or BacktestCommissionKind.Percentage &&
-                request.CommissionRate == 0m && request.CommissionMinimum == 0m);
+                request.CommissionRate == 0m && request.CommissionMinimum == 0m) ||
+            // Some broker schedules charge nothing for some instruments, so what the run paid decides.
+            (request.CommissionKind == BacktestCommissionKind.BrokerSchedule &&
+                run.ObservedFillCount > 0 && run.Metrics.Metrics.TotalCommissions == 0m);
         // An order-book replay pays the recorded spread, so it needs no slippage assumption.
         var noSlippage = request.SlippageBasisPoints == 0m && request.DefaultExecutionModel != ExecutionModel.OrderBook;
         // Ledger differences have a disclosure of their own whenever the run retained them.

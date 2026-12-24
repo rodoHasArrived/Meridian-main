@@ -42,6 +42,17 @@ let ``Disconnection outranks heartbeats and reconnects need uptime`` () =
     Assert.Equal(0.0, (result { healthy with ReconnectCount = 10L; UptimeHours = 0.0 }).Reconnect)
 
 [<Fact>]
+let ``A heartbeat limit of zero still scores a provider that has missed none`` () =
+    let result missed =
+        ProviderDegradationScoring.Evaluate(
+            Nullable { healthy with MissedHeartbeats = missed }, Nullable 9000.0, Nullable 1.0,
+            { policy with MaxMissedHeartbeats = 0; DegradationThreshold = 0.5 })
+    Assert.Equal(0.0, (result 0).Scores.Connection)
+    Assert.Equal(0.5, (result 0).Composite)
+    Assert.True (result 0).IsDegraded
+    Assert.Equal(1.0, (result 1).Scores.Connection)
+
+[<Fact>]
 let ``Request-only providers rescale weights to the evidence present`` () =
     let both = score noConnection (Nullable 2000.0) (Nullable 1.0)
     Assert.Equal("request-only", both.ScoringMode)
