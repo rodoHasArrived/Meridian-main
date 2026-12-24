@@ -34,6 +34,16 @@ evaluation timer is a planned follow-up.
 A portfolio that marks itself `INonCumulativePnlPortfolioState` (the live brokerage projection,
 whose realised P&L is always zero) is measured on equity instead: P&L is equity minus a persisted
 equity anchor, so closing a winning position is not mistaken for a drawdown.
+A breach still admits an order confirmed to reduce the current position without crossing zero, counting
+reductions already working. An admitted reduction does not trip the circuit breaker; the next order that
+adds risk is refused and trips it. Once the breaker is open, flattening needs an order-control override.
+Reductions with bracket or other child orders are not admitted. Repricing a working close is not recognized
+as a reduction, because the order counts against itself: it is refused and trips the breaker. Cancel it and
+submit a new close instead.
+
+`RequiredLiveLimitsRule` refuses live orders while the order-notional or gross-exposure limit is unset,
+except confirmed reductions. Paper orders are unaffected. Trading readiness lists every limit that is
+unset and checks nothing under `controls.inactiveControls`.
 
 `PositionLimitRule` optionally measures the limit against the filled position plus same-side working orders (via an `IOrderManager` accessor), excluding the order being amended. A pending amendment counts as its larger-quantity outcome (`IOrderManager.GetUnitReservingOrders`).
 

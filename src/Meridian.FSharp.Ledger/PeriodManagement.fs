@@ -156,10 +156,57 @@ module PeriodStatus =
     /// Returns true when the requested close transition is valid.
     let isValidTransition (from: PeriodStatus) (``to``: PeriodStatus) =
         match from, ``to`` with
-        | Open, SoftClosed   -> true
-        | Open, HardClosed   -> true
+        | Open, SoftClosed
         | SoftClosed, HardClosed -> true
         | _ -> false
+
+/// Whether an entry may post to a period, or why not.
+type PeriodPostingDecision =
+    | Allowed = 0
+    /// Closing entries post only while the period is soft-closed.
+    | ClosingEntryNeedsSoftClose = 1
+    /// A soft-closed period takes only closing entries and approved adjustments.
+    | SoftClosed = 2
+    | AdjustmentNeedsApproval = 3
+    | HardClosed = 4
+    | UnknownStatus = 5
+
+/// Pure accounting-period rules shared by the ledger posting guard, posting service, loan
+/// accounting and period close. Approval evidence, messages and persistence stay with the callers.
+[<AbstractClass; Sealed>]
+type PeriodRules private () =
+
+    static member internal Decide(status: PeriodStatus, isAdjustment: bool, isClosingEntry: bool, isApproved: bool) =
+        match status with
+        | Open when isClosingEntry -> PeriodPostingDecision.ClosingEntryNeedsSoftClose
+        | Open -> PeriodPostingDecision.Allowed
+        | SoftClosed when isClosingEntry -> PeriodPostingDecision.Allowed
+        | SoftClosed when not isAdjustment -> PeriodPostingDecision.SoftClosed
+        | SoftClosed when not isApproved -> PeriodPostingDecision.AdjustmentNeedsApproval
+        | SoftClosed -> PeriodPostingDecision.Allowed
+        | HardClosed -> PeriodPostingDecision.HardClosed
+
+    /// The canonical status name for a name in any letter case. Unknown names are returned unchanged.
+    static member NormalizeStatus(status: string) =
+        [ Open; SoftClosed; HardClosed ]
+        |> List.map PeriodStatus.asString
+        |> List.tryFind (fun name -> String.Equals(name, status, StringComparison.OrdinalIgnoreCase))
+        |> Option.defaultValue status
+
+    /// Decide whether an entry may post. Status names are matched exactly.
+    static member DecidePosting(status: string, isAdjustment: bool, isClosingEntry: bool, isApproved: bool) =
+        match PeriodStatus.fromString status with
+        | Some known -> PeriodRules.Decide(known, isAdjustment, isClosingEntry, isApproved)
+        | None -> PeriodPostingDecision.UnknownStatus
+
+    /// A period closes in two steps: open to soft-closed, then soft-closed to hard-closed.
+    static member CanClose(status: string, targetStatus: string) =
+        match PeriodStatus.fromString status, PeriodStatus.fromString targetStatus with
+        | Some from, Some target -> PeriodStatus.isValidTransition from target
+        | _ -> false
+
+    /// Only a hard-closed period can be reopened, through governed restatement.
+    static member CanReopen(status: string) = PeriodStatus.fromString status = Some HardClosed
 
 [<RequireQualifiedAccess>]
 module AccountingPeriod =
@@ -295,12 +342,12 @@ module PeriodManagement =
         match matching with
         | [] -> PeriodNotFound
         | [ period ] ->
-            match period.Status with
-            | HardClosed ->
+            match PeriodRules.Decide(period.Status, isAdjustment, isClosingEntry = false, isApproved = true) with
+            | PeriodPostingDecision.Allowed -> Allowed
+            | PeriodPostingDecision.HardClosed ->
                 Denied (sprintf "Period '%s' is hard-closed; no postings or adjustments are permitted." period.Label)
-            | SoftClosed when not isAdjustment ->
+            | _ ->
                 Denied (sprintf "Period '%s' is soft-closed; only approved adjustment entries are accepted." period.Label)
-            | _ -> Allowed
         | _ ->
             Denied "Posting date is ambiguous; multiple ledger periods match this date."
 

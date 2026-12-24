@@ -140,7 +140,8 @@ public sealed class ProviderTrustScoringService
                 IsProductionReady: connection.ProductionReady,
                 IsCertificationFresh: trust.IsCertificationFresh,
                 Signals: decision.Reasons.Select(r => r.HumanExplanation).ToArray(),
-                Decision: decision));
+                Decision: decision)
+            { HealthCheckedAt = health.IsKnown ? health.CheckedAt : null });
         }
 
         return snapshots;

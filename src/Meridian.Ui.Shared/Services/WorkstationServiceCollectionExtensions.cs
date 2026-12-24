@@ -458,6 +458,7 @@ public static partial class WorkstationServiceCollectionExtensions
         services.TryAddSingleton<DirectLendingOperationsReadService>();
         services.TryAddSingleton<CashFlowProjectionService>();
         services.TryAddSingleton<StrategyRunContinuityService>();
+        services.TryAddSingleton<BacktestInstrumentSupportService>();
         services.TryAddSingleton<IBacktestPreflightService, BacktestPreflightService>();
         services.TryAddSingleton(BrokerageConnectionOptions.RobinhoodFromConfiguration(configuration));
         services.TryAddSingleton<BrokerageConnectionService>();
@@ -817,6 +818,7 @@ public static partial class WorkstationServiceCollectionExtensions
             {
                 new DrawdownGuardrailRule(runtime),
                 orderRateThrottle,
+                CreateRequiredLiveLimitsRule(sp, runtime),
             };
 
             var operatorControls = sp.GetService<Meridian.Execution.Services.ExecutionOperatorControlService>();
@@ -1239,16 +1241,7 @@ public static partial class WorkstationServiceCollectionExtensions
             var logger = sp.GetRequiredService<ILogger<FileOperationsWorkflowAuditStore>>();
             return new FileOperationsWorkflowAuditStore(ResolveWorkstationDataDirectory(sp), logger);
         });
-        services.TryAddSingleton<IOperationsContinuityWorkflowService>(sp =>
-            new OperationsContinuityWorkflowService(
-                sp.GetRequiredService<IOperationsContinuityRepository>(),
-                sp.GetRequiredService<IOperationsWorkflowAuditStore>(),
-                sp.GetRequiredService<IOperationsStatusDerivationService>(),
-                sp.GetService<ILedgerJournalStore>(),
-                sp.GetService<IOperationsContinuityTransactionalCommitStore>(),
-                sp.GetService<ContractSecurityMasterQueryService>(),
-                closeReadinessGuard: sp.GetService<IClosePublicationReadinessGuard>(),
-                revisionWorkflowAuthority: sp.GetService<ISecurityMasterRevisionWorkflowAuthority>()));
+        AddOperationsContinuityWorkflow(services);
         services.TryAddSingleton<IOperationsApprovalPolicyMatrixService, OperationsApprovalPolicyMatrixService>();
         services.TryAddSingleton<IOperationsCloseCalendarService, OperationsCloseCalendarService>();
         services.TryAddSingleton<IAccountingCloseManagementService, AccountingCloseManagementService>();
@@ -1759,9 +1752,6 @@ public static partial class WorkstationServiceCollectionExtensions
         var configStore = services.GetRequiredService<ConfigStore>();
         return configStore.GetDataRoot(configStore.Load());
     }
-
-    private static string ResolveWorkstationDataDirectory(IServiceProvider services)
-        => Path.Combine(ResolveConfigDataRoot(services), "workstation");
 }
 
 internal sealed class WorkstationScopedAccessMigrationHostedService(

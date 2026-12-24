@@ -113,7 +113,11 @@ export type ProviderCapabilityConfigurationState =
   | "NeedsAccountScopedBinding"
   | "NotProductionReady"
   | "ConnectionDisabled"
-  | "BoundButNotSupported";
+  | "BoundButNotSupported"
+  /** Read with the account and only reported: nothing is routed by it. */
+  | "ReportedOnly"
+  /** The provider's adapters do not read it. Not a statement that there is none. */
+  | "NotOffered";
 
 export interface ProviderConnectionCapabilityRow {
   capability: string;
@@ -143,7 +147,10 @@ export type ProviderCapabilityEntitlement =
   | "NotReported"
   | "ReportedAllowed"
   | "ReportedBlocked"
-  | "ReportedMixed";
+  | "ReportedMixed"
+  | "Reported"
+  | "ReportedForSome"
+  | "NotOffered";
 
 export interface ProviderConnectionCapabilityEntitlement {
   capability: string;
@@ -216,7 +223,8 @@ export type ProviderConnectionRuntimeState = "Serving" | "ConfiguredNotServed" |
  * nothing proves which connection the adapter acts for; it is never evidence that it is this one.
  */
 export interface ProviderConnectionRuntimePath {
-  path: "MarketData" | "AccountSync" | "OrderRouting" | "AccountingImport" | "StatementDownload";
+  path: "MarketData" | "AccountSync" | "OrderRouting" | "AccountingImport" | "StatementDownload"
+    | "BankSync" | "BankTransfer";
   state: ProviderConnectionRuntimeState;
   reason: string;
   /** The environment the running adapter uses, when it is known. */
@@ -386,6 +394,8 @@ export interface BrokerReportedAccountState {
   regTBuyingPower?: number | null;
   specialMemorandumAccount?: number | null;
   longMarketValue?: number | null;
+  /** The read carried stock-borrow terms. False or absent is unknown, never "nothing borrowed". */
+  borrowTermsReported?: boolean;
   shortMarketValue?: number | null;
 }
 

@@ -16,6 +16,7 @@ using Meridian.Execution;
 using Meridian.Contracts.Workstation;
 using Meridian.Storage.Operations;
 using Meridian.Ui.Shared.Services;
+using Meridian.Strategies.Artifacts;
 using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Live;
 using Meridian.Strategies.Live.Strategies;
@@ -830,9 +831,11 @@ public sealed partial class LiveTradingEngineTests
                 engine: "MeridianNative",
                 parameterSet: new Dictionary<string, string> { ["symbols"] = "AAPL", ["quantity"] = "7" },
                 retainedEvidenceReferences: [CanonicalPromotionVaultReference]).Complete(BuildPassingResult());
+            var artifacts = new StrategyArtifactRegistry(dataRoot);
+            source = source.WithStrategyArtifact(await RetainCodeArtifactAsync(artifacts, source, typeof(BuyAndHoldLiveStrategy)));
             await store.RecordRunAsync(source);
             string promotedId;
-            await using (var engine = CreateEngine(store, hub, cache, orders))
+            await using (var engine = CreateEngine(store, hub, cache, orders, artifacts: artifacts))
             {
                 var service = new PromotionService(store, new BacktestToLivePromoter(),
                     new InMemoryPromotionRecordStore(), NullLogger<PromotionService>.Instance, runLauncher: engine);
@@ -856,7 +859,7 @@ public sealed partial class LiveTradingEngineTests
             var restartedHub = new LiveMarketEventHub();
             var restartedCache = new LiveMarketDataCache();
             var restartedOrders = new RecordingOrderManager(101m);
-            await using (var engine = CreateEngine(restartedStore, restartedHub, restartedCache, restartedOrders))
+            await using (var engine = CreateEngine(restartedStore, restartedHub, restartedCache, restartedOrders, artifacts: artifacts))
             {
                 (await engine.ResumePendingRunsAsync()).Should().Be(1);
                 await WaitForLifecycleAsync(restartedStore, promotedId, StrategyRunLifecycleEventType.Recovered);
@@ -1221,6 +1224,8 @@ public sealed partial class LiveTradingEngineTests
                 },
                 retainedEvidenceReferences: [CanonicalPromotionVaultReference]);
             run.InputHashSha256.Should().Be(StrategyRunEntry.ComputeAccountBoundInputHash(run));
+            var artifacts = new StrategyArtifactRegistry(dataRoot);
+            run = run.WithStrategyArtifact(await RetainCodeArtifactAsync(artifacts, run, typeof(BuyAndHoldLiveStrategy)));
             await store.RecordRunAsync(run);
             await store.RecordRunAsync(run.Complete(BuildPassingResult()));
 
@@ -1243,7 +1248,7 @@ public sealed partial class LiveTradingEngineTests
             var restarted = new StrategyRunStore(new FileOperationalCaseHistoryStore(dataRoot));
             var target = (await restarted.GetRunByIdAsync(result.NewRunId!))!;
             target.FundAccountId.Should().Be(fundAccountId);
-            target.InputHashSha256.Should().Be(StrategyRunEntry.ComputeAccountBoundInputHash(target));
+            target.InputHashSha256.Should().Be(StrategyRunEntry.ComputeArtifactBoundInputHash(target));
             var hub = new LiveMarketEventHub();
             var cache = new LiveMarketDataCache();
             var manager = new RecordingOrderManager(101m);
@@ -1251,7 +1256,7 @@ public sealed partial class LiveTradingEngineTests
                 new AccountDefinition(fundAccountId.ToString("D"), "Promoted paper account",
                     Meridian.Execution.Models.AccountKind.Brokerage, 100_000m)
             ]);
-            await using var engine = CreateEngine(restarted, hub, cache, manager, portfolio: portfolio);
+            await using var engine = CreateEngine(restarted, hub, cache, manager, portfolio: portfolio, artifacts: artifacts);
             (await engine.ResumePendingRunsAsync()).Should().Be(1);
             await PublishTradesUntilAsync(hub, cache, "AAPL", 101m, () => !manager.Requests.IsEmpty);
             manager.Requests.Should().ContainSingle().Which.FundAccountId.Should().Be(fundAccountId);
@@ -1315,6 +1320,10 @@ public sealed partial class LiveTradingEngineTests
             TotalEventsProcessed: 500);
     }
 
+    private static Task<string> RetainCodeArtifactAsync(StrategyArtifactRegistry artifacts, StrategyRunEntry run, Type implementation) =>
+        artifacts.RetainAsync(new StrategyArtifact(run.StrategyId, StrategyAuthoringRoute.Code,
+            StrategyArtifact.CodeRevision(implementation), run.ParameterSet!, ["AAPL"], null, null));
+
     private static LiveTradingEngine CreateEngine(
         IStrategyRepository repository,
         ILiveMarketEventFeed feed,
@@ -1327,6 +1336,7 @@ public sealed partial class LiveTradingEngineTests
         Meridian.Execution.Models.IPortfolioState? portfolio = null,
         ExecutionAuditTrailService? auditTrail = null,
         Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null,
+        StrategyArtifactRegistry? artifacts = null,
         Meridian.Storage.Ledger.ILedgerJournalLogFactory? ledgerJournals = null)
     {
         // The engine reads only the gateway's name and mode; a host hands it this read-only view
@@ -1348,6 +1358,7 @@ public sealed partial class LiveTradingEngineTests
             loggerFactory: loggerFactory ?? NullLoggerFactory.Instance,
             brokerageConfiguration: brokerageConfiguration,
             auditTrail: auditTrail,
+            artifacts: artifacts,
             lifecycleManager: lifecycleManager,
             ledgerJournals: ledgerJournals);
     }

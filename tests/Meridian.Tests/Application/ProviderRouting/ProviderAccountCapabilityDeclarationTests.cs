@@ -103,7 +103,8 @@ public sealed class ProviderAccountCapabilityDeclarationTests : IDisposable
                 ProviderCapabilityKind.AccountBalances,
                 ProviderCapabilityKind.AccountPositions,
                 ProviderCapabilityKind.CashTransactions,
-                ProviderCapabilityKind.ReconciliationFeed);
+                ProviderCapabilityKind.ReconciliationFeed,
+                ProviderCapabilityKind.MarginAndFinancing);
         ProviderAccountCapabilityCatalog.Find("ALPACA", ProviderCapabilityKind.AccountBalances)!.Evidence
             .Should().Be("AlpacaBrokerageGateway implements IBrokeragePortfolioSync");
     }
@@ -140,7 +141,10 @@ public sealed class ProviderAccountCapabilityDeclarationTests : IDisposable
             ProviderCapabilityKind.AccountBalances,
             ProviderCapabilityKind.AccountPositions,
             ProviderCapabilityKind.CashTransactions,
-            ProviderCapabilityKind.ReconciliationFeed);
+            ProviderCapabilityKind.ReconciliationFeed,
+            ProviderCapabilityKind.SettlementStatus,
+            ProviderCapabilityKind.MarginAndFinancing,
+            ProviderCapabilityKind.SecuritiesBorrow);
         declared.Should().OnlyContain(declaration => declaration.Contract == typeof(IFetchingStatementConnector));
     }
 
@@ -154,7 +158,9 @@ public sealed class ProviderAccountCapabilityDeclarationTests : IDisposable
             ProviderCapabilityKind.ExecutionHistory,
             ProviderCapabilityKind.AccountBalances,
             ProviderCapabilityKind.AccountPositions,
-            ProviderCapabilityKind.ReconciliationFeed);
+            ProviderCapabilityKind.ReconciliationFeed,
+            ProviderCapabilityKind.SettlementStatus,
+            ProviderCapabilityKind.MarginAndFinancing);
         ProviderAccountCapabilityCatalog.Find("ib-flex", ProviderCapabilityKind.CashTransactions).Should().NotBeNull();
     }
 
@@ -447,6 +453,68 @@ public sealed class ProviderAccountCapabilityDeclarationTests : IDisposable
             row.Support == nameof(ProviderCapabilitySupportBasis.AssumedFromConnectionType) && row.DeclaredBy == null);
         report.Notes.Should().Contain(ProviderConnectionCapabilityService.AssumedNote)
             .And.NotContain(ProviderConnectionCapabilityService.DeclaredNote);
+    }
+
+    public static TheoryData<ProviderCapabilityKind> ReportedOnly() =>
+    [
+        ProviderCapabilityKind.SettlementStatus, ProviderCapabilityKind.MarginAndFinancing, ProviderCapabilityKind.SecuritiesBorrow
+    ];
+
+    [Theory]
+    [MemberData(nameof(ReportedOnly))]
+    public void Evaluate_AReportedOnlyFact_IsNeverAssumedForAFamilyWithNoDeclaration(ProviderCapabilityKind capability)
+    {
+        foreach (var type in Enum.GetValues<ProviderConnectionType>())
+        {
+            ProviderConnectionCapabilitySupport.Evaluate(
+                    Connection("custom", "regional-broker", type, ProviderConnectionMode.Paper), adapter: null, capability)
+                .Basis.Should().Be(ProviderCapabilitySupportBasis.NotSupported);
+        }
+    }
+
+    // A template lists what is routed. Its silence about a fact the account read carries does not
+    // stop the broker reporting it.
+    [Fact]
+    public void Evaluate_ATemplateThatNamesNoReportedOnlyFact_DoesNotHideIt_AndNoTemplateMayRequestOne()
+    {
+        var template = ProviderConnectionTemplateCatalog.BuiltIns.First(item => item.ProviderKind == "alpaca" && item.ConnectionType == "Brokerage");
+        var connection = Connection("alpaca-paper", "alpaca", ProviderConnectionType.Brokerage, ProviderConnectionMode.Paper) with { SetupTemplate = template };
+
+        ProviderConnectionCapabilitySupport.Evaluate(connection, adapter: null, ProviderCapabilityKind.MarginAndFinancing)
+            .Basis.Should().Be(ProviderCapabilitySupportBasis.DeclaredByAdapter);
+
+        var requesting = template with
+        {
+            RequestedCapabilities = [.. template.RequestedCapabilities, template.RequestedCapabilities[0] with { Capability = nameof(ProviderCapabilityKind.MarginAndFinancing) }]
+        };
+        ProviderConnectionTemplateCatalog.Validate(template, "template").Should().BeEmpty();
+        ProviderConnectionTemplateCatalog.Validate(requesting, "template").Should().ContainSingle()
+            .Which.Code.Should().Be("UnsupportedCapability");
+    }
+
+    [Fact]
+    public async Task Report_ReportedOnlyFacts_NeedNoBinding_AndAnAbsentOneSaysNotOffered()
+    {
+        var store = await SaveAsync(
+            [
+                Connection("alpaca-paper", "alpaca", ProviderConnectionType.Brokerage, ProviderConnectionMode.Paper),
+                Connection("ib-paper", "ibkr", ProviderConnectionType.Brokerage, ProviderConnectionMode.Paper),
+                Connection("plaid-bank", "plaid", ProviderConnectionType.Bank, ProviderConnectionMode.ReadOnly),
+                Connection("plaid-off", "plaid", ProviderConnectionType.Bank, ProviderConnectionMode.ReadOnly) with { Enabled = false },
+                Connection("alpaca-data", "alpaca", ProviderConnectionType.DataVendor, ProviderConnectionMode.ReadOnly)
+            ],
+            []);
+
+        var reports = await Service(store).GetReportsForTenantAsync(Tenant);
+
+        string[] States(string id) => reports.Single(report => report.ConnectionId == id).Capabilities
+            .Where(row => ProviderSafetyModes.IsReportedOnly(Enum.Parse<ProviderCapabilityKind>(row.Capability)))
+            .Select(row => $"{row.Capability}:{row.State}").ToArray();
+        States("alpaca-paper").Should().Equal("SettlementStatus:NotOffered", "MarginAndFinancing:ReportedOnly", "SecuritiesBorrow:NotOffered");
+        States("ib-paper").Should().Equal("SettlementStatus:ReportedOnly", "MarginAndFinancing:ReportedOnly", "SecuritiesBorrow:NotOffered");
+        States("plaid-bank").Should().Equal("SettlementStatus:NotOffered", "MarginAndFinancing:NotOffered", "SecuritiesBorrow:NotOffered");
+        States("plaid-off").Should().Equal(States("plaid-bank"), "enabling the connection would not make Plaid read them");
+        States("alpaca-data").Should().BeEmpty("market-data keys reach no account, so there is nothing to be silent about");
     }
 
     // ---- Fixtures ----

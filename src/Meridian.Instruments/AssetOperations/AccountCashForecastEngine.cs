@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using Meridian.Contracts.AssetOperations;
 using Meridian.Contracts.Integrity;
+using Meridian.Contracts.Ledger;
 
 namespace Meridian.Instruments.AssetOperations;
 
@@ -281,13 +282,10 @@ public static partial class AccountCashForecastEngine
         || (left.Evidence.EvidenceVersion == right.Evidence.EvidenceVersion
             && (string.Equals(left.Evidence.EvidenceId?.Trim(), right.Evidence.EvidenceId?.Trim(), StringComparison.Ordinal)
                 || string.Equals(left.Evidence.EvidenceUri?.Trim(), right.Evidence.EvidenceUri?.Trim(), StringComparison.Ordinal)));
-    private static decimal Round(decimal amount, string currency) => decimal.Round(amount, CurrencyMinorUnits(currency), MidpointRounding.AwayFromZero);
-    private static int CurrencyMinorUnits(string currency) => currency switch
-    {
-        "BHD" or "IQD" or "JOD" or "KWD" or "LYD" or "OMR" or "TND" => 3,
-        "BIF" or "CLP" or "DJF" or "GNF" or "ISK" or "JPY" or "KMF" or "KRW" or "PYG" or "RWF" or "UGX" or "UYI" or "VND" or "VUV" or "XAF" or "XOF" or "XPF" => 0,
-        _ => 2
-    };
+    // A malformed code such as "jpy" is blocked, not normalized. It keeps two decimals so that the
+    // blockers retained with it, and therefore its replay, do not change.
+    private static decimal Round(decimal amount, string currency) =>
+        decimal.Round(amount, IsCurrency(currency) ? CurrencyMinorUnits.GetPrecision(currency) : 2, MidpointRounding.AwayFromZero);
     private static string ResolveLane(string flowType) => flowType switch
     {
         "Coupon" or "Interest" => "Coupons & interest",

@@ -37,13 +37,13 @@ public sealed class StoppedRunPromotionTests : IDisposable
             _ => $"{item}:retained/operator-stop/{item}"
         }).ToArray();
         var writer = new StrategyRunStore(new FileOperationalCaseHistoryStore(_dataRoot));
-        var run = StrategyRunEntry.Start(strategyId, "Operator Stop", RunType.Paper, runId)
+        var run = (StrategyRunEntry.Start(strategyId, "Operator Stop", RunType.Paper, runId)
             .Complete(BuildPassingResult()) with
         {
             TerminalStatus = StrategyRunStatus.Stopped,
             WalkForwardEvidence = new StrategyRunWalkForwardEvidence(
                 1.1d, 0.08m, 0.85d, 6, DateTimeOffset.UtcNow)
-        };
+        }).AsTestedRevision();
         await writer.RecordRunAsync(run);
         var restarted = new StrategyRunStore(new FileOperationalCaseHistoryStore(_dataRoot));
         var retained = await restarted.GetRunByIdAsync(runId);
@@ -58,7 +58,8 @@ public sealed class StoppedRunPromotionTests : IDisposable
             NullLogger<PromotionService>.Instance,
             controls,
             brokerageConfiguration: new BrokerageConfiguration { Gateway = "alpaca", LiveExecutionEnabled = true },
-            trustEvidenceProvider: new PromotionTrustEvidenceStub());
+            trustEvidenceProvider: new PromotionTrustEvidenceStub(),
+            walkForwardReports: TestWalkForwardReportStore.Shared);
 
         var evaluation = await service.EvaluateAsync(runId);
         var approval = await service.ApproveAsync(new PromotionApprovalRequest(

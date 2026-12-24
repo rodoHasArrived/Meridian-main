@@ -942,15 +942,60 @@ export interface StrategyRunWalkForwardEvidence {
   windowCount: number;
   recordedAt: string;
   sourceReference?: string | null;
+  /** The retained report the figures were derived from; absent on older evidence, which the live gate refuses. */
+  reportId?: string | null;
 }
 
-/** Body of POST /api/promotion/runs/{runId}/walk-forward-evidence. Drawdown is a fraction. */
+/** Body of POST /api/promotion/runs/{runId}/walk-forward-evidence. */
 export interface RecordWalkForwardEvidenceRequest {
+  reportId: string;
+}
+
+export interface WalkForwardWindowRequest {
+  trainingRunId: string;
+  testRunId: string;
+}
+
+/** Body of POST /api/promotion/runs/{runId}/walk-forward-reports. */
+export interface CreateWalkForwardReportRequest {
+  windows: WalkForwardWindowRequest[];
+}
+
+export interface RetainedWalkForwardWindow {
+  trainingRunId: string;
+  trainFrom: string;
+  trainTo: string;
+  trainSharpeRatio: number;
+  testRunId: string;
+  testFrom: string;
+  testTo: string;
+  testSharpeRatio: number;
+}
+
+/** A report the server derived from retained backtests of the exact strategy revision under review. Drawdown is a fraction. */
+export interface RetainedWalkForwardReport {
+  reportId: string;
+  runId: string;
+  windows: RetainedWalkForwardWindow[];
   outOfSampleSharpeRatio: number;
   outOfSampleMaxDrawdownPercent: number;
   degradationRatio: number;
-  windowCount: number;
-  sourceReference: string;
+  outOfSampleDays: number;
+  disclosures: string[];
+  recordedBy: string;
+  recordedAt: string;
+}
+
+export interface WalkForwardCandidateRun {
+  runId: string;
+  from: string;
+  to: string;
+  sharpeRatio: number;
+}
+
+export interface WalkForwardReportList {
+  reports: RetainedWalkForwardReport[];
+  candidates: WalkForwardCandidateRun[];
 }
 
 export interface PromotionDecisionResult {

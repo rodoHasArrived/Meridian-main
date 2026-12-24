@@ -152,13 +152,13 @@ public sealed partial class PromotionServiceLiveGovernanceTests
             controls,
             auditTrail,
             new BrokerageConfiguration { Gateway = "alpaca", LiveExecutionEnabled = true });
-        var run = StrategyRunEntry.Start("s-live", "Strategy Live", RunType.Paper) with
+        var run = (StrategyRunEntry.Start("s-live", "Strategy Live", RunType.Paper) with
         {
             LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
             EndedAt = DateTimeOffset.UtcNow,
             Metrics = BuildPassingResult(),
             WalkForwardEvidence = PassingWalkForwardEvidence()
-        };
+        }).AsTestedRevision();
         await store.RecordRunAsync(run);
         var manualOverride = createOverride
             ? await controls.CreateManualOverrideAsync(new ManualOverrideRequest(

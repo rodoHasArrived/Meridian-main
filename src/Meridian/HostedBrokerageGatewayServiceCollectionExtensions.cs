@@ -66,6 +66,7 @@ internal static class HostedBrokerageGatewayServiceCollectionExtensions
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IBrokerageActivitySync, IBBrokerageSyncAdapter>());
 
         services.TryAddSingleton<Meridian.Application.ProviderRouting.IProviderRuntimeBindingSource, HostedProviderRuntimeBindingSource>();
+        services.TryAddSingleton<Meridian.Application.ProviderRouting.IConnectionBrokerageSyncSource, HostedConnectionBrokerageSyncSource>();
 
         RegisterOptionalStockSharpGateway(services);
 
@@ -115,7 +116,7 @@ internal static class HostedBrokerageGatewayServiceCollectionExtensions
         // throwing NotSupportedException, so the runtime surface reported sync it could not do.
     }
 
-    private sealed class AlpacaBrokerageSyncAdapter(AlpacaBrokerageGateway gateway) :
+    internal sealed class AlpacaBrokerageSyncAdapter(AlpacaBrokerageGateway gateway) :
         IBrokerageAccountCatalog,
         IBrokeragePortfolioSync,
         IBrokerageActivitySync, IBrokerageSyncEnvironment, IBrokerageConnectionState, IBrokerageAccountIdentity

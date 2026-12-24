@@ -14,10 +14,12 @@ import {
   SETUP_ASSISTANT_RECHECK_ROUTE,
   SETUP_ASSISTANT_ROUTE,
   addCapabilityRequest,
+  canRemoveCapability,
   buildSetupAssistantViewModel,
   formatFreeSpace,
   presentCapabilityStatus,
   presentPrerequisiteStatus,
+  removeCapabilityRequest,
   selectProfileRequest,
   toggleDeferralRequest
 } from "./setup-assistant.view-model";
@@ -173,9 +175,17 @@ export function SetupAssistantPanel({ api = defaultSetupAssistantApi }: { api?: 
                     ? <ul className="list-disc pl-5 text-xs">{capability.limitations.map((item) => <li key={item}>{item}</li>)}</ul>
                     : null}
                 </div>
-                {capability.firstUseRoute && capability.firstUseLabel
-                  ? <Link className="whitespace-nowrap text-sm text-foreground underline decoration-dotted underline-offset-4" to={capability.firstUseRoute}>{capability.firstUseLabel}</Link>
-                  : <span />}
+                <div className="flex flex-col items-start gap-2">
+                  {capability.firstUseRoute && capability.firstUseLabel
+                    ? <Link className="whitespace-nowrap text-sm text-foreground underline decoration-dotted underline-offset-4" to={capability.firstUseRoute}>{capability.firstUseLabel}</Link>
+                    : null}
+                  {canRemoveCapability(plan, capability.id)
+                    ? <Button size="sm" variant="ghost" disabled={busy} aria-label={`Remove ${capability.label} from my setup`}
+                        onClick={() => void run(() => api.update(removeCapabilityRequest(plan, capability.id)))}>
+                        Remove from my setup
+                      </Button>
+                    : null}
+                </div>
               </li>
             );
           })}

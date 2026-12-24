@@ -37,6 +37,9 @@ public sealed class TradingOperatorReadinessServiceTests
             var service = new TradingOperatorReadinessService(provider, NullLogger<TradingOperatorReadinessService>.Instance);
             var host = await service.GetAsync();
             host.AcceptanceGates.Single(g => g.GateId == "risk-rules").Detail.Should().Contain("Peak equity 100000.00");
+            host.Controls.InactiveControls.Where(control => control.RequiredForLive).Select(control => control.RuleName)
+                .Should().BeEquivalentTo(["GrossExposure", "OrderNotional"]);
+            host.Controls.InactiveControls.Should().Contain(control => control.RuleName == "PriceCollar" && !control.RequiredForLive);
 
             var scoped = await service.GetAsync(selectAccount ? Guid.NewGuid() : null,
                 new Meridian.Strategies.Services.StrategyRunReadScope("tenant", "company"));
@@ -957,18 +960,32 @@ public sealed class TradingOperatorReadinessServiceTests
         return (TradingAcceptanceGateDto)method!.Invoke(null, [promotion])!;
     }
 
+    [Fact]
+    public void BuildLiveOperationBlockers_WithUnsetLimits_NamesOnlyTheOnesLiveRequires()
+    {
+        var blockers = InvokeBuildLiveOperationBlockers(TradingAcceptanceGateStatusDto.Ready, [], null, null, null,
+            new TradingControlReadinessDto(false, null, null, null, 0, 0, null)
+            {
+                InactiveControls = [new("OrderNotional", "No maximum order notional is set.", true), new("PriceCollar", "No collar is set.", false)]
+            });
+
+        blockers.Should().Contain("controlPosture:OrderNotional").And.NotContain("controlPosture:PriceCollar");
+    }
+
     private static IReadOnlyList<string> InvokeBuildLiveOperationBlockers(
         TradingAcceptanceGateStatusDto overallStatus,
         IReadOnlyList<TradingAcceptanceGateDto> acceptanceGates,
         TradingPromotionReadinessDto? promotion,
         WorkstationBrokerageSyncStatusDto? brokerageStatus,
-        TradingExecutionReconciliationReadinessDto? executionReconciliation)
+        TradingExecutionReconciliationReadinessDto? executionReconciliation,
+        TradingControlReadinessDto? controls = null)
     {
         var method = typeof(TradingOperatorReadinessService).GetMethod(
             "BuildLiveOperationBlockers",
             BindingFlags.NonPublic | BindingFlags.Static);
         method.Should().NotBeNull();
-        return (IReadOnlyList<string>)method!.Invoke(null, [overallStatus, acceptanceGates, promotion, brokerageStatus, executionReconciliation])!;
+        return (IReadOnlyList<string>)method!.Invoke(null, [overallStatus, acceptanceGates, promotion, brokerageStatus, executionReconciliation,
+            controls ?? new TradingControlReadinessDto(false, null, null, null, 0, 0, null)])!;
     }
 
     private static IReadOnlyList<TradingLiveOperationRequirementDto> InvokeBuildLiveOperationRequirements(
