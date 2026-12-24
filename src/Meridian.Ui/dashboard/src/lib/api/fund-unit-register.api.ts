@@ -119,6 +119,51 @@ export interface UnitLedgerTieOut {
   rows: UnitLedgerTieRow[];
 }
 
+/** A class valuation read from the posted ledger; lines with a null amount block the strike. */
+export interface UnitLedgerValuation {
+  shareClassId: string;
+  valuationDate: string;
+  basis: "SingleClassBook" | "ClassAllocation" | "Unavailable";
+  bookNetAssets: string | null;
+  classNetAssets: string | null;
+  lines: UnitRegisterDealingInput["valuation"];
+  allocation: { shareClassId: string; priorNetAssets: string; weight: string; allocatedMovement: string; netAssets: string }[];
+  reason: string | null;
+}
+
+export interface UnitLedgerValuationCheckRow {
+  valuationDate: string;
+  shareClassIds: string[];
+  activityIds: string[];
+  struckNetAssets: string;
+  ledgerNetAssets: string | null;
+  variance: string | null;
+  status: "Agrees" | "Differs" | "NotComparable";
+  reason: string | null;
+}
+
+export interface UnitLedgerValuationCheck {
+  tolerance: string;
+  agrees: boolean;
+  rows: UnitLedgerValuationCheckRow[];
+}
+
+export type NavMovementCategory = "Subscriptions" | "Redemptions" | "Distributions" | "OtherCapital" | "RealizedGainLoss"
+  | "UnrealizedGainLoss" | "FxGainLoss" | "Income" | "ManagementFees" | "PerformanceFees" | "Expenses";
+
+export interface NavMovementBridge {
+  from: string;
+  to: string;
+  openingNetAssets: string;
+  closingNetAssets: string;
+  components: { category: NavMovementCategory; amount: string }[];
+  accounts: { category: NavMovementCategory; accountName: string; accountType: string; financialAccountId: string | null; amount: string }[];
+  capitalMovement: string;
+  performance: string;
+  residual: string;
+  journalCount: number;
+}
+
 export interface UnitJournalIntakeResult {
   drafts: { journalEntryId: string; fundEventId: string; investorId: string; amount: string; status: string; alreadyPrepared: boolean; issues: string[] }[];
 }
@@ -172,6 +217,11 @@ export function parseOrdersCsv(text: string): UnitRegisterOrder[] {
     return { orderId, investorId, kind, cashAmount: subscription ? value : null, units: subscription ? null : value,
       cashStatus: receipt ? "Confirmed" : "NotConfirmed", cashReceiptReference: receipt || null };
   });
+}
+
+/** Valuation lines as the dealing form's CSV. Commas in a source would split its cell, so they are dropped. */
+export function valuationToCsv(lines: UnitRegisterDealingInput["valuation"]): string {
+  return [VALUATION_HEADER.join(","), ...lines.map(line => [line.lineId, line.kind, line.amount ?? "", line.source].map(cell => String(cell).replace(/,/g, " ")).join(","))].join("\n");
 }
 
 export function dealingToCsv(input: UnitRegisterDealingInput): { valuation: string; orders: string } {

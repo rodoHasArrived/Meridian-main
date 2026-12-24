@@ -245,6 +245,10 @@ public static class RecurringJournalIdentity
         => JsonSerializer.Deserialize(json, RecurringJournalJsonContext.Default.RecurringTemplateDefinition)
             ?? throw new JsonException("The retained recurring template definition is missing.");
 
+    public static RecurringScheduleDefinition DeserializeSchedule(string json)
+        => JsonSerializer.Deserialize(json, RecurringJournalJsonContext.Default.RecurringScheduleDefinition)
+            ?? throw new JsonException("The retained recurring schedule definition is missing.");
+
     public static string OccurrenceKey(string scheduleId, DateOnly date)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(scheduleId);

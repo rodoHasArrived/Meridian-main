@@ -65,7 +65,7 @@ flow. Its memo states the inputs the amount came from.
 | Kind | Reads | Schedule terms and template inputs |
 | --- | --- | --- |
 | `management-fee-accrual` | Ledger net assets at the close of the day before the accrual window | `annualRate`, `yearBasisDays` |
-| `performance-fee-accrual` | Ledger net assets and the performance fee already payable at the effective date | `performanceFeeRate`, `highWaterMark`, `hurdleAmount`, `crystallize` (0 or 1) |
+| `performance-fee-accrual` | Ledger net assets at the close of the mark date plus net income since (capital movements excluded), and the performance fee expense booked since the mark | `performanceFeeRate`, `highWaterMark`, `highWaterMarkDate` (yyyyMMdd), `hurdleAmount`, `crystallize` (0 or 1); optional `hurdleRate` (annual, simple, on the mark) with `yearBasisDays`. A crystallizing journal records the next mark (`performanceFee.highWaterMark` and `performanceFee.highWaterMarkDate` tags) and later occurrences measure from it. |
 | `fund-expense-accrual` | Nothing | `annualAmount`, `yearBasisDays`; input `expenseId` |
 | `fixed-asset-depreciation` | The fixed-asset register for the fund book | none |
 | `fixed-income-accrual` | Security Master cash-flow projection and the position's face-value lots at the effective date | inputs `securityId`, `ticker`, `bookPositionId`, optional `financialAccountId` |
