@@ -24,7 +24,8 @@ public static partial class WorkstationEndpoints
         string? Currency,
         Guid? AccountId = null,
         DateTimeOffset? BalanceAsOf = null,
-        IReadOnlyDictionary<string, decimal>? ReportedPrices = null);
+        IReadOnlyDictionary<string, decimal>? ReportedPrices = null,
+        PaperBookSampleMarks? SampleMarks = null);
 
     // Accept the reporting route's explicit whole-book selectors. A malformed, repeated or
     // unsupported selector must not turn into an unfiltered read of the host's portfolio.
@@ -103,7 +104,8 @@ public static partial class WorkstationEndpoints
                 return null;
             return new(account.Positions, account.Cash, equity,
                 account.RealisedPnl, account.UnrealisedPnl,
-                CurrencyCodeCatalog.TryNormalizeRecognized(account.FunctionalCurrency, out var code) ? code : null, accountId);
+                CurrencyCodeCatalog.TryNormalizeRecognized(account.FunctionalCurrency, out var code) ? code : null, accountId,
+                SampleMarks: paper.SampleMarks);
         }
 
         if (portfolio is IMultiAccountPortfolioState || accountId.HasValue)
@@ -137,6 +139,9 @@ public static partial class WorkstationEndpoints
                 (mark, observed) = (null, null);
             if (mark is null && book.ReportedPrices?.TryGetValue(position.Symbol, out var reported) == true)
                 mark = reported;
+            // A seeded price keeps its own date, so the desk shows how old it is.
+            else if (mark is null && book.SampleMarks is { } sample && sample.Prices.TryGetValue(position.Symbol, out var seeded))
+                (mark, observed) = (seeded, sample.AsOf);
             prices[position.Symbol] = mark;
             // Alpaca can omit unrealized_pl, which the legacy adapter represents as
             // zero. Without a reported price, no broker P&L can be established here.

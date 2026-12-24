@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import {
   registerOperatorPreferenceSyncRetry,
   resetOperatorPreferenceSyncStatus,
-  setOperatorPreferenceSyncStatus
+  setOperatorPreferenceSyncStatus,
+  showPreferencesNeedSignIn
 } from "@/lib/operator-preference-events";
 import { PreferenceSyncStatus } from "./settings-screen.preference-sync-status";
 
@@ -16,6 +17,17 @@ describe("PreferenceSyncStatus", () => {
     render(<PreferenceSyncStatus />);
     expect(screen.getByRole("status", { name: "Preference sync status" })).toHaveTextContent("Only in this browser — this session is not connected to a host.");
     expect(screen.queryByRole("button", { name: "Retry now" })).not.toBeInTheDocument();
+  });
+
+  it("says a sign-in is needed, not that the host is missing, when no one is signed in", () => {
+    const clear = showPreferencesNeedSignIn();
+    const { rerender } = render(<PreferenceSyncStatus />);
+    const status = screen.getByRole("status", { name: "Preference sync status" });
+    expect(status).toHaveTextContent("Only in this browser. Sign in to save preferences to your profile.");
+    expect(status).not.toHaveTextContent("not connected");
+    act(() => clear());
+    rerender(<PreferenceSyncStatus />);
+    expect(status).toHaveTextContent("not connected to a host");
   });
 
   it("shows the save time once the host holds the set", () => {

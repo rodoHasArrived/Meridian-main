@@ -19,7 +19,7 @@ public static partial class WorkstationEndpoints
     {
         group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationOperatorSurfaceVisit), (string surface, HttpContext context)
             => HandleOperatorSurfaceVisitAsync(surface, context, jsonOptions, record: false))
-        .WithName("GetWorkstationOperatorSurfaceVisit").RequireAuthenticatedSession()
+        .WithName("GetWorkstationOperatorSurfaceVisit").RequireAuthenticatedSessionOrScopedLocalOperatorRead()
         .Produces<OperatorSurfaceVisitDto>(200)
         .Produces(400)
         .Produces(401)

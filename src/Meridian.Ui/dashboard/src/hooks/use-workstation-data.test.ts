@@ -260,6 +260,7 @@ describe("useWorkstationData", () => {
     await act(() => resolveRefreshBatch(0, "initial"));
     vi.mocked(api.getTradingWorkspace).mockRejectedValueOnce(
       createApiErrorFromResponseBody("/api/workstation/trading", 401, "Expired"));
+    vi.mocked(api.getSession).mockRejectedValueOnce(createApiErrorFromResponseBody("/api/workstation/session", 401, "Expired"));
     await act(() => result.current.refreshTrading());
     expect(result.current.strategy).toBeNull();
     expect(result.current.session).toBeNull();

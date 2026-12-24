@@ -20,6 +20,8 @@ export interface SignedInOperator {
   companyId?: string;
   /** In-memory comparison only. Never send a client-selected actor with a command. */
   identity: string;
+  /** No one is signed in; the host lets this browser work without an account and saves nothing personal. */
+  isLocalOperator?: boolean;
   canManageCredentials?: boolean;
   canManageProviders?: boolean;
   canManageDirectLending?: boolean;
@@ -27,13 +29,14 @@ export interface SignedInOperator {
 
 export async function getSignedInOperator(options: ApiRequestOptions = {}): Promise<SignedInOperator | null> {
   try {
-    const caller = await apiGetJson<{ username?: unknown; companyId?: string; role?: string; permissions?: string; permissionNames?: string[] }>(UI_API_ROUTES.AuthApiMe, { ...options, allowDevelopmentFallback: false });
+    const caller = await apiGetJson<{ username?: unknown; companyId?: string; role?: string; permissions?: string; permissionNames?: string[]; isLocalOperator?: boolean }>(UI_API_ROUTES.AuthApiMe, { ...options, allowDevelopmentFallback: false });
     const username = typeof caller?.username === "string" ? caller.username.trim() : "";
     if (!username) return null;
     const permissions = Array.isArray(caller.permissionNames) ? [...caller.permissionNames].sort() : caller.permissions;
     return {
       username,
       companyId: caller.companyId,
+      isLocalOperator: caller.isLocalOperator === true,
       canManageCredentials: Array.isArray(permissions) && permissions.includes("ManageCredentials"),
       canManageProviders: Array.isArray(permissions) && permissions.includes("ManageProviders"),
       canManageDirectLending: Array.isArray(permissions) && permissions.includes("ManageDirectLending"),

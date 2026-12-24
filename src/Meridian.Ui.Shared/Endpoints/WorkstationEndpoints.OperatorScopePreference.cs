@@ -34,7 +34,7 @@ public static partial class WorkstationEndpoints
             var preference = await store.GetAsync(operatorKey, context.RequestAborted).ConfigureAwait(false);
             return Results.Json(preference, jsonOptions);
         })
-        .WithName("GetWorkstationOperatorScopePreference").RequireAuthenticatedSession()
+        .WithName("GetWorkstationOperatorScopePreference").RequireAuthenticatedSessionOrScopedLocalOperatorRead()
         .Produces<OperatorScopePreferenceDto>(200)
         .Produces(401)
         .Produces(501);
