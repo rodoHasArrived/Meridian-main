@@ -8,6 +8,17 @@ public static class UiApiRoutes
     public const string IntercompanyAgreements = "/api/fund-structure/intercompany-agreements";
     public const string IntercompanyAgreementOverview = "/api/fund-structure/intercompany-agreements/{id:guid}/overview";
 
+    // Settlement of confirmed intercompany balances and netting (ADR-039); approval prepares drafts and nothing posts.
+    public const string IntercompanySettlements = "/api/ledger/intercompany/settlements";
+    public const string IntercompanySettlement = "/api/ledger/intercompany/settlements/{instructionId:guid}";
+    public const string IntercompanySettlementActions = "/api/ledger/intercompany/settlements/{instructionId:guid}/actions";
+    public const string IntercompanySettlementDrafts = "/api/ledger/intercompany/settlements/{instructionId:guid}/drafts";
+    public const string IntercompanyNettingPermissions = "/api/ledger/intercompany/settlements/netting-permissions";
+    public const string IntercompanyNettingPermissionActions = "/api/ledger/intercompany/settlements/netting-permissions/{permissionId:guid}/actions";
+    public const string IntercompanyNettingRuns = "/api/ledger/intercompany/settlements/netting-runs";
+    public const string IntercompanyNettingRunPreview = "/api/ledger/intercompany/settlements/netting-runs/preview";
+    public const string IntercompanyNettingRun = "/api/ledger/intercompany/settlements/netting-runs/{runId:guid}";
+
     // Bounded accounting onboarding; retained comparisons and readiness never transfer authority.
     public const string OnboardingWorkspaces = "/api/accounting/onboarding/workspaces";
     public const string OnboardingWorkspace = "/api/accounting/onboarding/workspaces/{workspaceId:guid}";
@@ -155,6 +166,9 @@ public static class UiApiRoutes
     public const string ProviderRoutingInstitutions = "/api/provider-routing/institutions";
     public const string ProviderRoutingConnectionEntitlements = "/api/provider-routing/connection-entitlements";
     public const string ProviderRoutingConnectionInstitution = "/api/provider-routing/connections/{connectionId}/institution";
+    public const string ProviderRoutingConnectionAccounts = "/api/provider-routing/connections/{connectionId}/accounts";
+    public const string ProviderRoutingConnectionAccountDiscovery = "/api/provider-routing/connections/{connectionId}/accounts/discover";
+    public const string ProviderRoutingAccountLookup = "/api/provider-routing/account-lookup";
     public const string ProviderRoutingManifestConnectionLink = "/api/provider-routing/manifest-connections/{connectionId}/link";
     public const string ProviderRoutingBindings = "/api/provider-routing/bindings";
     public const string PortfolioBrokerReportedAccounts = "/api/portfolio/broker-reported-accounts";
@@ -465,6 +479,7 @@ public static class UiApiRoutes
     public const string SecurityMasterContracts = "/api/security-master/{securityId:guid}/contracts";
     public const string SecurityMasterOtcMasterAgreements = "/api/security-master/otc/master-agreements";
     public const string SecurityMasterOtcMasterAgreement = "/api/security-master/otc/master-agreements/{agreementId:guid}";
+    public const string SecurityMasterOtcCounterpartyConcentration = "/api/security-master/otc/counterparty-concentration";
     public const string SecurityMasterOtcCollateralAgreements = "/api/security-master/otc/collateral-agreements";
     public const string SecurityMasterOtcCollateralAgreement = "/api/security-master/otc/collateral-agreements/{collateralAgreementId:guid}";
     public const string SecurityMasterOtcNettingSets = "/api/security-master/otc/netting-sets";
@@ -1644,6 +1659,12 @@ public static class UiApiRoutes
     public const string FundStructureSetupDraftValidate = "/api/fund-structure/setup-drafts/validate";
     public const string FundStructureSetupDraftCreate = "/api/fund-structure/setup-drafts/create";
     public const string FundStructureLegalEntityProfile = "/api/fund-structure/entities/{entityId}";
+    public const string FundStructureEntityMasterLink = "/api/fund-structure/entities/{entityId:guid}/entity-master-link";
+    public const string FundStructureEntityMasterMergerProposal = "/api/fund-structure/entities/{entityId:guid}/entity-master-link/merger-proposals";
+    public const string FundStructureEntityMasterLinkProposals = "/api/fund-structure/entity-master-link-proposals";
+    public const string FundStructureEntityMasterLinkProposalConfirm = "/api/fund-structure/entity-master-link-proposals/{proposalId:guid}/confirm";
+    public const string FundStructureEntityMasterLinkProposalReject = "/api/fund-structure/entity-master-link-proposals/{proposalId:guid}/reject";
+    public const string FundStructureEntityMasterDivergence = "/api/fund-structure/entity-master-divergence";
     public const string FundStructureLedgerMappingAssignments = "/api/fund-structure/ledger-mapping-assignments";
     public const string FundStructureNavComparison = "/api/fund-structure/nav-comparison";
     public const string FundStructureNavTrend = "/api/fund-structure/nav-trend";

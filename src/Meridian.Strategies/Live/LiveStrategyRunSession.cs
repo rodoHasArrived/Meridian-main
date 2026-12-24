@@ -67,6 +67,7 @@ internal sealed partial class LiveStrategyRunSession
     private readonly LiveRunMetricsTracker _metrics;
     private readonly LiveRunBook? _book;
     private readonly ILedgerJournalLogFactory? _ledgerJournals;
+    private readonly bool _recovering;
     private readonly decimal _initialCapital;
     private LiveRunJournal? _journal;
     private readonly HashSet<Guid> _bookedFinancingCharges = [];
@@ -98,9 +99,16 @@ internal sealed partial class LiveStrategyRunSession
         bool useSynchronousFillFallback,
         int fillReportQueueCapacity,
         PaperRunOrderContext? paperOrders = null,
-        ILedgerJournalLogFactory? ledgerJournals = null)
+        ILedgerJournalLogFactory? ledgerJournals = null,
+        bool mayHaveBeenActive = false)
     {
         _run = run;
+        // The latest event alone forgets an earlier activation once a restart is deferred or
+        // interrupted, so the engine also passes whether the retained history
+        // rules one out. A run it cannot rule out is recorded as recovered, never as newly activated.
+        _recovering = mayHaveBeenActive || run.LastLifecycleEvent is
+            StrategyRunLifecycleEventType.Activated or StrategyRunLifecycleEventType.Recovered or
+            StrategyRunLifecycleEventType.Resumed or StrategyRunLifecycleEventType.Suspended;
         _strategy = strategy;
         _context = context;
         _feed = feed;
@@ -352,10 +360,7 @@ internal sealed partial class LiveStrategyRunSession
                 }
                 _strategy.Initialize(_context);
                 _context.EndDecision();
-                var recovering = _run.LastLifecycleEvent is StrategyRunLifecycleEventType.Activated or
-                    StrategyRunLifecycleEventType.Recovered or StrategyRunLifecycleEventType.Resumed or
-                    StrategyRunLifecycleEventType.Suspended;
-                var activated = (recovering ? _run.Recovered(ActorId) : _run.Activated(ActorId)) with
+                var activated = (_recovering ? _run.Recovered(ActorId) : _run.Activated(ActorId)) with
                 {
                     LastActivationId = _activationId
                 };
@@ -420,9 +425,7 @@ internal sealed partial class LiveStrategyRunSession
     /// </summary>
     private async Task OpenRunJournalAsync(CancellationToken ct)
     {
-        var recovering = _run.TerminalStatus == StrategyRunStatus.Paused || _run.LastLifecycleEvent is
-            StrategyRunLifecycleEventType.Activated or StrategyRunLifecycleEventType.Recovered or
-            StrategyRunLifecycleEventType.Resumed or StrategyRunLifecycleEventType.Suspended;
+        var recovering = _recovering || _run.TerminalStatus == StrategyRunStatus.Paused;
         // The latest event alone forgets an earlier activation once a restart has been deferred.
         _resumesRun = recovering || _run.LastActivationId is not null;
         if (_paperOrders is not null)

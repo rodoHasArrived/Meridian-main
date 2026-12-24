@@ -661,7 +661,7 @@ public sealed partial class ParquetStorageSink : IStorageSink
         {
             throw;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (IsDamagedFile(ex))
         {
             _log.Warning(ex, "Existing Parquet file {Path} is unreadable; quarantining it before writing a fresh file", path);
         }
@@ -669,6 +669,24 @@ public sealed partial class ParquetStorageSink : IStorageSink
         QuarantineExistingFile(path);
         return false;
     }
+
+    /// <summary>
+    /// Whether a failed read says something about the file's content. A file that could not be read
+    /// just now (locked, access denied, a device or network error, no memory) may be healthy: moving
+    /// it away would hide its rows from every reader, so that failure goes to the caller, which keeps
+    /// its events and tries again.
+    /// </summary>
+    private static bool IsDamagedFile(Exception exception) => exception switch
+    {
+        EndOfStreamException => true,
+        UnauthorizedAccessException or OutOfMemoryException => false,
+        // Parquet.Net reports a bad header or footer as a plain IOException, which has the generic
+        // code. The operating system's errors carry their own.
+        IOException io => io.HResult == GenericIoHResult,
+        _ => true
+    };
+
+    private const int GenericIoHResult = unchecked((int)0x80131620);
 
     private void QuarantineExistingFile(string path)
     {
