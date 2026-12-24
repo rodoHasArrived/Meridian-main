@@ -13,7 +13,7 @@ journal for each run. A person approves and posts it in the journal workbench; t
 | Charge | How each run is calculated |
 | --- | --- |
 | Management fee | Annual rate × net assets at the close of the day before the accrual starts × days ÷ year basis |
-| Performance fee | Rate × net assets above the high-water mark and hurdle, less the performance fee already payable. It takes fee back when net assets fall |
+| Performance fee | Rate × performance above the high-water mark and hurdle, less the performance fee booked since the mark. Subscriptions and redemptions are left out. It takes fee back after a loss |
 | Fund expense | Annual amount × days ÷ year basis |
 
 Net assets are the ledger's assets less its liabilities, so post the period's other journals first.
@@ -44,11 +44,27 @@ The preview shows only amounts it can calculate. A management or performance fee
 post, so later runs read **Not known yet**. An amount marked as an estimate uses today's ledger and is
 calculated again when the run is due.
 
-The first run accrues from the start of its accounting period. If the fund or the charge started later, enter
-**Accrue from**. It can reach back over one interval, for example three months for a quarterly charge.
+The first run of a management fee or expense accrues from the start of its accounting period. If the fund or
+the charge started later, enter **Accrue from**. It can reach back over one interval, for example three
+months for a quarterly charge.
 
 **Draft due runs** creates the drafts now. The scheduled worker does the same when it is enabled. Running
 again never creates a second draft. Post or reject each fee journal before the next run is due.
+
+### The high-water mark of a performance fee
+
+| Field | What to enter |
+| --- | --- |
+| High-water mark | The fund's total net assets to beat |
+| High-water mark date | The close the mark was measured at. It is required, and must be before the first run |
+| Opening balance date | Only when the mark was measured before this book's opening balance was posted: the day that balance is posted |
+
+For example, a 10,000,000 mark was measured at the close of 31 December 2025 and the book opened on 1 January
+2026. Enter 2025-12-31 as the mark date and 2026-01-01 as the opening balance date. With 1,000,000 earned by
+31 January, a 20% fee is 200,000. Without the opening balance date the preview is blocked, because the
+book holds nothing at the mark date.
+
+Performance fee booked after the mark date counts as already charged. Fee booked by that date does not.
 
 ## Change the terms
 
@@ -61,8 +77,16 @@ Terms cannot be edited, because a posted fee keeps the terms it was calculated w
 
 A schedule entered by mistake can end before any run, as long as no run has a journal.
 
-**After a performance fee is crystallized**, post its payment before the first run under the new high-water
-mark. An unpaid fee is deducted from the new one, so that run would charge too little or take fee back.
+**After a performance fee is crystallized**, net assets after the fee become the next high-water mark.
+Meridian takes that mark from the ledger, so the schedule can continue unchanged. Tick **Crystallize on each run**
+only on a schedule whose every run makes the fee final. For monthly accruals with a year-end crystallization, end
+the monthly schedule in November, schedule the December run with the box ticked and December as its last run, then
+continue monthly from January.
+
+When you continue with new terms, keep the earlier mark and its date. The later crystallization still applies.
+Paying the fee does not change the next one.
+
+If you end a schedule before a run that crystallized without a journal, that run no longer sets the mark.
 
 ## Follow a run
 
@@ -72,14 +96,19 @@ mark. An unpaid fee is deducted from the new one, so that run would charge too l
 | Needs a fix | The journal fails validation; the reason is shown, usually an account missing from the chart |
 | Posted | It is in the ledger |
 | Blocked | The reason is shown. Fix it and run again; the run keeps its date |
-| Nothing to charge | Net assets gave no fee, or the schedule ended before this run was drafted |
+| Nothing to charge | Net assets gave no fee, the whole fee was already booked, or the schedule ended before this run was drafted |
 | Rejected, Reversed or Rebooked | Continue in the journal workbench; the run is not drafted again |
 
 ## Limits
 
 - Runs fall on month ends, monthly or less often. Daily accruals are not offered here.
 - The high-water mark and hurdle are amounts for the whole fund. They are not tracked per investor or share
-  class, and the mark does not advance by itself.
+  class. The mark moves only when a fee is crystallized. See
+  [Performance fee marks](../domain/recurring-journal.md#performance-fee-marks).
+- An annual hurdle rate can be set only through the API. This page does not show it, and continuing such a
+  schedule here leaves it out.
+- A performance fee schedule saved without a mark date reads **date not stated**, and its runs are blocked. End it
+  before any run and schedule it again with the date.
 - A minus amount takes back fee accrued earlier. It is not a refund payment.
 - Paying a fee is a separate journal.
 - A book with an enabled monthly fee schedule, created through the API, must disable it first.

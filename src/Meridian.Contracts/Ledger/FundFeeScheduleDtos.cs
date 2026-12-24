@@ -14,10 +14,14 @@ public sealed record FundFeeWorkbenchDto(
     IReadOnlyList<FundFeeRunDto> Runs);
 
 /// <summary>The terms a schedule was retained with. Rates are percentages; only the terms its kind uses are present.</summary>
+/// <param name="HighWaterMarkDate">The close the high-water mark was measured at. Null on a performance fee means the schedule never stated it, so its runs are blocked.</param>
+/// <param name="OpeningBalanceDate">The day the book's opening balance is posted, when the mark was measured before the books start.</param>
 public sealed record FundFeeTermsDto(
     decimal? RatePercent,
     decimal? YearBasisDays,
     decimal? HighWaterMark,
+    DateOnly? HighWaterMarkDate,
+    DateOnly? OpeningBalanceDate,
     decimal? HurdleAmount,
     bool Crystallize,
     decimal? AnnualAmount,

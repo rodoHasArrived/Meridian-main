@@ -14,6 +14,15 @@ public static class RecurringJournalSettlement
             || occurrence.History.Any(static item => item.State == RecurringOccurrenceState.Drafted);
 
     /// <summary>
+    /// Whether the occurrence completed with nothing to post. A later schedule version relabels every retained
+    /// occurrence as changed, so its history decides, not only its current state.
+    /// </summary>
+    public static bool NeededNoDraft(RecurringOccurrenceRecord occurrence)
+        => occurrence.State == RecurringOccurrenceState.NoDraftRequired
+            || (occurrence.State == RecurringOccurrenceState.DefinitionChanged && !WasDrafted(occurrence)
+                && occurrence.History.LastOrDefault(static item => item.State != RecurringOccurrenceState.DefinitionChanged)?.State == RecurringOccurrenceState.NoDraftRequired);
+
+    /// <summary>
     /// Whether the ledger already holds everything the journal will post. Marking a journal reversed or rebooked only
     /// opens its correction; the ledger still holds the original amount until that correction posts.
     /// </summary>

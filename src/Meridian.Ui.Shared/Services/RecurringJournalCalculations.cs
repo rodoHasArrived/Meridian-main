@@ -36,6 +36,9 @@ public sealed record RecurringJournalCalculationContext(
     /// </summary>
     public IReadOnlyList<DateOnly> SettledCrystallizations { get; init; } = [];
 
+    /// <summary>Terms still being entered can simply be changed, so a refusal does not name how to replace a schedule.</summary>
+    public bool IsPreview { get; init; }
+
     /// <summary>The first day of the accrual window; fails closed when the period has no start date.</summary>
     public DateOnly RequireWindowStart()
         => WindowStart ?? throw new InvalidOperationException(
@@ -272,7 +275,7 @@ public sealed class PerformanceFeeAccrualCalculation(IRecurringJournalCalculatio
         {
             return Calculate(context, ledger);
         }
-        catch (InvalidOperationException exception)
+        catch (InvalidOperationException exception) when (!context.IsPreview)
         {
             // An occurrence stays with the schedule version that claimed it, so a new version of the
             // same schedule does not release it. A new schedule does.

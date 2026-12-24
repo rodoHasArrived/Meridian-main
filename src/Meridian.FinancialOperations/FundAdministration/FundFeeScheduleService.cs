@@ -9,11 +9,13 @@ using Meridian.Storage.Ledger;
 namespace Meridian.FinancialOperations.FundAdministration;
 
 /// <summary>Operator inputs for one fee or expense schedule. Rates are percentages; the book supplies the currency.</summary>
+/// <param name="HighWaterMarkDate">The close the high-water mark was measured at; a performance fee needs it.</param>
+/// <param name="OpeningBalanceDate">The day the book's opening balance is posted, when the mark was measured before the books start.</param>
 public sealed record FundFeeScheduleInput(string FundProfileId, Guid LedgerBookId, string EntityId, string Kind,
     RecurringJournalCadence Cadence, DateOnly FirstRunOn, IReadOnlyList<JournalEvidenceReference> Evidence,
     decimal? RatePercent = null, int? YearBasisDays = null, decimal? HighWaterMark = null, decimal? HurdleAmount = null,
     bool Crystallize = false, decimal? AnnualAmount = null, string? ExpenseId = null, DateOnly? AccrueFrom = null,
-    DateOnly? EndsOn = null, string? FundAccountId = null);
+    DateOnly? EndsOn = null, string? FundAccountId = null, DateOnly? HighWaterMarkDate = null, DateOnly? OpeningBalanceDate = null);
 
 /// <summary>What a fee calculation would draft: zero when nothing is due.</summary>
 public sealed record FundFeeAmount(decimal Amount, bool Reduces, string Basis);
@@ -21,9 +23,10 @@ public sealed record FundFeeAmount(decimal Amount, bool Reduces, string Basis);
 /// <summary>The posting calculations the recurring runner uses, so a preview cannot disagree with a run.</summary>
 public interface IFundFeeCalculator
 {
+    /// <param name="settledCrystallizations">Earlier runs that crystallized a performance fee without a journal, as the runner would supply them.</param>
     Task<FundFeeAmount> CalculateAsync(RecurringJournalScope scope, RecurringJournalSchedule schedule,
         JournalTemplateCalculation calculation, IReadOnlyList<JournalEvidenceReference> evidence, DateOnly effectiveDate,
-        DateOnly windowStart, string periodId, CancellationToken ct);
+        DateOnly windowStart, string periodId, IReadOnlyList<DateOnly> settledCrystallizations, CancellationToken ct);
 
     /// <summary>An enabled monthly fee schedule on the same book, which would charge the same fees again.</summary>
     Task<string?> FindMonthlyFeeScheduleAsync(RecurringJournalScope scope, CancellationToken ct);
@@ -52,6 +55,8 @@ public sealed class FundFeeScheduleService(
     public const string FundExpense = "fund-expense-accrual";
     public const string AccrueFromInput = "accrueFrom";
     private const string ExpenseIdInput = "expenseId";
+    private const string HighWaterMarkDateTerm = "highWaterMarkDate";
+    private const string OpeningBalanceDateTerm = "openingBalanceDate";
     private const int FutureRuns = 12;
     private const int MaximumRuns = 240;
 
@@ -169,10 +174,10 @@ public sealed class FundFeeScheduleService(
     public async Task<FundFeePreviewDto> PreviewAsync(FundFeeScheduleInput input, string tenant, string company, CancellationToken ct)
     {
         var prepared = await PrepareAsync(input, tenant, company, ct).ConfigureAwait(false);
-        IReadOnlyList<Earlier> others;
+        History history;
         await using (var session = await store.OpenSessionAsync(ct).ConfigureAwait(false))
-            others = await SameFeeAsync(session, prepared, ct).ConfigureAwait(false);
-        return await PreviewAsync(prepared, input, others, ct).ConfigureAwait(false);
+            history = await SameFeeAsync(session, prepared, input.FirstRunOn, ct).ConfigureAwait(false);
+        return await PreviewAsync(prepared, input, history, ct).ConfigureAwait(false);
     }
 
     /// <summary>Retains exactly the terms and amounts that were reviewed; a retry returns the retained schedule.</summary>
@@ -191,7 +196,7 @@ public sealed class FundFeeScheduleService(
         if (retained is not null)
             return Dto(session, retained);
 
-        var current = await PreviewAsync(prepared, input, await SameFeeAsync(session, prepared, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
+        var current = await PreviewAsync(prepared, input, await SameFeeAsync(session, prepared, input.FirstRunOn, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
         if (!Sha256Digest.FixedEquals(fingerprint, current.Fingerprint))
             throw new FundFeePreviewStaleException("The periods, the ledger or another schedule changed after the preview. Preview again.");
         if (current.Runs.FirstOrDefault(static run => run.Blocker is not null && !run.PeriodMissing) is { } blocked)
@@ -246,7 +251,7 @@ public sealed class FundFeeScheduleService(
     /// only: later ones depend on what the runs before them post, so no figure is offered for them.
     /// </summary>
     private async Task<FundFeePreviewDto> PreviewAsync(Prepared prepared, FundFeeScheduleInput input,
-        IReadOnlyList<Earlier> others, CancellationToken ct)
+        History history, CancellationToken ct)
     {
         var (schedule, _) = Build(prepared, input, "fund-fee:preview", "server-preview", DateTimeOffset.UnixEpoch);
         var kind = prepared.Calculation.Kind;
@@ -283,7 +288,7 @@ public sealed class FundFeeScheduleService(
             }
 
             if (index == 0 && start is { } first)
-                (measurable, coveredThrough) = RequireContinuation(kind, first, date, others, warnings);
+                (measurable, coveredThrough) = RequireContinuation(kind, first, date, history.Others, warnings);
             // The runner measures the ledger once the run date has ended and any earlier schedule's last run is
             // posted; until then a posting can still change the amount.
             var certainty = kind == FundExpense ? "Exact" : index > 0 ? "AfterPreviousRun" : date < today && measurable ? "Exact" : "Estimate";
@@ -292,7 +297,7 @@ public sealed class FundFeeScheduleService(
             {
                 try
                 {
-                    amount = await calculator.CalculateAsync(prepared.Scope, schedule, prepared.Calculation, input.Evidence, date, from, periodId, ct).ConfigureAwait(false);
+                    amount = await calculator.CalculateAsync(prepared.Scope, schedule, prepared.Calculation, input.Evidence, date, from, periodId, history.SettledCrystallizations, ct).ConfigureAwait(false);
                 }
                 catch (InvalidOperationException ex)
                 {
@@ -302,8 +307,8 @@ public sealed class FundFeeScheduleService(
             }
 
             if (amount is { Reduces: true })
-                warnings.Add($"The {date:yyyy-MM-dd} run would take back {amount.Amount.ToString("0.00", CultureInfo.InvariantCulture)} {prepared.Scope.Currency} of performance fee already payable in the ledger. "
-                    + "If that fee was crystallized under earlier terms, post its payment before this run.");
+                warnings.Add($"The {date:yyyy-MM-dd} run would take back {amount.Amount.ToString("0.00", CultureInfo.InvariantCulture)} {prepared.Scope.Currency} of performance fee booked after the high-water mark date. "
+                    + "If that fee was crystallized, enter the close it was crystallized at as the mark date, and net assets after the fee as the mark.");
             rows.Add(new(date, start, amount?.Amount, amount?.Reduces ?? false, certainty, amount?.Basis, blocker, periodMissing));
         }
 
@@ -315,8 +320,10 @@ public sealed class FundFeeScheduleService(
     }
 
     /// <param name="LastRun">Its real last run date, or null while it has no end.</param>
-    /// <param name="Settled">Whether that run's journal is final, so the ledger already holds it.</param>
-    private sealed record Earlier(DateOnly FirstRunOn, DateOnly? LastRun, bool Settled);
+    /// <param name="WaitsFor">Its run the new schedule's first run waits for, or null when the ledger already holds everything it needs.</param>
+    private sealed record Earlier(DateOnly FirstRunOn, DateOnly? LastRun, DateOnly? WaitsFor);
+
+    private sealed record History(IReadOnlyList<Earlier> Others, IReadOnlyList<DateOnly> SettledCrystallizations);
 
     /// <summary>
     /// One day is charged by one schedule. Schedules of the same fee follow each other and never overlap.
@@ -325,9 +332,8 @@ public sealed class FundFeeScheduleService(
     /// </summary>
     private static (bool Settled, DateOnly? CoveredThrough) RequireContinuation(string kind, DateOnly start, DateOnly firstRun, IReadOnlyList<Earlier> others, List<string> warnings)
     {
-        DateOnly? covered = null;
-        var settled = true;
-        foreach (var (otherFirstRun, lastRun, isSettled) in others)
+        DateOnly? covered = null, waitsFor = null;
+        foreach (var (otherFirstRun, lastRun, unsettled) in others)
         {
             if (lastRun is not { } last)
                 throw new ArgumentException($"This book already has this fee scheduled from {otherFirstRun:yyyy-MM-dd} with no last run. End that schedule first.");
@@ -338,18 +344,19 @@ public sealed class FundFeeScheduleService(
                     ? $"An earlier schedule already covers this fee through {last:yyyy-MM-dd}. Choose a later first run."
                     : $"The first run would accrue from {start:yyyy-MM-dd}, but an earlier schedule already covers this fee through {last:yyyy-MM-dd}. Accrue from {last.AddDays(1):yyyy-MM-dd} or later.");
             covered = covered > last ? covered : last;
-            settled &= isSettled;
+            waitsFor ??= unsettled;
         }
 
         if (covered is not { } through)
             return (true, null);
-        if (kind != FundExpense && !settled)
-            warnings.Add($"The first run waits until the earlier schedule's {through:yyyy-MM-dd} run is posted, because it is measured from that balance.");
+        if (kind != FundExpense && waitsFor is { } awaited)
+            warnings.Add($"The first run waits until the earlier schedule's {awaited:yyyy-MM-dd} run is posted, because it is measured from that balance.");
         if (kind == PerformanceFee)
-            warnings.Add("Any performance fee still payable when the first run is calculated is deducted from it. If the earlier fee was crystallized, post its payment first; otherwise the new fee is understated.");
+            warnings.Add("Performance fee booked after the high-water mark date is deducted from the first run, paid or not. Fee booked by that date is not. "
+                + "Keep the earlier mark and its date unless you enter the close and net assets of a crystallization.");
         if (kind != PerformanceFee && start > through.AddDays(1))
             warnings.Add($"No schedule charges this fee from {through.AddDays(1):yyyy-MM-dd} to {start.AddDays(-1):yyyy-MM-dd}.");
-        return (settled, through);
+        return (waitsFor is null, through);
     }
 
     private sealed record Prepared(RecurringJournalScope Scope, JournalTemplateCalculation Calculation, IReadOnlyDictionary<string, decimal> Terms);
@@ -379,6 +386,17 @@ public sealed class FundFeeScheduleService(
             case PerformanceFee:
                 terms["performanceFeeRate"] = Rate(input.RatePercent);
                 terms["highWaterMark"] = input.HighWaterMark is >= 0m and var mark ? mark : throw new ArgumentException("Enter the high-water mark as zero or more.");
+                var markDate = input.HighWaterMarkDate ?? throw new ArgumentException("Enter the date of the high-water mark: the close it was measured at.");
+                if (markDate >= input.FirstRunOn)
+                    throw new ArgumentException("The date of the high-water mark must be before the first run.");
+                terms[HighWaterMarkDateTerm] = DateTerm(markDate);
+                if (input.OpeningBalanceDate is { } opened)
+                {
+                    if (opened < markDate || opened >= input.FirstRunOn)
+                        throw new ArgumentException("The opening balance date must be on or after the date of the high-water mark and before the first run.");
+                    terms[OpeningBalanceDateTerm] = DateTerm(opened);
+                }
+
                 terms["hurdleAmount"] = input.HurdleAmount is >= 0m and var hurdle ? hurdle : throw new ArgumentException("Enter the hurdle amount as zero or more.");
                 terms["crystallize"] = input.Crystallize ? 1m : 0m;
                 break;
@@ -442,6 +460,14 @@ public sealed class FundFeeScheduleService(
         RecurringJournalCadence.Annually => 12,
         _ => 1
     };
+
+    /// <summary>Schedule terms are numbers, so a date is written as yyyyMMdd.</summary>
+    private static decimal DateTerm(DateOnly date) => date.Year * 10_000 + date.Month * 100 + date.Day;
+
+    /// <summary>The date a term states, or null when it states none; the page must show a schedule whose runs would refuse the term.</summary>
+    private static DateOnly? ReadDateTerm(decimal? term)
+        => term is { } value && DateOnly.TryParseExact(value.ToString("0.############", CultureInfo.InvariantCulture), "yyyyMMdd",
+            CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ? date : null;
 
     private static decimal Rate(decimal? percent) => percent is > 0m and <= 100m and var value ? value / 100m
         : throw new ArgumentException("Enter the rate as a percentage above 0 and at most 100.");
@@ -526,21 +552,34 @@ public sealed class FundFeeScheduleService(
         => FeeSchedules(session, scope).Where(item => session.GetCurrentTemplate(item.Schedule.TemplateId).Template.Calculation is { } other
             && other.Kind == calculation.Kind && Same(other.Inputs.GetValueOrDefault(ExpenseIdInput), calculation.Inputs.GetValueOrDefault(ExpenseIdInput)));
 
-    private async Task<IReadOnlyList<Earlier>> SameFeeAsync(IRecurringJournalSession session, Prepared prepared, CancellationToken ct)
+    private async Task<History> SameFeeAsync(IRecurringJournalSession session, Prepared prepared, DateOnly firstRun, CancellationToken ct)
     {
+        var performance = prepared.Calculation.Kind == PerformanceFee;
         var found = new List<Earlier>();
         foreach (var item in SameFee(session, prepared.Scope, prepared.Calculation))
         {
             var last = ActualLastRun(session, item);
-            var run = session.Occurrences.FirstOrDefault(run => Same(run.ScheduleDefinition.ScheduleId, item.ScheduleId) && run.EffectiveDate == last);
-            var draft = run is null ? null : await drafts.GetAsync(item.Scope.FundProfileId, run.DraftId, ct, item.Scope.TenantId, item.Scope.CompanyId).ConfigureAwait(false);
-            var all = draft is null || !RecurringJournalSettlement.IsCorrected(draft) ? []
-                : await drafts.ListAsync(item.Scope.FundProfileId, item.Scope.LedgerBookId, ct, item.Scope.TenantId, item.Scope.CompanyId).ConfigureAwait(false);
-            found.Add(new(item.Schedule.AnchorDate, last, run is not null && (run.State == RecurringOccurrenceState.NoDraftRequired
-                || (draft is not null && RecurringJournalSettlement.WasDrafted(run) && RecurringJournalSettlement.IsSettled(draft, all)))));
+            var waitsFor = performance
+                ? (await PerformanceFeeScheduleHistory.FindUnsettledRunAsync(session, drafts, item, firstRun, ct).ConfigureAwait(false))?.Date
+                : await IsSettledAsync(session, item, last, ct).ConfigureAwait(false) ? null : last;
+            found.Add(new(item.Schedule.AnchorDate, last, waitsFor));
         }
 
-        return found;
+        return new(found, performance ? PerformanceFeeScheduleHistory.SettledCrystallizations(session, prepared.Scope, firstRun) : []);
+    }
+
+    private async Task<bool> IsSettledAsync(IRecurringJournalSession session, RecurringScheduleDefinition item, DateOnly? date, CancellationToken ct)
+    {
+        if (session.Occurrences.FirstOrDefault(run => Same(run.ScheduleDefinition.ScheduleId, item.ScheduleId) && run.EffectiveDate == date) is not { } run)
+            return false;
+        if (RecurringJournalSettlement.NeededNoDraft(run))
+            return true;
+        if (!RecurringJournalSettlement.WasDrafted(run)
+            || await drafts.GetAsync(item.Scope.FundProfileId, run.DraftId, ct, item.Scope.TenantId, item.Scope.CompanyId).ConfigureAwait(false) is not { } draft)
+            return false;
+        var all = !RecurringJournalSettlement.IsCorrected(draft) ? []
+            : await drafts.ListAsync(item.Scope.FundProfileId, item.Scope.LedgerBookId, ct, item.Scope.TenantId, item.Scope.CompanyId).ConfigureAwait(false);
+        return RecurringJournalSettlement.IsSettled(draft, all);
     }
 
     private static RecurringScheduleDefinition? Find(IRecurringJournalSession session, string scheduleId, string tenant, string company,
@@ -557,7 +596,7 @@ public sealed class FundFeeScheduleService(
         return new(item.ScheduleId, item.Version, calculation.Kind, item.Scope.EntityId, item.Schedule.Cadence.ToString(), item.Schedule.MonthEnd, item.Schedule.AnchorDate,
             ActualLastRun(session, item), accrueFrom,
             new(Term(calculation.Kind == PerformanceFee ? "performanceFeeRate" : "annualRate") * 100m, Term("yearBasisDays"), Term("highWaterMark"),
-                Term("hurdleAmount"), Term("crystallize") == 1m, Term("annualAmount"), calculation.Inputs.GetValueOrDefault(ExpenseIdInput)),
+                ReadDateTerm(Term(HighWaterMarkDateTerm)), ReadDateTerm(Term(OpeningBalanceDateTerm)), Term("hurdleAmount"), Term("crystallize") == 1m, Term("annualAmount"), calculation.Inputs.GetValueOrDefault(ExpenseIdInput)),
             item.Schedule.CreatedBy, item.Schedule.CreatedAtUtc, stop?.Actor, stop?.ActivatedAtUtc, stop?.Reason);
     }
 

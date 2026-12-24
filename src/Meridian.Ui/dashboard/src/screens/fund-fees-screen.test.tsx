@@ -111,6 +111,27 @@ describe("FundFeesScreen", () => {
     expect(screen.queryByRole("button", { name: "Retain schedule" })).not.toBeInTheDocument();
   });
 
+  it("asks for the close a performance fee's mark was measured at and sends it with the optional opening date", async () => {
+    mocked.previewFundFeeSchedule.mockResolvedValue(feePreview());
+    renderScreen();
+    fireEvent.click(await screen.findByRole("button", { name: "Schedule a fee or expense" }));
+    expect(screen.queryByLabelText("High-water mark date")).not.toBeInTheDocument();
+    change("What to charge", "performance-fee-accrual");
+    change("Legal entity id", "entity-1");
+    change("Performance fee rate (%)", "20");
+    change("High-water mark (USD)", "10000000");
+    change("Hurdle amount (USD)", "0");
+    change("First run (a month end)", "2026-10-31");
+    fillEvidence();
+    expect(screen.getByRole("button", { name: "Preview runs" })).toBeDisabled();
+    expect(screen.getByLabelText("High-water mark date")).toHaveAccessibleDescription(/The close the mark was measured at/);
+    change("High-water mark date", "2025-12-31");
+    change("Opening balance date (optional)", "2026-01-01");
+    click("Preview runs");
+    await screen.findByRole("table", { name: "Previewed runs" });
+    expect(mocked.previewFundFeeSchedule.mock.calls[0]![0]).toMatchObject({ highWaterMark: 10000000, highWaterMarkDate: "2025-12-31", openingBalanceDate: "2026-01-01" });
+  });
+
   it("offers no changes to a reader, explains refusal, and lets an administrator set up the host", async () => {
     mocked.getFundFees.mockResolvedValue(feeWorkbench({ canManage: false, schedules: [feeSchedule()] }));
     const reader = renderScreen();

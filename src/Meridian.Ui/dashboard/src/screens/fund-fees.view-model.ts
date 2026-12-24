@@ -21,6 +21,8 @@ export interface FeeForm {
   ratePercent: string;
   yearBasisDays: string;
   highWaterMark: string;
+  highWaterMarkDate: string;
+  openingBalanceDate: string;
   hurdleAmount: string;
   crystallize: boolean;
   annualAmount: string;
@@ -30,7 +32,7 @@ export interface FeeForm {
 
 export const EMPTY_FEE_FORM: FeeForm = {
   kind: "management-fee-accrual", entityId: "", cadence: "Monthly", firstRunOn: "", endsOn: "", accrueFrom: "", ratePercent: "", yearBasisDays: "",
-  highWaterMark: "", hurdleAmount: "", crystallize: false, annualAmount: "", expenseId: "", fundAccountId: ""
+  highWaterMark: "", highWaterMarkDate: "", openingBalanceDate: "", hurdleAmount: "", crystallize: false, annualAmount: "", expenseId: "", fundAccountId: ""
 };
 
 const monthsBetween = (from: string, to: string) => (Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12 + Number(to.slice(5, 7)) - Number(from.slice(5, 7));
@@ -51,7 +53,13 @@ export function feeFormProblem(form: FeeForm): string | null {
   if (!isMonthEnd(form.firstRunOn)) return "Enter the first run as the last day of a month.";
   if (form.endsOn && (!isMonthEnd(form.endsOn) || form.endsOn < form.firstRunOn)) return "The last run must be a month end on or after the first.";
   if (form.endsOn && monthsBetween(form.firstRunOn, form.endsOn) % MONTHS[form.cadence] !== 0) return "The last run must be one of the schedule's own run dates.";
-  return form.kind !== "performance-fee-accrual" && form.accrueFrom > form.firstRunOn ? "The first accrual day cannot be after the first run." : null;
+  if (form.kind === "performance-fee-accrual") {
+    if (!form.highWaterMarkDate) return "Enter the date of the high-water mark: the close it was measured at.";
+    if (form.highWaterMarkDate >= form.firstRunOn) return "The date of the high-water mark must be before the first run.";
+    return form.openingBalanceDate && (form.openingBalanceDate < form.highWaterMarkDate || form.openingBalanceDate >= form.firstRunOn)
+      ? "The opening balance date must be on or after the date of the high-water mark and before the first run." : null;
+  }
+  return form.accrueFrom > form.firstRunOn ? "The first accrual day cannot be after the first run." : null;
 }
 
 /** Sends only the terms the chosen kind uses, so a leftover value cannot be mistaken for a reviewed one. */
@@ -62,7 +70,8 @@ export function buildFeeInput(form: FeeForm, scope: FundFeeBookScope, evidence: 
     fundProfileId: scope.fundProfileId, ledgerBookId: scope.ledgerBookId, entityId: form.entityId.trim(), kind: form.kind, cadence: form.cadence,
     firstRunOn: form.firstRunOn, endsOn: form.endsOn || null, accrueFrom: performance ? null : form.accrueFrom || null,
     ratePercent: expense ? null : Number(form.ratePercent), yearBasisDays: performance ? null : Number(form.yearBasisDays),
-    highWaterMark: performance ? Number(form.highWaterMark) : null, hurdleAmount: performance ? Number(form.hurdleAmount) : null,
+    highWaterMark: performance ? Number(form.highWaterMark) : null, highWaterMarkDate: performance ? form.highWaterMarkDate : null,
+    openingBalanceDate: performance ? form.openingBalanceDate || null : null, hurdleAmount: performance ? Number(form.hurdleAmount) : null,
     crystallize: performance && form.crystallize, annualAmount: expense ? Number(form.annualAmount) : null,
     expenseId: expense ? form.expenseId.trim() : null, fundAccountId: form.fundAccountId.trim() || null, evidence: [evidence]
   };
@@ -113,6 +122,7 @@ export function continueForm(schedule: FundFeeSchedule): FeeForm {
     firstRunOn: next,
     accrueFrom: schedule.kind === "performance-fee-accrual" ? "" : from,
     ratePercent: text(schedule.terms.ratePercent), yearBasisDays: text(schedule.terms.yearBasisDays), highWaterMark: text(schedule.terms.highWaterMark),
+    highWaterMarkDate: schedule.terms.highWaterMarkDate ?? "", openingBalanceDate: schedule.terms.openingBalanceDate ?? "",
     hurdleAmount: text(schedule.terms.hurdleAmount), crystallize: schedule.terms.crystallize, annualAmount: text(schedule.terms.annualAmount), expenseId: schedule.terms.expenseId ?? ""
   };
 }
@@ -125,8 +135,10 @@ export function termsText(schedule: FundFeeSchedule, currency: string): string {
   const basis = `${terms.yearBasisDays ?? "unstated"}-day year`;
   if (schedule.kind === "fund-expense-accrual") return `${money(terms.annualAmount)} a year, ${basis}`;
   const rate = terms.ratePercent === null ? "Rate not stated" : `${terms.ratePercent}%`;
-  return schedule.kind === "management-fee-accrual" ? `${rate} a year of opening net assets, ${basis}`
-    : `${rate} above a high-water mark of ${money(terms.highWaterMark)} and a hurdle of ${money(terms.hurdleAmount)}${terms.crystallize ? ", crystallized" : ""}`;
+  if (schedule.kind === "management-fee-accrual") return `${rate} a year of opening net assets, ${basis}`;
+  const measured = terms.highWaterMarkDate ? ` at the close of ${terms.highWaterMarkDate}` : " (date not stated, so its runs are blocked)";
+  const opened = terms.openingBalanceDate ? `, books opened ${terms.openingBalanceDate}` : "";
+  return `${rate} above a high-water mark of ${money(terms.highWaterMark)}${measured} and a hurdle of ${money(terms.hurdleAmount)}${opened}${terms.crystallize ? ", crystallized on each run" : ""}`;
 }
 
 export function scheduleText(schedule: FundFeeSchedule): string {

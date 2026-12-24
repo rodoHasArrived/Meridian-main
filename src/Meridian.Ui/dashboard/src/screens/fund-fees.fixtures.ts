@@ -5,9 +5,13 @@ import { BOOK_ID } from "@/screens/accounting-trial-balance-file.fixtures";
 export const feeSchedule = (overrides: Partial<FundFeeSchedule> = {}): FundFeeSchedule => ({
   scheduleId: "fund-fee:1:management-fee-accrual:20261031:1", version: 1, kind: "management-fee-accrual", entityId: "entity-1", cadence: "Monthly", monthEnd: true,
   firstRunOn: "2026-10-31", lastRunOn: null, accrueFrom: null,
-  terms: { ratePercent: 2, yearBasisDays: 365, highWaterMark: null, hurdleAmount: null, crystallize: false, annualAmount: null, expenseId: null },
+  terms: { ratePercent: 2, yearBasisDays: 365, highWaterMark: null, highWaterMarkDate: null, openingBalanceDate: null, hurdleAmount: null, crystallize: false, annualAmount: null, expenseId: null },
   createdBy: "controller", createdAtUtc: "2026-10-01T09:00:00Z", endedBy: null, endedAtUtc: null, endReason: null, ...overrides
 });
+
+export const performanceTerms: FundFeeSchedule["terms"] = {
+  ...feeSchedule().terms, ratePercent: 20, yearBasisDays: null, highWaterMark: 10000000, highWaterMarkDate: "2025-12-31", openingBalanceDate: "2026-01-01", hurdleAmount: 0
+};
 
 export const feeRun = (overrides: Partial<FundFeeRun> = {}): FundFeeRun => ({
   occurrenceId: "occurrence-1", scheduleId: feeSchedule().scheduleId, kind: "management-fee-accrual", expenseId: null, effectiveDate: "2026-10-31", state: "Drafted",
