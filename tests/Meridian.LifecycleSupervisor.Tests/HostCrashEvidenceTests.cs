@@ -184,8 +184,9 @@ public sealed class HostCrashEvidenceTests : IDisposable
         if (OperatingSystem.IsWindows())
         {
             var batch = Path.Combine(_root, "host.cmd");
+            // Leaves _root first: a ping that outlives a killed host would otherwise keep Dispose from deleting it.
             File.WriteAllText(batch,
-                $"@echo off\r\n:wait\r\nif exist \"{ExitTrigger}\" exit 3\r\nping -n 2 127.0.0.1 >nul\r\ngoto wait\r\n");
+                $"@echo off\r\ncd /d \"%SystemRoot%\"\r\n:wait\r\nif exist \"{ExitTrigger}\" exit 3\r\nping -n 2 127.0.0.1 >nul\r\ngoto wait\r\n");
             return batch;
         }
 
