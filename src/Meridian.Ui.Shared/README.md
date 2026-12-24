@@ -2972,8 +2972,11 @@ reported back to the caller. Two producers feed it: `CorporateActionDividendEven
 effective (non-cancelled, amendment-collapsed) Security Master dividend actions with an in-window
 ex-date into dividend-declared events priced by the quantity held at the end of the day **before**
 the ex-date (selling on the ex-date keeps the dividend; buying on it does not earn it; snapshot
-freshness counts back from the last weekday), and
-`FeeScheduleAccrualEventProducer` accrues management/performance fees using the same conventions
+freshness counts back from the last weekday). The day is the listing market's own day, so a US
+evening sync counts for the day it describes; without a recorded listing market the UTC day is used.
+When a later snapshot shows the shares may have been bought before the ex-date, the dividend is
+reported for investigation, not as nothing owed. The second producer,
+`FeeScheduleAccrualEventProducer`, accrues management/performance fees using the same conventions
 as `PartnershipInvestorAccountingProjector`. The dividend run also settles on pay date:
 `DividendSettlementEventProducer` reads the workbench's posted `corp-act-dividend|…` accruals —
 never a recomputed entitlement — and, once the action's pay date is inside the window and not

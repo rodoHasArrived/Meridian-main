@@ -800,7 +800,8 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
   positions match on quantity whether or not a rate exists.
 - `Reconciliation/StatementSecurityIdentity.cs` resolves statement and book identifiers through the Security
   Master before matching, so a CUSIP or ISIN matches the ticker the book uses. It retains the answers on the
-  match artifact and adds `+security-identity-v1` to the run's comparison policy. Without a Security Master
+  match artifact and adds `+security-identity-v1` to the run's comparison policy. Finding the matcher revision
+  of a retained run applies the same addition, so such a run is verified under its own rules. Without a Security Master
   the run and its fingerprint are unchanged.
 - `Reconciliation/StatementRunMatchingService.cs` - normalizes imported statement rows and projects the sided `StatementMatchingEngine` results into break records and per-row match outcomes for the live workflow; `ToleranceBreached` is computed from the actual variance.
 - `Reconciliation/InternalReconciliationBook.cs` - the internal-book seam (`IInternalReconciliationBookSource`) supplying the positions, cash balances, and ledger transactions a statement run is reconciled against; the default `EmptyInternalReconciliationBookSource` yields honest unmatched breaks until a real source is registered.

@@ -47,11 +47,18 @@ internal static class StatementRunComparisonEvidence
 
     /// <summary>The rules an artifact was retained under. Anything older than v5 is verified as v4.</summary>
     internal static StatementMatcherRevision EarlierRevisionOf(StatementRunMatchArtifact retained,
-        StatementToleranceProfile tolerance, InternalReconciliationPopulations populations) =>
-        retained.SourceComparisonPolicyFingerprint == PolicyFingerprint(tolerance, retained.SourceComparisonMappingFingerprint,
-            bankFeed: populations.BankActivity?.FeedConnected, matcher: StatementMatcherRevision.V5)
-            ? StatementMatcherRevision.V5
-            : StatementMatcherRevision.V4;
+        StatementToleranceProfile tolerance, InternalReconciliationPopulations populations)
+    {
+        // A run that resolved identifiers through the Security Master retained its fingerprint with
+        // that policy added, so every revision is compared in the same form.
+        bool RetainedUnder(StatementMatcherRevision matcher) =>
+            retained.SourceComparisonPolicyFingerprint == StatementSecurityIdentity.PolicyFingerprint(
+                PolicyFingerprint(tolerance, retained.SourceComparisonMappingFingerprint,
+                    bankFeed: populations.BankActivity?.FeedConnected, matcher: matcher),
+                retained.SecurityResolutions);
+
+        return RetainedUnder(StatementMatcherRevision.V5) ? StatementMatcherRevision.V5 : StatementMatcherRevision.V4;
+    }
 
     // This is a fingerprint of the executed population, independent of query ordering and
     // unrelated new deliveries outside the accounting period. Details stay in their own stores.
