@@ -1,6 +1,6 @@
 # Meridian AI Repo Navigation
 
-> Auto-generated on 2026-12-19T22:44:06Z by `build/scripts/docs/generate-ai-navigation.py`. Do not edit manually.
+> Auto-generated on 2026-12-24T04:45:44Z by `build/scripts/docs/generate-ai-navigation.py`. Do not edit manually.
 
 ## Quick Start
 
@@ -19,12 +19,21 @@ Use this file when an assistant needs fast orientation before reading subsystem-
 | Pre-trade risk rules, limits, and circuit breakers | `Meridian.Risk`, `Meridian.Execution` | `src/Meridian.Risk/README.md`, `docs/domain/strategy-order-execution.md`, `docs/domain/brokerage-account-snapshot.md` |
 | Backtesting engine, fill models, and research runs | `Meridian.Backtesting`, `Meridian.Backtesting.Sdk`, `Meridian.QuantScript` | `src/Meridian.Backtesting/README.md`, `docs/reference/backtest-preflight-and-stage-telemetry.md`, `docs/reference/decision-studies.md` |
 | Strategy runs, reviews, and promotion | `Meridian.Strategies`, `Meridian.Mcp` | `src/Meridian.Strategies/README.md`, `docs/reference/strategy-promotion-history.md`, `docs/domain/strategy-order-execution.md` |
+| Security Master, identifiers, and corporate actions | `Meridian.Application`, `Meridian.Contracts`, `Meridian.Storage`, `src/Meridian.Application/SecurityMaster`, `src/Meridian.Contracts/SecurityMaster`, `src/Meridian.Storage/SecurityMaster` | `docs/domain/security.md`, `docs/domain/corporate-action-case.md`, `docs/domain/security-asset-pack-admission.md` |
+| Direct lending servicing, accruals, and facilities | `Meridian.FSharp.DirectLending.Aggregates`, `Meridian.Application`, `Meridian.Contracts`, `Meridian.Storage`, `src/Meridian.Application/DirectLending`, `src/Meridian.Contracts/DirectLending`, `src/Meridian.Storage/DirectLending`, `src/Meridian.FSharp.DirectLending.Aggregates` | `src/Meridian.FSharp.DirectLending.Aggregates/README.md`, `docs/operators/cash-and-collateral.md`, `docs/ai/context/accounting-context.md` |
 | GitHub Actions, the quality gate, and CI ratchets |  | `docs/engineering/ci-cd-optimization.md`, `docs/ai/claude/CLAUDE.actions.md`, `docs/ai/ai-known-errors.md` |
 | Documentation, generated docs, and AI guidance |  | `docs/README.md`, `docs/documentation-ownership.md`, `docs/engineering/generated-output-delivery.md` |
 | Writing and repairing tests |  | `docs/ai/claude/CLAUDE.testing.md`, `docs/ai/ai-known-errors.md` |
 | Accounting preparation, reconciliation, and close | `Meridian.FinancialOperations`, `Meridian.Storage.Accounting`, `Meridian.Ledger` | `src/Meridian.FinancialOperations/README.md`, `src/Meridian.Storage.Accounting/README.md`, `docs/ai/context/accounting-context.md` |
 | Instrument economics, reference data, and cash-flow projections | `Meridian.Instruments`, `Meridian.ReferenceData` | `src/Meridian.Instruments/README.md`, `src/Meridian.ReferenceData/README.md`, `docs/domain/security.md` |
-| Governed reporting, retained populations, and shared read models | `Meridian.Reporting`, `Meridian.Reporting.ReadModels` | `src/Meridian.Reporting/README.md`, `src/Meridian.Reporting.ReadModels/README.md`, `docs/architecture/module-map.md` |
+| Governed reporting, retained populations, and shared read models | `Meridian.Reporting`, `Meridian.Reporting.ReadModels`, `Meridian.Documents` | `src/Meridian.Reporting/README.md`, `src/Meridian.Reporting.ReadModels/README.md`, `src/Meridian.Documents/README.md` |
+| Portfolio records, positions, and account snapshots | `Meridian.PortfolioRecords` | `src/Meridian.PortfolioRecords/README.md`, `docs/domain/brokerage-account-snapshot.md`, `docs/domain/account-and-book-scopes.md` |
+| Fund structure, legal entities, and scoped access | `Meridian.Entities`, `Meridian.Identity` | `src/Meridian.Entities/README.md`, `src/Meridian.Identity/README.md`, `docs/domain/account-and-book-scopes.md` |
+| Audit evidence, compliance checks, and retained lineage | `Meridian.Audit` | `src/Meridian.Audit/README.md`, `docs/domain/operational-evidence-graph.md`, `docs/domain/account-oversight-evidence.md` |
+| Ingestion, canonicalization, and data quality | `Meridian.DataIntegration` | `src/Meridian.DataIntegration/README.md`, `docs/architecture/module-map.md` |
+| Governed optimization, allocation, and lot relief | `Meridian.Optimization` | `src/Meridian.Optimization/README.md`, `docs/architecture/module-map.md` |
+| Operator workflows, runbooks, and environment design | `Meridian.Workflow` | `src/Meridian.Workflow/README.md`, `docs/architecture/module-map.md` |
+| Platform runtime policy, scheduling, and coordination | `Meridian.Platform` | `src/Meridian.Platform/README.md`, `docs/architecture/module-map.md`, `docs/domain/business-day-calendar.md` |
 
 ## Subsystems
 
@@ -32,7 +41,7 @@ Use this file when an assistant needs fast orientation before reading subsystem-
 
 Runtime startup, application composition, shared contracts, and cross-cutting infrastructure.
 
-- Projects: `Meridian`, `Meridian.Application`, `Meridian.Contracts`, `Meridian.Core`, `Meridian.Launcher`, `Meridian.LifecycleSupervisor`, `Meridian.Setup`
+- Projects: `Meridian`, `Meridian.Application`, `Meridian.Contracts`, `Meridian.Core`, `Meridian.Launcher`, `Meridian.LifecycleSupervisor`, `Meridian.ProcessIsolation`, `Meridian.Setup`
 - Entrypoints: `src/Meridian.Application/Composition`, `src/Meridian.Application/Pipeline`, `src/Meridian.Contracts`, `src/Meridian.Core/Serialization`
 - Key contracts: `src/Meridian.Application/Pipeline/EventPipeline.cs`, `src/Meridian.Contracts`, `src/Meridian.Contracts/Lifecycle`, `src/Meridian.Contracts/Operations`
 - Common tasks: startup debugging, service composition, configuration, shared contracts
@@ -42,9 +51,9 @@ Runtime startup, application composition, shared contracts, and cross-cutting in
 
 Provider contracts, adapter implementations, storage catalog, WAL, and archival behavior.
 
-- Projects: `Meridian.Infrastructure`, `Meridian.ProviderSdk`, `Meridian.Storage`
-- Entrypoints: `src/Meridian.Infrastructure/Adapters`, `src/Meridian.ProviderSdk/IMarketDataClient.cs`, `src/Meridian.Storage/Archival`, `src/Meridian.Storage/Interfaces`
-- Key contracts: `src/Meridian.Infrastructure/Adapters/Core/IHistoricalDataProvider.cs`, `src/Meridian.ProviderSdk/IMarketDataClient.cs`, `src/Meridian.Storage/Archival/WriteAheadLog.cs`, `src/Meridian.Storage/Interfaces/IStorageSink.cs`
+- Projects: `Meridian.IbApi.SmokeStub`, `Meridian.Infrastructure`, `Meridian.ProviderSdk`, `Meridian.Storage`
+- Entrypoints: `src/Meridian.IbApi.SmokeStub/IBApiSmokeStub.cs`, `src/Meridian.Infrastructure/Adapters`, `src/Meridian.ProviderSdk/IMarketDataClient.cs`, `src/Meridian.Storage/Archival`
+- Key contracts: `src/Meridian.IbApi.SmokeStub/IBApiSmokeStub.cs`, `src/Meridian.Infrastructure/Adapters/Core/IHistoricalDataProvider.cs`, `src/Meridian.ProviderSdk/IMarketDataClient.cs`, `src/Meridian.Storage/Archival/WriteAheadLog.cs`
 - Common tasks: add provider, provider bug, storage regression, catalog query
 - Related docs: `docs/ai/README.md`, `docs/ai/ai-known-errors.md`, `docs/ai/claude/CLAUDE.providers.md`, `docs/ai/claude/CLAUDE.storage.md`
 
@@ -52,7 +61,7 @@ Provider contracts, adapter implementations, storage catalog, WAL, and archival 
 
 WPF desktop shell, shared UI services, and browser-facing UI surfaces.
 
-- Projects: `Meridian.Ui.Services`, `Meridian.Ui.Shared`, `Meridian.Wpf`, `Meridian.Ui.Dashboard`
+- Projects: `Meridian.Ui.Services`, `Meridian.Ui.Shared`, `Meridian.Workstation.Abstractions`, `Meridian.Wpf`, `Meridian.Ui.Dashboard`
 - Entrypoints: `src/Meridian.Ui.Services`, `src/Meridian.Ui.Shared`, `src/Meridian.Ui/dashboard/package.json`, `src/Meridian.Ui/dashboard/src/app.tsx`
 - Key contracts: `src/Meridian.Ui.Services`, `src/Meridian.Ui.Shared`, `src/Meridian.Ui/dashboard/package.json`, `src/Meridian.Ui/dashboard/src/main.tsx`
 - Common tasks: wpf issue, viewmodel routing, workspace flow, ui polish
@@ -62,9 +71,9 @@ WPF desktop shell, shared UI services, and browser-facing UI surfaces.
 
 Replay engine, backtesting SDK, and strategy analytics workflows.
 
-- Projects: `Meridian.Backtesting`, `Meridian.Backtesting.Sdk`, `Meridian.QuantScript`
-- Entrypoints: `src/Meridian.Backtesting`, `src/Meridian.Backtesting.Sdk`, `src/Meridian.QuantScript`
-- Key contracts: `src/Meridian.Backtesting`, `src/Meridian.Backtesting.Sdk`, `src/Meridian.QuantScript`
+- Projects: `Meridian.Backtesting`, `Meridian.Backtesting.Sdk`, `Meridian.QuantScript`, `Meridian.QuantScript.Worker`
+- Entrypoints: `src/Meridian.Backtesting`, `src/Meridian.Backtesting.Sdk`, `src/Meridian.QuantScript`, `src/Meridian.QuantScript.Worker/Program.cs`
+- Key contracts: `src/Meridian.Backtesting`, `src/Meridian.Backtesting.Sdk`, `src/Meridian.QuantScript`, `src/Meridian.QuantScript.Worker/Program.cs`
 - Common tasks: backtesting bug, simulation, strategy analytics scripting
 - Related docs: `docs/ai/README.md`, `docs/ai/ai-known-errors.md`, `docs/ai/navigation/README.md`
 
@@ -72,9 +81,9 @@ Replay engine, backtesting SDK, and strategy analytics workflows.
 
 Order routing, gateways, risk rules, and strategy lifecycle management.
 
-- Projects: `Meridian.Execution`, `Meridian.Execution.Sdk`, `Meridian.Risk`, `Meridian.Strategies`
-- Entrypoints: `src/Meridian.Execution.Sdk`, `src/Meridian.Execution/Interfaces`, `src/Meridian.Risk/IRiskRule.cs`, `src/Meridian.Strategies/Interfaces`
-- Key contracts: `src/Meridian.Execution.Sdk`, `src/Meridian.Execution/Interfaces/IOrderGateway.cs`, `src/Meridian.Risk/IRiskRule.cs`, `src/Meridian.Strategies/Interfaces/IStrategyLifecycle.cs`
+- Projects: `Meridian.Connectivity.Fix`, `Meridian.Execution`, `Meridian.Execution.Sdk`, `Meridian.Risk`, `Meridian.Strategies`
+- Entrypoints: `src/Meridian.Connectivity.Fix/FixDropCopyEngine.cs`, `src/Meridian.Connectivity.Fix/FixExecutionReportAdmission.cs`, `src/Meridian.Execution.Sdk`, `src/Meridian.Execution/Interfaces`
+- Key contracts: `src/Meridian.Connectivity.Fix/FixExecutionReportAdmission.cs`, `src/Meridian.Execution.Sdk`, `src/Meridian.Execution/Interfaces/IOrderGateway.cs`, `src/Meridian.Risk/IRiskRule.cs`
 - Common tasks: execution issue, risk validation, strategy lifecycle
 - Related docs: `docs/ai/README.md`, `docs/ai/ai-known-errors.md`, `docs/ai/navigation/README.md`
 
@@ -122,17 +131,85 @@ Find security-keyed economic projections and classification owners; projected ca
 
 Trace report generation, retained ledger evidence, and shared reporting reads while preserving release and restatement authority.
 
-- Projects: `Meridian.Reporting`, `Meridian.Reporting.ReadModels`
-- Entrypoints: `src/Meridian.Reporting.ReadModels/README.md`, `src/Meridian.Reporting/README.md`
-- Key contracts: `src/Meridian.Reporting`, `src/Meridian.Reporting.ReadModels`
+- Projects: `Meridian.Reporting`, `Meridian.Reporting.ReadModels`, `Meridian.Documents`
+- Entrypoints: `src/Meridian.Documents/README.md`, `src/Meridian.Reporting.ReadModels/README.md`, `src/Meridian.Reporting/README.md`
+- Key contracts: `src/Meridian.Documents`, `src/Meridian.Reporting`, `src/Meridian.Reporting.ReadModels`
 - Common tasks: Governed reporting, retained populations, and shared read models
-- Related docs: `docs/ai/README.md`, `docs/ai/ai-known-errors.md`, `docs/ai/navigation/README.md`, `src/Meridian.Reporting.ReadModels/README.md`
+- Related docs: `docs/ai/README.md`, `docs/ai/ai-known-errors.md`, `docs/ai/navigation/README.md`, `src/Meridian.Documents/README.md`
+
+### Portfolio records, positions, and account snapshots
+
+Find the owners of positions, holdings, account records, statement intake, and broker or margin snapshots. A broker-reported balance is not a reconciled balance, buying power is not available cash, and a missing value is not zero.
+
+- Projects: `Meridian.PortfolioRecords`
+- Entrypoints: `src/Meridian.PortfolioRecords/README.md`
+- Key contracts: `src/Meridian.PortfolioRecords`
+- Common tasks: Portfolio records, positions, and account snapshots
+- Related docs: `docs/ai/README.md`, `docs/ai/ai-known-errors.md`, `docs/ai/navigation/README.md`, `src/Meridian.PortfolioRecords/README.md`
+
+### Fund structure, legal entities, and scoped access
+
+Trace organizations, funds, entities, and the identity, role, and session contracts that scope access to them. A signed-in operator is not thereby authorized for an account, and a permitted role does not approve an individual action.
+
+- Projects: `Meridian.Entities`, `Meridian.Identity`
+- Entrypoints: `src/Meridian.Entities/README.md`, `src/Meridian.Identity/README.md`
+- Key contracts: `src/Meridian.Entities`, `src/Meridian.Identity`
+- Common tasks: Fund structure, legal entities, and scoped access
+- Related docs: `docs/ai/README.md`, `docs/ai/ai-known-errors.md`, `docs/ai/navigation/README.md`, `src/Meridian.Entities/README.md`
+
+### Audit evidence, compliance checks, and retained lineage
+
+Find evidence packets, immutable audit hashes, compliance policy checks, and access-review records. Evidence records what happened; reading or exporting it approves nothing.
+
+- Projects: `Meridian.Audit`
+- Entrypoints: `src/Meridian.Audit/README.md`
+- Key contracts: `src/Meridian.Audit`
+- Common tasks: Audit evidence, compliance checks, and retained lineage
+- Related docs: `docs/ai/README.md`, `docs/ai/ai-known-errors.md`, `docs/ai/navigation/README.md`, `src/Meridian.Audit/README.md`
+
+### Ingestion, canonicalization, and data quality
+
+Trace ETL jobs, event canonicalization, historical market-data queries, and data-quality and SLA monitoring. Keep the time data became available separate from the time it describes, and report a gap as a gap.
+
+- Projects: `Meridian.DataIntegration`
+- Entrypoints: `src/Meridian.DataIntegration/README.md`
+- Key contracts: `src/Meridian.DataIntegration`
+- Common tasks: Ingestion, canonicalization, and data quality
+- Related docs: `docs/ai/README.md`, `docs/ai/ai-known-errors.md`, `docs/ai/navigation/README.md`, `src/Meridian.DataIntegration/README.md`
+
+### Governed optimization, allocation, and lot relief
+
+Use for the HiGHS-backed optimizer, portfolio construction, cash-flow matching, and tax-lot relief. An optimal solution is a proposal; it is not an order and carries no authority to trade.
+
+- Projects: `Meridian.Optimization`
+- Entrypoints: `src/Meridian.Optimization/README.md`
+- Key contracts: `src/Meridian.Optimization`
+- Common tasks: Governed optimization, allocation, and lot relief
+- Related docs: `docs/ai/README.md`, `docs/ai/ai-known-errors.md`, `docs/ai/navigation/README.md`, `src/Meridian.Optimization/README.md`
+
+### Operator workflows, runbooks, and environment design
+
+Find workflow definitions, operator actions, presets, and runbook execution. A runbook step being available does not mean the operator may take it.
+
+- Projects: `Meridian.Workflow`
+- Entrypoints: `src/Meridian.Workflow/README.md`
+- Key contracts: `src/Meridian.Workflow`
+- Common tasks: Operator workflows, runbooks, and environment design
+- Related docs: `docs/ai/README.md`, `docs/ai/ai-known-errors.md`, `docs/ai/navigation/README.md`, `src/Meridian.Workflow/README.md`
+
+### Platform runtime policy, scheduling, and coordination
+
+Use for runtime mode resolution, operational scheduling and trading-calendar policy, cluster leases, and coordinator election.
+
+- Projects: `Meridian.Platform`
+- Entrypoints: `src/Meridian.Platform/README.md`
+- Key contracts: `src/Meridian.Platform`
+- Common tasks: Platform runtime policy, scheduling, and coordination
+- Related docs: `docs/ai/README.md`, `docs/ai/ai-known-errors.md`, `docs/ai/navigation/README.md`, `src/Meridian.Platform/README.md`
 
 ## Project Index
 
 Every project under `src/` (49) and `tests/` (22). Subsystem routing above covers curated seeds and selected registry-backed financial owners.
-
-14 source project(s) are uncatalogued: they have no `PROJECT_SEEDS` entry in `build/scripts/docs/generate-ai-navigation.py` and no selected registry-backed financial route, so no subsystem or task route points at them yet.
 
 ### Source projects
 
@@ -140,16 +217,16 @@ Every project under `src/` (49) and `tests/` (22). Subsystem routing above cover
 |---|---|---|
 | `Meridian` | `src/Meridian` | `host-shell` |
 | `Meridian.Application` | `src/Meridian.Application` | `host-shell` |
-| `Meridian.Audit` | `src/Meridian.Audit` | _uncatalogued_ |
+| `Meridian.Audit` | `src/Meridian.Audit` | `audit-evidence` |
 | `Meridian.Backtesting` | `src/Meridian.Backtesting` | `backtesting-research` |
 | `Meridian.Backtesting.Sdk` | `src/Meridian.Backtesting.Sdk` | `backtesting-research` |
-| `Meridian.Connectivity.Fix` | `src/Meridian.Connectivity.Fix` | _uncatalogued_ |
+| `Meridian.Connectivity.Fix` | `src/Meridian.Connectivity.Fix` | `execution-risk` |
 | `Meridian.Contracts` | `src/Meridian.Contracts` | `host-shell` |
 | `Meridian.Core` | `src/Meridian.Core` | `host-shell` |
-| `Meridian.DataIntegration` | `src/Meridian.DataIntegration` | _uncatalogued_ |
-| `Meridian.Documents` | `src/Meridian.Documents` | _uncatalogued_ |
+| `Meridian.DataIntegration` | `src/Meridian.DataIntegration` | `data-integration` |
+| `Meridian.Documents` | `src/Meridian.Documents` | `governed-reporting` |
 | `Meridian.Domain` | `src/Meridian.Domain` | `domain-ledger-fsharp` |
-| `Meridian.Entities` | `src/Meridian.Entities` | _uncatalogued_ |
+| `Meridian.Entities` | `src/Meridian.Entities` | `entities-identity` |
 | `Meridian.Execution` | `src/Meridian.Execution` | `execution-risk` |
 | `Meridian.Execution.Sdk` | `src/Meridian.Execution.Sdk` | `execution-risk` |
 | `Meridian.FSharp` | `src/Meridian.FSharp` | `domain-ledger-fsharp` |
@@ -158,21 +235,21 @@ Every project under `src/` (49) and `tests/` (22). Subsystem routing above cover
 | `Meridian.FSharp.Pricing` | `src/Meridian.FSharp.Pricing` | `domain-ledger-fsharp` |
 | `Meridian.FSharp.Trading` | `src/Meridian.FSharp.Trading` | `domain-ledger-fsharp` |
 | `Meridian.FinancialOperations` | `src/Meridian.FinancialOperations` | `accounting-operations` |
-| `Meridian.IbApi.SmokeStub` | `src/Meridian.IbApi.SmokeStub` | _uncatalogued_ |
-| `Meridian.Identity` | `src/Meridian.Identity` | _uncatalogued_ |
+| `Meridian.IbApi.SmokeStub` | `src/Meridian.IbApi.SmokeStub` | `providers-data` |
+| `Meridian.Identity` | `src/Meridian.Identity` | `entities-identity` |
 | `Meridian.Infrastructure` | `src/Meridian.Infrastructure` | `providers-data` |
 | `Meridian.Instruments` | `src/Meridian.Instruments` | `instrument-economics` |
 | `Meridian.Launcher` | `src/Meridian.Launcher` | `host-shell` |
 | `Meridian.Ledger` | `src/Meridian.Ledger` | `domain-ledger-fsharp` |
 | `Meridian.LifecycleSupervisor` | `src/Meridian.LifecycleSupervisor` | `host-shell` |
 | `Meridian.Mcp` | `src/Meridian.Mcp` | `mcp-integration` |
-| `Meridian.Optimization` | `src/Meridian.Optimization` | _uncatalogued_ |
-| `Meridian.Platform` | `src/Meridian.Platform` | _uncatalogued_ |
-| `Meridian.PortfolioRecords` | `src/Meridian.PortfolioRecords` | _uncatalogued_ |
-| `Meridian.ProcessIsolation` | `src/Meridian.ProcessIsolation` | _uncatalogued_ |
+| `Meridian.Optimization` | `src/Meridian.Optimization` | `portfolio-optimization` |
+| `Meridian.Platform` | `src/Meridian.Platform` | `platform-runtime` |
+| `Meridian.PortfolioRecords` | `src/Meridian.PortfolioRecords` | `portfolio-records` |
+| `Meridian.ProcessIsolation` | `src/Meridian.ProcessIsolation` | `host-shell` |
 | `Meridian.ProviderSdk` | `src/Meridian.ProviderSdk` | `providers-data` |
 | `Meridian.QuantScript` | `src/Meridian.QuantScript` | `backtesting-research` |
-| `Meridian.QuantScript.Worker` | `src/Meridian.QuantScript.Worker` | _uncatalogued_ |
+| `Meridian.QuantScript.Worker` | `src/Meridian.QuantScript.Worker` | `backtesting-research` |
 | `Meridian.ReferenceData` | `src/Meridian.ReferenceData` | `instrument-economics` |
 | `Meridian.Reporting` | `src/Meridian.Reporting` | `governed-reporting` |
 | `Meridian.Reporting.ReadModels` | `src/Meridian.Reporting.ReadModels` | `governed-reporting` |
@@ -183,8 +260,8 @@ Every project under `src/` (49) and `tests/` (22). Subsystem routing above cover
 | `Meridian.Strategies` | `src/Meridian.Strategies` | `execution-risk` |
 | `Meridian.Ui.Services` | `src/Meridian.Ui.Services` | `workstation-ui` |
 | `Meridian.Ui.Shared` | `src/Meridian.Ui.Shared` | `workstation-ui` |
-| `Meridian.Workflow` | `src/Meridian.Workflow` | _uncatalogued_ |
-| `Meridian.Workstation.Abstractions` | `src/Meridian.Workstation.Abstractions` | _uncatalogued_ |
+| `Meridian.Workflow` | `src/Meridian.Workflow` | `operator-workflows` |
+| `Meridian.Workstation.Abstractions` | `src/Meridian.Workstation.Abstractions` | `workstation-ui` |
 | `Meridian.Wpf` | `src/Meridian.Wpf` | `workstation-ui` |
 | `Meridian.Ui.Dashboard` | `src/Meridian.Ui/dashboard` | `workstation-ui` |
 
@@ -263,19 +340,19 @@ Recent source-file activity from the last 14 days.
 
 | File | Subsystem | Last commit | Touches |
 |---|---|---|---|
-| `src/Meridian.Ui/dashboard/README.md` | Desktop and UI Workflows | `524c6c0b` (2026-12-18T16:54:57+00:00) | 64 |
-| `src/Meridian.Ui/dashboard/package.json` | Desktop and UI Workflows | `524c6c0b` (2026-12-18T16:54:57+00:00) | 39 |
-| `src/Meridian.Ui/dashboard/src/screens/portfolio-holdings-migration-screen.test.tsx` | Desktop and UI Workflows | `6e5ee593` (2026-12-18T15:29:25+00:00) | 2 |
-| `src/Meridian.Ui/dashboard/src/screens/portfolio-holdings-migration-screen.tsx` | Desktop and UI Workflows | `6e5ee593` (2026-12-18T15:29:25+00:00) | 2 |
-| `src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.ObligationAgenda.cs` | Desktop and UI Workflows | `61a5bef5` (2026-12-18T11:20:27-07:00) | 2 |
-| `src/Meridian.Ui.Shared/Services/FinancialObligationAgendaComposer.cs` | Desktop and UI Workflows | `0f0c0516` (2026-12-18T11:20:17-07:00) | 4 |
-| `src/Meridian.Ui/dashboard/src/screens/obligation-agenda-screen.tsx` | Desktop and UI Workflows | `77e43665` (2026-12-18T11:20:07-07:00) | 3 |
-| `src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementRateShifts.cs` | Host and Composition | `64e0f37c` (2026-12-18T10:28:23-07:00) | 4 |
-| `src/Meridian.Ui/dashboard/src/components/meridian/financial-arrangement-sensitivity-panel.tsx` | Desktop and UI Workflows | `790df780` (2026-12-18T10:27:50-07:00) | 2 |
-| `src/Meridian.Ui.Shared/Services/StrategyRunReviewPacketService.cs` | Desktop and UI Workflows | `651a9fc8` (2026-12-18T09:27:58-07:00) | 31 |
-| `src/Meridian.Ui/dashboard/src/components/meridian/period-comparison-panel.test.tsx` | Desktop and UI Workflows | `051e723a` (2026-12-18T06:24:09+00:00) | 29 |
-| `src/Meridian.Ui/dashboard/src/screens/portfolio-screen.attribution-comparison.tsx` | Desktop and UI Workflows | `051e723a` (2026-12-18T06:24:09+00:00) | 29 |
-| `src/Meridian.Ui/dashboard/scripts/e2e-attribution-history.mjs` | Desktop and UI Workflows | `051e723a` (2026-12-18T06:24:09+00:00) | 1 |
-| `src/Meridian.Backtesting/README.md` | Backtesting and Strategy Analytics | `c4c2f7de` (2026-12-17T23:55:53+00:00) | 38 |
-| `src/Meridian.Contracts/README.md` | Host and Composition | `c4c2f7de` (2026-12-17T23:55:53+00:00) | 38 |
+| `src/Meridian.Application/ProviderRouting/ProviderConnectionEntitlementReportBuilder.cs` | Host and Composition | `b04ac901` (2026-12-24T03:56:43+00:00) | 10 |
+| `src/Meridian.Ui/dashboard/src/types.ts` | Desktop and UI Workflows | `a6317cab` (2026-12-24T03:04:03+00:00) | 61 |
+| `src/Meridian.Ui/dashboard/src/types/workstation-7.ts` | Desktop and UI Workflows | `a6317cab` (2026-12-24T03:04:03+00:00) | 50 |
+| `src/Meridian.Ui/dashboard/src/components/meridian/security-record-header.tsx` | Desktop and UI Workflows | `a6317cab` (2026-12-24T03:04:03+00:00) | 2 |
+| `src/Meridian.Ui/dashboard/src/types/security-master-trust.ts` | Desktop and UI Workflows | `a6317cab` (2026-12-24T03:04:03+00:00) | 1 |
+| `src/Meridian.FSharp.Ledger/Meridian.FSharp.Ledger.fsproj` | Domain, Ledger, and F# | `9d5a9d04` (2026-12-24T02:43:51+00:00) | 50 |
+| `src/Meridian.FSharp.Ledger/README.md` | Domain, Ledger, and F# | `9d5a9d04` (2026-12-24T02:43:51+00:00) | 48 |
+| `src/Meridian.FinancialOperations/Reconciliation/ReconciliationMatchingEngine.cs` | Accounting preparation, reconciliation, and close | `9d5a9d04` (2026-12-24T02:43:51+00:00) | 43 |
+| `src/Meridian.FinancialOperations/Reconciliation/StatementToleranceProfiles.cs` | Accounting preparation, reconciliation, and close | `9d5a9d04` (2026-12-24T02:43:51+00:00) | 43 |
+| `src/Meridian.FSharp.Ledger/SnapshotMatching.fs` | Domain, Ledger, and F# | `9d5a9d04` (2026-12-24T02:43:51+00:00) | 1 |
+| `src/Meridian.Wpf/Views/AccountingWorkspaceShellPage.xaml` | Desktop and UI Workflows | `ef1a9676` (2026-12-24T01:16:35+00:00) | 45 |
+| `src/Meridian.Wpf/Views/SettingsPage.xaml` | Desktop and UI Workflows | `ef1a9676` (2026-12-24T01:16:35+00:00) | 44 |
+| `src/Meridian.Wpf/Views/WorkspaceInspectorHostControl.xaml` | Desktop and UI Workflows | `ef1a9676` (2026-12-24T01:16:35+00:00) | 43 |
+| `src/Meridian.Wpf/Features/Trading/Shell/TradingWorkspaceShellPage.xaml` | Desktop and UI Workflows | `ade22056` (2026-12-24T00:40:30+00:00) | 46 |
+| `src/Meridian.Wpf/Views/ShellRailControl.xaml` | Desktop and UI Workflows | `ade22056` (2026-12-24T00:40:30+00:00) | 45 |
 

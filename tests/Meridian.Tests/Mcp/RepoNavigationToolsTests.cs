@@ -224,15 +224,55 @@ public sealed class RepoNavigationToolsTests : IDisposable
             .And.Contain("| `ledger-work` | Meridian.Ledger | docs/ledger.md | meridian-accounting |");
     }
 
-    public static TheoryData<string, string?, int?, string?, int?> CommittedRoutingCases()
+    [Fact]
+    public void RouteTask_PrintsStartSymbolsAndStartPathsFromTheCommittedCatalog()
+    {
+        // Start symbols are objects in the catalog; reading them as strings printed none of them.
+        ToolsForCommittedCatalog().RouteTask("fix order routing in the paper trading gateway")
+            .Should().Contain("**Start symbols:**")
+            .And.Contain("`IOrderGateway` (`src/Meridian.Execution/Interfaces/IOrderGateway.cs`)");
+
+        ToolsForCommittedCatalog().RouteTask("security master identifier resolution")
+            .Should().Contain("**Start paths:**").And.Contain("`src/Meridian.Application/SecurityMaster`");
+    }
+
+    [Fact]
+    public void RouteTask_DoesNotPickARouteOnASharedSubsystemAlone()
+    {
+        // Both routes claim the ledger subsystem. With no keyword and no target file under a
+        // route's start project, the first declared one must not win by position.
+        WriteDataset("""
+            {
+              "generatedAt": "2026-12-01T00:00:00Z",
+              "subsystems": [ { "id": "ledger", "title": "Ledger", "projectPaths": ["src/A", "src/B"], "keywords": ["ledger"] } ],
+              "projects": [ { "name": "A", "path": "src/A" }, { "name": "B", "path": "src/B" } ],
+              "taskRoutes": [
+                { "id": "first", "title": "First", "keywords": ["journal"], "subsystems": ["ledger"], "startProjects": ["A"] },
+                { "id": "second", "title": "Second", "keywords": ["accrual"], "subsystems": ["ledger"], "startProjects": ["B"],
+                  "startPaths": ["src/A/Lending"] }
+              ]
+            }
+            """);
+
+        _tools.RouteTask("ledger cleanup").Should().Contain("`ledger`").And.Contain("No task route matched").And.NotContain("**Route:**");
+        _tools.RouteTask("cleanup", ["src/B/File.cs"]).Should().Contain("(`second`, score 5)").And.NotContain("`first`");
+        _tools.RouteTask("cleanup", ["src/A/File.cs"]).Should().Contain("(`first`, score 5)");
+        // A start path names the owning folder inside a project another route starts from.
+        _tools.RouteTask("cleanup", ["src/A/Lending/Loan.cs"]).Should().Contain("(`second`, score 9)").And.Contain("`first` (5)");
+    }
+
+    public static TheoryData<string, string[], string?, int?, string?, int?> CommittedRoutingCases()
     {
         var fixture = Path.Combine(McpGuidanceDriftTests.FindRealRepoRoot(),
             "tests", "scripts", "fixtures", "ai-navigation-routing.json");
         using var document = JsonDocument.Parse(File.ReadAllText(fixture));
-        var cases = new TheoryData<string, string?, int?, string?, int?>();
+        var cases = new TheoryData<string, string[], string?, int?, string?, int?>();
         foreach (var item in document.RootElement.EnumerateArray())
         {
-            cases.Add(item.GetProperty("task").GetString()!,
+            var targets = item.TryGetProperty("targetFiles", out var files)
+                ? files.EnumerateArray().Select(file => file.GetString()!).ToArray()
+                : [];
+            cases.Add(item.GetProperty("task").GetString()!, targets,
                 item.GetProperty("subsystem").GetString(), ReadScore(item, "subsystemScore"),
                 item.GetProperty("route").GetString(), ReadScore(item, "routeScore"));
         }
@@ -245,9 +285,9 @@ public sealed class RepoNavigationToolsTests : IDisposable
     [Theory]
     [MemberData(nameof(CommittedRoutingCases))]
     public void CommittedDataset_AgreesWithThePythonTaskContextRouting(
-        string task, string? subsystem, int? subsystemScore, string? route, int? routeScore)
+        string task, string[] targetFiles, string? subsystem, int? subsystemScore, string? route, int? routeScore)
     {
-        var result = ToolsForCommittedCatalog().RouteTask(task);
+        var result = ToolsForCommittedCatalog().RouteTask(task, targetFiles);
 
         // A route can match on its own keywords when no subsystem does (CI, docs and test tasks).
         if (subsystem is null && route is null)
