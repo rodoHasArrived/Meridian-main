@@ -153,14 +153,17 @@ public sealed partial class BrokeragePortfolioSyncService
 
         // A null set is reserved for the existing administrator-only unlinked account list.
         // Empty scoped results must never fall back to that path.
+        var listed = runtime.ListedAccounts?.Split('\n');
         var eligible = links?.Where(link =>
             string.Equals(link.ConnectionId, runtime.ConnectionId, StringComparison.Ordinal)
             && link.Environment == runtime.Environment
-            && (runtime.ExternalAccountId is null || string.Equals(link.ExternalAccountId, runtime.ExternalAccountId, StringComparison.Ordinal)))
+            && (listed?.Contains(link.ExternalAccountId, StringComparer.Ordinal)
+                ?? (runtime.ExternalAccountId is null || string.Equals(link.ExternalAccountId, runtime.ExternalAccountId, StringComparison.Ordinal))))
             .ToArray();
         if (eligible is { Length: 0 })
             return BrokerageDiscoveryStatusDto.Unavailable;
-        var expected = eligible?.Select(static link => link.ExternalAccountId).ToHashSet(StringComparer.Ordinal);
+        // An administrator's list of a login that reaches several accounts shows those listed and turned on.
+        var expected = (eligible?.Select(static link => link.ExternalAccountId) ?? listed)?.ToHashSet(StringComparer.Ordinal);
         try
         {
             var rows = await catalog.GetAccountsAsync(ct).ConfigureAwait(false);
@@ -208,7 +211,7 @@ public sealed partial class BrokeragePortfolioSyncService
                     || string.IsNullOrWhiteSpace(row.AccountId)
                     || row.AccountId != row.AccountId.Trim()
                     // A runtime bound by a verified alias (Alpaca's UUID) names this row as well.
-                    || (runtime.ExternalAccountId is not null && !ids.Contains(runtime.ExternalAccountId))
+                    || (listed is null && runtime.ExternalAccountId is not null && !ids.Contains(runtime.ExternalAccountId))
                     || (runtime.Environment is not null && (row.Metadata is null
                         || !row.Metadata.TryGetValue("environment", out var environment)
                         || !string.Equals(runtime.Environment, environment, StringComparison.OrdinalIgnoreCase)))

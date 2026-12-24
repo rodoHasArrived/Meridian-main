@@ -187,7 +187,7 @@ flowchart LR
 | [Recover](#recover-a-retained-bank-statement) | **Load bank statement history**; `GET /api/workstation/data/uploads/bank-statements/{accountId}/publications` and its `/{runId}/retry` route | A retry against the retained plan, file bytes and mapping, after rechecking account ownership and binding | A newer mapping or a fresh provider read |
 | [Compare](#reconcile-bank-activity-to-the-ledger) | **Accounting → Reconciliation** statement run | Matches to posted activity in the exact account, currency, book and period, and the breaks that remain | Missing ledger entries. The bank feed never adds cash to a journal |
 | [Classify](#review-a-proposed-bank-category) | Case detail, **Bank activity at reconciliation** | A suggested category, its rule and an explanation | A booking, approval or resolution |
-| [Suggest a journal](#review-a-missing-bank-fee-or-interest-entry) | Case detail, **Suggested bank journal** | A balanced two-line preview for a verified, uniquely identified fee or interest movement | Any ledger or case change; posting still goes through the governed journal workflow |
+| [Suggest a journal](#review-a-missing-bank-fee-or-interest-entry) | Case detail, **Suggested bank journal** | A balanced two-line proposal for a verified, uniquely identified fee or interest movement. **Save linked draft** records it as a draft journal linked to the case | A posting or a cleared case. Submission, approval and posting stay in the journal workflow |
 | [Resume](#resume-a-bank-comparison-after-a-correction) | **Resume statement report** | A new comparison against the same receipt when evidence changed, or reuse of the existing run | Closure of casework from earlier comparisons |
 
 Bank statement import, history and retry require `AdminMaintenance` or `ManageDirectLending`.
@@ -314,15 +314,15 @@ item. A classification review count is separate from the open break count.
 
 Open an individual bank case in the reconciliation queue. Operators with
 casework and journal access can inspect a **Suggested bank journal** before
-deciding how to handle the break. The preview reads the verified statement
-run, original account, active chart and open primary period again. It makes
-no changes to the ledger or the case.
+deciding how to handle the break. The proposal reads the verified statement
+run, original account, active chart and open primary period again. Viewing it
+changes nothing.
 
 The two lines use the statement booking date and exact amount in the book
 currency. A fee or interest expense credits cash and debits an expense.
 Interest income debits cash and credits revenue. The zero difference between
 the statement and the feed means they agree. It says nothing about whether
-the journal was recorded. The preview therefore requires an available ledger
+the journal was recorded. The proposal therefore requires an available ledger
 population, a missing entry and a unique matching bank transaction ID.
 
 Check the cash account and eligible offset accounts against the source.
@@ -330,6 +330,43 @@ Split allocations, amount-only matches, conflicting ledger entries, unsupported
 types and foreign currency amounts require investigation. If evidence has
 changed, resume the report. If the chart is ambiguous, check the book's account
 setup. The free-form adjustment form cannot supply a bank journal.
+
+To record the entry in the browser, choose the **Offset account**, enter an
+**Adjustment rationale** and select **Save linked draft**. The service derives
+the proposal again and refuses the save if the evidence, chart, period or case
+version changed since it was shown. Reload the case and review the current
+proposal. Each case has one adjusting journal, so a repeated save returns the
+same draft.
+
+A resumed report opens a new case for a movement that is still missing. The save
+is refused while a journal from the earlier case is awaiting posting or already
+posted for the same bank transaction. Complete that journal, or submit and
+reject it, before drafting from the new case.
+
+Submission, approval and posting repeat that check and also read the posted
+ledger. They are refused when a posted journal already uses the bank
+transaction ID, or moves the same amount on that bank account on the booking or
+value date. A journal belongs to that bank account when it names the Meridian
+account, its ledger reference or the statement's account number, as in the
+statement comparison. Reversed journals do not count. An unposted draft with this problem
+can be rejected without submitting it: select **Validate**, then **Reject**. Its
+case can then be resolved. If the posted journal is the wrong one, reverse it
+instead and submit the draft again.
+
+A posted journal with the same cash amount and date that names no bank account
+gives a warning, not a refusal. Check that it is a different movement before
+approving.
+
+The draft carries the bank transaction ID, booking date, value date and bank
+account. You can add dimensions, or split or re-code the offset side. Changing
+the cash line, booking date, currency or settlement reference blocks
+submission. If the bank terms are wrong, reject the draft.
+
+Submit, approve and post the draft in **Journal Entries**. The case stays open
+and cannot be resolved until the journal is posted or rejected. After posting,
+resume the statement report. The new comparison can match the entry by its bank
+transaction ID. Transfers, dividends, deposits and payments still need manual
+review. The Windows workstation shows the proposal but cannot save it.
 
 ### Resume a bank comparison after a correction
 

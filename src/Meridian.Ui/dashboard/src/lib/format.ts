@@ -17,7 +17,7 @@
 // codes, decimals, timestamps and the display time zone).
 
 import { DEFAULT_DISPLAY_TIME_ZONE, getDisplayTimeZone } from "@/lib/display-time-zone";
-import { formatExactMagnitude, parseExactDecimal, type MoneyValue } from "@/lib/exact-decimal";
+import { currencyMinorUnits, formatExactMagnitude, parseExactDecimal, type MoneyValue } from "@/lib/exact-decimal";
 
 export type { MoneyValue } from "@/lib/exact-decimal";
 
@@ -133,14 +133,22 @@ export function formatRatioAsPercent(value: NullableNumber, options: SignableNum
   return formatPercent(value * 100, options);
 }
 
-/** Symbol-style currency via Intl, e.g. "$1,234.56"; unknown codes render as "CODE 1,234.56". */
+/**
+ * Symbol-style currency via Intl, e.g. "$1,234.56"; unknown codes render as "CODE 1,234.56". At most
+ * two decimals by default, or the currency's minor units when it has more ("KWD 1,234.500").
+ */
 export function formatCurrency(value: NullableNumber, options: CurrencyFormatOptions = {}): string {
-  const { currency = "USD", minimumFractionDigits, maximumFractionDigits = 2, notation, fallback = DEFAULT_FALLBACK } = options;
+  const { currency = "USD", notation, fallback = DEFAULT_FALLBACK } = options;
   if (!isRenderable(value)) {
     return fallback;
   }
 
   const code = currency.trim() || "USD";
+  // Compact amounts ("$1.25M") are abbreviated, so they do not follow the currency's minor units.
+  const minorUnits = notation === "compact" ? undefined : currencyMinorUnits(code);
+  const maximumFractionDigits = options.maximumFractionDigits ?? Math.max(2, minorUnits ?? 0);
+  const minimumFractionDigits = options.minimumFractionDigits
+    ?? (minorUnits === undefined ? undefined : Math.min(minorUnits, maximumFractionDigits));
   try {
     return new Intl.NumberFormat(FORMAT_LOCALE, {
       style: "currency",
@@ -432,7 +440,10 @@ interface ScreenCurrencyLayout {
 
 const screenCurrencyLayouts = new Map<string, ScreenCurrencyLayout>();
 
-/** Intl's en-US symbol placement and minor units for a code, read once per code from a sample. */
+/**
+ * Intl's en-US symbol placement for a code, read once per code from a sample. Minor units come from
+ * the shared table: Intl reports 0 decimals for IQD, HUF and others that have them in ISO 4217.
+ */
 function screenCurrencyLayout(code: string): ScreenCurrencyLayout {
   let layout = screenCurrencyLayouts.get(code);
   if (layout) {
@@ -446,7 +457,7 @@ function screenCurrencyLayout(code: string): ScreenCurrencyLayout {
     layout = {
       prefix: parts.slice(0, first).map((part) => part.value).join(""),
       suffix: parts.slice(last + 1).map((part) => part.value).join(""),
-      minorUnits: formatter.resolvedOptions().maximumFractionDigits ?? 2
+      minorUnits: currencyMinorUnits(code)
     };
   } catch {
     // A code Intl rejects outright renders after the amount's code, e.g. "US-D 1,234.56".
@@ -816,11 +827,9 @@ export function formatUtcMonthYear(date: Date): string {
 
 const dateTimeFormatters = new Map<string, Intl.DateTimeFormat>();
 
-/** Currency metadata for authoring a governed policy; the server validates its own precision. */
+/** Precision for authoring a governed policy. The server refuses any other value for the currency. */
 export function currencyMinorUnitPrecision(currency: string): number {
-  const normalized = currency.trim().toUpperCase();
-  if (!/^[A-Z]{3}$/.test(normalized)) return 2;
-  return new Intl.NumberFormat(FORMAT_LOCALE, { style: "currency", currency: normalized }).resolvedOptions().maximumFractionDigits ?? 2;
+  return currencyMinorUnits(currency.trim());
 }
 
 /**

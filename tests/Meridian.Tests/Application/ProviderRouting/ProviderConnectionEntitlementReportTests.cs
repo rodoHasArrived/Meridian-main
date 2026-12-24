@@ -547,6 +547,20 @@ public sealed class ProviderConnectionEntitlementReportTests : IDisposable
         return await Service(store).GetReportsForTenantAsync(Tenant);
     }
 
+    [Fact]
+    public async Task ConnectionListingSeveralAccounts_UsesEachListedAccountsEvidence_AndNoOther()
+    {
+        var store = await SaveAsync(
+            [Connection("alpaca-paper", "alpaca", ProviderConnectionMode.Paper, "PA-1") with { Accounts = [new("PA-1"), new("PA-2")] }], []);
+
+        var report = Report.Build(await Service(store).GetReportsForTenantAsync(Tenant),
+            [State(FundAccountA, "PA-1", false, false), State(FundAccountB, "PA-2", false, false), State(Guid.NewGuid(), "PA-9", false, false)],
+            Now, StaleAfter).Should().ContainSingle().Subject;
+
+        report.Accounts.Select(account => account.ExternalAccountId).Should().BeEquivalentTo("PA-1", "PA-2");
+        report.UnmatchedAccounts.Should().ContainSingle().Which.Reason.Should().Contain("not one of the 2 accounts listed");
+    }
+
     private static ProviderConnectionCapabilityEntitlementDto Row(
         ProviderConnectionEntitlementReportDto report, ProviderCapabilityKind capability)
         => report.Capabilities.Should().ContainSingle(row => row.Capability == capability.ToString()).Subject;

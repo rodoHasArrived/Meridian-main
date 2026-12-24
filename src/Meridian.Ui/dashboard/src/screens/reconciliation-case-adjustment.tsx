@@ -49,20 +49,59 @@ export function CaseFinancialImpact({ item }: { item: ReconciliationBreakQueueIt
   </section>;
 }
 
-function BankProposalPreview({ proposal }: { proposal: NonNullable<ReconciliationBreakQueueItem["bankProposal"]> }) {
+async function saveLinkedDraft(item: ReconciliationBreakQueueItem, request: Parameters<typeof prepareReconciliationAdjustment>[0]) {
+  const result = await prepareReconciliationAdjustment(request);
+  if (result.break.breakId !== item.breakId || result.draft.reconciliationBreakId !== item.breakId ||
+    result.draft.ledgerBookId !== item.ledgerBookId || result.draft.fundProfileId !== item.fundProfileId)
+    throw new Error("Journal identity could not be confirmed. Reload the case before continuing.");
+  return result.break;
+}
+
+function BankProposalForm({ item, proposal, disabled, onUpdated }: {
+  item: ReconciliationBreakQueueItem;
+  proposal: NonNullable<ReconciliationBreakQueueItem["bankProposal"]>;
+  disabled: boolean;
+  onUpdated: (item: ReconciliationBreakQueueItem) => void;
+}) {
+  const [offset, setOffset] = useState(proposal.offsetAccountPaths.length === 1 ? proposal.offsetAccountPaths[0] : "");
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const amount = formatReconciliationValue(proposal.amount, proposal.currency);
-  return <section aria-label="Suggested bank journal" className="space-y-2 rounded border border-border p-3 text-sm">
+  const ready = !disabled && !busy && item.version != null && !!item.accountingPeriodId && offset && reason.trim();
+  async function save() {
+    if (!ready || item.version == null || !item.accountingPeriodId) return;
+    setBusy(true);
+    setError(null);
+    try {
+      onUpdated(await saveLinkedDraft(item, { breakId: item.breakId, expectedVersion: item.version,
+        accountingDate: proposal.accountingDate, periodId: item.accountingPeriodId, currency: proposal.currency,
+        debitAccountPath: proposal.cashSide === "Debit" ? proposal.cashAccountPath : offset,
+        creditAccountPath: proposal.cashSide === "Credit" ? proposal.cashAccountPath : offset,
+        reason: reason.trim(), proposalFingerprint: proposal.fingerprint }));
+    } catch (err) {
+      setError(describeApiError(err, "Draft outcome unconfirmed. Reload the case to check for a linked journal.").summary);
+    } finally { setBusy(false); }
+  }
+  return <form aria-label="Suggested bank journal" className="space-y-2 rounded border border-border p-3 text-sm"
+    onSubmit={(event) => { event.preventDefault(); void save(); }}>
     <h4 className="font-semibold">{proposal.category} · {formatAccountingDate(proposal.accountingDate)}</h4>
     <p>The statement and bank agree. The ledger has no matching cash entry.</p>
-    <dl className="grid gap-2 sm:grid-cols-2">
+    <fieldset disabled={busy || disabled} className="grid gap-2 sm:grid-cols-2">
       {(["Debit", "Credit"] as const).map(side => <div key={side}>
-        <dt className="font-medium tabular-nums">{side} {amount} {proposal.currency}</dt>
-        <dd>{side === proposal.cashSide ? proposal.cashAccountPath :
-          <ul>{proposal.offsetAccountPaths.map(path => <li key={path}>{path}</li>)}</ul>}</dd>
+        <p className="font-medium tabular-nums">{side} {amount} {proposal.currency}</p>
+        {side === proposal.cashSide ? <p>{proposal.cashAccountPath}</p> :
+          <label>Offset account<Select required value={offset} onChange={(event) => setOffset(event.target.value)}>
+            <option value="">Select an account</option>
+            {proposal.offsetAccountPaths.map(path => <option key={path} value={path}>{path}</option>)}
+          </Select></label>}
       </div>)}
-    </dl>
-    <p>Compare the eligible offset accounts with the source. This preview creates no journal and leaves the case open.</p>
-  </section>;
+      <label className="sm:col-span-2">Adjustment rationale<Input required value={reason} onChange={(event) => setReason(event.target.value)} /></label>
+    </fieldset>
+    {error ? <p role="alert">{error}</p> : null}
+    <p>Compare the offset account with the source. Approval and posting happen separately in Journal Entries. This case stays open.</p>
+    <Button size="sm" type="submit" disabled={!ready}>{busy ? "Saving…" : "Save linked draft"}</Button>
+  </form>;
 }
 
 export function CaseAdjustment({ item, onUpdated, disabled }: {
@@ -74,7 +113,9 @@ export function CaseAdjustment({ item, onUpdated, disabled }: {
   const [open, setOpen] = useState(false);
   if (hasAdjustment(item)) return <JournalReview item={item} />;
   if (!available) return null;
-  if (item.bankProposal) return <BankProposalPreview proposal={item.bankProposal} />;
+  // A new fingerprint is a different proposal: remount so no earlier account choice carries over.
+  if (item.bankProposal) return <BankProposalForm key={item.bankProposal.fingerprint} item={item} proposal={item.bankProposal}
+    disabled={disabled || !available.enabled} onUpdated={onUpdated} />;
   if (item.statementEvidence?.match.bankActivity && available.disabledReason)
     return <p className="text-sm">{available.disabledReason}</p>;
   const reason = available.disabledReason ?? (!item.fundProfileId || !item.ledgerBookId || item.version == null
@@ -136,12 +177,8 @@ function AdjustmentForm({ item, disabled, onUpdated, cancel }: {
     setBusy(true);
     setError(null);
     try {
-      const result = await prepareReconciliationAdjustment({ breakId: item.breakId, expectedVersion: item.version,
-        accountingDate: date, periodId: period.trim(), currency, debitAccountPath: debit, creditAccountPath: credit, reason: reason.trim() });
-      if (result.break.breakId !== item.breakId || result.draft.reconciliationBreakId !== item.breakId ||
-        result.draft.ledgerBookId !== item.ledgerBookId || result.draft.fundProfileId !== item.fundProfileId)
-        throw new Error("Journal identity could not be confirmed. Reload the case before continuing.");
-      onUpdated(result.break);
+      onUpdated(await saveLinkedDraft(item, { breakId: item.breakId, expectedVersion: item.version,
+        accountingDate: date, periodId: period.trim(), currency, debitAccountPath: debit, creditAccountPath: credit, reason: reason.trim() }));
     } catch (err) {
       setError(describeApiError(err, "Draft outcome unconfirmed. Reload the case to check for a linked journal.").summary);
     } finally { setBusy(false); }
