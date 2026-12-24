@@ -18,7 +18,7 @@
 <polyline fill="none" stroke="#60a5fa" points="139.12,-291.4 139.12,-285.4"/>
 <polyline fill="none" stroke="#60a5fa" points="145.12,-285.4 139.12,-285.4"/>
 <text xml:space="preserve" text-anchor="middle" x="95.72" y="-274.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Workspaces: 7</text>
-<text xml:space="preserve" text-anchor="middle" x="95.72" y="-258" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Screens: 104</text>
+<text xml:space="preserve" text-anchor="middle" x="95.72" y="-258" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Screens: 105</text>
 </g>
 <!-- shell -->
 <g id="node2" class="node">
@@ -140,8 +140,8 @@
 <title>workspace_7</title>
 <polygon fill="#1d4ed8" stroke="#93c5fd" points="653.38,-75.2 650.38,-79.2 629.38,-79.2 626.38,-75.2 274.64,-75.2 274.64,0 653.38,0 653.38,-75.2"/>
 <text xml:space="preserve" text-anchor="middle" x="464.01" y="-58.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Settings</text>
-<text xml:space="preserve" text-anchor="middle" x="464.01" y="-41.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">18 screens / 6 sections</text>
-<text xml:space="preserve" text-anchor="middle" x="464.01" y="-25" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Primary 6 | Secondary 6 | Overflow 6</text>
+<text xml:space="preserve" text-anchor="middle" x="464.01" y="-41.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">19 screens / 6 sections</text>
+<text xml:space="preserve" text-anchor="middle" x="464.01" y="-25" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Primary 6 | Secondary 7 | Overflow 6</text>
 <text xml:space="preserve" text-anchor="middle" x="464.01" y="-8.2" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Launchpad: Settings Workspace → SettingsWorkspaceShellPage</text>
 </g>
 <!-- catalog&#45;&gt;workspace_7 -->

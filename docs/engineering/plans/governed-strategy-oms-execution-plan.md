@@ -278,6 +278,13 @@ Slices 2, 3, 4 and 10 can run as parallel lanes. If you do, initialize
 - [ ] O5: `W11-EXEC-001` dependency test and OMS decomposition (rolling)
 - [ ] S7: QuantScript-to-Designer converter (exploratory)
 - [ ] E2 / O1 / S5 / O4: path pinning, broker capability matrix, shared validator, order-workbench read model
+  - O4 first slice (2026-12-24): per-order timeline read model `OrderTimelineProjection`
+    (`src/Meridian.Execution/OrderManagement/`) over the execution journal and the recovery state, at
+    `GET /api/execution/journal/orders/{orderId}/timeline`, shown in the browser Trading detail pane.
+    A broker outcome the OMS holds as awaiting evidence, and an unconfirmed cancel or replace, read
+    `OutcomeUnknown` and are never terminal (exit criterion "pending, disputed, or indeterminate broker
+    state stays visible"). Not yet: WPF consumption, booking from the ledger, the risk verdict and the
+    pre-trade preview (not retained per order).
 
 ## Validation per slice
 

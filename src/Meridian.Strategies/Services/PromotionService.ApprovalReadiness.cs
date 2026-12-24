@@ -130,8 +130,10 @@ public sealed partial class PromotionService
             .Select(item => BuildReadinessItem(item, missingChecklist, missingEvidence, invalidEvidence, evidenceReferences))
             .ToArray();
         var requiredSet = required.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // A deployment draft is optional and is verified above, so it is not reported as uncounted.
         var unused = evidenceReferences
-            .Where(reference => !requiredSet.Contains(PromotionEvidenceReference.GetRequirementKey(reference)))
+            .Where(reference => PromotionEvidenceReference.GetRequirementKey(reference) is var key && !requiredSet.Contains(key) &&
+                !string.Equals(key, Meridian.Contracts.Workstation.StrategyDeploymentDraftTokens.EvidenceRequirementKey, StringComparison.OrdinalIgnoreCase))
             .ToArray();
 
         // A draft that carries neither is one from a caller that does not show them, as in the approval.

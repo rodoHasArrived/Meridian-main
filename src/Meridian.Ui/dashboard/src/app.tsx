@@ -20,7 +20,7 @@ import {
   appendOperatingScopeToRoute,
   buildOperatingScopeFromSearch,
   carryOperatingScopeIntoSearch,
-  carryScopeToSharedView,
+  completeScopeSearch,
   describeOperatingScopeForRoute,
   hasExplicitRecordScope,
   operatingScopeApplicabilityForRoute,
@@ -31,6 +31,7 @@ import {
 } from "@/app-shell.operating-scope";
 import { CommandPalette } from "@/components/meridian/command-palette";
 import { KeyboardShortcutsSheet } from "@/components/meridian/keyboard-shortcuts-sheet";
+import { InvestigationsDialog } from "@/components/meridian/investigations-dialog";
 import { GlobalRefreshProvider } from "@/lib/global-refresh";
 import { normalizeFundAccountGuid } from "@/lib/fund-account-scope";
 import { ScopeBarAccountPicker } from "@/components/meridian/scope-bar-account-picker";
@@ -117,6 +118,7 @@ import { resolveShellFreshness } from "@/app-shell.trust-strip";
 import { WorkspaceSectionNav } from "@/components/meridian/workspace-section-nav";
 import { PageReadinessNotice } from "@/features/setup-assistant/page-readiness-notice";
 import { recordRecentPage, togglePinnedPage, useSavedPages } from "@/lib/recent-pages";
+import { useInvestigationsSource } from "@/lib/investigations-source";
 import { DesignSystemMasthead } from "@/design-system/masthead";
 import {
   WorkstationStatusBar,
@@ -445,6 +447,7 @@ function AppShell({
   const signedInUsername = operator.username;
   const [commandOpen, setCommandOpen] = useState(false);
   const [keyboardHelpOpen, setKeyboardHelpOpen] = useState(false);
+  const [investigationsOpen, setInvestigationsOpen] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
   const [scopePickerOpen, setScopePickerOpen] = useState(false);
@@ -476,11 +479,7 @@ function AppShell({
   const recordLink = hasExplicitRecordScope(locationSearch) || recordWorkspaceContext !== null;
   const search = useMemo(() => {
     if (!visitScope || recordLink || completeLink) return locationSearch;
-    const destination = new URL("https://workstation.invalid");
-    destination.pathname = pathname;
-    destination.search = locationSearch;
-    carryScopeToSharedView(destination, visitScope);
-    return destination.search;
+    return completeScopeSearch(pathname, locationSearch, visitScope);
   }, [completeLink, locationSearch, pathname, recordLink, visitScope]);
   // Data loading still needs a workspace lane; the Daily Control Tower (no workspace) keeps the
   // Trading lane it has always loaded. Presentation reads shell.routePresentation instead.
@@ -1001,6 +1000,52 @@ function AppShell({
     } : null,
     [currentPageLabel, currentPagePinned, currentPageRoute]
   );
+  // Kept per operator and company, like the strategy drafts.
+  const investigationOwner = strategyDraftOwner(operator.username, operator.companyId);
+  const investigations = useInvestigationsSource(investigationOwner);
+  const activeInvestigation = investigations.active;
+  // An investigation page reopens in the scope it was captured with, including none selected, so
+  // the scope in use at that later moment cannot fill in what this one left empty.
+  const investigationPageRoute = useMemo(
+    () => `${pathname}${completeScopeSearch(pathname, search, operatingScopeInput)}`,
+    [operatingScopeInput, pathname, search]
+  );
+  const investigationActionItems = useMemo<CommandPaletteActionItem[]>(() => {
+    const items: CommandPaletteActionItem[] = [{
+      id: "investigations-open",
+      verbLabel: activeInvestigation ? `Open investigation: ${activeInvestigation.question}` : "Open investigations",
+      description: "Start or return to a question, with the pages you gathered to answer it.",
+      keywords: ["investigation", "question", "case", "notes", "resume"],
+      run: async () => {
+        setInvestigationsOpen(true);
+      }
+    }];
+    if (activeInvestigation && typeof currentPageLabel === "string") {
+      const present = activeInvestigation.pages.some((page) => page.route === investigationPageRoute);
+      items.push({
+        id: "investigations-add-page",
+        verbLabel: `Add ${currentPageLabel} to investigation`,
+        description: `Keep this page, with its scope and filters, under "${activeInvestigation.question}".`,
+        keywords: ["investigation", "add", "evidence", "collect"],
+        disabled: present,
+        disabledReason: present ? "This page is already in the investigation." : null,
+        run: async () => {
+          const outcome = await investigations.addPage({ route: investigationPageRoute, label: currentPageLabel });
+          if (outcome.ok && outcome.unsaved) {
+            return {
+              title: `${currentPageLabel} was added, but it is not saved.`,
+              detail: "This browser could not store the change, so it will be lost when this page reloads.",
+              tone: "warning" as const
+            };
+          }
+          return outcome.ok
+            ? { title: `Added ${currentPageLabel} to the investigation.`, tone: "success" as const }
+            : { title: "The page was not added.", detail: outcome.message, tone: "warning" as const };
+        }
+      });
+    }
+    return items;
+  }, [activeInvestigation, currentPageLabel, investigationPageRoute, investigations]);
   const headerWorkspace = useMemo(
     () => buildHeaderWorkspaceSummary(shell.routePresentation, shell.activeWorkspace),
     [shell.routePresentation, shell.activeWorkspace]
@@ -1372,6 +1417,12 @@ function AppShell({
       />
 
       <KeyboardShortcutsSheet open={keyboardHelpOpen} onOpenChange={setKeyboardHelpOpen} />
+      <InvestigationsDialog
+        open={investigationsOpen}
+        onOpenChange={setInvestigationsOpen}
+        currentPage={typeof currentPageLabel === "string" ? { route: investigationPageRoute, label: currentPageLabel } : null}
+        source={investigations}
+      />
       <CommandPalette
         open={commandOpen}
         onOpenChange={setCommandOpen}
@@ -1379,7 +1430,7 @@ function AppShell({
         workflowPresets={workflowPresets}
         workflowError={workflowError}
         operatorFocusItems={shell.workflowContinuity.operatorFocusCommandItems}
-        actionItems={pinPageActionItem ? [pinPageActionItem, ...paletteActionItems] : paletteActionItems}
+        actionItems={[...(pinPageActionItem ? [pinPageActionItem] : []), ...investigationActionItems, ...paletteActionItems]}
         operatingContextSymbol={operatingContextSymbol}
         operatingScope={operatingScopeInput}
         onPresetUsed={handleWorkflowPresetUsed}

@@ -1059,6 +1059,21 @@ public static class UiApiRoutes
     /// <summary>Unsaved worklist criteria applied to the caller's inbox; nothing is saved.</summary>
     public const string WorkstationOperatorWorklistPreview = "/api/workstation/operator/worklists/preview";
 
+    /// <summary>One order's retained life from intent to booking, with an explicit unknown broker outcome. Reads only.</summary>
+    public const string ExecutionJournalOrderTimeline = "/api/execution/journal/orders/{orderId}/timeline";
+
+    /// <summary>The signed-in operator's investigations (list with GET, start with POST). Personal working state only.</summary>
+    public const string WorkstationInvestigations = "/api/workstation/operator/investigations";
+
+    /// <summary>One investigation (read with GET, revise question or notes with PUT, close with DELETE).</summary>
+    public const string WorkstationInvestigationById = "/api/workstation/operator/investigations/{investigationId}";
+
+    /// <summary>Pages of one investigation (add with POST; remove with DELETE and a route query value).</summary>
+    public const string WorkstationInvestigationPages = "/api/workstation/operator/investigations/{investigationId}/pages";
+
+    /// <summary>Whether the records behind an investigation's pages changed since each page was added. Reads only.</summary>
+    public const string WorkstationInvestigationFreshness = "/api/workstation/operator/investigations/{investigationId}/freshness";
+
     /// <summary>The signed-in operator's presentation preferences (theme, density, time zone, descriptions, shortcuts).</summary>
     public const string WorkstationOperatorPreferences = "/api/workstation/operator/preferences";
 
@@ -1257,6 +1272,8 @@ public static class UiApiRoutes
     public const string RunsResearchComparison = "/api/workstation/runs/{runId}/research-comparison";
     public const string RunsRevisionAssessment = "/api/workstation/runs/{runId}/revision-assessment";
     public const string RunsReviews = "/api/workstation/runs/{runId}/reviews";
+    /// <summary>What a paper or live run has done so far, beside its research and its loss tolerance. Read-only.</summary>
+    public const string RunsMonitoring = "/api/workstation/runs/{runId}/monitoring";
     /// <summary>The paper and live runs that need a reviewer, most pressing first. Read-only.</summary>
     public const string RunReviewQueue = "/api/workstation/run-reviews/queue";
     public const string RunsLedgerTrialBalance = "/api/workstation/runs/{runId}/ledger/trial-balance";
