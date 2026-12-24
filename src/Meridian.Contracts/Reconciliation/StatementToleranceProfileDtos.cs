@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Meridian.Contracts.Reconciliation;
 
 /// <summary>
@@ -16,7 +18,16 @@ public sealed record StatementPositionToleranceRuleDto(
     string RuleId,
     decimal QuantityTolerance,
     decimal MarketValueTolerance,
-    decimal PriceTolerance);
+    decimal PriceTolerance)
+{
+    /// <summary>
+    /// Basis points of the expected (internal) market value; the larger of this and
+    /// <see cref="MarketValueTolerance"/> applies, and the price may then differ in the same proportion.
+    /// Null or zero adds nothing.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? BasisPointMarketValueTolerance { get; init; }
+}
 
 /// <summary>A transaction tolerance rule: amount in base currency, settlement window in days, price per unit.</summary>
 public sealed record StatementTransactionToleranceRuleDto(

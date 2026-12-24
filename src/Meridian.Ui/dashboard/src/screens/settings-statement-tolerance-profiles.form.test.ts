@@ -79,6 +79,19 @@ describe("statement tolerance profile form", () => {
     expect(zero.ok && zero.rules.absorbedVarianceCap).toBe(0);
   });
 
+  it("reads a blank value basis-point allowance as none and round-trips a set one", () => {
+    const blank = rulesFromForm(formFromRules(builtIn));
+    expect(blank.ok && blank.rules.positionRules[0]!.basisPointMarketValueTolerance).toBeNull();
+
+    const form = formFromRules({ ...builtIn, positionRules: [{ ...builtIn.positionRules[0]!, basisPointMarketValueTolerance: 10 }] });
+    expect(form.position[0]!.valueBasisPoints).toBe("10");
+    const parsed = rulesFromForm(form);
+    expect(parsed.ok && parsed.rules.positionRules[0]!.basisPointMarketValueTolerance).toBe(10);
+
+    const tooLarge = rulesFromForm({ ...form, position: [{ ...form.position[0]!, valueBasisPoints: "10001" }] });
+    expect(tooLarge.ok === false && tooLarge.problems).toEqual([expect.stringContaining("at most 10000")]);
+  });
+
   it.each([["32"], ["-1"], ["1.5"], ["two"]])("rejects a candidate date window of %s", value => {
     const parsed = rulesFromForm({ ...formFromRules(builtIn), candidateDateWindowDays: value });
     expect(parsed.ok).toBe(false);

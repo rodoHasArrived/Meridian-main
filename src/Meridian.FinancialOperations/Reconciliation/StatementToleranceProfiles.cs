@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Meridian.FSharp.Ledger;
 
 namespace Meridian.FinancialOperations.Reconciliation;
@@ -58,7 +59,16 @@ public sealed record PositionToleranceRule(
     decimal MarketValueTolerance,
     decimal PriceTolerance)
 {
-    internal PositionTolerance Limits => new(QuantityTolerance, MarketValueTolerance, PriceTolerance);
+    /// <summary>
+    /// Basis points of the expected market value. The larger of this and <see cref="MarketValueTolerance"/>
+    /// applies, and the price may then differ in the same proportion. Null or zero adds nothing.
+    /// Omitted from JSON when null so fingerprints of runs retained before it existed still verify.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? BasisPointMarketValueTolerance { get; init; }
+
+    internal PositionTolerance Limits =>
+        new(QuantityTolerance, MarketValueTolerance, PriceTolerance, BasisPointMarketValueTolerance);
 
     public bool Allows(decimal expectedQuantity, decimal actualQuantity, decimal expectedMarketValue, decimal actualMarketValue, decimal expectedPrice, decimal actualPrice) =>
         Limits.Allows(expectedQuantity, actualQuantity, expectedMarketValue, actualMarketValue, expectedPrice, actualPrice);

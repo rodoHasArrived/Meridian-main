@@ -419,7 +419,8 @@ function RulesTables({ rules, label }: { rules: StatementToleranceRules; label: 
         <dt className="text-muted-foreground">Positions</dt>
         {rules.positionRules.map(rule => (
           <dd key={rule.ruleId}>
-            <span className="font-mono text-xs">{rule.ruleId}</span>: ±{rule.quantityTolerance} units, ±{rule.marketValueTolerance} value, ±{rule.priceTolerance} price
+            <span className="font-mono text-xs">{rule.ruleId}</span>: ±{rule.quantityTolerance} units, ±{rule.marketValueTolerance}
+            {rule.basisPointMarketValueTolerance ? ` or ${rule.basisPointMarketValueTolerance} bps (whichever is larger)` : ""} value, ±{rule.priceTolerance} price
           </dd>
         ))}
       </div>
@@ -609,10 +610,11 @@ function RuleEditor({ form, busy, onChange }: { form: ToleranceProfileForm; busy
       <fieldset className="space-y-2">
         <legend className="text-sm font-medium">Position rules (quantity in units, market value in base currency, price per unit)</legend>
         {form.position.map((rule, index) => (
-          <div key={index} className="grid items-end gap-2 sm:grid-cols-5">
+          <div key={index} className="grid items-end gap-2 sm:grid-cols-6">
             {input("position", index, "ruleId", "Rule id", rule.ruleId)}
             {input("position", index, "quantity", "Quantity", rule.quantity)}
             {input("position", index, "marketValue", "Market value", rule.marketValue)}
+            {input("position", index, "valueBasisPoints", "Value basis points (blank for none)", rule.valueBasisPoints)}
             {input("position", index, "price", "Price", rule.price)}
             {removeButton("position", index, rule.ruleId)}
           </div>

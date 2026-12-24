@@ -381,9 +381,22 @@ type StatementMatching private () =
               AllowedAmount = allowedValue
               OnlyValueUnavailable = false }
 
+        let allowedValue (rule: PositionTolerance) other =
+            rule.AllowedMarketValue(internals[other].MarketValue.GetValueOrDefault())
+
+        // The proportional price allowance follows a compared value; without one, only the fixed limit applies.
+        let allowedPrice (rule: PositionTolerance) statement other =
+            if statements[statement].MarketValue.HasValue && internals[other].MarketValue.HasValue then
+                rule.AllowedPrice((positionPrice internals[other]).GetValueOrDefault(), internals[other].MarketValue.Value)
+            else
+                abs rule.Price
+
         let comparableValueLimit statement other =
             if statements[statement].MarketValue.HasValue && internals[other].MarketValue.HasValue then
-                marketValueLimit
+                if isNull rules then
+                    marketValueLimit
+                else
+                    rules |> Array.fold (fun limit rule -> Math.Max(limit, allowedValue rule other)) marketValueLimit
             else
                 0m
 
@@ -443,27 +456,27 @@ type StatementMatching private () =
                         let quantityGap = abs (statements[statement].Quantity - internals[other].Quantity)
                         let valueGap = gap statements[statement].MarketValue internals[other].MarketValue
 
-                        if quantityGap <= abs rule.Quantity && valueGap <= abs rule.MarketValue then
+                        if quantityGap <= abs rule.Quantity && valueGap <= allowedValue rule other then
                             let priceGap = priceGap statement other
 
-                            if priceGap <= abs rule.Price then
+                            if priceGap <= allowedPrice rule statement other then
                                 ValueSome(
                                     share quantityGap rule.Quantity
-                                    + share valueGap rule.MarketValue
-                                    + share priceGap rule.Price
+                                    + share valueGap (allowedValue rule other)
+                                    + share priceGap (allowedPrice rule statement other)
                                 )
                             else
                                 ValueNone
                         else
                             ValueNone)
                     (fun statement other ->
-                        let allowed = Math.Max(abs rule.Quantity, abs rule.MarketValue)
+                        let allowed = Math.Max(abs rule.Quantity, allowedValue rule other)
 
                         pair
                             StatementMatchStage.Tolerance
                             index
                             (abs rule.Quantity)
-                            (abs rule.MarketValue)
+                            (allowedValue rule other)
                             (confidence (largestVariance statement other) allowed)
                             statement
                             other))

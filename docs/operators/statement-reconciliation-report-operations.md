@@ -171,6 +171,14 @@ withdraw it and propose it again against the current version.
   absorbed match; the matches stay matched and nothing posts. Raising or removing the limit is a
   loosening.
 
+**Position value.** A position rule can allow a value difference as a fixed amount, as basis points of
+Meridian's value (`basisPointMarketValueTolerance`), or both; the larger applies. For example, `1` and
+`10` allow the larger of 1.00 and 0.10%. Price is compared too, so with basis points set the price may
+differ in the same proportion. Without them, a price tolerance of zero still rejects any value difference,
+because the price implied by the value differs as well. The built-in profile allows no value difference.
+Adding or raising the basis points is a loosening. The setting has no effect on a position for which
+Meridian holds no market value; those still match on quantity alone.
+
 **Business days.** Settlement windows of a day or more and the candidate window count business days
 (weekends excluded), so a Friday settlement booked on Monday is one day apart. Statement runs use the
 weekends-only calendar, not the holiday file, so a later holiday edit cannot change how a retained run

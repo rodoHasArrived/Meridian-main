@@ -17,6 +17,8 @@ export interface StatementPositionToleranceRule {
   ruleId: string;
   quantityTolerance: number;
   marketValueTolerance: number;
+  /** Basis points of the expected value. The larger allowance applies, and price may differ in the same proportion. */
+  basisPointMarketValueTolerance?: number | null;
   priceTolerance: number;
 }
 
