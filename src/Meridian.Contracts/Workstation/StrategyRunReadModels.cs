@@ -136,14 +136,16 @@ public sealed record StrategyRunExecutionSummary(
     int FillCount,
     int TotalTrades,
     int WinningTrades,
-    int LosingTrades,
+    /// <summary>Null when the run did not keep it. A zero here is a measured zero.</summary>
+    int? LosingTrades,
     decimal TotalCommissions,
     /// <summary>
     /// Margin interest charged to the run, or <see langword="null"/> when financing coverage is
     /// unavailable (see <c>FinancingCoverageStatus</c>): a zero here would read as a measured zero.
     /// </summary>
     decimal? TotalMarginInterest,
-    decimal TotalShortRebates,
+    /// <summary>Null when the run did not keep it. A zero here is a measured zero.</summary>
+    decimal? TotalShortRebates,
     bool HasPortfolio,
     bool HasLedger,
     bool HasAuditTrail,
@@ -993,12 +995,14 @@ public sealed record RunComparisonDto(
     double? CalmarRatio,
     decimal? MaxDrawdown,
     decimal? MaxDrawdownPercent,
-    int MaxDrawdownRecoveryDays,
+    /// <summary>Null when the run did not keep it. A zero here is a measured zero.</summary>
+    int? MaxDrawdownRecoveryDays,
     [property: JsonNumberHandling(JsonNumberHandling.AllowNamedFloatingPointLiterals)] double? ProfitFactor,
     double? WinRate,
     int TotalTrades,
     int WinningTrades,
-    int LosingTrades,
+    /// <summary>Null when the run did not keep it. A zero here is a measured zero.</summary>
+    int? LosingTrades,
     int FillCount,
     decimal TotalCommissions,
     /// <summary>
@@ -1006,7 +1010,8 @@ public sealed record RunComparisonDto(
     /// unavailable (see <c>FinancingCoverageStatus</c>): a zero here would read as a measured zero.
     /// </summary>
     decimal? TotalMarginInterest,
-    decimal TotalShortRebates,
+    /// <summary>Null when the run did not keep it. A zero here is a measured zero.</summary>
+    decimal? TotalShortRebates,
     [property: JsonNumberHandling(JsonNumberHandling.AllowNamedFloatingPointLiterals)] double? Xirr,
     EquityCurveSummary? EquityCurve,
     DateTimeOffset LastUpdatedAt,

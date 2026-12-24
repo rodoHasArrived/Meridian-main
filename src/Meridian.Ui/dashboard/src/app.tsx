@@ -1363,7 +1363,7 @@ function AppShell({
                   <Route path="/reporting/evidence" element={<EvidenceWorkbenchScreen />} />
                   <Route path="/reporting/*" element={<ReportingScreen data={reporting} accounting={accounting} onRefreshLivePortfolioViews={refreshPortfolio} />} />
                   <Route path="/strategy/covered-call" element={<CoveredCallScreen />} />
-                  <Route path="/strategy/builder" element={<StrategyBuilderScreen />} />
+                  <Route path="/strategy/builder" element={<StrategyBuilderScreen onRunAdded={refreshWorkspace} />} />
                   <Route path="/strategy/designer" element={<StrategyDesignerScreen fundAccountId={operatingScopeInput.fundAccountId} />} />
                   <Route path="/strategy/formula-workbench" element={<LegacyWorkspaceRedirect />} />
                   <Route path="/strategy/quant-lab" element={<QuantLabScreen />} />

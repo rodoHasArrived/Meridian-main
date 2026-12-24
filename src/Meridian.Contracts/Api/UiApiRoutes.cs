@@ -950,6 +950,7 @@ public static class UiApiRoutes
     public const string WorkstationStream = "/api/workstation/stream";
     public const string WorkstationResearch = "/api/workstation/research";
     public const string WorkstationStrategy = "/api/workstation/strategy";
+    public const string WorkstationStrategyRunById = "/api/workstation/strategy/runs/{runId}";
     public const string WorkstationResearchBriefing = "/api/workstation/research/briefing";
     public const string WorkstationStrategyBriefing = "/api/workstation/strategy/briefing";
     public const string WorkstationTrading = "/api/workstation/trading";

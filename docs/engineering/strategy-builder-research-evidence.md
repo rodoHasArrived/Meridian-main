@@ -60,7 +60,9 @@ other run.
   checked, or when the saved definition now trades differently or is gone.
 - The run has the figures the record kept: net result, return, final equity, Sharpe ratio, drawdown
   percentage, commissions, trades and the number of fills. The record holds no fills, equity curve,
-  drawdown amount, positions or ledger. The run says so and shows none of them.
+  drawdown amount, drawdown recovery time, losing-trade count, short rebates, positions or ledger. The
+  run says so or leaves them blank, and shows none of them as zero.
+- The link opens the run even when newer runs have pushed it out of the recent list.
 - Adding the same record twice gives the same run.
 - The run is research only. Promotion always refuses it, a deployment cannot be drafted from it, and
   no engine can load its definition for paper or live trading.

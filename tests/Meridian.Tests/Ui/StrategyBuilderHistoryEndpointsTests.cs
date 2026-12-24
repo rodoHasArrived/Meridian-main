@@ -18,6 +18,7 @@ using Meridian.Storage.Backfill;
 using Meridian.Storage.Operations;
 using Meridian.Storage.Services;
 using Meridian.Strategies.Interfaces;
+using Meridian.Strategies.Live.Designer;
 using Meridian.Strategies.Models;
 using Meridian.Strategies.Promotions;
 using Meridian.Strategies.Services;
@@ -123,6 +124,11 @@ public sealed class StrategyBuilderHistoryEndpointsTests : IDisposable
         compared.SortinoRatio.Should().BeNull();
         compared.CalmarRatio.Should().BeNull();
         compared.TotalMarginInterest.Should().BeNull();
+        compared.LosingTrades.Should().BeNull("breakeven trades make losses unknowable from the win rate");
+        compared.MaxDrawdownRecoveryDays.Should().BeNull("a zero would read as an immediate recovery");
+        compared.TotalShortRebates.Should().BeNull();
+        detail.Execution!.LosingTrades.Should().BeNull();
+        detail.Execution.TotalShortRebates.Should().BeNull();
         compared.CompatibilityWarnings.Should().Contain(warning => warning.Contains("no daily equity curve"));
         (await reads.GetRunDetailAsync(run.RunId, new StrategyRunReadScope("another-tenant", Company))).Should().BeNull();
     }
@@ -161,6 +167,41 @@ public sealed class StrategyBuilderHistoryEndpointsTests : IDisposable
         dependency.Symbols.Should().Equal("DIP");
         dependency.From.Should().Be(_sessions[0]);
         dependency.To.Should().Be(_sessions[^1]);
+    }
+
+    [Fact]
+    public async Task PublishedRun_CanBeReadById_AfterNewerRunsPushItOutOfTheLibrary()
+    {
+        await StoreBarsAsync();
+        await using var app = await CreateAppAsync();
+        await using var stranger = await CreateAppAsync(tenant: "another-tenant");
+        using var client = app.GetTestClient();
+        var (saved, record) = await RecordAsync(client);
+        var published = (await ReadAsync(await client.PostAsync(HistoryPath(saved, record), null))).RunId!;
+        var runs = app.Services.GetRequiredService<IStrategyRepository>();
+        for (var i = 0; i < 6; i++)
+        {
+            var newer = StrategyRunEntry.Start("other", "Other", RunType.Backtest, $"newer-{i}", engine: "MeridianNative");
+            newer = newer with
+            {
+                ParameterSet = new Dictionary<string, string>
+                {
+                    [DesignerStrategyVersion.TenantKey] = Tenant,
+                    [DesignerStrategyVersion.CompanyKey] = Company
+                }
+            };
+            await runs.RecordRunAsync(newer with { InputHashSha256 = StrategyRunEntry.ComputeBoundInputHash(newer) });
+        }
+
+        using var library = JsonDocument.Parse(await client.GetStringAsync("/api/workstation/strategy"));
+        var listed = library.RootElement.GetProperty("runs").EnumerateArray().Select(run => run.GetProperty("id").GetString()).ToArray();
+        listed.Should().HaveCount(6).And.NotContain(published);
+        using var single = JsonDocument.Parse(await client.GetStringAsync($"/api/workstation/strategy/runs/{published}"));
+        single.RootElement.GetProperty("id").GetString().Should().Be(published);
+        single.RootElement.GetProperty("netPnl").GetDecimal().Should().Be(record.Backtest!.Summary.NetPnl);
+
+        (await client.GetAsync("/api/workstation/strategy/runs/absent")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await stranger.GetTestClient().GetAsync($"/api/workstation/strategy/runs/{published}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
     [Fact]

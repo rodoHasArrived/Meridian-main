@@ -44,7 +44,7 @@ const THESIS_FIELDS: Array<{ key: keyof ThesisForm; label: string; hint?: string
   { key: "horizon", label: "Horizon (optional)", multiline: false }
 ];
 
-export function StrategyBuilderEvidencePanel({ evidence }: { evidence: StrategyBuilderEvidenceState }) {
+export function StrategyBuilderEvidencePanel({ evidence, onRunAdded }: { evidence: StrategyBuilderEvidenceState; onRunAdded?: () => unknown }) {
   const { file } = evidence;
   return (
     <Card role="region" aria-label="Retained research" className="min-w-0" data-testid="strategy-builder-evidence">
@@ -76,7 +76,7 @@ export function StrategyBuilderEvidencePanel({ evidence }: { evidence: StrategyB
             {file ? <ReviewSection review={file.review} /> : null}
             <ThesisSection evidence={evidence} />
             <RecordSection evidence={evidence} />
-            {file ? <EvidenceTable evidence={evidence} entries={file.evidence} /> : null}
+            {file ? <EvidenceTable evidence={evidence} entries={file.evidence} onRunAdded={onRunAdded} /> : null}
           </>
         )}
       </CardContent>
@@ -213,7 +213,9 @@ function RecordSection({ evidence }: { evidence: StrategyBuilderEvidenceState })
   );
 }
 
-function EvidenceTable({ evidence, entries }: { evidence: StrategyBuilderEvidenceState; entries: StrategyBuilderEvidenceEntry[] }) {
+function EvidenceTable({ evidence, entries, onRunAdded }: {
+  evidence: StrategyBuilderEvidenceState; entries: StrategyBuilderEvidenceEntry[]; onRunAdded?: () => unknown;
+}) {
   const { reproduce, waitingReason, active } = evidence;
   const [selected, setSelected] = useState<string | null>(null);
   const entry = entries.find((row) => row.record.evidenceId === selected);
@@ -279,7 +281,8 @@ function EvidenceTable({ evidence, entries }: { evidence: StrategyBuilderEvidenc
       <div id={detailId}>
         {entry?.record.kind === "Backtest" ? (
           <StrategyBuilderHistoryPanel key={entry.record.evidenceId} definitionId={entry.record.definitionId} evidenceId={entry.record.evidenceId}
-            recordedAt={entry.record.recordedAt} waitingReason={waitingReason} onChecked={evidence.refresh} />
+            recordedAt={entry.record.recordedAt} waitingReason={waitingReason} version={evidence.file}
+            onChecked={evidence.refresh} onAdded={onRunAdded} />
         ) : null}
         {entry && (study || walk) ? (
           <section aria-label={walk ? "Recorded walk-forward study" : "Recorded source paths"} className="min-w-0 space-y-3">

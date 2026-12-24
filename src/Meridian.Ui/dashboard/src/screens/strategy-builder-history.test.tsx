@@ -1,5 +1,6 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getStrategyBuilderPublication, publishStrategyBuilderEvidence } from "@/lib/api";
@@ -17,14 +18,27 @@ const facts: StrategyBuilderPublicationFacts = {
 };
 const ready: StrategyBuilderPublication = { status: "Ready", evidenceId: "e-1", facts };
 
-function show(waitingReason: string | null = null) {
-  const onChecked = vi.fn();
-  render(
+const onAdded = vi.fn();
+
+function panel(onChecked: () => void, version: unknown, waitingReason: string | null = null) {
+  return (
     <MemoryRouter>
-      <StrategyBuilderHistoryPanel definitionId="dip" evidenceId="e-1" recordedAt="2026-03-02T14:00:00Z" waitingReason={waitingReason} onChecked={onChecked} />
+      <StrategyBuilderHistoryPanel definitionId="dip" evidenceId="e-1" recordedAt="2026-03-02T14:00:00Z" waitingReason={waitingReason}
+        version={version} onChecked={onChecked} onAdded={onAdded} />
     </MemoryRouter>
   );
+}
+
+function show(waitingReason: string | null = null) {
+  const onChecked = vi.fn();
+  render(panel(onChecked, 1, waitingReason));
   return onChecked;
+}
+
+/** Reads the research file again after every request, as the evidence panel does. */
+function ReloadingPanel() {
+  const [version, setVersion] = useState(1);
+  return panel(() => setVersion((value) => value + 1), version);
 }
 
 describe("StrategyBuilderHistoryPanel", () => {
@@ -52,6 +66,7 @@ describe("StrategyBuilderHistoryPanel", () => {
     expect(screen.getByRole("link", { name: "Open the run in strategy history" })).toHaveAttribute("href", "/strategy/promotions?runId=builder-1");
     expect(screen.queryByRole("button", { name: "Add to strategy history" })).not.toBeInTheDocument();
     await waitFor(() => expect(onChecked).toHaveBeenCalledOnce());
+    expect(onAdded).toHaveBeenCalledOnce();
   });
 
   it("keeps the facts and gives the reason when the backtest no longer matches", async () => {
@@ -62,6 +77,43 @@ describe("StrategyBuilderHistoryPanel", () => {
     expect(await screen.findByText("The backtest gives a different result now.")).toBeInTheDocument();
     expect(screen.getByText("SPY")).toBeInTheDocument();
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
+    expect(onAdded).not.toHaveBeenCalled();
+  });
+
+  it("asks again when the backtest is run again, so a cleared difference can be added", async () => {
+    vi.mocked(getStrategyBuilderPublication)
+      .mockResolvedValueOnce({ status: "Blocked", evidenceId: "e-1", facts: { ...facts, reproduction: "Diverged" }, error: "The latest re-run gave a different result." })
+      .mockResolvedValueOnce({ ...ready, facts: { ...facts, reproduction: "Reproduced" } });
+    const { rerender } = render(panel(vi.fn(), 1));
+    expect(await screen.findByText(/The latest re-run gave a different result/)).toHaveTextContent("use Run again on its row");
+    rerender(panel(vi.fn(), 2));
+    expect(await screen.findByRole("button", { name: "Add to strategy history" })).toBeInTheDocument();
+    expect(screen.queryByText(/The latest re-run gave a different result/)).not.toBeInTheDocument();
+  });
+
+  it("offers to check again when the backtest is blocked or could not be checked", async () => {
+    vi.mocked(getStrategyBuilderPublication)
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce({ status: "Blocked", evidenceId: "e-1", facts, error: "The saved definition has changed." })
+      .mockResolvedValueOnce(ready);
+    show();
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect(await screen.findByText("The saved definition has changed.")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect(await screen.findByRole("button", { name: "Add to strategy history" })).toBeInTheDocument();
+  });
+
+  it("keeps the reason for a refusal the server does not remember, and lets it be tried again", async () => {
+    vi.mocked(getStrategyBuilderPublication).mockResolvedValue(ready);
+    vi.mocked(publishStrategyBuilderEvidence).mockResolvedValue({ status: "Blocked", evidenceId: "e-1", error: "It could not be checked." });
+    render(<ReloadingPanel />);
+    await userEvent.click(await screen.findByRole("button", { name: "Add to strategy history" }));
+    await waitFor(() => expect(getStrategyBuilderPublication).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText("The last request to add it did not succeed")).toBeInTheDocument();
+    expect(screen.getByText("It could not be checked.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add to strategy history" })).toBeEnabled();
   });
 
   it("cannot be used while another request runs", async () => {

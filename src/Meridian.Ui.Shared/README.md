@@ -90,7 +90,12 @@ and a reason. The comparison uses the run-read scope for both inputs.
 The diff also compares what the two backtests were run on: date window, instruments, starting capital and
 dataset identity (`StrategyRunDataBasis`). A known difference is listed in `basisIssues` and gives
 `compatibilityLevel` `DifferentBasis`. A value either run did not record is `NotEstablished`, never
-`Compatible`; most runs read unsealed data, so their dataset is not established.
+`Compatible`; most runs read unsealed data, so their dataset is not established. A sealed working set and
+the bars a Strategy Designer backtest captured are identified in different ways, so a pair of those is
+also not established.
+
+`GET /api/workstation/strategy` lists only the most recent runs. `GET /api/workstation/strategy/runs/{runId}`
+returns any other retained run in the caller's scope as the same card, so a link to an older run still opens.
 
 Plaid balance synchronization admits the linked population before recording snapshots: every linked
 account must have exactly one current balance, a retained account/entity match, and matching currency.

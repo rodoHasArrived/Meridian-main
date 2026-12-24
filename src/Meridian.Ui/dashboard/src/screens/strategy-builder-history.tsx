@@ -30,40 +30,70 @@ const CORPORATE_ACTIONS: Record<string, string> = {
   AdjustedPrices: "In the prices (back-adjusted)"
 };
 
-export function StrategyBuilderHistoryPanel({ definitionId, evidenceId, recordedAt, waitingReason, onChecked }: {
+export function StrategyBuilderHistoryPanel({ definitionId, evidenceId, recordedAt, waitingReason, version, onChecked, onAdded }: {
   definitionId: string;
   evidenceId: string;
   recordedAt: string;
   waitingReason: string | null;
+  /** The research file as last read. A new one (a re-run, a saved revision) can change the answer, so it is asked again. */
+  version?: unknown;
   /** Called after a request to add the run, which also keeps a re-run beside the record. */
   onChecked: () => void;
+  /** Called when the run is in strategy history. */
+  onAdded?: () => unknown;
 }) {
   const [publication, setPublication] = useState<StrategyBuilderPublication | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Why the last request to add was refused. It outlives the read that request causes, because a
+  // refusal the server does not keep (a re-run that could not be completed) would vanish unseen.
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const keepRefusal = useRef(false);
   const [adding, setAdding] = useState(false);
+  const [checking, setChecking] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const mounted = useRef(true);
+  const reader = useRef<AbortController | null>(null);
 
   useEffect(() => {
     mounted.current = true;
-    return () => { mounted.current = false; };
+    return () => {
+      mounted.current = false;
+      reader.current?.abort();
+    };
   }, []);
 
-  useEffect(() => {
+  const read = useCallback(() => {
+    reader.current?.abort();
     const controller = new AbortController();
+    reader.current = controller;
+    setChecking(true);
     getStrategyBuilderPublication(definitionId, evidenceId, { signal: controller.signal })
-      .then((next) => { if (!controller.signal.aborted) setPublication(next); })
+      .then((next) => {
+        if (controller.signal.aborted) return;
+        setPublication(next);
+        setError(null);
+      })
       .catch((cause: unknown) => {
-        if (!controller.signal.aborted && !isAbortError(cause)) {
-          setError(describeBuilderError(cause, "read", "Whether this backtest is in strategy history could not be checked."));
-        }
-      });
-    return () => controller.abort();
+        if (controller.signal.aborted || isAbortError(cause)) return;
+        // An earlier answer may no longer hold, so nothing is offered from it.
+        setPublication(null);
+        setError(describeBuilderError(cause, "read", "Whether this backtest is in strategy history could not be checked."));
+      })
+      .finally(() => { if (!controller.signal.aborted) setChecking(false); });
   }, [definitionId, evidenceId]);
 
+  useEffect(() => {
+    if (!keepRefusal.current) setRefusal(null);
+    keepRefusal.current = false;
+    read();
+  }, [read, version]);
+
   const add = useCallback(() => {
+    reader.current?.abort();
+    setChecking(false);
     setAdding(true);
     setError(null);
+    setRefusal(null);
     setNotice(null);
     publishStrategyBuilderEvidence(definitionId, evidenceId)
       .then((next) => {
@@ -72,17 +102,27 @@ export function StrategyBuilderHistoryPanel({ definitionId, evidenceId, recorded
         setPublication((current) => ({ ...next, facts: next.facts ?? current?.facts }));
         if (next.status === "Published") {
           setNotice(next.alreadyPublished ? "This backtest was already in strategy history." : "Added to strategy history.");
+          void onAdded?.();
+        } else {
+          setRefusal(next.error ?? "The backtest could not be added to strategy history.");
         }
       })
       .catch((cause: unknown) => {
-        if (mounted.current) setError(describeBuilderError(cause, "manage", "The backtest could not be added to strategy history."));
+        if (mounted.current) setRefusal(describeBuilderError(cause, "manage", "The backtest could not be added to strategy history."));
       })
       .finally(() => {
         if (!mounted.current) return;
         setAdding(false);
+        keepRefusal.current = true;
         onChecked();
       });
-  }, [definitionId, evidenceId, onChecked]);
+  }, [definitionId, evidenceId, onAdded, onChecked]);
+
+  const checkAgain = () => {
+    setRefusal(null);
+    setNotice(null);
+    read();
+  };
 
   const facts = publication?.facts ?? null;
   const published = publication?.status === "Published" && publication.runId ? publication.runId : null;
@@ -91,7 +131,12 @@ export function StrategyBuilderHistoryPanel({ definitionId, evidenceId, recorded
       <h5 className="text-sm font-semibold">Strategy history · backtest recorded {formatTimestamp(recordedAt)}</h5>
       {!publication && !error ? <p className="text-sm text-muted-foreground">Checking strategy history.</p> : null}
       {error ? <p role="alert" className="text-sm text-danger">{error}</p> : null}
-      {publication?.error ? <Callout tone="warning" title="This backtest cannot be added">{publication.error}</Callout> : null}
+      {publication?.error ? (
+        <Callout tone="warning" title="This backtest cannot be added">
+          {publication.error}
+          {facts?.reproduction === "Diverged" ? " If you have put the data back as it was, use Run again on its row." : null}
+        </Callout>
+      ) : refusal ? <Callout tone="warning" title="The last request to add it did not succeed">{refusal}</Callout> : null}
       {facts ? (
         <>
           <Callout tone="info" title="For history and comparison only">{facts.promotionNote}</Callout>
@@ -129,6 +174,10 @@ export function StrategyBuilderHistoryPanel({ definitionId, evidenceId, recorded
         <Button type="button" size="sm" busy={adding} busyLabel="Running the backtest again, then adding it"
           disabled={waitingReason !== null} disabledReason={waitingReason} onClick={add}>
           Add to strategy history
+        </Button>
+      ) : publication || error ? (
+        <Button type="button" size="sm" variant="outline" busy={checking} busyLabel="Checking strategy history" onClick={checkAgain}>
+          Check again
         </Button>
       ) : null}
     </section>
