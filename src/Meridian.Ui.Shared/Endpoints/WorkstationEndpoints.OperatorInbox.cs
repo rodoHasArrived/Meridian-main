@@ -65,6 +65,11 @@ public static partial class WorkstationEndpoints
             await AddBondStudyMonitorWorkItemsAsync(context, workItems, asOf).ConfigureAwait(false);
         }
 
+        if (EndpointAuthorization.HasPermission(context, UserPermission.ModifySecurityMaster))
+        {
+            await AddExerciseNoticeWorkItemsAsync(context, workItems, asOf).ConfigureAwait(false);
+        }
+
         var operatorInbox = context.RequestServices.GetService<IOperatorInboxService>();
         if (operatorInbox is not null && HasContributedInboxPermission(context))
         {
