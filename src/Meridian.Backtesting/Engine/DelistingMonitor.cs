@@ -10,10 +10,11 @@ namespace Meridian.Backtesting.Engine;
 /// run, and records every forced liquidation for the bias-disclosure report.
 /// </summary>
 internal sealed class DelistingMonitor(DelistingPolicy policy, decimal haircutPercent, int graceDays,
-    IReadOnlyCollection<string>? delistedSymbols = null)
+    IReadOnlyCollection<string>? delistedSymbols = null, IReadOnlyDictionary<string, DateOnly>? delistedDataEnds = null)
 {
     // Symbols recorded as delisted are liquidated when their data ends whatever the policy, so a
     // run that holds thin names through their gaps still closes a name that really stopped trading.
+    // A gap with data after it (delistedDataEnds) is not that end, so the position is held through it.
     private readonly HashSet<string> _delisted = new(delistedSymbols ?? [], StringComparer.OrdinalIgnoreCase);
     private readonly SortedSet<string> _heldStale = new(StringComparer.OrdinalIgnoreCase);
     private readonly decimal _haircutPercent = Math.Clamp(haircutPercent, 0m, 1m);
@@ -33,7 +34,7 @@ internal sealed class DelistingMonitor(DelistingPolicy policy, decimal haircutPe
 
     /// <summary>
     /// Symbols with an open position whose data went silent beyond the grace period and that the
-    /// policy kept open at a stale mark, in symbol order.
+    /// policy, or later data for a symbol recorded as delisted, kept open at a stale mark, in symbol order.
     /// </summary>
     public IReadOnlyCollection<string> HeldStaleSymbols => _heldStale;
 
@@ -112,7 +113,9 @@ internal sealed class DelistingMonitor(DelistingPolicy policy, decimal haircutPe
                     continue;
                 if (MissedSessions(lastDataDate, date) <= _graceDays)
                     continue;
-                if (policy != DelistingPolicy.LiquidateAtLastPrice && !_delisted.Contains(symbol))
+                var delisted = _delisted.Contains(symbol);
+                var dataResumes = delisted && delistedDataEnds?.GetValueOrDefault(symbol) > date;
+                if (dataResumes || (policy != DelistingPolicy.LiquidateAtLastPrice && !delisted))
                 {
                     _heldStale.Add(symbol);
                     continue;

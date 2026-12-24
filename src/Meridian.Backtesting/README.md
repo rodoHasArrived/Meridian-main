@@ -171,6 +171,7 @@ replay. An unavailable Security Master remains visible in the run's bias disclos
 - `WalkForward/` - `WalkForwardService`. Each training and test window replays
   `WarmupDays` of earlier history to the strategy first (default: `TrainingDays`; `0` starts
   cold), through `BacktestRequest.WarmupFrom` (backtesting-010).
+  `EmbargoDays` leaves unused days between training and test; warm-up still replays them.
 - `Plugins/` - `StrategyPluginLoader` for strategy plugins.
 - `Portfolio/BrokerFees/` - broker commission schedules ported from QuantConnect LEAN (Apache-2.0,
   modified; provenance in each file header) behind `IBrokerFeeSchedule`, plus
@@ -447,7 +448,8 @@ definition model) to the workstation:
   rules, rolling series, the trade ledger and dividend fields still read pre-split quantities and
   closes, so a 2:1 split would read as a 50% loss and fire false exits. The refusal names the
   symbol and date; run that window on adjusted prices or choose one that does not span the
-  change. A definition made only of base allocations (no rules, series, rebalances or halts)
+  change. A share-count change after the symbol's first replayed warm-up day is refused the same way, and so
+  is a warm-up whose stored actions cannot be read. A definition made only of base allocations (no rules, series, rebalances or halts)
   reads none of that state and still runs.
 - `StrategyBuilderJsonContext` is the API's wire format: camelCase, enums as strings, unknown
   request properties rejected. The endpoints use it for both directions instead of the host's
@@ -490,7 +492,9 @@ definition model) to the workstation:
     the rules see `warmupDays` calendar days of earlier history (default: the training length;
     `0` starts cold), so rolling series can signal from the first day. Nothing trades,
     is journaled or counts towards coverage during warm-up. Positions still start afresh in each
-    period. Training requires an observed day.
+    period. Training requires an observed day. `embargoDays` leaves that many calendar days unused
+    between each training period and its test. Warm-up still replays them, so set `warmupDays` no
+    longer than the embargo to keep training prices out of the test's indicators.
     The two objective means use matched periods. The current study and saved research share
     `StrategyBuilderWalkForwardDiagnostics`, including selected overrides, observed coverage,
     sealed dataset identity when applicable, and the result with each test omitted. See
@@ -791,7 +795,8 @@ accepted partial fills rather than charging each execution as a new order.
   data goes silent for more than `DelistingGraceDays` are force-liquidated at the last observed
   price adjusted by `DelistingHaircutPercent`, instead of being marked at a stale price forever.
   Every forced liquidation is recorded on the result. `BacktestRequest.DelistedSymbols` names
-  symbols recorded as delisted. They are liquidated on data end even under `Hold`, and the list
+  symbols recorded as delisted. They are liquidated on data end even under `Hold`, but held
+  through a gap that has later data inside the window, whatever the policy. The list
   is part of the realism fingerprint when given. Under `Hold`, a position kept open after its data
   ended is named in a `delisting-held` bias warning (`Engine/DelistingMonitor.cs`, backtesting-011).
   Strategy Builder runs hold thin names through gaps but pass the Security Master's inactive
@@ -888,7 +893,11 @@ analysis, not a new supported host sweep-launch workflow or promotion authorizat
   snapshot, cash flow or metric is recorded before `From`, so equity on `From` is the initial cash.
   The warm-up start is part of the realism fingerprint. Canonical corporate-action replay refuses
   it (`Engine/WarmupReplay.cs`). The composed strategy only advances its rolling series on
-  warm-up days.
+  warm-up days. Warm-up bars are screened for missing splits like the window's, but they cover no
+  session of the run. A stored split after a symbol's first warm-up bar adds a `warm-up-split`
+  warning, and stored actions that cannot be read add a caution. A run bound to a sealed working set verifies and reads its partitions from
+  the warm-up start. When the set starts later, the warm-up starts with the set and the `warm-up`
+  item becomes a caution that says so.
 - `BacktestRequest.MaxParticipationRate` caps per-bar participation for bar-midpoint and
   market-impact fills. It defaults to `0.10` (`BacktestDefaults.MaxParticipationRate`), so by default
   orders take at most 10% of a bar's traded volume. Set it to `0` to restore the historical

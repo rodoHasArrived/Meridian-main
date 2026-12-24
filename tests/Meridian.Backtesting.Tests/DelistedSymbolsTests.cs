@@ -69,11 +69,31 @@ public sealed class DelistedSymbolsTests : IDisposable
         Request().ToRealismDescriptor().ToCanonicalString().Should().NotContain("DelistedSymbols");
     }
 
+    [Fact]
+    public async Task RecordedDelisting_WithAGapMidHistory_IsHeldThroughIt_AndLiquidatedOnceItsDataEnds()
+    {
+        // Two weeks without data, then a week at a new price before the data really ends.
+        WriteWeekdayBars("GAPS", From, new DateOnly(2024, 1, 3));
+        WriteWeekdayBars("GAPS", new DateOnly(2024, 1, 15), new DateOnly(2024, 1, 17), price: 60m);
+        var strategy = new BuyAllOnFirstBar(10);
+
+        var result = await _engine.RunAsync(Request() with { Symbols = ["LIVE", "GAPS"], DelistedSymbols = ["GAPS"] }, strategy);
+
+        var liquidation = result.Fills.Should().ContainSingle(fill => fill.OrderId == Guid.Empty).Subject;
+        liquidation.Symbol.Should().Be("GAPS");
+        DateOnly.FromDateTime(liquidation.FilledAt.UtcDateTime).Should().Be(new DateOnly(2024, 1, 25), "six sessions after the last bar");
+        result.BiasDisclosure!.DelistingLiquidations.Should().ContainSingle().Which.LastDataDate.Should().Be(new DateOnly(2024, 1, 17));
+
+        // Knowing that data resumes keeps the position; it must not show the strategy the later price.
+        strategy.DayEndPrices["GAPS"].Where(static day => day.Date > new DateOnly(2024, 1, 3) && day.Date < new DateOnly(2024, 1, 15))
+            .Should().NotBeEmpty().And.OnlyContain(static day => day.Price == 50m);
+    }
+
     private BacktestRequest Request() => new(From, To, Symbols: ["LIVE", "GONE", "THIN"], DataRoot: _dataRoot,
         SlippageBasisPoints: 0m, CommissionKind: BacktestCommissionKind.Free, AdjustForCorporateActions: false,
         DelistingPolicy: DelistingPolicy.Hold);
 
-    private void WriteWeekdayBars(string symbol, DateOnly from, DateOnly through)
+    private void WriteWeekdayBars(string symbol, DateOnly from, DateOnly through, decimal price = 50m)
     {
         var directory = Path.Combine(_dataRoot, symbol);
         Directory.CreateDirectory(directory);
@@ -83,7 +103,7 @@ public sealed class DelistedSymbolsTests : IDisposable
         {
             if (date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday)
                 continue;
-            var bar = new HistoricalBar(symbol, date, 50m, 50m, 50m, 50m, 1_000_000, "test", sequence++, PriceBasis: HistoricalPriceBasis.Raw);
+            var bar = new HistoricalBar(symbol, date, price, price, price, price, 1_000_000, "test", sequence++, PriceBasis: HistoricalPriceBasis.Raw);
             var evt = MarketEvent.HistoricalBar(bar.ToTimestampUtc(), symbol, bar, "test", sequence);
             writer.WriteLine(JsonSerializer.Serialize(evt, MarketDataJsonContext.HighPerformanceOptions));
         }
@@ -93,6 +113,8 @@ public sealed class DelistedSymbolsTests : IDisposable
 file sealed class BuyAllOnFirstBar(long quantity) : IBacktestStrategy
 {
     private readonly HashSet<string> _bought = new(StringComparer.OrdinalIgnoreCase);
+
+    public Dictionary<string, List<(DateOnly Date, decimal? Price)>> DayEndPrices { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     public string Name => "BuyAllOnFirstBar";
 
@@ -108,6 +130,16 @@ file sealed class BuyAllOnFirstBar(long quantity) : IBacktestStrategy
 
     public void OnOrderBook(LOBSnapshot snapshot, IBacktestContext ctx) { }
     public void OnOrderFill(FillEvent fill, IBacktestContext ctx) { }
-    public void OnDayEnd(DateOnly date, IBacktestContext ctx) { }
+
+    public void OnDayEnd(DateOnly date, IBacktestContext ctx)
+    {
+        foreach (var symbol in _bought)
+        {
+            if (!DayEndPrices.TryGetValue(symbol, out var prices))
+                DayEndPrices.Add(symbol, prices = []);
+            prices.Add((date, ctx.GetLastPrice(symbol)));
+        }
+    }
+
     public void OnFinished(IBacktestContext ctx) { }
 }

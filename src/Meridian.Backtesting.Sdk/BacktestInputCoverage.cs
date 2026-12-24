@@ -16,6 +16,10 @@ public sealed record BacktestInputCoverage(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<BacktestSourceCount>? SourceMix { get; init; }
 
+    /// <summary>The part of <see cref="SourceMix"/> replayed as warm-up before the window. Run-local.</summary>
+    [JsonIgnore]
+    public IReadOnlyList<BacktestSourceCount> WarmupSourceMix { get; init; } = [];
+
     /// <summary>Instruments with stored bars the replay left out because they are not daily. Run-local.</summary>
     [JsonIgnore]
     public IReadOnlyList<string> NonDailyBarSymbols { get; init; } = [];
