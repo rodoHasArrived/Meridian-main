@@ -16,14 +16,15 @@
       AutomationProperties.Name="Trading Workspace"
       AutomationProperties.AutomationId="TradingWorkspaceShellPage">
 
-    <Grid Margin="20"
+    <controls:WorkspacePageScrollViewer>
+    <controls:WorkspacePageGrid Margin="20"
           AutomationProperties.AutomationId="WorkspaceHomeTradingTerminalTemplate">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
-            <RowDefinition Height="*" />
+            <RowDefinition Height="*" MinHeight="280" />
+            <RowDefinition Height="*" MinHeight="280" />
         </Grid.RowDefinitions>
 
         <views:WorkspaceShellContextStripControl x:Name="ContextStrip"
@@ -818,5 +819,6 @@
                                           PaneDropRequested="OnPaneDropRequested"
                                           AutomationProperties.Name="Trading Dock Manager" />
         </Border>
-    </Grid>
+    </controls:WorkspacePageGrid>
+    </controls:WorkspacePageScrollViewer>
 </views:TradingWorkspaceShellPageBase>

@@ -55,14 +55,15 @@
 
     </Page.Resources>
 
-    <Grid Margin="20"
+    <controls:WorkspacePageScrollViewer>
+    <controls:WorkspacePageGrid Margin="20"
           AutomationProperties.AutomationId="WorkspaceHomeAccountingCockpitTemplate">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
+            <RowDefinition Height="*" MinHeight="400" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
@@ -92,7 +93,7 @@
                     </Grid.ColumnDefinitions>
 
                     <StackPanel Grid.Column="0">
-                        <StackPanel Orientation="Horizontal">
+                        <DockPanel>
                             <Border Width="44"
                                     Height="44"
                                     CornerRadius="14"
@@ -108,12 +109,13 @@
                             </Border>
                             <StackPanel Margin="12,0,0,0">
                                 <TextBlock Text="Accounting Workspace"
+                                           TextWrapping="Wrap"
                                            Style="{StaticResource PageTitleStyle}" />
                                 <TextBlock Text="See what is blocking the close, who owns it, and the next action."
                                            Style="{StaticResource CardDescriptionStyle}"
                                            TextWrapping="Wrap" />
                             </StackPanel>
-                        </StackPanel>
+                        </DockPanel>
 
                         <Border Margin="0,18,0,0"
                                 Padding="14,12"
@@ -768,5 +770,6 @@
                                                  Grid.Row="5"
                                                  Margin="0,8,0,0"
                                                  IsCompact="True" />
-    </Grid>
+    </controls:WorkspacePageGrid>
+    </controls:WorkspacePageScrollViewer>
 </views:AccountingWorkspaceShellPageBase>

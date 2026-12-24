@@ -13,8 +13,8 @@
 
     <Grid Background="{DynamicResource ShellWindowBackgroundBrush}">
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*" />
-            <ColumnDefinition Width="350" />
+            <ColumnDefinition Width="1.6*" />
+            <ColumnDefinition Width="*" MaxWidth="350" />
         </Grid.ColumnDefinitions>
 
         <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Padding="28,20,12,32">
@@ -53,7 +53,7 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0">
-                            <StackPanel Orientation="Horizontal">
+                            <DockPanel>
                                 <TextBlock Text="{StaticResource IconData}"
                                            FontFamily="{StaticResource SymbolThemeFontFamily}"
                                            FontSize="18"
@@ -61,8 +61,9 @@
                                            VerticalAlignment="Center" />
                                 <TextBlock Text="Demo / Sample Mode"
                                            Style="{StaticResource CardHeaderStyle}"
+                                           TextWrapping="Wrap"
                                            Margin="8,0,0,0" />
-                            </StackPanel>
+                            </DockPanel>
                             <TextBlock Text="{Binding DemoModeStatusText}"
                                        Margin="0,8,0,0"
                                        Foreground="{StaticResource ConsoleTextSecondaryBrush}"
@@ -119,6 +120,7 @@
                                                     <StackPanel Grid.Column="0" Margin="0,0,16,0">
                                                         <TextBlock Text="{Binding DisplayName}"
                                                                    FontWeight="SemiBold"
+                                                                   TextWrapping="Wrap"
                                                                    Foreground="{StaticResource ConsoleTextPrimaryBrush}" />
                                                         <TextBlock Text="{Binding Description}"
                                                                    Foreground="{StaticResource ConsoleTextSecondaryBrush}"
@@ -126,6 +128,7 @@
                                                                    FontSize="12"
                                                                    Margin="0,3,0,0" />
                                                         <TextBlock Text="{Binding CapabilityKey}"
+                                                                   TextWrapping="Wrap"
                                                                    Foreground="{StaticResource ConsoleTextMutedBrush}"
                                                                    FontFamily="{DynamicResource MeridianDataFontFamily}"
                                                                    FontSize="11"

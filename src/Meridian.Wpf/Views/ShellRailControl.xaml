@@ -357,15 +357,16 @@
                                     Command="{Binding ShowCommandPaletteCommand}"
                                     AutomationProperties.AutomationId="RecentPagesEmptyActionButton"
                                     AutomationProperties.Name="Open Command Palette From Recent Empty State">
-                                <StackPanel Orientation="Horizontal">
+                                <DockPanel>
                                     <TextBlock Text="{StaticResource IconSearch}"
                                                FontFamily="{StaticResource SymbolThemeFontFamily}"
                                                FontSize="12"
                                                VerticalAlignment="Center" />
                                     <TextBlock Text="Open Command Palette"
+                                               TextWrapping="Wrap"
                                                Margin="8,0,0,0"
                                                VerticalAlignment="Center" />
-                                </StackPanel>
+                                </DockPanel>
                             </Button>
                         </StackPanel>
                     </Border>

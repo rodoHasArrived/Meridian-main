@@ -182,7 +182,7 @@ internal sealed class RunMatUiAutomationFacade : IDisposable
             var dictionaries = System.Windows.Application.Current!.Resources.MergedDictionaries;
             dictionaries.Add(new ResourceDictionary
             {
-                Source = new Uri("pack://application:,,,/MaterialDesignThemes.Wpf;component/Themes/MaterialDesignTheme.Dark.xaml", UriKind.Absolute)
+                Source = new Uri("pack://application:,,,/MaterialDesignThemes.Wpf;component/Themes/MaterialDesignTheme.Light.xaml", UriKind.Absolute)
             });
             dictionaries.Add(new ResourceDictionary
             {
