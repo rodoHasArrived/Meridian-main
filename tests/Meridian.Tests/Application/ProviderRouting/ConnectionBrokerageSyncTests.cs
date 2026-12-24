@@ -12,6 +12,7 @@ using Meridian.Execution.Sdk;
 using Meridian.Infrastructure.Adapters.Alpaca;
 using Meridian.PortfolioRecords.FundAccounts;
 using Meridian.ProviderSdk;
+using Meridian.Strategies.Services;
 using Meridian.Tests.TestHelpers;
 using Meridian.Tests.Ui;
 using Meridian.Ui.Shared.Services;
