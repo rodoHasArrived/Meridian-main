@@ -125,6 +125,13 @@ public sealed record OrderRequest
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public OrderMarketReference? DecisionReference { get; init; }
+
+    /// <summary>
+    /// The strategy decision that placed this order. Only a strategy run records it; an operator
+    /// ticket that supplies one is refused. Null means the order is not attributed to a decision.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public StrategyDecision? StrategyDecision { get; init; }
 }
 
 /// <summary>Which part of the market event a strategy run was handling gave its decision price.</summary>

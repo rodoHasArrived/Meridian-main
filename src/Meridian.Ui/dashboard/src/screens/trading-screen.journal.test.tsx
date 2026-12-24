@@ -116,4 +116,20 @@ describe("ExecutionJournalPanel", () => {
     expect(screen.queryByText("Refused AAPL attempt")).not.toBeInTheDocument();
     expect(getJournalOrder).not.toHaveBeenCalled();
   });
+
+  it("shows the strategy decision behind an order and says when there is none", async () => {
+    vi.mocked(getJournal).mockResolvedValue([{
+      ...fill,
+      strategyDecision: {
+        decisionId: "sd1-abc", runId: "run-1", activationId: "a", sequence: 3, trigger: "trade", triggeredAt: recordedAt, triggerSymbol: "QQQ",
+        data: { source: "synthetic", sequence: 41, contentSha256: "d".repeat(64) },
+      },
+    }, refusal]);
+    render(<ExecutionJournalPanel accountId={accountId} />);
+    const spy = await screen.findByRole("row", { name: /reused SPY/i });
+    fireEvent.click(within(spy).getByRole("button"));
+    expect(screen.getByText(/Strategy decision: trade in QQQ .*data from synthetic, content dddddddddddd · sd1-abc/)).toBeVisible();
+    fireEvent.click(within(screen.getByRole("row", { name: /reused AAPL/i })).getByRole("button"));
+    expect(screen.getByText("Strategy decision: Unattributed")).toBeVisible();
+  });
 });

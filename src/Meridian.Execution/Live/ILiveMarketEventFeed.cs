@@ -10,7 +10,14 @@ namespace Meridian.Execution.Live;
 public sealed record LiveMarketEvent(
     DateTimeOffset Timestamp,
     string Symbol,
-    MarketEventPayload Payload);
+    MarketEventPayload Payload)
+{
+    /// <summary>The provider that supplied the event, when known.</summary>
+    public string? Source { get; init; }
+
+    /// <summary>The event's sequence number; zero when there is none.</summary>
+    public long Sequence { get; init; }
+}
 
 /// <summary>
 /// In-process subscription surface for the live market event stream. The hosted app

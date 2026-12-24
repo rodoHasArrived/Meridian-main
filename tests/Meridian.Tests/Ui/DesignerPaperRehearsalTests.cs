@@ -174,6 +174,9 @@ public sealed class DesignerPaperRehearsalTests
                 authority.PaperSessionId
             }));
         }
+        var decision = ExecutionSdk.StrategyDecision.Create(runId, Guid.NewGuid(), 1,
+            ExecutionSdk.StrategyDecisionTriggers.Trade, DateTimeOffset.UtcNow) with
+        { Data = new ExecutionSdk.StrategyDecisionData("synthetic", 7, new string('d', 64)) };
         var intent = new ExecutionSdk.OrderIntent(Guid.NewGuid(), Tenant, Company, AccountId, "live-trading-engine",
             new ExecutionSdk.OrderRequest
             {
@@ -184,8 +187,11 @@ public sealed class DesignerPaperRehearsalTests
                 Side = ExecutionSdk.OrderSide.Buy,
                 Quantity = 10m,
                 Type = ExecutionSdk.OrderType.Market,
-                TimeInForce = ExecutionSdk.TimeInForce.Day
+                TimeInForce = ExecutionSdk.TimeInForce.Day,
+                StrategyDecision = decision
             }, authority);
+        // An intent retained before decisions were recorded must still hash to the same input.
+        JsonSerializer.Serialize(intent.Terms with { StrategyDecision = null }).Should().NotContain("StrategyDecision");
         var cache = new LiveCache();
         cache.RecordTrade(Symbol, new Trade(DateTimeOffset.UtcNow, Symbol, 102m, 1000, AggressorSide.Buy, 1));
         var options = new OrderManagementSystemOptions
@@ -220,7 +226,9 @@ public sealed class DesignerPaperRehearsalTests
         }, ct);
         conflict.IntentStatus.Should().Be(ExecutionSdk.OrderIntentStatus.Conflict);
         var claims = await history.ReadAsync(new OperationalCaseHistoryQuery { CaseType = "paper-order-intent" }, ct);
-        claims.Should().ContainSingle(record => record.EventType == "IntentClaimed");
+        var claim = claims.Should().ContainSingle(record => record.EventType == "IntentClaimed").Subject;
+        claim.Data["decisionId"].Should().Be(decision.DecisionId);
+        claim.Data["decisionDataSha256"].Should().Be(new string('d', 64));
         sessions.GetSession(session.SessionId)!.FillCount.Should().Be(1);
         sessions.GetSession(session.SessionId)!.Portfolio!.Cash.Should().Be(100_000m - 10m * 102m - 1m);
     }

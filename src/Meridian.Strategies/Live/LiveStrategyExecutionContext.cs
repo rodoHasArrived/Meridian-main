@@ -14,7 +14,7 @@ namespace Meridian.Strategies.Live;
 /// mirroring the backtest engine's collect-then-route loop; they are then routed through the
 /// governed order management system rather than filled locally.
 /// </summary>
-public sealed class LiveStrategyExecutionContext : IBacktestContext, IExecutionContext
+public sealed partial class LiveStrategyExecutionContext : IBacktestContext, IExecutionContext
 {
     private readonly ILiveFeedAdapter _feed;
     private readonly IPortfolioState _portfolio;
@@ -325,6 +325,7 @@ public sealed class LiveStrategyExecutionContext : IBacktestContext, IExecutionC
             {
                 _pendingOrders.RemoveAt(queuedIndex);
                 _decisionReferences.Remove(orderId);
+                _orderDecisions.Remove(orderId);
 
                 // This cancellation is already terminal and produces no execution report, so a
                 // strategy tracking the order would never hear about it. Recorded here so the run
@@ -555,6 +556,8 @@ public sealed class LiveStrategyExecutionContext : IBacktestContext, IExecutionC
             // an older price from the feed cache would be a guess about the decision.
             if (_eventInHand is { } inHand && string.Equals(inHand.Symbol, order.Symbol, StringComparison.OrdinalIgnoreCase))
                 _decisionReferences[order.OrderId] = inHand.Reference;
+            if (CurrentDecision() is { } decision)
+                _orderDecisions[order.OrderId] = decision;
         }
 
         return order.OrderId;

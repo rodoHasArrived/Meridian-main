@@ -109,6 +109,7 @@ internal sealed class LiveStrategyRunSession
         _auditTrail = auditTrail;
         _logger = logger;
         _useSynchronousFillFallback = useSynchronousFillFallback;
+        context.DecisionRunId = run.RunId;
         _paperOrders = paperOrders;
         _ledgerJournals = ledgerJournals;
         // A run observing a scoped accounting account (a paper run with a fund account, including
@@ -331,6 +332,7 @@ internal sealed class LiveStrategyRunSession
                 }
                 ct.ThrowIfCancellationRequested();
                 _strategyStartAttempted = true;
+                _context.BeginDecision(ExecutionSdk.StrategyDecisionTriggers.Start, _context.CurrentTime);
                 try
                 {
                     await _strategy.StartAsync(_context, ct).ConfigureAwait(false);
@@ -349,6 +351,7 @@ internal sealed class LiveStrategyRunSession
                         $"Strategy '{_run.StrategyId}' returned from StartAsync with state '{_strategy.Status}'; activation requires Running.");
                 }
                 _strategy.Initialize(_context);
+                _context.EndDecision();
                 var recovering = _run.LastLifecycleEvent is StrategyRunLifecycleEventType.Activated or
                     StrategyRunLifecycleEventType.Recovered or StrategyRunLifecycleEventType.Resumed or
                     StrategyRunLifecycleEventType.Suspended;
@@ -382,6 +385,11 @@ internal sealed class LiveStrategyRunSession
         {
             _logger.LogError(ex, "Live session for run {RunId} failed.", _run.RunId);
             faulted = ex;
+        }
+        finally
+        {
+            // A start that threw leaves its call open; nothing placed during cleanup belongs to it.
+            _context.EndDecision();
         }
 
         // Finalization sits outside the execution catch: a persistence failure must never
@@ -567,6 +575,7 @@ internal sealed class LiveStrategyRunSession
         }
 
         _context.BeginMarketEvent(evt.Symbol, evt.Timestamp, evt.Payload);
+        _context.BeginMarketEventDecision(evt);
         try
         {
             switch (evt.Payload)
@@ -590,6 +599,7 @@ internal sealed class LiveStrategyRunSession
         finally
         {
             _context.EndMarketEvent();
+            _context.EndDecision();
         }
 
         await RouteQueuedOrdersAsync(ct).ConfigureAwait(false);
@@ -599,7 +609,15 @@ internal sealed class LiveStrategyRunSession
     {
         if (_strategy.Status == StrategyStatus.Running)
         {
-            _strategy.OnDayEnd(date, _context);
+            _context.BeginDecision(ExecutionSdk.StrategyDecisionTriggers.DayEnd, _context.CurrentTime);
+            try
+            {
+                _strategy.OnDayEnd(date, _context);
+            }
+            finally
+            {
+                _context.EndDecision();
+            }
         }
 
         SyncRunFinancing();
@@ -891,7 +909,15 @@ internal sealed class LiveStrategyRunSession
                 _journal?.PostFill(fill.FillId, order.OrderId, report, valueFactor);
                 if (_strategy.Status != StrategyStatus.Stopped)
                 {
-                    _strategy.OnOrderFill(fill, _context);
+                    _context.BeginDecision(ExecutionSdk.StrategyDecisionTriggers.OrderFill, report.Timestamp, report.Symbol);
+                    try
+                    {
+                        _strategy.OnOrderFill(fill, _context);
+                    }
+                    finally
+                    {
+                        _context.EndDecision();
+                    }
                 }
             }
         }
@@ -982,6 +1008,7 @@ internal sealed class LiveStrategyRunSession
             return;
         }
 
+        _context.BeginDecision(ExecutionSdk.StrategyDecisionTriggers.OrderTerminated, _context.CurrentTime);
         try
         {
             observer.OnOrderTerminated(orderId, outcome);
@@ -994,6 +1021,10 @@ internal sealed class LiveStrategyRunSession
                 ex,
                 "Run {RunId} strategy faulted handling the terminal outcome {Outcome} for order {OrderId}.",
                 _run.RunId, outcome, orderId);
+        }
+        finally
+        {
+            _context.EndDecision();
         }
     }
 
@@ -1224,7 +1255,8 @@ internal sealed class LiveStrategyRunSession
             ["runId"] = _run.RunId,
             ["correlationId"] = _run.RunId
         },
-        DecisionReference = _context.TakeDecisionReference(order.OrderId)
+        DecisionReference = _context.TakeDecisionReference(order.OrderId),
+        StrategyDecision = _context.TakeDecision(order.OrderId)
     };
 
     private async Task<VerifiedOperationOutcome?> FinishAsync(Exception? faulted)
