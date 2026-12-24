@@ -1230,6 +1230,14 @@ public sealed partial class PlaidWorkstationServiceTests
         public string TransferStatus { get; set; } = "pending";
         public Func<PlaidTransferObservation, PlaidTransferObservation>? TransferObservation { get; set; }
 
+        /// <summary>The transfer Plaid holds for the authorization, or null when Plaid does not find one.</summary>
+        public string? TransferForAuthorization { get; set; }
+
+        public Task<PlaidTransferObservation> GetTransferByAuthorizationAsync(PlaidClientCredentials credentials, string authorizationId, CancellationToken ct = default)
+            => TransferForAuthorization is { } id && authorizationId == "auth-1"
+                ? GetTransferAsync(credentials, id, ct)
+                : Task.FromException<PlaidTransferObservation>(new HttpRequestException("Synthetic: not found."));
+
         public Task<PlaidTransferObservation> GetTransferAsync(PlaidClientCredentials credentials, string transferId, CancellationToken ct = default)
         {
             TransferReads++;
