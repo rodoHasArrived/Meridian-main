@@ -5,19 +5,21 @@ using Meridian.Contracts.Workstation;
 namespace Meridian.Strategies.Services;
 
 /// <summary>
-/// The server's posting terms for the open item a deposit settles. They replace the ordinary adjustment
+/// The server's posting terms for the open item a deposit or payment settles. They replace the ordinary adjustment
 /// terms, so the journal passes the same controls as any other settlement of that item.
+/// A term the item does not decide is null and keeps the reviewed value.
 /// </summary>
 public sealed record BankSettlementTerms(
-    string PeriodId,
-    string EntityId,
+    string? PeriodId,
+    string? EntityId,
     ManualJournalEntryTypeDto EntryType,
-    TreasuryLedgerContextDto TreasuryContext,
-    LedgerDimensionSetDto Dimensions,
-    string OffsetFinancialAccountId,
+    TreasuryLedgerContextDto? TreasuryContext,
+    LedgerDimensionSetDto? Dimensions,
+    string? OffsetFinancialAccountId,
     string Description)
 {
     public string? PrivateCapitalAuthorityJson { get; init; }
+    public BankPayableSource? Payable { get; init; }
 }
 
 /// <summary>Resolves the chosen item again from its own records and retains the bank evidence for it.</summary>
@@ -33,7 +35,7 @@ public sealed partial class ReconciliationBreakAdjustmentService
             return string.IsNullOrWhiteSpace(settlementId) ? null
                 : throw new ReconciliationBreakAdjustmentConflictException("This bank movement does not settle another item.");
         return options.SingleOrDefault(option => option.Id == settlementId?.Trim() && option.OffsetAccountPath == offset)
-            ?? throw new ReconciliationBreakAdjustmentConflictException("Select one of the open items this deposit can settle.");
+            ?? throw new ReconciliationBreakAdjustmentConflictException("Select one of the open items this bank movement can settle.");
     }
 
     private async Task<ManualJournalEntryDraftDto> ApplySettlementAsync(ManualJournalEntryDraftDto draft, ReconciliationBreakQueueItem item,
@@ -46,14 +48,15 @@ public sealed partial class ReconciliationBreakAdjustmentService
         return draft with
         {
             EntryType = terms.EntryType,
-            PeriodId = terms.PeriodId,
-            EntityId = terms.EntityId,
+            PeriodId = terms.PeriodId ?? draft.PeriodId,
+            EntityId = terms.EntityId ?? draft.EntityId,
             Memo = memo,
-            TreasuryContext = terms.TreasuryContext,
+            TreasuryContext = terms.TreasuryContext ?? draft.TreasuryContext,
+            BankMovement = movement with { Payable = terms.Payable },
             PrivateCapitalAuthorityJson = terms.PrivateCapitalAuthorityJson,
             Lines = draft.Lines.Select(line => line with
             {
-                EntityId = terms.EntityId,
+                EntityId = terms.EntityId ?? line.EntityId,
                 Description = memo,
                 Dimensions = terms.Dimensions,
                 LedgerAccountFinancialAccountId = line.LedgerAccountFinancialAccountId ?? terms.OffsetFinancialAccountId

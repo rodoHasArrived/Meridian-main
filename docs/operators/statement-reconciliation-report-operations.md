@@ -187,7 +187,7 @@ flowchart LR
 | [Recover](#recover-a-retained-bank-statement) | **Load bank statement history**; `GET /api/workstation/data/uploads/bank-statements/{accountId}/publications` and its `/{runId}/retry` route | A retry against the retained plan, file bytes and mapping, after rechecking account ownership and binding | A newer mapping or a fresh provider read |
 | [Compare](#reconcile-bank-activity-to-the-ledger) | **Accounting → Reconciliation** statement run | Matches to posted activity in the exact account, currency, book and period, and the breaks that remain | Missing ledger entries. The bank feed never adds cash to a journal |
 | [Classify](#review-a-proposed-bank-category) | Case detail, **Bank activity at reconciliation** | A suggested category, its rule and an explanation | A booking, approval or resolution |
-| [Suggest a journal](#review-a-missing-bank-fee-or-interest-entry) | Case detail, **Suggested bank journal** | A balanced two-line proposal for a verified, uniquely identified fee, interest, [transfer](#record-a-transfer-between-two-of-the-funds-accounts) or [capital-call deposit](#link-a-deposit-to-a-capital-call) movement. **Save linked draft** records it as a draft journal linked to the case | A posting or a cleared case. Submission, approval and posting stay in the journal workflow |
+| [Suggest a journal](#review-a-missing-bank-fee-or-interest-entry) | Case detail, **Suggested bank journal** | A balanced two-line proposal for a verified, uniquely identified fee, interest, [transfer](#record-a-transfer-between-two-of-the-funds-accounts) , [capital-call deposit](#link-a-deposit-to-a-capital-call) or [accrual payment](#link-a-payment-to-an-accrual) movement. **Save linked draft** records it as a draft journal linked to the case | A posting or a cleared case. Submission, approval and posting stay in the journal workflow |
 | [Resume](#resume-a-bank-comparison-after-a-correction) | **Resume statement report** | A new comparison against the same receipt when evidence changed, or reuse of the existing run | Closure of casework from earlier comparisons |
 
 Bank statement import, history and retry require `AdminMaintenance` or `ManageDirectLending`.
@@ -365,7 +365,7 @@ submission. If the bank terms are wrong, reject the draft.
 Submit, approve and post the draft in **Journal Entries**. The case stays open
 and cannot be resolved until the journal is posted or rejected. After posting,
 resume the statement report. The new comparison can match the entry by its bank
-transaction ID. Dividends, payments and other deposits still need manual
+transaction ID. Dividends, loan payments and other deposits still need manual
 review. The Windows workstation shows the proposal but cannot save it.
 
 ### Record a transfer between two of the fund's accounts
@@ -440,6 +440,35 @@ are separate, record the second one the same way as the first.
 If the call and the deposit fall in different accounting periods, or one deposit
 covers several investors, record it manually. A posted funding journal cannot
 yet be reversed, so check the investor before approving.
+
+### Link a payment to an accrual
+
+A payment shows that cash left, not why. The case suggests a journal only when a
+posted accrual can explain it, and you choose the accrual. The entry clears the
+liability, so the expense is not recorded twice.
+
+The proposal lists each accrual when all of these are true:
+
+- The statement and the independent bank feed agree on the payment, and the
+  bank's own code says it is a payment, direct debit or check.
+- The accrual is posted on this ledger book, dated on or before the booking date,
+  to **Accrued Expenses Payable**, **Management Fee Payable** or **Performance Fee
+  Payable**. It can be in an earlier accounting period.
+- At least the payment amount is still unpaid.
+- The chart has one cash account and one account for each payable listed.
+
+Compare the payee and reference on the statement with the accrual. Select it under
+**Accrued payable**, even if only one is listed, enter an **Adjustment rationale**
+and select **Save linked draft**. A smaller payment leaves the rest open.
+
+The unpaid amount comes from posted journals: the accrual, its linked payments and
+any reversals. A payment journal that names no accrual, such as one entered by
+hand, reduces the oldest accrual on that account first. Posting checks the unpaid
+amount again and refuses to pay more than is owed. If a draft can no longer be
+posted for that reason, reject it and review the case.
+
+Record a payment by hand if it covers several accruals, has no accrual, or pays a
+loan, tax, commission, distribution or redemption.
 
 ### Resume a bank comparison after a correction
 

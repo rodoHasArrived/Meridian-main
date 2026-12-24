@@ -23,8 +23,7 @@ public sealed partial class ManualJournalEntryWorkbenchService
         if (draft.BankMovement is not { } movement)
             return;
         // These checks stop a second posting. A posted entry must not lose its status to a later one.
-        if (draft.Status is not (ManualJournalEntryStatusDto.Posted or ManualJournalEntryStatusDto.CloseLocked
-            or ManualJournalEntryStatusDto.Reversed or ManualJournalEntryStatusDto.Rebooked))
+        if (!IsPosted(draft))
         {
             // A rejected draft can be edited back to life after a later case recorded the same movement.
             var bookDrafts = await _draftStore.ListAsync(NormalizeFundProfileId(draft.FundProfileId), draft.LedgerBookId, ct,
@@ -38,9 +37,30 @@ public sealed partial class ManualJournalEntryWorkbenchService
                 foreach (var side in movement.Sides)
                     await ValidateBankMovementIsNotPostedAsync(draft, side, accountName(side.CashAccountPath), issues, ct).ConfigureAwait(false);
         }
+        if (movement.Payable is { } payable && !IsPosted(draft))
+            await ValidatePayableAsync(draft, movement, payable, accountName(payable.AccountPath), issues, ct).ConfigureAwait(false);
         if (movement.FindDifference(draft) is { } difference)
             issues.Add(Issue("manual-je.bank-movement-changed", AccountingConfigurationValidationSeverityDto.Critical,
                 difference, "bankMovement", "Restore the retained bank terms, or reject this draft and review the case."));
+    }
+
+    private static bool IsPosted(ManualJournalEntryDraftDto draft) => draft.Status is ManualJournalEntryStatusDto.Posted
+        or ManualJournalEntryStatusDto.CloseLocked or ManualJournalEntryStatusDto.Reversed or ManualJournalEntryStatusDto.Rebooked;
+
+    // Posting repeats this inside its own transaction; here it reaches the reviewer before approval.
+    private async Task ValidatePayableAsync(ManualJournalEntryDraftDto draft, BankMovementJournalSource movement, BankPayableSource payable,
+        string? accountName, List<AccountingConfigurationValidationIssueDto> issues, CancellationToken ct)
+    {
+        if (_journalStore is null || draft.LedgerBookId is not { } bookId || !decimal.TryParse(movement.SignedAmount,
+                NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var signed))
+            return;
+        var open = (await BankJournalReviewAdapter.ReadOpenPayablesAsync(_journalStore, bookId, ct, draft.JournalEntryId).ConfigureAwait(false))
+            .SingleOrDefault(row => row.JournalEntryId == payable.AccrualJournalEntryId && row.Account.Name == accountName &&
+                row.Account.FinancialAccountId == payable.FinancialAccountId);
+        if (open is null || open.OpenAmount < -signed)
+            issues.Add(Issue("manual-je.bank-payable-changed", AccountingConfigurationValidationSeverityDto.Critical,
+                $"Accrual {payable.AccrualJournalEntryId:D} has {open?.OpenAmount ?? 0m:0.##########} left to pay, which does not cover this payment.",
+                "bankMovement", "Review the accrual and its other payments, or reject this draft and review the case."));
     }
 
     // The cash can also reach the ledger outside this workbench, or as an ordinary journal, after the
@@ -180,6 +200,7 @@ public sealed partial class ManualJournalEntryWorkbenchService
         AddMetadataTag(tags, "bankMovement.proposalFingerprint", movement.ProposalFingerprint);
         AddMetadataTag(tags, "settlementDate", movement.ValueDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
         AddMetadataTag(tags, BankMovementJournalSource.TransactionTypeTag, movement.TransactionType);
+        AddMetadataTag(tags, PayableSettlements.AccrualTag, movement.Payable?.AccrualJournalEntryId.ToString("D"));
         if (movement.Counterpart is not { } other)
             return;
         void AddOther(string name, string? value) =>

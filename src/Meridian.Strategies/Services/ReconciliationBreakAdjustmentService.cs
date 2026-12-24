@@ -86,7 +86,7 @@ public sealed partial class ReconciliationBreakAdjustmentService
     /// Re-derives the bank journal proposal from current evidence. Bank cases cannot be drafted without it.
     /// </param>
     /// <param name="prepareSettlement">
-    /// Supplies the posting terms of the open item a deposit settles. Deposits cannot be drafted without it.
+    /// Supplies the posting terms of the open item a deposit or payment settles. Neither can be drafted without it.
     /// </param>
     public ReconciliationBreakAdjustmentService(
         IReconciliationBreakQueueRepository breaks,

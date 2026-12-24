@@ -305,9 +305,9 @@ public sealed partial class BankJournalDraftTests : IDisposable
             var scope = new ReconciliationBreakQueueScope("tenant", "company");
             var queue = new FileReconciliationBreakQueueRepository(root, NullLogger<FileReconciliationBreakQueueRepository>.Instance);
             (await queue.CreateIfMissingAsync(scope, h.Item)).Should().BeTrue();
-            h.UseQueue(queue);
             var posted = new List<LedgerJournalEntryRecord>();
             var journals = JournalStore(h, posted);
+            h.UseQueue(queue, journals);
             var drafts = new InMemoryManualJournalEntryDraftStore();
             var accounts = Substitute.For<IAccountQueryService>();
             accounts.GetAccountAsync(h.Bank.AccountId, Arg.Any<CancellationToken>()).Returns(new AccountSummaryDto(h.Bank.AccountId,

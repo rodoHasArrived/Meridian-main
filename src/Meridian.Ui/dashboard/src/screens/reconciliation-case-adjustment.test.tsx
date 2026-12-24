@@ -102,6 +102,22 @@ describe("case adjusting journal", () => {
       debitAccountPath: "Assets:Cash", creditAccountPath: "Assets:Calls A", settlementId: "a", proposalFingerprint: "proposal" }));
   });
 
+  it("saves a payment only against the accrual the reviewer selects", async () => {
+    const user = userEvent.setup();
+    vi.mocked(prepareReconciliationAdjustment).mockReset().mockResolvedValue({ break: { ...item, version: 8 }, draftAlreadyExisted: false,
+      draft: { reconciliationBreakId: "cash:1", fundProfileId: "fund-1", ledgerBookId: "book-1" } as ManualJournalEntryDraft });
+    const payment = { ...proposal, category: "Payment", offsetAccountPaths: ["Liabilities:Accrued"], settlements: [{ kind: "Payable", id: "payable:1",
+      reference: "Audit fee April", party: "Accrued Expenses Payable", dueDate: "2026-04-30", openAmount: "100", offsetAccountPath: "Liabilities:Accrued" }] };
+    render(<CaseAdjustment item={{ ...item, bankProposal: payment }} onUpdated={vi.fn()} disabled={false} />);
+    await user.type(screen.getByLabelText("Adjustment rationale"), "Invoice");
+    expect(screen.getByRole("button", { name: "Save linked draft" })).toBeDisabled();
+    expect(screen.getByText(/records no new expense/)).toBeVisible();
+    await user.selectOptions(screen.getByLabelText("Accrued payable"), screen.getByRole("option", { name: /Audit fee April · .* · accrued .* open/ }));
+    await user.click(screen.getByRole("button", { name: "Save linked draft" }));
+    expect(prepareReconciliationAdjustment).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      debitAccountPath: "Liabilities:Accrued", creditAccountPath: "Assets:Cash", settlementId: "payable:1" }));
+  });
+
   it("links a transfer journal's other case", () => {
     render(<MemoryRouter><CaseAdjustment onUpdated={vi.fn()} disabled={false} item={{ ...item, adjustmentReview: { journalEntryId: "journal",
       status: "Draft", lines: [], currency: "USD", projectedCashResidual: "0", transferBreakId: "cash:2" } }} /></MemoryRouter>);

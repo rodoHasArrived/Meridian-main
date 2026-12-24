@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Meridian.Contracts.Api;
+using Meridian.Contracts.Reconciliation;
 using Meridian.Contracts.Workstation;
 using Meridian.FinancialOperations.Reconciliation;
 using Meridian.Identity.Auth;
@@ -42,7 +43,7 @@ public static partial class WorkstationEndpoints
                 context.RequestServices.GetService<BankJournalReviewAdapter>() is { } proposals)
             {
                 bank = await proposals.ReviewAsync(detail, context.RequestAborted).ConfigureAwait(false);
-                if (bank.Proposal?.Settlements is not null && !HasSettlementAccess(context))
+                if (bank.Proposal?.Settlements?.All(option => BankSettlementOption.IsPayable(option.Id)) == false && !HasSettlementAccess(context))
                     bank = BankJournalReview.Block("Capital-call access is required to link this deposit.");
             }
             var reason = !permitted
@@ -65,7 +66,7 @@ public static partial class WorkstationEndpoints
         {
             if (!CanMutateReconciliationBreakQueue(context) || !HasAdjustmentAccess(context))
                 return EndpointHelpers.Forbidden();
-            if (!string.IsNullOrWhiteSpace(request.SettlementId) && !HasSettlementAccess(context))
+            if (!string.IsNullOrWhiteSpace(request.SettlementId) && !BankSettlementOption.IsPayable(request.SettlementId) && !HasSettlementAccess(context))
                 return EndpointHelpers.Forbidden();
             if (!TryResolveReconciliationBreakQueueScope(context, out var queueScope))
                 return EndpointHelpers.Forbidden();

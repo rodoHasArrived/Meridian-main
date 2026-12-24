@@ -75,8 +75,10 @@ function BankProposalForm({ item, proposal, disabled, onUpdated }: {
   const [error, setError] = useState<string | null>(null);
   const amount = formatReconciliationValue(proposal.amount, proposal.currency);
   const other = proposal.counterpart;
-  // The open item decides the offset account. It is never preselected: an equal amount does not prove who paid.
+  // The open item decides the offset account. It is never preselected: an equal amount does not prove what it was for.
   const settlements = proposal.settlements;
+  const payable = settlements?.[0]?.kind === "Payable";
+  const settlementLabel = payable ? "Accrued payable" : "Capital call";
   const settlement = settlements?.find((entry) => entry.id === settlementId);
   const offset = settlements ? settlement?.offsetAccountPath ?? "" : account;
   const ready = !disabled && !busy && item.version != null && !!item.accountingPeriodId && offset && reason.trim();
@@ -105,22 +107,22 @@ function BankProposalForm({ item, proposal, disabled, onUpdated }: {
         <p className="font-medium tabular-nums">{side} {amount} {proposal.currency}</p>
         {side === proposal.cashSide ? <p>{proposal.cashAccountPath}{other ? " · this account" : ""}</p> :
           other ? <p>{offset} · {other.accountName}</p> :
-          settlements ? <p>{offset || "Select the capital call this deposit funds."}</p> :
+          settlements ? <p>{offset || (payable ? "Select the accrual this payment settles." : "Select the capital call this deposit funds.")}</p> :
           <label>Offset account<Select required value={account} onChange={(event) => setAccount(event.target.value)}>
             <option value="">Select an account</option>
             {proposal.offsetAccountPaths.map(path => <option key={path} value={path}>{path}</option>)}
           </Select></label>}
       </div>)}
-      {settlements ? <label className="sm:col-span-2">Capital call<Select required value={settlementId} onChange={(event) => setSettlementId(event.target.value)}>
-        <option value="">Select a capital call</option>
+      {settlements ? <label className="sm:col-span-2">{settlementLabel}<Select required value={settlementId} onChange={(event) => setSettlementId(event.target.value)}>
+        <option value="">{payable ? "Select an accrual" : "Select a capital call"}</option>
         {settlements.map((entry) => <option key={entry.id} value={entry.id}>
-          {entry.reference} · {entry.party} · due {formatAccountingDate(entry.dueDate)} · {formatReconciliationValue(entry.openAmount, proposal.currency)} {proposal.currency} open
+          {entry.reference} · {entry.party} · {payable ? "accrued" : "due"} {formatAccountingDate(entry.dueDate)} · {formatReconciliationValue(entry.openAmount, proposal.currency)} {proposal.currency} open
         </option>)}
       </Select></label> : null}
       <label className="sm:col-span-2">Adjustment rationale<Input required value={reason} onChange={(event) => setReason(event.target.value)} /></label>
     </fieldset>
     {error ? <p role="alert">{error}</p> : null}
-    <p>{settlements ? "Check the payer and reference on the statement against the call. Saving keeps this bank line as the evidence of receipt. This case stays open." : other ? "Check both accounts against their statements. One journal records both sides, and both cases stay open until it is posted." :
+    <p>{payable ? "Check the payee and reference on the statement against the accrual. This entry clears the liability and records no new expense. This case stays open." : settlements ? "Check the payer and reference on the statement against the call. Saving keeps this bank line as the evidence of receipt. This case stays open." : other ? "Check both accounts against their statements. One journal records both sides, and both cases stay open until it is posted." :
       "Compare the offset account with the source. This case stays open."} Approval and posting happen separately in Journal Entries.</p>
     <Button size="sm" type="submit" disabled={!ready}>{busy ? "Saving…" : "Save linked draft"}</Button>
   </form>;

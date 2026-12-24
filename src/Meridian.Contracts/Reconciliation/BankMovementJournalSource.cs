@@ -41,6 +41,10 @@ public sealed record BankMovementJournalSource(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public BankMovementJournalSource? Counterpart { get; init; }
 
+    /// <summary>The posted accrual this payment settles. Set once by the server; posting checks what is still owed.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BankPayableSource? Payable { get; init; }
+
     /// <summary>Every bank movement the journal records: one, or both sides of a transfer.</summary>
     [JsonIgnore]
     public IReadOnlyList<BankMovementJournalSource> Sides => Counterpart is { } other ? [this, other] : [this];
@@ -100,7 +104,13 @@ public sealed record BankMovementJournalSource(
         if (offsets.Any(line => line.Amount <= 0m || line.Amount > amount || line.AccountPath == CashAccountPath) ||
             offsets.Sum(line => line.Amount) != amount)
             return "The offset lines must equal the bank movement and use another account.";
+        if (Payable is { } payable && !(signed < 0m && offsets is [var offset] && offset.AccountPath == payable.AccountPath &&
+                string.IsNullOrWhiteSpace(offset.LedgerAccountSymbol) && offset.LedgerAccountSecurityId is null &&
+                string.Equals(NullIfBlank(offset.LedgerAccountFinancialAccountId), payable.FinancialAccountId, StringComparison.Ordinal)))
+            return "The payment must debit the payable account of the accrual it settles.";
         return null;
+
+        static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
     }
 
     private static bool IsCashLine(ManualJournalEntryDraftDto draft, BankMovementJournalSource movement, decimal signed)
@@ -111,3 +121,6 @@ public sealed record BankMovementJournalSource(
             Guid.TryParse(cash.LedgerAccountFinancialAccountId, out var account) && account == movement.FinancialAccountId;
     }
 }
+
+/// <summary>The payable account of one posted accrual journal.</summary>
+public sealed record BankPayableSource(Guid AccrualJournalEntryId, string AccountPath, string? FinancialAccountId);

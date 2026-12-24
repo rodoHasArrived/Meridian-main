@@ -44,11 +44,13 @@ internal sealed partial class BankJournalReviewAdapter
         return (scope, await capital.ListCallsAsync(scope, ct).ConfigureAwait(false), null);
     }
 
-    /// <summary>
-    /// Turns the reviewer's chosen capital call into posting terms. The confirmed statement line becomes
-    /// the retained bank evidence, which posting reads again. It creates no payment and posts no cash.
-    /// </summary>
-    internal async Task<BankSettlementTerms> PrepareSettlementAsync(ReconciliationBreakQueueItem item, BankSettlementOption option,
+    /// <summary>Turns the reviewer's chosen open item into posting terms. It creates no payment and posts no cash.</summary>
+    internal Task<BankSettlementTerms> PrepareSettlementAsync(ReconciliationBreakQueueItem item, BankSettlementOption option,
+        BankMovementJournalSource movement, string actor, CancellationToken ct) => BankSettlementOption.IsPayable(option.Id)
+        ? PreparePaymentAsync(item, option, movement, ct) : PrepareFundingAsync(item, option, movement, actor, ct);
+
+    /// <summary>The confirmed statement line becomes the retained bank evidence, which posting reads again.</summary>
+    private async Task<BankSettlementTerms> PrepareFundingAsync(ReconciliationBreakQueueItem item, BankSettlementOption option,
         BankMovementJournalSource movement, string actor, CancellationToken ct)
     {
         const string changed = "The capital call changed after the proposal was shown. Reload the case and review the current proposal.";

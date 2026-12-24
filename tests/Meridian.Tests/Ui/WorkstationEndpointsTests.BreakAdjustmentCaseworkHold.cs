@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
 using FluentAssertions;
+using Meridian.Ledger;
+using Meridian.Storage.Ledger;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Workstation;
@@ -359,6 +361,42 @@ public sealed partial class WorkstationEndpointsTests
         response.StatusCode.Should().Be(allowed ? HttpStatusCode.OK : HttpStatusCode.Forbidden);
         journals.SaveCount.Should().Be(allowed ? 1 : 0);
         h.RetainedCash.Should().HaveCount(allowed ? 1 : 0);
+    }
+
+    // Paying an accrual is ordinary journal work, so it needs no capital access.
+    [Fact]
+    public async Task PaymentProposal_IsShownAndSavedWithJournalAccessOnly()
+    {
+        var h = new BankProposalHarness("Payment", "-40");
+        h.Chart = h.Chart with { ChartOfAccounts = [.. h.Chart.ChartOfAccounts, new("accrued", "Liabilities:Accrued", "Accrued Expenses Payable", "Liability")] };
+        var (id, at) = (Guid.NewGuid(), DateTimeOffset.UnixEpoch);
+        var ledger = Substitute.For<ILedgerJournalStore>();
+        ledger.QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>()).Returns([new LedgerJournalEntryRecord(new(id, at, "Audit fee",
+            [new(Guid.NewGuid(), id, at, LedgerAccounts.FundOperatingExpenseFor("fund"), 40m, 0m, "Audit fee"),
+             new(Guid.NewGuid(), id, at, LedgerAccounts.AccruedExpensesPayableFor("fund"), 0m, 40m, "Audit fee")]), Guid.NewGuid(), Guid.NewGuid(), null, null, 1, at)]);
+        var journals = new AdjustmentJournalFixture();
+        await using var app = await CreateAppAsync(services =>
+        {
+            services.AddSingleton(sp =>
+            {
+                h.UseQueue(sp.GetRequiredService<IReconciliationBreakQueueRepository>(), ledger);
+                return h.Service;
+            });
+            journals.Register(services);
+        }, currentUserPermissions: UserPermission.ModifySecurityMaster | UserPermission.ManageLedgerReports, currentUserTenantId: h.Item.TenantId, currentUserCompanyId: h.Item.CompanyId);
+        (await app.Services.GetRequiredService<IReconciliationBreakQueueRepository>().CreateIfMissingAsync(new(h.Item.TenantId!, h.Item.CompanyId!), h.Item)).Should().BeTrue();
+        var client = app.GetTestClient();
+        var detail = (await client.GetFromJsonAsync<ReconciliationBreakQueueItem>(
+            UiApiRoutes.ReconciliationBreakQueueById.Replace("{breakId}", h.Item.BreakId), ServerJsonOptions))!;
+        var proposal = detail.BankProposal!;
+
+        var response = await client.PostAsJsonAsync(AdjustingJournalRoute(detail.BreakId), new PrepareReconciliationBreakAdjustmentRequest(
+            detail.BreakId, detail.Version, proposal.AccountingDate, detail.AccountingPeriodId!, proposal.Currency, proposal.OffsetAccountPaths[0],
+            proposal.CashAccountPath, "Reviewed invoice.", ProposalFingerprint: proposal.Fingerprint, SettlementId: proposal.Settlements![0].Id), ServerJsonOptions);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var saved = (await response.Content.ReadFromJsonAsync<ReconciliationBreakAdjustmentResult>(ServerJsonOptions))!;
+        saved.Draft.BankMovement!.Payable!.AccrualJournalEntryId.Should().Be(id);
     }
 
     // The general queue fixture has no comparable values. A bank fee needs verified USD evidence.

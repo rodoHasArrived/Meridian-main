@@ -263,6 +263,7 @@ public sealed partial class PostgresLedgerJournalStore :
         await ValidateNotAlreadyReversedAsync(connection, transaction, entry, period, ct).ConfigureAwait(false);
         await ValidateCurrentConsolidationSourcesAsync(connection, transaction, entry, ct).ConfigureAwait(false);
         await ValidateAndRecordCapitalPostingAsync(connection, transaction, entry, period, ct).ConfigureAwait(false);
+        await ValidatePayableSettlementAsync(connection, transaction, entry, period, ct).ConfigureAwait(false);
         try
         {
             await InsertJournalEntryAsync(connection, transaction, entry, ct).ConfigureAwait(false);
