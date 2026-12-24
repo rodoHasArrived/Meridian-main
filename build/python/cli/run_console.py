@@ -31,8 +31,13 @@ MESSAGE_LINES = 24
 TAIL_LINES = 20
 
 _BUILT = re.compile(r"^\s*(\S+) -> \S.*\.(?:dll|exe)\s*$")
-_WARNING = re.compile(
-    r"^\s*(?P<path>[^\s(][^(]*?)\((?P<line>\d+)(?:,\d+)*\): warning (?P<code>[A-Z]+\d+): (?P<message>.*?)(?: \[[^\]]+\])?$")
+# MSBuild's one message format: "origin(line,column): [category] error|warning [code]: text [project]".
+# The origin is a file or a tool such as CSC, and the code is optional.
+_DIAGNOSTIC = re.compile(
+    r"^\s*(?:\d+>)?(?P<path>\S.*?)(?:\((?P<line>\d+)(?:,\d+)*\))?\s?: (?:[\w-]+ )?(?P<kind>error|warning)"
+    r"(?: (?P<code>[A-Za-z]+\d+))?\s?: (?P<message>.*?)(?: \[[^\]]+proj(?:::[^\]]*)?\])?$")
+_COUNTED = re.compile(r"^\s*(\d+) Error\(s\)\s*$")
+MAX_ABORT_LINES = 5
 _ABORTED = re.compile(r"Test Run Aborted|test host process crashed|Testhost process .*exited", re.I)
 
 
@@ -78,6 +83,9 @@ class StepResult:
     errors: list[str] = field(default_factory=list)
     warnings: int = 0
     changed_warnings: list[str] = field(default_factory=list)
+    counted: int = 0  # errors in dotnet's own total
+    recognised: int = 0  # the same, as far as this module matched them
+    aborted: list[str] = field(default_factory=list)
 
 
 def _relative(path: str, root: Path) -> str:
@@ -127,10 +135,12 @@ def _stop(process: subprocess.Popen) -> None:
 
 def run_step(name: str, command: list[str], root: Path, log: Path, *, changed: set[str] | None = None) -> StepResult:
     """Run one dotnet command with its output in `log`, printing errors as they appear."""
-    from ci_triage import compile_errors, printable
+    from ci_failures import redact
+    from ci_triage import printable
     changed = changed or set()
     result = StepResult(0, log, 0.0)
     seen: set[tuple] = set()
+    seen_lines: set[str] = set()
     projects: list[str] = []
     started = last_output = time.monotonic()
 
@@ -144,26 +154,38 @@ def run_step(name: str, command: list[str], root: Path, log: Path, *, changed: s
         if built := _BUILT.match(line):
             if built.group(1) not in projects:
                 projects.append(built.group(1))
-        elif ": error " in line:
-            for error in compile_errors([line]):
-                path = _relative(error["path"], root)
-                key = ("error", path, error["line"], error["code"], error["message"])
-                # MSB4181 only says that a task which already reported its error failed.
-                if key in seen or error["code"] == "MSB4181":
-                    continue
-                seen.add(key)
-                text = f"{path}{'(' + error['line'] + ')' if error['line'] else ''}: error {error['code']}: {error['message']}"
-                result.errors.append(text)
-                if len(result.errors) <= MAX_ERRORS:
-                    say(f"  {text}")
-        elif match := _WARNING.match(line):
-            path = _relative(match["path"], root)
-            key = ("warning", path, match["line"], match["code"], match["message"])
-            if key not in seen:
-                seen.add(key)
-                result.warnings += 1
-                if path in changed:
-                    result.changed_warnings.append(f"{path}({match['line']}): warning {match['code']}: {match['message']}")
+        elif name == "test":
+            # Tests print their own text, which can look like a compiler message. Failures come from the TRX.
+            if _ABORTED.search(line) and len(result.aborted) < MAX_ABORT_LINES:
+                result.aborted.append(redact(line.strip()))
+        elif match := _DIAGNOSTIC.match(line):
+            handle_diagnostic(match, line)
+        elif match := _COUNTED.match(line):
+            result.counted += int(match.group(1))
+
+    def handle_diagnostic(match: re.Match, line: str) -> None:
+        error, code = match["kind"] == "error", match["code"]
+        if error and line.strip() not in seen_lines:
+            seen_lines.add(line.strip())
+            result.recognised += 1
+        # MSB4181 only says that a task which already reported its error failed.
+        path = _relative(match["path"], root)
+        key = (match["kind"], path, match["line"], code, match["message"])
+        if key in seen or code == "MSB4181":
+            return
+        seen.add(key)
+        if not error:
+            result.warnings += 1
+            if path not in changed:
+                return
+        text = redact(f"{path}{'(' + match['line'] + ')' if match['line'] else ''}: "
+                      f"{match['kind']}{' ' + code if code else ''}: {match['message']}")
+        if not error:
+            result.changed_warnings.append(text)
+            return
+        result.errors.append(text)
+        if len(result.errors) <= MAX_ERRORS:
+            say(f"  {text}")
 
     print(f"{name}: running (full output: {_relative(str(log), root)})", flush=True)
     with log.open("wb") as sink:
@@ -210,6 +232,8 @@ def render_build_step(name: str, result: StepResult) -> list[str]:
     lines = []
     if len(result.errors) > MAX_ERRORS:
         lines.append(f"  ... {len(result.errors) - MAX_ERRORS} more error(s) in the log")
+    if result.exit_code != 0 and result.errors and result.counted > result.recognised:
+        lines.append(f"  dotnet counted {result.counted} error(s), of which {result.recognised} recognised here; the log has the rest")
     if result.changed_warnings:
         lines.append(f"  {len(result.changed_warnings)} warning(s) in files changed here:")
         lines += [f"  {text}" for text in result.changed_warnings[:MAX_WARNINGS]]
@@ -256,10 +280,12 @@ def render_test_step(result: StepResult, results_directory: Path, root: Path) ->
     if len(distinct) > MAX_FAILED_TESTS:
         lines.append(f"  ... {len(distinct) - MAX_FAILED_TESTS} more failed test(s) in the log")
     if result.exit_code != 0:
-        last = tail(result.log)
-        if not distinct or any(_ABORTED.search(line) for line in last):
-            lines.append("  The run ended without a complete result. Last lines:")
-            lines += [f"  | {line}" for line in last]
+        if result.aborted:
+            lines.append("  A test host stopped before finishing, so its results are incomplete:")
+            lines += [f"  | {line}" for line in result.aborted]
+        if result.aborted or not distinct:
+            lines.append("  Last lines:")
+            lines += [f"  | {line}" for line in tail(result.log)]
     # Not "ok": dotnet also exits 0 when no test ran, and the caller reports the totals next.
     outcome = "finished" if result.exit_code == 0 else f"FAILED (exit {result.exit_code})"
     lines.append(f"test: {outcome} in {result.seconds:.1f} s")
@@ -267,4 +293,9 @@ def render_test_step(result: StepResult, results_directory: Path, root: Path) ->
 
 
 def tolerate_closed_pipe() -> None:
+    """Prepare the process's output for a reader that leaves early and a console that lacks a character."""
+    for stream in (sys.stdout, sys.stderr):
+        # A Windows console on code page 1252 cannot print an arrow quoted in a compiler error; without
+        # this the UnicodeEncodeError is shown instead of the error.
+        stream.reconfigure(errors="replace")
     sys.stdout = ClosedPipeTolerantStream(sys.stdout)

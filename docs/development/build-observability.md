@@ -66,7 +66,7 @@ build: FAILED (exit 1) in 13.9 s - 22 project(s), 1 error(s)
 - **Shown:** each distinct compiler, restore or MSBuild error once, as it appears; warnings in files
   you changed (working tree, or since the merge base with `origin/main`), with a count of the rest;
   each failed test with its message and location; pass/fail/skip totals; and a progress line every
-  20 seconds of silence. If a step fails and no error is recognised, the last lines of its log are shown.
+  20 seconds of silence. If dotnet counts more errors than were recognised, the output says so. If a step fails and no error is recognised, the last lines of its log are shown.
 - **Kept:** the full output of every step, under the git-ignored `.ai/build-logs/<run>.<step>.log`,
   named in the output and in the run receipt. The newest 60 logs stay. Excerpts on screen have
   credential-shaped text removed; the log is dotnet's raw output, so review it before sharing it.

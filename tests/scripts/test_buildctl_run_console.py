@@ -96,6 +96,51 @@ class StepTests(unittest.TestCase):
         self.assertNotIn("early line", rendered)
         self.assertIn("FAILED (exit 7)", rendered)
 
+    def test_live_errors_and_warnings_are_redacted(self):
+        """Fixture G: a package feed error quotes the feed URL with its user name and password."""
+        result, shown = self.run_script("""
+            print(f"{ROOT}/A.csproj : error NU1301: Unable to load https://builder:synthetic-feed-pw@feed.invalid/v3/index.json. [{ROOT}/A.csproj]")
+            print(f"{ROOT}/src/Mine.cs(1,1): warning CS0618: 'Connect(Password=synthetic-warning-pw)' is obsolete [{ROOT}/A.csproj]")
+            sys.exit(1)
+        """, changed={"src/Mine.cs"})
+        everything = shown + "\n".join(run_console.render_build_step("build", result))
+        self.assertIn("A.csproj: error NU1301: Unable to load https://", everything)
+        self.assertIn("warning CS0618", everything)
+        self.assertNotIn("synthetic-feed-pw", everything)
+        self.assertNotIn("synthetic-warning-pw", everything)
+
+    def test_every_msbuild_error_and_warning_shape_is_recognised(self):
+        result, shown = self.run_script("""
+            for _ in range(2):  # MSBuild repeats each one in its summary
+                print(f"CSC : error CS8785: Generator 'JsonSourceGenerator' failed [{ROOT}/A.csproj]")
+                print(f"{ROOT}/build/Assets.targets(12,5): error : The workstation bundle is missing. [{ROOT}/A.csproj]")
+                print(f"{ROOT}/tests/T.cs(9,3): error xUnit1031: Test methods must not block [{ROOT}/T.csproj]")
+                print(f"{ROOT}/src/A.cs(1,2): error CS1002: ; expected [{ROOT}/A.csproj]")
+                print("MSBUILD : error MSB1009: Project file does not exist.")
+                print(f"{ROOT}/tests/T.cs(4,3): warning xUnit2013: Do not use Equal [{ROOT}/T.csproj]")
+            print("    1 Warning(s)")
+            print("    5 Error(s)")
+            sys.exit(1)
+        """, changed={"tests/T.cs"})
+        self.assertEqual(result.errors, [
+            "CSC: error CS8785: Generator 'JsonSourceGenerator' failed",
+            "build/Assets.targets(12): error: The workstation bundle is missing.",
+            "tests/T.cs(9): error xUnit1031: Test methods must not block",
+            "src/A.cs(1): error CS1002: ; expected",
+            "MSBUILD: error MSB1009: Project file does not exist."])
+        self.assertEqual(result.changed_warnings, ["tests/T.cs(4): warning xUnit2013: Do not use Equal"])
+        self.assertNotIn("not recognised", "\n".join(run_console.render_build_step("build", result)))
+
+    def test_errors_dotnet_counted_but_this_tool_missed_are_mentioned(self):
+        result, _ = self.run_script("""
+            print(f"{ROOT}/src/A.cs(1,2): error CS1002: ; expected [{ROOT}/A.csproj]")
+            print("an error in some future format")
+            print("    2 Error(s)")
+            sys.exit(1)
+        """)
+        self.assertIn("dotnet counted 2 error(s), of which 1 recognised here",
+                      "\n".join(run_console.render_build_step("build", result)))
+
     def test_failed_tests_come_from_the_trx_with_message_and_location(self):
         """Fixture H: the failing financial expectation is on screen, not buried."""
         result, _ = self.run_script("sys.exit(1)", name="test")
@@ -123,6 +168,24 @@ class StepTests(unittest.TestCase):
         rendered = "\n".join(run_console.render_test_step(result, results, self.root))
         self.assertIn("Thirty360", rendered)
         self.assertIn("Test host process crashed", rendered)
+
+    def test_host_crash_early_in_a_run_of_several_projects_is_mentioned(self):
+        result, _ = self.run_script("""
+            print("The active test run was aborted. Reason: Test host process crashed : Out of memory.")
+            print("\\n".join(f"  Passed Later.Test{n}" for n in range(200)))
+            sys.exit(1)
+        """, name="test")
+        results = self.root / "results"
+        results.mkdir()
+        (results / "a.trx").write_text(TRX, encoding="utf-8")
+        rendered = "\n".join(run_console.render_test_step(result, results, self.root))
+        self.assertIn("Test host process crashed : Out of memory.", rendered)
+        self.assertIn("Thirty360", rendered)
+
+    def test_test_output_that_looks_like_a_compiler_error_is_not_reported_as_one(self):
+        result, shown = self.run_script("print('import.csv(3,1): error : synthetic row rejected')", name="test")
+        self.assertEqual(result.errors, [])
+        self.assertNotIn("synthetic row", shown)
 
     def test_surviving_child_process_does_not_hang_the_step(self):
         started = time.monotonic()
@@ -275,6 +338,15 @@ class ClosedPipeTests(unittest.TestCase):
             errors = process.stderr.read()
             process.stderr.close()
             self.assertEqual((process.wait(timeout=30), errors), (expected, "done\n"))
+
+    def test_character_the_console_cannot_encode_does_not_hide_the_message(self):
+        """A Windows console on code page 1252 has no arrow character."""
+        script = (f"import sys; sys.path.insert(0, {str(CLI)!r}); import run_console; run_console.tolerate_closed_pipe()\n"
+                  "print('error CS1503: cannot convert \\u2192 here'); print('also \\u2192 here', file=sys.stderr)")
+        run = subprocess.run([sys.executable, "-c", script], capture_output=True, check=False,
+                             env=dict(os.environ, PYTHONIOENCODING="cp1252", PYTHONUTF8="0"))
+        self.assertEqual((run.returncode, run.stdout, run.stderr),
+                         (0, b"error CS1503: cannot convert ? here\n", b"also ? here\n"))
 
     def test_real_command_piped_to_a_short_reader(self):
         process = subprocess.Popen([sys.executable, str(CLI / "buildctl.py"), "defects"], cwd=REPO,
