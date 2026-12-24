@@ -107,6 +107,8 @@ public sealed partial class StatementRunWorkflowService(
         var requestFingerprint = ComputeRequestFingerprint(normalizedRequest);
         var inputFingerprint = ComputeInputFingerprint(normalizedRequest);
         var expectedImportId = normalizedRequest.DuplicateKey;
+        if (await IsStoppedUnderAnotherDescriptionAsync(normalizedRequest, cancellationToken).ConfigureAwait(false))
+            return await ResumeAsync(expectedImportId, cancellationToken).ConfigureAwait(false);
         var gate = RunGates.GetOrAdd(expectedImportId, static _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -135,6 +137,64 @@ public sealed partial class StatementRunWorkflowService(
         {
             gate.Release();
         }
+    }
+
+    /// <inheritdoc />
+    public async Task<StatementRunWorkflowResult> ResumeAsync(string runId, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(runId);
+        var imported = await importStore.GetImportAsync(runId, ct).ConfigureAwait(false)
+            ?? throw new InvalidDataException($"Statement run '{runId}' has no retained canonical import to resume.");
+        var id = imported.Import.ImportId;
+        var gate = RunGates.GetOrAdd(id, static _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            // The checkpoint already binds the original request and the retained rows; the rows are
+            // verified against it before anything is compared.
+            var checkpoint = await _recoveryRepository.GetAsync(id, ct).ConfigureAwait(false)
+                ?? throw new InvalidDataException($"Statement run '{id}' has no recovery checkpoint to resume.");
+            try
+            {
+                var tolerance = await ResolveToleranceProfileAsync(imported.Import.ToleranceProfileId, ct).ConfigureAwait(false);
+                return await CompleteRetainedAsync(imported, tolerance, checkpoint.RequestFingerprintSha256,
+                    checkpoint.InputFingerprintSha256, null, ct).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                await RetainFailureAsync(id, checkpoint.RequestFingerprintSha256, checkpoint.InputFingerprintSha256, exception, ct)
+                    .ConfigureAwait(false);
+                throw;
+            }
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Whether this request asks for a stopped run in other words: another operator, institution
+    /// spelling, tolerance profile or file name. The run is finished as it was first described. A
+    /// different account, source kind, mapping or bank receipt is another statement and is refused.
+    /// </summary>
+    private async Task<bool> IsStoppedUnderAnotherDescriptionAsync(StatementRunRequest request, CancellationToken ct)
+    {
+        if (!await IsIncompleteAsync(request.DuplicateKey, ct).ConfigureAwait(false)
+            || await importStore.GetImportAsync(request.DuplicateKey, ct).ConfigureAwait(false) is not { Import: var first } stopped)
+            return false;
+        var asFirstDescribed = request with
+        {
+            ImportedBy = first.ImportedBy,
+            SourceInstitution = first.SourceInstitution,
+            ToleranceProfileId = first.ToleranceProfileId,
+            OriginalFileName = first.OriginalFileName,
+            SourcePath = first.SourcePath
+        };
+        if (asFirstDescribed == request)
+            return false;
+        ValidateRetainedImport(stopped, asFirstDescribed);
+        return true;
     }
 
     private async Task<StatementRunWorkflowResult> CreateOrResumeAsync(

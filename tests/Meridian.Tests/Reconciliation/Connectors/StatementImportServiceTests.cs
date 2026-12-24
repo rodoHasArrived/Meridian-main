@@ -1361,16 +1361,8 @@ public sealed partial class StatementImportServiceTests : IDisposable
     [Fact]
     public async Task Commit_AfterASecurityMasterOutage_ComparesTheStatement_InsteadOfReportingADuplicate()
     {
-        var securities = Substitute.For<ISecurityResolver>();
         var outage = true;
-        securities.ResolveCanonicalAsync(Arg.Any<ResolveSecurityRequest>(), Arg.Any<CancellationToken>()).Returns(_ => outage
-            ? throw new TimeoutException("Synthetic outage.") : SecurityCanonicalResolution.NotFound);
-        var statementStore = new JsonCanonicalStatementStore(_root, new AtomicFileWriterAdapter());
-        var workflow = StatementRunWorkflowService.CreateEphemeralForTesting(statementStore,
-            new JsonReconciliationCaseStore(_root, new AtomicFileWriterAdapter()),
-            new JsonReconciliationBreakStore(_root, new AtomicFileWriterAdapter()), new CsvBrokerStatementService(statementStore),
-            new StatementReconciliationContextAdapter(new StatementReconciliationService()), securityResolver: securities);
-        var service = new StatementImportService(_registry, _catalog, workflow, _root);
+        var (service, workflow) = ServiceWithSecurityMaster(() => outage);
         var request = CommitRequest(FixtureDocument("csv-mixed-kinds.csv"));
 
         await service.Invoking(item => item.CommitAsync(request)).Should().ThrowAsync<InvalidOperationException>()
@@ -1385,6 +1377,36 @@ public sealed partial class StatementImportServiceTests : IDisposable
         retried.BreakCount.Should().BeGreaterThan(0);
         (await workflow.ListImportsAsync()).Should().ContainSingle().Which.ImportId.Should().Be(retried.RunId);
         (await service.CommitAsync(request)).Status.Should().Be("Duplicate", "a completed comparison is never made again");
+    }
+
+    [Fact]
+    public async Task Commit_RetryThatDescribesTheStatementDifferently_FinishesTheRunAsItWasFirstImported()
+    {
+        var outage = true;
+        var (service, workflow) = ServiceWithSecurityMaster(() => outage);
+        var request = CommitRequest(FixtureDocument("csv-mixed-kinds.csv"));
+        await service.Invoking(item => item.CommitAsync(request)).Should().ThrowAsync<StatementSecurityMasterUnavailableException>();
+        outage = false;
+
+        var retried = await service.CommitAsync(request with { SourceInstitution = "Another Spelling", ToleranceProfileId = "another-profile" });
+
+        retried.Status.Should().Be("Imported");
+        retried.NextAction.Should().Contain($"tolerance profile '{StatementToleranceProfile.DefaultProfileId}'", "the requested profile was not the one used");
+        var import = (await workflow.ListImportsAsync()).Should().ContainSingle().Subject;
+        import.SourceInstitution.Should().Be(request.SourceInstitution);
+    }
+
+    private (StatementImportService Service, StatementRunWorkflowService Workflow) ServiceWithSecurityMaster(Func<bool> outage)
+    {
+        var securities = Substitute.For<ISecurityResolver>();
+        securities.ResolveCanonicalAsync(Arg.Any<ResolveSecurityRequest>(), Arg.Any<CancellationToken>()).Returns(_ => outage()
+            ? throw new TimeoutException("Synthetic outage.") : SecurityCanonicalResolution.NotFound);
+        var statementStore = new JsonCanonicalStatementStore(_root, new AtomicFileWriterAdapter());
+        var workflow = StatementRunWorkflowService.CreateEphemeralForTesting(statementStore,
+            new JsonReconciliationCaseStore(_root, new AtomicFileWriterAdapter()),
+            new JsonReconciliationBreakStore(_root, new AtomicFileWriterAdapter()), new CsvBrokerStatementService(statementStore),
+            new StatementReconciliationContextAdapter(new StatementReconciliationService()), securityResolver: securities);
+        return (new StatementImportService(_registry, _catalog, workflow, _root), workflow);
     }
 
     [Fact]
@@ -2059,6 +2081,68 @@ public sealed partial class StatementImportServiceTests : IDisposable
         replay!.Duplicate.Should().BeTrue();
         replay.RunId.Should().Be(first!.RunId);
         (await _workflow.ListImportsAsync()).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task SourceCoverageBackfill_AfterAnOutage_ComparesTheStoppedRun_WhenTheRefetchedEnvelopeChanged()
+    {
+        var outage = true;
+        var (service, workflow) = ServiceWithSecurityMaster(() => outage);
+        var store = new FileStatementFetchScheduleStore(_root);
+        var schedule = await store.UpsertAsync(CreateScopedSchedule("backfill-outage", new(2026, 6, 1), new(2026, 6, 30))
+            with
+        { FundAccountId = Guid.NewGuid().ToString("D") });
+        var runner = new StatementFetchScheduleRunner(store, service, new RecordingStatementFetchIngestionAuthority(service));
+        _fetchingConnector.EventId = "provider-outage";
+        _fetchingConnector.EnvelopeStamp = "2026-07-01T00:00:00Z";
+        (await runner.BackfillAsync(schedule, default)).Should().BeNull("the Security Master is down");
+        var stopped = (await workflow.ListImportsAsync()).Should().ContainSingle().Subject;
+
+        _fetchingConnector.EnvelopeStamp = "2026-07-02T00:00:00Z";
+        (await runner.BackfillAsync(schedule, default)).Should().BeNull("the outage continues, and an uncompared run is not a duplicate");
+        outage = false;
+        var retried = await runner.BackfillAsync(schedule, default);
+
+        retried.Should().NotBeNull();
+        retried!.RunId.Should().Be(stopped.ImportId);
+        retried.Status.Should().Be("Imported");
+        retried.BreakCount.Should().BeGreaterThan(0, "the statement was compared for the first time");
+        Path.GetFullPath(Path.Combine(_root, retried.RetainedSourcePath)).Should().Be(Path.GetFullPath(stopped.SourcePath),
+            "the evidence of this run is the delivery it was created from");
+        (await workflow.GetAsync(stopped.ImportId))!.IsIncomplete.Should().BeFalse();
+        (await workflow.ListImportsAsync()).Should().ContainSingle();
+        (await runner.BackfillAsync(schedule, default))!.Status.Should().Be("Duplicate");
+    }
+
+    [Fact]
+    public async Task SourceCoverageBackfill_PrefersTheComparedRunOverAStoppedOneOfTheSameActivity()
+    {
+        var outage = true;
+        var (service, workflow) = ServiceWithSecurityMaster(() => outage);
+        var store = new FileStatementFetchScheduleStore(_root);
+        var schedule = await store.UpsertAsync(CreateScopedSchedule("backfill-prefer", new(2026, 6, 1), new(2026, 6, 30))
+            with
+        { FundAccountId = Guid.NewGuid().ToString("D") });
+        var runner = new StatementFetchScheduleRunner(store, service, new RecordingStatementFetchIngestionAuthority(service));
+        _fetchingConnector.EventId = "provider-prefer";
+        // An ordinary scheduled fetch is keyed by its raw bytes, so each envelope makes its own run.
+        foreach (var stamp in new[] { "2026-07-01T00:00:00Z", "2026-07-02T00:00:00Z", "2026-07-03T00:00:00Z" })
+        {
+            outage = stamp != "2026-07-02T00:00:00Z";
+            _fetchingConnector.EnvelopeStamp = stamp;
+            await runner.RunScheduleAsync(schedule, DateTimeOffset.UtcNow);
+        }
+        var compared = new List<string>();
+        foreach (var import in await workflow.ListImportsAsync())
+            if (!await workflow.IsIncompleteAsync(import.ImportId))
+                compared.Add(import.ImportId);
+        compared.Should().ContainSingle();
+
+        _fetchingConnector.EnvelopeStamp = "2026-07-04T00:00:00Z";
+        var backfill = await runner.BackfillAsync(schedule, default);
+
+        backfill!.RunId.Should().Be(compared.Single());
+        backfill.Status.Should().Be("Duplicate");
     }
 
     [Fact]

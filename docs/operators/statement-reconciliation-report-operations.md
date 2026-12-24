@@ -423,7 +423,11 @@ a `security-mapping` break:
 
 An outage is different: nothing was compared, so nothing is kept. The statement itself is retained, the run is shown
 as `Failed`, and the report workflow is `Failed` with the reason. When the Security Master is available again, resume
-the workflow or import the same file again; the run then compares the statement for the first time.
+the workflow or import the same file again; the run then compares the statement for the first time. A coverage
+backfill does the same, even when the provider's refetched file differs only in its envelope. The run is finished as it
+was first imported: the first operator, institution spelling and tolerance profile are kept, whoever retries it, and the
+result says so when another tolerance profile was requested. Until then its evidence is `Blocked`, and a report workflow
+over it waits instead of certifying a reconciliation.
 **Re-run matching** also gives no result while the Security Master cannot be read.
 
 Match evidence shows the identifier each side stated. When the two differ, it also shows the label they were compared

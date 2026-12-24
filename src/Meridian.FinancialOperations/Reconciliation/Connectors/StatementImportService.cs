@@ -460,30 +460,23 @@ public sealed partial class StatementImportService(
             ExpectedBankStatementReceiptId = publication?.ReceiptId,
             BankReportWorkflowId = publication?.ReceiptId is not null ? request.ReportWorkflowId : null
         };
-        if ((backfillReplayRunId ?? compatibleDuplicateKeys.FirstOrDefault(retainedImportIds.Contains)) is { } retainedRunId)
-        {
-            // An attempt that stopped before its comparison was finished, for example because the
-            // Security Master could not be read, compared nothing yet: finish it, as the operator who
-            // started it. Bank deliveries resume below, through their published receipt.
-            if (publication?.ReceiptId is not null
-                || !string.Equals(retainedRunId, matchRequest.DuplicateKey, StringComparison.OrdinalIgnoreCase)
-                || await workflow.GetAsync(retainedRunId, ct).ConfigureAwait(false) is not { IsIncomplete: true } stopped)
-            {
-                return await DuplicateResultAsync(retainedRunId).ConfigureAwait(false);
-            }
-
-            matchRequest = matchRequest with
-            {
-                ImportedBy = stopped.Import.ImportedBy ?? matchRequest.ImportedBy,
-                OriginalFileName = stopped.Import.OriginalFileName ?? matchRequest.OriginalFileName,
-                SourcePath = stopped.Import.SourcePath ?? matchRequest.SourcePath
-            };
-        }
+        var retainedRunId = backfillReplayRunId ?? compatibleDuplicateKeys.FirstOrDefault(retainedImportIds.Contains);
+        // An attempt that stopped before its comparison was finished, for example because the Security
+        // Master could not be read, compared nothing yet, so it is finished and never called a duplicate.
+        // It is identified by its content and resumes from what it retained: a refetched document can
+        // differ in its raw bytes, and a retry can describe the statement differently. Bank deliveries
+        // resume in DuplicateResultAsync, through their published receipt.
+        var resumesStoppedRun = retainedRunId is not null && publication?.ReceiptId is null
+            && await workflow.IsIncompleteAsync(retainedRunId, ct).ConfigureAwait(false);
+        if (retainedRunId is not null && !resumesStoppedRun)
+            return await DuplicateResultAsync(retainedRunId).ConfigureAwait(false);
 
         StatementRunWorkflowResult result;
         try
         {
-            result = await workflow.CreateAsync(matchRequest, ct).ConfigureAwait(false);
+            result = resumesStoppedRun
+                ? await workflow.ResumeAsync(retainedRunId!, ct).ConfigureAwait(false)
+                : await workflow.CreateAsync(matchRequest, ct).ConfigureAwait(false);
         }
         catch (StatementAlreadyImportedException ex)
         {
@@ -509,6 +502,17 @@ public sealed partial class StatementImportService(
         var caseIds = caseLinks
             .Select(static item => item.CaseId)
             .ToArray();
+        if (resumesStoppedRun && RetainedUploadOf(result.Import) is { } upload)
+        {
+            relativeRaw = ToRelativeRetainedPath(upload, $"{sourceSubdirectory}/{Path.GetFileName(result.Import.SourcePath)}");
+            relativeCanonical = ToRelativeRetainedPath(upload, "canonical.csv");
+            relativeCanonicalEvidence = ToRelativeRetainedPath(upload, "canonical-evidence.json");
+        }
+        var nextAction = result.Cases.Count > 0
+            ? $"{result.Cases.Count} reconciliation case(s) entered the queue; review and disposition them in the reconciliation workspace."
+            : "All rows matched within tolerance; no reconciliation cases were opened.";
+        if (resumesStoppedRun && !string.Equals(result.Import.ToleranceProfileId, runRequest.ToleranceProfileId, StringComparison.Ordinal))
+            nextAction += $" This finished an earlier import, so it was compared with the tolerance profile '{result.Import.ToleranceProfileId}' chosen then.";
 
         return new StatementImportCommitResultDto(
             RunId: result.Import.ImportId,
@@ -520,9 +524,7 @@ public sealed partial class StatementImportService(
             RetainedSourcePath: relativeRaw,
             RetainedCanonicalPath: relativeCanonical,
             Status: "Imported",
-            NextAction: result.Cases.Count > 0
-                ? $"{result.Cases.Count} reconciliation case(s) entered the queue; review and disposition them in the reconciliation workspace."
-                : "All rows matched within tolerance; no reconciliation cases were opened.")
+            NextAction: nextAction)
         {
             BreakIds = breakIds,
             CaseIds = caseIds,
@@ -533,6 +535,15 @@ public sealed partial class StatementImportService(
             StatementPublication = publication,
             RetainedCanonicalEvidencePath = relativeCanonicalEvidence
         };
+
+        // A resumed run keeps the delivery it was created from, which is not this one when the envelope changed.
+        string? RetainedUploadOf(CanonicalStatementImport import)
+        {
+            var upload = Path.GetFileName(Path.GetDirectoryName(Path.GetDirectoryName(import.SourcePath)));
+            return !string.IsNullOrEmpty(upload) && string.Equals(import.SourcePath,
+                _retainedPathGuard.ResolvePath(reconciliationDirectory, retainedImportsDirectory, upload, sourceSubdirectory,
+                    Path.GetFileName(import.SourcePath)), StringComparison.Ordinal) ? upload : null;
+        }
 
         async Task<StatementImportCommitResultDto> DuplicateResultAsync(string existingRunId)
         {
@@ -545,6 +556,8 @@ public sealed partial class StatementImportService(
             if (publication?.ReceiptId is not null && retained.MatchArtifactSha256 is null &&
                 string.Equals(existingRunId, matchRequest.DuplicateKey, StringComparison.OrdinalIgnoreCase))
                 retained = await workflow.CreateAsync(matchRequest, ct).ConfigureAwait(false);
+            else if (retained.IsIncomplete)
+                retained = await workflow.ResumeAsync(existingRunId, ct).ConfigureAwait(false);
             var retainedBreakIds = retained.Breaks
                 .Select(static item => item.BreakId)
                 .Where(static value => !string.IsNullOrWhiteSpace(value))

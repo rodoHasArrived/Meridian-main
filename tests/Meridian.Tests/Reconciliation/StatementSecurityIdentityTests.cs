@@ -116,6 +116,29 @@ public sealed class StatementSecurityIdentityTests : IDisposable
     }
 
     [Fact]
+    public async Task StoppedRun_IsFinishedUnderItsFirstDescription_ButNotForAnotherSource()
+    {
+        var master = Master();
+        master.Fail = true;
+        var request = Request(await WriteAsync("second-operator.csv", Position("037833100")));
+        await Workflow(Book("AAPL"), master).Invoking(workflow => workflow.CreateAsync(request)).Should().ThrowAsync<StatementSecurityMasterUnavailableException>();
+        var retry = request with { ImportedBy = "second-operator", SourceInstitution = "Sample  Custodian Ltd", OriginalFileName = "renamed.csv" };
+
+        await Workflow(Book("AAPL"), master).Invoking(workflow => workflow.CreateAsync(retry))
+            .Should().ThrowAsync<StatementSecurityMasterUnavailableException>("the outage continues");
+        master.Fail = false;
+        await Workflow(Book("AAPL"), master).Invoking(workflow => workflow.CreateAsync(retry with { ExternalAccountId = "EXT-2" }))
+            .Should().ThrowAsync<StatementRunRecoveryConflictException>("another account is not the same statement");
+        var retried = await Workflow(Book("AAPL"), master).CreateAsync(retry);
+
+        retried.Breaks.Should().BeEmpty();
+        retried.Import.ImportedBy.Should().Be("ops-user");
+        retried.Import.SourceInstitution.Should().Be("Sample Custodian");
+        await Workflow(Book("AAPL"), master).Invoking(workflow => workflow.CreateAsync(retry))
+            .Should().ThrowAsync<StatementRunRecoveryConflictException>("a finished run is still bound to its request");
+    }
+
+    [Fact]
     public async Task RunRetainedWithUnreadableAnswers_StillReplaysWithThem()
     {
         var request = Request(await WriteAsync("retained-outage.csv", Position("AAPL")));
