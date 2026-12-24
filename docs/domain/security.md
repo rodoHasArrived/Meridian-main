@@ -281,6 +281,15 @@ the issuer's other active securities of the same class, currency and coupon type
 others that state the convention, and at least 80% of them agreeing. The finding is `Info`: the value may be
 correct, so it opens no exception case and blocks nothing. The browser shows these findings after a scan.
 
+### Dividends retained as pounds that may be pence
+
+Before `GBp` was kept as `GBX`, a provider's pence dividend could be retained as `GBP`, 100 times too large.
+The quality scan lists these as `CA001` (`Warning`) for active London (`XLON`) securities: a GBP dividend
+above 20% of the latest retained price that states `GBP` or `GBX`. Without such a price it lists the GBP
+dividends that came from a provider, so they can be checked, and skips those entered by hand. Nothing is
+changed. Compare the amount with the issuer's announcement and correct it with a reviewed amendment. A large
+special dividend can be correct. Recording a price with its currency narrows the list.
+
 ### Contract notices
 
 The contract-notice list covers futures first notice, last trade and expiry; option last trade and expiry;
