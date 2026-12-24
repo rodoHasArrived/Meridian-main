@@ -53,6 +53,42 @@ describe("case adjusting journal", () => {
     expect(updated).toHaveBeenCalledWith(linked);
   });
 
+  it("saves a transfer from the receiving side against the journal the sending case owns", async () => {
+    const user = userEvent.setup();
+    const linked = { ...item, version: 8 };
+    const draft = { reconciliationBreakId: "cash:2", fundProfileId: "fund-1", ledgerBookId: "book-1",
+      bankMovement: { counterpart: { reconciliationBreakId: "cash:1" } } } as ManualJournalEntryDraft;
+    vi.mocked(prepareReconciliationAdjustment).mockReset().mockResolvedValue({ draft, break: linked, draftAlreadyExisted: false });
+    const updated = vi.fn();
+    const transfer = { ...proposal, category: "Transfer", amount: "100", cashSide: "Debit" as const, offsetAccountPaths: ["Assets:Cash"],
+      counterpart: { breakId: "cash:2", financialAccountId: "account-2", accountName: "Operating account", externalTransactionId: "out-1" } };
+    const view = render(<CaseAdjustment item={{ ...item, bankProposal: transfer }} onUpdated={updated} disabled={false} />);
+    const form = screen.getByRole("form", { name: "Suggested bank journal" });
+    expect(form).toHaveTextContent("From Operating account · bank transaction out-1");
+    expect(form).toHaveTextContent("Assets:Cash · this account");
+    expect(form).toHaveTextContent("Assets:Cash · Operating account");
+    expect(screen.queryByLabelText("Offset account")).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText("Adjustment rationale"), "Reviewed");
+    await user.click(screen.getByRole("button", { name: "Save linked draft" }));
+    expect(prepareReconciliationAdjustment).toHaveBeenCalledWith(expect.objectContaining({
+      breakId: "cash:1", debitAccountPath: "Assets:Cash", creditAccountPath: "Assets:Cash", proposalFingerprint: "proposal" }));
+    await waitFor(() => expect(updated).toHaveBeenCalledWith(linked));
+
+    vi.mocked(prepareReconciliationAdjustment).mockResolvedValue({ break: linked, draftAlreadyExisted: false,
+      draft: { ...draft, bankMovement: { counterpart: { reconciliationBreakId: "cash:3" } } } });
+    view.rerender(<CaseAdjustment item={{ ...item, bankProposal: { ...transfer, fingerprint: "again" } }} onUpdated={updated} disabled={false} />);
+    await user.type(screen.getByLabelText("Adjustment rationale"), "Reviewed");
+    await user.click(screen.getByRole("button", { name: "Save linked draft" }));
+    expect(await screen.findByRole("alert")).toBeVisible();
+    expect(updated).toHaveBeenCalledOnce();
+  });
+
+  it("links a transfer journal's other case", () => {
+    render(<MemoryRouter><CaseAdjustment onUpdated={vi.fn()} disabled={false} item={{ ...item, adjustmentReview: { journalEntryId: "journal",
+      status: "Draft", lines: [], currency: "USD", projectedCashResidual: "0", transferBreakId: "cash:2" } }} /></MemoryRouter>);
+    expect(screen.getByRole("link", { name: "case cash:2" })).toHaveAttribute("href", expect.stringContaining("reconciliationBreak=cash%3A2"));
+  });
+
   it("debits cash for interest income, reports a refused save and drops the old choice when the proposal changes", async () => {
     const user = userEvent.setup();
     vi.mocked(prepareReconciliationAdjustment).mockReset().mockRejectedValue(new Error("The bank evidence changed."));

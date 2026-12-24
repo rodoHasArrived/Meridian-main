@@ -142,6 +142,42 @@ describe("reporting cut treasury investigation", () => {
     expect(screen.queryByText("Fund 8")).toBeNull();
   });
 
+  it("lists an account the totals leave out, says why and counts only the others", async () => {
+    const user = userEvent.setup();
+    const note = "1 paper or test account(s) are left out of the totals: PAPER.";
+    const paper = { ...account, accountCode: "PAPER", snapshotId: "snapshot-paper", asOfDate: day, cash: "100000", pendingSettlement: null,
+      leftOutReason: "Paper or test balance, kept apart from real money." };
+    const bank = { ...account, accountCode: "BANK", snapshotId: "snapshot-bank", asOfDate: next, cash: "40000", pendingSettlement: null };
+    get.mockResolvedValue({ fundProfileId: "Fund 8", notes: [note], currencies: [{
+      currency: "USD", cash: "40000", cashCount: 1, settlementCount: 0,
+      oldestObservationDate: next, latestObservationDate: next, accounts: [bank, paper]
+    }] });
+    render(<ReportingCutCashBasis cut={published("Fund 8")} />);
+    await user.click(screen.getByRole("button"));
+
+    expect(await screen.findByText(note)).toBeVisible();
+    expect(screen.getByText("40,000.00")).toBeVisible();
+    expect(screen.getByText("1 of 1 account · 1 left out")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Inspect accounts for USD" }));
+    expect(screen.getByText("100,000.00")).toBeVisible();
+    expect(screen.getByText("Not in the totals. Paper or test balance, kept apart from real money.")).toBeVisible();
+    expect((await axe(screen.getByRole("dialog"))).violations).toEqual([]);
+  });
+
+  it("refuses evidence that adds or silently drops an account it marks as left out", async () => {
+    const user = userEvent.setup();
+    const [first, second, third] = usd.accounts;
+    const marked = { ...usd, accounts: [first, { ...second, leftOutReason: "Paper" }, third] };
+    get.mockResolvedValueOnce({ ...evidence, notes: ["1 left out"], currencies: [marked] })
+      .mockResolvedValueOnce({ ...evidence, currencies: [{ ...marked, cashCount: 1, latestObservationDate: day }] });
+    render(<ReportingCutCashBasis cut={published("Fund 8")} />);
+    await user.click(screen.getByRole("button"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not verify");
+    await user.click(screen.getByText("Retry"));
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not verify");
+  });
+
   it.each([403, 422])("fails closed on %i, retries and distinguishes an empty population", async status => {
     const user = userEvent.setup();
     get.mockRejectedValueOnce(new ApiError({ path: "/", status }))
