@@ -485,22 +485,51 @@ account the running order gateway is connected to.
 - **Refused:** every new order, including one that would close a position, and any change to a working
   order's price, trail or size upwards. The order preview shows the reason.
 - **Still allowed:** cancelling an order, cancel-all, the kill switch, recovery, and reducing the
-  quantity of a working order. Orders already at the broker stay there until you cancel them.
-- If another enabled connection names the same account and environment, orders continue. An enabled
-  connection that is not of type `Brokerage` counts only when no current `Brokerage` connection names
-  the account.
+  quantity of a working order. The request may repeat the price the order already has; it is then
+  risk-checked like any request with a price. Orders already at the broker stay there until you
+  cancel them.
+- If another enabled connection names the same account and environment, orders continue, with three
+  exceptions:
+  - **Read-only connections.** A connection's mode is `ReadOnly` unless you set it. If a connection in
+    `Paper` or `Live` mode names the account, or did before it was retired, only connections in those
+    modes count. An enabled `ReadOnly` or `Research` connection then does not keep orders going. If no
+    connection for the account is, or was when it was retired, in `Paper` or `Live` mode, the mode is
+    ignored and any enabled connection allows orders. Changing a connection to `ReadOnly` therefore
+    does not stop orders by itself; disable it instead.
+  - **An account that has its own connection.** If the connection whose external account is this account
+    is disabled, another login that only lists the account does not keep its orders going. If its own
+    connection was retired, the login that lists it does.
+  - **Connection type.** An enabled connection that is not of type `Brokerage` counts only when no
+    current `Brokerage` connection names the account.
 - The connection's type does not matter for stopping orders. `live` and `production` mean the same
   environment, as do `paper` and `sandbox`; any other label is treated as a possible match.
 - If the gateway does not say which account it reached, orders stop when a connection it could be using
-  is disabled and none is enabled.
+  is disabled and none is enabled. An Interactive Brokers login with several accounts never says which.
+  There, one listed account whose own connection is disabled stops new orders for **all** of the login's
+  accounts, because Meridian cannot tell which account an order would use. Enable that connection, or
+  retire it if the login has replaced it.
 - A connection with no external account cannot be matched, so disabling it does not stop orders. A
   gateway that no connection names keeps running on provider-wide credentials.
 - If the connection settings cannot be read, or their file is missing, new live orders are refused until they can. An order
-  session the broker has verified as paper continues.
+  session the broker has verified as paper continues: an Alpaca paper account, or an Interactive Brokers
+  session in which every account the broker reports is a `DU` paper account. The paper setting alone is
+  not enough, and every other gateway is treated as live.
+- Updating a connection without sending `connectionMode` keeps its saved mode.
 
 Meridian's paper simulator uses no broker connection and is not affected. In production and packaged
 builds, a connection that is selected for this host cannot be disabled while its adapter is running;
 the change is refused with a maintenance conflict. Use the kill switch to stop trading there.
+
+**Upgrade note (2026-12-24):** before this version, disabling a connection did not stop orders. After
+the upgrade these setups refuse new orders, closing orders included. Check for them first:
+
+| Setup | What to do |
+| --- | --- |
+| The account's only connection is disabled or retired, even if you turned it off only to stop syncing. | Enable it. If it was retired, add a new connection in the same mode. Where one login lists several accounts, turn off the single account to stop only its sync. |
+| A `Paper` or `Live` connection for the account is disabled or retired, and the one still enabled is `ReadOnly` (the default) or `Research`. | Save the enabled connection with `connectionMode` `Paper` or `Live`, or enable the other one. |
+| A disabled `Brokerage` connection shares the account with an enabled connection of another type. | Enable the brokerage connection, or retire it and check the mode of the one that is left. |
+| The account's own connection is disabled, and another enabled login lists the account. | Enable the account's own connection, or retire it so the other login takes over. |
+| A live host has no settings file, or cannot read it. | Restore the file. Orders resume without a restart. |
 
 #### Syncing several logins at one broker
 
@@ -550,6 +579,8 @@ one connection per account. Send the list with the connection to
   fails, separately.
 - `"enabled": false` stops account sync for that account only. It does **not** stop orders. Turning off
   the whole connection does: it stops new orders for every account on this list.
+- If a listed account also has a connection of its own, that connection decides its orders. See
+  [Turning a connection off](#turning-a-connection-off).
 - An update that leaves `accounts` out keeps the saved list. To go back to one account, send a list that
   holds only that account.
 - An account that is not on the list is refused, even when the login reaches it.
