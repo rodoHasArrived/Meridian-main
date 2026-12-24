@@ -50,7 +50,7 @@ import {
 } from "@/lib/reporting-workspace";
 import { workstationRouteWithQuery } from "@/lib/workspace";
 import { isRetained, retainedAmount } from "@/screens/reporting-cut-cash-basis";
-import { ConsolidationFigures } from "@/screens/reporting-screen.consolidation-figures";
+import { consolidationReadiness, ConsolidationFigures } from "@/screens/reporting-screen.consolidation-figures";
 import { ReportingPortfolioCuts, formatReportingMoney } from "@/screens/reporting-portfolio-cuts";
 import {
   hasRetainedReportingAsOfDate,
@@ -1270,7 +1270,7 @@ export function ReportingScreen({ data, accounting, onRefreshLivePortfolioViews 
                       </span>
                       <span className="flex flex-wrap items-center justify-end gap-1.5">
                         <Badge variant="outline">{row.scope}</Badge>
-                        <Badge variant="outline">{row.isReady ? "Ready" : "Blocked"}</Badge>
+                        <Badge variant="outline">{consolidationReadiness(row)}</Badge>
                       </span>
                     </div>
                     <ConsolidationFigures row={row} />

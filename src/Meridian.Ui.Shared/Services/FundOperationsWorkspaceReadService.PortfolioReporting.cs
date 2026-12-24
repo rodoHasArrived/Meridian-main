@@ -430,7 +430,8 @@ public sealed partial class FundOperationsWorkspaceReadService
         var netExposure = accounts.Sum(static source => source.NetExposure);
         var shadowNav = accounts.Sum(static source => source.ShadowNav);
         var shadowNavVariance = shadowNav - netExposure;
-        var isReady = sourceCount > 0;
+        // Runs alone say nothing about the account figures, so their zeros are not ready to be read.
+        var isReady = accounts.Count > 0;
 
         return new CrossFundReportingConsolidationDto(
             ConsolidationId: consolidationId,
@@ -455,7 +456,7 @@ public sealed partial class FundOperationsWorkspaceReadService
             AsOf: asOf,
             Route: BuildCrossFundConsolidationRoute(consolidationId),
             ReadinessSummary: ReportingCurrencyScope.JoinNotes(
-                isReady
+                sourceCount > 0
                     ? $"{sourceCount} source record(s) across {fundCount} fund(s), {entityCount} entity row(s), {accountCount} account(s), and {runCount} run(s)."
                     : allSources.Count > 0
                         ? $"No source record is reported in {currency}."

@@ -123,6 +123,39 @@ public sealed partial class FundOperationsWorkspaceReadServiceTests
         euroCompany.StrategyRuns!.ShadowNav.Should().Be(1_150m + 1_150m);
     }
 
+    [Fact]
+    public async Task CrossFundExport_AFundWithStrategyRunsOnly_ExportsTheirMoneyAndIsNotAReadyZero()
+    {
+        var fundProfileId = $"fund-{Guid.NewGuid():N}";
+        var runs = new StrategyRunStore();
+        var (service, accounts) = CreateTreasuryCashService(runs);
+        var bank = await CreateTreasuryAccountAsync(accounts, $"fund-{Guid.NewGuid():N}", "BANK", "USD");
+        await accounts.RecordBalanceSnapshotAsync(new(bank.AccountId, new DateOnly(2026, 4, 11), "USD", 100m, "bank"));
+        // The run has 750 cash, 400 long and 1,150 equity.
+        await runs.RecordRunAsync(BuildRun("run-only", "only", "Only", fundProfileId, "Runs Fund", realizedPnl: 10m));
+        var asOf = new DateTimeOffset(2026, 4, 11, 16, 0, 0, TimeSpan.Zero);
+
+        var export = await service.GetStructuredReportingExportAsync(new(fundProfileId, "cross-fund-consolidation", asOf, "USD"));
+
+        var runRow = export.Rows.Single(row => row["scope"] == "Fund" && row["label"] == "Runs Fund");
+        runRow["isReady"].Should().Be("false", "the account figures are unknown, so their zeros are not ready");
+        runRow["readinessSummary"].Should().Contain("the account figures are unavailable, not zero");
+        runRow["strategyRunCash"].Should().Be("750");
+        runRow["strategyRunNetExposure"].Should().Be("400");
+        runRow["strategyRunTotalPnl"].Should().Be("10");
+        runRow["strategyRunShadowNav"].Should().Be("1150");
+        var bankRow = export.Rows.Single(row => row["scope"] == "Fund" && row["label"] != "Runs Fund");
+        bankRow["isReady"].Should().Be("true");
+        bankRow["totalCash"].Should().Be("100");
+        bankRow["strategyRunCash"].Should().BeEmpty("a row without runs has no run cash, not zero");
+        export.Columns.Select(static column => column.Name).Should().Equal(export.Rows[0].Keys);
+        export.Export.IsReady.Should().BeTrue();
+        export.Export.FieldCount.Should().Be(export.Columns.Count);
+        ReportPackRunReadService.BuildReportWriterCrossFundRow((await service.GetWorkspaceAsync(new(fundProfileId, asOf, "USD")))
+                .Reporting.CrossFundConsolidations!.Single(static row => row.Label == "Runs Fund"))["strategyRunCash"]
+            .Should().Be("750");
+    }
+
     private static StrategyRunEntry InLedgerCurrency(StrategyRunEntry run, string currency)
         => run with
         {

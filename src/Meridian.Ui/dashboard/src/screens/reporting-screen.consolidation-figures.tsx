@@ -16,6 +16,12 @@ function FigureGroup({ title, children }: { title: string; children: ReactNode }
 
 const metricGridClass = "mt-2 grid grid-cols-2 gap-x-3 gap-y-2 text-xs";
 
+/** A row with strategy runs only has no account figures to be ready, but it is not blocked either. */
+export function consolidationReadiness(row: CrossFundReportingConsolidation): string {
+  if (row.isReady) return "Ready";
+  return row.accountCount === 0 && row.strategyRuns ? "Strategy runs only" : "Blocked";
+}
+
 /**
  * A consolidation row's money in two groups that are never added together: fund accounts, and the
  * strategy runs beside them.

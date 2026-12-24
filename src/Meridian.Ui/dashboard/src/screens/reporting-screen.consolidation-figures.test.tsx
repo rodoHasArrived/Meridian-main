@@ -1,7 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { CrossFundReportingConsolidation } from "@/types";
-import { ConsolidationFigures } from "./reporting-screen.consolidation-figures";
+import { consolidationReadiness, ConsolidationFigures } from "./reporting-screen.consolidation-figures";
 
 const strategyRuns = {
   runCount: 2, cash: 500, grossExposure: 90, netExposure: 80, longMarketValue: 85, shortMarketValue: -5, totalPnl: 95, shadowNav: 580
@@ -31,6 +31,12 @@ describe("ConsolidationFigures", () => {
       expect(accounts().getByText(label).nextSibling).toHaveTextContent("Not available");
     }
     expect(runs().getByText("Run cash").nextSibling).toHaveTextContent("$500");
+  });
+
+  it("says a row holds strategy runs only instead of calling it ready or blocked", () => {
+    expect(consolidationReadiness(row)).toBe("Ready");
+    expect(consolidationReadiness({ ...row, isReady: false, accountCount: 0 })).toBe("Strategy runs only");
+    expect(consolidationReadiness({ ...row, isReady: false, accountCount: 0, strategyRuns: null })).toBe("Blocked");
   });
 
   it("says a row has no strategy runs instead of showing a zero P&L", () => {

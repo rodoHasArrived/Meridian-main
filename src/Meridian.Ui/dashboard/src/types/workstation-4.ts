@@ -378,6 +378,7 @@ export interface CrossFundReportingConsolidation {
   label: string;
   scope: CrossFundReportingConsolidationScope;
   currency: string;
+  /** Whether the fund-account figures can be read. False for a row with strategy runs only. */
   isReady: boolean;
   fundCount: number;
   entityCount: number;
