@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Meridian.Contracts.Ledger;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
 using Meridian.Tests.Storage.Reporting;
@@ -9,6 +10,37 @@ namespace Meridian.Tests.Integration;
 public sealed partial class StatementLedgerReconciliationPostgresTests
 {
     [ReportingDatabaseFact]
+    public async Task SavedLoanCash_OncePosted_PlacesTheRecordedCashAndClearsTheBankLine()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        var ct = timeout.Token;
+        await using var db = await ScenarioDatabase.CreateAsync(ct, Bai2Scenario, bankEvidence: true, entityBook: true);
+        var services = db.CreateServices();
+        await services.Journals.AppendAsync(db.Journal(2500m, "credit"), ct);
+        var loan = Guid.NewGuid().ToString("D");
+        var receipt = Activity(db, 400m, "loan.principal-payment-applied", loan, new(2026, 5, 10));
+        await services.Journals.AppendAsync(receipt, ct);
+        var (reviews, adjustments, workbench, committed, item) = await BankCaseAsync(db, services, 250m, "deposit", null, ct);
+
+        var review = await reviews.ReviewAsync(item, ct);
+        review.BlockedReason.Should().BeNull();
+        var proposal = review.Proposal!;
+        var option = proposal.Settlements!.Should().ContainSingle().Subject;
+        (option.Kind, option.OpenAmount).Should().Be(("Loan", "400"));
+        var draft = (await adjustments.PrepareAsync(AccessScope, new(item.BreakId, item.Version, proposal.AccountingDate, item.AccountingPeriodId!,
+            proposal.Currency, proposal.CashAccountPath, option.OffsetAccountPath, "Borrower notice checked.",
+            ProposalFingerprint: proposal.Fingerprint, SettlementId: option.Id), "preparer", ct: ct)).Draft;
+        draft.ValidationIssues.Should().NotContain(issue => issue.Severity == AccountingConfigurationValidationSeverityDto.Critical);
+        await PostAsync(workbench, draft, ct);
+
+        (await BankJournalReviewAdapter.ReadOpenLoanCashAsync(services.Journals, db.Book.LedgerBookId, receipt.Entry.JournalEntryId, ct))!
+            .OpenAmount.Should().Be(150m);
+        var renewed = (await db.CreateServices().Runs.RenewBankComparisonAsync(committed, db.Scope, "bank-review", ct))!;
+        renewed.RunId.Should().NotBe(committed.RunId);
+        renewed.BreakCount.Should().Be(0, "the cash now sits on this bank account under the bank's own transaction");
+    }
+
+    [ReportingDatabaseFact]
     public async Task LoanCashMoves_NeverPlaceMoreThanTheRecordedActivityEvenWhenPostedTogether()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
@@ -16,10 +48,10 @@ public sealed partial class StatementLedgerReconciliationPostgresTests
         await using var db = await ScenarioDatabase.CreateAsync(ct, Bai2Scenario, bankEvidence: true, entityBook: true);
         var journals = db.CreateServices().Journals;
         var (loan, otherLoan) = (Guid.NewGuid().ToString("D"), Guid.NewGuid().ToString("D"));
-        var receipt = Activity(250m, "loan.principal-payment-applied", loan, new(2026, 5, 20));
-        var drawdown = Activity(-900m, "loan.drawdown-booked", loan, new(2026, 5, 20));
-        var accrual = Activity(5m, "loan.daily-accrual-posted", otherLoan);
-        var later = Activity(70m, "loan.mixed-payment-applied", otherLoan, PeriodEnd);
+        var receipt = Activity(db, 250m, "loan.principal-payment-applied", loan, new(2026, 5, 20));
+        var drawdown = Activity(db, -900m, "loan.drawdown-booked", loan, new(2026, 5, 20));
+        var accrual = Activity(db, 5m, "loan.daily-accrual-posted", otherLoan);
+        var later = Activity(db, 70m, "loan.mixed-payment-applied", otherLoan, PeriodEnd);
         foreach (var write in new[] { receipt, drawdown, accrual, later, db.Journal(2500m, "credit") })
             await journals.AppendAsync(write, ct);
 
@@ -69,19 +101,19 @@ public sealed partial class StatementLedgerReconciliationPostgresTests
             }
         }
 
-        // The harness builds an approved balanced entry on one account. These keep its command and change the lines.
-        LedgerJournalEntryWrite Activity(decimal amount, string activity, string loanId, DateOnly? date = null) => With(
-            db.Journal(amount, tradeDate: date), new LedgerAccount("Cash", LedgerAccountType.Asset, FinancialAccountId: loanId),
-            new LedgerAccount("Loan Principal", LedgerAccountType.Asset, FinancialAccountId: loanId),
-            metadata => metadata with { ActivityType = activity, FinancialAccountId = loanId, Tags = new Dictionary<string, string> { ["loanId"] = loanId } })
-            with { RuleId = activity };
-
         LedgerJournalEntryWrite Move(decimal amount, LedgerJournalEntryWrite source, string? tag = "source", LedgerAccount? other = null) => With(db.Journal(amount),
-            new LedgerAccount("Cash", LedgerAccountType.Asset, FinancialAccountId: db.AccountId.ToString("D")) is var bank && other is null ? bank : other!,
+            other ?? new LedgerAccount("Cash", LedgerAccountType.Asset, FinancialAccountId: db.AccountId.ToString("D")),
             source.Entry.Lines.Single(line => line.Account.Name == "Cash").Account,
             metadata => metadata with { Tags = tag is null ? null : new Dictionary<string, string>
                 { [LoanCashSettlements.LoanJournalTag] = tag == "source" ? source.Entry.JournalEntryId.ToString("D") : tag } });
     }
+
+    // The harness builds an approved balanced entry on one account. This keeps its command and changes the lines.
+    private static LedgerJournalEntryWrite Activity(ScenarioDatabase db, decimal amount, string activity, string loanId, DateOnly? date = null) => With(
+        db.Journal(amount, tradeDate: date), new LedgerAccount("Cash", LedgerAccountType.Asset, FinancialAccountId: loanId),
+        new LedgerAccount("Loan Principal", LedgerAccountType.Asset, FinancialAccountId: loanId),
+        metadata => metadata with { ActivityType = activity, FinancialAccountId = loanId, Tags = new Dictionary<string, string> { ["loanId"] = loanId } })
+        with { RuleId = activity };
 
     private static LedgerJournalEntryWrite With(LedgerJournalEntryWrite write, LedgerAccount cash, LedgerAccount contra,
         Func<JournalEntryMetadata, JournalEntryMetadata> metadata)
