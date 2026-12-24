@@ -443,6 +443,34 @@ public sealed class PrivateCapitalAuthorityPostgresTests
     }
 
     [LedgerDatabaseFact]
+    public async Task Issuance_AcceptsOnlyACurrencyRecordThatRepeatsTheLine()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.ApproveAsync("a", 100m);
+        var call = fixture.Call("call-currency", ("a", 80m, 100m));
+        await fixture.Capital.SaveCallAsync(call);
+        var write = fixture.Issuance(call, "a");
+        foreach (var (transaction, functional, rate) in new[] { ("EUR", "USD", 1m), ("EUR", "EUR", 1m), ("EUR", "USD", 2m) })
+        {
+            var post = () => PostWithCurrencyAsync(transaction, functional, rate);
+            await post.Should().ThrowAsync<LedgerValidationException>();
+        }
+        (await fixture.Capital.ListPostingReceiptsAsync(fixture.Scope)).Should().BeEmpty();
+
+        await PostWithCurrencyAsync("USD", "USD", 1m);
+        (await fixture.Capital.ListPostingReceiptsAsync(fixture.Scope)).Should().ContainSingle();
+
+        async Task PostWithCurrencyAsync(string transaction, string functional, decimal rate)
+        {
+            var lines = write.Entry.Lines.Select(line => new LedgerEntry(line.EntryId, line.JournalEntryId, line.Timestamp, line.Account,
+                line.Debit, line.Credit, line.Description, line.Dimensions,
+                new LedgerEntryCurrency(transaction, functional, line.Debit / rate, line.Credit / rate, rate))).ToArray();
+            await fixture.PostAsync(write with
+            { Entry = new JournalEntry(write.Entry.JournalEntryId, write.Entry.Timestamp, write.Entry.Description, lines, write.Entry.Metadata) });
+        }
+    }
+
+    [LedgerDatabaseFact]
     public async Task SupersededReductionAtSameEffectiveDate_DoesNotConstrainBackdatedCall()
     {
         await using var fixture = await Fixture.CreateAsync();

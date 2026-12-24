@@ -314,9 +314,11 @@ public sealed partial class BankJournalDraftTests : IDisposable
                 AccountTypeDto.Bank, null, null, null, null, "bank", "Operating account", "USD", null, true, DateTimeOffset.UnixEpoch,
                 null, null, LedgerReference, null, null));
             var workbench = new ManualJournalEntryWorkbenchService(drafts, h.Configuration,
-                new InMemoryAccountingActionAuditStore(), journalStore: journals, accountQueries: accounts);
+                new InMemoryAccountingActionAuditStore(), journalStore: journals, accountQueries: accounts,
+                bankTransactionSource: h.BankSource, privateCapitalStore: h.Capital);
             return new(h, scope, queue, drafts, workbench, new ReconciliationBreakAdjustmentService(queue, drafts,
-                workbench.SaveAutomatedDraftAsync, reviewBank: (item, ct) => h.Service.ReviewProposalAsync(item, ct)), journals, posted);
+                workbench.SaveAutomatedDraftAsync, reviewBank: (item, ct) => h.Service.ReviewProposalAsync(item, ct),
+                prepareSettlement: (item, option, movement, actor, ct) => h.Service.PrepareSettlementAsync(item, option, movement, actor, ct)), journals, posted);
         }
 
         public async Task<PrepareReconciliationBreakAdjustmentRequest> RequestAsync(string? offset, string breakId = "case")

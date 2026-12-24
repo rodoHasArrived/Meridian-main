@@ -20,14 +20,14 @@ public sealed record BankJournalReview(BankJournalProposal? Proposal, string? Bl
 public static partial class BankJournalProposalPolicy
 {
     private const string Stale = "The retained comparison is incomplete or has changed. Resume the bank statement report and review its latest cases.";
-    private const string NotEligible = "A single missing ledger movement with a confirmed bank transaction ID and a supported fee, interest or transfer type is required.";
+    private const string NotEligible = "A single missing ledger movement with a confirmed bank transaction ID and a supported fee, interest, transfer or deposit type is required.";
 
     public static BankJournalReview Evaluate(ReconciliationBreakQueueItem item, StatementRunWorkflowResult result,
         AccountingConfigurationWorkspaceDto chart)
     {
         if (Verify(item, result, out var signed) is { } blocked)
             return BankJournalReview.Block(blocked);
-        if (IsTransfer(item))
+        if (IsTransfer(item) || IsDeposit(item))
             return BankJournalReview.Block(NotEligible);
         return Build(item, item.StatementEvidence!, result.BankEvidenceDigest!, signed, chart) with { ExternalAccountId = result.Import.ExternalAccountId };
     }
@@ -111,6 +111,8 @@ public static partial class BankJournalProposalPolicy
             return false;
         // The classifier always asks for review of a transfer. The other account's own statement is that review.
         return (movement.ReviewRequired, movement.Category, movement.Rule) is (true, "Transfer", "bank-class-transfer-v1") ||
+            // A deposit is only cash. The reviewer names the open item it settles.
+            (movement.ReviewRequired, movement.Category, movement.Rule, Math.Sign(signed)) is (true, DepositCategory, "bank-class-settlement-v1", 1) ||
             !movement.ReviewRequired && (movement.Category, movement.Rule, Math.Sign(signed)) is
             ("Bank fee", "bank-class-fee-v1", -1) or ("Interest expense", "bank-class-interest-v1", -1) or
             ("Interest income", "bank-class-interest-v1", 1);

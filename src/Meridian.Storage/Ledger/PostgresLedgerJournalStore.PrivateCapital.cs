@@ -237,6 +237,13 @@ public sealed partial class PostgresLedgerJournalStore
         return result;
     }
 
+    // The journal workbench records the currency of every line. A capital call has one currency, so that
+    // record may only repeat the line: any conversion or other currency is still refused.
+    private static bool IsCapitalFunctionalCurrency(LedgerEntry line, string currency)
+        => line.Currency is not { } recorded || (CapitalSame(recorded.TransactionCurrency, currency)
+            && CapitalSame(recorded.FunctionalCurrency, currency) && recorded.FxRateToFunctional == 1m
+            && recorded.TransactionDebit == line.Debit && recorded.TransactionCredit == line.Credit);
+
     private static void ValidateCapitalJournalShape(JournalEntry entry, PrivateCapitalPostingAuthorityDto authority,
         PrivateCapitalCallDto call, PrivateCapitalCallLineDto callLine)
     {
@@ -257,7 +264,7 @@ public sealed partial class PostgresLedgerJournalStore
                 || dimensions.ExternalGlDimensions.GetValueOrDefault("commitmentId") != callLine.CommitmentId
                 || dimensions.ExternalGlDimensions.GetValueOrDefault("commitmentRevision") != callLine.CommitmentRevision.ToString(System.Globalization.CultureInfo.InvariantCulture)
                 || dimensions.ExternalGlDimensions.GetValueOrDefault("capitalActivityKind") != (authority.Kind == "Issuance" ? "CapitalCallIssuance" : "CapitalCallFunding")
-                || line.Currency is not null || line.Debit + line.Credit != authority.Amount)
+                || !IsCapitalFunctionalCurrency(line, call.Scope.Currency) || line.Debit + line.Credit != authority.Amount)
                 throw new LedgerValidationException("Capital-call journal lines differ from approved scope or amount.");
         }
         var debit = entry.Lines.SingleOrDefault(line => line.Debit > 0m);
@@ -268,7 +275,7 @@ public sealed partial class PostgresLedgerJournalStore
                   || debit.Account.FinancialAccountId != callLine.InvestorId || credit.Account.FinancialAccountId != callLine.InvestorId
                 : !CapitalSame(debit.Account.Name, "Cash") || debit.Account.AccountType != LedgerAccountType.Asset
                   || !CapitalSame(credit.Account.Name, "Capital Call Receivable") || credit.Account.AccountType != LedgerAccountType.Asset
-                  || debit.Account.FinancialAccountId != call.Scope.FundProfileId || credit.Account.FinancialAccountId != callLine.InvestorId))
+                  || debit.Account.FinancialAccountId != PrivateCapitalPostingAuthority.CashAccountId(authority) || credit.Account.FinancialAccountId != callLine.InvestorId))
             throw new LedgerValidationException("Capital-call journal accounting does not match its approved economic event.");
     }
 

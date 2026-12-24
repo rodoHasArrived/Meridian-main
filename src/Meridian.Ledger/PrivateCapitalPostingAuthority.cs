@@ -50,7 +50,37 @@ public static class PrivateCapitalPostingAuthority
            && !source.IsVoided && source.Amount == authority.Amount && source.Amount > 0m
            && source.TransactionType == "CapitalCallFunding"
            && source.Currency == authority.Scope.Currency && source.EffectiveDate == authority.EffectiveDate
-           && authority.BankTransactionHash == BankTransactionHash(source);
+           && authority.BankTransactionHash == BankTransactionHash(source)
+           // Statement evidence fixes the bank account the cash posts to. Neither side may leave it out.
+           && authority.CashFinancialAccountId == StatementAccount(source);
+
+    /// <summary>The cash account a funding journal must debit: the evidenced bank account, or the fund's own cash.</summary>
+    public static string CashAccountId(PrivateCapitalPostingAuthorityDto authority)
+        => authority.CashFinancialAccountId?.ToString("D") ?? authority.Scope.FundProfileId;
+
+    /// <summary>Identifies bank evidence taken from a statement line that an independent bank feed confirms.</summary>
+    public const string StatementEvidenceKind = "bank-statement-movement-v1";
+
+    /// <summary>The bank account named by statement evidence, or null for every other kind of evidence.</summary>
+    public static Guid? StatementAccount(BankTransactionDto source)
+    {
+        if (source.ExternalRef is not { } text || !text.StartsWith('{'))
+            return null;
+        try
+        {
+            using var binding = JsonDocument.Parse(text);
+            return binding.RootElement.TryGetProperty("kind", out var kind) && kind.ValueKind == JsonValueKind.String
+                && kind.GetString() == StatementEvidenceKind
+                // An unreadable account can never equal a retained one, so the evidence fails closed.
+                ? binding.RootElement.TryGetProperty("financialAccountId", out var account) && account.ValueKind == JsonValueKind.String
+                    && account.TryGetGuid(out var id) ? id : Guid.Empty
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
 
     public static PrivateCapitalPostingAuthorityDto Deserialize(string json)
     {

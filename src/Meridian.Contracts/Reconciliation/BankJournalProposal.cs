@@ -22,7 +22,27 @@ public sealed record BankJournalProposal(
     /// <summary>The verified other side when the movement is a transfer between the fund's own accounts.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public BankTransferCounterpart? Counterpart { get; init; }
+
+    /// <summary>
+    /// What a deposit can settle. The reviewer must choose one, even when only one fits: an equal
+    /// amount does not prove who paid.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<BankSettlementOption>? Settlements { get; init; }
 }
+
+/// <summary>One posted, open item this bank movement can settle.</summary>
+/// <param name="Id">Opaque key the reviewer sends back; the server derives the item again from it.</param>
+/// <param name="Kind">What is settled, for example <c>Capital call</c>.</param>
+/// <param name="OpenAmount">The exact amount still open before this movement.</param>
+public sealed record BankSettlementOption(
+    string Id,
+    string Kind,
+    string Reference,
+    string Party,
+    DateOnly DueDate,
+    string OpenAmount,
+    string OffsetAccountPath);
 
 /// <summary>The other account's own reconciliation case for one bank transfer. Both cases share one journal.</summary>
 public sealed record BankTransferCounterpart(

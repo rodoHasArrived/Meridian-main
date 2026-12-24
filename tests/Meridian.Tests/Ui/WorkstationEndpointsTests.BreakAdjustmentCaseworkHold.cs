@@ -322,6 +322,45 @@ public sealed partial class WorkstationEndpointsTests
         journals.SaveCount.Should().Be(1);
     }
 
+    // The capital-call routes need capital access. A bank case leads to the same journal, so it needs the same.
+    [Theory]
+    [InlineData(UserPermission.ManageDirectLending, true)]
+    [InlineData(UserPermission.ModifySecurityMaster | UserPermission.ManageLedgerReports, false)]
+    public async Task DepositProposal_ShowsAndSavesCapitalCallsOnlyWithCapitalAccess(UserPermission permission, bool allowed)
+    {
+        var h = new BankProposalHarness("Deposit", "40");
+        h.UseCapitalCall();
+        var journals = new AdjustmentJournalFixture();
+        await using var app = await CreateAppAsync(services =>
+        {
+            services.AddSingleton(sp =>
+            {
+                h.UseQueue(sp.GetRequiredService<IReconciliationBreakQueueRepository>());
+                return h.Service;
+            });
+            journals.Register(services);
+        }, currentUserPermissions: permission, currentUserTenantId: h.Item.TenantId, currentUserCompanyId: h.Item.CompanyId);
+        var repository = app.Services.GetRequiredService<IReconciliationBreakQueueRepository>();
+        (await repository.CreateIfMissingAsync(new(h.Item.TenantId!, h.Item.CompanyId!), h.Item)).Should().BeTrue();
+        var client = app.GetTestClient();
+        var detail = (await client.GetFromJsonAsync<ReconciliationBreakQueueItem>(
+            UiApiRoutes.ReconciliationBreakQueueById.Replace("{breakId}", h.Item.BreakId), ServerJsonOptions))!;
+        (detail.BankProposal is not null).Should().Be(allowed);
+        if (!allowed)
+            detail.PermittedCommands!.Single(command => command.Action == "PrepareAdjustment").DisabledReason
+                .Should().Be("Capital-call access is required to link this deposit.");
+        var proposal = (await h.Service.ReviewAsync(detail, default)).Proposal!;
+
+        var response = await client.PostAsJsonAsync(AdjustingJournalRoute(detail.BreakId), new PrepareReconciliationBreakAdjustmentRequest(
+            detail.BreakId, detail.Version, proposal.AccountingDate, detail.AccountingPeriodId!, proposal.Currency, proposal.CashAccountPath,
+            proposal.OffsetAccountPaths[0], "Reviewed wire.", ProposalFingerprint: proposal.Fingerprint,
+            SettlementId: proposal.Settlements![0].Id), ServerJsonOptions);
+
+        response.StatusCode.Should().Be(allowed ? HttpStatusCode.OK : HttpStatusCode.Forbidden);
+        journals.SaveCount.Should().Be(allowed ? 1 : 0);
+        h.RetainedCash.Should().HaveCount(allowed ? 1 : 0);
+    }
+
     // The general queue fixture has no comparable values. A bank fee needs verified USD evidence.
     private static ReconciliationBreakQueueItem BuildBankFeeBreak(string breakId) =>
         BuildBreakQueueItem(breakId, AdjustmentLedgerBookId) with
@@ -407,7 +446,8 @@ public sealed partial class WorkstationEndpointsTests
                 .Returns(call => _drafts.GetValueOrDefault(call.ArgAt<Guid>(1)));
             services.AddSingleton(sp => new ReconciliationBreakAdjustmentService(
                 sp.GetRequiredService<IReconciliationBreakQueueRepository>(), store, SaveAsync,
-                reviewBank: sp.GetService<BankJournalReviewAdapter>() is { } bank ? bank.ReviewProposalAsync : null));
+                reviewBank: sp.GetService<BankJournalReviewAdapter>() is { } bank ? bank.ReviewProposalAsync : null,
+                prepareSettlement: sp.GetService<BankJournalReviewAdapter>() is { } settlements ? settlements.PrepareSettlementAsync : null));
         }
 
         public void SetStatus(Guid journalEntryId, ManualJournalEntryStatusDto status)

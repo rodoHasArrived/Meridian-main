@@ -18,6 +18,10 @@ public static partial class WorkstationEndpoints
     private static bool HasAdjustmentAccess(HttpContext context) =>
         EndpointAuthorization.HasAnyPermission(context, UserPermission.AdminMaintenance, UserPermission.ManageDirectLending, UserPermission.ManageLedgerReports);
 
+    // The capital-call routes require one of these; reaching the same journal from a case must not need less.
+    private static bool HasSettlementAccess(HttpContext context) =>
+        EndpointAuthorization.HasAnyPermission(context, UserPermission.AdminMaintenance, UserPermission.ManageDirectLending);
+
     private static async Task<ReconciliationBreakQueueItem> WithAdjustmentReviewAsync(
         ReconciliationBreakQueueItem detail, HttpContext context)
     {
@@ -36,7 +40,11 @@ public static partial class WorkstationEndpoints
             var permitted = canRead && CanMutateReconciliationBreakQueue(context) && TryResolveCurrentUser(context, out _);
             if (permitted && service is not null && detail.StatementEvidence?.Match.BankActivity is not null &&
                 context.RequestServices.GetService<BankJournalReviewAdapter>() is { } proposals)
+            {
                 bank = await proposals.ReviewAsync(detail, context.RequestAborted).ConfigureAwait(false);
+                if (bank.Proposal?.Settlements is not null && !HasSettlementAccess(context))
+                    bank = BankJournalReview.Block("Capital-call access is required to link this deposit.");
+            }
             var reason = !permitted
                 ? "Journal and reconciliation access are required."
                 : service is null ? "The journal workbench is unavailable."
@@ -56,6 +64,8 @@ public static partial class WorkstationEndpoints
             HttpContext context) =>
         {
             if (!CanMutateReconciliationBreakQueue(context) || !HasAdjustmentAccess(context))
+                return EndpointHelpers.Forbidden();
+            if (!string.IsNullOrWhiteSpace(request.SettlementId) && !HasSettlementAccess(context))
                 return EndpointHelpers.Forbidden();
             if (!TryResolveReconciliationBreakQueueScope(context, out var queueScope))
                 return EndpointHelpers.Forbidden();

@@ -744,7 +744,8 @@ public sealed record PrepareReconciliationBreakAdjustmentRequest(
     string Reason,
     decimal? Amount = null,
     string? EntityId = null,
-    string? ProposalFingerprint = null);
+    string? ProposalFingerprint = null,
+    string? SettlementId = null);
 
 /// <summary>The prepared draft and the break as linked to it.</summary>
 public sealed record ReconciliationBreakAdjustmentResult(

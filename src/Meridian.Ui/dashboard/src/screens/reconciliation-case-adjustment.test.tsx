@@ -83,6 +83,25 @@ describe("case adjusting journal", () => {
     expect(updated).toHaveBeenCalledOnce();
   });
 
+  it("saves a deposit only against the capital call the reviewer selects", async () => {
+    const user = userEvent.setup();
+    const linked = { ...item, version: 8 };
+    vi.mocked(prepareReconciliationAdjustment).mockReset().mockResolvedValue({ break: linked, draftAlreadyExisted: false,
+      draft: { reconciliationBreakId: "cash:1", fundProfileId: "fund-1", ledgerBookId: "book-1" } as ManualJournalEntryDraft });
+    const call = { kind: "Capital call", reference: "call-1", dueDate: "2026-05-31" };
+    const deposit = { ...proposal, category: "Deposit", cashSide: "Debit" as const, offsetAccountPaths: ["Assets:Calls A"],
+      settlements: [{ ...call, id: "a", party: "investor-a", openAmount: "100", offsetAccountPath: "Assets:Calls A" }] };
+    render(<CaseAdjustment item={{ ...item, bankProposal: deposit }} onUpdated={vi.fn()} disabled={false} />);
+    const save = screen.getByRole("button", { name: "Save linked draft" });
+    await user.type(screen.getByLabelText("Adjustment rationale"), "Wire reference");
+    expect(screen.getByLabelText("Capital call")).toHaveValue("");
+    expect(save).toBeDisabled();
+    await user.selectOptions(screen.getByLabelText("Capital call"), screen.getByRole("option", { name: /call-1 · investor-a · due .* open/ }));
+    await user.click(save);
+    expect(prepareReconciliationAdjustment).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      debitAccountPath: "Assets:Cash", creditAccountPath: "Assets:Calls A", settlementId: "a", proposalFingerprint: "proposal" }));
+  });
+
   it("links a transfer journal's other case", () => {
     render(<MemoryRouter><CaseAdjustment onUpdated={vi.fn()} disabled={false} item={{ ...item, adjustmentReview: { journalEntryId: "journal",
       status: "Draft", lines: [], currency: "USD", projectedCashResidual: "0", transferBreakId: "cash:2" } }} /></MemoryRouter>);

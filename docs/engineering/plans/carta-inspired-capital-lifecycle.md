@@ -87,6 +87,14 @@ Funding requires actual retained banking rows from the same database used by led
 classified with `TransactionType = "CapitalCallFunding"`. Rows must be non-voided and positive;
 uploading an evidence link alone does not create a banking row or establish cash receipt.
 
+A row can come from a reviewed observation, below, or from a bank reconciliation case. In the second
+route the statement line and an independent bank feed must agree, and saving the case's linked draft
+retains that line. Its reference has kind `bank-statement-movement-v1` and names the bank account. The
+journal's authority then carries the same `CashFinancialAccountId`, and posting requires its cash line
+to use that account. Reviewed observations keep the fund-level cash account. Both routes share the
+same journal approval, posting checks and one-use rule for bank rows. The case route adds no document
+review, because two independent bank sources already agree.
+
 The reviewed source is one UTF-8 JSON object, for example:
 
 ```json

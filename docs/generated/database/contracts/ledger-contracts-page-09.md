@@ -281,6 +281,7 @@ classDiagram
         +string? BankLineId
         +string? BankTransactionHash
         +string CallId
+        +Guid? CashFinancialAccountId
         +string CommitmentId
         +int CommitmentRevision
         +DateOnly EffectiveDate

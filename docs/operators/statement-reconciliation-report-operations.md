@@ -187,7 +187,7 @@ flowchart LR
 | [Recover](#recover-a-retained-bank-statement) | **Load bank statement history**; `GET /api/workstation/data/uploads/bank-statements/{accountId}/publications` and its `/{runId}/retry` route | A retry against the retained plan, file bytes and mapping, after rechecking account ownership and binding | A newer mapping or a fresh provider read |
 | [Compare](#reconcile-bank-activity-to-the-ledger) | **Accounting → Reconciliation** statement run | Matches to posted activity in the exact account, currency, book and period, and the breaks that remain | Missing ledger entries. The bank feed never adds cash to a journal |
 | [Classify](#review-a-proposed-bank-category) | Case detail, **Bank activity at reconciliation** | A suggested category, its rule and an explanation | A booking, approval or resolution |
-| [Suggest a journal](#review-a-missing-bank-fee-or-interest-entry) | Case detail, **Suggested bank journal** | A balanced two-line proposal for a verified, uniquely identified fee, interest or [transfer](#record-a-transfer-between-two-of-the-funds-accounts) movement. **Save linked draft** records it as a draft journal linked to the case | A posting or a cleared case. Submission, approval and posting stay in the journal workflow |
+| [Suggest a journal](#review-a-missing-bank-fee-or-interest-entry) | Case detail, **Suggested bank journal** | A balanced two-line proposal for a verified, uniquely identified fee, interest, [transfer](#record-a-transfer-between-two-of-the-funds-accounts) or [capital-call deposit](#link-a-deposit-to-a-capital-call) movement. **Save linked draft** records it as a draft journal linked to the case | A posting or a cleared case. Submission, approval and posting stay in the journal workflow |
 | [Resume](#resume-a-bank-comparison-after-a-correction) | **Resume statement report** | A new comparison against the same receipt when evidence changed, or reuse of the existing run | Closure of casework from earlier comparisons |
 
 Bank statement import, history and retry require `AdminMaintenance` or `ManageDirectLending`.
@@ -365,7 +365,7 @@ submission. If the bank terms are wrong, reject the draft.
 Submit, approve and post the draft in **Journal Entries**. The case stays open
 and cannot be resolved until the journal is posted or rejected. After posting,
 resume the statement report. The new comparison can match the entry by its bank
-transaction ID. Dividends, deposits and payments still need manual
+transaction ID. Dividends, payments and other deposits still need manual
 review. The Windows workstation shows the proposal but cannot save it.
 
 ### Record a transfer between two of the fund's accounts
@@ -403,6 +403,38 @@ The checks described above for a posted or repeated bank transaction apply to
 both sides. A transfer draft keeps exactly two lines. Record a wire fee from its
 own case. Neither case can be resolved until the journal is posted or rejected.
 After posting, resume both statement reports.
+
+### Link a deposit to a capital call
+
+A deposit shows that cash arrived, not why. The case suggests a journal only
+when a posted capital call can explain it, and you choose the call.
+
+The proposal lists each investor's call when all of these are true:
+
+- The statement and the independent bank feed agree on the deposit.
+- The bank's own code says it is a deposit. A wire coded as a transfer, or a
+  line coded only as a credit, is not covered.
+- The call was posted on this ledger book, in this currency and accounting
+  period, with a notice date on or before the booking date.
+- The investor still owes at least the deposit amount.
+- The bank account and ledger book belong to the same legal entity.
+- The chart has one **Cash** account and one **Capital Call Receivable** account.
+
+Compare the payer and reference on the statement with the call. Select it under
+**Capital call**, even if only one is listed, enter an **Adjustment rationale**
+and select **Save linked draft**. The draft debits cash on this bank account and
+credits the investor's receivable. A smaller deposit leaves the rest of the call
+open. You need `AdminMaintenance` or `ManageDirectLending`.
+
+Saving keeps the confirmed bank line as the evidence of receipt, so you do not
+upload a separate bank observation. It moves no money and does not fund the
+call. The call's open balance changes when another person approves the journal
+and it is posted. Posting reads the bank evidence and the call again. One bank
+transaction can fund only one call.
+
+If the call and the deposit fall in different accounting periods, or one deposit
+covers several investors, record it manually. A posted funding journal cannot
+yet be reversed, so check the investor before approving.
 
 ### Resume a bank comparison after a correction
 
