@@ -65,7 +65,7 @@ flow. Its memo states the inputs the amount came from.
 | Kind | Reads | Schedule terms and template inputs |
 | --- | --- | --- |
 | `management-fee-accrual` | Ledger net assets at the close of the day before the accrual window | `annualRate`, `yearBasisDays`; optional input `accrueFrom` |
-| `performance-fee-accrual` | Ledger net assets at the mark date, and the income and performance fee booked since | `performanceFeeRate`, `highWaterMark`, `highWaterMarkDate` (yyyyMMdd), `hurdleAmount`, `crystallize` (0 or 1) |
+| `performance-fee-accrual` | Ledger net assets at the mark date, and the income and performance fee booked since | `performanceFeeRate`, `highWaterMark`, `highWaterMarkDate` (yyyyMMdd), `hurdleAmount`, `crystallize` (0 or 1); optional `hurdleRate` with `yearBasisDays` |
 | `fund-expense-accrual` | Nothing | `annualAmount`, `yearBasisDays`; input `expenseId`, optional `accrueFrom` |
 | `fixed-asset-depreciation` | The fixed-asset register for the fund book | none |
 | `fixed-income-accrual` | Security Master cash-flow projection and the position's face-value lots at the effective date | inputs `securityId`, `ticker`, `bookPositionId`, optional `financialAccountId` |
@@ -98,7 +98,7 @@ Rules that keep an amount from being drafted twice:
 - **Performance fee is cumulative.** The fee above the high-water mark and hurdle is compared with
   the performance fee booked since the mark date, and only the difference is drafted (a reversal when it
   has fallen). To move the mark by hand, end the schedule and continue with the new mark and its date.
-  Fee booked after an older date is deducted from the new one.
+  Fee booked after an older date is deducted from the new one, unless a crystallizing schedule posted it.
 - **FX revaluation covers monetary accounts.** That is accounts with no symbol and
   currency-scoped cash accounts such as `Cash (EUR)`. Accounts with an instrument symbol are
   excluded because they can include book-currency fair-value marks. Carrying value combines the

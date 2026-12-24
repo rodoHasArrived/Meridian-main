@@ -285,7 +285,8 @@ public sealed class FundFeeScheduleService(
 
     /// <param name="LastRun">Its real last run date, or null while it has no end.</param>
     /// <param name="Settled">Whether that run's journal is final, so the ledger already holds it.</param>
-    private sealed record Earlier(DateOnly FirstRunOn, DateOnly? LastRun, bool Settled);
+    /// <param name="Crystallizes">Whether its posted performance fees move the high-water mark.</param>
+    private sealed record Earlier(DateOnly FirstRunOn, DateOnly? LastRun, bool Settled, bool Crystallizes);
 
     /// <summary>
     /// One day is charged by one schedule. Schedules of the same fee follow each other and never overlap.
@@ -297,7 +298,8 @@ public sealed class FundFeeScheduleService(
     {
         DateOnly? covered = null;
         var settled = true;
-        foreach (var (otherFirstRun, lastRun, isSettled) in others)
+        var crystallized = false;
+        foreach (var (otherFirstRun, lastRun, isSettled, crystallizes) in others)
         {
             if (lastRun is not { } last)
                 throw new ArgumentException($"This book already has this fee scheduled from {otherFirstRun:yyyy-MM-dd} with no last run. End that schedule first.");
@@ -307,7 +309,8 @@ public sealed class FundFeeScheduleService(
                 throw new ArgumentException(kind == PerformanceFee
                     ? $"An earlier schedule already covers this fee through {last:yyyy-MM-dd}. Choose a later first run."
                     : $"The first run would accrue from {start:yyyy-MM-dd}, but an earlier schedule already covers this fee through {last:yyyy-MM-dd}. Accrue from {last.AddDays(1):yyyy-MM-dd} or later.");
-            covered = covered > last ? covered : last;
+            if (covered is null || last > covered)
+                (covered, crystallized) = (last, crystallizes);
             settled &= isSettled;
         }
 
@@ -315,8 +318,13 @@ public sealed class FundFeeScheduleService(
             return (true, null);
         if (kind != FundExpense && !settled)
             warnings.Add($"The first run waits until the earlier schedule's {through:yyyy-MM-dd} run is posted, because it is measured from that balance.");
-        if (kind == PerformanceFee && markDate < through)
-            warnings.Add($"Performance fee booked after the high-water mark date, {markDate:yyyy-MM-dd}, is deducted from the first run. If that fee was crystallized outside a crystallizing schedule, enter the mark it set and its date instead; otherwise the new fee is understated.");
+        if (kind == PerformanceFee && !crystallized)
+            warnings.Add((markDate < through
+                ? $"Performance fee booked after the high-water mark date, {markDate:yyyy-MM-dd}, is deducted from the first run, so it is not charged twice."
+                : $"The earlier schedule did not crystallize its fee, so measuring from {markDate:yyyy-MM-dd} can charge the same performance again.")
+                + " Keep the earlier schedule's mark and date unless its fee was crystallized another way; then enter the mark that set and its date.");
+        else if (kind == PerformanceFee && markDate < through)
+            warnings.Add($"The earlier schedule crystallizes, so the first run measures from the mark its last posted fee set. A different mark counts only with a date on or after {through:yyyy-MM-dd}.");
         if (kind != PerformanceFee && start > through.AddDays(1))
             warnings.Add($"No schedule charges this fee from {through.AddDays(1):yyyy-MM-dd} to {start.AddDays(-1):yyyy-MM-dd}.");
         return (settled, through);
@@ -474,7 +482,8 @@ public sealed class FundFeeScheduleService(
             var all = draft is null || !RecurringJournalSettlement.IsCorrected(draft) ? []
                 : await drafts.ListAsync(item.Scope.FundProfileId, item.Scope.LedgerBookId, ct, item.Scope.TenantId, item.Scope.CompanyId).ConfigureAwait(false);
             found.Add(new(item.Schedule.AnchorDate, last, run is not null && (run.State == RecurringOccurrenceState.NoDraftRequired
-                || (draft is not null && RecurringJournalSettlement.WasDrafted(run) && RecurringJournalSettlement.IsSettled(draft, all)))));
+                || (draft is not null && RecurringJournalSettlement.WasDrafted(run) && RecurringJournalSettlement.IsSettled(draft, all))),
+                item.Schedule.Parameters.GetValueOrDefault("crystallize") == 1m));
         }
 
         return found;

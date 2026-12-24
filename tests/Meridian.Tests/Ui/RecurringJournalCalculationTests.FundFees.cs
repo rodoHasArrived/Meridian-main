@@ -291,7 +291,35 @@ public sealed partial class RecurringJournalCalculationTests
         preview.Warnings.Should().Contain(static warning => warning.Contains("booked after the high-water mark date, 2025-12-31, is deducted"));
 
         var fromTheNewMark = await service.PreviewAsync(input with { FirstRunOn = FebruaryEnd, HighWaterMark = 15_000_000m, HighWaterMarkDate = JanuaryEnd }, Tenant, Company, CancellationToken.None);
-        fromTheNewMark.Warnings.Should().NotContain(static warning => warning.Contains("is deducted"));
+        fromTheNewMark.Warnings.Should().Contain(static warning => warning.Contains("can charge the same performance again"))
+            .And.NotContain(static warning => warning.Contains("is deducted"));
+    }
+
+    [Fact]
+    public async Task FundFees_ContinuingACrystallizingSchedule_SaysTheMarkHasMoved_AndDeductsNothing()
+    {
+        Capitalize(10_000_000m);
+        Post(new(2026, 1, 10), (LedgerAccounts.Cash, 1_000_000m, 0m), (LedgerAccounts.RealizedGain, 0m, 1_000_000m));
+        var (service, fixture) = await CreateFeesAsync(Due(FebruaryEnd));
+        var input = FeeInput(FundFeeScheduleService.PerformanceFee) with { Crystallize = true };
+        var old = await RetainAsync(service, input);
+        await fixture.Runner.RunDueAsync(Due(JanuaryEnd));
+        var january = (await fixture.Drafts.ListAsync(Fund, Book)).Should().ContainSingle().Subject;
+        _ledger.PostLines(At(JanuaryEnd), "Crystallized performance fee",
+            [(LedgerAccounts.PerformanceFeeExpenseFor(Fund), 200_000m, 0m), (LedgerAccounts.PerformanceFeePayableFor(Fund), 0m, 200_000m)],
+            new JournalEntryMetadata(EffectiveDate: JanuaryEnd, Tags: new Dictionary<string, string>
+            {
+                [RecurringJournalEvidenceGuard.EvidenceTag] = january.RecurringJournalEvidenceJson!,
+                [RecurringJournalEvidenceGuard.DigestTag] = january.RecurringJournalEvidenceDigest!
+            }));
+        await fixture.Drafts.SaveAsync(january with { Status = ManualJournalEntryStatusDto.Posted, PostedAtUtc = Registered, PostedBy = "controller" });
+        await service.EndAsync(old.ScheduleId, Fund, Book, 1, JanuaryEnd, "New terms", "controller", Tenant, Company, CancellationToken.None);
+        Post(new(2026, 2, 10), (LedgerAccounts.Cash, 100_000m, 0m), (LedgerAccounts.RealizedGain, 0m, 100_000m));
+
+        var preview = await service.PreviewAsync(input with { FirstRunOn = FebruaryEnd }, Tenant, Company, CancellationToken.None);
+
+        preview.Runs[0].Should().BeEquivalentTo(new { Amount = 20_000m, Reduces = false }, "only February's gain is above the 10,800,000 mark January set");
+        preview.Warnings.Should().ContainSingle().Which.Should().Contain("measures from the mark its last posted fee set").And.Contain("2026-01-31");
     }
 
     [Fact]

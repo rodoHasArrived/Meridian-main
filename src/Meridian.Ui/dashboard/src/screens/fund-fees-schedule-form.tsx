@@ -20,7 +20,7 @@ import { FailureBanner } from "@/screens/ledger-book-picker";
 
 const KIND_HELP: Record<FundFeeKind, string> = {
   "management-fee-accrual": "Charged on net assets at the close of the day before each run's first accrual day.",
-  "performance-fee-accrual": "Accrued to its total above the high-water mark and hurdle. Each run drafts only the change, and takes back fee after a loss. Money paid in or out never changes it.",
+  "performance-fee-accrual": "Accrued to its total above the high-water mark and hurdle. Each run drafts only the change, and takes back fee that is not crystallized after a loss. Money paid in or out never changes it.",
   "fund-expense-accrual": "An annual amount spread evenly by day."
 };
 
@@ -116,7 +116,7 @@ export function FundFeeScheduleForm({ book, today, initial, onCancel, onRetained
           {expense ? text("expenseId", "Expense name", "Such as audit or administration. Each name has its own schedule.") : text("ratePercent", performance ? "Performance fee rate (%)" : "Annual rate (%)")}
           {expense ? text("annualAmount", `Annual amount (${book.currency})`) : null}
           {performance ? text("highWaterMark", `High-water mark (${book.currency})`, "The fund's total net assets to beat, not a price per unit.") : null}
-          {performance ? text("highWaterMarkDate", "High-water mark date", "The day the mark was measured, at its close. Only performance after it earns a fee.", "date") : null}
+          {performance ? text("highWaterMarkDate", "High-water mark date", "The day the mark was measured, at its close. The ledger must hold the fund's balances by then; net assets already above the mark are charged too.", "date") : null}
           {performance ? text("hurdleAmount", `Hurdle amount (${book.currency})`, "Enter 0 when the agreement has none.") : null}
           {performance ? null : (
             <div className="flex flex-col gap-1.5">
