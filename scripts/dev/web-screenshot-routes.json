@@ -845,7 +845,7 @@
       "name": "web-accounting-approval-inbox",
       "path": "/accounting/approvals/inbox",
       "docLabel": "Accounting — Approval Inbox",
-      "waitForText": "Approval Inbox",
+      "waitForText": "Close plan approvals",
       "allowedContentIssues": [
         {
           "kind": "slug-identifier",

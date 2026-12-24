@@ -33,8 +33,8 @@ type FeaturePurpose = Pick<WorkstationFeatureDefinition, "description" | "keywor
 // Accounting keeps its lifecycle groups and active detail-route ownership in its
 // existing browse model. Both navigation and search consume those same routes.
 const ACCOUNTING_FEATURE_PURPOSES: Record<string, FeaturePurpose> = {
-  today: { description: "Review today's accounting work, close blockers, and next actions.", keywords: ["daily close", "accounting overview"] },
-  "operations-continuity": { description: "Follow the close checklist, next steps, decisions, and retained evidence.", keywords: ["close workflow", "handoff", "month end"] },
+  today: { description: "Review today's accounting work, close blockers, and next actions.", keywords: ["close cockpit", "daily close", "accounting overview"] },
+  "operations-continuity": { description: "Follow the close checklist, next steps, decisions, and retained evidence.", keywords: ["close workflow", "close the books", "handoff", "month end"] },
   "close-calendar": { description: "Review accounting periods, close dates, and upcoming deadlines.", keywords: ["period close", "month end", "deadlines"] },
   ledger: { description: "Explore posted ledger balances, trial balance and retained disposal tax results.", keywords: ["general ledger", "trial balance", "account balances", "disposal tax", "tax character", "recognized gain or loss", "deferred loss"] },
   "factor-paydown": { description: "Preview factor paydown and prepare an evidence-bound review draft.", keywords: ["principal paydown", "factor", "basis relief", "bond paydown", "MBS paydown"] },
@@ -49,6 +49,7 @@ const ACCOUNTING_FEATURE_PURPOSES: Record<string, FeaturePurpose> = {
   casework: { id: "accounting-reconciliation", description: "Match source activity, investigate differences, and review reconciliation sign-off.", keywords: ["casework", "reconciliation breaks", "match transactions", "account differences", "reconcile accounts", "account oversight", "account cash forecast", "close prices"] },
   "external-gl": { id: "accounting-external-gl-reconciliation", description: "Compare Meridian balances with connected accounting systems and review bounded onboarding evidence.", keywords: ["external general ledger", "accounting system balances", "quickbooks", "accounting onboarding", "onboard accounting", "external gl reconciliation"] },
   "trial-balance-file": { description: "Compare a trial-balance file from any general ledger with posted Meridian balances, and export Meridian's trial balance.", keywords: ["import trial balance", "upload trial balance", "external trial balance", "gl trial balance", "export trial balance", "account mapping", "administrator trial balance", "reconcile general ledger"] },
+  "margin-control": { description: "Compare the margin each broker reports with Meridian's estimate, review financing charges, and test a hypothetical price move.", keywords: ["margin", "margin call", "prime broker", "buying power", "stock borrow", "financing costs", "margin stress", "maintenance requirement"] },
   exceptions: { description: "Investigate accounting exceptions and the blockers that need attention.", keywords: ["errors", "issues", "breaks", "blockers"] },
   approvals: { description: "Review controlled decisions awaiting approval and their supporting evidence.", keywords: ["approval inbox", "pending review", "sign off"] },
   "entity-setup": { description: "Set up entities and the fund structure used by accounting workflows.", keywords: ["fund setup", "entity structure", "new entity"] },
@@ -89,23 +90,23 @@ export const WORKSPACE_NAVIGATION_FEATURES: Readonly<Record<WorkspaceKey, readon
     feature("reportingOperationsRecord", "Operations record", "Trace source records through accounting evidence and report-pack publication.", ["source to report", "audit trail", "operations workflow"]),
     feature("reportingReportPacks", "Report packs", "Open approval-ready report packet review and outputs.", ["report packet", "review reports", "delivery evidence"]),
     feature("reportingEvidence", "Evidence", "Inspect packet completeness, stale evidence, and lineage.", ["audit evidence", "provenance", "report lineage", "evidence workbench"]),
-    feature("reportingExports", "Exports", "Run on-demand reports and review generated export run status.", ["download reports", "export report", "report files"])
+    feature("reportingExports", "Report exports", "Run on-demand reports and review generated export run status.", ["download reports", "export report", "report files"])
   ],
   strategy: [
     feature("strategy", "Overview", "Review strategy runs, comparisons, and research progress.", [], { match: "exact" }),
     feature("strategyWorkspaces", "Panel workspaces", "Arrange linked panels for instrument research, strategy formulation, portfolio analysis, trading supervision and accounting investigations.", ["panel workspace", "linked panels", "dock panels", "split layout", "instrument research", "research workspace"]),
-    feature("strategyDesigner", "Designer", "Build and review a strategy definition before testing it.", ["design strategy", "create strategy", "strategy builder"]),
-    feature("strategyBuilder", "Builder", "Describe a strategy as data, check it as you type, and run a research backtest.", ["strategy definition", "strategy rules", "research backtest", "rule builder", "strategy builder"]),
+    feature("strategyDesigner", "Designer", "Draft a strategy from templates and editable cells, then backtest it for a selected brokerage account.", ["design strategy", "create strategy", "strategy builder"]),
+    feature("strategyBuilder", "Builder", "Write a strategy as rules in a form, with checks as you type, and run a research backtest.", ["strategy definition", "strategy rules", "research backtest", "rule builder", "strategy builder"]),
     feature("strategyCoveredCall", "Covered call", "Configure covered-call chain preview, run backtests, and review payoff evidence.", ["covered call backtest", "options strategy", "payoff"]),
-    feature("strategyPromotions", "Promotions", "Review the evidence gates for advancing a tested strategy to paper trading.", ["strategy promotion", "paper trading approval", "promote strategy"]),
-    feature("strategyLab", "Strategy Lab", "Test a strategy with reproducible inputs and review the results.", ["backtest", "test strategy", "research strategies"]),
-    feature("strategyQuantLab", "Quant Lab", "Run scripts with parameter hints, templates, plots, and metrics.", ["research scripts", "quantitative research", "python"]),
+    feature("strategyPromotions", "Promotions", "Compare retained runs, and review the evidence a tested strategy needs before paper trading.", ["compare runs", "strategy promotion", "paper trading approval", "promote strategy"]),
+    feature("strategyLab", "Strategy Lab", "Check which studies have the data they need, and inspect study results. It does not start a backtest.", ["backtest", "test strategy", "research strategies"]),
+    feature("strategyQuantLab", "Quant Lab", "Write and run your own research scripts, with templates, plots, and metrics.", ["research scripts", "quantitative research", "python"]),
     feature("strategyRunLedger", "Run Ledger Explorer", "Inspect a strategy run's simulated ledger, trial balance, and journal evidence.", ["backtest ledger", "simulation journals", "strategy accounting"])
   ],
   data: [
     feature("data", "Overview", "Review data collection, provider health, and data quality.", [], { match: "exact" }),
     feature("dataImport", "Import data", "Load a file, preview its records, and validate the import before committing it to a data workflow.", ["upload data", "import file", "csv import", "import", "data import"]),
-    feature("dataProviders", "Providers", "Review provider catalog, onboarding status, connection health, and routing evidence.", ["data provider health", "data connections", "connection status"]),
+    feature("dataProviders", "Provider health", "Check whether each data provider is working. Credentials are entered in Provider Connections.", ["providers", "provider catalog", "provider routing", "data provider health", "data connections", "connection status"]),
     feature("dataQuotes", "Market data", "Inspect quotes, trades, depth, charts, and staged tickets.", ["live quotes", "prices", "market charts", "ticker"]),
     { ...feature("dataQuotes", "Options screening", "Inspect provider option chains with greeks, screen calls and puts, construct a strategy basket, and inspect dated broker assessments.", ["options", "delta", "option chain", "greeks", "expirations", "broker assessment", "strategy basket"], { id: "data-options", paletteLabel: "Options screening" }), route: marketDataDeskPath("options") },
     feature("dataOperations", "Ingestion operations", "Preview, trigger, and review historical data backfill jobs.", ["historical prices", "price history", "historical data", "backfill", "backfill queues", "operations"], { id: "data-backfills" }),
@@ -114,14 +115,14 @@ export const WORKSPACE_NAVIGATION_FEATURES: Readonly<Record<WorkspaceKey, readon
     // ingestion-operations entry above already owns "data-backfills".
     feature("dataBackfills", "Backfill queue", "Review historical repair jobs with their status, ranges, and result evidence.", ["backfill queue", "historical repair", "repair jobs"], { id: "data-backfill-queue" }),
     feature("dataAssurance", "Storage assurance", "Review stored-data integrity, coverage, and assurance checks.", ["assurance", "data quality", "storage checks", "data integrity", "retention", "preservation hold", "legal hold", "disposal receipts"]),
-    feature("dataExports", "Exports", "Review and export retained market data for downstream use.", ["download data", "export market data", "data files"]),
+    feature("dataExports", "Data exports", "Review and export retained market data for downstream use.", ["download data", "export market data", "data files"]),
     feature("dataQuery", "SQL query", "Query retained data with SQL and inspect the returned records.", ["sql", "query data", "database query"])
   ],
   settings: [
     feature("settings", "Overview", "Review workstation preferences, access, and connection setup.", [], { match: "exact" }),
     feature("settingsPreferences", "Preferences", "Adjust workstation preferences and display behavior.", ["appearance", "display settings", "personal preferences"]),
     feature("settingsAccess", "Access", "Review the controls governing operator access.", ["permissions", "roles", "users", "operator access"]),
-    feature("settingsProviders", "Provider Connections", "Connect and verify data and brokerage providers.", ["connect provider", "connect broker", "provider setup", "credentials"]),
+    feature("settingsProviders", "Provider Connections", "Enter and verify the credentials for data and brokerage providers.", ["connect provider", "connect broker", "provider setup", "credentials"]),
     feature("settingsAccountingSystems", "Accounting Systems", "Configure the connected accounting system and review its integration setup.", ["connect accounting", "accounting integration", "external gl setup"]),
     feature("settingsBacktestCosts", "Backtest Costs", "Set the commission, slippage, and fill presets simulated runs use.", ["cost preset", "fill preset", "slippage", "commission", "transaction costs"]),
     feature("settingsDiagnostics", "Diagnostics", "Inspect workstation health and find recovery information.", ["troubleshoot", "system health", "recovery", "errors"])
@@ -139,8 +140,11 @@ const FEATURE_SHORTCUTS: readonly WorkstationFeatureDefinition[] = [
   { id: "accounting-reviewed-close-prices", label: "Reviewed close prices", description: "Select an account-owned ledger book to prepare and review retained close prices.", keywords: ["close price", "account prices", "reviewed prices"], route: `${WORKSTATION_ROUTE_CATALOG.accountingReconciliation}?oversight=prices#account-oversight`, capabilityIds: ["account-forecasts-close-prices"] },
   { id: "data-watchlist", label: "Watchlist", description: "Add symbols and starter packs from the Market Data desk watchlist view.", keywords: ["watch list", "follow symbols", "add ticker"], route: `${WORKSTATION_ROUTE_CATALOG.dataQuotes}?view=watchlist` },
   { id: "data-alerts", label: "Price alerts", description: "Create local quote-threshold alerts from the Market Data desk alerts view.", keywords: ["price notification", "quote alert", "price threshold"], route: `${WORKSTATION_ROUTE_CATALOG.dataQuotes}?view=alerts` },
+  { id: "portfolio-loss-study", label: "Losses on past days", description: "See what your current holdings would have lost on each past market day.", keywords: ["loss study", "value at risk", "var", "worst day"], route: `${WORKSTATION_ROUTE_CATALOG.portfolio}?riskStudy=portfolio-loss-study#portfolio-loss-study` },
+  { id: "portfolio-scenario", label: "What-if market move", description: "See how a price fall or volatility change would affect your current holdings.", keywords: ["scenario", "stress test", "market fall", "what if"], route: `${WORKSTATION_ROUTE_CATALOG.portfolio}?riskStudy=portfolio-scenario#portfolio-scenario` },
   { id: "strategy-formula-workbench", label: "Formula Workbench", description: "Author cell-based strategy formulas from the Quant Lab formulas tab.", keywords: ["strategy formulas"], route: `${WORKSTATION_ROUTE_CATALOG.strategyQuantLab}?view=formulas` },
   feature("settingsAlpacaProviderGuidedSetup", "Alpaca guided setup", "Configure and verify paper credentials before reviewing advanced runtime evidence.", ["connect alpaca", "alpaca credentials", "paper account setup"], { id: "settings-provider-setup" }),
+  feature("accountingApprovalInbox", "Close plan approvals", "List the approvals attached to close plans that await a reviewer.", ["approvals inbox", "close sign-off"]),
   feature("reportingReportBuilder", "Report Builder", "Design a report and review its output configuration.", ["build report", "custom report", "report design"]),
   feature("reportingRunStatus", "Report Run Status", "Review report jobs, completed runs, and failures needing attention.", ["report queue", "report progress", "report history"]),
   feature("reportingGovernance", "Reporting Governance", "Review report access, approval, lifecycle, and audit controls.", ["report permissions", "report approvals", "report audit"])

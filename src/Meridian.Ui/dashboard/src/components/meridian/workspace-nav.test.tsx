@@ -78,7 +78,7 @@ describe("WorkspaceNav", () => {
     expect(screen.queryByLabelText("Current workspace: Accounting, Available product maturity")).not.toBeInTheDocument();
     expect(screen.getByLabelText("Accounting workspace, active section, Available product maturity")).not.toHaveAttribute("aria-current");
     // The rail lists Accounting's groups; the page itself is marked in the page's section menu.
-    expect(screen.getByLabelText("Reconciliation, current section: 4 pages")).toHaveAttribute("href", "/accounting/statement-import");
+    expect(screen.getByLabelText("Reconciliation, current section: 5 pages")).toHaveAttribute("href", "/accounting/statement-import");
     expect(screen.queryByText("Available · Current")).not.toBeInTheDocument();
     expect(screen.queryByText("Available product maturity")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Canonical route /accounting")).not.toBeInTheDocument();
@@ -118,7 +118,7 @@ describe("WorkspaceNav", () => {
     const dataSections = screen.getByRole("group", { name: "Data pages" });
 
     expect(dataSections).toHaveAttribute("aria-hidden", "false");
-    expect(screen.getByLabelText("Providers, current page")).toHaveAttribute("aria-current", "page");
+    expect(screen.getByLabelText("Provider health, current page")).toHaveAttribute("aria-current", "page");
     expect(screen.getByLabelText("Open Ingestion operations")).toHaveAttribute("href", "/data/operations");
     expect(screen.getByLabelText("Open Storage assurance")).toHaveAttribute("href", "/data/assurance");
   });
@@ -193,7 +193,7 @@ describe("WorkspaceNav", () => {
     // Five group rows, not 17 pages, so the other workspaces stay on screen (UX Phase D).
     expect(within(accountingSections!).getAllByRole("link").map((link) => link.textContent)).toEqual(["Close", "Records", "Reconciliation", "Review", "Administration"]);
     expect(within(accountingSections!).getByLabelText("Open Records: 9 pages, starting at Ledger explorer")).toHaveAttribute("href", "/accounting/ledger");
-    expect(within(accountingSections!).getByLabelText("Open Close: 3 pages, starting at Close cockpit")).toHaveAttribute("href", "/accounting");
+    expect(within(accountingSections!).getByLabelText("Open Close: 3 pages, starting at Accounting today")).toHaveAttribute("href", "/accounting");
     expect(within(accountingSections!).getByLabelText("Open Review: 2 pages, starting at Exceptions")).toHaveAttribute("href", "/accounting/exceptions");
     expect(screen.getByRole("button", { name: "Collapse Accounting pages" })).toHaveAttribute("aria-expanded", "true");
   });
@@ -229,7 +229,7 @@ describe("WorkspaceNav", () => {
     const user = userEvent.setup();
     renderWithRouter(<WorkspaceNav density="compact" />, { initialEntries: ["/data/providers"] });
     const destination = screen.getByRole("link", { name: "Open Ingestion operations" });
-    expect(destination).toHaveAttribute("title", "Ingestion operations");
+    expect(destination).toHaveAttribute("title", expect.stringMatching(/^Ingestion operations: Preview, trigger/));
     expect(destination.querySelector(".operator-nav-label")).toHaveTextContent("Ingestion operations");
     destination.focus();
     expect(destination).toHaveFocus();
