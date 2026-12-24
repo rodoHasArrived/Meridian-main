@@ -1650,9 +1650,10 @@ public sealed partial class StatementImportServiceTests : IDisposable
         {
             var scheduleId = $"authority-change-{index}";
             await scheduleStore.UpsertAsync(original with { ScheduleId = scheduleId });
-            await scheduleStore.RecordRunAsync(scheduleId, ranAt, "Imported prior authority");
+            await scheduleStore.RecordRunAsync(scheduleId, original.AccountingScope, ranAt, "Imported prior authority");
             await scheduleStore.RecordFailureAsync(
                 scheduleId,
+                original.AccountingScope,
                 ranAt.AddHours(1),
                 "Failed: prior authority");
 
@@ -1678,7 +1679,7 @@ public sealed partial class StatementImportServiceTests : IDisposable
             new DateOnly(2026, 6, 30));
         var ranAt = new DateTimeOffset(2026, 7, 1, 6, 0, 0, TimeSpan.Zero);
         await scheduleStore.UpsertAsync(schedule);
-        await scheduleStore.RecordRunAsync(schedule.ScheduleId, ranAt, "Imported");
+        await scheduleStore.RecordRunAsync(schedule.ScheduleId, schedule.AccountingScope, ranAt, "Imported");
 
         var updated = await scheduleStore.UpsertAsync(schedule with
         {
@@ -1949,7 +1950,7 @@ public sealed partial class StatementImportServiceTests : IDisposable
                 Guid.Parse("22222222-2222-2222-2222-222222222222"),
                 periodEnd)));
         var lastSuccessfulRun = new DateTimeOffset(2026, 7, 17, 6, 0, 0, TimeSpan.Zero);
-        await scheduleStore.RecordRunAsync("sched-bad", lastSuccessfulRun, "Imported prior run");
+        await scheduleStore.RecordRunAsync("sched-bad", (await scheduleStore.ListAsync()).Single().AccountingScope, lastSuccessfulRun, "Imported prior run");
 
         var ran = await runner.RunDueSchedulesAsync(lastSuccessfulRun.AddHours(25));
 
@@ -2131,6 +2132,15 @@ public sealed partial class StatementImportServiceTests : IDisposable
         public Task<StatementAccountingPeriod?> FindNextPeriodAsync(StatementFetchAuthorizationCommand command, CancellationToken ct = default)
             => Task.FromResult(NextPeriod);
 
+        /// <summary>The period that refuses new statements because it is closed.</summary>
+        public StatementAccountingScope? ClosedScope { get; init; }
+
+        /// <summary>What the operator does while a fetch is in progress.</summary>
+        public Func<Task>? DuringIngest { get; init; }
+
+        public Task<bool> IsPeriodClosedAsync(StatementFetchAuthorizationCommand command, CancellationToken ct = default)
+            => Task.FromResult(command.AccountingScope == ClosedScope);
+
         public string? IngestionTenant { get; private set; }
 
         public Task<StatementAccountingScope> AuthorizeAsync(
@@ -2140,6 +2150,8 @@ public sealed partial class StatementImportServiceTests : IDisposable
             ct.ThrowIfCancellationRequested();
             LastAuthorizationCommand = command;
             AuthorizationTenant = FundScopeTenantAuthority.CurrentTenantId;
+            if (command.AccountingScope == ClosedScope)
+                return Task.FromException<StatementAccountingScope>(new InvalidOperationException("The period is closed."));
             return authorizationFailure is null
                 ? Task.FromResult(authorizedScope ?? command.AccountingScope)
                 : Task.FromException<StatementAccountingScope>(authorizationFailure);
@@ -2151,6 +2163,8 @@ public sealed partial class StatementImportServiceTests : IDisposable
         {
             LastCommand = command;
             IngestionTenant = FundScopeTenantAuthority.CurrentTenantId;
+            if (DuringIngest is not null)
+                await DuringIngest();
             return await imports.CommitAsync(
                     new StatementImportCommitRequest(
                         command.Document,

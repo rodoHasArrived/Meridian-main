@@ -106,6 +106,63 @@ public sealed class SourceCoverageTests
     }
 
     [Fact]
+    public async Task ARolledScheduleStillCoversThePeriodItLeft_AndABackfillFetchesThatPeriod()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var services = new ServiceCollection();
+            services.AddStatementReconciliationServices(root.FullName);
+            CoverageSourceScopeAuthorization authorized = (period, _, _, _) =>
+                Task.FromResult<Meridian.Domain.Reconciliation.StatementAccountingScope?>(period.Scope);
+            services.AddSingleton(authorized);
+            services.AddSingleton<StatementCoverageService>();
+            using var provider = services.BuildServiceProvider();
+            var service = provider.GetRequiredService<StatementCoverageService>();
+            var schedules = provider.GetRequiredService<IStatementFetchScheduleStore>();
+            var june = _expected.Period with { PeriodStart = Start };
+            var schedule = await schedules.UpsertAsync(new StatementFetchSchedule("daily", "fetching", "external",
+                _expected.Source.AccountId.ToString("D"), "bank", null, "statement-default", 24, true,
+                TenantId: "tenant", CompanyId: "company", PeriodStart: Start, PeriodEnd: june.Scope.AsOfDate,
+                AccountingScope: june.Scope, RollForward: true));
+            await service.DeclareAsync(june, _expected.Source with
+            {
+                DeadlineUtc = DateTimeOffset.UtcNow.AddDays(1),
+                MappingFingerprint = null,
+                ScheduleId = "daily"
+            }, "controller", default);
+            var scope = new Meridian.Contracts.Workstation.CloseReadinessScopeDto("fund", june.Scope.LedgerBookId,
+                _expected.Source.AccountId, "entity", june.Scope.AccountingPeriodId.ToString("D"));
+            var before = (await service.ReadAsync(scope, "tenant", "company", default))!;
+
+            var july = june.Scope with { AccountingPeriodId = Guid.NewGuid(), AsOfDate = new DateOnly(2026, 7, 31) };
+            (await schedules.AdvancePeriodAsync("daily", june.Scope, new(new DateOnly(2026, 7, 1), july))).Should().NotBeNull();
+
+            var after = (await service.ReadAsync(scope, "tenant", "company", default))!;
+            after.Rows.Single().Exceptions.Should().NotContain(e => e.Kind == "ChangedMapping");
+            after.Id.Should().Be(before.Id, "an exception accepted for June stays accepted");
+            var target = await service.BackfillTargetAsync(after, after.Rows.Single().Exceptions.Single(e => e.Kind == "Gap").Id, default);
+            target.AccountingScope.Should().Be(june.Scope);
+            target.PeriodStart.Should().Be(Start);
+            target.PeriodEnd.Should().Be(june.Scope.AsOfDate);
+
+            // Anything other than the period still has to match.
+            await schedules.UpsertAsync(schedule with
+            {
+                PeriodStart = new DateOnly(2026, 7, 1),
+                PeriodEnd = july.AsOfDate,
+                AccountingScope = july with { LedgerBookId = Guid.NewGuid() }
+            });
+            (await service.ReadAsync(scope, "tenant", "company", default))!.Rows.Single().Exceptions
+                .Should().Contain(e => e.Kind == "ChangedMapping");
+        }
+        finally
+        {
+            root.Delete(true);
+        }
+    }
+
+    [Fact]
     public void DeferredDataRootComposesTheCoverageStackWhenFirstResolved()
     {
         var root = Directory.CreateTempSubdirectory();

@@ -991,7 +991,7 @@ public static partial class WorkstationEndpoints
             schedule.CadenceHours,
             schedule.Enabled,
             schedule.LastRunAtUtc,
-            schedule.LastRunStatus,
+            schedule.VisibleStatus,
             schedule.NextDueAtUtc,
             schedule.SourceKind,
             schedule.PeriodStart,

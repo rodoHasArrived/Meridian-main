@@ -26,7 +26,8 @@ public sealed record StatementFetchSchedule(
     DateOnly? PeriodStart = null,
     DateOnly? PeriodEnd = null,
     StatementAccountingScope? AccountingScope = null,
-    bool RollForward = false)
+    bool RollForward = false,
+    string? RollForwardNote = null)
 {
     /// <summary>
     /// Days after a period ends before a rolling schedule leaves it, so late and corrected activity
@@ -41,6 +42,13 @@ public sealed record StatementFetchSchedule(
     public bool ReadyToRollForward =>
         RollForward && PeriodEnd is { } end && end < DateOnly.MaxValue.AddDays(-RollForwardAfterDays)
         && LastRunAtUtc is { } ran && DateOnly.FromDateTime(ran.UtcDateTime) >= end.AddDays(RollForwardAfterDays);
+
+    /// <summary>
+    /// The last outcome, and what the last move to a new period left unsettled. The second part stays
+    /// until the schedule moves again, because a later run does not settle the period it left.
+    /// </summary>
+    [JsonIgnore]
+    public string? VisibleStatus => RollForwardNote is null ? LastRunStatus : $"{LastRunStatus} {RollForwardNote}".Trim();
 
     public DateTimeOffset? NextDueAtUtc =>
         !Enabled ? null : (LastAttemptAtUtc ?? LastRunAtUtc)?.AddHours(Math.Max(1, CadenceHours));
@@ -65,9 +73,34 @@ public interface IStatementFetchScheduleStore
     Task<IReadOnlyList<StatementFetchSchedule>> ListAsync(CancellationToken ct = default);
     Task<StatementFetchSchedule> UpsertAsync(StatementFetchSchedule schedule, CancellationToken ct = default);
     Task<bool> DeleteAsync(string scheduleId, CancellationToken ct = default);
-    Task RecordRunAsync(string scheduleId, DateTimeOffset ranAtUtc, string status, CancellationToken ct = default);
+
+    /// <summary>
+    /// Moves a rolling schedule to <paramref name="next"/> and clears its run history. Only the period,
+    /// the run history and <paramref name="note"/> change. Returns null, and changes nothing, when the
+    /// schedule was deleted, disabled, told to stop rolling or moved to another scope since it was read.
+    /// </summary>
+    Task<StatementFetchSchedule?> AdvancePeriodAsync(
+        string scheduleId,
+        StatementAccountingScope expectedScope,
+        StatementAccountingPeriod next,
+        string? note = null,
+        CancellationToken ct = default);
+
+    /// <summary>
+    /// Records a successful run of <paramref name="scope"/>. Ignored when the schedule now holds another
+    /// scope, because the outcome says nothing about that one.
+    /// </summary>
+    Task RecordRunAsync(
+        string scheduleId,
+        StatementAccountingScope? scope,
+        DateTimeOffset ranAtUtc,
+        string status,
+        CancellationToken ct = default);
+
+    /// <summary>Records a failed run of <paramref name="scope"/>, under the same rule as a successful one.</summary>
     Task RecordFailureAsync(
         string scheduleId,
+        StatementAccountingScope? scope,
         DateTimeOffset attemptedAtUtc,
         string status,
         CancellationToken ct = default);
@@ -109,7 +142,8 @@ public sealed class FileStatementFetchScheduleStore
             CompanyId = schedule.CompanyId?.Trim(),
             LastRunAtUtc = null,
             LastRunStatus = null,
-            LastAttemptAtUtc = null
+            LastAttemptAtUtc = null,
+            RollForwardNote = null
         };
 
         return await UpdateSnapshotAsync(snapshot =>
@@ -121,7 +155,8 @@ public sealed class FileStatementFetchScheduleStore
                 {
                     LastRunAtUtc = existing.LastRunAtUtc,
                     LastRunStatus = existing.LastRunStatus,
-                    LastAttemptAtUtc = existing.LastAttemptAtUtc
+                    LastAttemptAtUtc = existing.LastAttemptAtUtc,
+                    RollForwardNote = existing.RollForwardNote
                 }
                 : normalized;
 
@@ -148,61 +183,93 @@ public sealed class FileStatementFetchScheduleStore
         }, ct).ConfigureAwait(false);
     }
 
-    public async Task RecordRunAsync(string scheduleId, DateTimeOffset ranAtUtc, string status, CancellationToken ct = default)
+    public Task<StatementFetchSchedule?> AdvancePeriodAsync(
+        string scheduleId,
+        StatementAccountingScope expectedScope,
+        StatementAccountingPeriod next,
+        string? note = null,
+        CancellationToken ct = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(scheduleId);
-        await UpdateSnapshotAsync(snapshot =>
-        {
-            var existing = snapshot.Schedules.FirstOrDefault(candidate =>
-                string.Equals(candidate.ScheduleId, scheduleId.Trim(), StringComparison.OrdinalIgnoreCase));
-            if (existing is null)
+        ArgumentNullException.ThrowIfNull(expectedScope);
+        ArgumentNullException.ThrowIfNull(next);
+        return UpdateExistingAsync(
+            scheduleId,
+            existing => existing.Enabled && existing.RollForward && Equals(existing.AccountingScope, expectedScope),
+            existing =>
             {
-                return snapshot;
-            }
+                var advanced = existing with
+                {
+                    PeriodStart = next.PeriodStart,
+                    PeriodEnd = next.Scope.AsOfDate,
+                    AccountingScope = next.Scope,
+                    LastRunAtUtc = null,
+                    LastRunStatus = null,
+                    LastAttemptAtUtc = null,
+                    RollForwardNote = note
+                };
+                Validate(advanced);
+                return advanced;
+            },
+            ct);
+    }
 
-            var updated = existing with
+    public Task RecordRunAsync(
+        string scheduleId,
+        StatementAccountingScope? scope,
+        DateTimeOffset ranAtUtc,
+        string status,
+        CancellationToken ct = default)
+        => UpdateExistingAsync(
+            scheduleId,
+            existing => Equals(existing.AccountingScope, scope),
+            existing => existing with
             {
                 LastRunAtUtc = ranAtUtc,
                 LastAttemptAtUtc = ranAtUtc,
                 LastRunStatus = status
-            };
-            var retained = snapshot.Schedules
-                .Select(candidate => string.Equals(candidate.ScheduleId, updated.ScheduleId, StringComparison.OrdinalIgnoreCase)
-                    ? updated
-                    : candidate)
-                .ToArray();
-            return new StatementFetchScheduleSnapshot(SnapshotVersion, retained);
-        }, ct).ConfigureAwait(false);
-    }
+            },
+            ct);
 
-    public async Task RecordFailureAsync(
+    public Task RecordFailureAsync(
         string scheduleId,
+        StatementAccountingScope? scope,
         DateTimeOffset attemptedAtUtc,
         string status,
         CancellationToken ct = default)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(scheduleId);
-        await UpdateSnapshotAsync(snapshot =>
-        {
-            var existing = snapshot.Schedules.FirstOrDefault(candidate =>
-                string.Equals(candidate.ScheduleId, scheduleId.Trim(), StringComparison.OrdinalIgnoreCase));
-            if (existing is null)
-            {
-                return snapshot;
-            }
-
-            var updated = existing with
+        => UpdateExistingAsync(
+            scheduleId,
+            existing => Equals(existing.AccountingScope, scope),
+            existing => existing with
             {
                 LastAttemptAtUtc = attemptedAtUtc,
                 LastRunStatus = status
-            };
+            },
+            ct);
+
+    // The check and the change happen under one snapshot update, so an operator's delete or edit in
+    // between is never undone.
+    private Task<StatementFetchSchedule?> UpdateExistingAsync(
+        string scheduleId,
+        Func<StatementFetchSchedule, bool> applies,
+        Func<StatementFetchSchedule, StatementFetchSchedule> change,
+        CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(scheduleId);
+        return UpdateSnapshotAsync<StatementFetchSchedule?>(snapshot =>
+        {
+            var existing = snapshot.Schedules.FirstOrDefault(candidate =>
+                string.Equals(candidate.ScheduleId, scheduleId.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (existing is null || !applies(existing))
+            {
+                return (snapshot, null);
+            }
+
+            var updated = change(existing);
             var retained = snapshot.Schedules
-                .Select(candidate => string.Equals(candidate.ScheduleId, updated.ScheduleId, StringComparison.OrdinalIgnoreCase)
-                    ? updated
-                    : candidate)
+                .Select(candidate => ReferenceEquals(candidate, existing) ? updated : candidate)
                 .ToArray();
-            return new StatementFetchScheduleSnapshot(SnapshotVersion, retained);
-        }, ct).ConfigureAwait(false);
+            return (new StatementFetchScheduleSnapshot(SnapshotVersion, retained), updated);
+        }, ct);
     }
 
     protected override StatementFetchScheduleSnapshot CreateEmptySnapshot() => new(SnapshotVersion, []);

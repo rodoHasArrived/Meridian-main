@@ -81,6 +81,9 @@ public sealed class StatementReconciliationIntakeAuthorityException(
 /// </summary>
 public sealed partial class StatementReconciliationIntakeAuthority : IStatementReconciliationIntakeAuthority
 {
+    /// <summary>The refusal code for a ledger period that is no longer open.</summary>
+    public const string AccountingPeriodClosedCode = "STATEMENT_ACCOUNTING_PERIOD_CLOSED";
+
     /// <summary>
     /// Adapts intake scope resolution for source coverage. A refused binding resolves to
     /// <see langword="null"/> so coverage reports the source as unbound instead of failing.
@@ -254,7 +257,7 @@ public sealed partial class StatementReconciliationIntakeAuthority : IStatementR
             && !request.AllowClosedPeriodForRetainedWorkflow)
         {
             throw Failure(
-                "STATEMENT_ACCOUNTING_PERIOD_CLOSED",
+                AccountingPeriodClosedCode,
                 $"Ledger period '{period.PeriodId:D}' is {period.Status} and cannot accept a new statement intake. Reopen it through governed accounting close controls before importing replacement evidence.");
         }
 

@@ -147,7 +147,12 @@ gate outcome in the selected fund, book and period.
    **Move to the next period automatically** (`rollForward`) to follow the ledger: once the schedule
    has fetched its period successfully at least three days after the period ended, the next due run
    moves to the open period that starts the following day. Until that period exists, or when it is not
-   open, the schedule stays where it is.
+   open, the schedule stays where it is. If the period is closed before that settled fetch, the
+   schedule also moves on, and its last result keeps saying which period closed without one. Review
+   that period's statement coverage; the schedule does not fetch it again.
+   A source declared with a rolling schedule stays bound to it for the periods it has left, so their
+   coverage and accepted exceptions do not change when it moves. A coverage backfill fetches the
+   coverage period and does not count as a fetch of the schedule's current period.
 4. For a new CSV or OFX layout, clone or create a declarative mapping profile, edit its field aliases
    and activity codes, save it, and confirm that live preview is ready before commit. This does not
    require a Meridian release.
@@ -1122,9 +1127,7 @@ For `MissingFillInLedger`, replay the retained fill handoff; do not hand-post th
 
 Set `Reconciliation:ThreeWay:BrokerRefreshInterval` (for example `00:15:00`) to have the schedule
 worker run the same broker sync as the operator endpoint before each capture. Unset, nothing is
-refreshed automatically. Each account is read as the tenant and company its schedule names, so a
-connection that has an owner is refreshed only for that owner. A refresh that is refused, fails or
-returns incomplete evidence logs a warning with the account and outcome; the retained broker observation
+refreshed automatically. A failed refresh logs its failure type only; the retained broker observation
 stays old and the source-age check then blocks the daily run instead of comparing stale evidence.
 
 Prometheus at `/metrics` exposes `mdc_reconciliation_runs_total{status}`,

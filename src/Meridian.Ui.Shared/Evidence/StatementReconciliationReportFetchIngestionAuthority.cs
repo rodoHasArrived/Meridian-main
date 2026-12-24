@@ -46,6 +46,21 @@ public sealed class StatementReconciliationReportFetchIngestionAuthority(
         return await intakeAuthority.FindNextOpenPeriodAsync(current, ct).ConfigureAwait(false);
     }
 
+    public async Task<bool> IsPeriodClosedAsync(
+        StatementFetchAuthorizationCommand command, CancellationToken ct = default)
+    {
+        try
+        {
+            await AuthorizeAsync(command, ct).ConfigureAwait(false);
+            return false;
+        }
+        catch (StatementReconciliationIntakeAuthorityException ex)
+            when (ex.Code == StatementReconciliationIntakeAuthority.AccountingPeriodClosedCode)
+        {
+            return true;
+        }
+    }
+
     public async Task<StatementImportCommitResultDto> IngestAsync(
         StatementFetchIngestionCommand command,
         CancellationToken ct = default)
