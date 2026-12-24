@@ -227,8 +227,31 @@ public sealed class ConnectionBrokerageSyncTests : IDisposable
         row.ConnectionId.Should().Be("fund-1");
         row.AccountId.Should().Be("PA-1");
         row.ConfiguredAccountId.Should().Be("uuid-PA-1");
+        row.AccountIds.Should().BeEquivalentTo("PA-1", "uuid-PA-1");
         (await SyncAsync(host, await LinkAsync(host, "fund-1", row.AccountId))).Health.Should().Be(WorkstationBrokerageSyncHealth.Failed);
         (await SyncAsync(host, await LinkAsync(host, "fund-1", row.ConfiguredAccountId!))).Health.Should().Be(WorkstationBrokerageSyncHealth.Healthy);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Discovery_WhereASyncAcceptsEitherName_ReturnsBoth(bool connectionListsBoth)
+    {
+        await using var host = connectionListsBoth
+            ? await HostAsync(null, Alpaca("fund-1", "PA-1") with { Accounts = [new("PA-1"), new("uuid-PA-1")] })
+            : await HostAsync(null);
+        if (connectionListsBoth)
+            await SaveKeysAsync(host, "fund-1", "PA-1", 100m);
+        else
+            _broker.Accounts[HostKey] = ("PA-1", 100m);
+
+        var row = (await Sync(host).DiscoverAccountsAsync(Allow, includeUnlinkedAccounts: true, tenantId: Tenant))
+            .Should().ContainSingle().Which;
+
+        row.ConfiguredAccountId.Should().Be(connectionListsBoth ? "PA-1" : null);
+        row.AccountIds.Should().BeEquivalentTo("PA-1", "uuid-PA-1");
+        foreach (var name in row.AccountIds!)
+            (await SyncAsync(host, await LinkAsync(host, row.ConnectionId, name))).Health.Should().Be(WorkstationBrokerageSyncHealth.Healthy);
     }
 
     [Fact]
@@ -642,11 +665,36 @@ public sealed class ConnectionBrokerageSyncTests : IDisposable
         first.PortfolioReceived.Should().BeFalse();
         first.LastSuccessfulSyncAt.Should().NotBeNull("the activity read succeeded");
         first.IsStale.Should().BeFalse();
+        (await RefreshDailyAsync(host, new(Tenant, "company", Guid.NewGuid().ToString(), account)))
+            .Should().BeFalse("this broker reports a portfolio, so its activity alone is not a refresh");
         _broker.OnPositions = null;
 
         (await RefreshDailyAsync(host, new(Tenant, "company", Guid.NewGuid().ToString(), account))).Should().BeTrue();
 
         (await Sync(host).GetActivityAsync(account))!.Balance!.Equity.Should().Be(100m);
+    }
+
+    [Fact]
+    public async Task DailyComparison_TakesTheActivityOfABrokerThatNeverReportsAPortfolioAsRefreshed()
+    {
+        await using var host = await HostAsync(null);
+        var feed = new ActivityOnlyFeed { Fails = true };
+        var sync = new BrokeragePortfolioSyncService(host.GetRequiredService<BrokeragePortfolioSyncOptions>(), [], [], [feed], host,
+            NullLogger<BrokeragePortfolioSyncService>.Instance);
+        var account = Guid.NewGuid();
+        await host.GetRequiredService<IFundAccountService>().CreateAccountAsync(new CreateAccountRequest(account,
+            AccountTypeDto.Brokerage, "OPS-1", "Synthetic account", "USD", DateTimeOffset.UtcNow.AddDays(-10), "tests"));
+        (await sync.LinkAccountAsync(account, new(feed.ProviderId, "DC-1"), tenantId: Tenant)).Should().NotBeNull();
+        Task<bool> RefreshAsync() => ProviderLedgerDailyReconciliationWorker.RefreshBrokerAsync(sync,
+            new(Tenant, "company", Guid.NewGuid().ToString(), account), Tenant, "company", null, CancellationToken.None);
+
+        (await RefreshAsync()).Should().BeFalse("the activity read failed");
+        feed.Fails = false;
+        (await RefreshAsync()).Should().BeTrue();
+        (await sync.GetStatusAsync(account)).PortfolioReceived.Should().BeFalse();
+        (await RefreshAsync()).Should().BeTrue();
+
+        feed.Reads.Should().Be(2, "the second good attempt finds a report that is still new enough");
     }
 
     [Fact]
@@ -709,7 +757,7 @@ public sealed class ConnectionBrokerageSyncTests : IDisposable
     private static Task<WorkstationBrokerageSyncStatusDto> SyncAsync(IServiceProvider host, Guid account)
         => Sync(host).RunSyncAsync(account, passportTenantId: Tenant);
 
-    private static async Task<Guid> LinkAsync(IServiceProvider host, string connectionId, string externalAccountId)
+    private static async Task<Guid> LinkAsync(IServiceProvider host, string? connectionId, string externalAccountId)
     {
         var id = Guid.NewGuid();
         await host.GetRequiredService<IFundAccountService>().CreateAccountAsync(new CreateAccountRequest(id,
@@ -769,6 +817,23 @@ public sealed class ConnectionBrokerageSyncTests : IDisposable
     private static ProviderConnectionConfig Alpaca(string id, string account)
         => new(id, "alpaca", id, ConnectionType: ProviderConnectionType.Brokerage, ConnectionMode: ProviderConnectionMode.Paper,
             ExternalAccountId: account, TenantId: Tenant, CredentialEnvironment: "paper");
+
+    /// <summary>Reports orders and fills but no portfolio, as a FIX drop copy does.</summary>
+    private sealed class ActivityOnlyFeed : IBrokerageActivitySync
+    {
+        public string ProviderId => "fix-drop-copy";
+        public bool Fails { get; set; }
+        public int Reads { get; private set; }
+
+        public Task<BrokerageActivitySnapshotDto> GetActivitySnapshotAsync(
+            string externalAccountId, DateTimeOffset? since = null, CancellationToken ct = default)
+        {
+            Reads++;
+            return Fails
+                ? throw new HttpRequestException("Synthetic activity failure.")
+                : Task.FromResult(new BrokerageActivitySnapshotDto(ProviderId, externalAccountId, DateTimeOffset.UtcNow, [], [], []));
+        }
+    }
 
     /// <summary>Answers for the account the API key belongs to; an unknown key is refused.</summary>
     private sealed class BrokerStub : HttpMessageHandler, IHttpClientFactory

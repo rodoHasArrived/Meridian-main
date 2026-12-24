@@ -220,6 +220,26 @@ describe("BrokerageLinkFlow", () => {
   });
 
   it.each([
+    ["the connection names no account", { accountIds: ["PA-1", "uuid-1"] }, false],
+    ["the connection names it differently", { configuredAccountId: "PA-1", accountIds: ["PA-1", "uuid-1"] }, true]
+  ])("recognizes a link saved under the broker's other name when %s", async (_case, names, mayBeRefused) => {
+    const { calls } = serve({
+      "/api/fund-accounts/brokerage-sync/accounts": [{ ...paper, ...names }],
+      [statusPath(FUND_A)]: linked(FUND_A, "uuid-1")
+    });
+    await open();
+    await choose(/PA-1/, /Operating/);
+    expect(screen.getByRole("button", { name: "Sync now: Operating (OPS)" })).toBeEnabled();
+    expect(screen.queryByText(/If its sync is refused, link again to save it as PA-1/) !== null).toBe(mayBeRefused);
+    await choose(/PA-1/, /Reserve/);
+    expect(screen.getByRole("group", { name: "Confirm before linking" })).toHaveTextContent("already linked to Operating (OPS)");
+    await userEvent.click(screen.getByRole("checkbox"));
+    await userEvent.click(screen.getByRole("button", { name: "Link PAPER account and sync" }));
+    await waitFor(() => expect(calls(`/api/fund-accounts/${FUND_B}/brokerage-sync/link`)).toHaveLength(1));
+    expect(JSON.parse(String(calls(`/api/fund-accounts/${FUND_B}/brokerage-sync/link`)[0][1]?.body))).toMatchObject({ externalAccountId: "PA-1" });
+  });
+
+  it.each([
     ["the first sync did not answer", { [runPath]: new TypeError("network") }, "Link PAPER account and sync", "The link is saved, but the first sync did not complete"],
     ["the environment is unknown", { "/api/provider-routing/connections": [] }, "Link account", "Link saved · PAPER"]
   ])("warns about a second link to the same broker account when %s", async (_case, overrides, submit, outcome) => {

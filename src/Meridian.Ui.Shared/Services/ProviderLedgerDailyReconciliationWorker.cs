@@ -131,15 +131,17 @@ public sealed class ProviderLedgerDailyReconciliationWorker : BackgroundService
     /// report is still old: the caller retries while the day allows and otherwise compares what is
     /// retained, which then shows as stale. An account with no saved broker link that never synced has
     /// nothing to refresh: its status names a guessed broker account. A report without a portfolio is
-    /// read again however new it is, because it holds no balance or positions to compare.
+    /// read again however new it is, because it holds no balance or positions to compare, unless the
+    /// provider never reports one: its activity is then all there is to refresh.
     /// </summary>
     internal static async Task<bool> RefreshBrokerAsync(BrokeragePortfolioSyncService brokerage,
         ProviderLedgerDailyReconciliationTarget target, string tenantId, string companyId, ILogger? logger, CancellationToken ct)
     {
         var retained = await brokerage.GetStatusAsync(target.AccountId, ct).ConfigureAwait(false);
+        var activityOnly = !brokerage.CanReadPortfolio(retained.ProviderId);
         if (!retained.IsLinked
             || retained.LastSuccessfulSyncAt is null && !brokerage.HasSavedLink(target.AccountId)
-            || !retained.IsStale && retained.PortfolioReceived is not false && retained.LastSuccessfulSyncAt is { } last
+            || !retained.IsStale && (activityOnly || retained.PortfolioReceived is not false) && retained.LastSuccessfulSyncAt is { } last
                 && brokerage.Now - last <= TimeSpan.FromMinutes(target.ProviderStaleAfterMinutes))
             return true;
 
@@ -148,7 +150,7 @@ public sealed class ProviderLedgerDailyReconciliationWorker : BackgroundService
         {
             var status = await brokerage.RunSyncAsync(target.AccountId, new WorkstationBrokerageSyncRunRequestDto(
                 RequestedBy: "daily-provider-ledger-reconciliation"), ct, tenantId, companyId).ConfigureAwait(false);
-            if (status.PortfolioReceived == true)
+            if (status.PortfolioReceived == true || activityOnly && status.ActivityReceived == true)
                 return true;
             outcome = status.Health.ToString();
         }

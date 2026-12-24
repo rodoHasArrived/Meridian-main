@@ -46,9 +46,10 @@ const linkIdentity = (status: SyncStatus | undefined) => status && hasSavedLink(
 const describeLink = (status: SyncStatus) =>
   `${status.providerId} account ${status.externalAccountId} · ${brokerEnvironment(status.environment).label}`;
 
+/** A link under any name the broker uses is a link to this account, even one the connection does not use. */
 function namesBrokerAccount(status: SyncStatus | undefined, account: LinkableBrokerAccount) {
   if (!status?.isLinked || status.providerId?.toLowerCase() !== account.providerId.toLowerCase()
-    || status.externalAccountId !== linkedAccountId(account)) return false;
+    || ![linkedAccountId(account), ...account.accountIds ?? []].some(name => name === status.externalAccountId)) return false;
   const [linked, chosen] = [brokerEnvironment(status.environment), brokerEnvironment(account.environment)];
   // Two unlike environments are two accounts. An unknown one could be either, so it still warns.
   return linked.kind === "unknown" || chosen.kind === "unknown" || linked.label === chosen.label;
@@ -282,6 +283,9 @@ export function BrokerageLinkFlow({ onSynced }: { onSynced?: () => void | Promis
               {link || !alreadyThisLink || !status ? null : (
                 <div className="space-y-2">
                   <p>These two are already linked. To refresh the data, sync the existing link instead of linking again.</p>
+                  {account.configuredAccountId && status.externalAccountId !== account.configuredAccountId ? (
+                    <p>The existing link uses another name for this account, {status.externalAccountId}. If its sync is refused, link again to save it as {account.configuredAccountId}.</p>
+                  ) : null}
                   <BrokerageSyncNow key={fund} fundAccountId={fund} accountLabel={fundLabel(fundAccount)} environment={status.environment} onSynced={onSynced} />
                 </div>
               )}

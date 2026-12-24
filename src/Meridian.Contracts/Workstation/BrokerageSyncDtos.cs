@@ -96,11 +96,17 @@ public sealed record WorkstationBrokerageAccountDto(
     public string? ConnectionId { get; init; }
 
     /// <summary>
-    /// The name the connection holds for this account; link and compare with it. A broker can name one
+    /// The name the connection holds for this account; link with it. A broker can name one
     /// account twice, as Alpaca does by number and UUID, and a sync accepts only the name the connection
     /// holds. Null when the read is not tied to a named account.
     /// </summary>
     public string? ConfiguredAccountId { get; init; }
+
+    /// <summary>
+    /// Every name the broker gave for this account, when it gave more than one. An existing link under
+    /// any of them is a link to this account. Null when <see cref="AccountId"/> is the only name.
+    /// </summary>
+    public IReadOnlyList<string>? AccountIds { get; init; }
 
     /// <summary>The environment the login reads, such as <c>paper</c> or <c>live</c>. Null when the read does not say.</summary>
     public string? Environment { get; init; }

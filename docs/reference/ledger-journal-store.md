@@ -220,7 +220,9 @@ sync fails, the target is retried at each `RetryMinutes` until the last attempt 
 compares the older observation and reports it as stale. An attempt whose next retry would fall within
 about two minutes of midnight UTC counts as the last one. An account with no saved broker link that has
 never synced is not synced: Meridian could only guess its broker account from the fund account's own
-details. Posted cash and canonical lot quantities/costs are separate
+details. An activity-only source such as a FIX drop copy never returns a portfolio, so its activity
+alone counts as current: the comparison runs without waiting for the last attempt and still reports
+that the broker balance is missing. Posted cash and canonical lot quantities/costs are separate
 comparison evidence; missing or unsupported lot history is shown as unavailable rather than becoming
 a zero position.
 

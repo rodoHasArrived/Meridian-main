@@ -10,6 +10,8 @@ export interface LinkableBrokerAccount {
   accountId: string;
   /** The name the connection holds for this account when the host knows it. A broker can name one account twice. */
   configuredAccountId?: string | null;
+  /** Every name the broker gave for this account, when it gave more than one. */
+  accountIds?: string[] | null;
   displayName: string;
   status: string;
   currency: string;
@@ -19,7 +21,7 @@ export interface LinkableBrokerAccount {
   environment?: string | null;
 }
 
-/** The name to link and compare with: a sync refuses a link under any other name for the same account. */
+/** The name to link with: a sync refuses a link under any other name for the same account. */
 export const linkedAccountId = (account: LinkableBrokerAccount) => account.configuredAccountId ?? account.accountId;
 
 export interface LinkableFundAccount {

@@ -227,7 +227,8 @@ public sealed partial class BrokeragePortfolioSyncService
                     // The row's own name wins when the connection lists the account under both.
                     ConfiguredAccountId = listed is null ? runtime.ExternalAccountId
                         : listed.Contains(row.AccountId, StringComparer.Ordinal) ? row.AccountId
-                        : listed.FirstOrDefault(name => ids.Contains(name))
+                        : listed.FirstOrDefault(name => ids.Contains(name)),
+                    AccountIds = ids.Count > 1 ? ids.ToArray() : null
                 });
             }
 
