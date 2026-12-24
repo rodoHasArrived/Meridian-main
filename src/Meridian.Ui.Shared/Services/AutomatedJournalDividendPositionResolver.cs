@@ -31,7 +31,7 @@ public interface IAutomatedJournalDividendPositionResolver
 /// <summary>
 /// Loads exact-owner durable position history for a recurring dividend cycle. Each snapshot is
 /// expanded with zero-quantity tombstones for symbols absent from later snapshots, allowing the
-/// corporate-action producer to reconstruct the quantity actually held at the end of the day before each ex-date.
+/// corporate-action producer to reconstruct the quantity actually held when each ex-date begins to trade.
 /// </summary>
 public sealed class PositionSnapshotAutomatedJournalDividendPositionResolver
     : IAutomatedJournalDividendPositionResolver
@@ -70,7 +70,7 @@ public sealed class PositionSnapshotAutomatedJournalDividendPositionResolver
             workItem.LedgerBookId,
             workItem.EntityId.Trim());
         var periodStartUtc = new DateTimeOffset(workItem.PeriodStart.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
-        // An ex-date on the first day of the period is entitled on the day before the period.
+        // An ex-date on the first day of the period is entitled on a snapshot from before the period.
         var historyStartUtc = DividendEntitlementCutoff
             .For(workItem.PeriodStart, workItem.MaximumPositionAgeDays).EarliestUtc;
         var periodEndUtc = new DateTimeOffset(workItem.PeriodEnd.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero);

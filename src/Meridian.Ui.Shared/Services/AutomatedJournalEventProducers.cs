@@ -58,8 +58,8 @@ public sealed record CorporateActionDividendRequest(
 /// <summary>
 /// Produces <see cref="AutomatedJournalEventKind.DividendDeclared"/> events from the
 /// Security Master's corporate-action store: effective (non-cancelled, amendment-collapsed)
-/// dividend actions with an ex-date in the window, multiplied by the quantity held at the end of
-/// the day before the ex-date (<see cref="DividendEntitlementCutoff"/>).
+/// dividend actions with an ex-date in the window, multiplied by the quantity held when the ex-date
+/// begins to trade on the listing market (<see cref="DividendEntitlementCutoff"/>).
 /// Unresolvable symbols and failed lookups surface as skips, never silently.
 /// </summary>
 public sealed class CorporateActionDividendEventProducer
@@ -163,7 +163,8 @@ public sealed class CorporateActionDividendEventProducer
                 {
                     var dividend = effectiveState.Effective;
                     var amountPerUnit = terms!.PositiveAmountPerUnit!.Value;
-                    var entitlement = DividendEntitlementCutoff.For(dividend.ExDate, request.MaximumPositionAgeDays);
+                    var entitlement = DividendEntitlementCutoff.For(dividend.ExDate, request.MaximumPositionAgeDays,
+                        DividendEntitlementCutoff.ListingMarketOf(security, dividend.ExDate));
                     var datedSamples = positionGroup
                         .Where(static position => position.PositionAsOfUtc.HasValue)
                         .ToArray();
@@ -175,10 +176,29 @@ public sealed class CorporateActionDividendEventProducer
                             .FirstOrDefault();
                     if (position is null)
                     {
+                        var opening = entitlement.ListingMic is { } mic
+                            ? $"the ex-date opens on {mic}"
+                            : "the ex-date begins in UTC, because the listing market or its hours are not recorded";
                         skipped.Add(new AutomatedJournalEventProductionSkip(
                             symbol,
                             FormattableString.Invariant(
-                                $"No authoritative position snapshot from before ex-date {dividend.ExDate:yyyy-MM-dd} (at or before the end of {entitlement.CutoffDate:yyyy-MM-dd}) falls within the {request.MaximumPositionAgeDays}-day freshness window.")));
+                                $"No authoritative position snapshot from before ex-date {dividend.ExDate:yyyy-MM-dd} (before {entitlement.CutoffUtc:yyyy-MM-dd HH:mm}Z, when {opening}) falls within the {request.MaximumPositionAgeDays}-day freshness window.")));
+                        continue;
+                    }
+
+                    // Without a listing market nobody knows which of these snapshots precede the opening.
+                    // Deciding on one of them could drop a dividend that is owed, or accrue one that is not.
+                    var candidates = datedSamples.Where(sample => entitlement.IsUncertain(sample.PositionAsOfUtc!.Value));
+                    if (position.PositionAsOfUtc is { } decided && entitlement.IsUncertain(decided)
+                        && datedSamples.Where(sample => entitlement.Covers(sample.PositionAsOfUtc!.Value) && sample.PositionAsOfUtc < entitlement.UncertainFromUtc)
+                            .MaxBy(static sample => sample.PositionAsOfUtc) is { } lastCertain)
+                        candidates = candidates.Append(lastCertain);
+                    if (candidates.FirstOrDefault(sample => sample.Quantity != position.Quantity) is { } contradicting)
+                    {
+                        skipped.Add(new AutomatedJournalEventProductionSkip(
+                            symbol,
+                            FormattableString.Invariant(
+                                $"The position held before ex-date {dividend.ExDate:yyyy-MM-dd} is uncertain on account {position.FinancialAccountId ?? "-"}: the snapshot at {position.PositionAsOfUtc!.Value.ToUniversalTime():yyyy-MM-dd HH:mm}Z holds {position.Quantity:0.########} and the one at {contradicting.PositionAsOfUtc!.Value.ToUniversalTime():yyyy-MM-dd HH:mm}Z holds {contradicting.Quantity:0.########}. Record the security's primaryListingMic with a supported market, so the opening of the ex-date is known.")));
                         continue;
                     }
 

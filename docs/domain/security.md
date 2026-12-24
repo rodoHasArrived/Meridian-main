@@ -63,11 +63,19 @@ fixings, a historical source requirement, and the Security Master CSV import, wh
 recorded as `GBX`. Amounts are kept as the provider sent them. A dividend in pence does not match a
 GBP accounting scope, so it is reported instead of accrued.
 
-A dividend belongs to the holder at the end of the day before the ex-date. Automated accrual reads the
-latest position snapshot at or before that time. Snapshot age counts back from the last weekday, so a
-Friday snapshot serves a Monday ex-date. Shares sold on the ex-date still accrue; shares bought on it do
-not. A zero or short position is recorded as a note and does not block the schedule. Dividends of 25% or
-more, due bills and payments in lieu follow other rules and need the reviewed workflow.
+A dividend belongs to the holder when the ex-date begins to trade on the listing market. Automated accrual
+reads the latest position snapshot before that instant: 04:00 New York for US listings, 07:00 local time for
+the other supported markets (`ListingMarketDay`). An evening sync in New York therefore counts although its
+UTC date is the ex-date, and a Tokyo ex-date begins on the UTC day before. The market is
+`primaryListingMic`, the `exchange` label, or the one market the listing identifiers name. If none is
+recorded, or its hours are not known, the last snapshot of the UTC day before is used, provided every
+snapshot that could precede the opening agrees: those between 21:00Z that day and 15:00Z on the ex-date, and
+the last one before 21:00Z when the decision falls after it. If the quantities differ, that dividend is
+reported as a blocker that asks for the listing market; it is never recorded as "no draft required".
+Snapshot age counts back from the last weekday, so a Friday snapshot serves a Monday ex-date. Shares sold on
+the ex-date still accrue; shares bought on it do not. A zero or short position is recorded as a note and
+does not block the schedule. Dividends of 25% or more, due bills and payments in lieu follow other rules and
+need the reviewed workflow.
 
 A rate scenario moves only coupons that are not yet known. A floating-leg period that has already reset
 keeps its fixing in every scenario. A scenario receipt retained before this rule replays the number it

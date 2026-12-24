@@ -2962,9 +2962,10 @@ human submit/approve lifecycle. Intake is idempotent per event id — draft ids 
 event idempotency key and existing drafts are skipped, never overwritten — and skips are always
 reported back to the caller. Two producers feed it: `CorporateActionDividendEventProducer` turns
 effective (non-cancelled, amendment-collapsed) Security Master dividend actions with an in-window
-ex-date into dividend-declared events priced by the quantity held at the end of the day **before**
-the ex-date (selling on the ex-date keeps the dividend; buying on it does not earn it; snapshot
-freshness counts back from the last weekday), and
+ex-date into dividend-declared events priced by the quantity held when the ex-date begins to trade on
+the listing market (selling on the ex-date keeps the dividend; buying on it does not earn it; snapshot
+freshness counts back from the last weekday; without a known listing market, snapshots around the
+opening that disagree block the dividend), and
 `FeeScheduleAccrualEventProducer` accrues management/performance fees using the same conventions
 as `PartnershipInvestorAccountingProjector`. The dividend run also settles on pay date:
 `DividendSettlementEventProducer` reads the workbench's posted `corp-act-dividend|…` accruals —

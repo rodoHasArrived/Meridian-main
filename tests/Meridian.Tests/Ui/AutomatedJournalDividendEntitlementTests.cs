@@ -10,7 +10,7 @@ using Xunit;
 namespace Meridian.Tests.Ui;
 
 /// <summary>
-/// The holder at the end of the day before the ex-date is owed the dividend. 1,000 shares at $0.50
+/// The holder when the ex-date begins to trade is owed the dividend. 1,000 shares at $0.50
 /// is $500; the ex-date is Thursday 9 July 2026 unless a case says otherwise.
 /// </summary>
 public sealed class AutomatedJournalDividendEntitlementTests
@@ -51,6 +51,86 @@ public sealed class AutomatedJournalDividendEntitlementTests
 
         production.Skipped.Should().BeEmpty();
         production.Events.Should().ContainSingle().Which.Amount.Should().Be(500m);
+    }
+
+    [Theory]
+    // 19:30 in winter and 20:30 in summer are both 00:30 UTC on the ex-date.
+    [InlineData("XNYS", "2026-01-15", "2026-01-14T21:00Z", "2026-01-15T00:30Z")]
+    [InlineData("XNAS", "2026-07-09", "2026-07-08T20:00Z", "2026-07-09T00:30Z")]
+    // A nightly job at 03:00 New York is still before the ex-date trades.
+    [InlineData("XNAS", "2026-07-09", "2026-07-08T20:00Z", "2026-07-09T07:00Z")]
+    // A Monday ex-date: bought on Friday, seen by Friday's evening sync.
+    [InlineData("XNYS", "2026-07-13", "2026-07-10T19:00Z", "2026-07-11T00:30Z")]
+    // London in summer opens at 07:00 UTC; Tokyo's ex-date opens at 22:00 UTC the day before.
+    [InlineData("XLON", "2026-07-09", "2026-07-08T12:00Z", "2026-07-09T05:30Z")]
+    [InlineData("XTKS", "2026-07-09", "2026-07-08T01:00Z", "2026-07-08T09:00Z")]
+    [InlineData("XASX", "2026-01-15", "2026-01-14T00:30Z", "2026-01-14T08:00Z")]
+    public async Task BoughtBeforeTheExDateOpens_IsOwedTheDividend(string mic, string exDate, string before, string bought)
+    {
+        var production = await ProduceAsync(DateOnly.Parse(exDate), 7, mic, Held(Utc(before), 0m), Held(Utc(bought), 1_000m));
+
+        production.Skipped.Should().BeEmpty();
+        production.Events.Should().ContainSingle().Which.Amount.Should().Be(500m);
+    }
+
+    [Theory]
+    [InlineData("XNYS", "2026-01-15", "2026-01-15T00:30Z", "2026-01-15T14:45Z")]
+    [InlineData("XLON", "2026-07-09", "2026-07-08T16:00Z", "2026-07-09T07:30Z")]
+    // The morning of a Tokyo ex-date is still the day before in UTC, or just after midnight.
+    [InlineData("XTKS", "2026-07-09", "2026-07-08T09:00Z", "2026-07-08T23:45Z")]
+    [InlineData("XTKS", "2026-07-09", "2026-07-08T09:00Z", "2026-07-09T01:00Z")]
+    [InlineData("XASX", "2026-01-15", "2026-01-14T08:00Z", "2026-01-14T23:30Z")]
+    public async Task TradedOnTheExDate_DoesNotChangeEntitlement(string mic, string exDate, string before, string onExDate)
+    {
+        var date = DateOnly.Parse(exDate);
+
+        var bought = await ProduceAsync(date, 7, mic, Held(Utc(before), 0m), Held(Utc(onExDate), 1_000m));
+        bought.Events.Should().BeEmpty();
+        bought.Skipped.Should().ContainSingle().Which.IsInformational.Should().BeTrue();
+
+        var sold = await ProduceAsync(date, 7, mic, Held(Utc(before), 1_000m), Held(Utc(onExDate), 0m));
+        sold.Skipped.Should().BeEmpty();
+        sold.Events.Should().ContainSingle().Which.Amount.Should().Be(500m);
+    }
+
+    [Theory]
+    // Bought before a New York evening sync, or on the morning of a Tokyo ex-date: nobody can tell.
+    [InlineData(null, "2026-07-08T16:00Z", 0, "2026-07-09T00:30Z", 1000)]
+    [InlineData("XJSE", "2026-07-08T09:00Z", 0, "2026-07-08T23:45Z", 1000)]
+    [InlineData(null, "2026-07-08T18:30Z", 0, "2026-07-08T23:45Z", 1000)]
+    [InlineData(null, "2026-07-08T16:00Z", 1000, "2026-07-09T00:30Z", 1500)]
+    public async Task UnknownListingMarket_WithSnapshotsThatDisagree_BlocksAndAsksForTheMarket(
+        string? mic, string first, int firstQuantity, string second, int secondQuantity)
+    {
+        var production = await ProduceAsync(ExDate, 7, mic, Held(Utc(first), firstQuantity), Held(Utc(second), secondQuantity));
+
+        production.Events.Should().BeEmpty();
+        var skip = production.Skipped.Should().ContainSingle().Subject;
+        skip.IsInformational.Should().BeFalse("the schedule must not finish as if nothing were owed");
+        skip.Reason.Should().Contain("uncertain").And.Contain("primaryListingMic").And.Contain($"{firstQuantity}").And.Contain($"{secondQuantity}");
+    }
+
+    [Theory]
+    [InlineData("2026-07-08T20:00Z", 1000, "2026-07-09T00:30Z", 1000)]
+    // Every market is still closed at 20:00 UTC, so the change on the day before is certain.
+    [InlineData("2026-07-07T20:00Z", 0, "2026-07-08T20:00Z", 1000)]
+    public async Task UnknownListingMarket_WithNothingInDoubt_AccruesAsBefore(string first, int firstQuantity, string second, int secondQuantity)
+    {
+        var production = await ProduceAsync(ExDate, 7, (string?)null, Held(Utc(first), firstQuantity), Held(Utc(second), secondQuantity));
+
+        production.Skipped.Should().BeEmpty();
+        production.Events.Should().ContainSingle().Which.Amount.Should().Be(500m);
+    }
+
+    [Fact]
+    public void ListingMarket_FallsBackToTheOneMarketTheListingIdentifiersName()
+    {
+        var security = Security(null);
+        SecurityIdentifierDto Listing(string value) => new(SecurityIdentifierKind.ListingId, value, false, At(2020, 1, 1));
+
+        DividendEntitlementCutoff.ListingMarketOf(security with { Identifiers = [Listing("KO:XNYS")] }, ExDate).Should().Be("XNYS");
+        DividendEntitlementCutoff.ListingMarketOf(security with { Identifiers = [Listing("KO:XNYS"), Listing("KO:XLON")] }, ExDate).Should().BeNull();
+        DividendEntitlementCutoff.ListingMarketOf(security, ExDate).Should().BeNull();
     }
 
     [Fact]
@@ -100,6 +180,9 @@ public sealed class AutomatedJournalDividendEntitlementTests
         skip.Reason.Should().Contain(named).And.Contain("does not match");
     }
 
+    private static DateTimeOffset Utc(string text)
+        => DateTimeOffset.Parse(text, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal);
+
     private static DateTimeOffset At(int year, int month, int day) => new(year, month, day, 20, 0, 0, TimeSpan.Zero);
 
     private static DividendAccrualPosition Held(DateTimeOffset asOf, decimal quantity)
@@ -115,7 +198,15 @@ public sealed class AutomatedJournalDividendEntitlementTests
         => ProduceAsync(exDate, maximumAgeDays, 0.50m, "USD", "USD", positions);
 
     private static Task<AutomatedJournalEventProduction> ProduceAsync(
+        DateOnly exDate, int maximumAgeDays, string? mic, params DividendAccrualPosition[] positions)
+        => ProduceAsync(exDate, maximumAgeDays, 0.50m, "USD", "USD", mic, positions);
+
+    private static Task<AutomatedJournalEventProduction> ProduceAsync(
         DateOnly exDate, int maximumAgeDays, decimal amount, string currency, string scope, params DividendAccrualPosition[] positions)
+        => ProduceAsync(exDate, maximumAgeDays, amount, currency, scope, null, positions);
+
+    private static Task<AutomatedJournalEventProduction> ProduceAsync(
+        DateOnly exDate, int maximumAgeDays, decimal amount, string currency, string scope, string? mic, DividendAccrualPosition[] positions)
     {
         var action = new CorporateActionDto(
             CorpActId: Guid.NewGuid(), SecurityId: SecurityId, EventType: CorporateActionEventTypes.Dividend,
@@ -126,12 +217,14 @@ public sealed class AutomatedJournalDividendEntitlementTests
         securityMaster.GetCorporateActionsAsync(SecurityId, Arg.Any<CancellationToken>())
             .Returns(new[] { action });
         securityMaster.GetByIdAsOfAsync(SecurityId, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
-            .Returns(new SecurityDetailDto(
-                SecurityId, "Equity", SecurityStatusDto.Active, "Coca-Cola Co", "USD",
-                JsonSerializer.SerializeToElement(new { }), JsonSerializer.SerializeToElement(new { }),
-                [], [], 1, At(2020, 1, 1), null));
+            .Returns(Security(mic));
         return new CorporateActionDividendEventProducer(securityMaster).ProduceAsync(new CorporateActionDividendRequest(
-            positions, scope, new DateOnly(2026, 7, 1), new DateOnly(2026, 7, 31),
+            positions, scope, new DateOnly(exDate.Year, exDate.Month, 1), new DateOnly(exDate.Year, exDate.Month, 31),
             new DateTimeOffset(2026, 8, 1, 9, 0, 0, TimeSpan.Zero), MaximumPositionAgeDays: maximumAgeDays));
     }
+
+    private static SecurityDetailDto Security(string? mic) => new(
+        SecurityId, "Equity", SecurityStatusDto.Active, "Coca-Cola Co", "USD",
+        mic is null ? JsonSerializer.SerializeToElement(new { }) : JsonSerializer.SerializeToElement(new { primaryListingMic = mic }),
+        JsonSerializer.SerializeToElement(new { }), [], [], 1, At(2020, 1, 1), null);
 }
