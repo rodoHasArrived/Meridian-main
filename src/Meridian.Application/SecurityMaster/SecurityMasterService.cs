@@ -248,6 +248,7 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
         // strict-mapping error the write-mode kind mapping would raise first.
         var assetClassOverride = GetProfileBackedAssetClassOverride(currentProjection, request.AssetSpecificTermsPatch);
         var assetTermsOverride = GetProfileBackedAssetSpecificTermsOverride(currentProjection, request.AssetSpecificTermsPatch);
+        EnsureAmendTermsAreDeclared(request, currentProjection, kindSourceProjection);
         var result = SecurityMasterCommandFacade.Amend(currentRecord, MapRequestOrRefuse(() => SecurityMasterMapping.ToAmendCommand(request, kindSourceProjection)));
         var projection = SecurityEconomicDefinitionAdapter.CarryRetainedEconomicTerms(
             currentProjection,
@@ -256,6 +257,8 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
                 currentProjection.Aliases,
                 assetClassOverride,
                 assetTermsOverride));
+        if (request.AssetSpecificTermsPatch is null)
+            projection = KeepAbsentCouponAbsent(currentProjection, projection);
         EnsureProfileBackedTermsAreCatalogValid(projection, request.EffectiveFrom);
         SecurityAssetPackAdmission.EnsureAdmitted(projection, request.EffectiveFrom, currentProjection.AssetSpecificTerms);
 

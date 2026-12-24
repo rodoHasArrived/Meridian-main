@@ -39,6 +39,32 @@ public sealed class SecurityMasterDataQualityServiceTests
     }
 
     [Fact]
+    public async Task RunQualityChecksAsync_ListsStoredZeroCoupons_WithoutRepeatingTheMissingCouponFinding()
+    {
+        var (sut, store) = BuildSut();
+        SecurityProjectionRecord Bond(object terms) => MakeSecurity(Guid.NewGuid(), "Bond", currency: "USD") with
+        {
+            AssetSpecificTerms = JsonSerializer.SerializeToElement(terms)
+        };
+        var zero = Bond(new { maturity = "2091-06-15", couponType = "Fixed", couponRate = 0m });
+        var linker = Bond(new { maturity = "2091-06-15", couponType = "InflationLinked", inflationIndex = "CPURNSA", couponRate = 0m });
+        var missing = Bond(new { maturity = "2091-06-15", couponType = "Fixed" });
+        var paying = Bond(new { maturity = "2091-06-15", couponType = "Fixed", couponRate = 4.25m });
+        var discount = Bond(new { maturity = "2091-06-15", couponType = "ZeroCoupon" });
+        store.LoadActiveAsync(Arg.Any<CancellationToken>()).Returns(new[] { zero, linker, missing, paying, discount });
+
+        var report = await sut.RunQualityChecksAsync();
+
+        report.Violations.Where(v => v.RuleId is "VC004" or "MA002").Select(v => (v.SecurityId, v.RuleId)).Should().BeEquivalentTo(new[]
+        {
+            (zero.SecurityId, "VC004"), (linker.SecurityId, "VC004"), (missing.SecurityId, "MA002")
+        });
+        var finding = report.Violations.Single(v => v.SecurityId == zero.SecurityId && v.RuleId == "VC004");
+        finding.Severity.Should().Be(DataQualityRuleSeverity.Warning);
+        finding.Message.Should().Contain("cannot be told apart from a coupon that was missing");
+    }
+
+    [Fact]
     public async Task RunQualityChecksAsync_ListsStructuredCreditRecordsWhoseCashFlowsAreRefused()
     {
         var (sut, store) = BuildSut();
