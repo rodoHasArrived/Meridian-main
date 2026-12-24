@@ -1163,9 +1163,11 @@ A reversed journal never counts as booked, unless its reversal was itself revers
 counts again. A journal without a symbol is not matched on amount alone,
 so a dividend posted that way is reported; record the broker activity id on it as `externalTransactionId`
 or repost it with its symbol. If one source has no corporate-action evidence, or the cash is not USD,
-the check is `NotCompared` and is not queued. The same applies when the ledger and broker were read further
-apart than `MaximumSourceDrift` (default five minutes), or their share counts could not be compared: a late
-source is not a missing entry. Sync the broker and run the comparison again. Existing accounts gain this evidence at their next
+the check is `NotCompared` and is not queued. The same applies when the broker was read later than the ledger by
+more than `MaximumSourceDrift` (default five minutes): the ledger had no chance to book what the broker shows. When
+the broker sync is the older one, cash legs are still compared, because the later ledger read should already hold the
+journal. Share legs are not, because share counts read that far apart are not compared. Sync the broker and run the
+comparison again. Existing accounts gain this evidence at their next
 successful broker sync.
 
 An unbooked cash leg also adds a `ManualReview` suggestion with the amount, direction and evidence ids.

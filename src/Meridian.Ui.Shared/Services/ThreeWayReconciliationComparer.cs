@@ -93,10 +93,11 @@ public static class ThreeWayReconciliationComparer
         var brokerSource = normalized[2];
         checks.AddRange(ThreeWayFillMatcher.Match(ledgerSource, brokerSource, options.FillPriceTolerance, options.FillFeeTolerance,
             maximumDrift > TimeSpan.Zero ? maximumDrift : TimeSpan.FromMinutes(5)));
-        // Sources read too far apart may differ only because one is later, so nothing can be called unbooked.
-        var driftedApart = (ledgerSource.AsOfUtc - brokerSource.AsOfUtc).Duration() > maximumDrift;
+        // A broker read after the ledger can show an action the ledger had no chance to book yet. A
+        // ledger read after the broker had that chance, so its missing posting is still reported.
+        var brokerReadLater = brokerSource.AsOfUtc - ledgerSource.AsOfUtc > maximumDrift;
         checks.AddRange(ThreeWayCorporateActionMatcher.Match(ledgerSource, brokerSource, checks,
-            options.CashTolerance, options.CorporateActionDateToleranceDays, driftedApart));
+            options.CashTolerance, options.CorporateActionDateToleranceDays, brokerReadLater));
         return checks;
     }
 }
