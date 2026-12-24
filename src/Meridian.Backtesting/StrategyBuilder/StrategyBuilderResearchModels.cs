@@ -293,7 +293,6 @@ public sealed record StrategyBuilderSweepResponse(
 /// so rolling series can signal from the first day. Null uses <paramref name="TrainingDays"/>;
 /// 0 starts every period cold.
 /// </param>
-/// <param name="EmbargoDays">Calendar days left out between each training period and its test period.</param>
 public sealed record StrategyBuilderWalkForwardRequest(
     StrategyBuilderBacktestRequest? Backtest,
     IReadOnlyList<StrategyBuilderParameterRange>? Parameters,
@@ -302,8 +301,7 @@ public sealed record StrategyBuilderWalkForwardRequest(
     int StepDays = 0,
     bool AnchoredTraining = false,
     StrategyBuilderObjective Objective = StrategyBuilderObjective.RuleContribution,
-    int? WarmupDays = null,
-    int EmbargoDays = 0)
+    int? WarmupDays = null)
 {
     /// <summary>The warm-up actually applied: <see cref="WarmupDays"/>, or <see cref="TrainingDays"/>.</summary>
     public int EffectiveWarmupDays => WarmupDays ?? TrainingDays;

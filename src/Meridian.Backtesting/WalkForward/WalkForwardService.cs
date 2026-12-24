@@ -73,13 +73,11 @@ public sealed class WalkForwardService : IWalkForwardService
         int trainingDays,
         int testDays,
         int stepDays = 0,
-        bool anchoredTraining = false,
-        int embargoDays = 0)
+        bool anchoredTraining = false)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(trainingDays, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(testDays, 1);
         ArgumentOutOfRangeException.ThrowIfNegative(stepDays);
-        ArgumentOutOfRangeException.ThrowIfNegative(embargoDays);
         if (stepDays > 0 && stepDays < testDays)
         {
             throw new ArgumentException(
@@ -99,7 +97,7 @@ public sealed class WalkForwardService : IWalkForwardService
             var offset = index * step;
             var trainFrom = anchoredTraining ? from : from.AddDays(offset);
             var trainTo = from.AddDays(offset + trainingDays - 1);
-            var testFrom = trainTo.AddDays(1 + embargoDays);
+            var testFrom = trainTo.AddDays(1);
             if (testFrom > to)
                 break;
 
@@ -139,8 +137,7 @@ public sealed class WalkForwardService : IWalkForwardService
             request.TrainingDays,
             request.TestDays,
             request.StepDays,
-            request.AnchoredTraining,
-            request.EmbargoDays);
+            request.AnchoredTraining);
 
         if (windows.Count == 0)
         {

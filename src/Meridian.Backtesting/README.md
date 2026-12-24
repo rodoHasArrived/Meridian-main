@@ -170,8 +170,7 @@ replay. An unavailable Security Master remains visible in the run's bias disclos
   strategy-builder routes.
 - `WalkForward/` - `WalkForwardService`. Each training and test window replays
   `WarmupDays` of earlier history to the strategy first (default: `TrainingDays`; `0` starts
-  cold), through `BacktestRequest.WarmupFrom`. `EmbargoDays` leaves a gap between training and
-  test (backtesting-010).
+  cold), through `BacktestRequest.WarmupFrom` (backtesting-010).
 - `Plugins/` - `StrategyPluginLoader` for strategy plugins.
 - `Portfolio/BrokerFees/` - broker commission schedules ported from QuantConnect LEAN (Apache-2.0,
   modified; provenance in each file header) behind `IBrokerFeeSchedule`, plus
@@ -483,9 +482,8 @@ definition model) to the workstation:
     scores it on the period after it, then totals the out-of-sample results. Before each period
     the rules see `warmupDays` calendar days of earlier history (default: the training length;
     `0` starts cold), so rolling series can signal from the first day. Nothing trades,
-    is journaled or counts towards coverage during warm-up. `embargoDays` leaves a gap between
-    each training and test period. Positions still start afresh in each period. Training requires
-    an observed day.
+    is journaled or counts towards coverage during warm-up. Positions still start afresh in each
+    period. Training requires an observed day.
     The two objective means use matched periods. The current study and saved research share
     `StrategyBuilderWalkForwardDiagnostics`, including selected overrides, observed coverage,
     sealed dataset identity when applicable, and the result with each test omitted. See

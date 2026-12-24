@@ -77,13 +77,6 @@ public sealed class WalkForwardRequest
     /// </summary>
     public int? WarmupDays { get; init; }
 
-    /// <summary>
-    /// Calendar days left out between each training window's end and its test window's start, so
-    /// signals whose holding period spans the boundary cannot carry training information into the
-    /// test. Zero (the default) makes each test window start the day after its training window.
-    /// </summary>
-    public int EmbargoDays { get; init; }
-
     /// <summary>The warm-up actually applied: <see cref="WarmupDays"/>, or its default.</summary>
     public int EffectiveWarmupDays => WarmupDays
         ?? (BaseRequest.CorporateActionMode == BacktestCorporateActionMode.Legacy ? TrainingDays : 0);

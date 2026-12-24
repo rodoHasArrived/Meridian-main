@@ -182,18 +182,6 @@ public sealed class WarmupReplayTests : IDisposable
             && window.TestResult.Fills.Count == 0);
     }
 
-    [Fact]
-    public void WalkForwardWindows_LeaveTheEmbargoBetweenTrainingAndTest()
-    {
-        var windows = WalkForwardService.BuildWindows(new DateOnly(2024, 1, 1), new DateOnly(2024, 6, 30),
-            trainingDays: 90, testDays: 20, embargoDays: 5);
-
-        windows.Should().NotBeEmpty();
-        windows.Should().OnlyContain(window => window.TestFrom == window.TrainTo.AddDays(6));
-        windows.Zip(windows.Skip(1)).Should().OnlyContain(pair => pair.Second.TestFrom == pair.First.TestTo.AddDays(1),
-            "test windows stay contiguous");
-    }
-
     private async Task<WalkForwardReport> RunWalkForwardAsync(int? warmupDays)
     {
         var batch = new BatchBacktestService(NullLogger<BatchBacktestService>.Instance, _engine);
