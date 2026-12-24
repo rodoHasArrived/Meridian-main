@@ -101,6 +101,46 @@ public sealed class EventPipelineSavePointTests : IDisposable
     }
 
     [Fact]
+    public async Task EventsKeepFlowing_WhileASavePointSyncsTheSink()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var sink = new ReplaySink { FlushGate = release.Task };
+        await using var pipeline = Create(sink, TimeSpan.FromMilliseconds(20));
+        await pipeline.RecoverAsync();
+
+        await pipeline.PublishAsync(Trade("SPY", 1));
+        await WaitUntilAsync(() => sink.FlushesStarted == 1);
+        await pipeline.PublishAsync(Trade("SPY", 2));
+
+        await WaitUntilAsync(() => sink.Appended.Count == 2);
+        pipeline.ConsumedCount.Should().Be(0, "neither event is synced in the sink yet");
+
+        release.SetResult();
+        await WaitUntilAsync(() => pipeline.ConsumedCount == 2);
+    }
+
+    [Fact]
+    public async Task SinkThatCannotSync_StopsTheConsumerAfterASecondWindow()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var sink = new ReplaySink { FlushGate = release.Task };
+        await using var pipeline = Create(sink, TimeSpan.FromMilliseconds(20));
+        await pipeline.RecoverAsync();
+
+        await pipeline.PublishAsync(Trade("SPY", 1));
+        await WaitUntilAsync(() => sink.FlushesStarted == 1);
+        await pipeline.PublishAsync(Trade("SPY", 2));
+        await WaitUntilAsync(() => sink.Appended.Count == 2);
+        await Task.Delay(100);
+        await pipeline.PublishAsync(Trade("SPY", 3));
+        await Task.Delay(100);
+        sink.Appended.Should().HaveCount(2, "the unacknowledged log is bounded to two windows");
+
+        release.SetResult();
+        await WaitUntilAsync(() => pipeline.ConsumedCount == 3);
+    }
+
+    [Fact]
     public async Task DuplicateInTheOpenWindow_IsSuppressedWithoutWaitingForTheSavePoint()
     {
         var sink = new ReplaySink();
@@ -204,8 +244,11 @@ public sealed class EventPipelineSavePointTests : IDisposable
     {
         private int _flushes;
         private int _flushFailures;
+        private int _flushesStarted;
 
         public ConcurrentQueue<MarketEvent> Appended { get; } = new();
+        public Task FlushGate { get; init; } = Task.CompletedTask;
+        public int FlushesStarted => Volatile.Read(ref _flushesStarted);
         public int Flushes => Volatile.Read(ref _flushes);
         public int FlushFailures { init => _flushFailures = value; }
         public bool CanSuppressStoredReplay { get; init; } = true;
@@ -216,12 +259,13 @@ public sealed class EventPipelineSavePointTests : IDisposable
             return ValueTask.CompletedTask;
         }
 
-        public Task FlushAsync(CancellationToken ct = default)
+        public async Task FlushAsync(CancellationToken ct = default)
         {
+            Interlocked.Increment(ref _flushesStarted);
+            await FlushGate.WaitAsync(ct);
             if (Interlocked.Decrement(ref _flushFailures) >= 0)
                 throw new IOException("synthetic sync failure");
             Interlocked.Increment(ref _flushes);
-            return Task.CompletedTask;
         }
 
         public void BeginReplay() { }

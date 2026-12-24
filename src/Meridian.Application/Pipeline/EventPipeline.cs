@@ -273,7 +273,7 @@ public sealed partial class EventPipeline : IMarketEventPublisher, IEtlEventPipe
         _batchSize = Math.Max(1, batchSize);
         _maxAdaptiveBatchSize = Math.Max(_batchSize, _batchSize * 4);
         _enablePeriodicFlush = enablePeriodicFlush;
-        _savePoint = CreateSavePointWindow(savePointInterval);
+        _savePointInterval = ResolveSavePointInterval(savePointInterval);
         _consumerCount = DetermineConsumerCount(consumerCount, _wal, _validator, _deadLetterSink, _dedupLedger, _logger);
 
         // In the evicting modes a write succeeds while the channel silently discards an event
@@ -1062,8 +1062,8 @@ public sealed partial class EventPipeline : IMarketEventPublisher, IEtlEventPipe
 
             while (retryPendingBatch || await WaitForEventsAsync().ConfigureAwait(false))
             {
-                if (_savePoint is { HasPending: true } && IsSavePointDue())
-                    await TakeSavePointAsync().ConfigureAwait(false);
+                if (_openWindow is { HasPending: true } && IsSavePointDue())
+                    await StartSavePointAsync().ConfigureAwait(false);
 
                 Interlocked.Increment(ref _activeConsumers);
                 var startTs = Stopwatch.GetTimestamp();
@@ -1224,7 +1224,7 @@ public sealed partial class EventPipeline : IMarketEventPublisher, IEtlEventPipe
                                     if (reservationResult.Status == DedupReservationStatus.PendingElsewhere &&
                                         (reservationResult.Reservation.Key is null ||
                                          (!IsBatchLocalClaim(batchBuffer, reservationResult.Reservation.Key) &&
-                                          _savePoint?.Holds(reservationResult.Reservation.Key) != true)))
+                                          !IsClaimHeldForSavePoint(reservationResult.Reservation.Key))))
                                     {
                                         // Never wait on an external claim while holding claims of our
                                         // own: two consumers admitting crossed identity orders would
@@ -1358,7 +1358,7 @@ public sealed partial class EventPipeline : IMarketEventPublisher, IEtlEventPipe
                     // With save points the batch is finished here: its records are durable in the
                     // WAL and the sink has accepted them. Phases 4–6 then run once for the whole
                     // window instead of once per batch (see EventPipeline.SavePoints.cs).
-                    var deferToSavePoint = _savePoint is not null;
+                    var deferToSavePoint = UsesSavePoints;
 
                     // Phase 4 — sink flush: the batch's events become durable in primary storage.
                     // Required before any dedup identity may be durably committed, whether or not
@@ -1604,6 +1604,7 @@ public sealed partial class EventPipeline : IMarketEventPublisher, IEtlEventPipe
                 // Final flush on shutdown with timeout to prevent indefinite hang
                 try
                 {
+                    await WaitForSavePointToStopAsync().ConfigureAwait(false);
                     using var flushTimeoutCts = new CancellationTokenSource(_finalFlushTimeout);
                     await _sink.FlushAsync(flushTimeoutCts.Token).ConfigureAwait(false);
 
@@ -1638,8 +1639,8 @@ public sealed partial class EventPipeline : IMarketEventPublisher, IEtlEventPipe
                         }
                     }
 
-                    // The flush above also made the open save-point window durable.
-                    await CompleteSavePointAfterFinalFlushAsync(flushTimeoutCts.Token).ConfigureAwait(false);
+                    // The flush above also made both save-point windows durable.
+                    await CompleteSavePointsAfterFinalFlushAsync(flushTimeoutCts.Token).ConfigureAwait(false);
 
                     // Final WAL commit for any remaining uncommitted records
                     if (_wal != null && _lastCommittedWalSequence > 0)

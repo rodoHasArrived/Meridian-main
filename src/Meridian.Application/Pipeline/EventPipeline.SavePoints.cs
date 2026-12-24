@@ -16,7 +16,13 @@ namespace Meridian.Application.Pipeline;
 //   * the sink skips the events of that window its files already hold (IReplaySuppressingSink);
 //   * the WAL is acknowledged only after the sink flush and the dedup commit both succeeded.
 //
-// Everything below runs on the single consumer, except the members marked as cross-thread.
+// A save point runs in the background while the consumer fills the next window, because syncing
+// hundreds of files takes long enough to show in the tail latency of the events arriving meanwhile.
+// Only one runs at a time: when the next falls due first, the consumer waits for it, which bounds the
+// unacknowledged log to two windows and applies backpressure when the sink cannot sync.
+//
+// The consumer owns _openWindow and _closingWindow. The background task only reads the closing window
+// and sets its progress flags; the consumer reuses it once the task has finished.
 public sealed partial class EventPipeline
 {
     /// <summary>Events after which a save point is taken before its interval has passed.</summary>
@@ -26,7 +32,10 @@ public sealed partial class EventPipeline
     private static readonly TimeSpan SavePointPollInterval = TimeSpan.FromMilliseconds(20);
     private static readonly TimeSpan SavePointRetryDelay = TimeSpan.FromMilliseconds(250);
 
-    private readonly SavePointWindow? _savePoint;
+    private readonly TimeSpan _savePointInterval;
+    private SavePointWindow? _openWindow;
+    private SavePointWindow? _closingWindow;
+    private Task _savePointTask = Task.CompletedTask;
 
     // Cross-thread: written by FlushAsync callers, read by the consumer.
     private bool _savePointRequested;
@@ -34,33 +43,37 @@ public sealed partial class EventPipeline
     // Another pipeline waits for a claim this window holds: take the save point at once.
     private bool _savePointForced;
 
-    // Cross-thread: events in the open window, read by FlushAsync.
+    // Cross-thread: events accepted by the sink but not acknowledged, in either window.
     private int _savePointEventCount;
 
     // Cross-thread: true while RecoverAsync replays, read by the periodic flusher.
     private bool _replayInProgress;
 
     /// <summary>Whether sink syncs are grouped into save points instead of running per batch.</summary>
-    public bool UsesSavePoints => _savePoint is not null;
+    public bool UsesSavePoints => _savePointInterval > TimeSpan.Zero;
 
     private bool HasPendingSavePoint => Volatile.Read(ref _savePointEventCount) > 0;
 
-    private SavePointWindow? CreateSavePointWindow(TimeSpan? interval)
+    private TimeSpan ResolveSavePointInterval(TimeSpan? interval)
     {
         if (interval is not { } value || value <= TimeSpan.Zero)
-            return null;
+            return TimeSpan.Zero;
 
         if (_wal is not null && _sink is IReplaySuppressingSink { CanSuppressStoredReplay: true })
-            return new SavePointWindow(value);
+        {
+            _openWindow = new SavePointWindow();
+            _closingWindow = new SavePointWindow();
+            return value;
+        }
 
         _logger.LogInformation(
             "Pipeline save points need a write-ahead log and a sink that can recognise stored events on replay; the sink is synced after every batch instead");
-        return null;
+        return TimeSpan.Zero;
     }
 
     private void RequestSavePoint()
     {
-        if (_savePoint is not null)
+        if (UsesSavePoints)
             Volatile.Write(ref _savePointRequested, true);
     }
 
@@ -69,50 +82,47 @@ public sealed partial class EventPipeline
     private bool IsSavePointDue() =>
         _savePointForced ||
         (Volatile.Read(ref _savePointRequested) && _channel.Reader.Count == 0) ||
-        _savePoint!.EventCount >= MaxSavePointEvents ||
-        _timeProvider.GetElapsedTime(_savePoint.OpenedTimestamp) >= _savePoint.Interval;
+        _openWindow!.EventCount >= MaxSavePointEvents ||
+        _timeProvider.GetElapsedTime(_openWindow.OpenedTimestamp) >= _savePointInterval;
+
+    private bool IsClaimHeldForSavePoint(string? claimKey) =>
+        claimKey is not null && (_openWindow?.ClaimKeys.Contains(claimKey) == true || _closingWindow?.ClaimKeys.Contains(claimKey) == true);
 
     /// <summary>
-    /// Waits for events, taking the save point of an idle pipeline when it falls due. Returns
+    /// Waits for events, starting the save point of an idle pipeline when it falls due. Returns
     /// <see langword="false"/> once the channel is completed, drained and acknowledged.
     /// </summary>
     private async ValueTask<bool> WaitForEventsAsync()
     {
         var available = _channel.Reader.WaitToReadAsync(_cts.Token);
-        if (_savePoint is not { HasPending: true })
+        if (!UsesSavePoints)
             return await available.ConfigureAwait(false);
 
         // When events are already waiting this returns at once, and the consumer loop checks whether
         // the save point is due.
         var waiting = available.AsTask();
-        while (_savePoint.HasPending)
+        while (_openWindow!.HasPending && !waiting.IsCompleted)
         {
-            if (waiting.IsCompleted)
-            {
-                // Observes cancellation, which leaves the window to the final flush.
-                if (await waiting.ConfigureAwait(false))
-                    return true;
-
-                await TakeSavePointAsync().ConfigureAwait(false);
-                break;
-            }
-
             if (IsSavePointDue())
-            {
-                await TakeSavePointAsync().ConfigureAwait(false);
-                continue;
-            }
-
-            await Task.WhenAny(waiting, Task.Delay(SavePointPollInterval, _cts.Token)).ConfigureAwait(false);
+                await StartSavePointAsync().ConfigureAwait(false);
+            else
+                await Task.WhenAny(waiting, Task.Delay(SavePointPollInterval, _cts.Token)).ConfigureAwait(false);
         }
 
-        return await waiting.ConfigureAwait(false);
+        // Observes cancellation, which leaves both windows to the final flush.
+        if (await waiting.ConfigureAwait(false))
+            return true;
+
+        if (_openWindow.HasPending)
+            await StartSavePointAsync().ConfigureAwait(false);
+        await _savePointTask.ConfigureAwait(false);
+        return false;
     }
 
     /// <summary>Moves a batch the WAL holds and the sink accepted into the open window.</summary>
     private void DeferToSavePoint(List<TracedMarketEvent> batchBuffer, long maxWalSequence)
     {
-        var window = _savePoint!;
+        var window = _openWindow!;
         if (!window.HasPending)
         {
             if (maxWalSequence <= _lastCommittedWalSequence)
@@ -138,22 +148,35 @@ public sealed partial class EventPipeline
             batchBuffer[i] = batchBuffer[i] with { Reservation = default };
         }
 
-        Volatile.Write(ref _savePointEventCount, window.EventCount);
+        Interlocked.Add(ref _savePointEventCount, batchBuffer.Count);
+    }
+
+    /// <summary>
+    /// Closes the open window and starts its save point, after waiting for the previous one.
+    /// </summary>
+    private async Task StartSavePointAsync()
+    {
+        await _savePointTask.ConfigureAwait(false);
+
+        // Cleared first: a request that arrives from here on is honoured by the next save point.
+        Volatile.Write(ref _savePointRequested, false);
+        _savePointForced = false;
+
+        (_openWindow, _closingWindow) = (_closingWindow, _openWindow);
+        _openWindow!.Reset();
+        _savePointTask = Task.Run(() => TakeSavePointAsync(_closingWindow!));
     }
 
     /// <summary>
     /// Syncs the sink, confirms the window's identities, then acknowledges the WAL. Retries until it
-    /// succeeds or the pipeline shuts down: reading on past a sink that cannot sync would grow the
-    /// window without limit, so a failing sink applies backpressure as it does without save points.
+    /// succeeds or the pipeline shuts down. The sync also covers events appended since the window
+    /// closed; those are acknowledged by their own save point.
     /// </summary>
-    private async Task TakeSavePointAsync()
+    private async Task TakeSavePointAsync(SavePointWindow window)
     {
-        var window = _savePoint!;
-        while (window.HasPending)
+        Activity.Current = null;
+        while (!window.Acknowledged)
         {
-            // Cleared first: a request that arrives while this runs is honoured by the next one.
-            Volatile.Write(ref _savePointRequested, false);
-            _savePointForced = false;
             try
             {
                 if (!window.SinkFlushed)
@@ -179,58 +202,79 @@ public sealed partial class EventPipeline
         }
     }
 
-    // The window's events are durable in the sink. A failure here leaves the window open, and the
-    // retry repeats only what is outstanding.
+    // The window's events are durable in the sink. A failure here leaves the window unacknowledged,
+    // and the retry repeats only what is outstanding.
     private async Task AcknowledgeSavePointAsync(SavePointWindow window, CancellationToken ct)
     {
-        if (_dedupLedger is not null && window.Reservations.Count > 0)
+        if (_dedupLedger is not null && window.Reservations.Count > 0 && !window.DedupCommitted)
         {
             var started = Stopwatch.GetTimestamp();
             await _dedupLedger.CommitDurableAsync(window.Reservations, ct).ConfigureAwait(false);
             PipelinePhaseMetrics.Record(PipelinePhase.DedupCommit, started);
-            window.Reservations.Clear();
         }
 
-        if (window.MaxWalSequence > _lastCommittedWalSequence)
+        window.DedupCommitted = true;
+
+        // As in the per-batch path: the local horizon advances first because the commit marker only
+        // saves replay work. Without it, recovery finds the events already stored.
+        Interlocked.Exchange(ref _lastCommittedWalSequence, window.MaxWalSequence);
+        try
         {
-            // As in the per-batch path: the local horizon advances first because the commit marker
-            // only saves replay work. Without it, recovery finds the events already stored.
-            _lastCommittedWalSequence = window.MaxWalSequence;
-            try
-            {
-                var started = Stopwatch.GetTimestamp();
-                await _wal!.CommitAsync(window.MaxWalSequence, ct).ConfigureAwait(false);
-                PipelinePhaseMetrics.Record(PipelinePhase.WalCommit, started);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                _logger.LogWarning(ex,
-                    "WAL commit failed after a successful save point for sequence {Seq}. Events are safe in the sink; recovery may read them again and will skip them",
-                    window.MaxWalSequence);
-            }
+            var started = Stopwatch.GetTimestamp();
+            await _wal!.CommitAsync(window.MaxWalSequence, ct).ConfigureAwait(false);
+            PipelinePhaseMetrics.Record(PipelinePhase.WalCommit, started);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex,
+                "WAL commit failed after a successful save point for sequence {Seq}. Events are safe in the sink; recovery may read them again and will skip them",
+                window.MaxWalSequence);
         }
 
-        var acknowledged = window.EventCount;
-        window.Reset();
-        Interlocked.Add(ref _consumedCount, acknowledged);
-        // Last: FlushAsync must never see an empty window before the events count as consumed.
-        Volatile.Write(ref _savePointEventCount, 0);
+        window.Acknowledged = true;
+        Interlocked.Add(ref _consumedCount, window.EventCount);
+        // Last: FlushAsync must never see nothing pending before the events count as consumed.
+        Interlocked.Add(ref _savePointEventCount, -window.EventCount);
     }
 
-    // Shutdown: the final sink flush has just succeeded.
-    private Task CompleteSavePointAfterFinalFlushAsync(CancellationToken ct) =>
-        _savePoint is { HasPending: true } window ? AcknowledgeSavePointAsync(window, ct) : Task.CompletedTask;
+    // Shutdown, before the final flush: a cancelled save point has stopped using the sink.
+    private async Task WaitForSavePointToStopAsync()
+    {
+        try
+        {
+            // Bounded: a sink that hangs must not hold up shutdown. The WAL still has its events.
+            await _savePointTask.WaitAsync(_finalFlushTimeout).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // Its window is completed after the final flush.
+        }
+    }
+
+    // Shutdown: the final sink flush has just succeeded, which covers both windows. Oldest first,
+    // because the WAL acknowledgement is cumulative.
+    private async Task CompleteSavePointsAfterFinalFlushAsync(CancellationToken ct)
+    {
+        if (_closingWindow is { HasPending: true, Acknowledged: false } closing)
+            await AcknowledgeSavePointAsync(closing, ct).ConfigureAwait(false);
+        if (_openWindow is { HasPending: true, Acknowledged: false } open)
+            await AcknowledgeSavePointAsync(open, ct).ConfigureAwait(false);
+    }
 
     // Shutdown without a successful flush: the WAL still holds the events, so the claims must not
-    // outlive this pipeline in a shared dedup store.
+    // outlive this pipeline in a shared dedup store. Releasing a committed claim does nothing.
     private void ReleaseSavePointReservations()
     {
-        if (_savePoint is null || _dedupLedger is null)
+        if (_dedupLedger is null)
             return;
 
-        foreach (var reservation in _savePoint.Reservations)
-            _dedupLedger.Release(in reservation);
-        _savePoint.Reservations.Clear();
+        foreach (var window in new[] { _closingWindow, _openWindow })
+        {
+            if (window is null || window.DedupCommitted)
+                continue;
+            foreach (var reservation in window.Reservations)
+                _dedupLedger.Release(in reservation);
+        }
     }
 
     /// <summary>Starts replay on a sink that can skip stored events; returns the commit chunk size.</summary>
@@ -243,8 +287,9 @@ public sealed partial class EventPipeline
         sink.BeginReplay();
 
         // The sink matches a chunk against the end of each file, so the first chunk must cover the
-        // largest window an earlier run can have left open: a full one plus the batch that filled it.
-        return Math.Max(RecoveryCommitBatchSize, MaxSavePointEvents + (2 * _maxAdaptiveBatchSize));
+        // most an earlier run can have left unacknowledged: two full windows, each with the batch that
+        // filled it, and the batch being appended.
+        return Math.Max(RecoveryCommitBatchSize, (2 * MaxSavePointEvents) + (3 * _maxAdaptiveBatchSize));
     }
 
     private void EndReplay(bool completed)
@@ -264,30 +309,31 @@ public sealed partial class EventPipeline
             PipelinePhaseMetrics.Record(phase, startedTimestamp);
     }
 
-    /// <summary>Events accepted by the sink since the last save point.</summary>
-    private sealed class SavePointWindow(TimeSpan interval)
+    /// <summary>Events the sink accepted between two save points.</summary>
+    private sealed class SavePointWindow
     {
-        public TimeSpan Interval { get; } = interval;
         public List<DedupReservation> Reservations { get; } = [];
+
+        // A repeat of one of these is a duplicate the WAL already holds, not an external claim.
         public HashSet<string> ClaimKeys { get; } = new(StringComparer.Ordinal);
         public int EventCount { get; set; }
         public long MaxWalSequence { get; set; }
         public long OpenedTimestamp { get; set; }
-
-        /// <summary>The sink sync succeeded and only the acknowledgement is outstanding.</summary>
         public bool SinkFlushed { get; set; }
+        public bool DedupCommitted { get; set; }
+        public bool Acknowledged { get; set; }
 
         public bool HasPending => EventCount > 0;
-
-        /// <summary>Whether this window holds the claim, so a repeat delivery is a duplicate the WAL already has.</summary>
-        public bool Holds(string claimKey) => ClaimKeys.Contains(claimKey);
 
         public void Reset()
         {
             Reservations.Clear();
             ClaimKeys.Clear();
             EventCount = 0;
+            MaxWalSequence = 0;
             SinkFlushed = false;
+            DedupCommitted = false;
+            Acknowledged = false;
         }
     }
 }
