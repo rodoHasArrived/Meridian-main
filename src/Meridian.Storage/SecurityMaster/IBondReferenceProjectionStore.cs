@@ -62,7 +62,7 @@ public sealed record BondProjectionRow(
     public BondProjectionRow? WithTerms(SecurityDetailDto terms, long version)
     {
         ArgumentNullException.ThrowIfNull(terms);
-        return terms.SecurityId == SecurityId && string.Equals(terms.AssetClass, "Bond", StringComparison.OrdinalIgnoreCase)
+        return terms.SecurityId == SecurityId && SecurityAssetClassCatalog.GetOrDefault(terms.AssetClass).CarriesBondCouponStructure
             ? AssetPacks.BondStorageModule.ProjectRow(this, terms, version)
             : null;
     }
