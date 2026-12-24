@@ -21,6 +21,14 @@ public static class LoanCashSettlements
     /// <summary>How long before the bank's booking date an activity may be dated and still be offered.</summary>
     public const int OfferDays = 90;
 
+    /// <summary>
+    /// How far a journal entered by hand may be dated from the bank's booking date and still be the same cash.
+    /// </summary>
+    public const int PossibleMoveDays = PayableSettlements.PossiblePaymentDays;
+
+    /// <summary>Posting tag of the statement line a journal was prepared from. Another line is other cash.</summary>
+    public const string StatementLineTag = "bankMovement.statementLineId";
+
     /// <summary>The loan events that move cash. The posted journal keeps the event type as its rule ID.</summary>
     public static IReadOnlyList<string> CashEvents { get; } =
         ["loan.drawdown-booked", "loan.principal-payment-applied", "loan.mixed-payment-applied", "loan.unapplied-cash-refunded"];
@@ -31,8 +39,7 @@ public static class LoanCashSettlements
         ArgumentNullException.ThrowIfNull(entry);
         return entry.Metadata.ActivityType is { } activity && CashEvents.Contains(activity) &&
             entry.Metadata.Tags?.TryGetValue("loanId", out var loanId) == true
-            ? entry.Lines.Select(line => line.Account).FirstOrDefault(account => account.AccountType == LedgerAccountType.Asset &&
-                account.Name.StartsWith("Cash", StringComparison.OrdinalIgnoreCase) && account.FinancialAccountId == loanId)
+            ? entry.Lines.Select(line => line.Account).FirstOrDefault(account => IsCash(account) && account.FinancialAccountId == loanId)
             : null;
     }
 
@@ -41,6 +48,84 @@ public static class LoanCashSettlements
     {
         ArgumentNullException.ThrowIfNull(entry);
         return entry.Metadata.Tags?.TryGetValue(LoanJournalTag, out var value) == true && Guid.TryParse(value, out var id) ? id : null;
+    }
+
+    /// <summary>
+    /// Reads what a bank line on this date can be compared with: every journal on the cash of each loan with
+    /// recent activity, and later entries on the same accounts that may leave the loan off.
+    /// </summary>
+    public static async Task<IReadOnlyList<LedgerJournalEntryRecord>> ReadAsync(
+        Func<LedgerJournalEntryQuery, Task<IReadOnlyList<LedgerJournalEntryRecord>>> query, Guid bookId, DateOnly bookedOn)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        var from = bookedOn.AddDays(-OfferDays);
+        var recent = (await query(new(LedgerBookId: bookId, EffectiveFrom: from, EffectiveTo: bookedOn) { RuleIds = CashEvents }).ConfigureAwait(false))
+            .Where(record => FindLoanAccount(record.Entry) is not null).ToArray();
+        var posted = new List<LedgerJournalEntryRecord>();
+        foreach (var named in recent.Select(record => FindLoanAccount(record.Entry)!).Distinct().GroupBy(account => account.Name))
+            posted.AddRange(await query(new(LedgerBookId: bookId, AccountName: named.Key)
+            { FinancialAccountIds = named.Select(account => account.FinancialAccountId!).ToArray() }).ConfigureAwait(false));
+        foreach (var name in recent.SelectMany(record => record.Entry.Lines.Select(line => line.Account.Name)).Distinct())
+            posted.AddRange(await query(new(LedgerBookId: bookId, AccountName: name, EffectiveFrom: from)).ConfigureAwait(false));
+        return posted.DistinctBy(record => record.Entry.JournalEntryId).ToArray();
+    }
+
+    /// <summary>
+    /// A posted entry for a loan that names no activity and may be this bank movement: the same cash amount,
+    /// the same way, near the booking date. It may move the loan's cash or repeat the activity itself.
+    /// </summary>
+    /// <param name="signed">Positive for a deposit, negative for a payment.</param>
+    public static LedgerJournalEntryRecord? FindPossibleMove(IEnumerable<LedgerJournalEntryRecord> posted, decimal signed, DateOnly bookedOn)
+    {
+        ArgumentNullException.ThrowIfNull(posted);
+        var journals = posted.ToArray();
+        var loanJournals = journals.Where(record => FindLoanAccount(record.Entry) is not null).ToArray();
+        var names = loanJournals.SelectMany(record => record.Entry.Lines.Select(line => line.Account.Name)).ToHashSet();
+        var loans = loanJournals.Select(record => FindLoanAccount(record.Entry)!.FinancialAccountId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        bool IsLoan(LedgerAccount account) => string.IsNullOrWhiteSpace(account.FinancialAccountId)
+            ? names.Contains(account.Name) : loans.Contains(account.FinancialAccountId);
+
+        return FindHandEntries(journals).Where(entry => Math.Abs(EffectiveDate(entry.Root).DayNumber - bookedOn.DayNumber) <= PossibleMoveDays &&
+                entry.Net.Any(bank => IsCash(bank.Key) && !loans.Contains(bank.Key.FinancialAccountId) && bank.Value == signed &&
+                    entry.Net.Any(loan => loan.Key != bank.Key && IsLoan(loan.Key) && Math.Sign(loan.Value) == -Math.Sign(signed))))
+            .Select(entry => entry.Root).FirstOrDefault();
+    }
+
+    /// <summary>
+    /// A posted entry that moved cash from or to the activity's cash account without saying for which loan.
+    /// It may have used this activity's cash, in full or in part, so what is left cannot be known.
+    /// </summary>
+    public static LedgerJournalEntryRecord? FindUnnamedMove(IEnumerable<LedgerJournalEntryRecord> posted, OpenLoanCash cash, DateOnly bookedOn)
+    {
+        ArgumentNullException.ThrowIfNull(posted);
+        ArgumentNullException.ThrowIfNull(cash);
+        return FindHandEntries(posted).Where(entry => EffectiveDate(entry.Root) >= cash.RecordedOn &&
+                EffectiveDate(entry.Root) <= bookedOn.AddDays(PossibleMoveDays) &&
+                entry.Net.Any(loan => loan.Key.Name == cash.Account.Name && IsCash(loan.Key) && string.IsNullOrWhiteSpace(loan.Key.FinancialAccountId) &&
+                    Math.Sign(loan.Value) == -Math.Sign(cash.OpenAmount) &&
+                    entry.Net.Any(bank => bank.Key != loan.Key && IsCash(bank.Key) && Math.Sign(bank.Value) == Math.Sign(cash.OpenAmount))))
+            .Select(entry => entry.Root).FirstOrDefault();
+    }
+
+    // Journals the loan book did not post and no bank case prepared, with every correction of each. A
+    // correction whose original is not here is not a movement of its own.
+    private static IEnumerable<(LedgerJournalEntryRecord Root, Dictionary<LedgerAccount, decimal> Net)> FindHandEntries(
+        IEnumerable<LedgerJournalEntryRecord> posted)
+    {
+        var journals = posted.DistinctBy(record => record.Entry.JournalEntryId).ToDictionary(record => record.Entry.JournalEntryId);
+        return journals.Values.GroupBy(record => FindRoot(record, journals).Entry.JournalEntryId)
+            .Select(family => (Root: journals[family.Key], Members: family))
+            .Where(family => family.Root.SourceJournalEntryId is null && FindLoanAccount(family.Root.Entry) is null &&
+                FindLoanJournalId(family.Root.Entry) is null && family.Root.Entry.Metadata.Tags?.ContainsKey(StatementLineTag) != true)
+            .Select(family => (family.Root, family.Members.SelectMany(record => record.Entry.Lines).GroupBy(line => line.Account)
+                .ToDictionary(lines => lines.Key, lines => lines.Sum(line => line.Debit - line.Credit))));
+    }
+
+    /// <summary>Whether this is a cash account, as the ledger names them.</summary>
+    public static bool IsCash(LedgerAccount account)
+    {
+        ArgumentNullException.ThrowIfNull(account);
+        return account.AccountType == LedgerAccountType.Asset && account.Name.StartsWith("Cash", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Loan cash still to be moved, oldest first.</summary>

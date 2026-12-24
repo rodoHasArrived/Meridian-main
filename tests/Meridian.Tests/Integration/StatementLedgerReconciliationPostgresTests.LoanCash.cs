@@ -33,8 +33,8 @@ public sealed partial class StatementLedgerReconciliationPostgresTests
         draft.ValidationIssues.Should().NotContain(issue => issue.Severity == AccountingConfigurationValidationSeverityDto.Critical);
         await PostAsync(workbench, draft, ct);
 
-        (await BankJournalReviewAdapter.ReadOpenLoanCashAsync(services.Journals, db.Book.LedgerBookId, receipt.Entry.JournalEntryId, ct))!
-            .OpenAmount.Should().Be(150m);
+        LoanCashSettlements.FindOpen(await BankJournalReviewAdapter.ReadLoanCashJournalsAsync(services.Journals, db.Book.LedgerBookId, PeriodEnd, ct))
+            .Should().ContainSingle().Subject.OpenAmount.Should().Be(150m);
         var renewed = (await db.CreateServices().Runs.RenewBankComparisonAsync(committed, db.Scope, "bank-review", ct))!;
         renewed.RunId.Should().NotBe(committed.RunId);
         renewed.BreakCount.Should().Be(0, "the cash now sits on this bank account under the bank's own transaction");
@@ -55,9 +55,10 @@ public sealed partial class StatementLedgerReconciliationPostgresTests
         foreach (var write in new[] { receipt, drawdown, accrual, later, db.Journal(2500m, "credit") })
             await journals.AppendAsync(write, ct);
 
-        // The review reads only loans with recent cash activity, and only what touched their cash.
-        (await BankJournalReviewAdapter.ReadLoanCashJournalsAsync(journals, db.Book.LedgerBookId, new(2026, 5, 20), ct))
-            .Select(record => record.Entry.JournalEntryId).Should().BeEquivalentTo([receipt.Entry.JournalEntryId, drawdown.Entry.JournalEntryId]);
+        // Only loans with recent cash activity are compared. Later entries on the same accounts are read for hand entries.
+        var read = await BankJournalReviewAdapter.ReadLoanCashJournalsAsync(journals, db.Book.LedgerBookId, new(2026, 5, 20), ct);
+        read.Select(record => record.Entry.JournalEntryId).Should().OnlyHaveUniqueItems()
+            .And.Contain([receipt.Entry.JournalEntryId, drawdown.Entry.JournalEntryId]);
         (await OpenAsync(receipt)).Should().Be(250m);
         (await OpenAsync(drawdown)).Should().Be(-900m);
         (await OpenAsync(accrual)).Should().BeNull();
@@ -79,11 +80,29 @@ public sealed partial class StatementLedgerReconciliationPostgresTests
         // A move that names no activity uses the same cash.
         await journals.AppendAsync(Move(30m, receipt, tag: null), ct);
         (await OpenAsync(receipt)).Should().Be(20m);
-        await journals.AppendAsync(Move(-900m, drawdown), ct);
-        (await OpenAsync(drawdown)).Should().BeNull();
+        // Reversing a move frees its cash. Once another bank line took it, the reversal cannot be undone.
+        var first = Move(15m, receipt);
+        await journals.AppendAsync(first, ct);
+        var reversal = Move(-15m, receipt, tag: null) with { SourceJournalEntryId = first.Entry.JournalEntryId };
+        await journals.AppendAsync(reversal, ct);
+        await journals.AppendAsync(Move(15m, receipt), ct);
+        await RefusedAsync(Move(15m, receipt, tag: null) with { SourceJournalEntryId = reversal.Entry.JournalEntryId }, "*5 of its cash left to place*");
+
+        // The other side must be a bank account's cash.
+        await RefusedAsync(Move(-1m, drawdown, other: new LedgerAccount("Cash", LedgerAccountType.Asset, FinancialAccountId: otherLoan)), "*one bank account's cash*");
+        await RefusedAsync(Move(-1m, drawdown, other: new LedgerAccount("Cash", LedgerAccountType.Asset)), "*one bank account's cash*");
+        await journals.AppendAsync(Move(-400m, drawdown), ct);
+        (await OpenAsync(drawdown)).Should().Be(-500m);
+
+        // An entry made by hand cannot name the loan. It may be this cash, or have used part of it.
+        await journals.AppendAsync(With(db.Journal(-500m), new LedgerAccount("Cash", LedgerAccountType.Asset, FinancialAccountId: db.AccountId.ToString("D")),
+            new LedgerAccount("Cash", LedgerAccountType.Asset), metadata => metadata), ct);
+        await RefusedAsync(Move(-500m, drawdown), "*may already record this cash*");
+        await RefusedAsync(Move(-100m, drawdown), "*without naming the loan*");
 
         async Task<decimal?> OpenAsync(LedgerJournalEntryWrite source) =>
-            (await BankJournalReviewAdapter.ReadOpenLoanCashAsync(journals, db.Book.LedgerBookId, source.Entry.JournalEntryId, ct))?.OpenAmount;
+            LoanCashSettlements.FindOpen(await BankJournalReviewAdapter.ReadLoanCashJournalsAsync(journals, db.Book.LedgerBookId, PeriodEnd, ct))
+                .SingleOrDefault(cash => cash.JournalEntryId == source.Entry.JournalEntryId)?.OpenAmount;
 
         Task RefusedAsync(LedgerJournalEntryWrite write, string message) => journals.Awaiting(store => store.AppendAsync(write, ct))
             .Should().ThrowAsync<LedgerValidationException>().WithMessage(message);

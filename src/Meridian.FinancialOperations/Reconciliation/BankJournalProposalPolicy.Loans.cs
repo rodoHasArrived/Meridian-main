@@ -20,6 +20,18 @@ public static partial class BankJournalProposalPolicy
         return $"{BankSettlementOption.LoanPrefix}{cash.JournalEntryId:D}";
     }
 
+    public static string PossibleMoveReason(LedgerJournalEntryRecord recorded)
+    {
+        ArgumentNullException.ThrowIfNull(recorded);
+        return $"Posted journal {recorded.Entry.JournalEntryId:D} moves the same amount for a loan without naming the activity, and may already record this cash. Review that journal first.";
+    }
+
+    public static string UnnamedMoveReason(LedgerJournalEntryRecord unnamed)
+    {
+        ArgumentNullException.ThrowIfNull(unnamed);
+        return $"Posted journal {unnamed.Entry.JournalEntryId:D} moved loan cash without naming the loan, so what is left of the recorded activity is not known. Review that journal first.";
+    }
+
     /// <summary>Every recorded loan activity whose cash this deposit or payment could be.</summary>
     public static BankJournalReview EvaluateLoanCash(ReconciliationBreakQueueItem item, StatementRunWorkflowResult result,
         AccountingConfigurationWorkspaceDto chart, IReadOnlyList<LedgerJournalEntryRecord> posted, Guid? accountEntityId)
@@ -39,6 +51,8 @@ public static partial class BankJournalProposalPolicy
             return BankJournalReview.Block(chartBlocked);
 
         var amount = Math.Abs(signed);
+        if (LoanCashSettlements.FindPossibleMove(posted, signed, movement.BookingDate) is { } recorded)
+            return BankJournalReview.Block(PossibleMoveReason(recorded)) with { PossibleDuplicate = true };
         var open = LoanCashSettlements.FindOpen(posted).Where(cash => Math.Sign(cash.OpenAmount) == Math.Sign(signed) &&
                 Math.Abs(cash.OpenAmount) >= amount && (cash.Currency is null || cash.Currency == bank.Currency) &&
                 cash.RecordedOn <= movement.BookingDate && cash.RecordedOn >= movement.BookingDate.AddDays(-LoanCashSettlements.OfferDays))
@@ -48,6 +62,10 @@ public static partial class BankJournalProposalPolicy
             return BankJournalReview.Block(signed > 0m
                 ? "If this is a loan repayment, record it in the loan book first."
                 : "If this is a loan drawdown, record it in the loan book first.");
+        var unnamed = open.Select(cash => LoanCashSettlements.FindUnnamedMove(posted, cash, movement.BookingDate)).ToArray();
+        open = open.Where((_, index) => unnamed[index] is null).ToArray();
+        if (open.Length == 0)
+            return BankJournalReview.Block(UnnamedMoveReason(unnamed[0]!));
         if (!OwnsBook(BookEntity(book.FundStructureNodeKind, book.FundStructureNodeId), accountEntityId))
             return BankJournalReview.Block("The recorded loan activity belongs to another legal entity than this bank account.");
 
@@ -102,6 +120,8 @@ public static partial class BankJournalProposalPolicy
         ArgumentNullException.ThrowIfNull(loans);
         if (review.PossibleDuplicate)
             return review;
+        if (loans.PossibleDuplicate)
+            return loans;
         if (loans.Proposal is not { } loan)
             return review.Proposal is not null || review.BlockedReason == loans.BlockedReason ? review
                 : BankJournalReview.Block($"{review.BlockedReason} {loans.BlockedReason}");

@@ -23,39 +23,10 @@ internal sealed partial class BankJournalReviewAdapter
             (await accounts.GetAccountAsync(bank.AccountId, ct).ConfigureAwait(false))?.EntityId));
     }
 
-    // Finds the loans with cash activity near the booking date, then everything ever posted to their cash.
     internal static async Task<IReadOnlyList<LedgerJournalEntryRecord>> ReadLoanCashJournalsAsync(ILedgerJournalStore journals, Guid bookId,
-        DateOnly bookedOn, CancellationToken ct)
-    {
-        var recent = await journals.QueryAsync(new LedgerJournalEntryQuery(LedgerBookId: bookId,
-            EffectiveFrom: bookedOn.AddDays(-LoanCashSettlements.OfferDays), EffectiveTo: bookedOn)
-        { RuleIds = LoanCashSettlements.CashEvents }, ct).ConfigureAwait(false);
-        return await ReadLoanAccountsAsync(journals, bookId, recent.Select(record => LoanCashSettlements.FindLoanAccount(record.Entry)).OfType<LedgerAccount>(), ct)
-            .ConfigureAwait(false);
-    }
-
-    private static async Task<IReadOnlyList<LedgerJournalEntryRecord>> ReadLoanAccountsAsync(ILedgerJournalStore journals, Guid bookId,
-        IEnumerable<LedgerAccount> loanAccounts, CancellationToken ct)
-    {
-        var posted = new List<LedgerJournalEntryRecord>();
-        foreach (var named in loanAccounts.Distinct().GroupBy(account => account.Name))
-            posted.AddRange(await journals.QueryAsync(new LedgerJournalEntryQuery(LedgerBookId: bookId, AccountName: named.Key)
-            { FinancialAccountIds = named.Select(account => account.FinancialAccountId!).ToArray() }, ct).ConfigureAwait(false));
-        return posted;
-    }
-
-    /// <summary>What is left to place of one loan journal's cash, leaving out a journal that is being checked itself.</summary>
-    internal static async Task<OpenLoanCash?> ReadOpenLoanCashAsync(ILedgerJournalStore journals, Guid bookId, Guid loanJournalId, CancellationToken ct,
-        Guid? except = null)
-    {
-        var source = (await journals.QueryAsync(new LedgerJournalEntryQuery(LedgerBookId: bookId, JournalEntryId: loanJournalId), ct).ConfigureAwait(false))
-            .SingleOrDefault(record => record.Entry.JournalEntryId == loanJournalId);
-        if (source is null || LoanCashSettlements.FindLoanAccount(source.Entry) is not { } account)
-            return null;
-        var posted = await ReadLoanAccountsAsync(journals, bookId, [account], ct).ConfigureAwait(false);
-        return LoanCashSettlements.FindOpen(posted.Where(record => record.Entry.JournalEntryId != except))
-            .SingleOrDefault(cash => cash.JournalEntryId == loanJournalId);
-    }
+        DateOnly bookedOn, CancellationToken ct, Guid? except = null) =>
+        (await LoanCashSettlements.ReadAsync(query => journals.QueryAsync(query, ct), bookId, bookedOn).ConfigureAwait(false))
+            .Where(record => record.Entry.JournalEntryId != except).ToArray();
 
     private async Task<BankSettlementTerms> PrepareLoanCashAsync(ReconciliationBreakQueueItem item, BankSettlementOption option,
         BankMovementJournalSource movement, CancellationToken ct)
@@ -63,8 +34,11 @@ internal sealed partial class BankJournalReviewAdapter
         const string changed = "The loan activity changed after the proposal was shown. Reload the case and review the current proposal.";
         var signed = decimal.Parse(movement.SignedAmount, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture);
         if (journals is null || accounts is null || !Guid.TryParse(option.Id.AsSpan(BankSettlementOption.LoanPrefix.Length), out var loanJournalId) ||
-            await ReadOpenLoanCashAsync(journals, item.LedgerBookId!.Value, loanJournalId, ct).ConfigureAwait(false) is not { } cash ||
-            Math.Sign(cash.OpenAmount) != Math.Sign(signed) || Math.Abs(cash.OpenAmount) < Math.Abs(signed))
+            await ReadLoanCashJournalsAsync(journals, item.LedgerBookId!.Value, movement.BookingDate, ct).ConfigureAwait(false) is not { } posted ||
+            LoanCashSettlements.FindPossibleMove(posted, signed, movement.BookingDate) is not null ||
+            LoanCashSettlements.FindOpen(posted).SingleOrDefault(open => open.JournalEntryId == loanJournalId) is not { } cash ||
+            Math.Sign(cash.OpenAmount) != Math.Sign(signed) || Math.Abs(cash.OpenAmount) < Math.Abs(signed) ||
+            LoanCashSettlements.FindUnnamedMove(posted, cash, movement.BookingDate) is not null)
             throw new ReconciliationBreakAdjustmentConflictException(changed);
         var book = await journals.GetLedgerBookAsync(item.LedgerBookId!.Value, ct).ConfigureAwait(false);
         var bookEntity = BankJournalProposalPolicy.BookEntity(book?.FundStructureNodeKind, book?.FundStructureNodeId);

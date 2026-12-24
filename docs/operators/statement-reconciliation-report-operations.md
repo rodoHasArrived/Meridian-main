@@ -528,9 +528,20 @@ list shows both under **What this cash was for**. You need `AdminMaintenance` or
 `ManageDirectLending`. Without either, a payment case still lists accruals.
 
 A smaller bank line leaves the rest of the cash to be moved. A journal that moves
-the loan's cash without naming an activity reduces the oldest activity in that
-direction first. Posting checks the remaining cash again. If a draft can no longer
+the loan's own cash account without naming an activity reduces the oldest activity
+in that direction first. Posting checks the remaining cash again, also when you
+reverse a reversal or rebook a move. If a draft can no longer
 be posted, or names the wrong activity, have it rejected and choose again.
+
+A cash journal entered on the Journal Entries page cannot name the loan. Two rules
+stop its cash from being moved twice:
+
+- If it moves the bank amount in the same direction, uses the loan's accounts and
+  is dated within 25 days of the booking date, the case is blocked because it may
+  be the same cash. If it is, do not record it again.
+- If it moves any amount between the loan's cash account and another cash account,
+  activity recorded on or before the journal's date is not offered, because what is
+  left of it is not known. To use the case, reverse that journal first.
 
 Record the line by hand if it covers several loan activities, the activity is
 dated after the booking date, or it is more than 90 days old. The case does not

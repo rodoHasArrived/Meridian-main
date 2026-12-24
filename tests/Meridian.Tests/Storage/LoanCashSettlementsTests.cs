@@ -39,6 +39,39 @@ public sealed class LoanCashSettlementsTests
         Open(Activity(100m, day: 1, activity: "loan.daily-accrual-posted")).Should().BeEmpty();
     }
 
+    [Fact]
+    public void HandEntries_AreRecognisedByAmountDirectionAndDateUntilReversed()
+    {
+        var receipt = Activity(100m, day: 2);
+        var move = Unnamed(-100m, day: 5);
+        Guid? Same(decimal signed, int day, params LedgerJournalEntryRecord[] posted) =>
+            LoanCashSettlements.FindPossibleMove([receipt, .. posted], signed, new(2026, 5, day))?.Entry.JournalEntryId;
+        Guid? Unknown(params LedgerJournalEntryRecord[] posted) => LoanCashSettlements.FindUnnamedMove([receipt, .. posted],
+            LoanCashSettlements.FindOpen([receipt]).Single(), new(2026, 5, 6))?.Entry.JournalEntryId;
+
+        Same(100m, 30, move).Should().Be(move.Entry.JournalEntryId);
+        Same(100m, 31, move).Should().BeNull();
+        Same(99m, 6, move).Should().BeNull();
+        Same(-100m, 6, move).Should().BeNull("it moved the other way");
+        Same(100m, 6, move, Unnamed(100m, day: 6) with { SourceJournalEntryId = move.Entry.JournalEntryId }).Should().BeNull("it was reversed");
+        Same(100m, 6, Move(-100m, day: 5, receipt)).Should().BeNull("it names its activity");
+        Same(100m, 6).Should().BeNull("the activity is not a second movement");
+
+        Unknown(Unnamed(-1m, day: 2)).Should().NotBeNull("any amount leaves the rest unknown");
+        Unknown(Unnamed(-1m, day: 1)).Should().BeNull("it is older than the activity");
+        Unknown(Unnamed(1m, day: 5)).Should().BeNull();
+        Unknown(Move(-1m, day: 5)).Should().BeNull("it names the loan, so its cash is counted");
+    }
+
+    private static LedgerJournalEntryRecord Unnamed(decimal amount, int day)
+    {
+        var (id, at) = (Guid.NewGuid(), new DateTimeOffset(2026, 5, day, 0, 0, 0, TimeSpan.Zero));
+        LedgerEntry Line(string? account, decimal debit) => new(Guid.NewGuid(), id, at,
+            new LedgerAccount("Cash", LedgerAccountType.Asset, FinancialAccountId: account), Math.Max(debit, 0m), Math.Max(-debit, 0m), "Sweep");
+        return new(new JournalEntry(id, at, "Sweep", [Line(null, amount), Line("bank", -amount)], new(EffectiveDate: new(2026, 5, day))),
+            Guid.NewGuid(), Guid.NewGuid(), null, null, day, at);
+    }
+
     private static (Guid, decimal)[] Open(params LedgerJournalEntryRecord[] posted) =>
         LoanCashSettlements.FindOpen(posted).Select(cash => (cash.JournalEntryId, cash.OpenAmount)).ToArray();
 

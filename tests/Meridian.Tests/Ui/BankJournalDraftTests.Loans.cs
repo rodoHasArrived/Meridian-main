@@ -59,6 +59,9 @@ public sealed partial class BankJournalDraftTests
     [InlineData("long ago", "record it in the loan book first")]
     [InlineData("other currency", "record it in the loan book first")]
     [InlineData("already moved by hand", "record it in the loan book first")]
+    [InlineData("same cash moved by hand", "may already record this cash")]
+    [InlineData("same cash booked against the loan by hand", "may already record this cash")]
+    [InlineData("several activities placed by hand", "without naming the loan")]
     [InlineData("other entity's book", "another legal entity")]
     [InlineData("no account", "one for the loan's cash")]
     public async Task LoanCash_ThatNoRecordedActivityExplains_StaysBlockedWithTheReason(string problem, string reason)
@@ -83,6 +86,20 @@ public sealed partial class BankJournalDraftTests
                 break;
             case "already moved by hand":
                 MoveByHand(s, RecordLoan(s, 100m).Loan, -61m);
+                break;
+            case "same cash moved by hand":
+                // It used the first activity's cash. The bank line must not take the second's.
+                MoveByHand(s, RecordLoan(s, 40m).Loan, -40m, daysBefore: 12);
+                RecordLoan(s, 40m);
+                break;
+            case "same cash booked against the loan by hand":
+                RecordLoan(s, 40m, daysBefore: 20);
+                MoveByHand(s, null, -40m, daysBefore: 12, name: "Loan Principal");
+                break;
+            case "several activities placed by hand":
+                RecordLoan(s, 40m);
+                RecordLoan(s, 60m);
+                MoveByHand(s, null, -100m);
                 break;
             case "other entity's book":
                 s.H.Entities[s.H.Bank.AccountId] = Guid.NewGuid();
@@ -116,6 +133,30 @@ public sealed partial class BankJournalDraftTests
         (draft.BankMovement!.LoanCash!.LoanJournalEntryId, draft.PrivateCapitalAuthorityJson).Should().Be((exact, null));
         draft.EntityId.Should().Be(s.H.Entities[s.H.Bank.AccountId]!.Value.ToString("D"), "the loan line names the borrower's entity, not the lender's");
         s.H.RetainedCash.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Deposit_AlreadyBookedAsLoanCashByHand_IsNotOfferedAsACapitalCallEither()
+    {
+        var s = await StartDepositAsync();
+        RecordLoan(s, 100m);
+        MoveByHand(s, null, -40m, daysBefore: 9);
+        (await s.H.Service.ReviewAsync(await CaseAsync(s, "case"), default)).BlockedReason.Should().Contain("may already record this cash");
+    }
+
+    [Fact]
+    public async Task LoanCashDraft_WhoseCashIsThenPlacedByHand_CannotBeApproved()
+    {
+        foreach (var (amount, code) in new[] { (-40m, "manual-je.bank-movement-duplicate"), (-90m, "manual-je.bank-loan-changed") })
+        {
+            var s = await StartAsync("Deposit", "40", "deposit");
+            RecordLoan(s, 100m);
+            var draft = (await s.Adjustments.PrepareAsync(s.Scope,
+                await PaymentRequestAsync(s, (await DepositProposalAsync(s)).Settlements![0].Id), "preparer")).Draft;
+            MoveByHand(s, null, amount);
+            (await s.Workbench.ValidateDraftAsync(new(draft, "preparer", LedgerBookId: draft.LedgerBookId))).ValidationIssues
+                .Should().Contain(issue => issue.Code == code);
+        }
     }
 
     [Fact]
@@ -169,7 +210,7 @@ public sealed partial class BankJournalDraftTests
         var draft = (await s.Adjustments.PrepareAsync(s.Scope, await PaymentRequestAsync(s, $"loan:{wrong:D}"), "preparer")).Draft;
         if (approved)
             draft = await s.ApproveAsync(await s.SubmitAsync(draft, "preparer"));
-        MoveByHand(s, first, -40m);
+        MoveByHand(s, first, -39m);
         (await s.RejectAsStandsAsync(draft)).Status.Should().Be(ManualJournalEntryStatusDto.Rejected);
 
         var again = (await s.Adjustments.PrepareAsync(s.Scope, await LoanRequestAsync(s, right), "preparer")).Draft;
@@ -205,15 +246,15 @@ public sealed partial class BankJournalDraftTests
         return (loan, id);
     }
 
-    /// <summary>Moves loan cash with an ordinary journal that names no loan activity.</summary>
-    private static void MoveByHand(Scenario s, string loan, decimal amount)
+    /// <summary>Moves loan cash with an ordinary journal that names no loan activity, and usually not the loan either.</summary>
+    private static void MoveByHand(Scenario s, string? loan, decimal amount, int daysBefore = 1, string name = "Cash")
     {
         var id = Guid.NewGuid();
-        var date = s.H.Booking.AddDays(-1);
+        var date = s.H.Booking.AddDays(-daysBefore);
         var at = new DateTimeOffset(date.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
-        LedgerEntry Line(string account, decimal debit) => new(Guid.NewGuid(), id, at,
-            new LedgerAccount("Cash", LedgerAccountType.Asset, FinancialAccountId: account), Math.Max(debit, 0m), Math.Max(-debit, 0m), "Sweep");
-        s.Posted.Add(new(new JournalEntry(id, at, "Sweep", [Line(loan, amount), Line("another-bank", -amount)],
+        LedgerEntry Line(string? account, decimal debit, string name) => new(Guid.NewGuid(), id, at,
+            new LedgerAccount(name, LedgerAccountType.Asset, FinancialAccountId: account), Math.Max(debit, 0m), Math.Max(-debit, 0m), "Sweep");
+        s.Posted.Add(new(new JournalEntry(id, at, "Sweep", [Line(loan, amount, name), Line("another-bank", -amount, "Cash")],
             new JournalEntryMetadata(EffectiveDate: date)), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), null, 2, at));
     }
 }

@@ -18,7 +18,7 @@ public sealed partial class ManualJournalEntryWorkbenchService
     private const string PayableEntity = "manual-je.bank-payable-entity";
     private const string LoanCashChanged = "manual-je.bank-loan-changed";
     private const string LoanCashEntity = "manual-je.bank-loan-entity";
-    private const string StatementLineTag = "bankMovement.statementLineId";
+    private const string StatementLineTag = LoanCashSettlements.StatementLineTag;
     private readonly Lazy<IAccountQueryService?> _accountQueries;
 
     // A linked bank draft stays editable, but it cannot be submitted or posted as a different movement.
@@ -87,12 +87,20 @@ public sealed partial class ManualJournalEntryWorkbenchService
         if (_journalStore is null || draft.LedgerBookId is not { } bookId || !decimal.TryParse(movement.SignedAmount,
                 NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var signed))
             return;
-        var open = await BankJournalReviewAdapter.ReadOpenLoanCashAsync(_journalStore, bookId, loan.LoanJournalEntryId, ct, draft.JournalEntryId).ConfigureAwait(false);
+        var posted = await BankJournalReviewAdapter.ReadLoanCashJournalsAsync(_journalStore, bookId, movement.BookingDate, ct, draft.JournalEntryId).ConfigureAwait(false);
+        if (LoanCashSettlements.FindPossibleMove(posted, signed, movement.BookingDate) is { } recorded)
+            issues.Add(Issue(BankMovementDuplicate, AccountingConfigurationValidationSeverityDto.Critical,
+                BankJournalProposalPolicy.PossibleMoveReason(recorded),
+                "bankMovement", "Validate this draft and reject it. If the posted journal is wrong, reverse it first."));
+        var open = LoanCashSettlements.FindOpen(posted).SingleOrDefault(cash => cash.JournalEntryId == loan.LoanJournalEntryId);
         var book = await _journalStore.GetLedgerBookAsync(bookId, ct).ConfigureAwait(false);
         if (open is null || Math.Sign(open.OpenAmount) != Math.Sign(signed) || Math.Abs(open.OpenAmount) < Math.Abs(signed))
             issues.Add(Issue(LoanCashChanged, AccountingConfigurationValidationSeverityDto.Critical,
                 $"Loan journal {loan.LoanJournalEntryId:D} has {Math.Abs(open?.OpenAmount ?? 0m):0.##########} of its cash left to place, which does not cover this bank movement.",
                 "bankMovement", "Review the loan activity and its other bank movements, or reject this draft and review the case."));
+        else if (LoanCashSettlements.FindUnnamedMove(posted, open, movement.BookingDate) is { } unnamed)
+            issues.Add(Issue(LoanCashChanged, AccountingConfigurationValidationSeverityDto.Critical, BankJournalProposalPolicy.UnnamedMoveReason(unnamed),
+                "bankMovement", "Reverse that journal and place its cash from the bank case, or reject this draft."));
         else if (_accountQueries.Value is not { } accounts || !BankJournalProposalPolicy.OwnsBook(
                      BankJournalProposalPolicy.BookEntity(book?.FundStructureNodeKind, book?.FundStructureNodeId),
                      (await accounts.GetAccountAsync(movement.FinancialAccountId, ct).ConfigureAwait(false))?.EntityId))
