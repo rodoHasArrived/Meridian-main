@@ -67,6 +67,7 @@ internal sealed class LiveStrategyRunSession
     private readonly LiveRunMetricsTracker _metrics;
     private readonly LiveRunBook? _book;
     private readonly ILedgerJournalLogFactory? _ledgerJournals;
+    private readonly bool _recovering;
     private readonly decimal _initialCapital;
     private LiveRunJournal? _journal;
     private readonly HashSet<Guid> _bookedFinancingCharges = [];
@@ -98,9 +99,15 @@ internal sealed class LiveStrategyRunSession
         bool useSynchronousFillFallback,
         int fillReportQueueCapacity,
         PaperRunOrderContext? paperOrders = null,
-        ILedgerJournalLogFactory? ledgerJournals = null)
+        ILedgerJournalLogFactory? ledgerJournals = null,
+        bool wasActiveBefore = false)
     {
         _run = run;
+        // The latest event alone forgets an earlier activation once a restart is deferred or
+        // interrupted, so the engine also passes what the retained history says.
+        _recovering = wasActiveBefore || run.LastLifecycleEvent is
+            StrategyRunLifecycleEventType.Activated or StrategyRunLifecycleEventType.Recovered or
+            StrategyRunLifecycleEventType.Resumed or StrategyRunLifecycleEventType.Suspended;
         _strategy = strategy;
         _context = context;
         _feed = feed;
@@ -352,10 +359,7 @@ internal sealed class LiveStrategyRunSession
                 }
                 _strategy.Initialize(_context);
                 _context.EndDecision();
-                var recovering = _run.LastLifecycleEvent is StrategyRunLifecycleEventType.Activated or
-                    StrategyRunLifecycleEventType.Recovered or StrategyRunLifecycleEventType.Resumed or
-                    StrategyRunLifecycleEventType.Suspended;
-                var activated = recovering ? _run.Recovered(ActorId) : _run.Activated(ActorId);
+                var activated = _recovering ? _run.Recovered(ActorId) : _run.Activated(ActorId);
                 await _repository.RecordLifecycleEventAsync(
                     StrategyLifecycleFactMapping.Attach(
                         activated,
@@ -416,13 +420,10 @@ internal sealed class LiveStrategyRunSession
         if (_paperOrders is not null)
             return;
 
-        var recovering = _run.TerminalStatus == StrategyRunStatus.Paused || _run.LastLifecycleEvent is
-            StrategyRunLifecycleEventType.Activated or StrategyRunLifecycleEventType.Recovered or
-            StrategyRunLifecycleEventType.Resumed or StrategyRunLifecycleEventType.Suspended;
         _journal = await LiveRunJournal.OpenAsync(
             _ledgerJournals, _run.RunId, _run.StrategyId,
             _run.FundAccountId?.ToString("D") ?? BacktestDefaults.DefaultBrokerageAccountId,
-            recovering, ct).ConfigureAwait(false);
+            _recovering || _run.TerminalStatus == StrategyRunStatus.Paused, ct).ConfigureAwait(false);
         _context.AttachRunLedger(_journal.Ledger);
     }
 
