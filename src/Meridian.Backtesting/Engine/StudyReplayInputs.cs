@@ -27,7 +27,7 @@ internal sealed class StudyReplayInputs(DateOnly from, DateOnly to, int maxBars 
     public const int DefaultMaxBars = 500_000;
 
     // A null capture records a scope that must be read from its files.
-    private readonly ConcurrentDictionary<string, DailyBarCapture?> _captures = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, (DailyBarCapture? Bars, DateTimeOffset ReadAt)> _captures = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, IReadOnlySet<string>> _available = new(StringComparer.Ordinal);
     // One read at a time keeps the total under the limit while runs start together.
     private readonly SemaphoreSlim _captureGate = new(1, 1);
@@ -61,8 +61,11 @@ internal sealed class StudyReplayInputs(DateOnly from, DateOnly to, int maxBars 
         }
     }
 
-    /// <summary>The shared bars for one source root and symbol order, or null when the run must read the files itself.</summary>
-    public async ValueTask<DailyBarCapture?> FindAsync(
+    /// <summary>
+    /// The shared bars for one source root and symbol order, with the time reading them started. The
+    /// bars are null when the run must read the files itself.
+    /// </summary>
+    public async ValueTask<(DailyBarCapture? Bars, DateTimeOffset ReadAt)> FindAsync(
         string root,
         IReadOnlyDictionary<string, int> symbols,
         DateOnly windowFrom,
@@ -71,7 +74,7 @@ internal sealed class StudyReplayInputs(DateOnly from, DateOnly to, int maxBars 
         CancellationToken ct)
     {
         if (windowFrom < from || windowTo > to)
-            return null;
+            return default;
 
         var key = Key(root, symbols, verifiedPartitions);
         if (_captures.TryGetValue(key, out var capture))
@@ -82,16 +85,17 @@ internal sealed class StudyReplayInputs(DateOnly from, DateOnly to, int maxBars 
         {
             if (_captures.TryGetValue(key, out capture))
                 return capture;
+            capture.ReadAt = DateTimeOffset.UtcNow;
             if (_remaining > 0)
             {
                 Interlocked.Increment(ref _attempts);
-                (capture, var limitReached) = await new JsonlReplayer(root, symbols, from, to)
+                (capture.Bars, var limitReached) = await new JsonlReplayer(root, symbols, from, to)
                 {
                     OrderByReceipt = true,
                     VerifiedPartitions = verifiedPartitions
                 }.CaptureDailyBarsAsync(_remaining, ct).ConfigureAwait(false);
                 // Once the limit is met, stop reading further scopes only to give them up.
-                _remaining = limitReached ? 0 : _remaining - (capture?.Count ?? 0);
+                _remaining = limitReached ? 0 : _remaining - (capture.Bars?.Count ?? 0);
             }
 
             _captures[key] = capture;

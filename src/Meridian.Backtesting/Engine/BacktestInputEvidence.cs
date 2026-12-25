@@ -12,7 +12,8 @@ using Meridian.Storage.Backfill;
 namespace Meridian.Backtesting.Engine;
 
 /// <summary>Records replayed session dates and bar sources and verifies optional ingestion receipts.</summary>
-internal sealed class BacktestInputEvidence(string dataRoot, HistoricalSessionScheduleResolver scheduleResolver)
+internal sealed class BacktestInputEvidence(
+    string dataRoot, HistoricalSessionScheduleResolver scheduleResolver, DateTimeOffset? receivedThrough = null)
 {
     private static readonly TimeZoneInfo UsEquitiesTimeZone = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
 
@@ -38,9 +39,13 @@ internal sealed class BacktestInputEvidence(string dataRoot, HistoricalSessionSc
     private JournalEvidenceReference? _currentEvidence;
 
     /// <summary>One sentence per instrument and granularity of stored bars the replay left out.</summary>
-    public IReadOnlyList<string> ExclusionWarnings => _otherVersions.Count == 0 ? _exclusions :
+    public IReadOnlyList<string> ExclusionWarnings => _otherVersions.Count == 0 && _afterCutoff.Count == 0 && _undated.Count == 0 ? _exclusions :
     [
         .. _exclusions,
+        .. _afterCutoff.Select(row => FormattableString.Invariant(
+            $"{row.Value} stored records for {row.Key} were left out: they were received after the data cutoff, {receivedThrough:u}.")),
+        .. _undated.Select(static row => FormattableString.Invariant(
+            $"{row.Value} stored records for {row.Key} have no receipt time. They were read, but may have been stored after the data cutoff.")),
         .. _otherVersions.OrderBy(static row => row.Key.Symbol, StringComparer.Ordinal).ThenBy(static row => row.Key.Latest)
             .Select(static row => row.Key.Latest
                 ? FormattableString.Invariant($"{row.Value} stored bars for {row.Key.Symbol} were set aside: the source later reported other values, and the latest were used.")
@@ -49,6 +54,10 @@ internal sealed class BacktestInputEvidence(string dataRoot, HistoricalSessionSc
 
     private readonly List<string> _exclusions = [];
     private readonly Dictionary<(string Symbol, bool Latest), long> _otherVersions = [];
+    private readonly SortedDictionary<string, long> _afterCutoff = new(StringComparer.Ordinal);
+    private readonly SortedDictionary<string, long> _undated = new(StringComparer.Ordinal);
+    private DateTimeOffset _latestReceipt;
+    private DateTimeOffset? _sharedReadAt;
     private readonly SortedSet<string> _excludedSymbols = new(StringComparer.OrdinalIgnoreCase);
 
     public void RecordExcluded(IEnumerable<NonDailyBarExclusion> exclusions)
@@ -58,6 +67,47 @@ internal sealed class BacktestInputEvidence(string dataRoot, HistoricalSessionSc
             _excludedSymbols.Add(row.Symbol);
             _exclusions.Add(FormattableString.Invariant(
                 $"{row.Bars} {row.Granularity.ToDisplayName()} bars stored for {row.Symbol} were left out: the replay reads daily bars."));
+        }
+    }
+
+    /// <summary>A study reads its bars once, so a later run of it knows only what was stored by then.</summary>
+    public void RecordSharedRead(DateTimeOffset readAt)
+    {
+        if (_sharedReadAt is null || readAt < _sharedReadAt)
+            _sharedReadAt = readAt;
+    }
+
+    /// <summary>What the run's data reached. Bars downloaded while it was reading may fall on either side.</summary>
+    private DateTimeOffset ReceivedThrough()
+    {
+        if (receivedThrough is { } cutoff)
+            return cutoff.ToUniversalTime();
+        var readAt = _sharedReadAt < _capturedAt ? _sharedReadAt.Value : _capturedAt;
+        return _latestReceipt > readAt ? _latestReceipt : readAt;
+    }
+
+    /// <summary>Leaves out what was received after the data cutoff, before any version of a bar is chosen.</summary>
+    public async IAsyncEnumerable<MarketEvent> ReceivedByCutoffAsync(
+        IAsyncEnumerable<MarketEvent> events, [EnumeratorCancellation] CancellationToken ct)
+    {
+        await foreach (var item in events.WithCancellation(ct).ConfigureAwait(false))
+        {
+            if (receivedThrough is { } cutoff)
+            {
+                var counts = item.ReceivedAtUtc > cutoff ? _afterCutoff : item.ReceivedAtUtc == default ? _undated : null;
+                if (counts is not null)
+                {
+                    var symbol = item.EffectiveSymbol.ToUpperInvariant();
+                    counts[symbol] = counts.GetValueOrDefault(symbol) + 1;
+                }
+
+                if (item.ReceivedAtUtc > cutoff)
+                    continue;
+            }
+
+            if (item.ReceivedAtUtc > _latestReceipt)
+                _latestReceipt = item.ReceivedAtUtc;
+            yield return item;
         }
     }
 
@@ -295,6 +345,7 @@ internal sealed class BacktestInputEvidence(string dataRoot, HistoricalSessionSc
                     .ThenBy(static item => item.Key.Source, StringComparer.Ordinal)
                     .Select(static item => new BacktestSourceCount(item.Key.Symbol, item.Key.Source, item.Value)).ToArray()
                 : null,
+            DataReceivedThroughUtc = ReceivedThrough(),
             WarmupSourceMix = _warmupSourceCounts
                 .Select(static item => new BacktestSourceCount(item.Key.Symbol, item.Key.Source, item.Value)).ToArray(),
             NonDailyBarSymbols = _excludedSymbols.ToArray()

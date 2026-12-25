@@ -416,6 +416,9 @@ coverage in the run disclosure.
 It skips a daily, weekly or monthly bar that repeats its source's last values, stores other values as a
 version with `ReceivedAtUtc`, and extends a compressed partition through `PublishedJsonlArchive`, the routine
 the live sink uses. `HistoricalBarVersions` holds the one rule for choosing a version on read.
+A backtest records the receipt time its data reached (`DataReceivedThroughUtc`). Running it again with that
+cutoff leaves out everything received later, so it reads the versions the first run read. Data without a
+receipt time is still read, with a warning. The cutoff does not cover Security Master records.
 
 It writes each bar as a `MarketEvent`, the record replay reads, naming the bar's own source (the
 provider when the bar names none or only an aggregator). Versions before December 2026 stored the
