@@ -43,6 +43,16 @@ public sealed class RoslynScriptCompilerTests
         result.Diagnostics.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("Meridian.Contracts.Domain.Models.HistoricalBar")]
+    [InlineData("Meridian.Contracts.Api.UiApiRoutes")]
+    public async Task CompileAsync_ScriptNamingAContractType_CompilesFromEitherContractsAssembly(string type)
+    {
+        var result = await BuildCompiler().CompileAsync($"typeof({type}).Name");
+
+        result.Success.Should().BeTrue(string.Join("; ", result.Diagnostics));
+    }
+
     // ── Error detection ───────────────────────────────────────────────────────
 
     [Fact]

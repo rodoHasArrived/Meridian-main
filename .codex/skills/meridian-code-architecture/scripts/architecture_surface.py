@@ -154,7 +154,7 @@ def boundary_violations(project: Path, refs: list[str]) -> list[str]:
         ref_name = Path(ref).stem
         if name.startswith(LOW_LEVEL_PREFIXES) and any(marker in ref_name for marker in UI_REFERENCE_MARKERS):
             violations.append(f"{name} must not reference UI project {ref_name}.")
-        if name.startswith("Meridian.Contracts") and ref_name not in {"Meridian.Core"}:
+        if name.startswith("Meridian.Contracts") and ref_name not in {"Meridian.Core", "Meridian.Contracts"}:
             violations.append(f"{name} should keep dependencies minimal; review reference to {ref_name}.")
     return violations
 
