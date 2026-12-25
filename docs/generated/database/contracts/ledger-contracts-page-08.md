@@ -2,11 +2,46 @@
 
 # `ledger-contracts` data objects - page 8 of 10
 
-Objects 561-640 of 743. References crossing pages remain available in the dependency manifest.
+Objects 561-640 of 747. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_LedgerBookIdentityRevisionDto["LedgerBookIdentityRevisionDto"] {
+        +AccountingBasisKindDto AccountingBasis
+        +string AccountingPolicyId
+        +string AccountingPolicyVersion
+        +string BaseCurrency
+        +string ChangeKind
+        +DateOnly? EffectiveFrom
+        +string FundProfileId
+        +Guid FundStructureNodeId
+        +FundStructureNodeKindDto FundStructureNodeKind
+        +Guid LedgerBookId
+        +string? PriorAccountingPolicyId
+        +string? PriorAccountingPolicyVersion
+    }
+    class Meridian_Contracts_Ledger_LedgerBookQuery["LedgerBookQuery"] {
+        +AccountingBasisKindDto? AccountingBasis
+        +string? FundProfileId
+        +Guid? FundStructureNodeId
+        +FundStructureNodeKindDto? FundStructureNodeKind
+    }
+    class Meridian_Contracts_Ledger_LedgerBookRequiredScopeDto["LedgerBookRequiredScopeDto"] {
+        +AccountingBasisKindDto AccountingBasis
+        +string? DisplayName
+        +Guid FundStructureNodeId
+        +FundStructureNodeKindDto FundStructureNodeKind
+    }
+    class Meridian_Contracts_Ledger_LedgerBookRolloutAssessmentDto["LedgerBookRolloutAssessmentDto"] {
+        +AccountingBasisKindDto? AccountingBasis
+        +IReadOnlyList~LedgerBookRolloutBookStatusDto~ Books
+        +string? FundProfileId
+        +Guid? FundStructureNodeId
+        +FundStructureNodeKindDto? FundStructureNodeKind
+        +DateTimeOffset GeneratedAtUtc
+        +IReadOnlyList~LedgerBookRolloutIssueDto~ Issues
+    }
     class Meridian_Contracts_Ledger_LedgerBookRolloutAssessmentRequest["LedgerBookRolloutAssessmentRequest"] {
         +AccountingBasisKindDto? AccountingBasis
         +string? FundProfileId
@@ -652,38 +687,9 @@ classDiagram
         +string? ExplanationHash
         +IReadOnlyList~string~ Limitations
     }
-    class Meridian_Contracts_Ledger_PostedBalanceExplanationEntryDto["PostedBalanceExplanationEntryDto"] {
-        +string? ActivityType
-        +decimal Change
-        +decimal CurrentAmount
-        +string Description
-        +string DriverKey
-        +DateOnly EffectiveDate
-        +Guid EntryId
-        +IReadOnlyList~PostedBalanceExplanationEvidenceDto~ EvidenceReferences
-        +string? FinancialAccountId
-        +long GlobalSequence
-        +Guid JournalEntryId
-        +Guid PeriodId
-    }
-    class Meridian_Contracts_Ledger_PostedBalanceExplanationEvidenceDto["PostedBalanceExplanationEvidenceDto"] {
-        +string? ContentHash
-        +DateOnly? EffectiveDate
-        +string EvidenceId
-        +long? EvidenceVersion
-        +string Kind
-        +DateTimeOffset RetainedAtUtc
-        +string RetainedBy
-        +DateTimeOffset? ReviewedAtUtc
-        +string? ReviewedBy
-        +string? ReviewStatus
-        +string? SourceReference
-        +string SourceSystem
-    }
-    class Meridian_Contracts_Ledger_PostedComparisonMeasureDto["PostedComparisonMeasureDto"] {
-    }
-    class Meridian_Contracts_Ledger_PostedJournalRuleComparisonDto["PostedJournalRuleComparisonDto"] {
-    }
+    Meridian_Contracts_Ledger_LedgerBookRolloutAssessmentDto --> Meridian_Contracts_Ledger_LedgerBookRolloutBookStatusDto
+    Meridian_Contracts_Ledger_LedgerBookRolloutAssessmentDto --> Meridian_Contracts_Ledger_LedgerBookRolloutIssueDto
+    Meridian_Contracts_Ledger_LedgerBookRolloutAssessmentRequest --> Meridian_Contracts_Ledger_LedgerBookRequiredScopeDto
     Meridian_Contracts_Ledger_LedgerBookRolloutIssueDto --> Meridian_Contracts_Ledger_LedgerBookRolloutIssueSeverityDto
     Meridian_Contracts_Ledger_LedgerCrossPeriodPnlReportDto --> Meridian_Contracts_Ledger_LedgerPeriodPnlSummaryDto
     Meridian_Contracts_Ledger_LedgerCrossPeriodTrialBalanceLineDto --> Meridian_Contracts_Ledger_LedgerDimensionSetDto
@@ -746,8 +752,4 @@ classDiagram
     Meridian_Contracts_Ledger_PaymentIntentWorkflowDto --> Meridian_Contracts_Ledger_PaymentIntentReconciliationLinkDto
     Meridian_Contracts_Ledger_PaymentIntentWorkflowDto --> Meridian_Contracts_Ledger_PaymentIntentWorkflowStatusDto
     Meridian_Contracts_Ledger_PostedBalanceExplanationDto --> Meridian_Contracts_Ledger_PostedBalanceExplanationDriverDto
-    Meridian_Contracts_Ledger_PostedBalanceExplanationDto --> Meridian_Contracts_Ledger_PostedBalanceExplanationEntryDto
-    Meridian_Contracts_Ledger_PostedBalanceExplanationDto --> Meridian_Contracts_Ledger_PostedComparisonMeasureDto
-    Meridian_Contracts_Ledger_PostedBalanceExplanationEntryDto --> Meridian_Contracts_Ledger_LedgerPostingKindDto
-    Meridian_Contracts_Ledger_PostedBalanceExplanationEntryDto --> Meridian_Contracts_Ledger_PostedBalanceExplanationEvidenceDto
 ```

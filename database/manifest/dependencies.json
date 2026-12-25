@@ -15556,7 +15556,31 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckProgress"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckResult"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckResultDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckSchedule"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckStatusDto"
     },
     {
       "kind": "contract-set-member",
@@ -39514,7 +39538,31 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckProgress"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckResult"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckResultDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckSchedule"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckStatusDto"
     },
     {
       "kind": "contract-set-member",
@@ -61299,8 +61347,20 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckProgress",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckResult"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckResult",
       "target": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckTrigger"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckStatusDto",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckResultDto"
     },
     {
       "kind": "contract-reference",
@@ -107672,10 +107732,34 @@
       "label": "Meridian.Contracts.Ledger.LedgerAgreementDimensions"
     },
     {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckProgress",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.LedgerAuditCheckProgress"
+    },
+    {
       "classification": "result",
       "id": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckResult",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.LedgerAuditCheckResult"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckResultDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.LedgerAuditCheckResultDto"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckSchedule",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.LedgerAuditCheckSchedule"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckStatusDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.LedgerAuditCheckStatusDto"
     },
     {
       "classification": "enum",
