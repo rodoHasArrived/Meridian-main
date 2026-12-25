@@ -58,13 +58,14 @@ the same event identities during recovery.
 
 ## Progress
 
-As of `main` `a9599a0f5`, 2026-12-24 21:00 UTC. "Open" means a pull request exists, not that it was reviewed here.
+As of `main` `a9599a0f5`, 2026-12-24 21:00 UTC. "Open" means a pull request exists, not that it was reviewed here. The DL-01, DL-02, DL-04 and
+DL-34 rows were updated at `main` `9f501e3da`, 2026-12-25.
 
 | Finding | State |
 | --- | --- |
 | DL-06, DL-07 | **Merged** in #4769 |
-| DL-01, DL-34 | Open: #4762 |
-| DL-04, then DL-02 | Open: #4765, then #4784 (stacked on #4762) |
+| DL-01, DL-34 | **Merged** in #4762 |
+| DL-04, DL-02 | **Merged** in #4762, which carried #4765 and #4784 |
 | DL-05, DL-15 | Open: #4755, also carried by #4770; #4785 follows |
 | DL-03, DL-20 | #4730 **merged**; #4732 open |
 | DL-11 | Open: #4759 |
