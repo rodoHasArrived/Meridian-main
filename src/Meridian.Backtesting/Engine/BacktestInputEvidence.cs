@@ -18,6 +18,10 @@ internal sealed class BacktestInputEvidence(
 {
     private static readonly TimeZoneInfo UsEquitiesTimeZone = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
 
+    /// <summary>First day <paramref name="request"/> reads, including its warm-up.</summary>
+    internal static DateOnly FirstDayRead(BacktestRequest request) =>
+        request.WarmupFrom is { } warmup && warmup < request.From ? warmup : request.From;
+
     /// <summary>
     /// The name a recorded source is counted and matched under: trimmed and upper-cased, with a
     /// missing source reading as <see cref="MarketDataSources.Unknown"/>.

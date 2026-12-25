@@ -188,8 +188,7 @@ public sealed partial class BacktestEngine(
         var resolvedIdentities = new Dictionary<string, SecurityDetailDto?>(StringComparer.OrdinalIgnoreCase);
         var scheduleResolver = new HistoricalSessionScheduleResolver(
             _securityIdentity, identityAsOfUtc: replayIdentityAsOf, resolvedIdentities: resolvedIdentities);
-        var inputEvidence = new BacktestInputEvidence(request.DataRoot, scheduleResolver, request.DataReceivedThroughUtc,
-            request.WarmupFrom is { } firstRead && firstRead < request.From ? firstRead : request.From);
+        var inputEvidence = new BacktestInputEvidence(request.DataRoot, scheduleResolver, request.DataReceivedThroughUtc, BacktestInputEvidence.FirstDayRead(request));
 
         if (rawCanonical && universe.Count == 0)
             throw new InvalidOperationException("Canonical raw-price replay requires a nonempty historical-bar universe.");
