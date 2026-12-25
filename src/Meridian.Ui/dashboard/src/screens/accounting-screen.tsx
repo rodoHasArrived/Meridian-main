@@ -59,6 +59,7 @@ import { AccountingChip, AccountingHighlight, AccountingWorkbenchContext } from 
 import { OperationalExceptionWorkbenchPanel, ReconciliationQueueSummaryCard, TradingParametersPanel, reconciliationQueueColumns } from "@/screens/accounting-screen.operations-panels";
 import { BankingPaymentApprovalsPanel } from "@/screens/accounting-screen.payment-approvals";
 import { AuditChainIntegrityPanel } from "@/screens/accounting-screen.audit-integrity";
+import { LedgerAuditCheckPanel } from "@/screens/accounting-screen.ledger-audit-check";
 import { BondCutoverConsolePanel } from "@/screens/accounting-screen.bond-cutover";
 import { ReconciliationReadinessPanel } from "@/screens/accounting-screen.reconciliation-readiness";
 import { ExternalGlPostingPanel } from "@/screens/accounting-screen.external-gl-posting";
@@ -894,7 +895,10 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null, sec
       ) : null}
 
       {sectionVisibility.showConfiguration ? (
-        <AuditChainIntegrityPanel />
+        <>
+          <LedgerAuditCheckPanel />
+          <AuditChainIntegrityPanel />
+        </>
       ) : null}
 
       {sectionVisibility.showConfiguration ? (

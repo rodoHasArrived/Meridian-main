@@ -1,0 +1,11 @@
+{
+  "destructive_changes": [
+    {
+      "path": "src/Meridian.Storage/FundStructure/Migrations/005_tenant_backfill_receipts.sql",
+      "reason": "The lexical TRUNCATE match is a BEFORE TRUNCATE guard trigger that rejects deletion of immutable tenant-backfill receipts. This migration truncates no data; PostgreSQL regression coverage attempts truncation and verifies refusal with the receipt retained.",
+      "review_after": "2027-03-22",
+      "rule_id": "migration-truncate"
+    }
+  ],
+  "version": 1
+}

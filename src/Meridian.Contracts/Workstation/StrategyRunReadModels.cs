@@ -562,6 +562,9 @@ public enum StrategyRunExecutionAssumptionsOrigin
 /// for <c>PerShare</c>, basis points of notional for <c>Percentage</c>, and unused for <c>Free</c>.
 /// <see cref="CommissionMaximum"/> is null when the commission is uncapped. <see cref="CostPreset"/> names the
 /// preset version the run used, when it was launched from one.
+/// <see cref="SlippageVolatilityMultiplier"/> is how strongly bar-midpoint fills scaled
+/// <see cref="SlippageBasisPoints"/> with the range of each bar: zero charges the stated figure, and null
+/// means the producer did not state it.
 /// </summary>
 public sealed record StrategyRunExecutionAssumptionsDto(
     StrategyRunExecutionAssumptionsOrigin Origin,
@@ -583,7 +586,9 @@ public sealed record StrategyRunExecutionAssumptionsDto(
     double AnnualMarginRate,
     double AnnualShortRebateRate,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    CostAndFillPresetReferenceDto? CostPreset = null)
+    CostAndFillPresetReferenceDto? CostPreset = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    decimal? SlippageVolatilityMultiplier = null)
 {
     /// <summary>Broker fee schedule id when <see cref="CommissionKind"/> is <c>BrokerSchedule</c>.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

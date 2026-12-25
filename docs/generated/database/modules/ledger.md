@@ -2,9 +2,9 @@
 
 # `ledger` schema
 
-- Relations: 79
-- Functions/procedures: 45
-- Triggers: 93
+- Relations: 81
+- Functions/procedures: 46
+- Triggers: 95
 - Row-level security policies: 0
 
 The SQL migrations and the PostgreSQL catalog are authoritative. Object identifiers and hashes are normalized for review.
@@ -168,6 +168,7 @@ erDiagram
         jsonb capital_return_instruction
         jsonb factor_paydown_instruction
         jsonb account_rekey_instruction
+        smallint proceeds_decimals
     }
     ledger_automated_posting_grants {
         uuid grant_id PK
@@ -570,6 +571,21 @@ erDiagram
         text memo
         jsonb chart_account
         uuid account_security_id
+    }
+    ledger_ledger_audit_checks {
+        bigint check_id PK
+        text trigger_kind
+        text requested_by
+        timestamp_with_time_zone started_at_utc
+        timestamp_with_time_zone completed_at_utc
+        boolean succeeded
+        bigint chained_events
+        text failure_kind
+        bigint failed_sequence
+        text detail
+    }
+    ledger_ledger_audit_checks_check_id_seq {
+        text catalogued_object
     }
     ledger_ledger_balance_checkpoint_rows {
         uuid checkpoint_id PK,FK
@@ -1087,7 +1103,7 @@ erDiagram
 | `accounting_configuration_workspaces` | table | 9 | `tenant_id`, `company_id`, `fund_profile_id`, `configuration_scope_id` | 0 | 1 | - |
 | `accounting_periods` | table | 14 | `period_id` | 1 | 8 | - |
 | `accounting_policies` | table | 14 | `accounting_policy_key` | 0 | 3 | - |
-| `atomic_tax_lot_posting_batches` | table | 22 | `mutation_batch_id` | 4 | 5 | - |
+| `atomic_tax_lot_posting_batches` | table | 23 | `mutation_batch_id` | 4 | 5 | - |
 | `automated_posting_grants` | table | 19 | `grant_id` | 2 | 1 | - |
 | `bond_coupon_cash_consumption` | table | 12 | `ledger_book_id`, `account_id`, `allocation_id`, `receipt_id` | 2 | 3 | - |
 | `bond_coupon_recognition` | table | 10 | `receipt_id` | 5 | 4 | - |
@@ -1125,6 +1141,8 @@ erDiagram
 | `journal_leg_currency_affirmations` | table | 7 | `affirmation_id` | 1 | 2 | Operator assertions that a ledger book with no retained currency evidence transacted only in its base currency, and the currency-blind journal legs each assertion completed. Append-only: this is the authority for a repair the data alone could not determine. |
 | `journal_leg_currency_backfill_status` | view | 8 | - | 0 | 0 | - |
 | `journal_legs` | table | 33 | `entry_id` | 1 | 10 | - |
+| `ledger_audit_checks` | table | 10 | `check_id` | 0 | 2 | Append-only results of full ledger audit checks; the check that started last decides whether posting is blocked. |
+| `ledger_audit_checks_check_id_seq` | sequence | 0 | - | 0 | 0 | - |
 | `ledger_balance_checkpoint_rows` | table | 11 | `checkpoint_id`, `row_no` | 1 | 1 | Exact account and line-dimension debit/credit totals in one immutable hard-close balance checkpoint, including known zero balances. |
 | `ledger_balance_checkpoints` | table | 14 | `checkpoint_id` | 3 | 4 | Immutable cumulative balances captured atomically with an authoritative hard close and bound to its retained audit evidence. |
 | `ledger_book_control_activation` | table | 8 | `receipt_id` | 1 | 1 | - |

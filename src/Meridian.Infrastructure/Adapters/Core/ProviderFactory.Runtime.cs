@@ -164,7 +164,6 @@ public sealed partial class ProviderFactory
             Services.GetRequiredService<TradeDataCollector>(),
             Services.GetRequiredService<QuoteCollector>(),
             options: (_config.Polygon ?? new PolygonOptions()) with { ApiKey = credentials.Get("POLYGON_API_KEY") ?? string.Empty },
-            reconnectionMetrics: Services.GetService<IReconnectionMetrics>(),
             validationProfile: ProviderValidationProfile.Resolve(_config.Backfill, "polygon"));
     }
 

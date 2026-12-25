@@ -97,6 +97,13 @@ public sealed record ExecutionRealismDescriptor(
     public int? RandomSeed { get; init; }
 
     /// <summary>
+    /// <see cref="BacktestRequest.SlippageVolatilityMultiplier"/> when it is not the default; null for
+    /// the default, which every descriptor retained before the setting existed used.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? SlippageVolatilityMultiplier { get; init; }
+
+    /// <summary>
     /// Field-order-stable canonical form used for hashing and for human-readable disclosure.
     /// Each field is emitted with its name so that adding a field in a future revision cannot
     /// silently alias an existing one.
@@ -125,6 +132,9 @@ public sealed record ExecutionRealismDescriptor(
         if (CommissionScheduleVersion is not null)
             Append(builder, nameof(CommissionScheduleVersion), CommissionScheduleVersion);
         Append(builder, nameof(SlippageBasisPoints), Canonical(SlippageBasisPoints));
+        // Emitted only when it is not the default, so earlier fingerprints are unchanged.
+        if (SlippageVolatilityMultiplier is { } multiplier && multiplier != BacktestDefaults.SlippageVolatilityMultiplier)
+            Append(builder, nameof(SlippageVolatilityMultiplier), Canonical(multiplier));
         Append(builder, nameof(MaxParticipationRate), Canonical(MaxParticipationRate));
         // Emitted only when present so descriptors retained before warm-up existed keep their form.
         if (WarmupFrom is { } warmup)

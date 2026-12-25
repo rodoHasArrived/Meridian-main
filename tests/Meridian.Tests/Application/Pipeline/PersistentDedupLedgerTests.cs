@@ -266,6 +266,9 @@ public sealed class PersistentDedupLedgerTests : IAsyncLifetime
         // twenty appended lines describing ten identities.
         foreach (var evt in events)
             (await _firstLedger.IsDuplicateAsync(evt)).Should().BeFalse();
+        // These appends start a compaction of their own. A commit that lands while it still runs starts no
+        // second one, so let it finish first.
+        await _firstLedger.AutomaticCompaction;
         var reservations = new List<DedupReservation>();
         foreach (var evt in events)
         {
@@ -275,6 +278,7 @@ public sealed class PersistentDedupLedgerTests : IAsyncLifetime
         }
         await _firstLedger.CommitDurableAsync(reservations);
 
+        await _firstLedger.AutomaticCompaction;
         _firstLedger.DiskLineCount.Should().Be(identities, "nothing ever called CompactAsync before; the ledger now compacts itself");
         await _firstLedger.DisposeAsync();
         _firstLedger = null;
@@ -302,6 +306,9 @@ public sealed class PersistentDedupLedgerTests : IAsyncLifetime
         await _firstLedger.InitializeAsync();
         foreach (var evt in events)
             (await _firstLedger.IsDuplicateAsync(evt)).Should().BeFalse();
+        // These appends start a compaction of their own. A commit that lands while it still runs starts no
+        // second one, so let it finish first.
+        await _firstLedger.AutomaticCompaction;
 
         var reservations = new List<DedupReservation>();
         foreach (var evt in events)
@@ -311,6 +318,7 @@ public sealed class PersistentDedupLedgerTests : IAsyncLifetime
             reservations.Add(claim.Reservation);
         }
         await _firstLedger.CommitDurableAsync(reservations);
+        await _firstLedger.AutomaticCompaction;
         _firstLedger.DiskLineCount.Should().Be(2,
             "the automatic rewrite must retain fresh entries in the configured clock domain");
         await _firstLedger.DisposeAsync();
@@ -340,6 +348,7 @@ public sealed class PersistentDedupLedgerTests : IAsyncLifetime
         _firstLedger.DiskLineCount.Should().Be(50);
 
         (await _firstLedger.IsDuplicateAsync(CreateTradeEvent("SPY", 1))).Should().BeFalse();
+        await _firstLedger.AutomaticCompaction;
 
         await _firstLedger.DisposeAsync();
         _firstLedger = null;
@@ -449,11 +458,15 @@ public sealed class PersistentDedupLedgerTests : IAsyncLifetime
         var events = Enumerable.Range(1, identities).Select(i => CreateTradeEvent("AAPL", i)).ToArray();
         foreach (var evt in events)
             (await _firstLedger.IsDuplicateAsync(evt)).Should().BeFalse();
+        // These appends start a compaction of their own. A commit that lands while it still runs starts no
+        // second one, so let it finish first.
+        await _firstLedger.AutomaticCompaction;
         var reservations = new List<DedupReservation>();
         foreach (var evt in events)
             reservations.Add((await _firstLedger.TryReserveAsync(evt, DedupLookupScope.WalRecovery)).Reservation);
         await _firstLedger.CommitDurableAsync(reservations);
 
+        await _firstLedger.AutomaticCompaction;
         _firstLedger.DiskLineCount.Should().Be(identities, "the commit crossed the threshold and compacted");
         renameObserved.Should().HaveCount(2).And.EndWith(true,
             "the commit syncs the directory once and compaction syncs it again after its rename");
@@ -593,6 +606,95 @@ public sealed class PersistentDedupLedgerTests : IAsyncLifetime
 
         // Awaiting the flusher rethrows anything a flush threw.
         await flusher.WaitAsync(TimeSpan.FromSeconds(30));
+    }
+
+    [Fact]
+    public async Task Compaction_KeepsWhatCommitsMeanwhile_AndLosesNothingWhenItIsCutShort()
+    {
+        const int before = 3_000;
+        const int during = 1_000;
+        var events = Enumerable.Range(1, before + during).Select(i => CreateTradeEvent("AAPL", i)).ToArray();
+        _firstLedger = new PersistentDedupLedger(_ledgerDirectory);
+        await _firstLedger.InitializeAsync();
+        await CommitAsync(_firstLedger, events.Take(before));
+
+        var compactions = Task.Run(async () =>
+        {
+            for (var i = 0; i < 10; i++)
+                await _firstLedger.CompactAsync();
+        });
+        foreach (var chunk in events.Skip(before).Chunk(10))
+            await CommitAsync(_firstLedger, chunk);
+        await compactions;
+        await _firstLedger.CompactAsync();
+
+        _firstLedger.DiskLineCount.Should().Be(events.Length);
+        await _firstLedger.DisposeAsync();
+        _firstLedger = null;
+
+        // What a crash during a later rewrite leaves behind: the old file and a partial new one.
+        await File.WriteAllTextAsync(LedgerPath + ".tmp", "{\"k\":\"par");
+        (await ReadLedgerLinesAsync()).Should().HaveCount(events.Length);
+        _secondLedger = new PersistentDedupLedger(_ledgerDirectory);
+        await _secondLedger.InitializeAsync();
+        foreach (var evt in events)
+            (await _secondLedger.TryReserveAsync(evt, DedupLookupScope.WalRecovery)).Status
+                .Should().Be(DedupReservationStatus.Duplicate);
+        await _secondLedger.CompactAsync();
+        _secondLedger.DiskLineCount.Should().Be(events.Length);
+        File.Exists(LedgerPath + ".tmp").Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Compaction_StatesAConfirmationThatALaterLegacySightingRefreshed()
+    {
+        var older = DateTimeOffset.UtcNow.AddHours(-2).Ticks;
+        var newer = DateTimeOffset.UtcNow.AddHours(-1).Ticks;
+        await File.WriteAllLinesAsync(LedgerPath,
+        [
+            string.Create(CultureInfo.InvariantCulture, $"{{\"k\":\"a\",\"t\":{older},\"v\":2}}"),
+            "torn {",
+            string.Create(CultureInfo.InvariantCulture, $"{{\"k\":\"b\",\"t\":{newer}}}"),
+            string.Create(CultureInfo.InvariantCulture, $"{{\"k\":\"a\",\"t\":{newer}}}"),
+        ]);
+        _firstLedger = new PersistentDedupLedger(_ledgerDirectory);
+        await _firstLedger.InitializeAsync();
+
+        await _firstLedger.CompactAsync();
+
+        (await ReadLedgerLinesAsync()).Should().BeEquivalentTo(
+            string.Create(CultureInfo.InvariantCulture, $"{{\"k\":\"b\",\"t\":{newer}}}"),
+            string.Create(CultureInfo.InvariantCulture, $"{{\"k\":\"a\",\"t\":{newer},\"v\":2}}"));
+    }
+
+    [Fact]
+    public async Task Compaction_DropsLinesOfACommitThatNeverReachedTheDisk()
+    {
+        _firstLedger = new PersistentDedupLedger(_ledgerDirectory);
+        await _firstLedger.InitializeAsync();
+        var kept = CreateTradeEvent("SPY", 1);
+        var failed = CreateTradeEvent("SPY", 2);
+        await CommitAsync(_firstLedger, [kept]);
+        _firstLedger.FlushToDisk = _ => throw new IOException("simulated fsync failure");
+        var commit = () => CommitAsync(_firstLedger, [failed]);
+        await commit.Should().ThrowAsync<IOException>();
+
+        await _firstLedger.CompactAsync();
+
+        (await ReadLedgerLinesAsync()).Should().ContainSingle();
+    }
+
+    private static async Task CommitAsync(PersistentDedupLedger ledger, IEnumerable<MarketEvent> events)
+    {
+        var reservations = new List<DedupReservation>();
+        foreach (var evt in events)
+        {
+            var claim = await ledger.TryReserveAsync(evt, DedupLookupScope.LiveIngress);
+            claim.Status.Should().Be(DedupReservationStatus.Reserved);
+            reservations.Add(claim.Reservation);
+        }
+
+        await ledger.CommitDurableAsync(reservations);
     }
 
     private string LedgerPath => Path.Combine(_ledgerDirectory, "dedup_ledger.jsonl");

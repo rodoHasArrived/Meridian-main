@@ -439,27 +439,53 @@ def compute_health_score(metrics: HealthMetrics) -> int:
     return max(0, min(100, round(raw)))
 
 
+def _git_visible_files(root: Path) -> Optional[list[Path]]:
+    """Tracked files plus new files Git does not ignore, or *None* outside a Git checkout.
+
+    Ignored files must not count. A local schema-control run leaves dozens of generated pages under
+    ``build/schema-control/``; counting them changed the committed percentages, so the same source
+    gave a different dashboard on each machine and unrelated pull requests conflicted on it.
+    """
+    try:
+        # The list is read for the whole checkout only when root is its top level; a nested root
+        # (a fixture or an exported tree inside a checkout) is walked instead.
+        top = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=root, capture_output=True,
+                             timeout=30, check=False)
+        checkout = top.stdout.decode("utf-8", "surrogateescape").rstrip("\r\n")
+        if top.returncode != 0 or "\0" in checkout or Path(checkout).resolve() != root:
+            return None
+        listing = subprocess.run(
+            ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.md"],
+            cwd=root, capture_output=True, timeout=60, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if listing.returncode != 0:
+        return None
+    names = {name for name in listing.stdout.decode("utf-8", "surrogateescape").split("\0") if name}
+    return [root / name for name in names if (root / name).is_file()]
+
+
+def _markdown_files(root: Path) -> list[Path]:
+    """Markdown files the dashboard counts, in a stable order."""
+    root = root.resolve()
+    found = _git_visible_files(root)
+    if found is None:
+        found = []
+        for current, dirs, files in os.walk(root):
+            dirs[:] = [directory for directory in dirs if directory not in EXCLUDE_DIRS]
+            found.extend(Path(current) / name for name in files if name.endswith(".md"))
+    kept = [path for path in found
+            if not EXCLUDE_DIRS.intersection(path.relative_to(root).parts[:-1])
+            and not _is_excluded_rel_path(path, root)]
+    return sorted(kept, key=lambda path: _repo_relative_path(path, root).casefold())
+
+
 def analyse(root: Path) -> HealthMetrics:
     """Run full documentation health analysis rooted at *root*."""
     root = root.resolve()
     now = datetime.fromisoformat(current_utc_timestamp())
 
-    # Discover all Markdown files while pruning excluded directories before descent.
-    md_files: list[Path] = []
-    for current, dirs, files in os.walk(root):
-        dirs[:] = sorted(
-            (directory for directory in dirs if directory not in EXCLUDE_DIRS),
-            key=str.casefold,
-        )
-        current_path = Path(current)
-        for file_name in sorted(files, key=str.casefold):
-            if not file_name.endswith(".md"):
-                continue
-            md_path = current_path / file_name
-            if _is_excluded_rel_path(md_path, root):
-                continue
-            md_files.append(md_path)
-    md_files.sort(key=lambda path: _repo_relative_path(path, root).casefold())
+    md_files = _markdown_files(root)
 
     # Per-file analysis.
     file_infos: list[FileInfo] = []
@@ -721,22 +747,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:  # noqa: C901
         print("Error: --output requires --json-output so markdown is rendered from canonical JSON.", file=sys.stderr)
         return 1
 
-    has_markdown = False
-    for current, dirs, files in os.walk(root):
-        dirs[:] = sorted(
-            (directory for directory in dirs if directory not in EXCLUDE_DIRS),
-            key=str.casefold,
-        )
-        current_path = Path(current)
-        if any(
-            file_name.endswith(".md")
-            and not _is_excluded_rel_path(current_path / file_name, root)
-            for file_name in sorted(files, key=str.casefold)
-        ):
-            has_markdown = True
-            break
-
-    if not has_markdown:
+    if not _markdown_files(root):
         print("Error: missing required markdown evidence input (*.md files).", file=sys.stderr)
         return 1
 

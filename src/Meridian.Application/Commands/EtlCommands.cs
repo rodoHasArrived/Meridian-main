@@ -1,3 +1,4 @@
+using System.Globalization;
 using Meridian.Application.Composition;
 using Meridian.Platform.Results;
 using Meridian.Contracts.Etl;
@@ -142,6 +143,15 @@ internal sealed class EtlCommands : ICliCommand
         if (sourceKindArg is null || sourcePath is null)
             return false;
 
+        if (!TryReadDate(args, "--etl-from", out var from) || !TryReadDate(args, "--etl-to", out var to))
+            return false;
+
+        if (from > to)
+        {
+            Console.Error.WriteLine("Error: --etl-from must not be later than --etl-to");
+            return false;
+        }
+
         var sourceKind = ParseSourceKind(sourceKindArg);
         var flowDirection = CliArguments.HasFlag(args, "--etl-roundtrip") ? EtlFlowDirection.RoundTrip : CliArguments.HasFlag(args, "--etl-export") ? EtlFlowDirection.Export : EtlFlowDirection.Import;
         var destinationKind = ParseDestinationKind(CliArguments.GetValue(args, "--etl-destination-kind") ?? "storage");
@@ -176,13 +186,34 @@ internal sealed class EtlCommands : ICliCommand
             },
             Symbols = CliArguments.GetValue(args, "--etl-symbols")?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) ?? [],
             EventTypes = CliArguments.GetValue(args, "--etl-events")?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) ?? [],
-            FromDateUtc = DateTime.TryParse(CliArguments.GetValue(args, "--etl-from"), out var from) ? from : null,
-            ToDateUtc = DateTime.TryParse(CliArguments.GetValue(args, "--etl-to"), out var to) ? to : null,
+            FromDateUtc = from,
+            ToDateUtc = to,
             PublishPortablePackage = CliArguments.HasFlag(args, "--etl-publish-package"),
             PublishNormalizedExtract = CliArguments.HasFlag(args, "--etl-publish-normalized"),
             ContinueOnRecordError = CliArguments.HasFlag(args, "--etl-continue-on-error"),
             FailRoundTripOnExportError = !CliArguments.HasFlag(args, "--etl-continue-on-export-error")
         };
+        return true;
+    }
+
+    /// <summary>
+    /// Reads an optional date limit. A limit that is present but unreadable is refused: treating it as
+    /// absent would run the job over every date.
+    /// </summary>
+    private static bool TryReadDate(string[] args, string flag, out DateTime? date)
+    {
+        date = null;
+        if (!CliArguments.HasFlag(args, flag))
+            return true;
+        var value = CliArguments.RequireValue(args, flag, $"{flag} 2026-01-31");
+        if (value is null)
+            return false;
+        if (!DateTime.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
+        {
+            Console.Error.WriteLine($"Error: {flag} must be a date in the form yyyy-MM-dd, but was '{value}'");
+            return false;
+        }
+        date = parsed;
         return true;
     }
 
@@ -195,7 +226,7 @@ internal sealed class EtlCommands : ICliCommand
 
     internal static string FormatRunSummary(string jobId, EtlRunResult result) =>
         $"ETL job {jobId} {result.Outcome.State}. Files={result.FilesProcessed}, Records={result.RecordsProcessed}, " +
-        $"Accepted={result.RecordsAccepted}, Rejected={result.RecordsRejected}, Deduplicated={result.RecordsDeduplicated}. " +
+        $"Accepted={result.RecordsAccepted}, Rejected={result.RecordsRejected}, Deduplicated={result.RecordsDeduplicated}, OutsideDateRange={result.RecordsOutsideDateRange}. " +
         $"Operation={result.Outcome.OperationId}.";
 
     private static CliResult ReportRunResult(string jobId, EtlRunResult result)

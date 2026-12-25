@@ -285,7 +285,7 @@ public sealed class ConfigurationWizard
     internal static void WriteConfiguration(AppConfig config, string path, CancellationToken ct = default,
         ProviderCredentialOwnershipPolicy? ownershipPolicy = null)
     {
-        var snapshot = ProviderConfigurationCredentialGuard.Prepare(config,
+        var snapshot = ProviderConfigurationCredentialGuard.Prepare(NewInstallationDefaults.ForWrite(config, path),
             ownershipPolicy ?? ProviderCredentialOwnershipPolicy.ForCurrentEnvironment());
         var json = JsonSerializer.Serialize(snapshot, JsonOptions);
         var dir = Path.GetDirectoryName(path);

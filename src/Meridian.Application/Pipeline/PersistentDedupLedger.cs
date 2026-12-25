@@ -4,6 +4,7 @@ using System.Buffers.Text;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using Meridian.Core.Logging;
@@ -46,8 +47,9 @@ public sealed class PersistentDedupLedger : IDedupStore, IAsyncDisposable
     private readonly TimeProvider _timeProvider;
     private readonly int _maxInMemoryEntries;
 
-    // In-memory cache: composite key → (last-seen timestamp, persisted entry version)
-    private readonly ConcurrentDictionary<string, DedupCacheEntry> _cache = new(StringComparer.Ordinal);
+    // Committed identities: 128 bits of the composite key's SHA-256 → (last-seen timestamp, persisted
+    // entry version). One is kept for every event of the last TTL, so the readable key stays in the file.
+    private readonly ConcurrentDictionary<UInt128, DedupCacheEntry> _cache = new();
 
     // Pending reservations: composite key → process-local claim token. Never persisted —
     // a crash discards all pending claims so their WAL records replay at-least-once.
@@ -60,7 +62,7 @@ public sealed class PersistentDedupLedger : IDedupStore, IAsyncDisposable
     private readonly Dictionary<(string?, string?, MarketEventType), string> _prefixCache = new(capacity: 64);
     private readonly ConditionalWeakTable<MarketEvent, CachedKeyBox> _eventKeyCache = new();
     private readonly Lock _benchmarkKeyLock = new();
-    private readonly Dictionary<MarketEvent, string> _benchmarkEventKeyCache = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<MarketEvent, UInt128> _benchmarkEventKeyCache = new(ReferenceEqualityComparer.Instance);
 
     private readonly SemaphoreSlim _writeLock = new(1, 1);
     private StreamWriter? _writer;
@@ -89,11 +91,14 @@ public sealed class PersistentDedupLedger : IDedupStore, IAsyncDisposable
     private long _compactionDueAtLineCount;
     private bool _autoCompactionEnabled;
 
-    // Legacy admissions whose cache entry is published but whose ledger line is not yet
-    // appended (the caller is waiting for _writeLock). Compaction rewrites from the cache, so
-    // it must leave these out: if that caller's append then fails, the admission is rolled
-    // back and no line for it may exist on disk.
-    private readonly ConcurrentDictionary<string, byte> _unpersistedLegacyKeys = new(StringComparer.Ordinal);
+    // One rewrite at a time. It reads the file without _writeLock and holds that lock only to note where
+    // the file ends and to put the rewritten file in place, so commits do not wait for it.
+    private readonly SemaphoreSlim _compactionGate = new(1, 1);
+    private readonly CancellationTokenSource _disposing = new();
+    private Task _automaticCompaction = Task.CompletedTask;
+    private const int MaxCatchUpPasses = 8;
+    private const int CaughtUpBytes = 64 * 1024;
+
     private long _totalChecked;
     private long _totalDuplicates;
     private static int _hashPathWarmed;
@@ -332,12 +337,13 @@ public sealed class PersistentDedupLedger : IDedupStore, IAsyncDisposable
             {
                 // Later lines refresh the timestamp, but a durability confirmation is
                 // never retracted by a later legacy sighting of the same identity.
-                if (_cache.TryGetValue(key, out var existing) && existing.Version > version)
+                var hash = HashKey(key);
+                if (_cache.TryGetValue(hash, out var existing) && existing.Version > version)
                 {
                     version = existing.Version;
                 }
 
-                _cache[key] = new DedupCacheEntry(ticks, version);
+                _cache[hash] = new DedupCacheEntry(ticks, version);
                 loaded++;
             }
             else
@@ -370,10 +376,10 @@ public sealed class PersistentDedupLedger : IDedupStore, IAsyncDisposable
     {
         Interlocked.Increment(ref _totalChecked);
 
-        var key = GetCachedOrComputeEventKey(evt);
+        var (key, hash) = GetCachedOrComputeEventKey(evt);
 
         // Check cache first
-        if (_cache.TryGetValue(key, out var existing) &&
+        if (_cache.TryGetValue(hash, out var existing) &&
             _timeProvider.GetUtcNow().Ticks - existing.Ticks < _entryTtl.Ticks)
         {
             Interlocked.Increment(ref _totalDuplicates);
@@ -391,7 +397,7 @@ public sealed class PersistentDedupLedger : IDedupStore, IAsyncDisposable
         {
             await Task.Delay(10, ct).ConfigureAwait(false);
 
-            if (_cache.TryGetValue(key, out existing) &&
+            if (_cache.TryGetValue(hash, out existing) &&
                 _timeProvider.GetUtcNow().Ticks - existing.Ticks < _entryTtl.Ticks)
             {
                 Interlocked.Increment(ref _totalDuplicates);
@@ -405,7 +411,7 @@ public sealed class PersistentDedupLedger : IDedupStore, IAsyncDisposable
             // identity between the cache read above and the TryAdd (commits publish the cache
             // entry before releasing their pending token, so it is guaranteed visible here).
             var nowTicks = _timeProvider.GetUtcNow().Ticks;
-            if (_cache.TryGetValue(key, out existing) && nowTicks - existing.Ticks < _entryTtl.Ticks)
+            if (_cache.TryGetValue(hash, out existing) && nowTicks - existing.Ticks < _entryTtl.Ticks)
             {
                 Interlocked.Increment(ref _totalDuplicates);
                 return true;
@@ -418,9 +424,8 @@ public sealed class PersistentDedupLedger : IDedupStore, IAsyncDisposable
             // past the TTL the key may describe a different logical occurrence, and the old
             // sink write proves nothing about this newly admitted one, so trust resets to
             // version 1 and WAL recovery replays it until a sink flush re-confirms it.
-            var hadPrevious = _cache.TryGetValue(key, out var previous);
-            _unpersistedLegacyKeys[key] = 0;
-            _cache[key] = new DedupCacheEntry(nowTicks, EntryVersionLegacy);
+            var hadPrevious = _cache.TryGetValue(hash, out var previous);
+            _cache[hash] = new DedupCacheEntry(nowTicks, EntryVersionLegacy);
             var ledgerLine = CreateLedgerLine(key, nowTicks, EntryVersionLegacy);
 
             // Persist to disk (serialized). If the ledger write is cancelled or fails, the cache
@@ -434,9 +439,8 @@ public sealed class PersistentDedupLedger : IDedupStore, IAsyncDisposable
                 {
                     await EnsureWriterInitializedAsync(ct).ConfigureAwait(false);
                     await _writer!.WriteLineAsync(ledgerLine.AsMemory(), ct).ConfigureAwait(false);
-                    _unpersistedLegacyKeys.TryRemove(key, out _);
                     _diskLineCount++;
-                    await CompactIfDueLockedAsync().ConfigureAwait(false);
+                    StartCompactionIfDue();
                 }
                 finally
                 {
@@ -445,33 +449,11 @@ public sealed class PersistentDedupLedger : IDedupStore, IAsyncDisposable
             }
             catch
             {
-                // Roll back under the write lock. Compaction rewrites the file from the cache
-                // while it holds that lock and skips entries that still carry the marker, so it
-                // must never observe this entry with its marker already gone.
-                var lockTaken = false;
-                try
-                {
-                    await _writeLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
-                    lockTaken = true;
-                }
-                catch (ObjectDisposedException)
-                {
-                    // The ledger was disposed; nothing can compact any more.
-                }
-
-                try
-                {
-                    if (hadPrevious)
-                        _cache[key] = previous;
-                    else
-                        _cache.TryRemove(key, out _);
-                    _unpersistedLegacyKeys.TryRemove(key, out _);
-                }
-                finally
-                {
-                    if (lockTaken)
-                        _writeLock.Release();
-                }
+                // A rewrite copies only lines that are in the file, so it cannot record this admission.
+                if (hadPrevious)
+                    _cache[hash] = previous;
+                else
+                    _cache.TryRemove(hash, out _);
 
                 throw;
             }
@@ -493,10 +475,10 @@ public sealed class PersistentDedupLedger : IDedupStore, IAsyncDisposable
         ct.ThrowIfCancellationRequested();
         Interlocked.Increment(ref _totalChecked);
 
-        var key = GetCachedOrComputeEventKey(evt);
+        var (key, hash) = GetCachedOrComputeEventKey(evt);
         var nowTicks = _timeProvider.GetUtcNow().Ticks;
 
-        if (_cache.TryGetValue(key, out var existing) && nowTicks - existing.Ticks < _entryTtl.Ticks)
+        if (_cache.TryGetValue(hash, out var existing) && nowTicks - existing.Ticks < _entryTtl.Ticks)
         {
             // Committed entries suppress live ingress at any version. WAL recovery trusts only
             // an exact durability confirmation: legacy identities — and unknown future
@@ -528,7 +510,7 @@ public sealed class PersistentDedupLedger : IDedupStore, IAsyncDisposable
         // entry BEFORE releasing their pending token, so once the slot was free the confirmation
         // is guaranteed visible here — a reservation can never be granted for an identity that
         // is already durability-confirmed in the requested scope.
-        if (_cache.TryGetValue(key, out existing) && nowTicks - existing.Ticks < _entryTtl.Ticks &&
+        if (_cache.TryGetValue(hash, out existing) && nowTicks - existing.Ticks < _entryTtl.Ticks &&
             (scope == DedupLookupScope.LiveIngress || existing.Version == EntryVersionSinkDurable))
         {
             ReleaseCore(key, token);
@@ -601,12 +583,12 @@ public sealed class PersistentDedupLedger : IDedupStore, IAsyncDisposable
             foreach (var index in validatedIndexes)
             {
                 var reservation = reservations[index];
-                _cache[reservation.Key] = new DedupCacheEntry(nowTicks, EntryVersionSinkDurable);
+                _cache[HashKey(reservation.Key)] = new DedupCacheEntry(nowTicks, EntryVersionSinkDurable);
                 ReleaseCore(reservation.Key, reservation.Token);
             }
 
-            // The commit is complete; compaction never fails it.
-            await CompactIfDueLockedAsync().ConfigureAwait(false);
+            // The commit is complete; compaction neither delays nor fails it.
+            StartCompactionIfDue();
         }
         finally
         {
@@ -731,19 +713,28 @@ public sealed class PersistentDedupLedger : IDedupStore, IAsyncDisposable
         };
     }
 
-    private string GetCachedOrComputeEventKey(MarketEvent evt)
+    private (string Key, UInt128 Hash) GetCachedOrComputeEventKey(MarketEvent evt)
     {
         if (_eventKeyCache.TryGetValue(evt, out var cached))
         {
-            return cached.Key;
+            return (cached.Key, cached.Hash);
         }
 
         // TryAdd: concurrent callers may race to cache the same event instance (the store is
         // shared and thread-safe); the computed key is deterministic, so the loser's value is
         // identical and the lost race is safely ignored.
         var key = ComputeEventKey(evt);
-        _eventKeyCache.TryAdd(evt, new CachedKeyBox(key));
-        return key;
+        var hash = HashKey(key);
+        _eventKeyCache.TryAdd(evt, new CachedKeyBox(key, hash));
+        return (key, hash);
+    }
+
+    // The value is only compared within this process, so its byte order does not matter.
+    private static UInt128 HashKey(string key)
+    {
+        Span<byte> digest = stackalloc byte[32];
+        Sha256Digest.ComputeBytes(MemoryMarshal.AsBytes(key.AsSpan()), digest);
+        return MemoryMarshal.Read<UInt128>(digest);
     }
 
     private static string CreateTradeKey(string prefix, Contracts.Domain.Models.Trade trade)
@@ -1055,18 +1046,18 @@ public sealed class PersistentDedupLedger : IDedupStore, IAsyncDisposable
     [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
     internal bool IsDuplicateCacheCheck(MarketEvent evt)
     {
-        string? key;
+        UInt128 hash;
         lock (_benchmarkKeyLock)
         {
-            if (!_benchmarkEventKeyCache.TryGetValue(evt, out key))
+            if (!_benchmarkEventKeyCache.TryGetValue(evt, out hash))
             {
-                key = GetCachedOrComputeEventKey(evt);
-                _benchmarkEventKeyCache[evt] = key;
+                hash = GetCachedOrComputeEventKey(evt).Hash;
+                _benchmarkEventKeyCache[evt] = hash;
             }
         }
 
         var nowTicks = _timeProvider.GetUtcNow().Ticks;
-        return _cache.TryGetValue(key!, out var existing) && (nowTicks - existing.Ticks < _entryTtl.Ticks);
+        return _cache.TryGetValue(hash, out var existing) && (nowTicks - existing.Ticks < _entryTtl.Ticks);
     }
 
     /// <summary>
@@ -1077,16 +1068,16 @@ public sealed class PersistentDedupLedger : IDedupStore, IAsyncDisposable
     [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
     internal void SeedCacheEntry(MarketEvent evt)
     {
-        var key = GetCachedOrComputeEventKey(evt);
+        var hash = GetCachedOrComputeEventKey(evt).Hash;
         lock (_benchmarkKeyLock)
         {
-            _benchmarkEventKeyCache[evt] = key;
+            _benchmarkEventKeyCache[evt] = hash;
         }
-        _cache[key] = new DedupCacheEntry(_timeProvider.GetUtcNow().Ticks, EntryVersionLegacy);
+        _cache[hash] = new DedupCacheEntry(_timeProvider.GetUtcNow().Ticks, EntryVersionLegacy);
     }
 
     /// <inheritdoc />
-    public string? GetIdentity(MarketEvent evt) => GetCachedOrComputeEventKey(evt);
+    public string? GetIdentity(MarketEvent evt) => GetCachedOrComputeEventKey(evt).Key;
 
     /// <summary>
     /// Returns the computed event key for <paramref name="evt"/> without performing
@@ -1112,12 +1103,14 @@ public sealed class PersistentDedupLedger : IDedupStore, IAsyncDisposable
 
     private sealed class CachedKeyBox
     {
-        public CachedKeyBox(string key)
+        public CachedKeyBox(string key, UInt128 hash)
         {
             Key = key;
+            Hash = hash;
         }
 
         public string Key { get; }
+        public UInt128 Hash { get; }
     }
 
     /// <summary>
@@ -1178,127 +1171,281 @@ public sealed class PersistentDedupLedger : IDedupStore, IAsyncDisposable
     }
 
     /// <summary>
-    /// Compacts the ledger file by rewriting only non-expired entries.
-    /// The ledger also does this itself as the file grows; see <see cref="CompactIfDueLockedAsync"/>.
+    /// Compacts the ledger file by rewriting only non-expired entries. Commits and lookups carry on
+    /// meanwhile. The ledger also does this itself as the file grows; see <see cref="StartCompactionIfDue"/>.
     /// </summary>
     public async Task CompactAsync(CancellationToken ct = default)
     {
-        await _writeLock.WaitAsync(ct).ConfigureAwait(false);
+        await _compactionGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            await CompactLockedAsync(ct).ConfigureAwait(false);
+            await RewriteAsync(ct).ConfigureAwait(false);
         }
         finally
         {
-            _writeLock.Release();
+            _compactionGate.Release();
         }
     }
 
+    /// <summary>The latest compaction this ledger started itself. It never faults.</summary>
+    internal Task AutomaticCompaction => _automaticCompaction;
+
     /// <summary>
-    /// Compacts the ledger when the file has grown to twice the lines the last rewrite kept (and
-    /// past the configured minimum). Called by the append paths while they hold
-    /// <see cref="_writeLock"/>, so the instance that compacts is always the one writing the file
-    /// and no append can interleave with the rewrite. It never throws: the caller's append has
-    /// already succeeded, and a failed compaction leaves the existing ledger untouched.
+    /// Starts a compaction when the file has grown to twice the lines the last rewrite kept (and past the
+    /// configured minimum). The append paths call it while they hold <see cref="_writeLock"/>.
     /// </summary>
-    private async ValueTask CompactIfDueLockedAsync()
+    private void StartCompactionIfDue()
     {
-        if (!_autoCompactionEnabled || _diskLineCount < _compactionDueAtLineCount)
+        if (!_autoCompactionEnabled || _diskLineCount < _compactionDueAtLineCount ||
+            !_automaticCompaction.IsCompleted || _disposing.IsCancellationRequested)
             return;
 
+        _automaticCompaction = Task.Run(CompactAutomaticallyAsync, CancellationToken.None);
+    }
+
+    private async Task CompactAutomaticallyAsync()
+    {
         var compacted = false;
         try
         {
-            // Not cancellable: once started, the rewrite either completes or is discarded whole.
-            compacted = await CompactLockedAsync(CancellationToken.None).ConfigureAwait(false);
+            await _compactionGate.WaitAsync(_disposing.Token).ConfigureAwait(false);
+            try
+            {
+                compacted = await RewriteAsync(_disposing.Token).ConfigureAwait(false);
+            }
+            finally
+            {
+                _compactionGate.Release();
+            }
+
+            if (!compacted)
+            {
+                // Back off rather than retrying on every append while the cause persists.
+                await _writeLock.WaitAsync(_disposing.Token).ConfigureAwait(false);
+                _compactionDueAtLineCount = _diskLineCount + _compactionMinLines;
+                _writeLock.Release();
+            }
+        }
+        catch (OperationCanceledException) when (_disposing.IsCancellationRequested)
+        {
+            // The ledger is closing. Its file is unchanged and is compacted after the next start.
         }
         catch (Exception ex)
         {
             _log.Warning(ex, "Automatic dedup ledger compaction failed; the existing ledger is unchanged");
         }
-
-        if (!compacted)
-        {
-            // Back off rather than retrying on every append while the cause persists.
-            _compactionDueAtLineCount = _diskLineCount + _compactionMinLines;
-        }
     }
 
-    /// <summary>Rewrites the ledger from the cache. The caller must hold <see cref="_writeLock"/>.</summary>
-    private async Task<bool> CompactLockedAsync(CancellationToken ct)
+    /// <summary>
+    /// Rewrites the ledger with the current line of every live identity. The caller holds
+    /// <see cref="_compactionGate"/>. Lines appended during the rewrite are copied over at the end, and a
+    /// failure or crash before the rename leaves the existing file as it was.
+    /// </summary>
+    private async Task<bool> RewriteAsync(CancellationToken ct)
     {
-        // The writer is closed here and reopens lazily when the next write arrives, so read-only
-        // consumers do not immediately reclaim an exclusive file handle after compaction.
-        if (_writer != null)
-        {
-            await _writer.FlushAsync(ct).ConfigureAwait(false);
-            await _writer.DisposeAsync().ConfigureAwait(false);
-            _writer = null;
-        }
-
         var tempPath = _ledgerPath + ".tmp";
-        var nowTicks = _timeProvider.GetUtcNow().Ticks;
-        var cutoff = nowTicks - _entryTtl.Ticks;
-        var kept = 0;
-
         try
         {
-            await using (var tempStream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
-            await using (var writer = new StreamWriter(tempStream, Encoding.UTF8))
-            {
-                // Only committed entries are rewritten — pending reservations stay
-                // memory-only, as does a legacy admission whose own line is not appended
-                // yet — and each entry keeps its recorded version so compaction never
-                // implicitly upgrades legacy trust to durability-confirmed.
-                foreach (var (key, entry) in _cache)
-                {
-                    if (entry.Ticks > cutoff && !_unpersistedLegacyKeys.ContainsKey(key))
-                    {
-                        await writer.WriteLineAsync(
-                            CreateLedgerLine(key, entry.Ticks, entry.Version).AsMemory(), ct).ConfigureAwait(false);
-                        kept++;
-                    }
-                }
-
-                // Durably persist the compacted contents before the rename replaces the
-                // ledger; otherwise a crash after the move can leave an empty/torn ledger.
-                await writer.FlushAsync(ct).ConfigureAwait(false);
-                tempStream.Flush(flushToDisk: true);
-            }
-
-            File.Move(tempPath, _ledgerPath, overwrite: true);
-            _diskLineCount = kept;
-            _compactionDueAtLineCount = NextCompactionDueAt(kept);
-
-            // The rename has committed; make it durable so a power loss cannot revert the
-            // ledger to its pre-compaction file. Not cancellable, and a failure only means the
-            // next durable commit must sync the directory again.
-            _ledgerDirectoryEntrySynced = false;
+            long copiedBytes;
+            long copiedLines;
+            await _writeLock.WaitAsync(ct).ConfigureAwait(false);
             try
             {
-                await SyncLedgerDirectory(_ledgerDirectory, CancellationToken.None).ConfigureAwait(false);
-                _ledgerDirectoryEntrySynced = true;
+                if (_writer is not null)
+                    await _writer.FlushAsync(ct).ConfigureAwait(false);
+                var ledger = new FileInfo(_ledgerPath);
+                copiedBytes = ledger.Exists ? ledger.Length : 0;
+                copiedLines = _diskLineCount;
             }
-            catch (Exception ex)
+            finally
             {
-                _log.Warning(ex, "Dedup ledger directory fsync after compaction failed; the next durable commit retries it");
+                _writeLock.Release();
             }
+
+            if (copiedBytes == 0)
+                return true;
+
+            long kept;
+            await using (var source = new FileStream(
+                _ledgerPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 64 * 1024, FileOptions.Asynchronous))
+            await using (var target = new FileStream(
+                tempPath, FileMode.Create, FileAccess.Write, FileShare.None, 64 * 1024, FileOptions.Asynchronous))
+            {
+                kept = await CopyLiveLinesAsync(source, copiedBytes, target, ct).ConfigureAwait(false);
+
+                // Lines appended meanwhile follow as they are. Copying and flushing them here, in passes
+                // that shrink, leaves little to do under the lock. A pass may end inside a line; the next
+                // one continues from the same byte.
+                source.Position = copiedBytes;
+                for (var pass = 0; pass < MaxCatchUpPasses; pass++)
+                {
+                    var from = source.Position;
+                    await source.CopyToAsync(target, ct).ConfigureAwait(false);
+                    await target.FlushAsync(ct).ConfigureAwait(false);
+                    target.Flush(flushToDisk: true);
+                    if (source.Position - from < CaughtUpBytes)
+                        break;
+                }
+
+                await _writeLock.WaitAsync(ct).ConfigureAwait(false);
+                try
+                {
+                    // Not cancellable from here: the rewrite either completes or is discarded whole.
+                    if (_writer is not null)
+                        await _writer.FlushAsync(CancellationToken.None).ConfigureAwait(false);
+                    await source.CopyToAsync(target, CancellationToken.None).ConfigureAwait(false);
+
+                    // Durable before the rename replaces the ledger; otherwise a crash after the move
+                    // can leave an empty or torn ledger.
+                    await target.FlushAsync(CancellationToken.None).ConfigureAwait(false);
+                    target.Flush(flushToDisk: true);
+                    await target.DisposeAsync().ConfigureAwait(false);
+                    await source.DisposeAsync().ConfigureAwait(false);
+                    if (_writer is { } writer)
+                    {
+                        // Reopened by the next write, so read-only consumers do not reclaim an
+                        // exclusive file handle after compaction.
+                        _writer = null;
+                        await writer.DisposeAsync().ConfigureAwait(false);
+                    }
+
+                    File.Move(tempPath, _ledgerPath, overwrite: true);
+                    _diskLineCount = kept + (_diskLineCount - copiedLines);
+                    _compactionDueAtLineCount = NextCompactionDueAt(_diskLineCount);
+                    await SyncDirectoryAfterRenameAsync().ConfigureAwait(false);
+                }
+                finally
+                {
+                    _writeLock.Release();
+                }
+            }
+
             _log.Information("Compacted dedup ledger: {KeptCount} entries retained", kept);
             return true;
         }
         catch (Exception ex)
         {
-            _log.Warning(ex, "Dedup ledger compaction failed, cleaning up temp file");
             try
             { File.Delete(tempPath); }
             catch { /* best effort */ }
+            if (ex is OperationCanceledException && ct.IsCancellationRequested)
+                throw;
+            _log.Warning(ex, "Dedup ledger compaction failed; the existing ledger is unchanged");
             return false;
         }
     }
 
+    /// <summary>
+    /// Makes the rename durable so a power loss cannot bring back the file from before it. Not
+    /// cancellable, and a failure only means the next durable commit must sync the directory again.
+    /// </summary>
+    private async Task SyncDirectoryAfterRenameAsync()
+    {
+        _ledgerDirectoryEntrySynced = false;
+        try
+        {
+            await SyncLedgerDirectory(_ledgerDirectory, CancellationToken.None).ConfigureAwait(false);
+            _ledgerDirectoryEntrySynced = true;
+        }
+        catch (Exception ex)
+        {
+            _log.Warning(ex, "Dedup ledger directory fsync after compaction failed; the next durable commit retries it");
+        }
+    }
+
+    /// <summary>
+    /// Copies the lines that the cache still stands behind from the first <paramref name="length"/> bytes.
+    /// An earlier line of a refreshed identity, an expired one, and one whose commit failed are left out.
+    /// </summary>
+    private async Task<long> CopyLiveLinesAsync(FileStream source, long length, FileStream target, CancellationToken ct)
+    {
+        var cutoff = _timeProvider.GetUtcNow().Ticks - _entryTtl.Ticks;
+        var buffer = new byte[256 * 1024];
+        var filled = 0;
+        var kept = 0L;
+        var ended = false;
+        // A confirmation can outlive its own line: loading keeps it when a later legacy sighting refreshed
+        // the time. Such an identity has no line that states both, so one is written after the others.
+        var restated = new Dictionary<UInt128, string>();
+        while (!ended)
+        {
+            var wanted = (int)Math.Min(buffer.Length - filled, length);
+            var read = wanted == 0 ? 0 : await source.ReadAsync(buffer.AsMemory(filled, wanted), ct).ConfigureAwait(false);
+            length -= read;
+            filled += read;
+            // A crash can leave the last line without its newline.
+            ended = read == 0;
+
+            var consumed = 0;
+            while (consumed < filled)
+            {
+                var newline = buffer.AsSpan(consumed, filled - consumed).IndexOf((byte)'\n');
+                if (newline < 0 && !ended)
+                    break;
+                var line = buffer.AsMemory(consumed, newline < 0 ? filled - consumed : newline);
+                consumed += line.Length + (newline < 0 ? 0 : 1);
+                if (ToLiveLine(line, cutoff, restated) is not { } live)
+                    continue;
+                await target.WriteAsync(live, ct).ConfigureAwait(false);
+                target.WriteByte((byte)'\n');
+                kept++;
+            }
+
+            buffer.AsSpan(consumed, filled - consumed).CopyTo(buffer);
+            filled -= consumed;
+            if (filled == buffer.Length)
+                Array.Resize(ref buffer, buffer.Length * 2);
+        }
+
+        foreach (var (hash, key) in restated)
+        {
+            if (!_cache.TryGetValue(hash, out var entry))
+                continue;
+            await target.WriteAsync(Encoding.UTF8.GetBytes(CreateLedgerLine(key, entry.Ticks, entry.Version) + "\n"), ct).ConfigureAwait(false);
+            kept++;
+        }
+
+        return kept;
+    }
+
+    private ReadOnlyMemory<byte>? ToLiveLine(ReadOnlyMemory<byte> line, long cutoff, Dictionary<UInt128, string> restated)
+    {
+        try
+        {
+            // The first line of a file written by this class starts with a byte order mark.
+            if (line.Span.StartsWith(Encoding.UTF8.Preamble))
+                line = line[Encoding.UTF8.Preamble.Length..];
+            using var document = JsonDocument.Parse(line);
+            var root = document.RootElement;
+            var ticks = root.GetProperty("t").GetInt64();
+            if (root.GetProperty("k").GetString() is not { } key || ticks <= cutoff)
+                return null;
+            var hash = HashKey(key);
+            if (!_cache.TryGetValue(hash, out var entry) || entry.Ticks != ticks)
+                return null;
+
+            var version = root.TryGetProperty("v", out var stored) && stored.TryGetInt32(out var parsed) ? parsed : EntryVersionLegacy;
+            if (version == entry.Version)
+            {
+                restated.Remove(hash);
+                return line;
+            }
+
+            restated[hash] = key;
+            return null;
+        }
+        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
+        {
+            return null; // Malformed lines are not loaded either
+        }
+    }
+
+
     public async ValueTask DisposeAsync()
     {
         await _evictionTimer.DisposeAsync().ConfigureAwait(false);
+        await _disposing.CancelAsync().ConfigureAwait(false);
+        await _automaticCompaction.ConfigureAwait(false);
 
         await _writeLock.WaitAsync().ConfigureAwait(false);
         try

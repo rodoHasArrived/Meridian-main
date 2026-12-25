@@ -2,12 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Meridian.Contracts.Configuration;
 using Meridian.Application.ProviderRouting;
 using Meridian.Storage.Archival;
 using Meridian.Ui.Services;
+using NewInstallationDefaults = Meridian.Core.Config.NewInstallationDefaults;
 
 namespace Meridian.Wpf.Services;
 
@@ -109,8 +111,11 @@ public sealed class DesktopConfigurationRecoveryService
                     ConfigurationProvisioningResult.RestoredLastKnownGood, _configPath, LastKnownGoodPath,
                     InvalidConfigurationPath: null, RecoveryReceiptPath: null, FailureReason: null);
             }
-            var defaultJson = SerializeDefaultConfiguration();
-            PersistValidConfiguration(defaultJson, ct);
+            var document = JsonNode.Parse(SerializeDefaultConfiguration())!.AsObject();
+            // A retained or damaged copy may have refused paper orders; only a new installation accepts them.
+            if (NewInstallationDefaults.IsNewInstallation(_configPath))
+                NewInstallationDefaults.AddTo(document);
+            PersistValidConfiguration(document.ToJsonString(DesktopJsonOptions.PrettyPrint), ct);
             return new DesktopConfigurationRecoveryResult(
                 ConfigurationProvisioningResult.CreatedDefault,
                 _configPath,

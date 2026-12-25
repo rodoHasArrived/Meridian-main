@@ -1,4 +1,5 @@
 using System.Globalization;
+using Meridian.Backtesting.Sdk;
 using Meridian.Contracts.Workstation;
 using Meridian.Strategies.Services;
 
@@ -278,6 +279,8 @@ public sealed class StrategyRunComparisonService
             ("commissionScheduleId", "Broker fee schedule", a.CommissionScheduleId ?? "None"),
             ("commissionScheduleVersion", "Broker fee schedule version", a.CommissionScheduleVersion ?? "None"),
             ("slippageBasisPoints", "Slippage", $"{Number(a.SlippageBasisPoints)} bps"),
+            ("slippageVolatilityMultiplier", "Slippage volatility multiplier",
+                Number(a.SlippageVolatilityMultiplier ?? BacktestDefaults.SlippageVolatilityMultiplier)),
             ("fillTiming", "Fill timing", a.FillTiming),
             ("fillConservatism", "Limit and stop fills", a.FillConservatism),
             ("executionModel", "Fill model", a.ExecutionModel),

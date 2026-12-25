@@ -39,14 +39,17 @@ public static class DailyPortfolioPricingProjector
     private static DailyPortfolioPricingLine BuildLine(DailyPortfolioPricingInput input, DailyPortfolioPriceMark mark)
     {
         var structuredNote = StructuredNoteAccountingTemplate.AppliesTo(mark.InstrumentType);
-        var costBasis = structuredNote
-            ? RoundCurrency(StructuredNoteAccountingTemplate.ValueAtQuote(mark, mark.CostPrice), input.BaseCurrency)
-            : RoundCurrency(mark.Quantity * mark.CostPrice);
-        var marketValue = structuredNote
-            ? RoundCurrency(StructuredNoteAccountingTemplate.ValueAtQuote(mark, mark.MarkPrice), input.BaseCurrency)
-            : RoundCurrency(mark.Quantity * mark.MarkPrice);
+        var costBasis = RoundCurrency(structuredNote
+            ? StructuredNoteAccountingTemplate.ValueAtQuote(mark, mark.CostPrice)
+            : mark.Quantity * mark.CostPrice, input.BaseCurrency);
+        var marketValue = RoundCurrency(structuredNote
+            ? StructuredNoteAccountingTemplate.ValueAtQuote(mark, mark.MarkPrice)
+            : mark.Quantity * mark.MarkPrice, input.BaseCurrency);
         var hasPriorCarryingValue = mark.PriorCarryingValue.HasValue;
-        var priorCarryingValue = structuredNote
+        // Until December 2026 values were rounded to 2 decimals in every currency, so the ledger can
+        // carry a fraction of a yen. Keeping it here lets this adjustment clear it; rounding it away
+        // would leave it in the account for good.
+        var priorCarryingValue = structuredNote || Meridian.Contracts.Ledger.CurrencyMinorUnits.GetPrecision(input.BaseCurrency) >= 2
             ? RoundCurrency(mark.PriorCarryingValue ?? costBasis, input.BaseCurrency)
             : RoundCurrency(mark.PriorCarryingValue ?? costBasis);
         var changes = PortfolioValuation.Changes(marketValue, costBasis, priorCarryingValue);

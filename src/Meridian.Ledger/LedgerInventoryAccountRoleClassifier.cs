@@ -18,6 +18,18 @@ public enum LedgerInventoryAccountRole
 /// </summary>
 public static class LedgerInventoryAccountRoleClassifier
 {
+    /// <summary>
+    /// Whether a line of this account can be anything but <see cref="LedgerInventoryAccountRole.NotInventory"/> or
+    /// <see cref="LedgerInventoryAccountRole.KnownNonLotAsset"/> when the account never carried a canonical lot.
+    /// Its journal's evidence then decides which. Keep in step with <see cref="Classify"/>.
+    /// </summary>
+    public static bool CanHoldInstruments(LedgerAccount account)
+    {
+        ArgumentNullException.ThrowIfNull(account);
+        return account.AccountType == LedgerAccountType.Asset
+            && (account.Name == "Securities" || !string.IsNullOrWhiteSpace(account.Symbol));
+    }
+
     public static LedgerInventoryAccountRole Classify(LedgerEntry line, JournalEntryMetadata metadata,
         IReadOnlySet<LedgerAccount> historicalLotAccounts)
     {
