@@ -202,7 +202,9 @@ public static partial class WorkstationEndpoints
             // Mirrors /api/portfolio/broker-financing-capacity.
             "broker-financing-currency-totals", "broker-financing-accounts",
             // Mirrors /api/portfolio/broker-account-changes.
-            "broker-account-changes");
+            "broker-account-changes",
+            // Mirrors /api/portfolio/margin-loan-history.
+            "margin-loan-history-accounts", "margin-loan-history-days");
         // Mirrors /api/quality/source-agreement/{symbol} read by the dossier's Source agreement tab.
         Add([UserPermission.ViewHistoricalData, UserPermission.ViewDiagnostics, UserPermission.ManageStorage],
             "instrument-dossier-source-providers", "instrument-dossier-source-disagreements",
