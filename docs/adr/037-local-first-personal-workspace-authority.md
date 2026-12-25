@@ -26,7 +26,8 @@ did not give them local-first behaviour:
 - **The WPF pending-operations queue** (`PendingOperationsQueueService`) can replay mutations on
   reconnect. Today it has no producers or handlers. Its only former consumers (reconciliation
   review and resolve) are already retired and quarantined because the authenticated session could
-  not be preserved. This ADR keeps that position (see Decision 5).
+  not be preserved. This ADR keeps that position (see Decision 5). (Updated 2026-12-24: the unused
+  queue, its persistence wrapper and the unused background task scheduler were removed from WPF.)
 
 ## Decision
 

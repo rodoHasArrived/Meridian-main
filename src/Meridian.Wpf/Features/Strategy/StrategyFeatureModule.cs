@@ -65,11 +65,6 @@ public sealed class StrategyFeatureModule : IDesktopFeatureModule
         services.AddTransient<IBatchBacktestService>(sp => new BatchBacktestService(
             sp.GetRequiredService<ILogger<BatchBacktestService>>(),
             sp.GetRequiredService<Func<BacktestRequest, BacktestEngine>>()));
-        services.AddTransient<Meridian.Backtesting.WalkForward.IWalkForwardService>(sp =>
-            new Meridian.Backtesting.WalkForward.WalkForwardService(
-                sp.GetRequiredService<ILogger<Meridian.Backtesting.WalkForward.WalkForwardService>>(),
-                sp.GetRequiredService<IBatchBacktestService>(),
-                sp.GetRequiredService<Func<BacktestRequest, BacktestEngine>>()));
         services.AddTransient<BacktestViewModel>();
         services.AddTransient<BatchBacktestViewModel>();
         services.AddTransient<ChartingPageViewModel>();
