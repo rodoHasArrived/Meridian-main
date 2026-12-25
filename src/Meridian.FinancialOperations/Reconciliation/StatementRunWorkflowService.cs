@@ -23,7 +23,9 @@ public sealed partial class StatementRunWorkflowService(
     IStatementRunRecoveryRepository? recoveryRepository = null,
     IStatementRunMatchArtifactStore? matchArtifactStore = null,
     IStatementRunWorkflowFaultInjector? faultInjector = null,
-    IStatementCaseworkCommitStore? caseworkCommitStore = null) : IStatementRunWorkflowService
+    IStatementCaseworkCommitStore? caseworkCommitStore = null,
+    Meridian.Contracts.SecurityMaster.ISecurityResolver? securityResolver = null,
+    Microsoft.Extensions.Logging.ILogger<StatementRunWorkflowService>? logger = null) : IStatementRunWorkflowService
 {
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> RunGates =
         new(StringComparer.OrdinalIgnoreCase);
@@ -72,7 +74,8 @@ public sealed partial class StatementRunWorkflowService(
         IReconciliationFxRateProvider? fxRateProvider = null,
         IStatementToleranceProfileProvider? toleranceProfileProvider = null,
         IStatementRunWorkflowFaultInjector? faultInjector = null,
-        IStatementCaseworkCommitStore? caseworkCommitStore = null)
+        IStatementCaseworkCommitStore? caseworkCommitStore = null,
+        Meridian.Contracts.SecurityMaster.ISecurityResolver? securityResolver = null)
         => new(
             importStore,
             caseStore,
@@ -85,7 +88,8 @@ public sealed partial class StatementRunWorkflowService(
             new InMemoryStatementRunRecoveryRepository(),
             new InMemoryStatementRunMatchArtifactStore(),
             faultInjector,
-            caseworkCommitStore ?? EmptyEphemeralStatementCaseworkCommitStore.Instance);
+            caseworkCommitStore ?? EmptyEphemeralStatementCaseworkCommitStore.Instance,
+            securityResolver);
 
     public Task<IReadOnlyList<CanonicalStatementImport>> ListImportsAsync(CancellationToken cancellationToken = default)
         => importStore.ListImportsAsync(cancellationToken);
@@ -103,6 +107,8 @@ public sealed partial class StatementRunWorkflowService(
         var requestFingerprint = ComputeRequestFingerprint(normalizedRequest);
         var inputFingerprint = ComputeInputFingerprint(normalizedRequest);
         var expectedImportId = normalizedRequest.DuplicateKey;
+        if (await IsStoppedUnderAnotherDescriptionAsync(normalizedRequest, cancellationToken).ConfigureAwait(false))
+            return await ResumeAsync(expectedImportId, cancellationToken).ConfigureAwait(false);
         var gate = RunGates.GetOrAdd(expectedImportId, static _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -131,6 +137,64 @@ public sealed partial class StatementRunWorkflowService(
         {
             gate.Release();
         }
+    }
+
+    /// <inheritdoc />
+    public async Task<StatementRunWorkflowResult> ResumeAsync(string runId, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(runId);
+        var imported = await importStore.GetImportAsync(runId, ct).ConfigureAwait(false)
+            ?? throw new InvalidDataException($"Statement run '{runId}' has no retained canonical import to resume.");
+        var id = imported.Import.ImportId;
+        var gate = RunGates.GetOrAdd(id, static _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            // The checkpoint already binds the original request and the retained rows; the rows are
+            // verified against it before anything is compared.
+            var checkpoint = await _recoveryRepository.GetAsync(id, ct).ConfigureAwait(false)
+                ?? throw new InvalidDataException($"Statement run '{id}' has no recovery checkpoint to resume.");
+            try
+            {
+                var tolerance = await ResolveToleranceProfileAsync(imported.Import.ToleranceProfileId, ct).ConfigureAwait(false);
+                return await CompleteRetainedAsync(imported, tolerance, checkpoint.RequestFingerprintSha256,
+                    checkpoint.InputFingerprintSha256, null, ct).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                await RetainFailureAsync(id, checkpoint.RequestFingerprintSha256, checkpoint.InputFingerprintSha256, exception, ct)
+                    .ConfigureAwait(false);
+                throw;
+            }
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Whether this request asks for a stopped run in other words: another operator, institution
+    /// spelling, tolerance profile or file name. The run is finished as it was first described. A
+    /// different account, source kind, mapping or bank receipt is another statement and is refused.
+    /// </summary>
+    private async Task<bool> IsStoppedUnderAnotherDescriptionAsync(StatementRunRequest request, CancellationToken ct)
+    {
+        if (!await IsIncompleteAsync(request.DuplicateKey, ct).ConfigureAwait(false)
+            || await importStore.GetImportAsync(request.DuplicateKey, ct).ConfigureAwait(false) is not { Import: var first } stopped)
+            return false;
+        var asFirstDescribed = request with
+        {
+            ImportedBy = first.ImportedBy,
+            SourceInstitution = first.SourceInstitution,
+            ToleranceProfileId = first.ToleranceProfileId,
+            OriginalFileName = first.OriginalFileName,
+            SourcePath = first.SourcePath
+        };
+        if (asFirstDescribed == request)
+            return false;
+        ValidateRetainedImport(stopped, asFirstDescribed);
+        return true;
     }
 
     private async Task<StatementRunWorkflowResult> CreateOrResumeAsync(
@@ -231,6 +295,7 @@ public sealed partial class StatementRunWorkflowService(
         {
             StatementRunMatchArtifact expectedArtifact;
             InternalReconciliationPopulations? populations = null;
+            IReadOnlyList<StatementSecurityResolution>? securities = null;
             if (checkpoint.PendingBankMatch is { } pending)
             {
                 if (pending.BankEvidenceDigest is null || pending.BankStatementReceiptId is not { } pendingReceipt ||
@@ -244,7 +309,8 @@ public sealed partial class StatementRunWorkflowService(
                 if (imported.Import.ExpectedBankStatementReceiptId is { } receipt &&
                     (receipt == Guid.Empty || populations.BankActivity?.ReceiptId != receipt))
                     throw new InvalidDataException("The published bank receipt could not be verified. Restore access to the same account and retry reconciliation.");
-                expectedArtifact = BuildMatchArtifact(imported, imported.Import.ImportedBy, toleranceProfile, populations);
+                securities = await ReadSecuritiesAsync(imported, populations, ct).ConfigureAwait(false);
+                expectedArtifact = BuildMatchArtifact(imported, imported.Import.ImportedBy, toleranceProfile, populations, securities);
             }
             var retainedArtifact = await _matchArtifactStore.GetAsync(runId, ct).ConfigureAwait(false);
             if (retainedArtifact is not null)
@@ -254,7 +320,7 @@ public sealed partial class StatementRunWorkflowService(
                 if (populations is not null &&
                     retainedArtifact.SourceComparisonPolicyFingerprint != expectedArtifact.SourceComparisonPolicyFingerprint)
                 {
-                    expectedArtifact = BuildMatchArtifact(imported, imported.Import.ImportedBy, toleranceProfile, populations,
+                    expectedArtifact = BuildMatchArtifact(imported, imported.Import.ImportedBy, toleranceProfile, populations, securities,
                         StatementRunComparisonEvidence.EarlierRevisionOf(retainedArtifact, toleranceProfile, populations));
                     if (!StatementRunComparisonEvidence.HasSkippedValueNotes(retainedArtifact))
                         expectedArtifact = StatementRunComparisonEvidence.WithoutSkippedValueNotes(expectedArtifact);
@@ -480,7 +546,12 @@ public sealed partial class StatementRunWorkflowService(
         // comparison when there is no independent evidence of any kind to compare against.
         if (populations.Positions.Count == 0 && populations.CashBalances.Count == 0 && populations.LedgerTransactions.Count == 0)
             return null;
-        var preview = BuildMatchArtifact(canonical, canonical.Import.ImportedBy, tolerance, populations);
+        var securities = await StatementSecurityIdentity.ResolveAsync(securityResolver, canonical.Rows, populations, logger, ct)
+            .ConfigureAwait(false);
+        // As with an unreadable book: a text comparison made during an outage is not a fresh comparison.
+        if (WasSecurityMasterUnavailable(securities))
+            return null;
+        var preview = BuildMatchArtifact(canonical, canonical.Import.ImportedBy, tolerance, populations, securities);
         return new StatementMatchingPreviewDto(preview.MatchCount, preview.Breaks.Count,
             HashMatchArtifact(preview) == retained.MatchArtifactSha256
             || await AgreesAcrossEvidenceChangesAsync().ConfigureAwait(false));
@@ -490,13 +561,22 @@ public sealed partial class StatementRunWorkflowService(
             var artifact = await _matchArtifactStore.GetAsync(runId, ct).ConfigureAwait(false);
             if (artifact is null || HashMatchArtifact(artifact) != retained.MatchArtifactSha256)
                 return false;
+            if (!SameSecurities(artifact.SecurityResolutions, securities))
+            {
+                // Rebuild with the answers this run retained; only the outcome has to agree with today's.
+                var asRetained = BuildMatchArtifact(canonical, canonical.Import.ImportedBy, tolerance, populations, artifact.SecurityResolutions);
+                if (asRetained.SourceComparisonPolicyFingerprint == artifact.SourceComparisonPolicyFingerprint)
+                    return asRetained.MatchCount == preview.MatchCount && asRetained.Breaks.Count == preview.Breaks.Count
+                        && HashMatchArtifact(StatementRunComparisonEvidence.WithoutFxSource(asRetained))
+                            == HashMatchArtifact(StatementRunComparisonEvidence.WithoutFxSource(artifact));
+            }
             if (artifact.SourceComparisonPolicyFingerprint == preview.SourceComparisonPolicyFingerprint)
                 return HashMatchArtifact(StatementRunComparisonEvidence.WithoutFxSource(preview))
                     == HashMatchArtifact(StatementRunComparisonEvidence.WithoutFxSource(artifact));
 
             // An earlier-revision run agrees only if its own rules still reproduce it and today's
             // rules reach the same outcome. Differences in evidence detail alone do not count.
-            var earlier = BuildMatchArtifact(canonical, canonical.Import.ImportedBy, tolerance, populations,
+            var earlier = BuildMatchArtifact(canonical, canonical.Import.ImportedBy, tolerance, populations, artifact.SecurityResolutions,
                 StatementRunComparisonEvidence.EarlierRevisionOf(artifact, tolerance, populations));
             return earlier.MatchCount == preview.MatchCount && earlier.Breaks.Count == preview.Breaks.Count
                 && (HashMatchArtifact(earlier) == retained.MatchArtifactSha256
@@ -516,23 +596,51 @@ public sealed partial class StatementRunWorkflowService(
                 ExpectedBankStatementReceiptId = import.ExpectedBankStatementReceiptId
             }, ct);
 
+    /// <summary>
+    /// A run that already retained its match artifact is verified with the answers it recorded, so a
+    /// later Security Master change cannot make the replay disagree with its own evidence. Until then
+    /// an unreadable Security Master stops the run: the artifact is never replaced, so retaining it now
+    /// would keep the outage as the statement's permanent comparison.
+    /// </summary>
+    private async Task<IReadOnlyList<StatementSecurityResolution>?> ReadSecuritiesAsync(
+        BrokerStatementImportResult imported, InternalReconciliationPopulations populations, CancellationToken ct)
+    {
+        if (await _matchArtifactStore.GetAsync(imported.Import.ImportId, ct).ConfigureAwait(false) is { } retained)
+            return retained.SecurityResolutions;
+        var securities = await StatementSecurityIdentity.ResolveAsync(securityResolver, imported.Rows, populations, logger, ct).ConfigureAwait(false);
+        return WasSecurityMasterUnavailable(securities) ? throw new StatementSecurityMasterUnavailableException() : securities;
+    }
+
+    private static bool WasSecurityMasterUnavailable(IReadOnlyList<StatementSecurityResolution>? securities)
+        => securities?.Any(static item => item.Status == StatementSecurityResolutionStatuses.Unavailable) == true;
+
+    private static bool SameSecurities(IReadOnlyList<StatementSecurityResolution>? left, IReadOnlyList<StatementSecurityResolution>? right)
+        => left is null || right is null ? ReferenceEquals(left, right)
+            : left.Select(static item => (item.Identifier, item.AsOf, item.Status, item.SecurityId))
+                .SequenceEqual(right.Select(static item => (item.Identifier, item.AsOf, item.Status, item.SecurityId)));
+
     private StatementRunMatchArtifact BuildMatchArtifact(
         BrokerStatementImportResult imported,
         string importedBy,
         StatementToleranceProfile toleranceProfile,
         InternalReconciliationPopulations populations,
+        IReadOnlyList<StatementSecurityResolution>? securities,
         StatementMatcherRevision matcher = StatementMatcherRevision.Current)
     {
         var baseCurrency = StatementRunMatcher.DefaultBaseCurrency;
+        var compared = StatementSecurityIdentity.Apply(imported.Rows, populations, securities);
         var matchResult = StatementRunMatcher.Match(
             imported.Import,
-            imported.Rows,
-            populations,
+            compared.Rows,
+            compared.Populations,
             toleranceProfile,
             _fxRateProvider,
             baseCurrency,
             imported.Import.ImportedAtUtc,
             matcher);
+        matchResult = StatementSecurityIdentity.Explain(matchResult, imported.Rows, populations, securities);
+        if (securities is not null)
+            matchResult = StatementStatedIdentifiers.Restore(matchResult, imported.Import.ImportId, imported.Rows, populations);
         var linkedBreaks = matchResult.Breaks
             .Select(static item => item with
             {
@@ -541,7 +649,7 @@ public sealed partial class StatementRunWorkflowService(
             .ToArray();
         var breaks = linkedBreaks.Select(static item => item.Record).ToArray();
         var cases = BuildStatementCases(imported.Import, linkedBreaks, importedBy);
-        return StatementRunComparisonEvidence.Retain(new StatementRunMatchArtifact(
+        return StatementSecurityIdentity.Retain(StatementRunComparisonEvidence.Retain(new StatementRunMatchArtifact(
             imported.Import.ImportId,
             imported.Import.ImportId,
             breaks,
@@ -554,7 +662,7 @@ public sealed partial class StatementRunWorkflowService(
             MatchGroupAllocations = matchResult.GroupAllocations
         }, imported.Rows, populations, toleranceProfile, imported.Import.ExecutedMappingFingerprint,
             imported.Import.StatementPeriodEnd == default ? imported.Import.StatementDate : imported.Import.StatementPeriodEnd,
-            matcher);
+            matcher), securities);
     }
 
     private async Task<StatementRunMatchArtifact> LoadVerifiedMatchArtifactAsync(
@@ -1000,9 +1108,17 @@ public sealed partial class StatementRunWorkflowService(
             MatchArtifactSha256 = verifiedMatch is null ? null : checkpoint?.MatchArtifact?.Sha256,
             BankReview = await ReadBankReviewAsync(verifiedMatch, import, cancellationToken).ConfigureAwait(false),
             AutoMatchedStatementCount = verifiedMatch?.MatchGroupAllocations?.Values.Sum(group => group.SourceAllocations.Count),
-            CaseMatchEvidence = verifiedMatch?.CaseMatchEvidence
+            CaseMatchEvidence = verifiedMatch?.CaseMatchEvidence,
+            IsIncomplete = IsIncomplete(checkpoint)
         };
     }
+
+    public async Task<bool> IsIncompleteAsync(string runId, CancellationToken ct = default)
+        => IsIncomplete(await _recoveryRepository.GetAsync(runId, ct).ConfigureAwait(false));
+
+    // A run from before checkpoints were kept has none, and is complete.
+    private static bool IsIncomplete(StatementRunRecoveryCheckpoint? checkpoint)
+        => checkpoint is not (null or { Stage: StatementRunRecoveryStage.Completed, Status: StatementRunRecoveryStatus.Completed });
 
     public Task<IReadOnlyList<ReconciliationBreakRecord>> ListOpenBreaksAsync(CancellationToken cancellationToken = default)
         => breakStore.ListOpenAsync(cancellationToken);

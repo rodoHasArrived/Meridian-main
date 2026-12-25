@@ -435,6 +435,53 @@ After posting, resume both statement reports.
 For closing balances and coverage rules, see [bank activity and statement
 comparisons](./plaid-provider-operations.md).
 
+## Match a statement that names securities differently
+
+A statement can name a holding or trade by CUSIP or ISIN while the book uses a ticker. When the host has a
+Security Master, each identifier on both sides is looked up at its own date (the statement or trade date, and
+the book's own date) and rows that resolve to one security are compared with each other. The lookup tries
+CUSIP, ISIN, SEDOL, FIGI and OCC option symbol where the text has that format, then ticker.
+
+| Security Master answer | Comparison | If the row stays unmatched |
+|---|---|---|
+| One security | By security | An ordinary break. A reused ticker does not match its later owner. |
+| No record for that date, but only one security was ever recorded with the identifier | By security. The run retains `AssumedFromCurrentRecord` | An ordinary break. |
+| Recorded for other dates only, and which security it named is not certain | By text, as before | An ordinary break whose case says for how many securities the identifier is recorded, and from when. |
+| Several securities, or none | By text, as before | Break classified `security-mapping`, shown as a security identifier mismatch. The case names the identifier, date and reason. |
+| Not looked up, because the run needed more than 5,000 lookups | By text, as before | An ordinary break whose case says so. |
+| Could not be read | None. The run stops before a comparison is retained. | No break. The import fails and names the Security Master. |
+
+Imports and provider feeds date an identifier from the day it was loaded, so an older statement usually has no
+record for its date. A ticker is then used only if every record of it starts later and the security did not
+carry another ticker before, because tickers are reused. Duplicates that were merged count as the survivor.
+A retired security no longer answers for a ticker after it ended once another security is recorded with it.
+Trades that share an external ID but name different instruments get the same explanation.
+
+A completed comparison is never made again. Importing the same file for the same account and period returns the
+original run (`status: Duplicate`) with its original breaks, even after the Security Master has been corrected. For
+a `security-mapping` break:
+
+1. Add or correct the identifier in the Security Master. Later statements then match by security.
+2. Select **Re-run matching** on the run. It compares the statement with the current mapping and leaves the run
+   and its casework unchanged, so use it to confirm that the correction pairs the rows.
+3. Resolve the break as casework, with the Security Master revision as evidence. It blocks close until it is resolved.
+
+An outage is different: nothing was compared, so nothing is kept. The statement itself is retained, the run is shown
+as `Failed`, and the report workflow is `Failed` with the reason. When the Security Master is available again, resume
+the workflow or import the same file again; the run then compares the statement for the first time. A coverage
+backfill does the same, even when the provider's refetched file differs only in its envelope. The run is finished as it
+was first imported: the first operator, institution spelling and tolerance profile are kept, whoever retries it, and the
+result says so when another tolerance profile was requested. Until then its evidence is `Blocked`, and a report workflow
+over it waits instead of certifying a reconciliation.
+**Re-run matching** also gives no result while the Security Master cannot be read.
+
+Match evidence shows the identifier each side stated. When the two differ, it also shows the label they were compared
+under (`comparedAs`).
+
+Each run keeps the answers it used (`securityResolutions` in its match artifact). A resumed run uses those
+answers even if the Security Master has changed since. Earlier runs, bank statement comparisons and hosts
+without a Security Master compare text only, and clearing is not inferred between the two kinds of run.
+
 ## Repair a partial CSV import
 
 In **Accounting → Statement import**, select the authorized fund account, verify the source

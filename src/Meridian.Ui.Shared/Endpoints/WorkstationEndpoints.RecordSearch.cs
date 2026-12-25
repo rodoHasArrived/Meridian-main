@@ -374,9 +374,13 @@ public static partial class WorkstationEndpoints
                     continue;
                 }
 
+                // The same status the run list shows: a stopped run compared nothing.
+                var bankReview = item.AccountingScope is null ? null : await service.GetBankReviewAsync(item, _ct).ConfigureAwait(false);
+                var status = ReconciliationApiService.StatusOf(
+                    await service.IsIncompleteAsync(item.ImportId, _ct).ConfigureAwait(false), bankReview?.Current, openRuns.Contains(item.ImportId));
                 Add(hits, rank, "Statement run", item.ImportId, item.Broker, account.DisplayName,
                     $"Statement through {Date(item.StatementPeriodEnd)}",
-                    openRuns.Contains(item.ImportId) ? "ReviewRequired" : "Completed",
+                    status.ToString(),
                     Route("/accounting/reconciliation", ("fundAccountId", account.AccountId.ToString("D")),
                         ("reconciliationRun", item.ImportId)) + "#statement-runs");
             }

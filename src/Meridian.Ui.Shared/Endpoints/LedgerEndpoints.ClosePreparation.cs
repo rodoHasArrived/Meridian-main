@@ -124,7 +124,7 @@ public static partial class LedgerEndpoints
     private static async Task<bool> CanAccessPreparationBookAsync(HttpContext context, Guid bookId)
         => await ResolveAccessiblePreparationBookAsync(context, bookId).ConfigureAwait(false) is not null;
 
-    private static async Task<LedgerBookDto?> ResolveAccessiblePreparationBookAsync(HttpContext context, Guid bookId)
+    internal static async Task<LedgerBookDto?> ResolveAccessiblePreparationBookAsync(HttpContext context, Guid bookId)
     {
         var tenant = HttpContextWorkstationTenantContextAccessor.Resolve(context);
         var books = context.RequestServices.GetRequiredService<ILedgerBookService>();

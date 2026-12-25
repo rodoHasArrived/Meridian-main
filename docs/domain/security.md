@@ -310,6 +310,31 @@ establishes tenant/company ownership. The browser requires the retained content-
 security/revision/fund to be loaded and inspected before approve or publish. A displayed identifier
 alone does not establish inspection, and the server still rechecks canonical/dependency authority.
 
+## What used a revision
+
+`GET /api/security-master/{securityId}/revisions/{version}/usage` answers "what used this version?" from
+records that already store it. `version` is the security's event-stream version. The read recalculates
+nothing.
+
+| Kind | Listed when |
+|---|---|
+| `accounting-event-projection`, `journal-entry` | An accounting event was projected from that version, and the journal it posted |
+| `certified-report` | A released report cites one of those journals for this security |
+| `cash-flow-receipt` | A retained calculation used that version |
+| `backtest-run`, `strategy-evidence` | The run or saved research recorded that version as an input |
+
+`untraced` names what the list cannot show, and why. Tax lots and journal lines do not store a version, price
+receipts cannot be searched by one, and certified reports keep it only inside a digest. Backtests over too many
+securities keep only a digest of their inputs, and walk-forward studies, sweeps and older research record no
+versions, so their number is given. When the accounting records cannot be read, reports cannot be traced either,
+and both are named. An empty `items` list therefore never proves that nothing used
+the version.
+
+The route needs `ViewSecurityMaster` or `ModifySecurityMaster`, a tenant and a company. Ledger, strategy and
+report records also need their own view permission; without it that part appears under `untraced`. Accounting
+records are limited to ledger books owned by the caller's tenant and company. Each source lists at most 200
+items (`truncated`), and sources without an index read their newest 500 records.
+
 ## Governed rate-unit repairs
 
 Scalar rate-unit repair freezes exact security IDs/base versions, source field/schema, rate role,

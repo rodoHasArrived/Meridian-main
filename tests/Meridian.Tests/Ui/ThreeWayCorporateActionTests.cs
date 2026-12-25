@@ -43,6 +43,20 @@ public sealed class ThreeWayCorporateActionTests : IDisposable
         proposal.EvidenceIds.Should().Equal("broker-activity:div-1");
     }
 
+    [Fact]
+    public void BrokerReadBeforeTheLedger_StillReportsUnbookedCash_ButNotShareLegs()
+    {
+        // The ledger was read ten minutes after the broker and still has no posting.
+        var checks = Compare([Snapshot("ledger", actions: []), Snapshot("oms"),
+            Snapshot("broker", quantity: 20m, actions: [Dividend("div-1", 12m), Split("split-1")]) with { AsOfUtc = Cutoff.AddMinutes(-10) }]);
+
+        checks.Should().Contain(check => check.CheckId == "timing:ledger:broker" && check.Status == "Blocked");
+        checks.Single(check => check.CheckId == "corporate-action:cash:div-1").Should().Match<ThreeWayReconciliationCheckDto>(check =>
+            check.Status == "Break" && check.Classification == "UnbookedCorporateAction" && check.RightAmount == 12m);
+        checks.Single(check => check.CheckId.StartsWith("corporate-action:shares:", StringComparison.Ordinal)).Status
+            .Should().Be("NotCompared", "share counts read apart in time were not compared");
+    }
+
     [Theory]
     [InlineData("TEST", 12.01, 5, "Matched")]
     [InlineData("TEST", 12.02, 0, "Break")]
@@ -77,6 +91,77 @@ public sealed class ThreeWayCorporateActionTests : IDisposable
             Snapshot("broker", actions: [Dividend("div-1", 12m), Dividend("tax-1", -1.8m) with { ActionType = "DividendWithholding" }])]);
         netted.Where(check => check.Measure == "corporate-action").Should().HaveCount(2)
             .And.OnlyContain(check => check.Status == "Matched");
+    }
+
+    [Fact]
+    public void SourcesTooFarApartInTime_AreNotCompared_SoABookedActionIsNeverCalledUnbooked()
+    {
+        // The broker synced six minutes after the ledger was read; the limit is five.
+        var ledger = Snapshot("ledger", quantity: 10m, actions: []) with { AsOfUtc = Cutoff.AddMinutes(-6) };
+        var broker = Snapshot("broker", quantity: 20m, cash: 1_012m, actions: [Split("split-1"), Dividend("div-1", 12m)]);
+
+        var checks = Compare([ledger, Snapshot("oms", 20m) with { AsOfUtc = Cutoff.AddMinutes(-3) }, broker]);
+
+        checks.Should().Contain(check => check.CheckId == "timing:ledger:broker");
+        var action = checks.Where(check => check.Measure == "corporate-action").Should().ContainSingle().Subject;
+        action.Status.Should().Be(ThreeWayFillMatcher.NotComparedStatus);
+        action.Classification.Should().Be("CorporateActionCoverageUnavailable");
+    }
+
+    [Fact]
+    public void ShareCountsThatWereNotCompared_LeaveTheSplitNotCompared()
+    {
+        ThreeWayReconciliationCheckDto[] blocked = [new("quantity:x:ledger:broker", "quantity", SecurityId, "TEST", "ledger", "broker",
+            null, null, 0m, "Blocked", "unavailable")];
+
+        var check = ThreeWayCorporateActionMatcher.Match(Snapshot("ledger", actions: []), Snapshot("broker", actions: [Split("split-1")]),
+            blocked, 0.01m, 5).Should().ContainSingle().Subject;
+
+        check.Status.Should().Be(ThreeWayFillMatcher.NotComparedStatus);
+        check.Classification.Should().Be("CorporateActionCoverageUnavailable");
+    }
+
+    [Theory]
+    [InlineData(85, true)]
+    [InlineData(100, false)]
+    [InlineData(80, false)]
+    public void NetDividendJournalNamingTheDividend_BooksItsWithholdingToo(int posted, bool booksBoth)
+    {
+        ThreeWayCorporateActionDto[] reported = [Dividend("div-1", 100m), Dividend("tax-1", -15m) with { ActionType = "DividendWithholding" }];
+
+        var checks = Compare([Snapshot("ledger", actions: [Posted("j1", "TEST", posted, ActionDate) with { BrokerActivityId = "div-1" }]),
+            Snapshot("oms"), Snapshot("broker", actions: reported)]).Where(check => check.Measure == "corporate-action").ToArray();
+
+        checks.Should().HaveCount(2);
+        if (booksBoth)
+        {
+            checks.Should().OnlyContain(check => check.Status == "Matched" && check.EvidenceIds.Contains("journal-entry:j1"));
+            return;
+        }
+
+        // Only the exact net counts: a journal for the gross still leaves the withholding unbooked.
+        checks.Single(check => check.CheckId.EndsWith("tax-1", StringComparison.Ordinal)).Status.Should().Be("Break");
+        checks.Single(check => check.CheckId.EndsWith("div-1", StringComparison.Ordinal)).Status.Should().Be(posted == 100 ? "Matched" : "Break");
+    }
+
+    [Fact]
+    public void ReversalThatWasItselfReversed_LeavesTheOriginalBooked()
+    {
+        var cash = LedgerAccounts.CashAccount(Account);
+        var income = LedgerAccounts.DividendIncomeFor(Account);
+        var dividend = Journal(cash, 12m, income, new("DividendReceived", "TEST"));
+        var reversal = Journal(income, 12m, cash, ReversalOf(dividend));
+        var undone = Journal(cash, 12m, income, ReversalOf(reversal));
+
+        ThreeWayCorporateActionSources.FromLedger([dividend, reversal, undone], Account, ActionDate.AddDays(-5), "USD", "urn:ledger")
+            .Should().ContainSingle().Which.JournalEntryIds.Should().Equal(dividend.Entry.JournalEntryId.ToString("D"));
+
+        var again = Journal(income, 12m, cash, ReversalOf(dividend));
+        ThreeWayCorporateActionSources.FromLedger([dividend, reversal, undone, again], Account, ActionDate.AddDays(-5), "USD", "urn:ledger")
+            .Should().BeEmpty("a second, standing reversal takes the dividend back");
+
+        static JournalEntryMetadata ReversalOf(LedgerJournalEntryRecord target) => new("Reversal", "TEST",
+            Tags: new Dictionary<string, string> { [LedgerJournalReversal.ReversalOfTag] = target.Entry.JournalEntryId.ToString("D") });
     }
 
     [Theory]

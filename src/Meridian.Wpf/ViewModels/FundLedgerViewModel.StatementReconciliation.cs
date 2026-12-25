@@ -316,10 +316,12 @@ public sealed partial class FundLedgerViewModel
             .Concat(bank.LedgerEntryIds.Select(id => $"Ledger entry {id:D}")));
     }
 
-    private static StatementRunWorkbenchRow MapStatementRun(StatementRunSummaryDto run)
+    internal static StatementRunWorkbenchRow MapStatementRun(StatementRunSummaryDto run)
     {
         var open = run.OpenExceptionCount;
-        var review = open > 0 || run.BankReview is { Current: false };
+        // A run that stopped has no open items because it compared nothing.
+        var stopped = run.Status == StatementRunStatus.Failed;
+        var review = stopped || open > 0 || run.BankReview is { Current: false };
         return new StatementRunWorkbenchRow(
             run.RunId,
             run.ImportId,
@@ -329,7 +331,7 @@ public sealed partial class FundLedgerViewModel
             run.CashMatches,
             run.TransactionMatches,
             open,
-            review ? "Review required" : "Matched",
+            stopped ? "Not compared" : review ? "Review required" : "Matched",
             review ? WorkstationReadinessTone.Blocked : WorkstationReadinessTone.Ready,
             review ? WorkspaceTone.Danger : WorkspaceTone.Success);
     }

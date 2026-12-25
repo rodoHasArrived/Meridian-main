@@ -1,6 +1,8 @@
 using FluentAssertions;
+using Meridian.Contracts.Reconciliation;
 using Meridian.Contracts.Workstation;
 using Meridian.Strategies.Services;
+using Meridian.Ui.Shared.Endpoints;
 using Meridian.Ui.Shared.Evidence;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
@@ -111,6 +113,36 @@ public sealed class ReconciliationEvidenceContributorTests
         contribution.Nodes.Should().BeEmpty();
         contribution.Warnings.Should().ContainSingle()
             .Which.Should().Be("Statement reconciliation API service is not registered.");
+    }
+
+    [Theory]
+    [InlineData(StatementRunStatus.Failed, EvidenceStatusDto.Blocked, "was not compared")]
+    [InlineData(StatementRunStatus.ReviewRequired, EvidenceStatusDto.ReviewRequired, "0/4 item(s) matched")]
+    [InlineData(StatementRunStatus.Completed, EvidenceStatusDto.Ready, "4/4 item(s) matched")]
+    public async Task ContributeAsync_StatementRunWithoutBreaks_IsReadyOnlyWhenItWasCompared(
+        StatementRunStatus status, EvidenceStatusDto expected, string summary)
+    {
+        var matched = status == StatementRunStatus.Completed ? 4 : 0;
+        var api = Substitute.For<IReconciliationApiService>();
+        api.GetStatementRunAsync("stmt-1", Arg.Any<ReconciliationBreakQueueScope>(), Arg.Any<CancellationToken>())
+            .Returns(new StatementRunDto("stmt-1", status, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+                new StatementMatchSummaryDto(4, matched, matched, 0, 0, 0, 0, 0, 0), [], []));
+        var tenant = Substitute.For<IWorkstationTenantContextAccessor>();
+        tenant.TryGetCurrent(out Arg.Any<WorkstationTenantContext>()!).Returns(call =>
+        {
+            call[0] = new WorkstationTenantContext("tenant", "company", "ops", null, default);
+            return true;
+        });
+        var services = new ServiceCollection();
+        services.AddSingleton(api);
+        services.AddSingleton(tenant);
+
+        var contribution = await CreateContributor(services).ContributeAsync(Context(
+            new EvidenceSubjectDto("stmt-1", "statement-run", "Statement run", "accounting", null, "evidence")));
+
+        var node = contribution.Nodes.Should().ContainSingle().Subject;
+        node.Status.Should().Be(expected);
+        node.Summary.Should().Contain(summary);
     }
 
     [Fact]

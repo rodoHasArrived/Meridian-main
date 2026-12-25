@@ -2037,6 +2037,8 @@ and idempotent replay preserves the original approval actor, reference, rational
 current position and economic states. It backfills lineage still present in those rows and rejects
 conflicting retained run identities; it cannot reconstruct standalone lineage overwritten before
 the migration. New writes retain lineage in the same transaction as the position update.
+`008_asset_accounting_event_security_revision.sql` indexes accounting event projections by security, version
+and ledger book for the Security Master revision-usage read; it changes no rows.
 `004_asset_accounting_event_spine.sql` adds append-only, fingerprinted versions of the canonical
 Acquisition, Capitalization, Valuation, Income, Corporate Action, Impairment,
 Depreciation/Amortization, and Disposal spine. Store writes require exact prior spine and current
