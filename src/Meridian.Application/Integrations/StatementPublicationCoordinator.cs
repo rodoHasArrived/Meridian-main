@@ -48,7 +48,11 @@ public sealed class StatementPublicationCoordinator(
         return run;
     }
 
-    public async Task<(BankStatementBatchDto Batch, StatementPublicationRun Run)> ImportFileAsync(
+    /// <summary>
+    /// Publishes a reviewed bank file. The run is null only for a pence file whose batch was retained before
+    /// publication receipts existed: that batch is returned as it is, and no delivery is staged for it.
+    /// </summary>
+    public async Task<(BankStatementBatchDto Batch, StatementPublicationRun? Run)> ImportFileAsync(
         AccountSummaryDto account, StatementImportCommitRequest request, StatementParseResult source,
         string channel, CancellationToken ct)
     {
@@ -57,6 +61,14 @@ public sealed class StatementPublicationCoordinator(
         var scope = Resolve(account, request.TenantId, request.CompanyId);
         RequireSource(account, request);
         var plan = StatementPublicationPlanBuilder.Create(scope, request, source, new Dictionary<int, string>(), []);
+        if (StatementSourceCurrency.StatesMinorUnit(request.Document.Content.Span, scope.Currency)
+            && await store.FindStatementAsync(scope, plan.CommandKey, ct).ConfigureAwait(false)
+                is not { Status: StatementPublicationStatus.Published }
+            && await bankStore.GetBankStatementBatchAsync(scope.AccountId, plan.BatchId, ct).ConfigureAwait(false) is { } earlier)
+        {
+            // Staging would end as a refused delivery that competes with the retained statement for its date.
+            return (earlier, null);
+        }
         var run = await SubmitAsync(plan, request.Document.Content, channel, request.ImportedBy, ct).ConfigureAwait(false);
         RequirePublished(run, true);
         var batch = await bankStore.GetBankStatementBatchAsync(scope.AccountId, run.BatchId!.Value, ct).ConfigureAwait(false)

@@ -76,7 +76,9 @@ GBP accounting scope, so it is reported instead of accrued.
 Files and statements state one currency for several amounts in a row (price, cost, value, cash). When
 that currency is a minor unit, nothing proves which amounts are in it, so the row is refused with the
 reason and never converted. This covers holdings, account-activity and lot files, onboarding opening
-balances, trial-balance and journal files, bank feeds and every statement connector. Broker portfolio
+balances, trial-balance and journal files, bank feeds, every statement connector, and the bank lines, balance
+snapshots and margin snapshots recorded on an account. In a provider integration mapping only
+`security.currency` of security reference data keeps pence, as `GBX`. Broker portfolio
 adapters keep the unit as a label (`GBX`, or the stated `ZAr`), and a portfolio stated in a minor unit
 is not captured. Creating or amending a security with `GBp` or `ZAr` is refused with
 `currency_minor_unit`. Stored events are not checked, so they replay to the currency they always had.

@@ -15,7 +15,11 @@ public sealed partial class PostgresFinancialSyncStoreTests
     [FundAccountDatabaseFact]
     public Task ANewerRefusedPenceRevision_StillWithholdsTheClose() => ReissueAsync(refusedRevision: 2, counts: false);
 
-    private async Task ReissueAsync(int refusedRevision, bool counts)
+    [FundAccountDatabaseFact]
+    public Task AnotherFileForThePublishedDateAndRevision_StillWithholdsTheClose() =>
+        ReissueAsync(refusedRevision: 1, counts: false, competitor: true);
+
+    private async Task ReissueAsync(int refusedRevision, bool counts, bool competitor = false)
     {
         var request = await MappedAsync("bank");
         var target = request.Accounts.Single();
@@ -27,7 +31,7 @@ public sealed partial class PostgresFinancialSyncStoreTests
         await cmd.ExecuteNonQueryAsync();
         var account = (await Store().GetAccountAsync(target.AccountId))!;
         var scope = StatementAccountScope.From(account, request.Scope.TenantId, request.Scope.CompanyId);
-        async Task<StatementPublicationRun> Publish(int revision, decimal amount, string unit)
+        async Task<StatementPublicationRun> Publish(int revision, decimal amount, string unit, bool stageOnly = false)
         {
             var bytes = System.Text.Encoding.UTF8.GetBytes($"amount,currency\n{amount},{unit}\n");
             var digest = Sha256Digest.Compute(bytes);
@@ -38,13 +42,15 @@ public sealed partial class PostgresFinancialSyncStoreTests
                 digest, digest, digest, null, null, new(1, 1), [new(1, StatementSourceOutcome.Movement, digest, line, "t2")],
                 amount, 0, line.ClosingBalance);
             var staged = await Store().StageStatementAsync(plan, bytes, "Upload", "operator", default);
-            return await Store().PublishStatementAsync(scope, staged.RunId, staged.Version, "operator", null, default);
+            return stageOnly ? staged : await Store().PublishStatementAsync(scope, staged.RunId, staged.Version, "operator", null, default);
         }
 
         var refused = await Publish(refusedRevision, 250m, "USd");
         refused.FailureCode.Should().Be(StatementSourceCurrency.MinorUnitFailure);
         var reissue = await Publish(1, 2.50m, "USD");
         reissue.Status.Should().Be(StatementPublicationStatus.Published);
+        if (competitor)
+            (await Publish(1, 9.75m, "USD", stageOnly: true)).FailureCode.Should().BeNull("a waiting delivery has no failure code");
         await ExecuteAsync(request, R1);
 
         var activity = await Store().ReadBankActivityAsync(scope, reissue.SourceDigest, Date, Date, reissue.ReceiptId, default);

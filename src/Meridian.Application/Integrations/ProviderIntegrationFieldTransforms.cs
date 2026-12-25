@@ -38,17 +38,27 @@ internal static class ProviderIntegrationFieldTransforms
         List<ValidationIssueDto> issues)
     {
         // Read the stated unit before any transform can upper-case GBp to GBP. One mapped currency covers
-        // amounts mapped separately, so a minor unit is refused and never converted.
-        if (mapping.TargetField.EndsWith("currency", StringComparison.OrdinalIgnoreCase)
-            && !ProviderCurrencyCodes.TryNormalizeMajorUnit(value, out _, out var refusal))
+        // amounts mapped separately, so a minor unit is refused and never converted. A security's own
+        // listing currency covers no amount, so there pence is kept as GBX, as in every Security Master import.
+        if (mapping.TargetField.EndsWith("currency", StringComparison.OrdinalIgnoreCase))
         {
-            issues.Add(new ValidationIssueDto(
-                "currency.minor-unit",
-                ProviderIntegrationIssueSeverityDto.Critical,
-                refusal!,
-                mapping.TargetField,
-                "Have the provider state amounts and currency in the major unit, then import again."));
-            return null;
+            var isListing = mapping.Capability == ProviderCapabilityKindDto.SecurityReferenceData
+                && mapping.TargetField.Equals("security.currency", StringComparison.OrdinalIgnoreCase);
+            string? code, refusal;
+            if (isListing
+                ? !ProviderCurrencyCodes.TryNormalize(value, out code, out refusal)
+                : !ProviderCurrencyCodes.TryNormalizeMajorUnit(value, out code, out refusal))
+            {
+                issues.Add(new ValidationIssueDto(
+                    "currency.minor-unit",
+                    ProviderIntegrationIssueSeverityDto.Critical,
+                    refusal!,
+                    mapping.TargetField,
+                    "Have the provider state amounts and currency in the major unit, then import again."));
+                return null;
+            }
+            if (code == ProviderCurrencyCodes.PenceSterling)
+                return code;
         }
 
         var transformType = mapping.Transform?.Type.Trim();

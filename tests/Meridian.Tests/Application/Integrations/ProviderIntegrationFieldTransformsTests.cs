@@ -52,6 +52,24 @@ public sealed class ProviderIntegrationFieldTransformsTests
         issues.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("GBp", "GBX")]
+    [InlineData("gbx", "GBX")]
+    [InlineData("gbp", "GBP")]
+    [InlineData("ZAr", null)]
+    public void Apply_ListingCurrencyOfASecurity_KeepsPenceAsGbx(string stated, string? expected)
+    {
+        var issues = new List<ValidationIssueDto>();
+        var listing = Currency("uppercase", "security.currency") with { Capability = ProviderCapabilityKindDto.SecurityReferenceData };
+
+        ProviderIntegrationFieldTransforms.Apply(stated, listing, static _ => null, issues).Should().Be(expected);
+
+        issues.Count.Should().Be(expected is null ? 1 : 0);
+        // A price in the same record still has to be stated in pounds.
+        ProviderIntegrationFieldTransforms.Apply("GBX", listing with { TargetField = "price.currency" }, static _ => null, issues)
+            .Should().BeNull();
+    }
+
     private static FieldMappingDto Currency(string? transform, string target) => Mapping() with
     {
         TargetField = target,

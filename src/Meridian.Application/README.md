@@ -299,6 +299,8 @@ reviewed and purged, without deleting owned vault credentials or assigning them 
 Provider integration mappings read a currency field before its transform runs. A minor unit such as
 `GBp` is refused with the critical issue `currency.minor-unit`, so an `uppercase` transform cannot turn
 it into `GBP`. This applies to every template, to OpenAPI-derived mappings, and to dry runs and replay.
+The exception is `security.currency` in security reference data, which covers no amount: there pence is
+kept as `GBX`, and only a minor unit without an accepted code is refused.
 
 Provider integration HTTP transport checks streamed response length against a declared
 `Content-Length` after enforcing its byte cap. Truncated bodies fail instead of becoming successful

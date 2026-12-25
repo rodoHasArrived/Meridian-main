@@ -14,6 +14,8 @@ public interface IStatementPublicationStore
         string actor, string? retryReason, CancellationToken ct);
     Task<IReadOnlyList<StatementPublicationRun>> ListStatementImportsAsync(StatementAccountScope scope,
         int offset, int limit, CancellationToken ct);
+    /// <summary>The delivery retained for this exact command, or null. Nothing is staged.</summary>
+    Task<StatementPublicationRun?> FindStatementAsync(StatementAccountScope scope, string commandKey, CancellationToken ct);
 }
 
 public sealed partial class PostgresFundAccountStore : IStatementPublicationStore
@@ -156,6 +158,21 @@ public sealed partial class PostgresFundAccountStore : IStatementPublicationStor
                 results.Add(ReadStatementRun(reader));
         await tx.CommitAsync(ct).ConfigureAwait(false);
         return results;
+    }
+
+    public async Task<StatementPublicationRun?> FindStatementAsync(StatementAccountScope scope, string commandKey, CancellationToken ct)
+    {
+        await using var db = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var tx = await db.BeginTransactionAsync(ct).ConfigureAwait(false);
+        await RequireStatementAccountAsync(db, tx, scope, false, ct).ConfigureAwait(false);
+        await using var lookup = StatementCommand(db, tx, scope, $"""
+            SELECT {StatementColumns} FROM {Qualified("bank_statement_import")} i
+            LEFT JOIN {Qualified("bank_statement_publication")} p USING(run_id)
+            WHERE i.scope_key=@scope AND i.command_key=@key AND i.account_id=@account
+              AND i.tenant_id=@tenant AND i.company_id=@company
+            """, ("key", commandKey));
+        await using var reader = await lookup.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        return await reader.ReadAsync(ct).ConfigureAwait(false) ? ReadStatementRun(reader) : null;
     }
 
     private async Task StatementEventAsync(NpgsqlConnection db, NpgsqlTransaction tx, StatementAccountScope scope, Guid run,

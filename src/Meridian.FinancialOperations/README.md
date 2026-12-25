@@ -542,6 +542,8 @@ bytes are sent again in the same scope. `StatementSourceDocument.RetainedReplay`
 reading, and it is used only after the retained result is found. No new run is created from it, and
 no bank publication unless the retained run already names its receipt. A comparison that never finished
 is not resumed from it, and the result warns that the amounts may be 100 times too large.
+A bank batch retained before publication receipts existed is returned as it is, without staging a delivery that
+would compete with it for the date.
 A staged or retryable bank delivery is checked against its retained bytes before its first receipt. If a
 currency field states a minor unit of the account currency, it ends as `Conflict` with the failure code
 `MinorCurrencyUnit`. A delivery that already has a receipt keeps it.

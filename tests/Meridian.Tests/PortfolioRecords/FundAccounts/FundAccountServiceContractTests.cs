@@ -1543,6 +1543,29 @@ public abstract class FundAccountServiceContractTests
         run.TotalChecks.Should().Be(0, "rejected lines must not leave a custodian batch header behind");
     }
 
+    protected async Task PenceStatedAsAnAccountAmount_IsRefusedAndNothingIsRetained_Core()
+    {
+        var service = CreateService();
+        var account = await service.CreateAccountAsync(MakeBankRequest() with { BaseCurrency = "GBP" });
+        var batch = Guid.NewGuid();
+        foreach (var unit in new[] { "GBp", "GBX", "ZAr" })
+        {
+            var line = MakeBankLine(batch, account.AccountId, Today(), 250m) with { Currency = unit, ClosingBalance = 250m };
+            var actions = new Func<Task>[]
+            {
+                () => service.IngestBankStatementAsync(new(batch, account.AccountId, Today(), "Bank", null, [line], "tests")),
+                () => service.RecordBalanceSnapshotAsync(new(account.AccountId, Today(), unit, 250m, "manual")),
+                () => service.RecordMarginSnapshotAsync(MakeMarginRequest(account.AccountId) with { Currency = unit, LoanBalance = 250m })
+            };
+            foreach (var act in actions)
+                (await act.Should().ThrowAsync<ArgumentException>()).Which.Message.Should().Contain($"'{unit}'");
+        }
+
+        (await service.GetBankStatementLinesAsync(account.AccountId)).Should().BeEmpty();
+        (await service.GetBalanceHistoryAsync(account.AccountId)).Should().BeEmpty();
+        (await service.GetMarginSnapshotsAsync(account.AccountId)).Should().BeEmpty();
+    }
+
     protected async Task IngestBankStatementAsync_InvalidLineLineageRejectsEntireBatch_Core()
     {
         var service = CreateService();

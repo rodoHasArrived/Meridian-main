@@ -243,6 +243,8 @@ delivery to compare the source digest and receipt with your records.
 
 An earlier import that stopped before it was compared is normally finished when the file is sent again. If the
 file states a minor unit such as pence, it is not finished, because its retained amounts were read as pounds.
+A pence bank file that an earlier version already imported returns its retained statement with a warning that
+the amounts may be 100 times too large. It adds no delivery to the history.
 
 The history endpoint is `GET /api/workstation/data/uploads/bank-statements/{accountId}/publications`.
 It accepts `offset` and `limit` (up to 100). To recover a staged or retryable delivery,
