@@ -81,15 +81,18 @@ export function BookNavBridge({ ledgerBookId, currency, initialFrom = "", initia
   const load = useEntityData<NavMovementBridge>(requested
     ? `${UI_API_ROUTES.LedgerPrivateCapitalNavBridge}?${new URLSearchParams({ ledgerBookId, ...requested })}` : null);
   const bridge = load.data;
+  // An answer belongs to the dates it was asked for, so a changed date takes it away.
+  const change = (set: (value: string) => void) => (value: string) => { set(value); setRequested(null); };
   return <section className="space-y-3" aria-label="Why net assets moved">
     <FormGrid columns={2}>
-      <Field label="From the close of" type="date" value={from} onChange={setFrom} />
-      <Field label="To the close of" type="date" value={to} onChange={setTo} />
+      <Field label="From the close of" type="date" value={from} onChange={change(setFrom)} />
+      <Field label="To the close of" type="date" value={to} onChange={change(setTo)} />
     </FormGrid>
     <Button type="button" variant="outline" disabled={!from || !to || to < from} onClick={() => setRequested({ from, to })}>Explain the movement</Button>
     <OperationError error={load.error} />
     {load.loading ? <p role="status">Reading the ledger…</p> : null}
     {bridge ? <>
+      <p className="text-sm">From the close of {bridge.from} to the close of {bridge.to}.</p>
       <StatusBanner tone={bridge.residual === "0" || Number(bridge.residual) === 0 ? "info" : "warning"}
         title={`Net assets ${show(bridge.openingNetAssets, currency)} to ${show(bridge.closingNetAssets, currency)}`}
         detail={`Capital ${show(bridge.capitalMovement, currency)} · performance ${show(bridge.performance, currency)} · unexplained ${show(bridge.residual, currency)} · ${bridge.journalCount} journals`} />

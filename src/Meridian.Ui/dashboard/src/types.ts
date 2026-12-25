@@ -40,6 +40,7 @@ export type * from "./types/holdings-period-replay";
 export type * from "./types/risk-headroom";
 export type * from "./types/service-objectives";
 export type * from "./types/operations-visibility";
+export type * from "./types/holdings-choices";
 export type * from "./types/holdings-scenario";
 export type * from "./types/sleeve-rebalance";
 export type * from "./types/whole-unit-allocation";

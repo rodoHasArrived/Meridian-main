@@ -37,7 +37,7 @@ public sealed partial class PromotionService
 
         return count is { } tried
             ? new UncountedTrials(string.Create(CultureInfo.InvariantCulture,
-                $"Strategy Builder counted {tried} distinct {(tried == 1 ? "variant" : "variants")} for the definition this run came from. The Sharpe ratio is not adjusted for them here. Treat this count as a minimum: variants tried outside Meridian are not counted."),
+                $"Strategy Builder counted {tried} distinct {(tried == 1 ? "variant" : "variants")} for the definition this run came from. The Sharpe ratio is not adjusted for them here. Treat this count as a minimum: it leaves out variants tried under another saved definition, including one this was copied from, walk-forward training runs, and anything tried before the definition was saved or outside Meridian."),
                 tried > 1)
             : new UncountedTrials(
                 "How many variants Strategy Builder tried for the definition this run came from could not be read, so it is unknown.", true);

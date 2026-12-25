@@ -277,6 +277,8 @@ export interface PlaidLinkTokenRequest {
   countryCodes?: string[] | null;
   institutionId?: string | null;
   institutionName?: string | null;
+  /** Renews this linked bank instead of linking a new one. */
+  updateItemId?: string | null;
 }
 
 export interface PlaidLinkTokenResponse {

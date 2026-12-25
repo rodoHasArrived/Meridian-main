@@ -67,6 +67,59 @@ public sealed partial class PlaidHttpClient : IPlaidClient, IPlaidFinancialRead
             credentials.Environment);
     }
 
+    // Plaid resolves the institution from the access token and refuses products in update mode.
+    public async Task<PlaidLinkTokenResponse> CreateUpdateLinkTokenAsync(
+        PlaidClientCredentials credentials,
+        string accessToken,
+        PlaidLinkTokenRequest request,
+        bool selectAccounts,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(accessToken);
+        ArgumentNullException.ThrowIfNull(request);
+        var response = await PostAsync<LinkTokenCreateResponse>(credentials, "/link/token/create", new
+        {
+            client_id = credentials.ClientId,
+            secret = credentials.Secret,
+            access_token = accessToken,
+            client_name = string.IsNullOrWhiteSpace(request.ClientName) ? "Meridian" : request.ClientName,
+            language = string.IsNullOrWhiteSpace(request.Language) ? "en" : request.Language,
+            country_codes = request.CountryCodes is { Count: > 0 } ? request.CountryCodes : ["US"],
+            user = new { client_user_id = request.UserId },
+            webhook = request.WebhookUrl,
+            update = selectAccounts ? new { account_selection_enabled = true } : null
+        }, ct).ConfigureAwait(false);
+        return new PlaidLinkTokenResponse(response.LinkToken, response.Expiration, response.RequestId, [],
+            request.InstitutionId, request.InstitutionName, credentials.Environment);
+    }
+
+    public async Task<PlaidItemAccessState> GetItemAccessAsync(
+        PlaidClientCredentials credentials,
+        string accessToken,
+        string itemId,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(itemId);
+        var response = await PostAsync<ItemGetResponse>(credentials, "/item/get", AuthenticatedPayload(credentials, accessToken), ct)
+            .ConfigureAwait(false);
+        if (response.Item is not { } item || !string.Equals(item.ItemId, itemId, StringComparison.Ordinal))
+            throw new InvalidDataException("Plaid item response does not match the requested item.");
+        return new PlaidItemAccessState(item.Error is null ? null : item.Error.ErrorCode ?? "UNKNOWN", item.ConsentExpiresAt);
+    }
+
+    public async Task<IReadOnlyList<string>> GetSharedAccountIdsAsync(
+        PlaidClientCredentials credentials,
+        string accessToken,
+        string itemId,
+        CancellationToken ct = default)
+    {
+        var response = await PostAsync<AccountsGetResponse>(credentials, "/accounts/get", AuthenticatedPayload(credentials, accessToken), ct)
+            .ConfigureAwait(false);
+        if (response.Accounts is null || !string.Equals(response.Item?.ItemId, itemId, StringComparison.Ordinal))
+            throw new InvalidDataException("Plaid account response does not match the requested item.");
+        return response.Accounts.Select(static account => account?.AccountId).OfType<string>().ToArray();
+    }
+
     public async Task<PlaidInstitutionSearchResult> SearchInstitutionsAsync(
         PlaidClientCredentials credentials,
         string query,
@@ -180,7 +233,7 @@ public sealed partial class PlaidHttpClient : IPlaidClient, IPlaidFinancialRead
     {
         var response = await PostAsync<TransactionsSyncResponse>(
                 credentials,
-                "/transactions/sync",
+                TransactionsPath,
                 new
                 {
                     client_id = credentials.ClientId,
@@ -374,8 +427,9 @@ public sealed partial class PlaidHttpClient : IPlaidClient, IPlaidFinancialRead
     {
         using var response = await _httpClient.PostAsJsonAsync(BuildUri(credentials, path), payload, JsonOptions, ct)
             .ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode && path == "/transactions/sync")
-            throw await ReadFinancialFailureAsync(response, ct).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode && path is TransactionsPath or "/accounts/balance/get" or "/identity/get"
+            or "/investments/holdings/get" or "/investments/transactions/get")
+            throw await ReadFinancialFailureAsync(response, path == TransactionsPath, ct).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         var result = await response.Content.ReadFromJsonAsync<T>(JsonOptions, ct).ConfigureAwait(false);
         return result ?? throw new InvalidOperationException($"Plaid endpoint '{path}' returned an empty response.");
@@ -462,6 +516,15 @@ public sealed partial class PlaidHttpClient : IPlaidClient, IPlaidFinancialRead
         [property: JsonPropertyName("link_token")] string LinkToken,
         [property: JsonPropertyName("expiration")] DateTimeOffset? Expiration,
         [property: JsonPropertyName("request_id")] string? RequestId);
+
+    private sealed record ItemGetResponse([property: JsonPropertyName("item")] ItemResponse? Item);
+
+    private sealed record ItemResponse(
+        [property: JsonPropertyName("item_id")] string? ItemId,
+        [property: JsonPropertyName("error")] ItemErrorResponse? Error,
+        [property: JsonPropertyName("consent_expiration_time")] DateTimeOffset? ConsentExpiresAt);
+
+    private sealed record ItemErrorResponse([property: JsonPropertyName("error_code")] string? ErrorCode);
 
     private sealed record ItemPublicTokenExchangeResponse(
         [property: JsonPropertyName("access_token")] string AccessToken,

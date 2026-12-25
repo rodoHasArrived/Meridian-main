@@ -132,7 +132,7 @@ export function StrategyBuilderHistoryPanel({ definitionId, evidenceId, recorded
       {!publication && !error ? <p className="text-sm text-muted-foreground">Checking strategy history.</p> : null}
       {error ? <p role="alert" className="text-sm text-danger">{error}</p> : null}
       {publication?.error ? (
-        <Callout tone="warning" title="This backtest cannot be added">
+        <Callout tone="warning" title={published ? "The record has changed" : "This backtest cannot be added"}>
           {publication.error}
           {facts?.reproduction === "Diverged" ? " If you have put the data back as it was, use Run again on its row." : null}
         </Callout>

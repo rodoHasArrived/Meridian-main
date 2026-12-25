@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using FluentAssertions;
 using Meridian.Backtesting;
@@ -54,6 +55,9 @@ public sealed class StrategyBuilderHistoryEndpointsTests : IDisposable
 
     private readonly string _root = Path.Combine(Path.GetTempPath(), "meridian-tests", $"builder-history-{Guid.NewGuid():N}");
     private readonly List<DateOnly> _sessions = Weekdays(new DateOnly(2016, 1, 4), 30);
+
+    /// <summary>Called on the thread that starts each backtest.</summary>
+    private Action<BacktestRequest>? _onBacktest;
 
     public StrategyBuilderHistoryEndpointsTests() => Directory.CreateDirectory(_root);
 
@@ -148,7 +152,7 @@ public sealed class StrategyBuilderHistoryEndpointsTests : IDisposable
         var response = await client.PostAsJsonAsync("/api/workstation/runs/diff", new { baseRunId = left, targetRunId = right });
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         using var diff = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        diff.RootElement.GetProperty("compatibilityLevel").GetString().Should().Be(StrategyRunCompatibilityLevels.EvidenceLimited);
+        diff.RootElement.GetProperty("compatibilityLevel").GetString().Should().Be(StrategyRunCompatibilityLevels.DifferentBasis, "the costs differ");
         diff.RootElement.GetProperty("assumptionChanges").EnumerateArray().Select(change => change.GetProperty("key").GetString())
             .Should().Contain("slippageBasisPoints");
 
@@ -233,6 +237,129 @@ public sealed class StrategyBuilderHistoryEndpointsTests : IDisposable
         (await ReadAsync(await client.PostAsync(HistoryPath(saved, record), null))).Status.Should().Be(StrategyBuilderPublicationStatus.Published);
     }
 
+    [Theory]
+    [InlineData("netPnl", "net pnl 987654.25 recorded")]
+    [InlineData("sharpeRatio", "sharpe ratio 987654.25 recorded")]
+    [InlineData("totalReturn", "total return 987654.25 recorded")]
+    [InlineData("maxDrawdownPercent", "max drawdown percent 987654.25 recorded")]
+    [InlineData("winRate", "win rate 987654.25 recorded")]
+    [InlineData("datasetIdentity", "dataset identity 987654.25 recorded")]
+    public async Task Publish_AfterARetainedFigureWasEdited_IsRefusedAndNamesIt(string field, string named)
+    {
+        await StoreBarsAsync();
+        await using var app = await CreateAppAsync();
+        using var client = app.GetTestClient();
+        var (saved, record) = await RecordAsync(client);
+        // A host upgraded from before the membership index has only the figures to go by.
+        RemoveMembershipIndex();
+        var original = await EditAsync(record, field);
+
+        var refused = await client.PostAsync(HistoryPath(saved, record), null);
+
+        refused.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await ReadAsync(refused)).Error.Should().Contain(named).And.NotContain("stored bars");
+        var after = await ReadAsync(await client.GetAsync(HistoryPath(saved, record)));
+        after.Status.Should().Be(StrategyBuilderPublicationStatus.Blocked);
+        after.Facts!.Reproduction.Should().Be(StrategyBuilderReproductionState.Diverged);
+        var runs = app.Services.GetRequiredService<IStrategyRepository>();
+        (await runs.QueryRunsAsync(new StrategyRunRepositoryQuery())).Should().BeEmpty();
+
+        await File.WriteAllTextAsync(EvidenceFile(record), original);
+        var added = await ReadAsync(await client.PostAsync(HistoryPath(saved, record), null));
+        added.Status.Should().Be(StrategyBuilderPublicationStatus.Published, added.Error);
+        (await runs.GetRunByIdAsync(added.RunId!))!.Metrics!.Metrics.NetPnl.Should().Be(record.Backtest!.Summary.NetPnl);
+    }
+
+    [Fact]
+    public async Task EditedRecord_FailsItsDigest_BeforeAndAfterItIsAdded()
+    {
+        await StoreBarsAsync();
+        await using var app = await CreateAppAsync();
+        using var client = app.GetTestClient();
+        var (saved, record) = await RecordAsync(client);
+        var path = HistoryPath(saved, record);
+
+        var original = await EditAsync(record, "tradingDays");
+        var blocked = await ReadAsync(await client.GetAsync(path));
+        blocked.Status.Should().Be(StrategyBuilderPublicationStatus.Blocked);
+        blocked.Error.Should().Contain("no longer matches the fingerprint");
+        (await client.PostAsync(path, null)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        await File.WriteAllTextAsync(EvidenceFile(record), original);
+        var added = await ReadAsync(await client.PostAsync(path, null));
+        added.Status.Should().Be(StrategyBuilderPublicationStatus.Published, added.Error);
+
+        await EditAsync(record, "fillCount");
+        var changed = await ReadAsync(await client.GetAsync(path));
+        changed.Status.Should().Be(StrategyBuilderPublicationStatus.Published);
+        changed.RunId.Should().Be(added.RunId);
+        changed.Facts.Should().BeNull("an edited record does not state the run's facts");
+        changed.Error.Should().Contain("changed since");
+    }
+
+    [Fact]
+    public async Task Publish_WhileAnotherBacktestIsStillRunning_DoesNotWaitForIt()
+    {
+        await StoreBarsAsync();
+        await using var app = await CreateAppAsync();
+        using var client = app.GetTestClient();
+        var (saved, slow) = await RecordAsync(client, costs: 25m);
+        var (_, quick) = await RecordAsync(client, saved);
+        using var started = new ManualResetEventSlim();
+        using var finish = new ManualResetEventSlim();
+        _onBacktest = request =>
+        {
+            if (request.SlippageBasisPoints == 25m)
+            {
+                started.Set();
+                finish.Wait(TimeSpan.FromSeconds(60));
+            }
+        };
+
+        var waiting = Task.Run(() => client.PostAsync(HistoryPath(saved, slow), null));
+        try
+        {
+            started.Wait(TimeSpan.FromSeconds(30)).Should().BeTrue();
+            var added = await ReadAsync(await client.PostAsync(HistoryPath(saved, quick), null).WaitAsync(TimeSpan.FromSeconds(30)));
+            added.Status.Should().Be(StrategyBuilderPublicationStatus.Published, added.Error);
+            waiting.IsCompleted.Should().BeFalse();
+        }
+        finally
+        {
+            finish.Set();
+        }
+
+        (await ReadAsync(await waiting)).Status.Should().Be(StrategyBuilderPublicationStatus.Published);
+    }
+
+    [Fact]
+    public async Task Publish_TheSameRecordTwiceAtOnce_GivesOneRun()
+    {
+        await StoreBarsAsync();
+        await using var app = await CreateAppAsync();
+        using var client = app.GetTestClient();
+        var (saved, record) = await RecordAsync(client);
+        using var both = new CountdownEvent(2);
+        var overlapped = true;
+        _onBacktest = _ =>
+        {
+            // The second engine of each run (rules off) arrives after both have met.
+            if (!both.IsSet)
+                both.Signal();
+            if (!both.Wait(TimeSpan.FromSeconds(30)))
+                overlapped = false;
+        };
+
+        var answers = await Task.WhenAll(Enumerable.Range(0, 2)
+            .Select(_ => Task.Run(async () => await ReadAsync(await client.PostAsync(HistoryPath(saved, record), null)))));
+
+        overlapped.Should().BeTrue("both requests ran their backtest before either wrote a run");
+        answers.Should().OnlyContain(answer => answer.Status == StrategyBuilderPublicationStatus.Published);
+        answers.Select(answer => answer.RunId).Distinct().Should().ContainSingle();
+        answers.Count(answer => answer.AlreadyPublished).Should().Be(1);
+        (await app.Services.GetRequiredService<IStrategyRepository>().QueryRunsAsync(new StrategyRunRepositoryQuery())).Should().ContainSingle();
+    }
+
     [Fact]
     public async Task ViewerReadsButCannotAdd_AndAnotherTenantFindsNothing()
     {
@@ -247,6 +374,31 @@ public sealed class StrategyBuilderHistoryEndpointsTests : IDisposable
         (await viewer.GetTestClient().PostAsync(path, null)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await stranger.GetTestClient().GetAsync(path)).StatusCode.Should().Be(HttpStatusCode.NotFound);
         (await stranger.GetTestClient().PostAsync(path, null)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    private string EvidenceFile(StrategyBuilderEvidenceRecord record) =>
+        Directory.GetFiles(_root, $"evidence-{record.EvidenceId}.json", SearchOption.AllDirectories).Single();
+
+    private void RemoveMembershipIndex()
+    {
+        foreach (var name in new[] { "membership", ".membership-required" })
+            File.Delete(Directory.GetFiles(_root, name, SearchOption.AllDirectories).Single());
+    }
+
+    /// <summary>Writes a false value into the record's file and returns what the file held.</summary>
+    private async Task<string> EditAsync(StrategyBuilderEvidenceRecord record, string field)
+    {
+        var original = await File.ReadAllTextAsync(EvidenceFile(record));
+        var json = JsonNode.Parse(original)!;
+        var backtest = json["backtest"]!.AsObject();
+        if (field == "datasetIdentity")
+            backtest[field] = "987654.25";
+        else if (field is "fillCount" or "tradingDays")
+            backtest["summary"]![field] = 987654;
+        else
+            backtest["summary"]![field] = 987654.25m;
+        await File.WriteAllTextAsync(EvidenceFile(record), json.ToJsonString());
+        return original;
     }
 
     private static string HistoryPath(StrategyBuilderSavedDefinition saved, StrategyBuilderEvidenceRecord record) =>
@@ -282,8 +434,11 @@ public sealed class StrategyBuilderHistoryEndpointsTests : IDisposable
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Development });
         builder.WebHost.UseTestServer();
         var services = builder.Services;
-        services.AddSingleton<Func<BacktestRequest, BacktestEngine>>(_ => _ =>
-            new BacktestEngine(NullLogger<BacktestEngine>.Instance, new StorageCatalogService(_root, new StorageOptions())));
+        services.AddSingleton<Func<BacktestRequest, BacktestEngine>>(_ => request =>
+        {
+            _onBacktest?.Invoke(request);
+            return new BacktestEngine(NullLogger<BacktestEngine>.Instance, new StorageCatalogService(_root, new StorageOptions()));
+        });
         services.AddMeridianStrategyBuilder(_ => _root);
         services.AddSingleton<IStrategyRepository>(new StrategyRunStore(new FileOperationalCaseHistoryStore(_root)));
         services.AddSingleton<PortfolioReadService>();

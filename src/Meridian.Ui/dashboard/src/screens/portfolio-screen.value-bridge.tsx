@@ -56,7 +56,7 @@ export function BrokerageValueBridgeResult({ bridge, onUseOpeningDate, onUseClos
     ]} />
     <div id={activityId}>
       {opened ? <>
-        {opened.kind === "Remainder" ? <p className="text-muted-foreground">These purchases and sales swapped cash for holdings. They are listed here and are not part of the amount.</p> : null}
+        {opened.kind === "Remainder" ? <p className="text-muted-foreground">These purchases, sales and mergers swapped cash for holdings. They are listed here and are not part of the amount.</p> : null}
         <DenseDataTable<BrokerageValueBridgeEntry> ariaLabel={`Activity for ${opened.label}`} rows={opened.entries} getRowId={entry => entry.transactionId}
           emptyText="None recorded." columns={[
             { id: "posted", label: "Date", rowHeader: true, render: entry => formatTimestamp(entry.postedAt, { timeZone: "UTC" }) },
