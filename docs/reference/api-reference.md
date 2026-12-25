@@ -1648,10 +1648,10 @@ Source: [src/Meridian.Ui.Shared/Endpoints/FirstRunEndpoints.cs](../../src/Meridi
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
 | `/api/workstation/first-run` | GET | `async (HttpContext context, FirstRunExperienceService service, CancellationToken ct) => …` | `Results.Ok`; `Results.Conflict` | — | [L18](../../src/Meridian.Ui.Shared/Endpoints/FirstRunEndpoints.cs#L18) |
-| `/api/workstation/first-run/complete` | POST | `async (HttpContext context, CompleteFirstRunRequestDto request, FirstRunExperienceService service, CancellationToken ct) => …` | `Results.Ok`; `Results.Conflict`; `Results.BadRequest` | — | [L24](../../src/Meridian.Ui.Shared/Endpoints/FirstRunEndpoints.cs#L24) |
-| `/api/workstation/first-run/outcomes/complete` | POST | `async (HttpContext context, CompleteActivationOutcomeRequestDto request, FirstRunExperienceService service, CancellationToken ct) => …` | `Results.Ok`; `Results.Conflict`; `Results.BadRequest` | — | [L31](../../src/Meridian.Ui.Shared/Endpoints/FirstRunEndpoints.cs#L31) |
-| `/api/workstation/desktop/launch` | POST | `(HttpContext context, DesktopLaunchRequest request, [FromServices]DesktopWorkstationLaunchService service) => …` | `Results.NotFound`; `Results.Ok`; `Results.Json` | — | [L38](../../src/Meridian.Ui.Shared/Endpoints/FirstRunEndpoints.cs#L38) |
-| `/api/auth/desktop-launch/{ticket}` | GET | `(HttpContext context, string ticket, [FromServices]DesktopLaunchTicketService service) => …` | `Results.NotFound`; `Results.Ok` | — | [L61](../../src/Meridian.Ui.Shared/Endpoints/FirstRunEndpoints.cs#L61) |
+| `/api/workstation/first-run/complete` | POST | `async (HttpContext context, CompleteFirstRunRequestDto request, FirstRunExperienceService service, CancellationToken ct) => …` | `Results.Ok`; `Results.Conflict`; `Results.BadRequest` | — | [L40](../../src/Meridian.Ui.Shared/Endpoints/FirstRunEndpoints.cs#L40) |
+| `/api/workstation/first-run/outcomes/complete` | POST | `async (HttpContext context, CompleteActivationOutcomeRequestDto request, FirstRunExperienceService service, CancellationToken ct) => …` | `Results.Ok`; `Results.Conflict`; `Results.BadRequest` | — | [L47](../../src/Meridian.Ui.Shared/Endpoints/FirstRunEndpoints.cs#L47) |
+| `/api/workstation/desktop/launch` | POST | `(HttpContext context, DesktopLaunchRequest request, [FromServices]DesktopWorkstationLaunchService service) => …` | `Results.NotFound`; `Results.Ok`; `Results.Json` | — | [L54](../../src/Meridian.Ui.Shared/Endpoints/FirstRunEndpoints.cs#L54) |
+| `/api/auth/desktop-launch/{ticket}` | GET | `(HttpContext context, string ticket, [FromServices]DesktopLaunchTicketService service) => …` | `Results.NotFound`; `Results.Ok` | — | [L77](../../src/Meridian.Ui.Shared/Endpoints/FirstRunEndpoints.cs#L77) |
 
 ### FundAccountEndpoints
 
