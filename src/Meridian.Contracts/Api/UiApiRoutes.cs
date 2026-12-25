@@ -193,6 +193,9 @@ public static class UiApiRoutes
     public const string PlaidItemSync = "/api/plaid/items/{itemId}/sync";
     public const string PlaidWebhook = "/api/plaid/webhook";
     public const string PlaidSandboxTransfer = "/api/plaid/transfers/sandbox";
+    public const string PlaidTransfer = "/api/plaid/transfers/{pendingPaymentId:guid}";
+    public const string PlaidTransferStatusRead = "/api/plaid/transfers/{pendingPaymentId:guid}/status";
+    public const string PlaidTransferResolution = "/api/plaid/transfers/{pendingPaymentId:guid}/resolution";
 
     // Accounting system / external GL provider endpoints
     public const string AccountingSystemProviders = "/api/accounting-system/providers";
@@ -1696,6 +1699,8 @@ public static class UiApiRoutes
 
     // Fund account treasury and brokerage read-side sync endpoints
     public const string FundAccountTreasuryEvidence = "/api/fund-accounts/treasury-evidence";
+    public const string FundAccountExternalLiabilities = "/api/fund-accounts/external-liabilities";
+    public const string FundAccountExternalLiabilityTotals = "/api/fund-accounts/external-liabilities/totals";
     public const string FundAccountBrokerageSyncDiscovery = "/api/fund-accounts/brokerage-sync/discovery";
     public const string FundAccountBrokerageSyncAccounts = "/api/fund-accounts/brokerage-sync/accounts";
     public const string FundAccountBrokerageSyncStatus = "/api/fund-accounts/{accountId}/brokerage-sync/status";

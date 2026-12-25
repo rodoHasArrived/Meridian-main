@@ -688,7 +688,9 @@ certificate, the promotion decision and a hash-chained shadow audit entry. `IBoo
 answers whether a ledger book may act as the book of record; a shadow or withdrawn-trial book may
 not. `InitiatePaymentRequest.LedgerBookId` binds a payment intent to a book (the server-bound tenant and
 company are JSON-ignored), and `PendingPaymentDto` carries `TenantId`, `CompanyId` and `LedgerBookId` so
-approval can consult the guard. `StatementRunCreateDto.ResolvedAccountingScope` is likewise server-only. New fields on `OnboardingDtos.cs` are omitted from JSON when unset so retained hashes still verify.
+approval can consult the guard. `InitiatePaymentRequest.Direction` and `ExternalBankAccountId` are
+supplied together or not at all and are retained unchanged on `PendingPaymentDto`; a bank transfer
+is refused for an approved payment that lacks them or differs from them. `StatementRunCreateDto.ResolvedAccountingScope` is likewise server-only. New fields on `OnboardingDtos.cs` are omitted from JSON when unset so retained hashes still verify.
 `OnboardingComparisonDto.OpeningKinds` scopes an opening import to the kinds it supplies, and the opening
 report carries per-source summaries (`OnboardingOpeningSourceSummaryDto`), each line's source, and the
 required kinds still uncovered.
