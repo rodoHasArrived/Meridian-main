@@ -17794,6 +17794,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.BankTransferCounterpart"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Reconciliation.BrokerStatementCashInvestigationDto"
     },
     {
@@ -23861,6 +23867,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.CrossFundReportingConsolidationScopeDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.CrossFundStrategyRunTotalsDto"
     },
     {
       "kind": "contract-set-member",
@@ -64023,6 +64035,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.BankJournalProposal",
+      "target": "contract:Meridian.Contracts.Reconciliation.BankTransferCounterpart"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Reconciliation.BankReconciliationReview",
       "target": "contract:Meridian.Contracts.Reconciliation.BankMovementCategoryCount"
     },
@@ -68795,6 +68813,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.CrossFundReportingConsolidationDto",
       "target": "contract:Meridian.Contracts.Workstation.CrossFundReportingConsolidationScopeDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.CrossFundReportingConsolidationDto",
+      "target": "contract:Meridian.Contracts.Workstation.CrossFundStrategyRunTotalsDto"
     },
     {
       "kind": "contract-reference",
@@ -109880,6 +109904,12 @@
       "label": "Meridian.Contracts.Reconciliation.BankReconciliationReview"
     },
     {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Reconciliation.BankTransferCounterpart",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.BankTransferCounterpart"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.Reconciliation.BrokerStatementCashInvestigationDto",
       "kind": "contract-type",
@@ -115950,6 +115980,12 @@
       "id": "contract:Meridian.Contracts.Workstation.CrossFundReportingConsolidationScopeDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.CrossFundReportingConsolidationScopeDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.CrossFundStrategyRunTotalsDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.CrossFundStrategyRunTotalsDto"
     },
     {
       "classification": "dto",

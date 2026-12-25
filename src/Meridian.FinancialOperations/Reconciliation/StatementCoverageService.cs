@@ -48,12 +48,31 @@ public sealed class StatementCoverageService(
     private Task<StatementAccountingScope?> AuthorizeAsync(CoveragePeriod period, ExpectedSource source, bool retained, CancellationToken ct)
         => authorizeScope(period, source, retained, ct);
 
+    // A rolling schedule leaves each period once it has settled, so it still stands for the periods
+    // before the one it now holds, whether or not it still rolls. It is returned as it was for the coverage period, which makes a
+    // backfill fetch that period.
     private async Task<StatementFetchSchedule?> ScheduleAsync(CoveragePeriod period, ExpectedSource source, CancellationToken ct)
-        => source.ScheduleId == null ? null : (await schedules.ListAsync(ct)).SingleOrDefault(s =>
+    {
+        if (source.ScheduleId == null)
+            return null;
+        var schedule = (await schedules.ListAsync(ct)).SingleOrDefault(s =>
             s.ScheduleId == source.ScheduleId && s.TenantId == period.TenantId && s.CompanyId == period.CompanyId
-            && s.AccountingScope == period.Scope && Guid.TryParse(s.FundAccountId, out var id) && id == source.AccountId
+            && Guid.TryParse(s.FundAccountId, out var id) && id == source.AccountId
             && Same(s.ExternalAccountId, source.ExternalAccountId) && Same(s.SourceInstitution, source.Institution)
-            && s.PeriodStart == period.PeriodStart && s.PeriodEnd == period.Scope.AsOfDate);
+            && ((s.AccountingScope == period.Scope && s.PeriodStart == period.PeriodStart && s.PeriodEnd == period.Scope.AsOfDate)
+                || HasRolledPast(s, period)));
+        return schedule is null ? null : schedule with
+        {
+            PeriodStart = period.PeriodStart,
+            PeriodEnd = period.Scope.AsOfDate,
+            AccountingScope = period.Scope
+        };
+    }
+
+    private static bool HasRolledPast(StatementFetchSchedule schedule, CoveragePeriod period)
+        => schedule.RolledFrom <= period.PeriodStart && schedule.PeriodStart > period.Scope.AsOfDate
+            && schedule.AccountingScope is { } scope && scope.FundProfileId == period.Scope.FundProfileId
+            && scope.LedgerBookId == period.Scope.LedgerBookId;
 
     public async Task<CoverageSnapshot?> ReadAsync(CloseReadinessScopeDto scope, string? tenant, string? company, CancellationToken ct)
     {

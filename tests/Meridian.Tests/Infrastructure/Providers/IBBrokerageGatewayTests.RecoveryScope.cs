@@ -122,6 +122,32 @@ public sealed partial class IBBrokerageGatewayTests
         connection.IsExecutionStreamHealthy.Should().BeFalse();
     }
 
+    // Orders on a verified paper session continue when the connection settings cannot be read, so only
+    // the accounts IB reports may establish it.
+    [Theory]
+    [InlineData(true, "DU123456", true)]
+    [InlineData(true, "DU123456,DU654321", true)]
+    [InlineData(true, null, false)]              // configured as paper, but IB reported no account
+    [InlineData(true, "U123456", false)]         // configured as paper, but the login is live
+    [InlineData(true, "DU123456,U654321", false)]
+    [InlineData(true, "DF123456", false)]        // an account form this gateway does not recognize
+    [InlineData(false, "DU123456", false)]       // the login contradicts the configuration
+    [InlineData(false, "U123456", false)]
+    public async Task IsVerifiedPaperSession_NeedsOnlyPaperAccountsReportedByTheConnectedSession(
+        bool configuredPaper, string? managedAccounts, bool verified)
+    {
+        var client = new FakeIbBrokerageClient { OnRequestNextValidId = c => c.RaiseNextValidId(9001), ManagedAccounts = managedAccounts };
+        await using var sut = CreateSut(client, configuredPaper);
+        var connection = Connection(sut);
+        connection.IsVerifiedPaperSession.Should().BeFalse("configuration alone is not a verified login");
+
+        await sut.ConnectAsync();
+        connection.IsVerifiedPaperSession.Should().Be(verified);
+
+        client.RaiseConnectionLost();
+        connection.IsVerifiedPaperSession.Should().BeFalse("a dropped session's accounts are no longer verified");
+    }
+
     [Theory]
     [InlineData(null)]        // the broker never verified an account for this login
     [InlineData("DU654321")]  // the order belongs to an account outside the verified login

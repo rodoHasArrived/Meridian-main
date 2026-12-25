@@ -17,14 +17,25 @@ public sealed record BankJournalReview(BankJournalProposal? Proposal, string? Bl
 }
 
 /// <summary>Eligibility and exact double-entry terms for one verified missing bank movement.</summary>
-public static class BankJournalProposalPolicy
+public static partial class BankJournalProposalPolicy
 {
     private const string Stale = "The retained comparison is incomplete or has changed. Resume the bank statement report and review its latest cases.";
-    private const string NotEligible = "A single missing ledger movement with a confirmed bank transaction ID and a supported fee or interest type is required.";
+    private const string NotEligible = "A single missing ledger movement with a confirmed bank transaction ID and a supported fee, interest or transfer type is required.";
 
     public static BankJournalReview Evaluate(ReconciliationBreakQueueItem item, StatementRunWorkflowResult result,
         AccountingConfigurationWorkspaceDto chart)
     {
+        if (Verify(item, result, out var signed) is { } blocked)
+            return BankJournalReview.Block(blocked);
+        if (IsTransfer(item))
+            return BankJournalReview.Block(NotEligible);
+        return Build(item, item.StatementEvidence!, result.BankEvidenceDigest!, signed, chart) with { ExternalAccountId = result.Import.ExternalAccountId };
+    }
+
+    /// <summary>Why this case is not one current, bank-confirmed movement missing from the ledger, or null when it is.</summary>
+    private static string? Verify(ReconciliationBreakQueueItem item, StatementRunWorkflowResult result, out decimal signed)
+    {
+        signed = default;
         if (item.StatementEvidence is not { Match.BankActivity: not null } evidence ||
             string.IsNullOrWhiteSpace(item.TenantId) || string.IsNullOrWhiteSpace(item.CompanyId) ||
             string.IsNullOrWhiteSpace(item.SourceBreakId) || item.SourceType != "statement" ||
@@ -36,24 +47,25 @@ public static class BankJournalProposalPolicy
                 lineage.Regrouping is not null) ||
             (item.EvidenceLinks ?? []).Any(link => link.StartsWith("ledger-event:", StringComparison.OrdinalIgnoreCase)) ||
             evidence.Match is not { Tier: "Unmatched", LedgerAllocations.Count: 0, BankActivity.Status: "Confirmed" })
-            return BankJournalReview.Block(NotEligible);
+            return NotEligible;
         if (result.Import.AccountingScope is not { } scope || !IsCurrent(item, evidence, result, scope))
-            return BankJournalReview.Block(Stale);
+            return Stale;
         var import = result.Import;
-        if (!IsSupported(evidence.Match, out var signed) ||
-            item.Variance != 0 && Math.Abs(item.Variance) != Math.Abs(signed))
-            return BankJournalReview.Block(NotEligible);
+        if (!IsSupported(evidence.Match, out var amount) ||
+            item.Variance != 0 && Math.Abs(item.Variance) != Math.Abs(amount))
+            return NotEligible;
 
         var allocation = evidence.Match.SourceAllocations[0];
         DateOnly?[] dates = [allocation.RecordDate, allocation.SettlementDate, evidence.Match.BankActivity.Feed[0].BookingDate];
         if (allocation.RecordDate < import.StatementPeriodStart || allocation.RecordDate > import.StatementPeriodEnd ||
             result.CaseMatchEvidence!.Values.SelectMany(m => m.LedgerAllocations).Any(other =>
                 string.Equals(other.ExternalTransactionId, allocation.ExternalTransactionId, StringComparison.OrdinalIgnoreCase) ||
-                other.TransactionType is not null && other.Currency == allocation.Currency && Equal(other.Amount, signed) &&
+                other.TransactionType is not null && other.Currency == allocation.Currency && Equal(other.Amount, amount) &&
                 (dates.Contains(other.RecordDate) || dates.Contains(other.SettlementDate))))
-            return BankJournalReview.Block("Review the statement dates and possible competing ledger entries before recording cash.");
+            return "Review the statement dates and possible competing ledger entries before recording cash.";
 
-        return Build(item, evidence, result.BankEvidenceDigest!, signed, chart) with { ExternalAccountId = import.ExternalAccountId };
+        signed = amount;
+        return null;
     }
 
     private static bool IsCurrent(ReconciliationBreakQueueItem item, RetainedStatementCaseEvidence evidence,
@@ -85,7 +97,7 @@ public static class BankJournalProposalPolicy
                 {
                     Status: "Confirmed",
                     Rule: "bank-transaction-id-v1", CandidateCount: 1, StatementLineIds: [var lineId],
-                    Classifications: [{ ReviewRequired: false } movement], Feed: [var booked], LedgerEntryIds.Count: 0
+                    Classifications: [var movement], Feed: [var booked], LedgerEntryIds.Count: 0
                 } bank
             } ||
             string.IsNullOrWhiteSpace(source.ExternalTransactionId) || string.IsNullOrWhiteSpace(source.TransactionType) ||
@@ -97,7 +109,9 @@ public static class BankJournalProposalPolicy
             !TryAmount(movement.Amount, out signed) || signed == 0 || !Equal(source.Amount, signed) ||
             !Equal(bank.StatementTotal, signed) || !Equal(bank.FeedTotal, signed) || !Equal(booked.Amount, signed) || !Equal(bank.Residual, 0))
             return false;
-        return (movement.Category, movement.Rule, Math.Sign(signed)) is
+        // The classifier always asks for review of a transfer. The other account's own statement is that review.
+        return (movement.ReviewRequired, movement.Category, movement.Rule) is (true, "Transfer", "bank-class-transfer-v1") ||
+            !movement.ReviewRequired && (movement.Category, movement.Rule, Math.Sign(signed)) is
             ("Bank fee", "bank-class-fee-v1", -1) or ("Interest expense", "bank-class-interest-v1", -1) or
             ("Interest income", "bank-class-interest-v1", 1);
     }
@@ -112,26 +126,15 @@ public static class BankJournalProposalPolicy
     {
         var bank = evidence.Match.BankActivity!;
         var movement = bank.Classifications![0];
-        var books = chart.LedgerBooks.Where(b => b.LedgerBookId == item.LedgerBookId).ToArray();
-        if (chart.Status != AccountingConfigurationStatusDto.Active || chart.FundProfileId != item.FundProfileId ||
-            chart.ValidationIssues.Any(i => i.Severity == AccountingConfigurationValidationSeverityDto.Critical) ||
-            chart.TenantId != item.TenantId || chart.CompanyId != item.CompanyId || chart.LedgerBookId != item.LedgerBookId ||
-            string.IsNullOrWhiteSpace(chart.ConfigurationVersion) || books is not [{ AccountingBasis: AccountingBasisKindDto.Primary } book] ||
-            book.FundProfileId != item.FundProfileId || book.BaseCurrency != bank.Currency)
-            return BankJournalReview.Block("An active primary book and chart in the statement currency are required. Review FX separately.");
+        if (VerifyChart(item, bank.Currency, chart, out var book) is { } blocked)
+            return BankJournalReview.Block(blocked);
 
-        var nodes = chart.ChartOfAccounts.Where(n => !n.IsArchived && n.IntercompanyRole is null &&
-            !string.IsNullOrWhiteSpace(n.Path) && !string.IsNullOrWhiteSpace(n.NodeId)).ToArray();
-        var cash = nodes.Where(n => n.AccountType.Equals("Asset", StringComparison.OrdinalIgnoreCase) &&
-            (n.AccountName == "Cash" || n.AccountName == $"Cash ({bank.Currency})") &&
-            (string.IsNullOrWhiteSpace(n.Symbol) || n.Symbol == bank.Currency) &&
-            (string.IsNullOrWhiteSpace(n.FinancialAccountId) || Guid.TryParse(n.FinancialAccountId, out var id) && id == bank.AccountId)).ToArray();
+        var nodes = ActiveNodes(chart);
+        var cash = CashNodes(nodes, bank);
         var offsets = nodes.Where(n => string.IsNullOrWhiteSpace(n.FinancialAccountId) && string.IsNullOrWhiteSpace(n.Symbol) &&
             (signed > 0 ? n.AccountType.ToUpperInvariant() is "REVENUE" or "INCOME" : n.AccountType.Equals("Expense", StringComparison.OrdinalIgnoreCase)))
             .OrderBy(n => n.Path, StringComparer.Ordinal).ToArray();
-        if (cash.Length != 1 || offsets.Length == 0 ||
-            nodes.Select(n => n.NodeId).Distinct(StringComparer.OrdinalIgnoreCase).Count() != nodes.Length ||
-            chart.ChartOfAccounts.Select(n => n.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count() != chart.ChartOfAccounts.Count)
+        if (cash.Length != 1 || offsets.Length == 0 || !HasUniqueNodes(chart, nodes))
             return BankJournalReview.Block("Review the chart for one unambiguous cash account and eligible offset accounts.");
 
         var fingerprint = Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(new
@@ -162,4 +165,31 @@ public static class BankJournalProposalPolicy
             signed > 0 ? AccountingTemplateLineSideDto.Debit : AccountingTemplateLineSideDto.Credit,
             cash[0].Path, offsets.Select(n => n.Path).ToArray(), chart.ConfigurationVersion), null);
     }
+
+    private static string? VerifyChart(ReconciliationBreakQueueItem item, string currency, AccountingConfigurationWorkspaceDto chart,
+        out LedgerBookDto book)
+    {
+        var books = chart.LedgerBooks.Where(b => b.LedgerBookId == item.LedgerBookId).ToArray();
+        book = books.Length == 1 ? books[0] : null!;
+        return chart.Status != AccountingConfigurationStatusDto.Active || chart.FundProfileId != item.FundProfileId ||
+            chart.ValidationIssues.Any(i => i.Severity == AccountingConfigurationValidationSeverityDto.Critical) ||
+            chart.TenantId != item.TenantId || chart.CompanyId != item.CompanyId || chart.LedgerBookId != item.LedgerBookId ||
+            string.IsNullOrWhiteSpace(chart.ConfigurationVersion) || book is not { AccountingBasis: AccountingBasisKindDto.Primary } ||
+            book.FundProfileId != item.FundProfileId || book.BaseCurrency != currency
+            ? "An active primary book and chart in the statement currency are required. Review FX separately." : null;
+    }
+
+    private static ChartOfAccountsNodeDto[] ActiveNodes(AccountingConfigurationWorkspaceDto chart) =>
+        chart.ChartOfAccounts.Where(n => !n.IsArchived && n.IntercompanyRole is null &&
+            !string.IsNullOrWhiteSpace(n.Path) && !string.IsNullOrWhiteSpace(n.NodeId)).ToArray();
+
+    private static ChartOfAccountsNodeDto[] CashNodes(ChartOfAccountsNodeDto[] nodes, BankActivityMatchEvidence bank) =>
+        nodes.Where(n => n.AccountType.Equals("Asset", StringComparison.OrdinalIgnoreCase) &&
+            (n.AccountName == "Cash" || n.AccountName == $"Cash ({bank.Currency})") &&
+            (string.IsNullOrWhiteSpace(n.Symbol) || n.Symbol == bank.Currency) &&
+            (string.IsNullOrWhiteSpace(n.FinancialAccountId) || Guid.TryParse(n.FinancialAccountId, out var id) && id == bank.AccountId)).ToArray();
+
+    private static bool HasUniqueNodes(AccountingConfigurationWorkspaceDto chart, ChartOfAccountsNodeDto[] nodes) =>
+        nodes.Select(n => n.NodeId).Distinct(StringComparer.OrdinalIgnoreCase).Count() == nodes.Length &&
+        chart.ChartOfAccounts.Select(n => n.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count() == chart.ChartOfAccounts.Count;
 }
