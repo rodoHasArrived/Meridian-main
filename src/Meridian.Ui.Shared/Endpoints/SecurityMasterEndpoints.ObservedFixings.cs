@@ -65,6 +65,8 @@ public static partial class SecurityMasterEndpoints
                     ?? throw new InvalidOperationException("The observed fixing connection is unavailable. Configure the source and reload observations.");
                 if (string.Equals(provider.Name, "fred", StringComparison.OrdinalIgnoreCase))
                     throw new InvalidOperationException("FRED date-only economic observations do not establish contractual fixing authority. Use the authoritative publisher or a separately governed fixing source.");
+                if (Meridian.Contracts.ReferenceRates.RateFixingAuthority.RecordingRefusal(provider) is { } refusal)
+                    throw new InvalidOperationException(refusal);
                 var observations = await ReadRateEvidenceAsync(provider, claim.SeriesId, claim.ObservationDate, claim.ObservationDate, ct).ConfigureAwait(false);
                 var matches = observations.Where(candidate => candidate.Value == claim.Value && candidate.Unit == claim.Unit &&
                     candidate.Kind == SecurityRateObservationKind.ObservedFixing && candidate.ObservationDate == claim.ObservationDate &&
