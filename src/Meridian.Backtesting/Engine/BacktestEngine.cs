@@ -94,6 +94,9 @@ public sealed partial class BacktestEngine(
         request.OrderBookReplay?.Validate();
         if (request.ValidateWarmup() is { Count: > 0 } warmupProblems)
             throw new ArgumentException(string.Join(" ", warmupProblems), nameof(request));
+        // The fill rules decline to price a negative multiplier, which would silently fill nothing.
+        if (request.SlippageVolatilityMultiplier < 0m)
+            throw new ArgumentOutOfRangeException(nameof(request), "The slippage volatility multiplier cannot be negative.");
         if (!Enum.IsDefined(request.CorporateActionMode))
             throw new ArgumentOutOfRangeException(nameof(request), "Unknown corporate-action mode.");
         var rawCanonical = request.CorporateActionMode == BacktestCorporateActionMode.RawPricesWithCanonicalEvents;
@@ -344,7 +347,7 @@ public sealed partial class BacktestEngine(
             commissionModel,
             queueAheadFraction: request.OrderBookQueueAheadFraction)
         { TickHistory = tickSizes };
-        var barFillModel = new BarMidpointFillModel(commissionModel, request.SlippageBasisPoints, spreadAware: true, maxParticipationRate: request.MaxParticipationRate, conservatism: request.FillConservatism) { TickHistory = tickSizes };
+        var barFillModel = new BarMidpointFillModel(commissionModel, request.SlippageBasisPoints, spreadAware: true, volatilityMultiplier: request.SlippageVolatilityMultiplier, maxParticipationRate: request.MaxParticipationRate, conservatism: request.FillConservatism) { TickHistory = tickSizes };
         var marketImpactFillModel = new MarketImpactFillModel(
             commissionModel,
             request.MarketImpactCoefficient,
@@ -353,6 +356,7 @@ public sealed partial class BacktestEngine(
             conservatism: request.FillConservatism)
         { TickHistory = tickSizes };
         var participation = new BarParticipationTally();
+        var slippage = new SlippageTally();
 
         var pendingOrders = new List<Order>();
         var allSnapshots = new List<PortfolioSnapshot>();
@@ -519,7 +523,7 @@ public sealed partial class BacktestEngine(
             pendingOrders.AddRange(newOrders);
 
             // Try to fill pending orders against current event
-            ProcessPendingOrders(pendingOrders, evt, orderBookFillModel, barFillModel, marketImpactFillModel, commissionModel, portfolio, strategy, ctx, allFills, logger, rollingState, dayAttempts, depth, request.DefaultExecutionModel, request.FillTiming, request.MaxParticipationRate, request.OrderBookReplay, participation);
+            ProcessPendingOrders(pendingOrders, evt, orderBookFillModel, barFillModel, marketImpactFillModel, commissionModel, portfolio, strategy, ctx, allFills, logger, rollingState, dayAttempts, depth, request.DefaultExecutionModel, request.FillTiming, request.MaxParticipationRate, request.OrderBookReplay, participation, slippage);
 
             // A cancellation requested while this event was being dispatched was decided on
             // seeing the event, so it cannot pre-empt the fills the event itself produced: an
@@ -568,7 +572,8 @@ public sealed partial class BacktestEngine(
             eventsProcessed, metrics.FinalEquity, metrics.NetPnl, sw.ElapsedMilliseconds);
 
         var tradeTickets = BuildTradeTickets(allCashFlows);
-        var tcaReport = PostSimulationTcaReporter.Generate(request, allFills);
+        var effectiveSlippage = slippage.Summarize(request, allFills.Count);
+        var tcaReport = PostSimulationTcaReporter.Generate(request, allFills, effectiveSlippage);
         var biasDisclosure = BuildBiasDisclosure(
             request,
             corporateActionsApplied: !rawCanonical && request.AdjustForCorporateActions && corporateActionAdjustment is not null,
@@ -578,7 +583,8 @@ public sealed partial class BacktestEngine(
             storedCorporateActionsApplied: portfolioActionAccounting,
             snapshots: allSnapshots,
             participation: participation.Summarize(BacktestDefaults.ParticipationDisclosureThreshold),
-            warmup: warmup);
+            warmup: warmup,
+            slippage: effectiveSlippage);
         var ledgerIntegrityBreaks = portfolio.LedgerIntegrityBreaks;
         if (ledgerIntegrityBreaks.Count > 0)
         {
@@ -1065,7 +1071,8 @@ public sealed partial class BacktestEngine(
         FillTiming fillTiming,
         decimal maxParticipationRate,
         OrderBookReplayPolicy? bookPolicy,
-        BarParticipationTally participation)
+        BarParticipationTally participation,
+        SlippageTally slippage)
     {
         if (pendingOrders.Count == 0)
             return;
@@ -1161,6 +1168,7 @@ public sealed partial class BacktestEngine(
 
                 ContingentOrderManager.ReconcileOcoSiblings(pendingOrders, order, fill);
                 allFills.Add(fill);
+                slippage.Record(fill, result.SlippageBasisPoints);
                 if (evt.Payload is HistoricalBar tradedBar && model is not OrderBookFillModel)
                     participation.Record(tradedBar, evt.Timestamp, fill.FilledQuantity);
                 acceptedFilledQuantity += fill.FilledQuantity;
@@ -1408,6 +1416,29 @@ public sealed partial class BacktestEngine(
         return new BiasDisclosureItem("liquidity", severity, title, cap + figures);
     }
 
+    /// <summary>
+    /// States the slippage the request asked for, how bar fills scale it, and the average the run's
+    /// market executions were charged, so the stated figure is not mistaken for the cost (backtesting-012).
+    /// </summary>
+    internal static BiasDisclosureItem SlippageDisclosure(TcaEffectiveSlippage slippage)
+    {
+        var scaled = slippage is { StatedBasisPoints: not 0m, VolatilityMultiplier: not 0m };
+        var stated = string.Create(CultureInfo.InvariantCulture, $"The request states {slippage.StatedBasisPoints:0.##} bp of slippage. ")
+            + (scaled
+                ? string.Create(CultureInfo.InvariantCulture,
+                    $"Bar-midpoint fills scale it by 1 + bar range / price x {slippage.VolatilityMultiplier:0.####}, so a bar with a 2% range is charged {slippage.StatedBasisPoints * (1m + 0.02m * slippage.VolatilityMultiplier):0.##} bp.")
+                : "It is charged as stated, whatever the bar's range.");
+        var charged = slippage.AverageBasisPoints is { } average
+            ? string.Create(CultureInfo.InvariantCulture,
+                $" The run's {slippage.MarketFills} market fill(s) were charged {average:0.##} bp on average, weighted by traded value and before tick rounding and market impact.")
+            : " No fill was charged slippage.";
+        var others = slippage.OtherFills > 0
+            ? string.Create(CultureInfo.InvariantCulture, $" {slippage.OtherFills} other fill(s) (limit, order-book or forced liquidation) carry none.")
+            : string.Empty;
+        return new BiasDisclosureItem("slippage", BiasSeverity.Info,
+            scaled ? "Slippage scaled by bar range" : "Slippage charged as stated", stated + charged + others);
+    }
+
     private static BiasDisclosureReport BuildBiasDisclosure(
         BacktestRequest request,
         bool corporateActionsApplied,
@@ -1417,7 +1448,8 @@ public sealed partial class BacktestEngine(
         bool storedCorporateActionsApplied = false,
         IReadOnlyList<PortfolioSnapshot>? snapshots = null,
         BarParticipationSummary? participation = null,
-        WarmupReplay? warmup = null)
+        WarmupReplay? warmup = null,
+        TcaEffectiveSlippage? slippage = null)
     {
         var items = new List<BiasDisclosureItem>();
         var universeIsExplicit = request.Symbols is { Count: > 0 };
@@ -1440,6 +1472,7 @@ public sealed partial class BacktestEngine(
                 "Limit orders require the bar to trade through the limit (a bare touch does not fill) and stop fills are anchored to the worse of the stop and the open, so simulated executions cannot beat prices achievable live."));
 
         items.Add(LiquidityDisclosure(request.MaxParticipationRate, participation));
+        items.Add(SlippageDisclosure(slippage ?? new SlippageTally().Summarize(request, 0)));
         if (request.WarmupFrom is { } warmupFrom)
             items.Add(WarmupReplay.Disclosure(warmupFrom, request.From, warmup));
 

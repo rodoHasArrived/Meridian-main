@@ -128,4 +128,10 @@ public static class BacktestDefaults
 
     /// <summary>Seed of <see cref="IBacktestContext.Random"/> when a request sets none.</summary>
     public const int RandomSeed = 20_240_117;
+
+    /// <summary>
+    /// Default <see cref="BacktestRequest.SlippageVolatilityMultiplier"/>: an empirical calibration
+    /// under which a 2% bar range doubles the stated slippage.
+    /// </summary>
+    public const decimal SlippageVolatilityMultiplier = 50m;
 }
