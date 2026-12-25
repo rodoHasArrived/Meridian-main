@@ -289,6 +289,9 @@ public sealed record ProviderConnectionCapabilityReportDto(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<ProviderConnectionAccountDto>? Accounts { get; init; }
 
+    /// <summary>Whether anything is routed to the connection. Null for a manifest connection, which the router never selects.</summary>
+    public ProviderConnectionRoutingDto? Routing { get; init; }
+
     /// <summary>For a manifest connection, the routed connection an operator linked it to; null when there is none.</summary>
     public string? RoutingConnectionId { get; init; }
 
@@ -357,7 +360,24 @@ public sealed record ProviderConnectionCapabilityRowDto(
     bool RequiresExplicitBinding,
     bool RequiresProductionReady,
     bool PolicyIsDefault,
-    string? DeclaredBy = null);
+    string? DeclaredBy = null)
+{
+    /// <summary>True when connection setup may add the missing binding for this capability.</summary>
+    public bool CanBind { get; init; }
+
+    /// <summary>For a capability with no binding, what adding one would do, or why setup does not offer it. Null otherwise.</summary>
+    public string? BindNote { get; init; }
+}
+
+/// <summary>
+/// Whether the router can select a saved connection. A connection is saved without a binding, so it can
+/// be tested and complete while nothing is ever routed to it.
+/// </summary>
+/// <param name="State">Bound, BackupOnly, Blocked, NotRouted, NothingToRoute or Disabled.</param>
+public sealed record ProviderConnectionRoutingDto(string State, string Summary);
+
+/// <summary>Adds a binding for each named capability of one connection.</summary>
+public sealed record BindProviderConnectionCapabilitiesRequest(IReadOnlyList<string> Capabilities);
 
 /// <summary>
 /// One connection's configuration set beside what the institution last reported about the accounts

@@ -266,6 +266,9 @@ public sealed class PersistentDedupLedgerTests : IAsyncLifetime
         // twenty appended lines describing ten identities.
         foreach (var evt in events)
             (await _firstLedger.IsDuplicateAsync(evt)).Should().BeFalse();
+        // These appends start a compaction of their own. A commit that lands while it still runs starts no
+        // second one, so let it finish first.
+        await _firstLedger.AutomaticCompaction;
         var reservations = new List<DedupReservation>();
         foreach (var evt in events)
         {
@@ -303,6 +306,9 @@ public sealed class PersistentDedupLedgerTests : IAsyncLifetime
         await _firstLedger.InitializeAsync();
         foreach (var evt in events)
             (await _firstLedger.IsDuplicateAsync(evt)).Should().BeFalse();
+        // These appends start a compaction of their own. A commit that lands while it still runs starts no
+        // second one, so let it finish first.
+        await _firstLedger.AutomaticCompaction;
 
         var reservations = new List<DedupReservation>();
         foreach (var evt in events)
@@ -452,6 +458,9 @@ public sealed class PersistentDedupLedgerTests : IAsyncLifetime
         var events = Enumerable.Range(1, identities).Select(i => CreateTradeEvent("AAPL", i)).ToArray();
         foreach (var evt in events)
             (await _firstLedger.IsDuplicateAsync(evt)).Should().BeFalse();
+        // These appends start a compaction of their own. A commit that lands while it still runs starts no
+        // second one, so let it finish first.
+        await _firstLedger.AutomaticCompaction;
         var reservations = new List<DedupReservation>();
         foreach (var evt in events)
             reservations.Add((await _firstLedger.TryReserveAsync(evt, DedupLookupScope.WalRecovery)).Reservation);

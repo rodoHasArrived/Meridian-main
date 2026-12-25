@@ -69,6 +69,31 @@ public static class ProviderCredentialOwnershipEndpoints
             .WithDescription("States, corrects or clears the institution label on one owned connection. Nothing else on the connection changes.")
             .Produces<ProviderConnectionDto>(StatusCodes.Status200OK);
 
+        // Adds the binding a saved connection lacks. The service refuses order capabilities and anything
+        // that would replace the host's default source.
+        group.MapPost("/{connectionId}/bindings", (string connectionId, BindProviderConnectionCapabilitiesRequest request, HttpContext context,
+            [FromServices] ProviderConnectionCapabilityService service) => ExecuteAsync(context, async (tenant, actor) =>
+            {
+                try
+                {
+                    return await service.BindForTenantAsync(connectionId, tenant, request.Capabilities ?? [], actor, context.RequestAborted)
+                        .ConfigureAwait(false) is { } report
+                        ? Results.Json(report, jsonOptions)
+                        : ConnectionNotFound();
+                }
+                catch (ArgumentException)
+                {
+                    return Results.BadRequest(new { code = "ConnectionBindingInvalid", error = "Choose at least one capability from the connection's own list." });
+                }
+                catch (InvalidOperationException exception)
+                {
+                    return Results.Conflict(new { code = "ConnectionBindingRefused", error = exception.Message });
+                }
+            }))
+            .WithName("BindProviderConnectionCapabilities").RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+            .WithDescription("Adds a routing binding for each named capability of one owned connection. Order capabilities are refused, and a new binding ranks after existing ones.")
+            .Produces<ProviderConnectionCapabilityReportDto>(StatusCodes.Status200OK);
+
         // Asks the institution, with this connection's own login, which accounts it reaches. It saves no
         // account. A POST because each call reaches the institution and is recorded as connection health.
         group.MapPost("/{connectionId}/accounts/discover", (string connectionId, HttpContext context,
