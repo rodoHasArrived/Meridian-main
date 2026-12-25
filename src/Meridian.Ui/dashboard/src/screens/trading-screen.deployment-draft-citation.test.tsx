@@ -56,6 +56,13 @@ describe("DeploymentDraftCitationPanel", () => {
     expect(screen.getAllByRole("listitem")).toHaveLength(1);
   });
 
+  it("shows what the draft asks for when its loss tolerance is passed", async () => {
+    serve({ [LINKS]: links({ draftId: "dd-1", status: "open" }), "/api/workstation/deployment-drafts/dd-1": { ...draft(), current: { ...draft().current, lossToleranceAction: "pause" } } });
+    render(<Harness />);
+
+    expect(await screen.findByRole("listitem", { name: "Draft Paper sleeve" })).toHaveTextContent("Pause the run");
+  });
+
   it("offers no citation for a blocked draft and warns about a citation that would be refused", async () => {
     serve({ [LINKS]: links({ draftId: "dd-1", status: "open" }), "/api/workstation/deployment-drafts/dd-1": draft({ readiness: "blocked", readinessDetail: "The source run changed.", evidenceReference: null }) });
     render(<Harness initial={REFERENCE} />);
