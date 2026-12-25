@@ -51,6 +51,26 @@ public static class ProviderConnectionAccounts
         return normalized;
     }
 
+    /// <summary>
+    /// True when the connection lists <paramref name="externalAccountId"/> and has it turned on. A list
+    /// edited by hand into something invalid reaches no account.
+    /// </summary>
+    public static bool Reaches(ProviderConnectionConfig connection, string externalAccountId)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentException.ThrowIfNullOrWhiteSpace(externalAccountId);
+        try
+        {
+            var accounts = connection.Accounts is { } listed ? Validate(listed, connection.ExternalAccountId?.Trim()) : Of(connection);
+            return accounts.Any(account => account.Enabled
+                && string.Equals(account.ExternalAccountId.Trim(), externalAccountId.Trim(), StringComparison.Ordinal));
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>An institution's own account name when it can be retained as a label; otherwise null.</summary>
     public static string? LabelOrNull(string? name)
         => string.IsNullOrWhiteSpace(name) || !IsPlainText(name.Trim()) ? null : name.Trim();

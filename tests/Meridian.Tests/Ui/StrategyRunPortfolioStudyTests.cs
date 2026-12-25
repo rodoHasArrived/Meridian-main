@@ -254,6 +254,32 @@ public sealed class StrategyRunPortfolioStudyTests
     }
 
     [Fact]
+    public async Task EachRun_ShowsWhatTheOthersWouldHaveDoneWithoutIt()
+    {
+        // Run C, 10,000 starting capital, all kept as cash:  10,000  8,000  11,000  12,000  9,000
+        // All three:  160,000 159,000 162,500 163,000 163,000   change 3,000, fall 1,000
+        // Without A:   60,000  57,000  61,500  64,000  60,000   change     0, fall 4,000, cash  40,000
+        // Without B:  110,000 110,000 112,000 111,000 112,000   change 2,000, fall 1,000, cash  80,000
+        // Without C:  150,000 151,000 151,500 151,000 154,000   change 4,000, fall   500, cash 100,000
+        var c = Run("run-c", "carry", RunType.Paper, 10_000m,
+            Day(D1, 10_000m, 10_000m), Day(D2, 8_000m, 10_000m), Day(D3, 11_000m, 10_000m),
+            Day(D4, 12_000m, 10_000m), Day(D5, 9_000m, 10_000m));
+
+        var study = (await Study(new(["run-a", "run-b", "run-c"], SharedCash: 70_000m), RunA(), RunB(), c))!;
+
+        study.Combined!.NetChange.Should().Be(3_000m);
+        study.Combined.MaxDrawdownAmount.Should().Be(1_000m);
+        study.Cash!.DatesOverSharedCash.Should().Be(2);
+        study.Runs.Select(run => run.Without).Should().Equal(
+            new StrategyRunPortfolioWithoutDto(0m, 4_000m, 40_000m, 0),
+            new StrategyRunPortfolioWithoutDto(2_000m, 1_000m, 80_000m, 1),
+            new StrategyRunPortfolioWithoutDto(4_000m, 500m, 100_000m, 2));
+
+        var noSharedCash = (await Study(new(["run-a", "run-b"]), RunA(), RunB()))!;
+        noSharedCash.Runs[0].Without.Should().Be(new StrategyRunPortfolioWithoutDto(1_000m, 1_000m, 40_000m, null));
+    }
+
+    [Fact]
     public async Task CashDrawnOnTheSameDates_IsSetAgainstSharedCash()
     {
         // Combined cash drawn  0  60,000  100,000  70,000  100,000 -> peak 100,000, first on D3.

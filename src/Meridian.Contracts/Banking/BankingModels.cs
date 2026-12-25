@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Meridian.Contracts.Workstation;
 
 namespace Meridian.Contracts.Banking;
@@ -13,6 +14,19 @@ public enum PaymentApprovalStatus : byte
     Approved = 1,
     Rejected = 2,
     Cancelled = 3
+}
+
+/// <summary>
+/// Which way money moves between Meridian's side and the external bank account a payment names.
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter<PaymentDirection>))]
+public enum PaymentDirection : byte
+{
+    /// <summary>Money is pulled out of the external bank account.</summary>
+    Debit = 1,
+
+    /// <summary>Money is paid into the external bank account.</summary>
+    Credit = 2
 }
 
 /// <summary>Request body to submit a payment for approval before it is applied.</summary>
@@ -31,7 +45,17 @@ public sealed record InitiatePaymentRequest(
     /// the authenticated tenant and company and binds the intent to it, and approval then requires
     /// the book to be the book of record (a shadow book cannot release payments).
     /// </summary>
-    Guid? LedgerBookId = null)
+    Guid? LedgerBookId = null,
+    /// <summary>
+    /// Which way the money moves. Supplied together with <paramref name="ExternalBankAccountId"/> or
+    /// not at all. A bank transfer can only be created for a payment that was approved with both.
+    /// </summary>
+    PaymentDirection? Direction = null,
+    /// <summary>
+    /// Provider account id of the linked external bank account the payment uses (for Plaid, the
+    /// item's <c>account_id</c>). Never an account or routing number.
+    /// </summary>
+    string? ExternalBankAccountId = null)
 {
     /// <summary>Authenticated tenant the server bound the intent to; never read from the request body.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
@@ -87,7 +111,15 @@ public sealed record PendingPaymentDto(
     /// The calling operator's approver-separation result, computed per request on the pending
     /// listing from the rule approval enforces. Never persisted.
     /// </summary>
-    PaymentApproverSeparationDto? ApproverSeparation = null);
+    PaymentApproverSeparationDto? ApproverSeparation = null,
+    /// <summary>
+    /// Which way the approved money moves. Set together with <see cref="ExternalBankAccountId"/> at
+    /// initiation and never changed afterwards. Null identifies an intent that did not state it: a
+    /// bank transfer is refused for such a payment, and the direction is never inferred.
+    /// </summary>
+    PaymentDirection? Direction = null,
+    /// <summary>Provider account id of the external bank account the approval covers.</summary>
+    string? ExternalBankAccountId = null);
 
 /// <summary>Whether the calling operator may approve a pending payment, and why not.</summary>
 public sealed record PaymentApproverSeparationDto(bool CanApprove, string? Reason, string Approver);

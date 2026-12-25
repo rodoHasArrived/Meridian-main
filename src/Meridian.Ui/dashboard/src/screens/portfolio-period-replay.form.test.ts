@@ -10,10 +10,12 @@ import {
   readPeriodReplayForm,
   withPeriodChoice,
   writePeriodReplayForm,
+  periodReplayFormFor,
   type PeriodReplayForm
 } from "@/screens/portfolio-period-replay.form";
 
 const dates: PeriodReplayForm = { ...EMPTY_PERIOD_REPLAY_FORM, mode: "dates", from: "2020-02-19", to: "2020-03-23" };
+import type { HoldingsPeriodReplayRequest } from "@/types/holdings-period-replay";
 
 describe("period replay inputs", () => {
   it("sends either two dates or a length to look for, never both", () => {
@@ -62,5 +64,13 @@ describe("period replay inputs", () => {
     expect(readPeriodReplayForm(url.searchParams)).toMatchObject({ mode: "dates", from: "2020-02-29", to: "2020-03-31", priceBasis: "as-traded", barSource: "beta", trades: "AAPL -50" });
     const recent = new URL(periodReplayHrefAfterDay("2026-11-27", "2026-12-01", EMPTY_LOSS_STUDY_FORM, new URLSearchParams()), "http://host");
     expect(recent.searchParams.get("replayTo")).toBe("2026-12-01");
+  });
+
+  it("asks a kept replay again with the same period and assumptions", () => {
+    const dates: HoldingsPeriodReplayRequest = { from: "2020-02-19", to: "2020-03-23", stretchSessions: null, searchSessions: 1000, priceBasis: "as-traded", barSource: "alpha", volatilityChangePoints: 12.5,
+      optionRatePercent: 3, optionDividendYieldPercent: 1, standIns: [{ symbol: "ABNB", movesLike: "QQQ" }], trades: [{ symbol: "AAPL", quantity: -50 }] };
+    expect(parsePeriodReplayForm(periodReplayFormFor(dates))).toEqual({ ok: true, request: dates });
+    const search = { ...dates, from: null, to: null, stretchSessions: 63, searchSessions: 500, barSource: null, standIns: [], trades: [] };
+    expect(parsePeriodReplayForm(periodReplayFormFor(search))).toEqual({ ok: true, request: search });
   });
 });

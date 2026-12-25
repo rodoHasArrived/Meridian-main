@@ -1136,7 +1136,10 @@ public sealed partial class FundLedgerViewModel
         }
 
         ReconciliationCalibrationStatusText = FormatCalibrationStatus(summary.Status);
-        var kpiSummary = $"Break trend {summary.BreakCountTrend:+#;-#;0}; auto-match {summary.AutoMatchRate:P0}; T+0 closure {summary.T0ClosureRate:P0}.";
+        var autoMatch = summary.AutoMatchRateMeasured
+            ? $"auto-match {summary.AutoMatchRate:P0}"
+            : "auto-match not available (no statement runs)";
+        var kpiSummary = $"Break trend {summary.BreakCountTrend:+#;-#;0}; {autoMatch}; T+0 closure {summary.T0ClosureRate:P0}.";
         ReconciliationCalibrationSummaryText = string.IsNullOrWhiteSpace(summary.Summary)
             ? kpiSummary
             : $"{summary.Summary} {kpiSummary}";
