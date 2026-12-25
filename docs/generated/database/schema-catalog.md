@@ -6,7 +6,7 @@ This catalog is extracted from a disposable PostgreSQL database after every regi
 
 | Physical schema | Logical migration modules | Relations | Functions | Triggers | Policies | Fingerprint |
 | --- | --- | ---: | ---: | ---: | ---: | --- |
-| [`asset_operations`](modules/asset_operations.md) | `asset-operations` | 19 | 3 | 7 | 0 | `b1cd0c2a6865` |
+| [`asset_operations`](modules/asset_operations.md) | `asset-operations` | 19 | 3 | 7 | 0 | `eed1144d4be6` |
 | [`banking`](modules/banking.md) | `banking` | 3 | 0 | 0 | 0 | `b030cf9cc8e4` |
 | [`entity_master`](modules/entity_master.md) | `entity-master` | 4 | 0 | 0 | 0 | `3716fe5bb86d` |
 | [`fund_accounts`](modules/fund_accounts.md) | `fund-accounts` | 39 | 0 | 0 | 0 | `30c70336b3c8` |
@@ -18,7 +18,7 @@ This catalog is extracted from a disposable PostgreSQL database after every regi
 | [`public`](modules/public.md) | - | 0 | 0 | 0 | 0 | `d50d95b1e1f1` |
 | [`reconciliation_casework`](modules/reconciliation_casework.md) | `reconciliation-casework` | 9 | 1 | 1 | 0 | `1908ec9309aa` |
 | [`reporting`](modules/reporting.md) | `reporting` | 20 | 18 | 21 | 0 | `fd01385871bc` |
-| [`security_master`](modules/security_master.md) | `security-master`, `direct-lending` | 150 | 20 | 48 | 0 | `ba36d8b59fb3` |
+| [`security_master`](modules/security_master.md) | `security-master`, `direct-lending` | 152 | 21 | 50 | 0 | `95f812605dfe` |
 
 ## Default topology
 
