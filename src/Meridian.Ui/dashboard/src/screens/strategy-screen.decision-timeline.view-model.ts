@@ -43,14 +43,24 @@ export interface DecisionTimelinePageState {
   notices: string[];
 }
 
-/** Paging text and the notices a reader must see before trusting the page as complete. */
-export function decisionTimelinePage(timeline: StrategyDecisionTimeline): DecisionTimelinePageState {
+/**
+ * Paging text and the notices a reader must see before trusting the page as complete. With
+ * `clientOrderId`, the page is the decision behind that one order, and an empty page says the
+ * run's trace does not name the order rather than that the run decided nothing.
+ */
+export function decisionTimelinePage(
+  timeline: StrategyDecisionTimeline,
+  filter: { clientOrderId?: string | null } = {}
+): DecisionTimelinePageState {
   const shown = timeline.decisions.length;
   const first = shown === 0 ? 0 : timeline.offset + 1;
   const last = timeline.offset + shown;
   const notices: string[] = [];
+  const orderFilter = filter.clientOrderId?.trim() || null;
   if (!timeline.traceRetained) {
-    notices.push("This run retained no decision trace. Its strategy may not record decisions, or the run predates trace retention.");
+    notices.push("This run retained no decision trace. Its strategy may not record decisions, the run predates trace retention, or the host's retention policy removed the trace after the run ended.");
+  } else if (orderFilter && timeline.totalDecisions === 0) {
+    notices.push(`The run's retained decisions do not name order ${orderFilter}. The order may have been placed outside the strategy (manually or by another run), or its decision was recorded after the trace reached its retention cap.`);
   }
   if (timeline.truncated) {
     notices.push(timeline.truncationNote ?? "The run reached its decision trace retention cap; later decisions are not retained.");
@@ -60,7 +70,7 @@ export function decisionTimelinePage(timeline: StrategyDecisionTimeline): Decisi
   }
   return {
     summary: timeline.totalDecisions === 0
-      ? "No decisions retained."
+      ? (orderFilter && timeline.traceRetained ? `No retained decision placed order ${orderFilter}.` : "No decisions retained.")
       : `Decisions ${first}–${last} of ${timeline.totalDecisions}`,
     canGoBack: timeline.offset > 0,
     canGoForward: last < timeline.totalDecisions,

@@ -75,12 +75,15 @@ export function deploymentDraftWithdrawalsEndpoint(draftId: string): string {
   return routeWithParam(UI_API_ROUTES.DeploymentDraftWithdrawals, "draftId", draftId);
 }
 
-/** One page of a run's decision-to-fill timeline, optionally for one decision. Reading it changes nothing. */
+/**
+ * One page of a run's decision-to-fill timeline, optionally for one decision or for the decision
+ * behind one order (by its OMS client order id). Reading it changes nothing.
+ */
 export function workstationRunDecisionTimelineEndpoint(
   runId: string,
-  options: { signalId?: string | null; offset?: number | null; limit?: number | null } = {}
+  options: { signalId?: string | null; clientOrderId?: string | null; offset?: number | null; limit?: number | null } = {}
 ): string {
   return `${routeWithParam(UI_API_ROUTES.RunsDecisionTimeline, "runId", runId)}${queryString({
-    signalId: options.signalId, offset: options.offset, limit: options.limit
+    signalId: options.signalId, clientOrderId: options.clientOrderId, offset: options.offset, limit: options.limit
   })}`;
 }

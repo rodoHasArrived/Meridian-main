@@ -24,6 +24,11 @@ export interface AuditTrailRowViewModel {
   ledgerLabel: string;
   ledgerTone: AuditTrailTone;
   evidenceRoute: string | null;
+  /**
+   * The run and OMS client order id of an order event, so the row can open the decision that
+   * placed the order. Null for an event that names no run or no order.
+   */
+  decisionTimeline: { runId: string; clientOrderId: string } | null;
   ariaLabel: string;
 }
 
@@ -86,8 +91,16 @@ export function buildAuditTrailRow(entry: AuditTrailTimelineEntry): AuditTrailRo
     ledgerLabel: auditLedgerLabel(entry),
     ledgerTone: auditLedgerTone(entry),
     evidenceRoute: entry.evidenceRoute ?? null,
+    decisionTimeline: decisionTimelineTarget(entry),
     ariaLabel: `${entry.category} ${entry.action} on ${entry.objectKind} ${entry.objectId}, outcome ${entry.outcome}, by ${entry.actor ?? "system"}`
   };
+}
+
+/** An order event of a run links to the decision behind the order; anything else links nowhere. */
+export function decisionTimelineTarget(entry: AuditTrailTimelineEntry): { runId: string; clientOrderId: string } | null {
+  const runId = entry.runId?.trim();
+  const clientOrderId = entry.orderId?.trim();
+  return runId && clientOrderId ? { runId, clientOrderId } : null;
 }
 
 export function auditOutcomeTone(outcome: string): AuditTrailTone {

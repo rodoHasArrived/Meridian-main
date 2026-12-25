@@ -24,6 +24,7 @@ public static partial class WorkstationEndpoints
         group.MapGet(WorkstationSubroute(UiApiRoutes.RunsDecisionTimeline), async (
             string runId,
             Guid? signalId,
+            string? clientOrderId,
             int? offset,
             int? limit,
             HttpContext context) =>
@@ -62,7 +63,8 @@ public static partial class WorkstationEndpoints
                     offset,
                     limit,
                     readOrderAudit,
-                    context.RequestAborted)
+                    context.RequestAborted,
+                    clientOrderId)
                 .ConfigureAwait(false);
             return timeline is null ? Results.NotFound() : Results.Json(timeline, jsonOptions);
         })

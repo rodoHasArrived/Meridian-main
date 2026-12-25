@@ -3,6 +3,7 @@ using Meridian.Backtesting.Engine;
 using Meridian.Backtesting.Metrics;
 using Meridian.Backtesting.Sdk;
 using Meridian.FSharp.Trading;
+using Meridian.Strategies.Services;
 
 namespace Meridian.Backtesting.WalkForward;
 
@@ -289,16 +290,17 @@ public sealed class WalkForwardService : IWalkForwardService
             },
             selected.Parameters);
 
+        IBacktestStrategy? testStrategy = null;
         try
         {
             var testResult = await BacktestDependencyRunner.RunAsync(
                     () =>
                     {
                         var engine = _engineFactory(testRequest);
-                        var strategy = request.StrategyFactory(selected.Parameters);
+                        testStrategy = request.StrategyFactory(selected.Parameters);
                         return _runExecutor is null
-                            ? engine.RunAsync(testRequest, strategy, progress: null, studyInputs, ct)
-                            : _runExecutor(engine, testRequest, strategy, ct);
+                            ? engine.RunAsync(testRequest, testStrategy, progress: null, studyInputs, ct)
+                            : _runExecutor(engine, testRequest, testStrategy, ct);
                     },
                     ct,
                     ex => _logger.LogWarning(
@@ -317,7 +319,9 @@ public sealed class WalkForwardService : IWalkForwardService
                 TestResult = testResult,
                 TestObjective = objective(testResult.Metrics),
                 TrainRunsSucceeded = succeeded,
-                TrainRunsFailed = failed
+                TrainRunsFailed = failed,
+                TrainDecisionTrace = selected.DecisionTrace,
+                TestDecisionTrace = StrategyDecisionTraceSnapshot.Capture(testStrategy)
             };
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -334,7 +338,9 @@ public sealed class WalkForwardService : IWalkForwardService
                 TrainObjective = selection.Objective,
                 TrainRunsSucceeded = succeeded,
                 TrainRunsFailed = failed,
-                ErrorMessage = ex.Message
+                ErrorMessage = ex.Message,
+                TrainDecisionTrace = selected.DecisionTrace,
+                TestDecisionTrace = StrategyDecisionTraceSnapshot.Capture(testStrategy)
             };
         }
     }

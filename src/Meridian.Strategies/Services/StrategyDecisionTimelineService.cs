@@ -24,8 +24,21 @@ public sealed class StrategyDecisionTimelineService(
 
     private const string CoverageNote =
         "Retained evidence only. A step marked not retained means no retained record establishes it, not that it did not happen. " +
-        "The execution audit retains risk warnings and rejections; a clean risk pass can leave no record. " +
+        "The execution audit retains risk warnings and rejections, and the verdict on each order it submitted; an order routed " +
+        "before submissions carried their verdict can have a clean risk pass with no record. " +
         "Decisions are those the strategy recorded when its decision changed, not every evaluation.";
+
+    /// <summary>Audit action of the OMS submission record, which carries the pre-trade verdict it routed on.</summary>
+    private const string OrderSubmittedAction = "OrderSubmitted";
+
+    /// <summary>Submission metadata key holding the pre-trade verdict (see the OMS order audit metadata).</summary>
+    private const string RiskDecisionMetadataKey = "risk.decision";
+
+    /// <summary>Submission metadata key holding how many risk rules reported an evaluation.</summary>
+    private const string RiskRulesEvaluatedMetadataKey = "risk.rules.evaluated";
+
+    /// <summary>Rule names listed in a derived risk-pass step before the rest are counted.</summary>
+    private const int MaxListedRiskRules = 8;
 
     /// <summary>
     /// Reads one page of the run's timeline, or null when the run is not visible in
@@ -37,6 +50,10 @@ public sealed class StrategyDecisionTimelineService(
     /// Null when the caller cannot read the execution audit; risk and broker steps then report the
     /// source as unavailable rather than as not retained.
     /// </param>
+    /// <param name="clientOrderId">
+    /// Restricts the timeline to the decision(s) whose order the OMS knows by this client order id,
+    /// so an order seen in the execution audit opens its own signal. Matched exactly.
+    /// </param>
     public async Task<StrategyDecisionTimelineDto?> GetAsync(
         string runId,
         StrategyRunReadScope scope,
@@ -44,7 +61,8 @@ public sealed class StrategyDecisionTimelineService(
         int? offset,
         int? limit,
         Func<string, CancellationToken, Task<AuditTrailExplorerResultDto>>? readOrderAudit,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        string? clientOrderId = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(runId);
         ArgumentNullException.ThrowIfNull(scope);
@@ -53,9 +71,18 @@ public sealed class StrategyDecisionTimelineService(
             return null;
 
         var load = await traces.LoadAsync(runId, ct).ConfigureAwait(false);
-        IReadOnlyList<StoredStrategyDecisionTrace> selected = signalId is { } signal
-            ? load.Decisions.Where(line => line.Decision!.SignalId == signal).ToArray()
-            : load.Decisions;
+        IEnumerable<StoredStrategyDecisionTrace> filtered = load.Decisions;
+        if (signalId is { } signal)
+            filtered = filtered.Where(line => line.Decision!.SignalId == signal);
+        if (!string.IsNullOrWhiteSpace(clientOrderId))
+        {
+            var orderFilter = clientOrderId.Trim();
+            filtered = filtered.Where(line => string.Equals(line.ClientOrderId, orderFilter, StringComparison.Ordinal));
+        }
+
+        IReadOnlyList<StoredStrategyDecisionTrace> selected = signalId is null && string.IsNullOrWhiteSpace(clientOrderId)
+            ? load.Decisions
+            : filtered.ToArray();
         var pageSize = Math.Clamp(limit ?? DefaultLimit, 1, MaximumLimit);
         var start = Math.Clamp(offset ?? 0, 0, selected.Count);
         var page = selected.Skip(start).Take(pageSize).ToArray();
@@ -281,8 +308,13 @@ public sealed class StrategyDecisionTimelineService(
 
         var audit = await readOrderAudit(clientOrderId, ct).ConfigureAwait(false);
         var entries = audit.Entries.OrderBy(static entry => entry.OccurredAt).ToArray();
-        var risk = entries.Where(IsRisk).ToArray();
         var broker = entries.Where(entry => !IsRisk(entry)).ToArray();
+        // The OMS submission record carries the verdict it routed on, including a clean pass, so
+        // it is a risk step as well as a broker one. Nothing new is written for it.
+        var risk = entries
+            .Select(static entry => IsRisk(entry) ? FromAudit(StrategyDecisionTimelineStages.Risk, entry) : FromSubmittedVerdict(entry))
+            .OfType<StrategyDecisionTimelineStepDto>()
+            .ToArray();
         var steps = new List<StrategyDecisionTimelineStepDto>();
         var ambiguous = string.Equals(audit.OrderIdentityStatus, "Ambiguous", StringComparison.Ordinal);
 
@@ -292,12 +324,13 @@ public sealed class StrategyDecisionTimelineService(
                 "No risk verdict retained",
                 Detail: ambiguous
                     ? "The order identity is ambiguous across audit sources, so no audit record is attributed to it."
-                    : "The execution audit retains warnings and rejections; a clean pass can leave no record.",
+                    : "The execution audit retains warnings, rejections and the verdict on each submitted order; this order has none of them retained. " +
+                      "An order submitted before submissions carried their verdict can have had a clean pass with no record.",
                 Source: "ExecutionAuditTrail", References: References(("clientOrderId", clientOrderId))));
         }
         else
         {
-            steps.AddRange(risk.Select(entry => FromAudit(StrategyDecisionTimelineStages.Risk, entry)));
+            steps.AddRange(risk);
         }
 
         if (broker.Length == 0)
@@ -320,6 +353,70 @@ public sealed class StrategyDecisionTimelineService(
     private static bool IsRisk(AuditTrailTimelineEntryDto entry) =>
         entry.Category.Contains("Risk", StringComparison.OrdinalIgnoreCase)
         || entry.Action.Contains("Risk", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The pre-trade verdict an OMS submission record carries, as a risk step: the verdict the
+    /// order routed on and the rules that reported an evaluation. Null for any other record, and
+    /// for a submission written before submissions carried a verdict.
+    /// </summary>
+    private static StrategyDecisionTimelineStepDto? FromSubmittedVerdict(AuditTrailTimelineEntryDto entry)
+    {
+        if (!string.Equals(entry.Action, OrderSubmittedAction, StringComparison.Ordinal)
+            || AuditMetadata(entry, RiskDecisionMetadataKey) is not { Length: > 0 } verdict)
+        {
+            return null;
+        }
+
+        var rulesEvaluated = AuditMetadata(entry, RiskRulesEvaluatedMetadataKey);
+        string title;
+        string detail;
+        if (string.Equals(verdict, "NotEvaluated", StringComparison.Ordinal))
+        {
+            title = "Pre-trade risk not evaluated";
+            detail = "The order manager that routed this order had no risk validator configured, so no rule was checked.";
+        }
+        else
+        {
+            title = verdict switch
+            {
+                "Approved" => "Pre-trade risk passed",
+                "ApprovedWithWarnings" => "Pre-trade risk passed with warnings",
+                _ => $"Pre-trade risk verdict: {verdict}"
+            };
+            detail = RiskRulesDetail(entry, rulesEvaluated);
+        }
+
+        return new(StrategyDecisionTimelineStages.Risk, StrategyDecisionTimelineStepStatuses.Retained, entry.OccurredAt,
+            title,
+            Detail: detail,
+            Source: entry.ActionLedgerSource ?? "ExecutionAuditTrail",
+            References: References(("auditId", entry.AuditId), ("clientOrderId", entry.OrderId), ("riskDecision", verdict),
+                ("riskRulesEvaluated", rulesEvaluated), ("correlationId", entry.CorrelationId)));
+    }
+
+    /// <summary>The rules a submission's verdict reports, bounded, in the order the OMS recorded them.</summary>
+    private static string RiskRulesDetail(AuditTrailTimelineEntryDto entry, string? rulesEvaluated)
+    {
+        const string Recorded = "Recorded on the order's submission, which routed on this verdict.";
+        if (!int.TryParse(rulesEvaluated, NumberStyles.None, CultureInfo.InvariantCulture, out var count) || count <= 0)
+            return $"{Recorded} The risk validator reported no individual rule evaluations.";
+
+        var listed = new List<string>(Math.Min(count, MaxListedRiskRules));
+        for (var index = 0; index < count && listed.Count < MaxListedRiskRules; index++)
+        {
+            var prefix = string.Create(CultureInfo.InvariantCulture, $"risk.rule.{index}");
+            if (AuditMetadata(entry, prefix + ".name") is not { Length: > 0 } name)
+                continue;
+            listed.Add(AuditMetadata(entry, prefix + ".outcome") is { Length: > 0 } outcome ? $"{name} ({outcome})" : name);
+        }
+
+        var more = count - listed.Count;
+        var rules = listed.Count == 0
+            ? string.Create(CultureInfo.InvariantCulture, $"{count} rule(s) evaluated.")
+            : string.Create(CultureInfo.InvariantCulture, $"{count} rule(s) evaluated: {string.Join(", ", listed)}")
+                + (more > 0 ? string.Create(CultureInfo.InvariantCulture, $", and {more} more.") : ".");
+        return $"{Recorded} {rules}";
+    }
 
     private static StrategyDecisionTimelineStepDto FromAudit(string stage, AuditTrailTimelineEntryDto entry) =>
         new(stage, StrategyDecisionTimelineStepStatuses.Retained, entry.OccurredAt,

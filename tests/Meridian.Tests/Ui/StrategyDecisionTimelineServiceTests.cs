@@ -1,5 +1,7 @@
 using FluentAssertions;
 using Meridian.Contracts.Workstation;
+using Meridian.Execution;
+using Meridian.Execution.Sdk;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
 using Meridian.Strategies.Models;
@@ -85,6 +87,118 @@ public sealed class StrategyDecisionTimelineServiceTests : IDisposable
         var none = Step(held, StrategyDecisionTimelineStages.Intent);
         none.Status.Should().Be(StrategyDecisionTimelineStepStatuses.NotApplicable);
         none.Detail.Should().Contain("position slot", "the reason the decision placed no order is shown");
+    }
+
+    [Fact]
+    public async Task SubmittedOrder_ShowsTheCleanRiskPassItRoutedOn_FromItsSubmissionRecord()
+    {
+        var (run, fixture, traces) = await RunPaperAsync();
+        var service = new StrategyDecisionTimelineService(ReadService(fixture), traces);
+        var submittedAt = DateTimeOffset.Parse("2026-11-10T15:00:01Z");
+
+        var timeline = (await service.GetAsync(run.RunId, LegacyScope, null, null, null,
+            (orderId, _) => Task.FromResult(Audit(new AuditTrailTimelineEntryDto(
+                "audit-submit", submittedAt, "Order", orderId, "Order", "OrderSubmitted", "Filled",
+                OrderId: orderId, ActionLedgerSource: "ExecutionAuditTrail",
+                Metadata: new Dictionary<string, string>
+                {
+                    ["risk.decision"] = "Approved",
+                    ["risk.rules.evaluated"] = "2",
+                    ["risk.rule.0.name"] = "MaxPositionSize",
+                    ["risk.rule.0.outcome"] = "Passed",
+                    ["risk.rule.1.name"] = "DailyLossLimit",
+                    ["risk.rule.1.outcome"] = "Passed"
+                })))))!;
+
+        var entered = timeline.Decisions[0];
+        var risk = Step(entered, StrategyDecisionTimelineStages.Risk);
+        risk.Status.Should().Be(StrategyDecisionTimelineStepStatuses.Retained,
+            "the submission record carries the verdict the OMS routed on, so a clean pass is no longer missing");
+        risk.Title.Should().Be("Pre-trade risk passed");
+        risk.OccurredAt.Should().Be(submittedAt);
+        risk.Detail.Should().Contain("2 rule(s) evaluated: MaxPositionSize (Passed), DailyLossLimit (Passed).");
+        risk.References!["riskDecision"].Should().Be("Approved");
+        risk.References["auditId"].Should().Be("audit-submit");
+        Step(entered, StrategyDecisionTimelineStages.Broker).References!["auditId"].Should().Be("audit-submit",
+            "the same record is still the order's broker submission");
+        timeline.CoverageNote.Should().Contain("the verdict on each order it submitted");
+    }
+
+    [Theory]
+    [InlineData("evaluated", "Pre-trade risk passed", "2 rule(s) evaluated: MaxPositionSize (Passed), DailyLossLimit (NotApplicable).")]
+    [InlineData("unreported", "Pre-trade risk passed", "reported no individual rule evaluations")]
+    [InlineData("no-validator", "Pre-trade risk not evaluated", "no risk validator configured")]
+    public async Task SubmittedOrder_ReadsTheVerdictTheOmsWritesOnItsSubmissionRecord(
+        string verdictCase, string expectedTitle, string expectedDetail)
+    {
+        RiskValidationResult? verdict = verdictCase switch
+        {
+            "evaluated" => new RiskValidationResult
+            {
+                IsApproved = true,
+                Evaluations =
+                [
+                    new RiskRuleEvaluation("MaxPositionSize", RiskRuleOutcome.Passed, ObservedValue: 10m, LimitValue: 1_000m),
+                    new RiskRuleEvaluation("DailyLossLimit", RiskRuleOutcome.NotApplicable)
+                ]
+            },
+            "unreported" => new RiskValidationResult { IsApproved = true },
+            _ => null
+        };
+        // The metadata comes from the OMS's own writer for OrderSubmitted, not hand-typed keys, so a
+        // change to those keys breaks this join instead of silently dropping the clean pass.
+        var metadata = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        Meridian.Execution.OrderManagement.OrderAuditMetadata.AppendRiskEvaluationMetadata(metadata, verdict);
+        var (run, fixture, traces) = await RunPaperAsync();
+        var service = new StrategyDecisionTimelineService(ReadService(fixture), traces);
+
+        var timeline = (await service.GetAsync(run.RunId, LegacyScope, null, null, null,
+            (orderId, _) => Task.FromResult(Audit(new AuditTrailTimelineEntryDto(
+                "audit-submit", DateTimeOffset.Parse("2026-11-10T15:00:01Z"), "Order", orderId, "Order", "OrderSubmitted", "Filled",
+                OrderId: orderId, ActionLedgerSource: "ExecutionAuditTrail", Metadata: metadata)))))!;
+
+        var risk = Step(timeline.Decisions[0], StrategyDecisionTimelineStages.Risk);
+        risk.Status.Should().Be(StrategyDecisionTimelineStepStatuses.Retained);
+        risk.Title.Should().Be(expectedTitle);
+        risk.Detail.Should().Contain(expectedDetail);
+        risk.References!["riskDecision"].Should().Be(verdict?.Decision.ToString() ?? "NotEvaluated");
+    }
+
+    [Fact]
+    public async Task SubmissionRoutedWithoutAValidator_IsShownAsNotEvaluated_AndWarningsKeepTheirOwnStep()
+    {
+        var (run, fixture, traces) = await RunPaperAsync();
+        var service = new StrategyDecisionTimelineService(ReadService(fixture), traces);
+
+        var timeline = (await service.GetAsync(run.RunId, LegacyScope, null, null, null,
+            (orderId, _) => Task.FromResult(Audit(
+                new AuditTrailTimelineEntryDto(
+                    "audit-warn", DateTimeOffset.Parse("2026-11-10T15:00:00Z"), "Order", orderId, "Risk", "RiskWarningsFlagged", "Flagged",
+                    OrderId: orderId, Message: "Position near cap"),
+                new AuditTrailTimelineEntryDto(
+                    "audit-submit", DateTimeOffset.Parse("2026-11-10T15:00:01Z"), "Order", orderId, "Order", "OrderSubmitted", "Accepted",
+                    OrderId: orderId, Metadata: new Dictionary<string, string> { ["risk.decision"] = "NotEvaluated" })))))!;
+
+        var risk = timeline.Decisions[0].Steps.Where(static step => step.Stage == StrategyDecisionTimelineStages.Risk).ToArray();
+        risk.Select(static step => step.References!["auditId"]).Should().Equal("audit-warn", "audit-submit");
+        risk[1].Title.Should().Be("Pre-trade risk not evaluated");
+        risk[1].Detail.Should().Contain("no risk validator");
+    }
+
+    [Fact]
+    public async Task ClientOrderIdFilter_OpensTheDecisionThatPlacedThatOrder()
+    {
+        var (run, fixture, traces) = await RunPaperAsync();
+        var service = new StrategyDecisionTimelineService(ReadService(fixture), traces);
+        var clientOrderId = fixture.Submitted.Single().ClientOrderId!;
+
+        var own = (await service.GetAsync(run.RunId, LegacyScope, null, null, null, null, clientOrderId: clientOrderId))!;
+        own.TotalDecisions.Should().Be(1);
+        own.Decisions.Should().ContainSingle().Which.ClientOrderId.Should().Be(clientOrderId);
+
+        var other = (await service.GetAsync(run.RunId, LegacyScope, null, null, null, null, clientOrderId: "mlt-other-order"))!;
+        other.TotalDecisions.Should().Be(0, "an order this run's trace does not name opens no decision");
+        other.TraceRetained.Should().BeTrue();
     }
 
     [Fact]

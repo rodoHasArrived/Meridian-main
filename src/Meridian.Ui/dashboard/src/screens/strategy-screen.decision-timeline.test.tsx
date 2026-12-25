@@ -59,6 +59,16 @@ describe("decisionTimelinePage", () => {
     ]);
   });
 
+  it("says when the run's trace does not name the order it was opened for", () => {
+    const page = decisionTimelinePage(timeline({ totalDecisions: 0, decisions: [] }), { clientOrderId: "mlt-paper-1-other" });
+    expect(page.summary).toBe("No retained decision placed order mlt-paper-1-other.");
+    expect(page.notices).toEqual([expect.stringContaining("do not name order mlt-paper-1-other")]);
+
+    const untraced = decisionTimelinePage(timeline({ traceRetained: false, totalDecisions: 0, decisions: [] }), { clientOrderId: "mlt-paper-1-other" });
+    expect(untraced.summary).toBe("No decisions retained.");
+    expect(untraced.notices).toEqual([expect.stringContaining("retention policy removed the trace")]);
+  });
+
   it("never reads an unknown step status as retained", () => {
     expect(decisionStepStatus("not-retained")).toEqual({ label: "Not retained", severity: "action" });
     expect(decisionStepStatus("something-new")).toEqual({ label: "something-new", severity: "info" });
@@ -82,6 +92,18 @@ describe("StrategyRunDecisionTimelinePanel", () => {
     expect(within(steps[5]!).getByText("Not retained")).toBeInTheDocument();
     expect(screen.getByText("ENTRY_GATE_PASSED")).toBeInTheDocument();
     expect(String(fetchMock.mock.calls[0]![0])).toContain("/api/workstation/runs/paper-1/decision-timeline?offset=0&limit=25");
+  });
+
+  it("asks for the decision behind one order when opened for that order", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(json(timeline()));
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<StrategyRunDecisionTimelinePanel runId="paper-1" clientOrderId="mlt-paper-1-order1" />);
+
+    expect(await screen.findByRole("heading", { name: "Decision behind order mlt-paper-1-order1" })).toBeInTheDocument();
+    await screen.findByRole("list", { name: "Path from Enter SPY decision to posting" });
+    expect(String(fetchMock.mock.calls[0]![0]))
+      .toContain("/api/workstation/runs/paper-1/decision-timeline?clientOrderId=mlt-paper-1-order1&offset=0&limit=25");
   });
 
   it("requests the next page from the server instead of loading the whole run", async () => {

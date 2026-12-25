@@ -375,6 +375,26 @@ public static partial class WorkstationServiceCollectionExtensions
         // Run-scoped decision traces written by backtest and paper/live hosts; read by the
         // decision-to-fill timeline. Evidence only: nothing decides from it.
         services.TryAddSingleton<IStrategyDecisionTraceStore>(sp => new JsonlStrategyDecisionTraceStore(ResolveConfigDataRoot(sp)));
+        // Retention of those traces after a run ends (Strategies:DecisionTraceRetention). Unset by
+        // default, which keeps every trace; an out-of-range value fails composition. The sweep
+        // removes only the trace of a run the run store records as ended before the cutoff. The
+        // shipped host composes from the environment and registers its layered settings only as
+        // IConfiguration, so fall back to that; an explicit host configuration stays authoritative.
+        services.TryAddSingleton(sp =>
+        {
+            var retention = new StrategyDecisionTraceRetentionOptions();
+            (configuration.HostConfiguration ?? sp.GetService<IConfiguration>())?
+                .GetSection(StrategyDecisionTraceRetentionOptions.SectionName).Bind(retention);
+            return retention.Validate();
+        });
+        services.TryAddSingleton(sp => new StrategyDecisionTraceRetention(
+            sp.GetRequiredService<IStrategyDecisionTraceStore>() as JsonlStrategyDecisionTraceStore,
+            sp.GetRequiredService<IStrategyRepository>(),
+            sp.GetRequiredService<StrategyDecisionTraceRetentionOptions>(),
+            sp.GetService<TimeProvider>(),
+            sp.GetService<ILogger<StrategyDecisionTraceRetention>>()));
+        // Exits at once when no retention is configured.
+        services.AddHostedService<StrategyDecisionTraceRetentionHostedService>();
         services.TryAddSingleton(sp => new StrategyRunReviewService(
             sp.GetRequiredService<IStrategyRepository>(),
             sp.GetRequiredService<IStrategyRunReviewStore>(),

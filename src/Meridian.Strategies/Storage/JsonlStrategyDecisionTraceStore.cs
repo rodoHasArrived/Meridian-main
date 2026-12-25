@@ -55,6 +55,78 @@ public sealed class JsonlStrategyDecisionTraceStore : IStrategyDecisionTraceStor
         return DurableLineAppender.AppendLinesAsync(PathFor(runId), serialized, ct);
     }
 
+    /// <summary>
+    /// The runs whose histories this store holds, read from the first readable line of each file.
+    /// A file whose run cannot be read, or whose name is not that run's, is left out: retention
+    /// can only act on a history it can attribute, so such a file is never removed by it.
+    /// </summary>
+    public async Task<IReadOnlyList<string>> ListRunIdsAsync(CancellationToken ct = default)
+    {
+        if (!Directory.Exists(_directory))
+            return [];
+
+        var runIds = new List<string>();
+        foreach (var path in Directory.EnumerateFiles(_directory, "*.jsonl"))
+        {
+            ct.ThrowIfCancellationRequested();
+            string? runId;
+            try
+            {
+                runId = await ReadRunIdAsync(path, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            if (runId is not null && string.Equals(PathFor(runId), path, StringComparison.Ordinal))
+                runIds.Add(runId);
+        }
+
+        return runIds;
+    }
+
+    /// <summary>
+    /// Removes the whole history of <paramref name="runId"/>. Returns false when there was none.
+    /// Only for a retention policy acting on a run that has ended: a history is otherwise never
+    /// rewritten or shortened.
+    /// </summary>
+    public Task<bool> DeleteAsync(string runId, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        var path = PathFor(runId);
+        if (!File.Exists(path))
+            return Task.FromResult(false);
+
+        File.Delete(path);
+        return Task.FromResult(true);
+    }
+
+    private static async Task<string?> ReadRunIdAsync(string path, CancellationToken ct)
+    {
+        if (JsonlHistoryFile.OpenOrNull(path) is not { } opened)
+            return null;
+
+        await using var stream = opened;
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+        while (await reader.ReadLineAsync(ct).ConfigureAwait(false) is { } line)
+        {
+            if (string.IsNullOrWhiteSpace(line))
+                continue;
+            try
+            {
+                if (JsonSerializer.Deserialize(line, StrategyDecisionTraceJsonContext.Default.StoredStrategyDecisionTrace) is { RunId: { Length: > 0 } runId })
+                    return runId;
+            }
+            catch (JsonException)
+            {
+                // A torn or foreign line: try the next one.
+            }
+        }
+
+        return null;
+    }
+
     /// <inheritdoc />
     public async Task<StrategyDecisionTraceLoad> LoadAsync(string runId, CancellationToken ct = default)
     {

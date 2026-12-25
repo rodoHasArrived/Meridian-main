@@ -1,4 +1,5 @@
 using Meridian.Backtesting.Sdk;
+using Meridian.Strategies.Services;
 
 namespace Meridian.Backtesting.WalkForward;
 
@@ -128,6 +129,18 @@ public sealed class WalkForwardWindowResult
 
     /// <summary>Failure description when the window produced no out-of-sample result.</summary>
     public string? ErrorMessage { get; init; }
+
+    /// <summary>
+    /// The decisions the selected parameter set's training run recorded, bounded and marked when
+    /// truncated. Null when the strategy records no decisions or no training run was selected.
+    /// </summary>
+    public StrategyDecisionTraceSnapshot? TrainDecisionTrace { get; init; }
+
+    /// <summary>
+    /// The decisions the out-of-sample run recorded, including one that failed part way, bounded
+    /// and marked when truncated. Null when the strategy records no decisions or the test was skipped.
+    /// </summary>
+    public StrategyDecisionTraceSnapshot? TestDecisionTrace { get; init; }
 }
 
 /// <summary>

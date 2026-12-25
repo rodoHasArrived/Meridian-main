@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Text.Json;
 using FluentAssertions;
 using Meridian.Application.Composition;
+using Meridian.Strategies.Services;
 using Meridian.Testing;
 using Meridian.Ui.Shared.Services;
 using Meridian.Ui.Shared.Streaming;
@@ -66,6 +67,7 @@ public sealed class UiServerHostSectionBindingTests : IDisposable
             {
                 QuoteStream = new { CoalesceIntervalMs = 999, MaxConcurrentStreamsPerSession = 2, SubscriberChannelCapacity = 3 }
             },
+            Strategies = new { DecisionTraceRetention = new { RetainDaysAfterRunEnd = 30, SweepIntervalHours = 6 } },
             SinglePrincipalAttestation = new { EnableCashDividends = true }
         }));
         using var environment = DevelopmentEnvironmentScope.Enable();
@@ -83,6 +85,15 @@ public sealed class UiServerHostSectionBindingTests : IDisposable
         stream.CoalesceIntervalMs.Should().Be(999);
         stream.MaxConcurrentStreamsPerSession.Should().Be(2);
         stream.SubscriberChannelCapacity.Should().Be(3);
+
+        // Decision-trace retention reaches the shipped host the same way; without the fallback the
+        // policy bound from nothing and the retention sweep never ran.
+        var retention = services.GetRequiredService<StrategyDecisionTraceRetentionOptions>();
+        retention.RetainDaysAfterRunEnd.Should().Be(30);
+        retention.SweepIntervalHours.Should().Be(6);
+        retention.KeepsAll.Should().BeFalse();
+        services.GetRequiredService<StrategyDecisionTraceRetention>().Options.Should().BeSameAs(retention,
+            "the sweep the hosted service runs applies the bound policy");
 
         // The fallback is per section. Environment-composed settings keep their source, so the config
         // file still cannot open the cash-dividend attestation gate.
@@ -110,6 +121,33 @@ public sealed class UiServerHostSectionBindingTests : IDisposable
         daily.RetryMinutes.Should().Be(15);
         daily.Targets.Should().BeEmpty();
         provider.GetRequiredService<QuoteStreamOptions>().Should().BeEquivalentTo(new QuoteStreamOptions());
+        provider.GetRequiredService<StrategyDecisionTraceRetentionOptions>().KeepsAll.Should().BeTrue();
+    }
+
+    [Fact]
+    public void DecisionTraceRetention_BindsFromTheRegisteredConfiguration()
+    {
+        using var provider = Compose(registered: new Dictionary<string, string?>
+        {
+            ["Strategies:DecisionTraceRetention:RetainDaysAfterRunEnd"] = "30",
+            ["Strategies:DecisionTraceRetention:IncludeLiveRuns"] = "true"
+        });
+
+        var retention = provider.GetRequiredService<StrategyDecisionTraceRetentionOptions>();
+        retention.RetainDaysAfterRunEnd.Should().Be(30);
+        retention.IncludeLiveRuns.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("Strategies:DecisionTraceRetention:RetainDaysAfterRunEnd", "0")]
+    [InlineData("Strategies:DecisionTraceRetention:SweepIntervalHours", "0")]
+    public void AnOutOfRangeDecisionTraceRetention_IsRefusedOnResolve(string key, string value)
+    {
+        using var provider = Compose(registered: new Dictionary<string, string?> { [key] = value });
+
+        var resolve = () => provider.GetRequiredService<StrategyDecisionTraceRetentionOptions>();
+
+        resolve.Should().Throw<InvalidOperationException>().WithMessage("*Strategies:DecisionTraceRetention*");
     }
 
     [Theory]

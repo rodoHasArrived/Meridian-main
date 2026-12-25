@@ -49,6 +49,13 @@ describe("buildAuditTrailRow", () => {
     });
   });
 
+  it("links an order event of a run to the decision behind that order, and nothing else", () => {
+    expect(buildAuditTrailRow(entry({ orderId: " mlt-run-7-order1 " })).decisionTimeline)
+      .toEqual({ runId: "run-7", clientOrderId: "mlt-run-7-order1" });
+    expect(buildAuditTrailRow(entry({ orderId: null })).decisionTimeline).toBeNull();
+    expect(buildAuditTrailRow(entry({ orderId: "mlt-run-7-order1", runId: "  " })).decisionTimeline).toBeNull();
+  });
+
   it("attributes an unattributed action to the system rather than leaving it blank", () => {
     expect(buildAuditTrailRow(entry({ actor: null })).actor).toBe("System");
   });

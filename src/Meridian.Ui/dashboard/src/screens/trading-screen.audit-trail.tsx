@@ -26,6 +26,7 @@ import {
 import type { AuditTrailExplorerResult } from "@/types/execution-audit.types";
 import { ExecutionJourney } from "@/screens/execution-journey";
 import { ExecutionAuditTrace } from "@/screens/trading-screen.audit-trace";
+import { StrategyRunDecisionTimelinePanel } from "@/screens/strategy-screen.decision-timeline";
 
 import { VALUE_STATE_LABELS } from "@/lib/format";
 const AUDIT_LIMIT = 50;
@@ -37,6 +38,7 @@ export function ExecutionAuditTrailPanel() {
   const [appliedSearch, setAppliedSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [openDecision, setOpenDecision] = useState<{ runId: string; clientOrderId: string } | null>(null);
 
   const pendingRead = useRef<AbortController | null>(null);
 
@@ -68,7 +70,17 @@ export function ExecutionAuditTrailPanel() {
     return () => pendingRead.current?.abort();
   }, [refresh]);
 
+  // A new query closes the decision panel: the row that opened it may no longer be listed.
+  useEffect(() => {
+    setOpenDecision(null);
+  }, [appliedSearch]);
+
   const vm = buildAuditTrailPanelViewModel(result, AUDIT_LIMIT);
+  // Show the panel only while the row that opened it is still in the result.
+  const shownDecision = openDecision && vm.rows.some((row) =>
+    row.decisionTimeline?.runId === openDecision.runId && row.decisionTimeline.clientOrderId === openDecision.clientOrderId)
+    ? openDecision
+    : null;
 
   return (
     <Card className="panel-surface">
@@ -126,14 +138,44 @@ export function ExecutionAuditTrailPanel() {
  ariaLabel="Execution audit trail entries" emptyText={loading ? "Loading audit trail…" : vm.emptyState}
  filterState={{search:appliedSearch}} onRestoreFilters={(filters)=>{setSearchText(filters.search??"");setAppliedSearch(filters.search??"");}}
  columns={[{id:"column-1",label:"Occurred",className:"whitespace-nowrap",render:(row)=>(<TimeText value={row.occurredAt} precision="second" fallback={VALUE_STATE_LABELS.unavailable} />),exportValue:(row)=>row.occurredAt},
-{id:"column-2",label:"Object",render:(row)=>(<>{row.objectLabel}</>),exportValue:(row)=>row.objectLabel},
+{id:"column-2",label:"Object",render:(row)=>(<>{row.objectLabel}{row.decisionTimeline ? <DecisionLink target={row.decisionTimeline} open={openDecision} onToggle={setOpenDecision} /> : null}</>),exportValue:(row)=>row.objectLabel},
 {id:"column-3",label:"Action",render:(row)=>(<>{row.actionLabel}</>),exportValue:(row)=>row.actionLabel},
 {id:"column-4",label:"Outcome",render:(row)=>(<><Badge variant={badgeVariant(row.outcomeTone)}>{row.outcome}</Badge></>),exportValue:(row)=>row.outcome},
 {id:"column-5",label:"Actor",render:(row)=>(<>{row.actor}</>),exportValue:(row)=>row.actor},
 {id:"column-6",label:"Context",render:(row)=>(<>{row.context}</>),exportValue:(row)=>row.context},
 {id:"column-7",label:"Action ledger",render:(row)=>(<><Badge variant={badgeVariant(row.ledgerTone)}>{row.ledgerLabel}</Badge></>),exportValue:(row)=>row.ledgerLabel}]} />
+        {shownDecision ? (
+          <div className="space-y-2">
+            <div className="flex justify-end">
+              <Button type="button" variant="outline" size="sm" onClick={() => setOpenDecision(null)}
+                aria-label={`Close decision behind order ${shownDecision.clientOrderId}`}>
+                Close decision
+              </Button>
+            </div>
+            <StrategyRunDecisionTimelinePanel key={`audit-trail-decision:${shownDecision.runId}:${shownDecision.clientOrderId}`}
+              runId={shownDecision.runId} clientOrderId={shownDecision.clientOrderId} />
+          </div>
+        ) : null}
       </CardContent>
     </Card>
+  );
+}
+
+type DecisionTarget = { runId: string; clientOrderId: string };
+
+/** Opens (or closes) the decision timeline of the order a row records, shown below the table. */
+function DecisionLink({ target, open, onToggle }: {
+  target: DecisionTarget;
+  open: DecisionTarget | null;
+  onToggle: (next: DecisionTarget | null) => void;
+}) {
+  const isOpen = open?.runId === target.runId && open.clientOrderId === target.clientOrderId;
+  return (
+    <Button type="button" variant="outline" size="sm" className="ml-2" aria-expanded={isOpen}
+      aria-label={`${isOpen ? "Hide" : "Show"} decision behind order ${target.clientOrderId} in run ${target.runId}`}
+      onClick={() => onToggle(isOpen ? null : target)}>
+      {isOpen ? "Hide decision" : "Decision"}
+    </Button>
   );
 }
 

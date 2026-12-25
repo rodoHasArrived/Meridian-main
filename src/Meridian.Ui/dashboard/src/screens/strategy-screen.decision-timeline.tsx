@@ -88,32 +88,32 @@ function DecisionItem({ item }: { item: StrategyDecisionTimelineItem }) {
  * risk, broker, fill and posting records retained for that order. A link no record establishes is
  * shown as not retained. Pages through long runs instead of loading every decision.
  */
-export function StrategyRunDecisionTimelinePanel({ runId }: { runId: string }) {
+export function StrategyRunDecisionTimelinePanel({ runId, clientOrderId = null }: { runId: string; clientOrderId?: string | null }) {
   const [offset, setOffset] = useState(0);
   const [timeline, setTimeline] = useState<StrategyDecisionTimeline | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     setOffset(0);
-  }, [runId]);
+  }, [runId, clientOrderId]);
 
   useEffect(() => {
     const controller = new AbortController();
     setError(null);
     apiGetJson<StrategyDecisionTimeline>(
-      workstationRunDecisionTimelineEndpoint(runId, { offset, limit: DECISION_TIMELINE_PAGE_SIZE }),
+      workstationRunDecisionTimelineEndpoint(runId, { clientOrderId, offset, limit: DECISION_TIMELINE_PAGE_SIZE }),
       { signal: controller.signal, allowDevelopmentFallback: false })
       .then((next) => { if (!controller.signal.aborted) setTimeline(next); })
       .catch((failure: unknown) => {
         if (!controller.signal.aborted) setError(`The decision timeline could not be loaded: ${failureText(failure)}.`);
       });
     return () => controller.abort();
-  }, [runId, offset]);
+  }, [runId, clientOrderId, offset]);
 
-  const page = timeline ? decisionTimelinePage(timeline) : null;
+  const page = timeline ? decisionTimelinePage(timeline, { clientOrderId }) : null;
   return (
     <section className="my-4 space-y-2 rounded border border-border p-3 text-xs" aria-label="Decision timeline">
-      <h4 className="font-semibold">Decision timeline</h4>
+      <h4 className="font-semibold">{clientOrderId ? `Decision behind order ${clientOrderId}` : "Decision timeline"}</h4>
       {error ? <p role="status">{error}</p> : null}
       {!timeline || !page ? (!error ? <p role="status">Loading the decision timeline…</p> : null) : <>
         {page.notices.map((notice) => <p key={notice} role="status" className="text-warning">{notice}</p>)}
