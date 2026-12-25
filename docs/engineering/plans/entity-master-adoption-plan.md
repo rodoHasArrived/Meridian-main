@@ -100,6 +100,8 @@ securities, and linked fund-structure entities. It goes under **Data** (referenc
 a top-level navigation item. Build it from a shared read model, so the browser and WPF lanes use the same
 seam (see the [WPF alignment plan](wpf-web-ui-alignment-plan.md)).
 
+The design is in [P3: Entity Overview and Entity Readiness Checklist](../blueprints/entity-overview-and-onboarding-readiness.md).
+
 ## Owner decisions (2026-12-24, `DEC-ENTITY-MASTER-001`)
 
 1. ADR-033 is accepted, which opens all three stages.
