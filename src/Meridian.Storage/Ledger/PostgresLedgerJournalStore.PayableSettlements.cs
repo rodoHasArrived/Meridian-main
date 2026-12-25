@@ -51,13 +51,24 @@ public sealed partial class PostgresLedgerJournalStore
             .GroupBy(line => line.Account).Select(group => (Account: group.Key, Amount: group.Sum(line => line.Debit - line.Credit)))
             .Where(line => line.Amount > 0m).ToArray();
         if (paid.Length == 0 || await FindCorrectedSettlementAsync(connection, transaction, write, bookId, PayableSettlements.FindAccrualId, ct)
-                .ConfigureAwait(false) is not { } accrualId)
+                .ConfigureAwait(false) is not { } payment || PayableSettlements.FindAccrualId(payment.Entry) is not { } accrualId)
             return;
-        var open = PayableSettlements.FindOpen(await ReadPayableJournalsAsync(connection, transaction, bookId, ct).ConfigureAwait(false));
-        foreach (var (account, amount) in paid)
+        var posted = await ReadPayableJournalsAsync(connection, transaction, bookId, ct).ConfigureAwait(false);
+        var accrued = posted.Where(record => record.Entry.JournalEntryId == accrualId)
+            .SelectMany(record => record.Entry.Lines.Select(line => line.Account)).ToHashSet();
+        var open = PayableSettlements.FindOpen(posted);
+        // On another payable account the correction pays something else, and counts there as a payment that names no accrual.
+        foreach (var (account, amount) in paid.Where(line => accrued.Contains(line.Account)))
+        {
+            // The freed amount may have been paid by hand since, while the accrual still has more to pay.
+            if (PayableSettlements.FindPossiblePayment(posted, amount, payment.Entry.Metadata.EffectiveDate ??
+                    DateOnly.FromDateTime(payment.Entry.Timestamp.UtcDateTime), payment.Entry.Lines.FirstOrDefault(line => line.Account == account)?.Dimensions?.EntityId) is { } recorded)
+                throw new LedgerValidationException(
+                    $"Posted journal {recorded.Entry.JournalEntryId:D} pays the same amount without naming an accrual, and may already record this payment. Review that journal first.");
             if (open.SingleOrDefault(payable => payable.JournalEntryId == accrualId && payable.Account == account)?.OpenAmount is not { } left || left < amount)
                 throw new LedgerValidationException(
                     $"Accrual {accrualId:D} no longer has {amount:0.##########} left to pay, so this correction cannot pay it again. Review the accrual and its other payments.");
+        }
     }
 
     private async Task<IReadOnlyList<LedgerJournalEntryRecord>> ReadPayableJournalsAsync(NpgsqlConnection connection, NpgsqlTransaction transaction,
@@ -73,7 +84,7 @@ public sealed partial class PostgresLedgerJournalStore
     }
 
     // Follows the corrected journals back to the payment that named what it settled.
-    private async Task<Guid?> FindCorrectedSettlementAsync(NpgsqlConnection connection, NpgsqlTransaction transaction,
+    private async Task<LedgerJournalEntryRecord?> FindCorrectedSettlementAsync(NpgsqlConnection connection, NpgsqlTransaction transaction,
         LedgerJournalEntryWrite write, Guid bookId, Func<JournalEntry, Guid?> settles, CancellationToken ct)
     {
         var visited = new HashSet<Guid>();
@@ -82,8 +93,8 @@ public sealed partial class PostgresLedgerJournalStore
             var query = new LedgerJournalEntryQuery(LedgerBookId: bookId, JournalEntryId: id);
             if ((await QueryAsync(connection, transaction, query, ValidateJournalQuery(query), ct).ConfigureAwait(false)).SingleOrDefault() is not { } source)
                 return null;
-            if (settles(source.Entry) is { } settled)
-                return settled;
+            if (settles(source.Entry) is not null)
+                return source;
             next = source.SourceJournalEntryId;
         }
         return null;

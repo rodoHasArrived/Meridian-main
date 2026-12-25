@@ -74,6 +74,20 @@ public sealed partial class StatementLedgerReconciliationPostgresTests
         { SourceJournalEntryId = reversal.Entry.JournalEntryId }, ct)).Should().ThrowAsync<LedgerValidationException>().WithMessage("*cannot pay it again*");
         await services.Journals.AppendAsync(Reverse(second), ct);
         (await OpenAsync()).Should().Be(50m);
+        // Paid by hand since, the same cash cannot come back either, although the accrual still has enough to pay.
+        var small = Payment(5m);
+        await services.Journals.AppendAsync(small, ct);
+        var smallReversal = Reverse(small, 5m);
+        await services.Journals.AppendAsync(smallReversal, ct);
+        var byHand = Rewrite(db.Journal(-5m), null, payable);
+        await services.Journals.AppendAsync(byHand, ct);
+        await services.Journals.Awaiting(store => store.AppendAsync(Rewrite(db.Journal(-5m), null, payable) with
+        { SourceJournalEntryId = smallReversal.Entry.JournalEntryId }, ct)).Should().ThrowAsync<LedgerValidationException>().WithMessage("*may already record this payment*");
+        await services.Journals.AppendAsync(Reverse(byHand, 5m), ct);
+        // A payment that belonged on another payable account can be moved there.
+        await services.Journals.AppendAsync(Rewrite(db.Journal(-5m), null, LedgerAccounts.ManagementFeePayableFor(db.Scope.FundProfileId)) with
+        { SourceJournalEntryId = small.Entry.JournalEntryId }, ct);
+        (await OpenAsync()).Should().Be(50m);
         // Entered by hand, the payable carries no fund. It still pays the same accrual, and may be the same cash.
         await services.Journals.AppendAsync(Rewrite(db.Journal(-30m), null, new LedgerAccount(payable.Name, LedgerAccountType.Liability)), ct);
         (await OpenAsync()).Should().Be(20m);
@@ -89,7 +103,7 @@ public sealed partial class StatementLedgerReconciliationPostgresTests
         LedgerJournalEntryWrite Payment(decimal amount, LedgerAccount? account = null) => Rewrite(db.Journal(-amount), null, account ?? payable,
             new Dictionary<string, string> { [PayableSettlements.AccrualTag] = accrual.Entry.JournalEntryId.ToString("D") });
 
-        LedgerJournalEntryWrite Reverse(LedgerJournalEntryWrite payment) => Rewrite(db.Journal(40m), payable,
+        LedgerJournalEntryWrite Reverse(LedgerJournalEntryWrite payment, decimal amount = 40m) => Rewrite(db.Journal(amount), payable,
             payment.Entry.Lines.Single(line => line.Credit > 0m).Account) with
         { SourceJournalEntryId = payment.Entry.JournalEntryId };
 
