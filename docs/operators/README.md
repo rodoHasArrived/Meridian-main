@@ -60,6 +60,7 @@ and check the same release commit against [Implementation and Readiness](../prod
 | Adapter implementation readiness | [Generated Adapter Readiness Matrix](../source/generated/adapter-readiness-matrix.md) | credentials, SDK dependencies, capability claims, risks, degradation behavior, evidence, and next actions; source readiness does not confer operator certification |
 | Xero and NetSuite GL evidence | [External GL Providers](./external-gl-providers.md) | credential setup, import boundaries, and controlled export certification |
 | Fund fees and expenses | [Fund Fees and Expenses](./fund-fees.md) | scheduling management fees, performance fees and expenses, changing terms and following each run to its journal |
+| Posted prices whose source later changed | [Prices Changed After Posting](./price-changes.md) | finding changed prices, correcting or accepting them, and the research that used them |
 | Fixed assets | [Fixed Assets and Depreciation](./fixed-assets.md) | registering assets, scheduling month-end depreciation and following each run to its journal |
 | Journal file import | [Journal File Import](./journal-file-import.md) | importing GL journal files and Meridian `general-ledger.v1` exports as governed workbench drafts |
 | Close and GL integrity engines | [Close and GL Integrity Engines](./close-and-gl-integrity-engines.md) | journal-level GL variance explanation, flux review, incremental GL change detection, statement classification rules, and accrual reversal and true-up |

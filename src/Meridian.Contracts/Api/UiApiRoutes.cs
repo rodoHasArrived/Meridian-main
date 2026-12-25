@@ -1496,6 +1496,8 @@ public static class UiApiRoutes
     public const string LedgerJournalAutomationDailyMarkToMarketRunDue = "/api/ledger/journal-automation/daily-mark-to-market-run-due";
     public const string LedgerJournalAutomationDailyMarkToMarketBatchLifecycle = "/api/ledger/journal-automation/daily-mark-to-market-batch-lifecycle";
     public const string LedgerJournalAutomationValuationMarkCorrections = "/api/ledger/journal-automation/valuation-mark-corrections";
+    public const string LedgerPostedPriceChanges = "/api/ledger/posted-price-changes";
+    public const string LedgerPostedPriceChangeReviews = "/api/ledger/posted-price-changes/reviews";
     public const string LedgerAccrualSchedules = "/api/ledger/journal-automation/accrual-schedules";
     public const string LedgerAccrualSchedulePreview = "/api/ledger/journal-automation/accrual-schedules/preview";
     public const string LedgerAccrualScheduleConfigure = "/api/ledger/journal-automation/accrual-schedules/configure";
@@ -1536,6 +1538,7 @@ public static class UiApiRoutes
     public const string WorkstationStrategyDesignerRunBacktest = "/api/workstation/strategy/designer/run-backtest";
 
     // Workstation strategy builder endpoints (strategies described as data)
+    public const string WorkstationResearchUsingPrice = "/api/workstation/strategy/research-using-price";
     public const string WorkstationStrategyBuilderCatalog = "/api/workstation/strategy/builder/catalog";
     public const string WorkstationStrategyBuilderExamples = "/api/workstation/strategy/builder/examples";
     public const string WorkstationStrategyBuilderValidate = "/api/workstation/strategy/builder/validate";
