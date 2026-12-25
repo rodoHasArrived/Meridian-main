@@ -1,8 +1,8 @@
 """Which migration numbers two branches both claim, and which would be applied out of order.
 
 Two pull requests can each add migration 097 under different file names. Git merges both without a
-conflict, and the second merge leaves two scripts with one number on `main`. `new-migration` cannot
-prevent this: it sees only the files in its own checkout.
+conflict, and the second merge leaves two scripts with one number on `main`. `new-migration`
+avoids numbers it can see, but two people can still pick one before either opens a pull request.
 
 Everything here works on file names, so callers can use a Git tree, a GitHub file list or a fixture.
 """

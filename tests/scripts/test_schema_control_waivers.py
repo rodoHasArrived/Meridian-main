@@ -80,6 +80,13 @@ class WaiverTests(unittest.TestCase):
                     load_waivers(self.directory)
                 (self.directory / name).unlink()
 
+    def test_a_list_that_is_not_fully_understood_is_not_deleted(self) -> None:
+        for extra in ({"destructive_change": [waiver("001_a")]}, {"removed_migrations": ["text"]}):
+            self.write(shared_list(self.directory), **extra)
+            with self.assertRaises(ValueError):
+                split_waivers(self.directory)
+            self.assertTrue(shared_list(self.directory).exists())
+
     def test_missing_waivers_are_an_error_not_an_empty_list(self) -> None:
         with self.assertRaisesRegex(ValueError, "not found"):
             load_waivers(self.directory)
@@ -191,6 +198,27 @@ class OpenClaimTests(unittest.TestCase):
         code, output, created = self.scaffold()
         self.assertEqual((2, []), (code, created))
         self.assertIn("#8 could not be fetched", output)
+
+    def reserve_on_main(self, ordinal: int) -> None:
+        path = "database/migration-reservations.json"
+        register = json.loads((self.author / path).read_text(encoding="utf-8"))
+        register["migration_sets"][0]["reservations"].append(
+            {"ordinal": ordinal, "slug": "later", "description": "Later", "blueprint": "docs/engineering/blueprints/README.md"})
+        self.write(path, json.dumps(register))
+        self.commit("reserve")
+        self.git("push", "-q", "origin", "main")
+
+    def test_numbers_reserved_on_newer_main_are_skipped_but_can_be_requested(self) -> None:
+        self.reserve_on_main(6)
+        self.assertEqual(["V_ledger_007__mine.sql"], self.scaffold()[2])
+        # Releasing a reservation on this branch and naming its number is the documented way to use it.
+        self.assertEqual(["V_ledger_006__mine.sql"], self.scaffold("--ordinal", "6")[2])
+
+    def test_a_checkout_without_origin_is_refused(self) -> None:
+        subprocess.run(["git", "remote", "rename", "origin", "upstream"], cwd=self.root, check=True, capture_output=True)
+        code, output, created = self.scaffold()
+        self.assertEqual((2, []), (code, created))
+        self.assertIn("no remote named `origin`", output)
 
     def test_local_only_uses_this_checkout(self) -> None:
         code, _, created = self.scaffold("--local-only", failure=AssertionError("must not be called"))

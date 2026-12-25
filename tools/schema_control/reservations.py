@@ -526,10 +526,13 @@ def scaffold_migration(
     name: str,
     ordinal: int | None = None,
     claimed: Mapping[int, list[str]] | None = None,
+    set_aside: frozenset[int] = frozenset(),
 ) -> Path:
     """Create one free, append-only SQL migration and refresh reservation docs.
 
     ``claimed`` maps numbers used outside this checkout to the branches that use them.
+    ``set_aside`` holds numbers other branches reserve or retire. Only automatic allocation skips
+    those: releasing a reservation here and asking for its number is the normal way to implement it.
     """
     root = root.resolve()
     name = _slug(name)
@@ -554,7 +557,7 @@ def scaffold_migration(
         retired = {item.ordinal for item in rules.retired}
         if ordinal is None:
             ordinal = max({*(number or 0 for number in occupied), *(claimed or {})}, default=0) + 1
-            while ordinal in reserved or ordinal in retired:
+            while ordinal in reserved or ordinal in retired or ordinal in set_aside:
                 ordinal += 1
         if ordinal in occupied or ordinal in reserved or ordinal in retired or ordinal in (claimed or {}):
             state = (

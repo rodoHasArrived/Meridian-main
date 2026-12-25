@@ -114,7 +114,8 @@ git add --all database/policies
 ```
 
 `split-waivers` moves the entries that have no file yet and deletes the list. If a text differs from
-the reviewed one, it stops and changes nothing.
+the reviewed one, it stops and changes nothing. Review every file it writes as a new waiver: an old
+list also holds waivers that `main` may have withdrawn since.
 
 ### Migration authoring and reservations
 
@@ -128,8 +129,8 @@ highest file ordinal, skips reservations, writes a SQL scaffold, and refreshes t
 table. Add `--ordinal N` to request a particular free number. Occupied, reserved, and retired numbers
 are always refused, including the historical duplicate Ledger ordinal `008`.
 It also reads the migration directory of current `main` and of every open pull request, skips the
-numbers they use, and lists the ones only pull requests hold. It fetches Git objects but no refs. If
-it cannot read all of them it creates nothing and exits 2. `--local-only` skips that check, for work
+numbers they use, reserve or retire, and lists the ones only pull requests hold. It asks the remote named `origin` and
+fetches Git objects but no refs. If it cannot read all of them it creates nothing and exits 2. `--local-only` skips that check, for work
 offline or for a number you share on purpose; then run `python build/python/cli/buildctl.py landing`
 before you push. Two people who scaffold before either opens a pull request can still pick the same number.
 Generated repository-relative paths use forward slashes on Windows and Unix. Externally supplied

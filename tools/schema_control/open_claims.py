@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import sys
 from collections import defaultdict
+from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 from .reservations import MigrationReservationSet
@@ -20,15 +21,26 @@ class OpenClaimsError(ValueError):
     """Not every branch could be read, so no number can be called free."""
 
 
-def claimed_numbers(root: Path, directory: str, rules: MigrationReservationSet) -> dict[int, list[str]] | None:
-    """Who uses each number, or None when the checkout has no `origin` to ask."""
+@dataclass(frozen=True, slots=True)
+class OpenClaims:
+    """Numbers with a script, and numbers another branch's register reserves or retires."""
+
+    used: dict[int, list[str]]
+    set_aside: frozenset[int]
+
+
+def claimed_numbers(root: Path, directory: str, rules: MigrationReservationSet, register: str) -> OpenClaims | None:
+    """Numbers taken outside this checkout, or None when the directory is not a Git checkout."""
     if _CLI not in sys.path:
         sys.path.insert(0, _CLI)
     import landing
+    import migration_numbers
     import pr_overlap
 
-    if landing._git(root, "remote", "get-url", "origin").returncode != 0:
+    if landing._git(root, "rev-parse", "--git-dir").returncode != 0:
         return None
+    if landing._git(root, "remote", "get-url", "origin").returncode != 0:
+        raise OpenClaimsError("this checkout has no remote named `origin`")
     remote = landing._git(root, "ls-remote", "--exit-code", "origin", "refs/heads/main")
     if remote.returncode != 0:
         raise OpenClaimsError("could not read `main` from origin")
@@ -43,6 +55,7 @@ def claimed_numbers(root: Path, directory: str, rules: MigrationReservationSet) 
     if problems:
         raise OpenClaimsError("; ".join(problems))
     claims: dict[int, list[str]] = defaultdict(list)
+    set_aside: set[int] = set()
     for label, revision in [("main", main_sha), *((f"#{pull['number']}", pull["headSha"]) for pull in pulls)]:
         listing = landing._git(root, "ls-tree", "--name-only", "-z", revision, "--", directory.rstrip("/") + "/")
         if listing.returncode != 0:
@@ -50,4 +63,10 @@ def claimed_numbers(root: Path, directory: str, rules: MigrationReservationSet) 
         numbers = {rules.parse_ordinal(PurePosixPath(name).name) for name in listing.stdout.split("\0") if name.endswith(".sql")}
         for number in numbers - {None}:
             claims[number].append(label)
-    return dict(claims)
+        saved = landing._git(root, "show", f"{revision}:{register}")
+        if saved.returncode == 0:  # a head from before the register existed has none
+            try:
+                set_aside |= migration_numbers.unavailable_numbers(saved.stdout).get(rules.id, set())
+            except (ValueError, KeyError, TypeError) as exc:
+                raise OpenClaimsError(f"could not read the reservation register of {label}") from exc
+    return OpenClaims(dict(claims), frozenset(set_aside))

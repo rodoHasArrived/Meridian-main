@@ -46,20 +46,24 @@ def _key(category: str, item: Mapping[str, Any]) -> tuple[str, str, str]:
     return category, str(item.get("path") or ""), str(item.get("rule_id") or "")
 
 
+def _validate(value: Mapping[str, Any], name: str) -> None:
+    unknown = set(value) - {"version", *CATEGORIES}
+    if unknown or value.get("version") != 1:
+        raise ValueError(f"Migration waiver file '{name}' needs version 1 and only: {', '.join(CATEGORIES)}.")
+    for category in CATEGORIES:
+        items = value.get(category, [])
+        if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
+            raise ValueError(f"'{category}' in migration waiver file '{name}' must list objects.")
+
+
 def _read_directory(directory: Path) -> dict[tuple[str, str, str], dict[str, Any]]:
     entries: dict[tuple[str, str, str], dict[str, Any]] = {}
     for path in sorted(directory.rglob("*.json")):
         relative = path.relative_to(directory).as_posix()
         value = _document(path)
-        unknown = set(value) - {"version", *CATEGORIES}
-        if unknown or value.get("version") != 1:
-            raise ValueError(
-                f"Migration waiver file '{relative}' needs version 1 and only: {', '.join(CATEGORIES)}."
-            )
+        _validate(value, relative)
         for category in CATEGORIES:
             items = value.get(category, [])
-            if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
-                raise ValueError(f"'{category}' in migration waiver file '{relative}' must list objects.")
             for item in items:
                 expected = waiver_file(str(item.get("path") or ""))
                 if relative != expected:
@@ -118,6 +122,7 @@ def split_waivers(directory: Path) -> list[str]:
     legacy = shared_list(directory)
     if not legacy.is_file():
         return []
+    _validate(_document(legacy), legacy.name)  # the list is deleted below, so it must be understood in full
     entries, pending = _merged(directory)  # refuses a contradiction before anything is written
     targets = sorted({waiver_file(path) for _, path, _ in pending})
     for relative in targets:
