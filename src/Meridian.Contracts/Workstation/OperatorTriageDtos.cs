@@ -38,7 +38,8 @@ public sealed record OperatorTriageItemDto(
     OperatorTriageCapabilities Capabilities, IReadOnlyList<OperatorTriageActivity> Activity,
     Guid? FundAccountId = null, string? RunId = null, string? Scope = null,
     OperatorWorkItemKindDto? Kind = null, string? TargetPageTag = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? BreakId = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? BreakId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] OperatorWorkItemAmountDto? Amount = null);
 public sealed record OperatorInboxTriageDto(
     DateTimeOffset AsOf, string ActorId, IReadOnlyList<OperatorTriageItemDto> Items,
     bool PersistenceAvailable, string? UnavailableReason);
