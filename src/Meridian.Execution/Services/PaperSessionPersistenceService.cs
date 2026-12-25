@@ -887,6 +887,7 @@ public sealed partial class PaperSessionPersistenceService : IAsyncDisposable
                 return;
             }
 
+            EnsureLateFillCanBeApplied(session, record);
             var appendResult = _store is null
                 ? new PaperSessionFillAppendResult(PaperSessionFillAppendStatus.Added)
                 : await _store.TryAppendFillAsync(sessionId, record, ct).ConfigureAwait(false);

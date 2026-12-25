@@ -70,7 +70,8 @@ public sealed partial class PaperSessionPersistenceService
     /// the call idempotent: recording the same split again changes nothing and returns false; with
     /// a different ratio it fails closed. A split moves no cash and posts no journal effect; in a
     /// session that keeps a durable journal it is refused (<see cref="NotSupportedException"/>) once
-    /// fills of the symbol on or after its ex-date are posted, since those cannot be rewritten.
+    /// fills of the symbol on or after its ex-date are posted, since those cannot be rewritten. Any session
+    /// refuses it when an older fill of the symbol was recorded behind fills the split comes before.
     /// </summary>
     /// <returns><see langword="true"/> when this call applied a new split.</returns>
     public async Task<bool> RecordSplitAsync(string sessionId, PaperSessionSplitRecord split, CancellationToken ct = default)
@@ -102,6 +103,7 @@ public sealed partial class PaperSessionPersistenceService
                 }
                 if (!session.IsActive)
                     throw new InvalidOperationException("A closed paper session cannot accept a new split.");
+                EnsureSplitReachesEveryEarlierFill(session, split);
             }
 
             if (session.JournalCurrency is not null)

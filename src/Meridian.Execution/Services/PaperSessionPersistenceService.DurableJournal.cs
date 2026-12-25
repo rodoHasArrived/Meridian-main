@@ -146,6 +146,9 @@ public sealed partial class PaperSessionPersistenceService
         var batchId = PaperSessionJournalBatch.GetId(session.SessionId,
             session.FinancialAccountId ?? PaperTradingPortfolio.DefaultAccountId, sourceId, PaperSessionJournalPurpose.Fill);
         EnsureDurableEffectCanProceed(session, batchId);
+        // A retry of the pending fill is already stored, so it is too late to refuse it.
+        if (session.PendingDurableEffect is null)
+            EnsureLateFillCanBeApplied(session, fill);
 
         // Retain the execution claim even when projection fails. Keep it pending until both the
         // journal append and acknowledgement complete so another effect cannot get ahead of it.
@@ -155,7 +158,7 @@ public sealed partial class PaperSessionPersistenceService
         if (result.Status == PaperSessionFillAppendStatus.Conflict)
             throw new InvalidDataException($"Paper-session fill '{fill.FillId:D}' has a conflicting durable claim.");
 
-        var (portfolio, journal, sortedLast) = ProjectNextFill(session, fill);
+        var (portfolio, journal, appended) = ProjectNextFill(session, fill);
         var batch = journal.Batches[^1];
         if (batch.Purpose != PaperSessionJournalPurpose.Fill || batch.SourceId != sourceId)
         {
@@ -170,9 +173,10 @@ public sealed partial class PaperSessionPersistenceService
             PublishDurableEffect(session, portfolio, journal, receipt);
             // The book just replaced lags by exactly this fill, so it can carry the next one. Not when an
             // effect is stamped at or after the fill: that book already applied it, and adding the fill
-            // behind it (a late buy behind a split, for example) gives a different position.
+            // behind it (a late buy behind a split, for example) gives a different position. Nor after a
+            // periodic replay: keeping the book it was there to check would bring back any error in it.
             session.PublishedProjection = new(portfolio, journal);
-            session.SpareProjection = previous is null || !sortedLast ? null : new(previous, fill);
+            session.SpareProjection = previous is null || !appended ? null : new(previous, fill);
         }
     }
 
@@ -185,9 +189,9 @@ public sealed partial class PaperSessionPersistenceService
     /// The session's book with <paramref name="fill"/> added. Replaying every retained fill for each new
     /// one makes a session cost the square of its fills, so when the new fill sorts after everything
     /// already applied it is applied alone to a private copy that is one fill behind. In every other
-    /// case, and after any failure, the whole session is replayed.
+    /// case, and after any failure, the whole session is replayed. <c>Appended</c> says which happened.
     /// </summary>
-    private static (PaperTradingPortfolio Portfolio, PaperSessionJournalProjection Journal, bool SortedLast) ProjectNextFill(
+    private static (PaperTradingPortfolio Portfolio, PaperSessionJournalProjection Journal, bool Appended) ProjectNextFill(
         PaperSession session, PaperSessionFillRecord fill)
     {
         var spare = session.SpareProjection;
@@ -219,7 +223,7 @@ public sealed partial class PaperSessionPersistenceService
         var replayed = ProjectDurableSession(session, [.. session.DurableFills, fill],
             session.SettlementHistory, session.FinancingHistory, session.SplitHistory);
         ValidateReceipts(replayed.Journal.Batches, session.DurableReceipts);
-        return (replayed.Portfolio, replayed.Journal, isLast);
+        return (replayed.Portfolio, replayed.Journal, false);
     }
 
     private static void ApplyNextFill(DurableProjection projection, PaperSessionFillRecord fill)
@@ -234,6 +238,10 @@ public sealed partial class PaperSessionPersistenceService
 
     /// <summary>A projection nobody reads, and the published fill it does not hold yet.</summary>
     internal sealed record SpareDurableProjection(DurableProjection Projection, PaperSessionFillRecord? Lacks);
+
+    // Test seam: the published book itself. Snapshots leave out lots and journal batches.
+    internal DurableProjection? PublishedProjectionForTest(string sessionId) =>
+        CurrentSessions.GetValueOrDefault(sessionId)?.PublishedProjection;
 
     private async Task<bool> RecordDurableSettlementAsync(PaperSession session, PaperSessionSettlementRecord settlement, CancellationToken ct)
     {
