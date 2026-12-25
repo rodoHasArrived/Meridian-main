@@ -66,6 +66,34 @@ public sealed class ScheduledBackfillReplayTests : IDisposable
         Snapshot(retired).Should().Equal(before);
     }
 
+    [Theory]
+    [InlineData(HistoricalPriceBasis.Raw, true)]
+    [InlineData(HistoricalPriceBasis.SplitAdjusted, false)]
+    public async Task Backtest_OverSessionsDownloadedAgain_UsesOneVersionOfEachBar(HistoricalPriceBasis basis, bool usesLatest)
+    {
+        // The second download restates the last ten sessions at half the price, as a vendor does to
+        // adjusted history after a split. Mixing the two scales would show a 50% fall.
+        var original = Bars().Select(bar => Restate(bar, basis, 1m)).ToArray();
+        var again = original.Skip(Sessions - 10).Select(bar => Restate(bar, basis, 0.5m)).ToArray();
+        var root = Root("versions");
+        await WriteScheduledAsync(root, original);
+        await WriteScheduledAsync(root, again);
+        var expectedRoot = Root("expected");
+        await WriteScheduledAsync(expectedRoot, usesLatest ? [.. original.Take(Sessions - 10), .. again] : original);
+
+        var actual = await RunAsync(root);
+
+        var expected = await RunAsync(expectedRoot);
+        actual.Error.Should().Be(expected.Error);
+        actual.Summary.Should().Be(expected.Summary);
+        actual.Fills.Should().Equal(expected.Fills);
+        actual.DataSources.Should().Equal(new StrategyBuilderDataSource("SPY", "STOOQ", Sessions));
+    }
+
+    private static HistoricalBar Restate(HistoricalBar bar, HistoricalPriceBasis basis, decimal scale) =>
+        new(bar.Symbol, bar.SessionDate, bar.Open * scale, bar.High * scale, bar.Low * scale, bar.Close * scale,
+            bar.Volume, bar.Source, bar.SequenceNumber, PriceBasis: basis);
+
     [Fact]
     public async Task ScheduledFiles_InEitherForm_DoNotBreakAnInstrumentReadFromTheSharedRoot()
     {
