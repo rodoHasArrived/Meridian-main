@@ -300,7 +300,7 @@ profile even when another certified profile is newer.
 
 ## Reconcile a trial-balance file from any general ledger
 
-Ledgers without a connector can still be reconciled. Export a trial balance to CSV and
+Ledgers without a connector can still be reconciled. Export a trial balance to CSV or Excel (`.xlsx`) and
 exchange it through the `meridian.trial-balance` v1 contract, provider id `trial-balance-file`.
 The file is retained as external evidence only. Accepting it never posts, adjusts or
 restates Meridian journals, and posting stays disabled for this provider.
@@ -310,7 +310,7 @@ restates Meridian journals, and posting stays disabled for this provider.
 Open **Accounting → Trial balance file** (`/accounting/reconciliation/trial-balance-file`).
 
 1. Choose the ledger book. The link keeps the book, so a saved link returns to its current comparison.
-2. Choose the CSV file and the accounting period. State whether the amounts are balances at the period
+2. Choose the CSV or Excel file and the accounting period. State whether the amounts are balances at the period
    end or activity during the period, and how amounts are written.
 3. Match source columns to fields when the file does not use the contract's column names. The next file
    starts from the last accepted choices, except the period dates.
@@ -334,6 +334,7 @@ the mapping it used in `AppliedMappingProfileId` and counts the paired accounts 
 | Step | Route | Effect |
 | --- | --- | --- |
 | Preview | `POST /api/accounting-system/trial-balance-files/preview` | Read-only. Returns rows, findings by row and field, totals per currency, a classification and a `PreviewToken`. |
+| Inspect | `POST /api/accounting-system/trial-balance-files/inspect` | Read-only. Returns a file's columns and first five rows. Keeps nothing. |
 | Accept | `POST /api/accounting-system/trial-balance-files/accept` | Retains a receipt, then publishes the file as the scope's latest `trial-balance-file` import. |
 | Reconcile | `GET /api/accounting-system/reconciliation/latest?providerId=trial-balance-file&fundProfileId=…&ledgerBookId=…` | Uses the existing comparison against posted balances. |
 | Receipts | `GET /api/accounting-system/trial-balance-files/receipts` | Lists every accepted file for the scope, newest first, including superseded revisions. |
@@ -349,6 +350,12 @@ needs `debit` and `credit`. The `SignedBalanceDebitPositive` and
 `external_account_id` is blank, the account code is used. Vendor layouts bind through
 `ColumnMap`, which maps a contract field to a source header. The map does no evaluation
 or expression transformation. Columns outside the contract are reported as unread.
+
+**Excel workbooks.** Send the bytes as `workbookBase64` and leave `content` empty. The first visible
+worksheet is read under the limits in [Exchange workbooks](../reference/exchange-workbooks.md), and the
+findings say which one. Typed dates and numbers are read exactly. A formula, an error or an inexact number
+in a column that is read rejects its row (`FORMULA_CELL`, `CELL_ERROR`, `INEXACT_NUMBER`), so the file is
+blocked until values are pasted in. The export is still CSV or Parquet.
 
 **Reading rules.**
 - Amounts must be invariant decimals. Grouping separators, currency symbols, parentheses

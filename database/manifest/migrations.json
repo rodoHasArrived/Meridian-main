@@ -856,15 +856,6 @@
       "sha256": "12622222213e6f52c5c1eb2474dac4e915f9df2bc0d97722d559aa9d19144996"
     },
     {
-      "filename": "015_duplicate_indexes.sql",
-      "immutable": true,
-      "migration_set_id": "direct-lending",
-      "ordinal": null,
-      "path": "src/Meridian.Storage/DirectLending/Migrations/015_duplicate_indexes.sql",
-      "schema": "security_master",
-      "sha256": "82810cb5c242cfcdba842427d5ff7bf4b783c2531d15f3d83d8209a2f6d6964f"
-    },
-    {
       "filename": "001_asset_operations.sql",
       "immutable": true,
       "migration_set_id": "asset-operations",
@@ -2189,7 +2180,7 @@
     }
   ],
   "findings": [],
-  "fingerprint": "0b2e711b9c38d35ba383caba5d62449536477c1bcd869293de558bbee0efbeec",
+  "fingerprint": "a182d21a512a43b71e0697244d13e620791c128469f3a677d59ea6e0ccbfeefb",
   "format": "meridian.migration-manifest.v1",
   "migration_sets": [
     {
@@ -2269,7 +2260,7 @@
       ],
       "directory": "src/Meridian.Storage/Ledger/Migrations",
       "display_name": "Ledger and Operations Continuity",
-      "drift_policy": "reapply",
+      "drift_policy": "throw",
       "glob": "*.sql",
       "id": "ledger",
       "immutable": true,
@@ -2497,9 +2488,9 @@
   ],
   "summary": {
     "errors": 0,
-    "files": 243,
+    "files": 242,
     "migration_sets": 13,
-    "waivers": 71,
+    "waivers": 70,
     "warnings": 0
   },
   "waivers": [
@@ -2509,13 +2500,6 @@
       "reason": "Requires human schema/storage review. Authorized by the repository owner on 2026-10-16. The lexical TRUNCATE match declares a BEFORE TRUNCATE trigger that rejects truncation of the append-only Asset Operations write-event log; no data is truncated. PostgreSQL regression coverage attempts delete and truncate and verifies refusal.",
       "review_after": "2027-04-16",
       "rule_id": "migration-truncate"
-    },
-    {
-      "category": "destructive_changes",
-      "path": "src/Meridian.Storage/DirectLending/Migrations/015_duplicate_indexes.sql",
-      "reason": "Requires human schema/storage review. Drops five indexes that 005_direct_lending_operations and 005_direct_lending_workflows both built under different names. Each dropped index has the same columns, order, uniqueness and filter as the one that stays, so no rule or read path is lost. No table, column, row or constraint is removed. PostgreSQL regression coverage: DuplicateIndexMigrationTests. This exact path/rule exception is technical review, not a claim of independent human approval.",
-      "review_after": "2027-06-25",
-      "rule_id": "migration-drop-object"
     },
     {
       "category": "destructive_changes",
