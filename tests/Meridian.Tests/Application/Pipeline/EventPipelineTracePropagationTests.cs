@@ -221,12 +221,18 @@ public sealed class EventPipelineTracePropagationTests
             return ValueTask.CompletedTask;
         }
 
+        // Counts the Release signals consumed by the waiting test. AppendAsync releases only after it
+        // has recorded every list, so waiting on _traceIds.Count could return while the pipeline
+        // thread was still between its first and last Add.
+        private int _observedEvents;
+
         public async Task WaitForEventsAsync(int expectedCount)
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            while (_traceIds.Count < expectedCount)
+            while (_observedEvents < expectedCount)
             {
                 await _received.WaitAsync(timeout.Token);
+                _observedEvents++;
             }
         }
     }
