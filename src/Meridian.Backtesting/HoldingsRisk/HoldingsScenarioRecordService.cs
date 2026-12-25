@@ -54,7 +54,6 @@ public sealed class HoldingsScenarioRecordService(HoldingsScenarioService scenar
             ? $"Give the {what} a name of at most {HoldingsScenarioService.MaximumNameLength} characters."
             : note?.Trim().Length > MaximumNoteLength ? $"The note must be at most {MaximumNoteLength} characters." : null;
 
-
     /// <summary>Refuses to compare simulated holdings with reported ones.</summary>
     internal static void RequireSameSource(string kept, string today)
     {
