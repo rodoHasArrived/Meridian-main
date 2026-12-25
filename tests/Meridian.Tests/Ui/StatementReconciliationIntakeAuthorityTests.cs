@@ -519,6 +519,21 @@ public sealed class StatementReconciliationIntakeAuthorityTests : IDisposable
     }
 
     [Fact]
+    public void Run_level_tolerance_total_break_is_left_out_of_lineage_instead_of_stopping_it()
+    {
+        // The aggregate break has no statement row behind it. Lineage used to stop for the whole run on
+        // a break without a row subject, so one such break kept every other break from clearing.
+        var aggregate = new ReconciliationBreakRecord("aggregate", StatementRunId, StatementRunId,
+            $"{StatementRunId}:{StatementToleranceAbsorption.AggregateCategory}", StatementToleranceAbsorption.AggregateExceededBreakCode,
+            StatementToleranceAbsorption.AggregateCategory, 2m, 1m, true, ObservedAt, "Open");
+
+        StatementReconciliationIntakeAuthority.IsRunLevelBreak(aggregate).Should().BeTrue();
+        StatementReconciliationIntakeAuthority.IsRunLevelBreak(aggregate with
+        { BreakCode = StatementToleranceAbsorption.AggregateNotComparableBreakCode }).Should().BeTrue();
+        StatementReconciliationIntakeAuthority.IsRunLevelBreak(aggregate with { BreakCode = "TRANSACTION_UNMATCHED" }).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Corrupt_completed_artifact_cannot_establish_source_lineage()
     {
         var harness = CreateHarness([Book(LedgerBookId)],

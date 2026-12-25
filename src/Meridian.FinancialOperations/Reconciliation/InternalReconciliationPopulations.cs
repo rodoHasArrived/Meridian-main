@@ -34,6 +34,12 @@ public sealed record InternalReconciliationPopulations(
     /// <summary>An empty internal book. Every statement row then surfaces as an unmatched break.</summary>
     public static InternalReconciliationPopulations Empty { get; } = new([], [], []);
     public StatementBankActivity? BankActivity { get; init; }
+
+    /// <summary>
+    /// The base currency of the ledger book the bank evidence was resolved for. A bank account can settle in
+    /// another currency, so limits stated in base currency need it. Null when no book was resolved.
+    /// </summary>
+    public string? BookBaseCurrency { get; init; }
 }
 
 /// <summary>

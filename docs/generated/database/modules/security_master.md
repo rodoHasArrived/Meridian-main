@@ -90,14 +90,14 @@ erDiagram
         text currency
         text cap_floor_type
         text reference_index
-        numeric_18_10_ cap_strike
-        numeric_18_10_ floor_strike
-        numeric_28_10_ notional
+        numeric cap_strike
+        numeric floor_strike
+        numeric notional
         date effective_date
         date maturity_date
         text reset_frequency
         text day_count
-        numeric_28_10_ premium_amount
+        numeric premium_amount
         text primary_identifier_value
         bigint version
     }
@@ -188,7 +188,7 @@ erDiagram
         text sweep_vehicle_type
         text sweep_frequency
         text target_account_type
-        numeric_18_8_ yield_rate
+        numeric yield_rate
         text primary_identifier_value
         bigint version
     }
@@ -213,7 +213,7 @@ erDiagram
         text currency
         text issuer_name
         date maturity_date
-        numeric_12_6_ coupon_rate
+        numeric coupon_rate
         date callable_date
         text day_count
         text primary_identifier_value
@@ -225,7 +225,7 @@ erDiagram
         text currency
         text underlying_asset_class
         text underlying_description
-        numeric_18_8_ leverage
+        numeric leverage
         text primary_identifier_value
         bigint version
     }
@@ -235,7 +235,7 @@ erDiagram
         text currency
         text issuer_name
         date maturity_date
-        numeric_18_8_ discount_rate
+        numeric discount_rate
         text day_count
         boolean is_asset_backed
         text primary_identifier_value
@@ -254,11 +254,11 @@ erDiagram
         text currency
         text counterparty
         text beneficiary
-        numeric_28_10_ committed_amount
-        numeric_28_10_ unfunded_amount
+        numeric committed_amount
+        numeric unfunded_amount
         date effective_date
         date expiry_date
-        numeric_18_8_ fee_rate
+        numeric fee_rate
         text collateral
         text primary_identifier_value
         bigint version
@@ -269,7 +269,7 @@ erDiagram
         text currency
         text commodity_type
         text denomination
-        numeric_24_8_ contract_size
+        numeric contract_size
         text exchange_code
         character_2_ delivery_country
         text primary_identifier_value
@@ -514,16 +514,16 @@ erDiagram
         text reference_entity
         text reference_obligation
         text protection_side
-        numeric_28_10_ notional
-        numeric_18_8_ fixed_coupon_bps
+        numeric notional
+        numeric fixed_coupon_bps
         date effective_date
         date maturity_date
         text payment_frequency
         text day_count
         text seniority
         text restructuring_clause
-        numeric_18_8_ upfront_points
-        numeric_18_10_ recovery_rate_assumption
+        numeric upfront_points
+        numeric recovery_rate_assumption
         text index_name
         text primary_identifier_value
         bigint version
@@ -579,7 +579,7 @@ erDiagram
         text deposit_type
         text institution_name
         date maturity_date
-        numeric_12_6_ interest_rate
+        numeric interest_rate
         text day_count
         boolean is_callable
         text primary_identifier_value
@@ -610,8 +610,8 @@ erDiagram
         text borrower
         date maturity_date
         text reference_index
-        numeric_18_8_ spread_bps
-        numeric_12_6_ current_coupon_rate
+        numeric spread_bps
+        numeric current_coupon_rate
         text reset_frequency
         text pricing_source
         text primary_identifier_value
@@ -675,8 +675,8 @@ erDiagram
         text currency
         text base_currency
         text quote_currency
-        numeric_28_10_ notional
-        numeric_28_10_ forward_rate
+        numeric notional
+        numeric forward_rate
         date trade_date
         date value_date
         text settlement_type
@@ -886,8 +886,8 @@ erDiagram
         text base_currency
         text quote_currency
         text settlement_currency
-        numeric_28_10_ notional
-        numeric_28_10_ forward_rate
+        numeric notional
+        numeric forward_rate
         date fixing_date
         date value_date
         text fixing_source
@@ -1138,9 +1138,9 @@ erDiagram
         text issuer
         text share_class
         text round
-        numeric_18_8_ ownership_percent
-        numeric_28_10_ cost_basis
-        numeric_28_10_ latest_valuation
+        numeric ownership_percent
+        numeric cost_basis
+        numeric latest_valuation
         text transfer_restrictions
         text primary_identifier_value
         bigint version
@@ -1152,9 +1152,9 @@ erDiagram
         text gp_sponsor
         text strategy
         integer vintage
-        numeric_28_10_ commitment
-        numeric_28_10_ funded_amount
-        numeric_28_10_ unfunded_amount
+        numeric commitment
+        numeric funded_amount
+        numeric unfunded_amount
         date nav_date
         text lockup
         text primary_identifier_value
@@ -1211,8 +1211,8 @@ erDiagram
         text currency
         text property_type
         text address_or_market
-        numeric_18_8_ ownership_percent
-        numeric_28_10_ appraisal_value
+        numeric ownership_percent
+        numeric appraisal_value
         date valuation_date
         text debt_stack
         text sponsor
@@ -1265,9 +1265,9 @@ erDiagram
         text counterparty
         date start_date
         date end_date
-        numeric_18_8_ repo_rate
+        numeric repo_rate
         text collateral_type
-        numeric_18_8_ haircut
+        numeric haircut
         text primary_identifier_value
         bigint version
     }
@@ -1896,8 +1896,8 @@ erDiagram
         text tranche
         text pool_id
         text collateral_type
-        numeric_28_10_ original_face
-        numeric_18_10_ current_factor
+        numeric original_face
+        numeric current_factor
         text coupon_or_index
         text factor_schedule_reference
         date maturity_date
@@ -1905,9 +1905,9 @@ erDiagram
         bigint version
         text structured_credit_kind
         text seniority
-        numeric_18_10_ attachment_point
-        numeric_18_10_ detachment_point
-        numeric_18_10_ weighted_average_coupon
+        numeric attachment_point
+        numeric detachment_point
+        numeric weighted_average_coupon
         integer weighted_average_maturity_months
         integer weighted_average_loan_age_months
         date reinvestment_period_end
@@ -1921,13 +1921,13 @@ erDiagram
         text underlying_description
         date maturity_date
         date issue_date
-        numeric_28_10_ denomination
-        numeric_18_10_ principal_protection_pct
-        numeric_18_10_ participation_rate
-        numeric_18_10_ return_cap
-        numeric_18_10_ coupon_rate
+        numeric denomination
+        numeric principal_protection_pct
+        numeric participation_rate
+        numeric return_cap
+        numeric coupon_rate
         text payment_frequency
-        numeric_18_10_ barrier_level
+        numeric barrier_level
         text primary_identifier_value
         bigint version
     }
@@ -1948,11 +1948,11 @@ erDiagram
         text currency
         text payer_receiver
         text exercise_style
-        numeric_18_10_ strike_rate
+        numeric strike_rate
         date expiry_date
         date underlying_effective_date
         date underlying_maturity_date
-        numeric_28_10_ notional
+        numeric notional
         text floating_index
         text fixed_leg_payment_frequency
         text fixed_leg_day_count
@@ -1967,7 +1967,7 @@ erDiagram
         date maturity_date
         date auction_date
         text cusip
-        numeric_18_8_ discount_rate
+        numeric discount_rate
         text primary_identifier_value
         bigint version
     }
@@ -1977,9 +1977,9 @@ erDiagram
         text currency
         uuid underlying_id
         text warrant_type
-        numeric_28_10_ strike
+        numeric strike
         date expiry_date
-        numeric_18_8_ multiplier
+        numeric multiplier
         text primary_identifier_value
         bigint version
     }
@@ -2126,7 +2126,7 @@ erDiagram
 | `corporate_action_processing_options` | table | 12 | `option_id` | 1 | 2 | - |
 | `corporate_action_restatement_obligations` | table | 10 | `obligation_id` | 2 | 4 | - |
 | `corporate_action_source_proposals` | table | 29 | `proposal_id` | 4 | 7 | - |
-| `corporate_actions` | table | 22 | `corp_act_id` | 2 | 5 | - |
+| `corporate_actions` | table | 22 | `corp_act_id` | 2 | 4 | - |
 | `credit_default_swap_projection` | table | 19 | `security_id` | 0 | 3 | Relational projection of CreditDefaultSwap asset-specific terms, keyed by security_id. Additive read model over securities.asset_specific_terms. |
 | `crypto_projection` | table | 7 | `security_id` | 0 | 3 | - |
 | `custom_asset_profile_field_projection` | table | 10 | `security_id`, `field_key` | 0 | 3 | Profile-keyed projection of CustomAsset profileFields: one row per field key, keyed by (security_id, field_key). Additive read model over securities.asset_specific_terms. |
@@ -2194,7 +2194,7 @@ erDiagram
 | `security_close_price_snapshots` | table | 9 | `snapshot_id` | 1 | 4 | Immutable exact account/book/date price-set versions retaining selected receipts, quote units, overrides, source rows and blockers. |
 | `security_curve_versions` | table | 12 | `curve_version_id` | 1 | 5 | Append-only, immutable published versions of a stored curve: economic as-of, knowledge time, actor, dated points and a canonical content hash. |
 | `security_curves` | table | 13 | `curve_id` | 0 | 3 | Write-once identity of a stored market curve (discount, forward or inflation): key, kind, currency, index, tenor, day count, interpolation and source. |
-| `security_events` | table | 12 | `global_sequence` | 0 | 4 | - |
+| `security_events` | table | 12 | `global_sequence` | 0 | 3 | - |
 | `security_events_global_sequence_seq` | sequence | 0 | - | 0 | 0 | - |
 | `security_factor_observations` | table | 8 | `observation_id` | 0 | 2 | Review C3: append-only pool-factor observations; a restatement is a later row for the same effective date. |
 | `security_field_provenance` | table | 10 | `security_id`, `field_path`, `origin` | 0 | 2 | - |

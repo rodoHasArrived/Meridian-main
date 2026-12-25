@@ -70,13 +70,25 @@ public sealed class ProviderRoutingService : ICapabilityRouter
             bindings = bindings.Where(binding => connections.ContainsKey(binding.ConnectionId)).ToArray();
         var policy = snapshot.GetPolicy(context.Capability);
 
-        var candidates = new List<ProviderRouteDecision>();
+        var candidates = new List<(ProviderRouteDecision Decision, int BindingScopeRank, int BindingPriority)>();
+        var routeAccount = new ProviderRouteAccount();
         var skipped = new List<string>();
         var healthCache = new Dictionary<string, ProviderConnectionHealthSnapshot>(StringComparer.OrdinalIgnoreCase);
+        // Account identifiers are compared exactly everywhere, so this cache does too.
+        var accountHealthCache = new Dictionary<(string ConnectionId, string Account), ProviderConnectionHealthSnapshot>();
         var adapterCache = new Dictionary<string, IProviderFamilyAdapter?>(StringComparer.OrdinalIgnoreCase);
 
-        async ValueTask<ProviderConnectionHealthSnapshot> GetHealthAsync(ProviderConnectionConfig connection)
+        async ValueTask<ProviderConnectionHealthSnapshot> GetHealthAsync(ProviderConnectionConfig connection, string? account)
         {
+            // One account's failed read never ranks another account of the same connection.
+            if (tenantId is not null && account is not null)
+            {
+                if (accountHealthCache.TryGetValue((connection.ConnectionId, account), out var cachedAccountHealth))
+                    return cachedAccountHealth;
+                return accountHealthCache[(connection.ConnectionId, account)] = await _healthSource
+                    .GetAccountHealthAsync(connection.ConnectionId, connection.ProviderFamilyId, account, ct).ConfigureAwait(false);
+            }
+
             if (healthCache.TryGetValue(connection.ConnectionId, out var cachedHealth))
                 return cachedHealth;
 
@@ -110,16 +122,33 @@ public sealed class ProviderRoutingService : ICapabilityRouter
                 skipped.Add(snapshot.AmbiguousConnectionIds.Contains(binding.ConnectionId)
                     ? $"Binding '{binding.BindingId}' references ambiguous connection '{binding.ConnectionId}' that is configured more than once."
                     : $"Binding '{binding.BindingId}' references missing connection '{binding.ConnectionId}'.");
-                continue;
-            }
-
-            if (!connection.Enabled)
-            {
-                skipped.Add($"Connection '{connection.ConnectionId}' is disabled.");
+                routeAccount.Consider(binding, scopeRank, skipped[^1]);
                 continue;
             }
 
             var connectionScopeRank = (connection.Scope ?? new ProviderConnectionScope()).GetMatchScore(context);
+            var bindingScopeRank = Math.Max(scopeRank, connectionScopeRank);
+            void Refuse(string reason)
+            {
+                skipped.Add(reason);
+                // A connection scoped to other work does not match this route, so its account is not the route's.
+                if (connectionScopeRank >= 0)
+                    routeAccount.Consider(binding, bindingScopeRank, reason);
+            }
+
+            if (!connection.Enabled)
+            {
+                Refuse($"Connection '{connection.ConnectionId}' is disabled.");
+                continue;
+            }
+
+            var account = ProviderBindingAccounts.Named(binding);
+            if (ProviderBindingAccounts.RefusalFor(binding, connection) is { } accountRefusal)
+            {
+                Refuse($"Binding '{binding.BindingId}' is skipped: {accountRefusal}");
+                continue;
+            }
+
             if (connectionScopeRank < 0)
             {
                 skipped.Add($"Connection '{connection.ConnectionId}' scope does not match the requested route.");
@@ -127,7 +156,12 @@ public sealed class ProviderRoutingService : ICapabilityRouter
             }
 
             if (!AllowsTemplateScope(connection, context, policy, tenantId))
+            {
+                // A template for other work does not match this route. One for this work that still refuses it does.
+                if (account is not null && string.Equals(connection.SetupTemplate?.AllowedScope, context.Workspace, StringComparison.OrdinalIgnoreCase))
+                    Refuse($"Binding '{binding.BindingId}' is skipped: the setup template of connection '{connection.ConnectionId}' does not allow this route.");
                 continue;
+            }
 
             var adapter = GetAdapter(connection.ProviderFamilyId);
             var support = ProviderConnectionCapabilitySupport.Evaluate(connection, adapter, context.Capability);
@@ -137,14 +171,15 @@ public sealed class ProviderRoutingService : ICapabilityRouter
                 // looking for a missing adapter when the connection's own mode is the refusal.
                 // A capability the family's declarations or the connection's type rule out carries its
                 // own reason too, so the operator sees which of the two refused it.
-                skipped.Add(support.Basis is ProviderCapabilitySupportBasis.RefusedByConnectionMode
+                Refuse(support.Basis is ProviderCapabilitySupportBasis.RefusedByConnectionMode
                         or ProviderCapabilitySupportBasis.NotSupported
                     ? support.Reason!
                     : $"Provider family '{connection.ProviderFamilyId}' does not support capability '{context.Capability}'.");
                 continue;
             }
 
-            var health = await GetHealthAsync(connection).ConfigureAwait(false);
+            routeAccount.Consider(binding, bindingScopeRank, null);
+            var health = await GetHealthAsync(connection, account).ConfigureAwait(false);
             // A binding may tighten the policy mode; for account capabilities it may never relax it.
             // Legacy configuration saved before that rule existed is ignored here rather than honoured.
             string? ignoredOverride = null;
@@ -160,7 +195,7 @@ public sealed class ProviderRoutingService : ICapabilityRouter
             var reasons = new List<string>
             {
                 $"Matched binding '{binding.BindingId}'.",
-                $"Matched scope rank {Math.Max(scopeRank, connectionScopeRank)}.",
+                $"Matched scope rank {bindingScopeRank}.",
                 health.IsHealthy
                     ? $"Health status is {health.Status}."
                     : $"Health status is degraded: {health.Status}."
@@ -192,17 +227,18 @@ public sealed class ProviderRoutingService : ICapabilityRouter
             }
             var policyGate = DeterminePolicyGate(context, connection, binding, effectivePolicy);
 
-            candidates.Add(new ProviderRouteDecision(
+            candidates.Add((new ProviderRouteDecision(
                 ConnectionId: connection.ConnectionId,
                 ProviderFamilyId: connection.ProviderFamilyId,
                 Capability: context.Capability,
                 SafetyMode: effectivePolicy.Mode,
-                ScopeRank: Math.Max(scopeRank, connectionScopeRank),
+                ScopeRank: bindingScopeRank,
                 Priority: binding.Priority,
                 IsHealthy: health.IsHealthy,
                 ReasonCodes: reasons,
                 FallbackConnectionIds: fallbackConnectionIds,
-                PolicyGate: policyGate));
+                PolicyGate: policyGate)
+            { ExternalAccountId = account }, bindingScopeRank, binding.Priority));
 
             foreach (var fallbackConnectionId in fallbackConnectionIds)
             {
@@ -228,9 +264,9 @@ public sealed class ProviderRoutingService : ICapabilityRouter
                     continue;
                 }
 
-                var fallbackHealth = await GetHealthAsync(fallbackConnection).ConfigureAwait(false);
+                var fallbackHealth = await GetHealthAsync(fallbackConnection, account).ConfigureAwait(false);
 
-                candidates.Add(new ProviderRouteDecision(
+                candidates.Add((new ProviderRouteDecision(
                     ConnectionId: fallbackConnection.ConnectionId,
                     ProviderFamilyId: fallbackConnection.ProviderFamilyId,
                     Capability: context.Capability,
@@ -238,7 +274,7 @@ public sealed class ProviderRoutingService : ICapabilityRouter
                     // A tenant fallback ranks by its own scope match, never above the primary it backs up.
                     ScopeRank: fallbackScopeRanks.TryGetValue(fallbackConnectionId, out var ownScopeRank)
                         ? Math.Max(scopeRank, Math.Min(connectionScopeRank, ownScopeRank))
-                        : Math.Max(scopeRank, connectionScopeRank),
+                        : bindingScopeRank,
                     Priority: binding.Priority + 1,
                     IsHealthy: fallbackHealth.IsHealthy,
                     ReasonCodes:
@@ -251,11 +287,13 @@ public sealed class ProviderRoutingService : ICapabilityRouter
                     ],
                     FallbackConnectionIds: Array.Empty<string>(),
                     PolicyGate: DeterminePolicyGate(context, fallbackConnection, binding, effectivePolicy),
-                    FailoverForConnectionId: connection.ConnectionId));
+                    FailoverForConnectionId: connection.ConnectionId)
+                { ExternalAccountId = account }, bindingScopeRank, binding.Priority));
             }
         }
 
         var orderedCandidates = candidates
+            .Select(candidate => routeAccount.Apply(candidate.Decision, candidate.BindingScopeRank, candidate.BindingPriority))
             .OrderByDescending(c => c.ScopeRank)
             .ThenBy(c => c.Priority)
             .ThenByDescending(c => c.IsHealthy)
@@ -267,6 +305,10 @@ public sealed class ProviderRoutingService : ICapabilityRouter
 
         foreach (var candidate in orderedCandidates)
         {
+            // Never a substitute, and its own refusal must not hide why the route's account was refused.
+            if (candidate.IsForAnotherAccount)
+                continue;
+
             // A same-institution backup stands in for an unhealthy primary only. While the primary is
             // healthy it is never selected, even when the primary is refused for another reason.
             if (ProviderRouteEligibility.IsStandbyForHealthyPrimary(candidate, orderedCandidates))
@@ -276,6 +318,8 @@ public sealed class ProviderRoutingService : ICapabilityRouter
             {
                 var fallback = orderedCandidates.FirstOrDefault(other =>
                     candidate.FallbackConnectionIds.Contains(other.ConnectionId, StringComparer.OrdinalIgnoreCase) &&
+                    // Two bindings can share a connection and name different accounts. A backup never changes the account.
+                    string.Equals(other.ExternalAccountId, candidate.ExternalAccountId, StringComparison.Ordinal) &&
                     // Under SameInstitutionOnly only the backup evaluated against this primary counts;
                     // another binding's candidate for the same connection id was never compared with it.
                     (candidate.SafetyMode != ProviderSafetyMode.SameInstitutionOnly ||
@@ -320,6 +364,11 @@ public sealed class ProviderRoutingService : ICapabilityRouter
         {
             resultGate = $"Capability '{context.Capability}' requires an explicit scoped binding.";
         }
+
+        if (selected is null && routeAccount.Refusal is { } refusal)
+            resultGate = $"{refusal} {ProviderRouteAccount.NoSubstitute}";
+        else if (selected is null && resultGate is not null && orderedCandidates.Any(static candidate => candidate.IsForAnotherAccount))
+            resultGate = $"{resultGate} {ProviderRouteAccount.NoSubstitute}";
 
         var result = new ProviderRouteResult(
             Context: context,
@@ -408,6 +457,8 @@ public sealed class ProviderRoutingService : ICapabilityRouter
                 fallbacks.Add(evaluation.BackupConnectionId);
             else if (evaluation.IsInstitutionRefusal)
                 skipped.Add($"Same-institution failover refused: {evaluation.Reason}");
+            else if (evaluation.Outcome is ProviderBackupOutcome.BackupAccountUnavailable)
+                skipped.Add($"Failover refused: {evaluation.Reason}");
         }
 
         return fallbacks;
@@ -521,6 +572,7 @@ internal static class ProviderRouteEligibility
 
         var primary = candidates.FirstOrDefault(other => other.FailoverForConnectionId is null &&
             string.Equals(other.ConnectionId, decision.FailoverForConnectionId, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(other.ExternalAccountId, decision.ExternalAccountId, StringComparison.Ordinal) &&
             other.FallbackConnectionIds.Contains(decision.ConnectionId, StringComparer.OrdinalIgnoreCase));
         return primary is null || primary.IsHealthy;
     }
@@ -834,10 +886,28 @@ internal sealed class DefaultProviderConnectionHealthSource : IProviderConnectio
     /// metrics are not used: they do not carry connection ownership provenance, and even an exact ID
     /// match cannot establish it. A connection with no such outcome stays neutral unknown.
     /// </summary>
-    public async ValueTask<ProviderConnectionHealthSnapshot> GetConnectionHealthAsync(
+    public ValueTask<ProviderConnectionHealthSnapshot> GetConnectionHealthAsync(
         string connectionId,
         string providerFamilyId,
         CancellationToken ct = default)
+        => GetOwnedHealthAsync(connectionId, providerFamilyId, null, ct);
+
+    /// <summary>As for the connection, but only this account's own syncs count. Tests and discovery are the shared login's.</summary>
+    public ValueTask<ProviderConnectionHealthSnapshot> GetAccountHealthAsync(
+        string connectionId,
+        string providerFamilyId,
+        string externalAccountId,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(externalAccountId);
+        return GetOwnedHealthAsync(connectionId, providerFamilyId, externalAccountId.Trim(), ct);
+    }
+
+    private async ValueTask<ProviderConnectionHealthSnapshot> GetOwnedHealthAsync(
+        string connectionId,
+        string providerFamilyId,
+        string? onlyAccount,
+        CancellationToken ct)
     {
         var matches = (ProviderRoutingConfigExtensions.GetSection(_store.Load()).Connections ?? [])
             .Where(connection => string.Equals(connection.ConnectionId, connectionId, StringComparison.OrdinalIgnoreCase)).ToArray();
@@ -848,12 +918,15 @@ internal sealed class DefaultProviderConnectionHealthSource : IProviderConnectio
             return await UnknownHealth(connectionId, providerFamilyId).ConfigureAwait(false);
 
         var scope = new ProviderCredentialScope(owned.TenantId, owned.ConnectionId, owned.ExternalAccountId, owned.CredentialEnvironment);
-        var accounts = ProviderConnectionAccounts.Of(owned).Where(static account => account.Enabled)
+        var enabledAccounts = ProviderConnectionAccounts.Of(owned).Where(static account => account.Enabled)
             .Select(static account => account.ExternalAccountId).ToArray();
+        var accounts = enabledAccounts
+            .Where(account => onlyAccount is null || string.Equals(account.Trim(), onlyAccount, StringComparison.Ordinal)).ToArray();
         // Each account keeps its own sync outcome. Tests and discovery are about the login, which is held
         // under the connection's own account even when that account's sync is off.
         var outcomes = new List<ProviderConnectionOutcome>();
         var syncs = new List<ProviderConnectionOutcome>();
+        DateTimeOffset? lastLoginSync = null;
         if (_outcomes is not null)
         {
             var retained = await _outcomes.GetByAccountAsync(scope, ct).ConfigureAwait(false);
@@ -862,6 +935,10 @@ internal sealed class DefaultProviderConnectionHealthSource : IProviderConnectio
             syncs.AddRange(retained.Where(entry => entry.Outcome.Check is ProviderConnectionCheck.Sync
                 && accounts.Contains(entry.ExternalAccountId, StringComparer.Ordinal)).Select(static entry => entry.Outcome));
             outcomes.AddRange(syncs);
+            // Any account's sync signs in with the shared login, so it also shows that the login works again.
+            lastLoginSync = retained.Where(entry => entry.Outcome is { Check: ProviderConnectionCheck.Sync, Succeeded: true }
+                && enabledAccounts.Contains(entry.ExternalAccountId, StringComparer.Ordinal))
+                .Select(static entry => (DateTimeOffset?)entry.Outcome.ObservedAt).Max();
         }
         var (credentials, credentialsUnread) = await ReadCredentialStatusAsync(owned.ProviderFamilyId, scope, ct).ConfigureAwait(false);
         if (LastTest(credentials) is { } test)
@@ -873,13 +950,14 @@ internal sealed class DefaultProviderConnectionHealthSource : IProviderConnectio
         // later. A login test that passes does not show that a failed account sync now works. Each account
         // retains only its last sync, so another account's success never ends an account's sync failure.
         var failure = outcomes
-            .Where(outcome => !outcome.Succeeded && (outcome.Check is ProviderConnectionCheck.Sync || !outcomes.Any(later =>
+            .Where(outcome => !outcome.Succeeded && (outcome.Check is ProviderConnectionCheck.Sync || !(lastLoginSync > outcome.ObservedAt) && !outcomes.Any(later =>
                 later.Succeeded && later.Check >= outcome.Check && later.ObservedAt > outcome.ObservedAt)))
             .MaxBy(static outcome => outcome.ObservedAt);
         // A success proves only the credentials it signed in with. It still ends the failures before it, so
         // replacing credentials leaves the connection unknown rather than bringing an old failure back.
+        // A failure that another account's sync ended is not a success of this account either.
         var decisive = failure ?? outcomes
-            .Where(outcome => !credentialsUnread && UsedCurrentCredentials(outcome, credentials))
+            .Where(outcome => outcome.Succeeded && !credentialsUnread && UsedCurrentCredentials(outcome, credentials))
             .MaxBy(static outcome => outcome.ObservedAt);
         if (decisive is null)
             return await UnknownHealth(connectionId, providerFamilyId).ConfigureAwait(false);
