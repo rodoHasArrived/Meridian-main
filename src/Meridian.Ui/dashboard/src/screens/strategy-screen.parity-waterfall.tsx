@@ -1,3 +1,4 @@
+import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { useId } from "react";
 import { formatDecimal, VALUE_STATE_LABELS } from "@/lib/format";
 import {
@@ -84,19 +85,24 @@ export function StrategyRunParityCostWaterfall({ gap, banded }: { gap?: ParityGa
       </div>)}
     </dl>
     {(gap.buckets ?? []).some((bucket) => bucket.orders > 0)
-      ? <table className="w-full tabular-nums" data-testid="parity-gap-buckets">
-        <caption className="text-left font-semibold">Gap by group of orders</caption>
-        <thead><tr><th scope="col" className="text-left">Group</th><th scope="col" className="text-right">Orders</th><th scope="col" className="text-right">Price and timing</th><th scope="col" className="text-right">Commission and fees</th><th scope="col" className="text-right">Gap</th></tr></thead>
-        <tbody>
-          {(gap.buckets ?? []).filter((bucket) => bucket.orders > 0).map((bucket) => <tr key={bucket.bucket} data-testid={`parity-gap-bucket-${bucket.bucket}`}>
-            <th scope="row" className="text-left font-normal">{BUCKET_LABELS[bucket.bucket] ?? bucket.bucket}</th>
-            <td className="text-right">{bucket.orders}</td>
-            <td className="text-right">{bucket.components ? money(bucket.components.price + bucket.components.timing + (bucket.components.slippage ?? 0)) : VALUE_STATE_LABELS.unavailable}</td>
-            <td className="text-right">{bucket.components ? money(bucket.components.commissionAndFees) : VALUE_STATE_LABELS.unavailable}</td>
-            <td className="text-right">{money(bucket.gap)}</td>
-          </tr>)}
-        </tbody>
-      </table>
+      ? <div data-testid="parity-gap-buckets">
+        <DenseDataTable<NonNullable<typeof gap.buckets>[number]>
+          rows={(gap.buckets ?? []).filter((bucket) => bucket.orders > 0)}
+          getRowId={(bucket) => bucket.bucket}
+          getRowAriaLabel={(bucket) => BUCKET_LABELS[bucket.bucket] ?? bucket.bucket}
+          maxVisibleRows={null}
+          ariaLabel="Gap by group of orders"
+          caption="Gap by group of orders"
+          emptyText="No orders in any group."
+          columns={[
+            { id: "group", label: "Group", rowHeader: true, render: (bucket) => BUCKET_LABELS[bucket.bucket] ?? bucket.bucket },
+            { id: "orders", label: "Orders", numeric: true, render: (bucket) => bucket.orders },
+            { id: "price", label: "Price and timing", numeric: true, render: (bucket) => bucket.components ? money(bucket.components.price + bucket.components.timing + (bucket.components.slippage ?? 0)) : VALUE_STATE_LABELS.unavailable },
+            { id: "charges", label: "Commission and fees", numeric: true, render: (bucket) => bucket.components ? money(bucket.components.commissionAndFees) : VALUE_STATE_LABELS.unavailable },
+            { id: "gap", label: "Gap", numeric: true, render: (bucket) => money(bucket.gap) },
+          ]}
+        />
+      </div>
       : null}
     {gap.positionDifferences?.length ? <p role="note" data-testid="parity-gap-positions">The runs end these dates holding different quantities of {gap.positionDifferences.join(", ")}; the cash those fills moved is matched by holdings that are not marked.</p> : null}
     {gap.excludedSymbols?.length ? <p role="note" data-testid="parity-gap-excluded">Left out of every figure: {gap.excludedSymbols.join(", ")}, settled by variation margin, which moves no notional.</p> : null}

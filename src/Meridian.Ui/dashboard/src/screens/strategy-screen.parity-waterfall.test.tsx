@@ -66,9 +66,9 @@ it("renders the cost waterfall with exact signed amounts, the banded verdict and
   expect(panel).toHaveTextContent("This changes no assumption, limit or approval.");
   // Each group of orders carries its own split; a group from an older host without one reads as unavailable.
   const buckets = within(panel).getByTestId("parity-gap-buckets");
-  expect(within(buckets).queryByTestId("parity-gap-bucket-on-time")).toBeNull();
-  expect(within(buckets).getByTestId("parity-gap-bucket-quantity-difference")).toHaveTextContent("Paired, different quantity1+5.00+1.50+207.50");
-  expect(within(buckets).getByTestId("parity-gap-bucket-missed")).toHaveTextContent("Only in the backtest1");
+  expect(within(buckets).queryByRole("row", { name: "Paired, on time" })).toBeNull();
+  expect(within(buckets).getByRole("row", { name: "Paired, different quantity" })).toHaveTextContent("Paired, different quantity1+5.00+1.50+207.50");
+  expect(within(buckets).getByRole("row", { name: "Only in the backtest" })).toHaveTextContent("Only in the backtest1");
   expect(within(panel).getByTestId("parity-gap-positions")).toHaveTextContent("different quantities of IWM, QQQ, SPY");
   expect(within(panel).queryByTestId("parity-gap-excluded")).toBeNull();
 });
