@@ -212,6 +212,7 @@ and typed (`StrategyBuilderJsonContext`), so the desktop work is presentation on
 | --- | --- | --- |
 | `GET /api/workstation/strategy/builder/definitions/{definitionId}/research` (`StrategyBuilderResearchFile`: thesis, evidence list and the readiness review computed by `StrategyBuilderEvidenceService.Review`) | `strategy-builder-evidence.tsx` (`StrategyBuilderEvidencePanel`) below the studies | Not ported. Show the server's requirement lines, statuses and details as given; do not recompute them or derive a score. |
 | `PUT …/research/thesis`, `POST …/research/evidence`, `POST …/research/evidence/{evidenceId}/reproduce` | Thesis form, record buttons and "Run again" in the same panel | Not ported. Send `expectedRevision` and never a definition; surface the 409 message and reload. |
+| `GET`/`POST …/research/evidence/{evidenceId}/strategy-run` (`StrategyBuilderPublication`) | "Strategy history" on a recorded backtest (`strategy-builder-history.tsx`) | Not ported. The run it adds appears in the desktop run browser like any other. Show the server's facts, refusal and promotion note as given. |
 
 ## Market-data lifecycle delta — 2026-12-14
 

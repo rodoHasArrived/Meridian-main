@@ -162,6 +162,7 @@ environment from the credentials, or has expired consent. Provider or parse fail
 | `GET` | `/api/portfolio/broker-account-changes` | What changed in each linked account's reported permissions, restrictions, reported figures and margin condition between retained syncs, newest first. Retained evidence only. |
 | `GET` | `/api/fund-accounts/{accountId}/cash-flow` | Native amounts and retained transactions by UTC posting date. |
 | `GET` | `/api/fund-accounts/{accountId}/performance` | Cash-adjusted change and labeled return conventions where comparable. |
+| `GET` | `/api/fund-accounts/{accountId}/value-bridge` | What moved the account's value between two recorded balance dates, in one currency. |
 
 ### Read borrowing and margin room across accounts
 
@@ -272,6 +273,48 @@ access. A refused section stays unavailable without hiding the other authorized 
    An isolated account view cannot establish household uniqueness. Affected currency totals are
    withheld. Cash and equity from paper and live environments also stay out of a combined total.
    Individual account observations remain visible. No ownership or allocation is inferred.
+
+**Investment return** in the same review lists each return method, its basis, its period and why any
+is withheld. Dividends, interest, fees and withheld tax count in these returns. Deposits, withdrawals and
+**cash** transfers do not.
+
+- **A transfer of holdings is not cash.** It would look like a gain or loss. When the broker's activity
+  shows one on or between the balance dates (for Alpaca: `ACATS`, `JNLS` or `FOPT`), every return and the
+  explanation below are withheld. Choose dates that do not include it.
+- **Some brokers do not report such transfers.** A warning then says one cannot be ruled out. The same
+  warning appears for an activity type Meridian does not recognize, and for history kept before this check
+  was added. Sync the account to refresh that history. Compare the period with the broker statement.
+- A deposit, withdrawal or cash transfer dated on the same day as a balance is taken as already in that
+  balance. The return says when it relied on this.
+
+### Explain a change in value
+
+Choose **Explain the change in value** to see the opening value, each recorded cause and the closing
+value. The lines add up to the closing value exactly. Open a line to see its rows.
+
+| Line | What it holds |
+| --- | --- |
+| Deposits less withdrawals | Deposits, withdrawals and cash transfers |
+| Dividends and interest received | Dividends, and interest paid to the account |
+| Fees and interest charged | Fees and margin interest |
+| Capital gain distributions | Shown only when the broker recorded one. Not dividend income |
+| Return of capital | Shown only when the broker recorded one. Not income |
+| Withholding tax | Shown only when the broker recorded some. Tax, not income or a fee |
+| Other or unclassified cash | Cash with a broker type Meridian does not recognize, or whose broker records disagree |
+| Price movement and unrecorded activity | Everything the lines above do not explain. It is a remainder, not a measured price change |
+
+- Buying, selling or a merger for cash swaps cash for holdings, so it is not a line. These are listed under the last
+  line for reference, with quantity and price when the broker sent no cash amount. A commission on a
+  trade has no recorded currency, so it stays in the last line and a note says so. Trades not settled on either date also land there.
+- Each balance is treated as end of day in UTC, so cash dated on the opening date is not counted and cash
+  dated on the closing date is. A sync takes its balance when it runs, and some cash carries a date with no
+  time. A note counts the rows on each date, because the balance may not include them.
+- When cash is known to have posted after a balance was taken that day, the answer is withheld. Choose
+  another date.
+- Both dates need one recorded balance that states the holdings value. If a date has none, the answer
+  names the nearest recorded dates that keep the opening date before the closing date.
+- The answer is withheld in the same cases as performance: gaps in the activity read, more than one or
+  an unknown currency, two balances on one day, or a changed link.
 
 ### 5. Verify a historical window
 

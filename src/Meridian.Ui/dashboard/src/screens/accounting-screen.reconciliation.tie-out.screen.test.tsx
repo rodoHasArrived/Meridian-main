@@ -187,3 +187,15 @@ describe("AccountingScreen reconciliation tie-out mount", () => {
     expect(screen.queryByRole("region", { name: "Tie-out proof" })).not.toBeInTheDocument();
   }, 30_000);
 });
+
+describe("account cash forecast link", () => {
+  it("opens account oversight, which is the page's only element with that id", async () => {
+    installScenario(getScenario("accounting.normal"), { strict: false });
+    const { container } = renderWithRouter(<AccountingScreen data={accountingPayload} />,
+      { initialEntries: ["/accounting/reconciliation?oversight=forecast#account-oversight"] });
+    const panel = await screen.findByRole("region", { name: "Account oversight" }, { timeout: 10_000 });
+    await settle();
+    expect(panel.closest("details")).toHaveAttribute("open");
+    expect(Array.from(container.querySelectorAll("#account-oversight"))).toEqual([panel]);
+  }, 30_000);
+});

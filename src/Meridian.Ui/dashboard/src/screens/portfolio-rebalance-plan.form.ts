@@ -1,6 +1,8 @@
 // Pure editor state for the sleeve rebalance plan. Text is turned into the host's request or a list
 // of what to fix; the host re-validates and does all sizing and cash arithmetic.
 import type { ExecutionBlotterSnapshot } from "@/types/execution-blotter.types";
+import { formatTimestamp } from "@/lib/format";
+import type { BrokerFinancingAccount } from "@/types/provider-ownership.types";
 import type { SleeveRebalancePlanRequest } from "@/types/sleeve-rebalance";
 
 export interface RebalancePlanForm {
@@ -36,6 +38,34 @@ export const EMPTY_REBALANCE_PLAN_FORM: RebalancePlanForm = {
   countSaleProceeds: false,
   sellUntargeted: false
 };
+
+/**
+ * Settled cash for the account the blotter shows, or nothing and why. Reported cash can include sales
+ * that have not settled, so it never stands in. Every key of a broker position starts with its fund account,
+ * and that is the only thing that names the account: without a position no report can be matched to it.
+ * The server's freshness rule for broker reports decides whether the figure is old.
+ */
+export function settledCashFromBroker(
+  blotter: ExecutionBlotterSnapshot, reports: readonly BrokerFinancingAccount[] | null, currency: string
+): { text: string; note: string; isStale: boolean } {
+  const blank = (reason: string) => ({ text: "", note: `Settled cash is left empty: ${reason} Enter it if you know it.`, isStale: false });
+  if (!blotter.isBrokerBacked) return blank("the simulated book does not separate settled from unsettled cash.");
+  if (reports === null) return blank("the broker's account report could not be read.");
+  if (blotter.positions.length === 0) return blank("the account holds no positions, so the broker report that belongs to it cannot be confirmed.");
+  const owners = new Set(blotter.positions.map(position => position.positionKey.split("/")[0].replace(/-/g, "").toLowerCase()));
+  const matches = reports.filter(report => owners.has(report.fundAccountId.replace(/-/g, "").toLowerCase()));
+  if (matches.length !== 1 || owners.size > 1) return blank("the broker report for this account could not be identified.");
+  const report = matches[0];
+  if (report.settledCash == null || !report.reportedAt) return blank("the broker did not report it.");
+  const wanted = currency.trim().toUpperCase();
+  if (report.currency?.trim().toUpperCase() !== wanted) {
+    return blank(`the broker reports in ${report.currency?.trim() || "an unknown currency"} and the plan is in ${wanted || "no currency"}.`);
+  }
+  const note = `Settled cash is what the broker reported on ${formatTimestamp(report.reportedAt)}.`;
+  const isStale = report.freshness !== "Current";
+  return { text: String(report.settledCash), isStale,
+    note: isStale ? `${note} Warning: that report is out of date. Sync the account, or check the figure before you use it.` : note };
+}
 
 export type ParsedRebalancePlan =
   | { ok: true; request: SleeveRebalancePlanRequest }

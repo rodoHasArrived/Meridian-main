@@ -130,6 +130,12 @@ describe("QuantLabScreen", () => {
     vi.restoreAllMocks();
   });
 
+  it("says before anything runs that a backtest made here cannot be promoted", async () => {
+    renderWithRouter(<QuantLabScreen />);
+    expect(await screen.findByText("Backtests run here cannot be promoted to paper today")).toBeInTheDocument();
+    expect(screen.getByText(/Quant Lab does not record one/)).toBeInTheDocument();
+  });
+
   it("loads templates and lets the user pick one", async () => {
     const user = userEvent.setup();
     renderWithRouter(<QuantLabScreen />);

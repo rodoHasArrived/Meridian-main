@@ -616,8 +616,9 @@ says how many. A run whose instrument has only such bars is refused.
 
 The routes are `/api/workstation/strategy/builder/{catalog,examples,validate,definitions,run-backtest,sweep,walk-forward,cost-sensitivity,provider-sensitivity,periods,combination,placebo,scan/*,saved-scans,dividends}`.
 Reads need `ViewStrategies` or `ManageStrategies`; saving, deleting, importing dividends and
-running backtests or studies need `ManageStrategies`. A builder backtest is research: it records no run and grants no authority to
-trade.
+running backtests or studies need `ManageStrategies`. A builder backtest is research: it records no run on its own and grants no authority to
+trade. A recorded one can be added to strategy history (`StrategyBuilderRunPublisher`) as a research-only
+run that promotion refuses.
 - `AddMeridianStrategyBuilder` registers the builder's services; the workstation host calls it
   with its data-root resolver.
 - `StrategyBuilderEvidenceService` and `StrategyBuilderEvidenceStore` keep research for a saved

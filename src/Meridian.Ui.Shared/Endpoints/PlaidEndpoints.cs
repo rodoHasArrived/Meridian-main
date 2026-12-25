@@ -96,6 +96,11 @@ public static class PlaidEndpoints
                 var result = await service.CreateLinkTokenAsync(trusted, context.RequestAborted).ConfigureAwait(false);
                 return Results.Json(result, jsonOptions);
             }
+            catch (HttpRequestException) when (trusted.UpdateItemId is not null)
+            {
+                return Results.Problem("Plaid could not reopen this bank. Try again. If you withdrew access at the bank, it may need to be linked as a new connection.",
+                    statusCode: StatusCodes.Status502BadGateway);
+            }
             catch (UnauthorizedAccessException)
             {
                 return EndpointHelpers.Forbidden();
@@ -176,6 +181,36 @@ public static class PlaidEndpoints
         .WithName("SyncPlaidItem").RequireAnyPermission(UserPermission.ManageCredentials, UserPermission.ManageDirectLending, UserPermission.AdminMaintenance)
         .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
         .Produces<PlaidSyncResult>(StatusCodes.Status200OK);
+
+        group.MapPost(UiApiRoutes.PlaidItemRestoreAccess, async (string itemId, PlaidRestoreAccessRequest? request, HttpContext context,
+            IPlaidIngestionService service) =>
+        {
+            if (!HasPlaidMutationAccess(context))
+            {
+                return EndpointHelpers.Forbidden();
+            }
+
+            try
+            {
+                var item = await service.RestoreItemAccessAsync(itemId, request?.PublicToken, context.RequestAborted).ConfigureAwait(false);
+                return Results.Json(PublicItem(item), jsonOptions);
+            }
+            catch (Exception ex) when (ex is InvalidDataException or JsonException or HttpRequestException)
+            {
+                return Results.Problem("Plaid could not confirm this bank's access. Try again.", statusCode: StatusCodes.Status502BadGateway);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return EndpointHelpers.Forbidden();
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict);
+            }
+        })
+        .WithName("RestorePlaidItemAccess").RequireAnyPermission(UserPermission.ManageCredentials, UserPermission.ManageDirectLending, UserPermission.AdminMaintenance)
+        .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+        .Produces<PlaidItemDto>(StatusCodes.Status200OK);
 
         group.MapPost(UiApiRoutes.PlaidWebhook, async (
             HttpContext context,

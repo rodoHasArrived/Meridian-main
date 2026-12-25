@@ -1005,7 +1005,7 @@ public static partial class WorkstationEndpoints
                     schedule.AccountingScope.AsOfDate),
             schedule.RollForward);
 
-    private static bool IsStatementFetchScheduleOwnedBy(
+    internal static bool IsStatementFetchScheduleOwnedBy(
         StatementFetchSchedule schedule,
         WorkstationTenantContext tenant)
         => !string.IsNullOrWhiteSpace(schedule.TenantId)

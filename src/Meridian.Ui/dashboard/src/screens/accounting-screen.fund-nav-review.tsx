@@ -68,22 +68,31 @@ const accountLabel = (row: NavMovementBridge["accounts"][number]) => {
 /** Why the book's net assets moved between two closes: capital apart from performance, by category and account. */
 export function NavBridge({ view }: { view: UnitRegisterView }) {
   const strikes = view.activities.filter(item => item.status === "Approved" && item.dealing).map(item => item.dealing!.input.valuationDate).sort();
-  const [from, setFrom] = useState(strikes.at(-2) ?? "");
-  const [to, setTo] = useState(strikes.at(-1) ?? "");
+  return <BookNavBridge ledgerBookId={view.scope.ledgerBookId} currency={view.scope.currency} initialFrom={strikes.at(-2)} initialTo={strikes.at(-1)} />;
+}
+
+/** The same explanation for one ledger book, wherever the book and dates come from. */
+export function BookNavBridge({ ledgerBookId, currency, initialFrom = "", initialTo = "" }: {
+  ledgerBookId: string; currency: string; initialFrom?: string; initialTo?: string;
+}) {
+  const [from, setFrom] = useState(initialFrom);
+  const [to, setTo] = useState(initialTo);
   const [requested, setRequested] = useState<{ from: string; to: string } | null>(null);
-  const currency = view.scope.currency;
   const load = useEntityData<NavMovementBridge>(requested
-    ? `${UI_API_ROUTES.LedgerPrivateCapitalNavBridge}?${new URLSearchParams({ ledgerBookId: view.scope.ledgerBookId, ...requested })}` : null);
+    ? `${UI_API_ROUTES.LedgerPrivateCapitalNavBridge}?${new URLSearchParams({ ledgerBookId, ...requested })}` : null);
   const bridge = load.data;
+  // An answer belongs to the dates it was asked for, so a changed date takes it away.
+  const change = (set: (value: string) => void) => (value: string) => { set(value); setRequested(null); };
   return <section className="space-y-3" aria-label="Why net assets moved">
     <FormGrid columns={2}>
-      <Field label="From the close of" type="date" value={from} onChange={setFrom} />
-      <Field label="To the close of" type="date" value={to} onChange={setTo} />
+      <Field label="From the close of" type="date" value={from} onChange={change(setFrom)} />
+      <Field label="To the close of" type="date" value={to} onChange={change(setTo)} />
     </FormGrid>
     <Button type="button" variant="outline" disabled={!from || !to || to < from} onClick={() => setRequested({ from, to })}>Explain the movement</Button>
     <OperationError error={load.error} />
     {load.loading ? <p role="status">Reading the ledger…</p> : null}
     {bridge ? <>
+      <p className="text-sm">From the close of {bridge.from} to the close of {bridge.to}.</p>
       <StatusBanner tone={bridge.residual === "0" || Number(bridge.residual) === 0 ? "info" : "warning"}
         title={`Net assets ${show(bridge.openingNetAssets, currency)} to ${show(bridge.closingNetAssets, currency)}`}
         detail={`Capital ${show(bridge.capitalMovement, currency)} · performance ${show(bridge.performance, currency)} · unexplained ${show(bridge.residual, currency)} · ${bridge.journalCount} journals`} />

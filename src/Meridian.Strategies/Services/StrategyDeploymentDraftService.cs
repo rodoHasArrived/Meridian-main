@@ -189,6 +189,8 @@ public sealed class StrategyDeploymentDraftService(
             errors.Add($"Run {sourceRunId} was not found.");
         if (run is { RunType: RunType.Live })
             errors.Add("A live run cannot be promoted further, so no deployment can be drafted from it.");
+        if (run is { IsResearchOnly: true })
+            errors.Add(StrategyRunEntry.ResearchOnlyReason);
 
         var now = _time.GetUtcNow();
         var wording = BuildWording(

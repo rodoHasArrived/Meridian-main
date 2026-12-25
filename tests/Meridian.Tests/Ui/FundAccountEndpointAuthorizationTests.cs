@@ -1390,7 +1390,7 @@ public sealed class FundAccountEndpointAuthorizationTests
             UserPermission.ManageDirectLending | UserPermission.ViewTrades, true, services => RegisterDiscovery(services));
         using var client = app.GetTestClient();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        foreach (var suffix in new[] { "cash-flow", "performance" })
+        foreach (var suffix in new[] { "cash-flow", "performance", "value-bridge" })
         {
             var denied = await client.GetAsync($"/api/fund-accounts/{hidden.AccountId:D}/{suffix}?{query}", timeout.Token);
             denied.StatusCode.Should().Be(HttpStatusCode.Forbidden);

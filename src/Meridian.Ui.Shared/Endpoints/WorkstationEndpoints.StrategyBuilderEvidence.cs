@@ -131,6 +131,8 @@ public static partial class WorkstationEndpoints
         .Produces(403)
         .Produces<StrategyBuilderEvidenceResult>(404)
         .Produces(501);
+
+        MapStrategyBuilderHistoryEndpoints(group, jsonOptions);
     }
 
     /// <summary>

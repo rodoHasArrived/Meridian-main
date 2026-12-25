@@ -50,6 +50,15 @@ beforeEach(() => {
 });
 
 describe("owned provider credential editor", () => {
+  it("opens the create form when no connection exists yet", async () => {
+    api.getProviderRoutingConnections.mockResolvedValue([]);
+    render(<OwnedProviderCredentialPanel row={row} session={session} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Create a connection" }));
+    expect(screen.getByLabelText("Alpaca new connection id")).toBeVisible();
+    expect(screen.getByLabelText("Alpaca new connection id")).toHaveFocus();
+    expect(ownership.createOwnedProviderConnection).not.toHaveBeenCalled();
+  });
+
   it("opens the precise requested connection after checking current ownership and account status", async () => {
     render(<OwnedProviderCredentialPanel row={row} session={session} requestedConnectionId="paper-b" />);
     await screen.findByText("Selected connection status loaded.");

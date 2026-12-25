@@ -45,6 +45,14 @@ function fixture() {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("Bank activity sync", () => {
+  it("renews lapsed bank access on the bank itself, not by linking another one", async () => {
+    const { api } = fixture();
+    api.connections.mockResolvedValue([{ ...connection, accessStatus: "Reconnect" }]);
+    render(<FinancialSyncPanel services={api} />);
+    expect(await screen.findByRole("button", { name: "Sign in to bank again: Synthetic Bank" })).toBeEnabled();
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  });
+
   it("separates later comparisons from original controls and exposes both revisions", async () => {
     const { api, detail } = fixture();
     api.detail.mockResolvedValue({ ...detail, detail: { ...detail.detail, balanceAssessments: [{

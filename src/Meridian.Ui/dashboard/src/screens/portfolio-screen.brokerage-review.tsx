@@ -3,10 +3,12 @@ import { DetailFields } from "@/components/meridian/detail-pane";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { useRequestLifecycle } from "@/hooks/use-request-lifecycle";
-import { discoverBrokerAccess, reviewBrokerageAccount, type BrokerageDiscovery } from "@/lib/api/brokerage-review.api";
+import { discoverBrokerAccess, explainBrokerageValueChange, reviewBrokerageAccount, type BrokerageDiscovery } from "@/lib/api/brokerage-review.api";
 import { brokerageAmount } from "@/lib/brokerage-household-totals";
 import { formatTimestamp, pluralizeCount, VALUE_STATE_LABELS } from "@/lib/format";
 import { BrokerAccountReport } from "@/components/meridian/broker-account-report";
+import { BrokerageReturnFigures } from "./portfolio-screen.return-figures";
+import { BrokerageValueBridgeResult } from "./portfolio-screen.value-bridge";
 import type { BrokerageActivityCoverage, BrokerageActivityInterval, BrokerageHouseholdAccount } from "@/types";
 
 function Review<T>({ action, summary, load, children, disabled }: {
@@ -198,7 +200,7 @@ function AccountReviewPeriod({ account }: { account: BrokerageHouseholdAccount }
               {coverageStatus(performance.coverage) === "Covered" && performance.hasSufficientHistory && performance.currency && performance.points.length >= 2 ? (
                 <>
                   <p className="text-muted-foreground">Change in equity less all observed net cash flow from {performance.points[0].date} through {performance.points.at(-1)?.date}.
-                    This includes unclassified cash and can differ from investment return.</p>
+                    This includes unclassified cash and holdings transferred in or out, and can differ from investment return.</p>
                   <DetailFields columns="auto" label="Performance over retained balances" fields={[
                     { label: "Opening equity", value: brokerageAmount(performance.beginningEquityExact, performance.currency) },
                     { label: "Closing equity", value: brokerageAmount(performance.endingEquityExact, performance.currency) },
@@ -207,10 +209,16 @@ function AccountReviewPeriod({ account }: { account: BrokerageHouseholdAccount }
                   ]} />
                 </>
               ) : <p>Performance withheld.</p>}
+              <BrokerageReturnFigures figures={coverageStatus(performance.coverage) === "Covered" ? performance.returnFigures ?? [] : []} />
             </div>
           ) : null}
         </div>
       )}
+      </Review>
+      <Review key={JSON.stringify(["bridge", from, to])} disabled={reversed}
+        action="Explain the change in value" summary="Shows what moved this account's value between two recorded balances."
+        load={signal => explainBrokerageValueChange(account, signal, { from, to })}>
+        {bridge => <BrokerageValueBridgeResult bridge={bridge} onUseOpeningDate={setFrom} onUseClosingDate={setTo} />}
       </Review>
     </>
   );
