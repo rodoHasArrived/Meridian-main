@@ -345,6 +345,7 @@ public sealed partial class BrokeragePortfolioSyncService
             // Only an account report read in this attempt is a new observation; one carried
             // forward from an earlier sync has already been compared.
             await AppendAccountConditionAsync(projection.AccountState, ct).ConfigureAwait(false);
+            await AppendMarginLoanObservationAsync(projection.AccountState, rawPath, ct).ConfigureAwait(false);
         }
 
         if (retainedActivity is not null)
