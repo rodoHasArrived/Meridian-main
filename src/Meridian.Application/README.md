@@ -1122,8 +1122,7 @@ Core workstation host. Do not introduce a second listener or independent monitor
   affected set. Nothing read across tenants is returned to a caller; consumers learn only whether
   the affected set is confined to their own scope.
 - `Commands/` - CLI command handlers and operator workflow adapters. Runbook command flags adapt
-  the Workflow-owned runbook store and executor instead of owning runbook state in Application;
-  fund workflow command-state transitions also live in `Meridian.Workflow.Workflows`. The schema
+  the Workflow-owned runbook store and executor instead of owning runbook state in Application. The schema
   compatibility command adapts the Data Integration-owned `SchemaValidationService` instead of
   owning stored market-event schema checks in Application.
 - Provider credential setup, testing, and token-refresh orchestration consumes
