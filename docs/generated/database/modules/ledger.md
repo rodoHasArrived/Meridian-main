@@ -1154,7 +1154,7 @@ erDiagram
 | `ledger_event_audit_genesis` | table | 3 | `subject_kind`, `subject_id` | 0 | 1 | - |
 | `ledger_event_audit_head` | table | 6 | `chain_id` | 0 | 1 | - |
 | `ledger_journal_schema_migrations` | table | 3 | `filename` | 0 | 1 | - |
-| `legacy_intercompany_attributions` | table | 8 | `attribution_id` | 1 | 3 | - |
+| `legacy_intercompany_attributions` | table | 8 | `attribution_id` | 1 | 2 | - |
 | `manual_journal_entry_drafts` | table | 12 | `fund_key`, `tenant_key`, `company_key`, `journal_entry_id` | 0 | 3 | - |
 | `manual_journal_mutation_receipts` | table | 6 | `command_key` | 0 | 2 | - |
 | `onboarding_workspaces` | table | 9 | `workspace_id` | 0 | 4 | Retained bounded onboarding workspaces, including shadow-mode designation, certificates and promotion (W11-SHADOW-001). |

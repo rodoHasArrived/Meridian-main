@@ -69,7 +69,7 @@ all of them.
 | `018`–`022`, `038` | Tenancy | Fund-profile ownership registry, tenant partition columns and read indexes (SEC-005); `038` re-runs audit-safe tenant attribution on every start |
 | `030`, `031`, `083` | Database-level journal integrity | See [Database-enforced journal integrity](#database-enforced-journal-integrity) |
 | `032`, `036` | Audit chains | Hash-chained accounting-configuration audit (`032`) and a separate ledger-event audit chain (`036`) |
-| `096` | Audit check results | Append-only `ledger_audit_checks`, one row for each retained full check of the ledger-event audit chain |
+| `098` | Audit check results | Append-only `ledger_audit_checks`, one row for each retained full check of the ledger-event audit chain |
 | `024`, `027`, `028`, `033`–`037`, `039`–`043`, `050`–`053`, `085`, `086` | Canonical lots | Average-cost relief; atomic journal-and-lot posting; wash-sale activation; face terms; open-lot acquisition, backfill and basis adjustment; proceeds allocation; amortization and its reversal; current-basis disposal; successor lots; return of capital; current factor and factor paydown; case-insensitive and security-ID account keys and re-keying |
 | `054`, `089` | Private capital | Commitment authority, immutable call and posting receipts; commitment approval review |
 | `055`, `071` | Income and fees | Bond coupon recognition receipts; fee economic identity, so a pending execution fee and an approved reconciliation correction cannot both book one fee |
