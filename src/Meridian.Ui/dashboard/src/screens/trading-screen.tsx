@@ -30,6 +30,7 @@ import {
 } from "@/components/ui/dialog";
 import { RiskHeadroomBoard } from "@/screens/trading-risk-headroom-board";
 import { Input } from "@/components/ui/input";
+import { RunBudgetFields } from "@/screens/trading-screen.run-budget";
 import { LiveAuthorizationRevokeForm } from "@/screens/trading-screen.live-authorization-revoke";
 import { OverflowMenu } from "@/components/ui/overflow-menu";
 import { OrderStatusBanner } from "@/components/ui/order-status-banner";
@@ -1677,6 +1678,9 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
                   <Input type="datetime-local" value={promotionGate.form.liveExpiry ?? ""} onChange={(event) => promotionGate.updateField("liveExpiry", event.target.value)} />
                 </label>
               </fieldset>
+            )}
+            {promotionGate.evaluation?.targetMode && (
+              <RunBudgetFields form={promotionGate.form} disabled={promotionGate.busy} update={promotionGate.updateField} />
             )}
             <div className="flex flex-wrap gap-2">
               <Button

@@ -582,6 +582,13 @@ describe("StrategyBuilderScreen", () => {
     });
   });
 
+  it("opens the saved definition a link names", async () => {
+    vi.mocked(getStrategyBuilderDefinition).mockResolvedValue({ ...savedSummary, definition: { ...exampleDefinition, name: "Linked study" } });
+    render(<MemoryRouter initialEntries={["/strategy/builder?definitionId=pair"]}><StrategyBuilderScreen /></MemoryRouter>);
+    await waitFor(() => expect(nameField()).toHaveValue("Linked study"));
+    expect(getStrategyBuilderDefinition).toHaveBeenCalledExactlyOnceWith("pair", expect.anything());
+  });
+
   it("opens a saved definition, refuses to overwrite a newer revision, and offers to reload it", async () => {
     const user = userEvent.setup();
     vi.mocked(getStrategyBuilderDefinition).mockResolvedValue({

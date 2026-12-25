@@ -153,6 +153,11 @@ export const ACCOUNTING_NAVIGATION_GROUPS: readonly AccountingNavigationGroupDef
         route: WORKSTATION_ROUTE_CATALOG.accountingExceptions
       },
       {
+        id: "price-changes",
+        label: "Price changes",
+        route: WORKSTATION_ROUTE_CATALOG.accountingPriceChanges
+      },
+      {
         id: "approvals",
         label: "Approvals",
         route: WORKSTATION_ROUTE_CATALOG.accountingApprovals

@@ -749,6 +749,9 @@ public sealed partial class FundAccountsViewModel : BindableBase
             var selectedLabel = preview.SelectedConnectionId is not null && connectionById.TryGetValue(preview.SelectedConnectionId, out var connection)
                 ? connection.DisplayName
                 : preview.SelectedConnectionId ?? "No route";
+            // One connection can reach several accounts, so a binding for one of them names it.
+            if (preview.SelectedExternalAccountId is { } routedAccount)
+                selectedLabel += $" · account {routedAccount}";
 
             RoutePreviews.Add(new FundAccountRoutePreviewItem(
                 Capability: preview.Capability,

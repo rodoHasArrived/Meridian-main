@@ -151,7 +151,6 @@
   "rawScreenTextareas": {
     "src/screens/accounting-screen.intercompany-work-queue.tsx": 1,
     "src/screens/accounting-screen.investor-unit-statement.tsx": 1,
-    "src/screens/accounting-screen.journal-file-import.tsx": 1,
     "src/screens/corporate-action-deadline-panel.tsx": 2,
     "src/screens/journal-lifecycle-controls.tsx": 1,
     "src/screens/statement-import-rows.tsx": 1,

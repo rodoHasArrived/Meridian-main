@@ -224,6 +224,7 @@ The Strategy Builder combination study re-runs builder definitions over one wind
 | Shared window | Latest first date to earliest last date of the runs' retained daily values. A run with no value on a date in the window carries its previous one; carried dates are counted per run | Fewer than two shared dates: status `no-common-window` |
 | Combined value, return and largest fall | Sum of the runs' values per date, measured from the first shared date | A run retained totals only: status `result-unavailable`, naming the run |
 | Sum of each run's largest fall | Each run's own largest fall inside the window, added. The combined fall cannot exceed it | — |
+| Without each run | The other runs added over the same dates: gain or loss, largest fall, most cash drawn together and dates over the shared cash. Amounts only, because a percentage would depend on whether the capital of the run left out is kept as cash | Nothing was combined; cash as for "Cash drawn together" |
 | Correlation per pair | Pearson correlation of returns between successive dates on which both runs have their own value. Below 20 such returns it is shown as `small-sample` | Fewer than two shared returns, or a run that did not vary |
 | Share of risk | Each run's share of the variance of the combined daily return; the shares add up to one | Fewer than three dates, or a combined value that is not positive or does not vary |
 | Cash drawn together | Per date, each run's starting capital less its retained cash balance, added. With a shared cash amount: the dates on which the total exceeded it, the first such date and the largest shortfall | A run whose value comes from a separately modelled option layer (Covered Call): its cash covers the underlying account only |
@@ -234,6 +235,7 @@ A run can be given a capital amount in place of the capital it ran with. Its val
 Limits a reader should keep in mind:
 
 - The runs are added as they were retained. In one account their orders in the same symbol would have interacted, and risk limits and available cash would have applied to the total.
+- The result without a run is what the other runs retained. They are not given its capital, and orders or limits it affected in a shared account are not replayed. The broker-account [decision study](../reference/decision-studies.md) asks the forward question instead: what closing one run's current positions would change under a stated price move.
 - Cash drawn rises with purchases, realised losses and borrowing, and falls with sales and realised gains. It is not buying power, margin requirement or a reservation. A date over the shared amount means the runs could not all have traded as retained on that date.
 - Runs that report different currencies are not added and nothing is converted: status `mixed-currency`. When a run retained no currency the amounts are added as retained and the response says so.
 - Mixing a backtest with a paper or live run is allowed and disclosed. A backtest's values are simulated fills.
@@ -245,7 +247,7 @@ Limits a reader should keep in mind:
 
 ## Stating a thesis and reading it on its candidates
 
-Reviewed source baseline `47605037`. A thesis records why a strategy is being researched and what would count against it, before or beside the runs that test it. It is a research record. Promotion, live authorization and order admission do not read it, and recording or concluding one approves nothing.
+Reviewed source baseline `47605037`. A thesis records why a strategy is being researched and what would count against it, before or beside the runs that test it. It is a research record. Promotion reads only whether the version was [retired](#retiring-a-strategy-version), live authorization and order admission do not read it, and recording or concluding one approves nothing.
 
 Before this, the run library held results with no retained reason for them. A reviewer comparing two variants had to know from memory that they tested the same idea, and nothing recorded how many variants had been tried. The Strategy Builder keeps a thesis on one saved definition (see [Strategy builder research evidence](strategy-builder-research-evidence.md)); registered and Designer strategies had none, and no record spanned several versions.
 
@@ -256,6 +258,7 @@ Before this, the run library held results with no retained reason for them. A re
 | `POST …/{thesisId}/revisions` | Add a wording. Needs the current revision number and a reason. Earlier wordings are kept. |
 | `POST …/{thesisId}/candidates`, `POST …/{thesisId}/candidate-withdrawals` | Link a strategy version by naming the backtest that is its research; withdraw a candidate with a reason. |
 | `POST …/{thesisId}/conclusions` | Record a conclusion on the reading the caller saw. |
+| `POST …/{thesisId}/retirements` | Retire a candidate's strategy version with what was learned. |
 | `GET /api/workstation/runs/{runId}/theses` | The theses a run's strategy version was researched under. |
 
 Reads need `ViewStrategies` or `ManageStrategies`; writes need `ManageStrategies` and name the signed-in caller. A thesis is visible only in the tenant and company that recorded it, and reads only runs visible there. The browser Strategy screen shows the panel on a selected run: the rationale, each criterion read per candidate, the trial counts and the conclusion. From a backtest it can state a thesis, link the backtest to a thesis of the same strategy, and record a conclusion. Revising and withdrawing are API-only.
@@ -292,6 +295,20 @@ Limits a reader should keep in mind:
 - Thresholds are absolute. There is no benchmark-relative or cost-adjusted criterion, and the benchmark field is text.
 - The conclusion identifier and the fingerprint are unkeyed hashes. They detect change and damage, not a deliberate rewrite of the file.
 - Storage is the append-only file `strategies/theses/theses.jsonl` under the data root. There is no migration; an older binary ignores the file.
+
+### Retiring a strategy version
+
+A retirement keeps the thesis conclusion, the latest paper or live run read beside its backtest, and what was learned. It is refused unless:
+
+- the thesis has a conclusion on its current figures;
+- no paper or live run of the version is executing. A run whose restart was deferred cannot be stopped, so the caller must confirm (`endIdleRuns`) that it is ended as cancelled. It then does not start again. It stays ended if saving the retirement fails, and the caller can retry;
+- no order of the version is open or held for risk approval;
+- any live authorization is revoked or expired;
+- each run is flat by its own fills. When a run's record shows a position, or is incomplete, the caller must state what became of it. The note is kept beside the reading. Without it, a position closed at the broker would block retirement for good, because the run never sees that trade. A fill made while the host was down counts as incomplete when the order history shows it and the run's record does not.
+
+Orders, runs, authorizations and stored thesis records that cannot be read count against retiring, and no note overrides them. A version is retired once. The record closes no position and revokes nothing.
+
+A retired version cannot be promoted, to paper or live, in the browser or on the desktop. Evaluating, previewing and approving all refuse it; a new version of the strategy is promoted instead. If the retirement records cannot be opened, every promotion is refused. A single damaged record refuses only the version it names, so one bad line does not stop all promotions; a record too damaged to name its version is not caught.
 
 ## Planning a rebalance across sleeves
 
@@ -601,6 +618,22 @@ Worked fixture (`StrategyLossTolerancePauseTests`): capital 100,000, tolerance 8
 - Fills made after the last observation of an activation that did not end in order are missing from the counts.
 - Each queue read loads the drafts and promotion decisions once per open run.
 - The desktop shows the items through the shared operator inbox and has no monitoring page. It runs no engine, so its own reading cannot say whether a run is loaded.
+
+### Why profit is not checked against an expected range
+
+A range for profit drawn from the backtest, with a pause when the run leaves it, was tested on simulated returns before any of it was built. It was not built, because it stops healthy runs and misses most failing ones.
+
+The test drew 250 pairs of a backtest and a later run per row, from daily returns with heavy tails and changing volatility (1% a day, annual Sharpe ratio 1.5). The range came from 1,000 block resamples of the backtest, at a 5% level. A run was flagged if its cumulative return fell below the range on any day from the fifth. The figures below are the lowest and highest over backtests of 252 and 756 days and runs of 60 and 120 days; with 250 pairs each can be off by several points.
+
+| What the run really did | Range set for each day alone | Range set for the whole path | Whole path, backtest uncertainty included |
+|---|---|---|---|
+| Behaved like the backtest (false alarm) | 20–32% | 5–11% | 5–9% |
+| Had no edge left | 38–51% | 15–23% | 12–18% |
+| Lost at the rate the backtest gained | 63–82% | 30–44% | 26–38% |
+| Lost a further 0.10% a day | 41–53% | 12–22% | 9–18% |
+| Swung twice as much | 44–56% | 26–36% | 24–34% |
+
+A fan chart shows the first kind of range, so a healthy run would often appear to have failed. The simulated backtests were also free of selection: a backtest chosen as the best of many overstates its result, which raises false alarms further. The limits that do act on losses are stated amounts: the run budget's loss limit, which refuses new risk, and the approved loss tolerance, which is reported here and pauses the run when its draft asks for that.
 
 ## Remaining priorities
 
