@@ -312,8 +312,12 @@ public sealed class DataBrowserViewModelTests
         {
             var saved = new Dictionary<string, string?>
             {
-                ["SymbolFilter"] = "SPY", ["SelectedDataType"] = "Quote", ["SelectedSource"] = "gone",
-                ["SortField"] = "SymbolAsc", ["PageSize"] = "50", ["SelectedTimePeriodKey"] = "Custom",
+                ["SymbolFilter"] = "SPY",
+                ["SelectedDataType"] = "Quote",
+                ["SelectedSource"] = "gone",
+                ["SortField"] = "SymbolAsc",
+                ["PageSize"] = "50",
+                ["SelectedTimePeriodKey"] = "Custom",
                 ["FromDate"] = "2026-01-02"
             };
             var pending = new TaskCompletionSource<StoredFileCatalogResult>();
