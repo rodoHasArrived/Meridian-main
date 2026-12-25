@@ -6,7 +6,7 @@ module_id: SRC-MCP
 path: src/Meridian.Mcp
 status: active
 owner_lane: Docs and Automation
-last_reviewed: 2026-12-07
+last_reviewed: 2026-12-24
 ---
 
 # src/Meridian.Mcp
@@ -22,6 +22,7 @@ This layer should expose AI/tooling access without mixing MCP mechanics into UI 
 ## Key folders and files
 
 - `Meridian.Mcp.csproj` - minimal MCP host project.
+- `McpProfile.cs` and `McpServerComposition.cs` - the profile switch and what each profile registers.
 - `Tools/RepoEditTools.cs` - preview/apply wrappers for deterministic scoped repo edits.
 - `Tools/LedgerTools.cs`, `Tools/OperationsTools.cs`, `Tools/StrategyRunTools.cs`,
   `Tools/PaperSessionTools.cs`, `Tools/PortfolioTools.cs`, `Tools/CapabilityTools.cs` and
@@ -56,6 +57,27 @@ Never commit session tokens.
 re-verifies the run's append-only, hash-chained ledger journal from its first record and reports
 whether it is intact, the verified entry count, the head hash, the functional currency and the
 first broken record. It uses the same session flow and never opens journal files itself.
+
+## Profiles
+
+A server process offers one of two profiles:
+
+| Profile | Offers |
+|---|---|
+| `developer` (default) | Everything on this page. Existing client configurations keep this without a change. |
+| `analyst` | Only the read-only product tools: ledger, operations, capability, portfolio, strategy-run and paper-session reads. No repository tools (including the repository edit tools), no resources and no prompts, and no repository checkout is needed. |
+
+Choose it with `--profile analyst` or the environment variable `MDC_MCP_PROFILE=analyst`; the
+argument wins. A missing or unknown value stops the server instead of falling back to `developer`.
+The active profile is written to standard error at startup.
+
+```bash
+dotnet run --project src/Meridian.Mcp/Meridian.Mcp.csproj -- --profile analyst
+```
+
+A profile decides what a client is offered. It grants nothing: every read still uses the signed-in
+operator's permissions. A new tool class joins `analyst` only when it is added to
+`McpServerComposition.ProductReadTools`; `McpProfileTests` checks both surfaces.
 
 ## Important workflows
 
