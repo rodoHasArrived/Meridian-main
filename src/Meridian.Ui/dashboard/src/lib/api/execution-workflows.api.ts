@@ -1,5 +1,6 @@
 import { apiGetJson, apiPostJson, type ApiRequestOptions } from "@/lib/api";
 import type { OrderSubmitRequest } from "@/types";
+import type { OrderTimeline } from "@/types/order-timeline";
 import { equalExactDecimals } from "@/lib/exact-financial-value";
 import { isPositiveOrderDecimal, orderRequestBody } from "@/lib/order-request";
 import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
@@ -50,7 +51,15 @@ export interface JournalOrder {
 export interface JournalStrategyDecision {
   decisionId: string; runId: string; activationId: string; sequence: number; trigger: string; triggeredAt: string;
   triggerSymbol?: string | null;
-  data?: { source?: string | null; sequence?: number | null; contentSha256: string } | null;
+  data?: { source?: string | null; sequence?: number | null; contentSha256: string; agreement?: JournalDecisionAgreement | null } | null;
+}
+/** The provider comparison known when the order was placed. Absent on orders retained before it was recorded. */
+export interface JournalDecisionAgreement {
+  status: "disputed" | "within-tolerance" | "not-compared"; comparedAt?: string | null;
+  dispute?: {
+    field: string; sourceValue: string; otherProvider: string; otherValue: string;
+    differencePercent?: number | null; tolerancePercent?: number | null;
+  } | null;
 }
 export interface JournalSummary {
   orders: number; fills: number; realizedPnl?: number | null; commissions?: number | null;
@@ -153,6 +162,13 @@ export function getJournal(accountId: string, filters: { symbol?: string; strate
   Object.entries(filters).forEach(([key, value]) => { if (value) query.set(key, value); });
   return apiGetJson<JournalOrder[]>(`/api/execution/journal/orders?${query}`, { ...options, allowDevelopmentFallback: false });
 }
+/** One order's retained life, intent to booking; an unestablished broker outcome is "OutcomeUnknown". */
+export function getOrderTimeline(accountId: string, orderId: string, options: ApiRequestOptions = {}) {
+  const query = new URLSearchParams({ accountId });
+  return apiGetJson<OrderTimeline>(
+    `${UI_API_ROUTES.ExecutionJournalOrderTimeline.replace("{orderId}", encodeURIComponent(orderId))}?${query}`,
+    { ...options, allowDevelopmentFallback: false });
+}
 export function getJournalOrder(accountId: string, orderId: string, options: ApiRequestOptions = {}, attemptId?: string) {
   const query = new URLSearchParams({ accountId });
   if (attemptId) query.set("attemptId", attemptId);
@@ -194,6 +210,10 @@ export interface ExecutionOrderTerms {
   orderTypes: string[]; timeInForce: string[];
   supportsOrderModification: boolean;
   supportsExtendedHours: boolean | null; supportsFractionalShares: boolean | null; supportsShortSelling: boolean | null;
+  /** 9 PM to 4 AM ET. Absent from hosts that predate the overnight session. */
+  supportsOvernightTrading?: boolean | null;
+  /** 1 PM to 5 PM ET on early-close days. Absent from hosts that predate the declaration. */
+  supportsEarlyCloseLateSession?: boolean | null;
   assetClasses: string[]; markets: string[];
 }
 export function getExecutionOrderTerms(options: ApiRequestOptions = {}) {

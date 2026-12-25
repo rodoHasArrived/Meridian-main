@@ -212,6 +212,7 @@ public static partial class WorkstationEndpoints
         MapOperatorScopePreferenceEndpoints(group, jsonOptions);
         MapOperatorPreferencesEndpoints(group, jsonOptions);
         MapOperatorWorklistEndpoints(group, jsonOptions);
+        MapInvestigationEndpoints(group, jsonOptions);
         MapLocalFirstWorkspaceEndpoints(group, jsonOptions);
         MapScopeOptionEndpoints(group, jsonOptions);
         MapOperatorSurfaceVisitEndpoints(group, jsonOptions);
@@ -1329,6 +1330,7 @@ public static partial class WorkstationEndpoints
         MapCrossStrategyPortfolioRoutes(portfolioGroup, jsonOptions);
         MapHoldingsLossStudyRoute(portfolioGroup, jsonOptions);
         MapHoldingsScenarioRoute(portfolioGroup, jsonOptions);
+        MapHoldingsScenarioRecordRoutes(portfolioGroup, jsonOptions);
         MapHoldingsPeriodReplayRoute(portfolioGroup, jsonOptions);
         app.MapGet("/workstation", (IWebHostEnvironment environment) => ServeWorkstationIndex(environment))
             .DeclareOpenRead("Browser workstation shell HTML; it carries no operator data, and the session middleware redirects an unauthenticated caller to /login before it is served. Every governed read the loaded shell then makes is declared on its own route.").ExcludeFromDescription();

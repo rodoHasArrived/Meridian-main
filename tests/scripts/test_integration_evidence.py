@@ -41,9 +41,8 @@ class IntegrationEvidenceTests(unittest.TestCase):
             suite.mkdir()
             for process in MODULE.SUITES[prefix].get("processes", {}):
                 # Each declared process leaves its own TRX and coverage, as dotnet test names them.
-                test = {"tax-lot-journal": MODULE.TAX_LOT_JOURNAL_CLASS + ".Posts",
-                        "storage": MODULE.STORAGE_NAMESPACE + "LedgerJournalStoreTests.Writes"}.get(
-                            process, "LedgerWrites")
+                test = (MODULE.TAX_LOT_JOURNAL_CLASS + ".Posts" if process == "tax-lot-journal"
+                        else "LedgerWrites")
                 (suite / f"{prefix}-{process}_net10.0_20260101000000.trx").write_text(
                     f'<TestRun><Results><UnitTestResult testName="{test}" '
                     f'testId="{prefix}-{process}-1" outcome="Passed"/></Results></TestRun>')
@@ -190,7 +189,6 @@ class IntegrationEvidenceTests(unittest.TestCase):
     def test_meridian_processes_must_each_leave_their_own_correctly_routed_evidence(self):
         suite = self.results / "meridian-integrations"
         tax_lot = suite / "meridian-integrations-tax-lot-journal_net10.0_20260101000000.trx"
-        storage = suite / "meridian-integrations-storage_net10.0_20260101000000.trx"
         remainder = self.trx("meridian-integrations")
 
         def rejected(pattern):
@@ -210,33 +208,23 @@ class IntegrationEvidenceTests(unittest.TestCase):
         rejected("does not match its declared processes|summary disagrees")
         stray.unlink()
 
-        # A test in any process other than the one meridian_process() names means the filters
-        # no longer partition the suite. Theory arguments never decide the owner.
-        storage_test = MODULE.STORAGE_NAMESPACE + "LedgerJournalStoreTests.Writes"
-        for path, wrong in ((remainder, MODULE.TAX_LOT_JOURNAL_CLASS + ".Posts"), (tax_lot, "LedgerWrites"),
-                            (remainder, storage_test), (storage, "LedgerWrites"),
-                            (storage, MODULE.TAX_LOT_JOURNAL_CLASS + ".Posts"), (tax_lot, storage_test)):
+        # A test from the serial class in the remainder process, or any other test in the
+        # tax-lot process, means the filters no longer partition the suite.
+        for path, wrong in ((remainder, MODULE.TAX_LOT_JOURNAL_CLASS + ".Posts"), (tax_lot, "LedgerWrites")):
             original = path.read_text()
             name = original.split('testName="', 1)[1].split('"', 1)[0]
             path.write_text(original.replace(name, wrong))
             rejected("wrong process")
             path.write_text(original)
-        # A remainder test whose theory argument names a Storage type still belongs to the remainder.
-        original = remainder.read_text()
-        remainder.write_text(original.replace('testName="LedgerWrites"',
-                                              f'testName="LedgerWrites(type: {MODULE.STORAGE_NAMESPACE}Holder)"'))
-        MODULE.create(self.results, self.name, self.identity, self.root)
-        remainder.write_text(original)
 
-        for path, process in ((tax_lot, "tax-lot-journal"), (storage, "storage")):
-            saved = path.read_text()
-            path.unlink()
-            rejected(f"lacks results from its {process} process|required TRX suite")
-            path.write_text(saved)
+        saved = tax_lot.read_text()
+        tax_lot.unlink()
+        rejected("lacks results from its tax-lot-journal process|required TRX suite")
+        tax_lot.write_text(saved)
         MODULE.create(self.results, self.name, self.identity, self.root)
 
         for name in MODULE.SCHEMA_FILES:
-            if name.startswith(("meridian_tax_lot-", "meridian_storage-")):
+            if name.startswith("meridian_tax_lot-"):
                 (self.results / name).unlink()
                 rejected("missing or empty")
                 (self.results / name).write_text("schema evidence\n")

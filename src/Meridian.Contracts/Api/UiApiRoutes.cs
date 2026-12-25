@@ -8,6 +8,17 @@ public static class UiApiRoutes
     public const string IntercompanyAgreements = "/api/fund-structure/intercompany-agreements";
     public const string IntercompanyAgreementOverview = "/api/fund-structure/intercompany-agreements/{id:guid}/overview";
 
+    // Settlement of confirmed intercompany balances and netting (ADR-039); approval prepares drafts and nothing posts.
+    public const string IntercompanySettlements = "/api/ledger/intercompany/settlements";
+    public const string IntercompanySettlement = "/api/ledger/intercompany/settlements/{instructionId:guid}";
+    public const string IntercompanySettlementActions = "/api/ledger/intercompany/settlements/{instructionId:guid}/actions";
+    public const string IntercompanySettlementDrafts = "/api/ledger/intercompany/settlements/{instructionId:guid}/drafts";
+    public const string IntercompanyNettingPermissions = "/api/ledger/intercompany/settlements/netting-permissions";
+    public const string IntercompanyNettingPermissionActions = "/api/ledger/intercompany/settlements/netting-permissions/{permissionId:guid}/actions";
+    public const string IntercompanyNettingRuns = "/api/ledger/intercompany/settlements/netting-runs";
+    public const string IntercompanyNettingRunPreview = "/api/ledger/intercompany/settlements/netting-runs/preview";
+    public const string IntercompanyNettingRun = "/api/ledger/intercompany/settlements/netting-runs/{runId:guid}";
+
     // Bounded accounting onboarding; retained comparisons and readiness never transfer authority.
     public const string OnboardingWorkspaces = "/api/accounting/onboarding/workspaces";
     public const string OnboardingWorkspace = "/api/accounting/onboarding/workspaces/{workspaceId:guid}";
@@ -155,6 +166,9 @@ public static class UiApiRoutes
     public const string ProviderRoutingInstitutions = "/api/provider-routing/institutions";
     public const string ProviderRoutingConnectionEntitlements = "/api/provider-routing/connection-entitlements";
     public const string ProviderRoutingConnectionInstitution = "/api/provider-routing/connections/{connectionId}/institution";
+    public const string ProviderRoutingConnectionAccounts = "/api/provider-routing/connections/{connectionId}/accounts";
+    public const string ProviderRoutingConnectionAccountDiscovery = "/api/provider-routing/connections/{connectionId}/accounts/discover";
+    public const string ProviderRoutingAccountLookup = "/api/provider-routing/account-lookup";
     public const string ProviderRoutingManifestConnectionLink = "/api/provider-routing/manifest-connections/{connectionId}/link";
     public const string ProviderRoutingBindings = "/api/provider-routing/bindings";
     public const string PortfolioBrokerReportedAccounts = "/api/portfolio/broker-reported-accounts";
@@ -465,6 +479,7 @@ public static class UiApiRoutes
     public const string SecurityMasterContracts = "/api/security-master/{securityId:guid}/contracts";
     public const string SecurityMasterOtcMasterAgreements = "/api/security-master/otc/master-agreements";
     public const string SecurityMasterOtcMasterAgreement = "/api/security-master/otc/master-agreements/{agreementId:guid}";
+    public const string SecurityMasterOtcCounterpartyConcentration = "/api/security-master/otc/counterparty-concentration";
     public const string SecurityMasterOtcCollateralAgreements = "/api/security-master/otc/collateral-agreements";
     public const string SecurityMasterOtcCollateralAgreement = "/api/security-master/otc/collateral-agreements/{collateralAgreementId:guid}";
     public const string SecurityMasterOtcNettingSets = "/api/security-master/otc/netting-sets";
@@ -871,6 +886,10 @@ public static class UiApiRoutes
     public const string PortfolioSymbolExposure = "/api/portfolio/symbols/{symbol}/exposure";
     public const string PortfolioLossStudy = "/api/portfolio/loss-study";
     public const string PortfolioScenario = "/api/portfolio/scenario";
+    public const string PortfolioScenarioChoices = "/api/portfolio/scenario/choices";
+    public const string PortfolioScenarioRecords = "/api/portfolio/scenario/records";
+    public const string PortfolioScenarioRecordById = "/api/portfolio/scenario/records/{recordId}";
+    public const string PortfolioScenarioRecordSince = "/api/portfolio/scenario/records/{recordId}/since";
     public const string PortfolioPeriodReplay = "/api/portfolio/period-replay";
     public const string PortfolioWatchConditions = "/api/portfolio/watch-conditions";
     public const string PortfolioWatchConditionById = "/api/portfolio/watch-conditions/{conditionId}";
@@ -1024,6 +1043,7 @@ public static class UiApiRoutes
     public const string SetupAssistantUpgradeReadiness = "/api/workstation/setup-assistant/upgrade-readiness";
     public const string SetupAssistantDataRootPreview = "/api/workstation/setup-assistant/data-root/preview";
     public const string SetupAssistantDataRoot = "/api/workstation/setup-assistant/data-root";
+    public const string SetupAssistantGeneratedPrices = "/api/workstation/setup-assistant/generated-prices";
     public const string WorkstationFeatureCapabilities = "/api/workstation/settings/feature-capabilities";
     public const string WorkstationFeatureCapabilityByKey = "/api/workstation/settings/feature-capabilities/{capabilityKey}";
     public const string WorkstationFinancialRecordExplorer = "/api/workstation/financial-record-explorers/{explorerId}";
@@ -1058,6 +1078,21 @@ public static class UiApiRoutes
 
     /// <summary>Unsaved worklist criteria applied to the caller's inbox; nothing is saved.</summary>
     public const string WorkstationOperatorWorklistPreview = "/api/workstation/operator/worklists/preview";
+
+    /// <summary>One order's retained life from intent to booking, with an explicit unknown broker outcome. Reads only.</summary>
+    public const string ExecutionJournalOrderTimeline = "/api/execution/journal/orders/{orderId}/timeline";
+
+    /// <summary>The signed-in operator's investigations (list with GET, start with POST). Personal working state only.</summary>
+    public const string WorkstationInvestigations = "/api/workstation/operator/investigations";
+
+    /// <summary>One investigation (read with GET, revise question or notes with PUT, close with DELETE).</summary>
+    public const string WorkstationInvestigationById = "/api/workstation/operator/investigations/{investigationId}";
+
+    /// <summary>Pages of one investigation (add with POST; remove with DELETE and a route query value).</summary>
+    public const string WorkstationInvestigationPages = "/api/workstation/operator/investigations/{investigationId}/pages";
+
+    /// <summary>Whether the records behind an investigation's pages changed since each page was added. Reads only.</summary>
+    public const string WorkstationInvestigationFreshness = "/api/workstation/operator/investigations/{investigationId}/freshness";
 
     /// <summary>The signed-in operator's presentation preferences (theme, density, time zone, descriptions, shortcuts).</summary>
     public const string WorkstationOperatorPreferences = "/api/workstation/operator/preferences";
@@ -1257,6 +1292,8 @@ public static class UiApiRoutes
     public const string RunsResearchComparison = "/api/workstation/runs/{runId}/research-comparison";
     public const string RunsRevisionAssessment = "/api/workstation/runs/{runId}/revision-assessment";
     public const string RunsReviews = "/api/workstation/runs/{runId}/reviews";
+    /// <summary>What a paper or live run has done so far, beside its research and its loss tolerance. Read-only.</summary>
+    public const string RunsMonitoring = "/api/workstation/runs/{runId}/monitoring";
     /// <summary>The paper and live runs that need a reviewer, most pressing first. Read-only.</summary>
     public const string RunReviewQueue = "/api/workstation/run-reviews/queue";
     public const string RunsLedgerTrialBalance = "/api/workstation/runs/{runId}/ledger/trial-balance";
@@ -1396,6 +1433,10 @@ public static class UiApiRoutes
     public const string LedgerPrivateCapitalUnitRegisterJournalDrafts = "/api/ledger/private-capital/unit-registers/{shareClassId}/activities/{activityId}/journal-drafts";
     public const string LedgerPrivateCapitalUnitRegisterPaymentDrafts = "/api/ledger/private-capital/unit-registers/{shareClassId}/payment-drafts";
     public const string LedgerPrivateCapitalUnitRegisterLiquidity = "/api/ledger/private-capital/unit-register-liquidity";
+    public const string LedgerPrivateCapitalUnitRegisterLedgerValuation = "/api/ledger/private-capital/unit-registers/{shareClassId}/ledger-valuation";
+    public const string LedgerPrivateCapitalUnitRegisterLedgerCheck = "/api/ledger/private-capital/unit-register-ledger-check";
+    public const string LedgerPrivateCapitalNavBridge = "/api/ledger/private-capital/nav-bridge";
+    public const string LedgerPrivateCapitalShadowNav = "/api/ledger/private-capital/shadow-nav";
     public const string FundCapitalAllocationPreview = "/api/ledger/fund-capital/allocation/preview";
     public const string FundCapitalDealingStrikePreview = "/api/ledger/fund-capital/dealing/preview";
     public const string FundCapitalSleeveReservationPreview = "/api/fund-structure/sleeves/reservations/preview";
@@ -1430,6 +1471,11 @@ public static class UiApiRoutes
     public const string LedgerFixedAssetDepreciationPreview = "/api/ledger/fixed-assets/depreciation/preview";
     public const string LedgerFixedAssetDepreciationSchedules = "/api/ledger/fixed-assets/depreciation/schedules";
     public const string LedgerFixedAssetDepreciationRun = "/api/ledger/fixed-assets/depreciation/schedules/{scheduleId}/run";
+    public const string LedgerFundFees = "/api/ledger/fund-fees";
+    public const string LedgerFundFeePreview = "/api/ledger/fund-fees/preview";
+    public const string LedgerFundFeeSchedules = "/api/ledger/fund-fees/schedules";
+    public const string LedgerFundFeeRun = "/api/ledger/fund-fees/schedules/{scheduleId}/run";
+    public const string LedgerFundFeeEnd = "/api/ledger/fund-fees/schedules/{scheduleId}/end";
     public const string LedgerJournalAutomationPeriodCloseIntake = "/api/ledger/journal-automation/period-close-intake";
     public const string LedgerJournalAutomationShortCarryIntake = "/api/ledger/journal-automation/short-carry-intake";
     public const string LedgerJournalAutomationPartnershipWaterfallIntake = "/api/ledger/journal-automation/partnership-waterfall-intake";
@@ -1617,6 +1663,12 @@ public static class UiApiRoutes
     public const string FundStructureSetupDraftValidate = "/api/fund-structure/setup-drafts/validate";
     public const string FundStructureSetupDraftCreate = "/api/fund-structure/setup-drafts/create";
     public const string FundStructureLegalEntityProfile = "/api/fund-structure/entities/{entityId}";
+    public const string FundStructureEntityMasterLink = "/api/fund-structure/entities/{entityId:guid}/entity-master-link";
+    public const string FundStructureEntityMasterMergerProposal = "/api/fund-structure/entities/{entityId:guid}/entity-master-link/merger-proposals";
+    public const string FundStructureEntityMasterLinkProposals = "/api/fund-structure/entity-master-link-proposals";
+    public const string FundStructureEntityMasterLinkProposalConfirm = "/api/fund-structure/entity-master-link-proposals/{proposalId:guid}/confirm";
+    public const string FundStructureEntityMasterLinkProposalReject = "/api/fund-structure/entity-master-link-proposals/{proposalId:guid}/reject";
+    public const string FundStructureEntityMasterDivergence = "/api/fund-structure/entity-master-divergence";
     public const string FundStructureLedgerMappingAssignments = "/api/fund-structure/ledger-mapping-assignments";
     public const string FundStructureNavComparison = "/api/fund-structure/nav-comparison";
     public const string FundStructureNavTrend = "/api/fund-structure/nav-trend";

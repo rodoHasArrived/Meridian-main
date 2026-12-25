@@ -37,9 +37,24 @@ python build/python/cli/buildctl.py regen --fix
 ```
 
 Use `--docs-only` to omit browser builds. Without `--fix`, `regen` regenerates and then checks
-committed freshness. Run generation with exclusive access to the checkout: its write guard cannot
-distinguish concurrent user edits from unauthorized generator writes. Review the resulting diff;
-CI outputs stay ignored. A second unchanged run should converge in one pass.
+committed freshness. Review the resulting diff; CI outputs stay ignored. A second unchanged run should
+converge in one pass.
+
+You can keep working while `regen` runs, but it cannot finish around your edits. When a file outside
+the declared outputs changes, it stops, exits 1, lists the files and leaves all of them as they are.
+Run it again when you are done. If you did not make the change, the named generator did; versions from
+before the run are saved under `artifacts/maintained-generation/originals/`. An edit to a generated
+file itself is overwritten, as always. CI and isolated repair call the generator script without
+`--keep-unexpected` and still roll such changes back.
+
+`regen` repeats its steps until a pass changes nothing, so any changed output means a second pass. A
+step that declares its `inputs` in `build/scripts/run-maintained-generation.py` is skipped in that
+pass when nothing under them changed; declare them only when the set is known to be complete. The
+documentation profile runs neighbouring read-only checks at the same time, and the dashboard build
+keeps TypeScript's incremental state in `node_modules/.cache/meridian/`, which `npm ci` clears. The
+command prints the slowest steps, and `artifacts/maintained-generation/report.json` has the seconds
+for each. On a 4-core Linux container (2026-12-24) a two-pass run took about 2 min 15 s warm, down
+from about 8 minutes; the first run after `npm ci` adds about 80 s of type checking.
 
 Install local hooks with `bash scripts/dev/install-git-hooks.sh` to run the same fix after merges.
 The hook neither stages nor commits. Built-in binary merge attributes force conflicts on retained

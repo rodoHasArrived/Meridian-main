@@ -125,6 +125,7 @@ public sealed partial class RecurringJournalCalculationTests : IDisposable
         {
             ["performanceFeeRate"] = 0.20m,
             ["highWaterMark"] = 10_000_000m,
+            ["highWaterMarkDate"] = 20251231m,
             ["hurdleAmount"] = 0m,
             ["crystallize"] = 0m
         });
@@ -158,6 +159,7 @@ public sealed partial class RecurringJournalCalculationTests : IDisposable
         {
             ["performanceFeeRate"] = 0.20m,
             ["highWaterMark"] = 10_000_000m,
+            ["highWaterMarkDate"] = 20251231m,
             ["hurdleAmount"] = 0m,
             ["crystallize"] = 0m
         }, endsOn: JanuaryEnd);
@@ -345,6 +347,7 @@ public sealed partial class RecurringJournalCalculationTests : IDisposable
         {
             ["performanceFeeRate"] = 0.20m,
             ["highWaterMark"] = 10_000_000m,
+            ["highWaterMarkDate"] = 20251231m,
             ["hurdleAmount"] = 0m,
             ["crystallize"] = 0m
         });
@@ -556,6 +559,7 @@ public sealed partial class RecurringJournalCalculationTests : IDisposable
         {
             ["performanceFeeRate"] = 0.20m,
             ["highWaterMark"] = 10_000_000m,
+            ["highWaterMarkDate"] = 20251231m,
             ["hurdleAmount"] = 0m,
             ["crystallize"] = 0m
         });
@@ -583,6 +587,7 @@ public sealed partial class RecurringJournalCalculationTests : IDisposable
         {
             ["performanceFeeRate"] = 0.20m,
             ["highWaterMark"] = 10_000_000m,
+            ["highWaterMarkDate"] = 20251231m,
             ["hurdleAmount"] = 0m,
             ["crystallize"] = 0m
         }, endsOn: JanuaryEnd);
@@ -608,6 +613,7 @@ public sealed partial class RecurringJournalCalculationTests : IDisposable
         {
             ["performanceFeeRate"] = 0.20m,
             ["highWaterMark"] = 10_000_000m,
+            ["highWaterMarkDate"] = 20251231m,
             ["hurdleAmount"] = 0m,
             ["crystallize"] = 0m
         });
@@ -861,7 +867,8 @@ public sealed partial class RecurringJournalCalculationTests : IDisposable
         IFixedAssetRegister? assets = null, string bondCurrency = "USD",
         Func<DateOnly, IReadOnlyList<LedgerTaxLot>>? lotsOn = null, string assetClass = "Bond",
         IReadOnlyList<FaceValueAccrualHolding>? accrualHoldings = null, Exception? accrualReadFailure = null,
-        ISecurityMasterQueryService? securities = null, IReadOnlyList<IRecurringJournalCalculation>? extraCalculations = null)
+        ISecurityMasterQueryService? securities = null, IReadOnlyList<IRecurringJournalCalculation>? extraCalculations = null,
+        string? performanceFeePayablePath = "Liabilities:Performance Fee Payable")
     {
         var configuration = new InMemoryAccountingConfigurationStore();
         await configuration.SaveAsync(new AccountingConfigurationWorkspaceDto(Fund, Book,
@@ -869,7 +876,8 @@ public sealed partial class RecurringJournalCalculationTests : IDisposable
             [new("mgmt-expense", "Expenses:Management Fee Expense", "Management Fee Expense", "Expense"),
              new("mgmt-payable", "Liabilities:Management Fee Payable", "Management Fee Payable", "Liability"),
              new("perf-expense", "Expenses:Performance Fee Expense", "Performance Fee Expense", "Expense"),
-             new("perf-payable", "Liabilities:Performance Fee Payable", "Performance Fee Payable", "Liability"),
+             .. performanceFeePayablePath is null ? Array.Empty<ChartOfAccountsNodeDto>()
+                : [new("perf-payable", performanceFeePayablePath, "Performance Fee Payable", "Liability")],
              new("opex", "Expenses:Fund Operating Expense", "Fund Operating Expense", "Expense"),
              new("accrued", "Liabilities:Accrued Expenses Payable", "Accrued Expenses Payable", "Liability"),
              new("eur-cash", "Assets:Cash EUR", EuroCash.Name, "Asset", FinancialAccountId: EuroCash.FinancialAccountId),
@@ -930,7 +938,7 @@ public sealed partial class RecurringJournalCalculationTests : IDisposable
             new FxRevaluationCalculation(inputs, rates ?? Rates([])),
             .. extraCalculations ?? []
         ]);
-        return new(runner, drafts, workbench, inputs, posted);
+        return new(runner, drafts, workbench, inputs, posted, configurationService);
     }
 
     private static LedgerAccountingPeriod Period(Guid id, int month)
@@ -943,7 +951,8 @@ public sealed partial class RecurringJournalCalculationTests : IDisposable
         "fund-terms", "document-vault", Registered.AddDays(-1), "records-controller", ContentHash: new string('b', 64), EvidenceVersion: 1);
 
     private sealed record Fixture(RecurringJournalRunner Runner, FileManualJournalEntryDraftStore Drafts,
-        ManualJournalEntryWorkbenchService Workbench, LedgerInputs Inputs, IReadOnlyList<LedgerJournalEntryRecord> Posted);
+        ManualJournalEntryWorkbenchService Workbench, LedgerInputs Inputs, IReadOnlyList<LedgerJournalEntryRecord> Posted,
+        IAccountingConfigurationService Configuration);
 
     private sealed class Periods(HashSet<int> closedMonths) : IRecurringJournalPeriodAuthority
     {

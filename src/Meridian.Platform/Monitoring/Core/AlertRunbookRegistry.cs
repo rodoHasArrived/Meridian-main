@@ -192,7 +192,7 @@ public sealed class AlertRunbookRegistry
             },
             ImmediateActions = new[]
             {
-                "Read the 'Pipeline consumer iteration failed' lines in <data-root>/_logs",
+                "Read the 'Pipeline consumer iteration failed' and 'Pipeline checkpoint failed' lines in <data-root>/_logs",
                 "Check free space and permissions on the data root",
                 "Check mdc_sink_write_failures_total"
             }

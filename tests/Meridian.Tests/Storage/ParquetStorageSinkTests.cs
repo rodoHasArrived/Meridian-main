@@ -271,6 +271,46 @@ public sealed class ParquetStorageSinkTests : TempDirectoryAsyncTestBase
     }
 
     [Fact]
+    public async Task AppendAsync_WhenTheFullBufferCannotBeWritten_AcceptsTheEventAndStoresItOnce()
+    {
+        var down = true;
+        _sink = CreateSink(bufferSize: 2, writeAtomicallyAsync: (path, writeAsync, ct) =>
+            down ? throw new IOException("synthetic outage") : InvokeWriteAtomicallyAsync(path, writeAsync, ct));
+
+        await _sink.AppendAsync(CreateTradeEvent("SPY"));
+        await _sink.AppendAsync(CreateTradeEvent("SPY"));
+        await Assert.ThrowsAsync<IOException>(() => _sink.FlushAsync());
+
+        down = false;
+        await _sink.FlushAsync();
+        var part = Directory.GetFiles(TestDataRoot, "*" + ParquetStorageSink.PartFileExtension, SearchOption.AllDirectories).Single();
+        (await CountRowsAsync(part)).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task ReclaimUnflushedAsync_HandsOverEachEventOnce_AndKeepsWhatWasNotTaken()
+    {
+        _sink = CreateSink();
+        var events = Enumerable.Range(0, 3).Select(_ => CreateTradeEvent("SPY")).ToArray();
+        foreach (var evt in events)
+            await _sink.AppendAsync(evt);
+        var taken = new List<MarketEvent>();
+
+        await Assert.ThrowsAsync<IOException>(() => _sink.ReclaimUnflushedAsync((evt, _) =>
+        {
+            if (taken.Count == 1)
+                throw new IOException("synthetic outage");
+            taken.Add(evt);
+            return Task.CompletedTask;
+        }));
+        await _sink.FlushAsync();
+
+        taken.Should().ContainSingle().Which.Should().BeSameAs(events[0]);
+        var part = Directory.GetFiles(TestDataRoot, "*" + ParquetStorageSink.PartFileExtension, SearchOption.AllDirectories).Single();
+        (await CountRowsAsync(part)).Should().Be(2, "the event that was taken over must not be stored here too");
+    }
+
+    [Fact]
     public async Task FlushAsync_WhenL2WriteFails_PreservesBufferedSnapshotsForRetry()
     {
         var writeAttempts = 0;
@@ -372,6 +412,141 @@ public sealed class ParquetStorageSinkTests : TempDirectoryAsyncTestBase
             .Should().ContainSingle("the unreadable day file must be preserved for recovery, never destroyed");
         (await CountRowsAsync(parquetFile)).Should().Be(1,
             "a fresh day file should hold the newly flushed event");
+    }
+
+    [Theory]
+    [InlineData("*trade*.parquet")]
+    [InlineData("*trade*.parquet-part")]
+    public async Task Merge_WhenAHealthyFileCannotBeReadJustNow_LeavesItInPlaceAndMergesLater(string lockedPattern)
+    {
+        _sink = CreateSink(bufferSize: 10000);
+        await _sink.AppendAsync(CreateTradeEvent("SPY"));
+        await _sink.FlushAsync();
+        await CloseHourAsync();
+        await _sink.AppendAsync(CreateTradeEvent("SPY"));
+        await _sink.FlushAsync();
+
+        // Another process holds the file, so reading it fails although its content is fine.
+        var locked = Directory.GetFiles(TestDataRoot, lockedPattern, SearchOption.AllDirectories)
+            .Single(path => path.EndsWith(lockedPattern[(lockedPattern.LastIndexOf('.'))..], StringComparison.Ordinal));
+        await using (new FileStream(locked, FileMode.Open, FileAccess.Read, FileShare.None))
+            await CloseHourAsync();
+
+        Directory.GetFiles(TestDataRoot, "*.corrupt-*", SearchOption.AllDirectories).Should().BeEmpty();
+        File.Exists(locked).Should().BeTrue();
+
+        await _sink.FlushAsync();
+        var dayFile = Directory.GetFiles(TestDataRoot, "*trade*", SearchOption.AllDirectories)
+            .Single(path => path.EndsWith(".parquet", StringComparison.Ordinal));
+        (await CountRowsAsync(dayFile)).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task CloseHour_WhenTheDayFileFooterLengthIsDamaged_QuarantinesTheFile()
+    {
+        _sink = CreateSink(bufferSize: 10000);
+        await _sink.AppendAsync(CreateTradeEvent("SPY"));
+        await _sink.FlushAsync();
+        await CloseHourAsync();
+        var parquetFile = Directory.GetFiles(TestDataRoot, "*trade*.parquet", SearchOption.AllDirectories).Single();
+        // The last eight bytes are the footer length and "PAR1". A length past the start of the file
+        // makes the reader seek there, and the operating system reports that as an I/O error.
+        await using (var stream = new FileStream(parquetFile, FileMode.Open, FileAccess.Write))
+        {
+            stream.Seek(-8, SeekOrigin.End);
+            await stream.WriteAsync(BitConverter.GetBytes(int.MaxValue));
+        }
+
+        await _sink.AppendAsync(CreateTradeEvent("SPY"));
+        await _sink.FlushAsync();
+        await CloseHourAsync();
+
+        Directory.GetFiles(TestDataRoot, "*.corrupt-*", SearchOption.AllDirectories).Should().ContainSingle();
+        (await CountRowsAsync(parquetFile)).Should().Be(1, "writing carries on in a fresh day file");
+    }
+
+    [Fact]
+    public async Task ReadParquetFile_WhenMemoryRunsOut_ReportsTheFileUnavailableRatherThanDamaged()
+    {
+        var path = await WriteDayFileAsync();
+
+        await Assert.ThrowsAsync<ParquetStorageSink.ParquetFileUnavailableException>(() =>
+            ParquetStorageSink.ReadParquetFileAsync<int>(path, static (_, _) => throw new OutOfMemoryException(), CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task ReadParquetFile_AfterAPassingReadError_ReadsTheFile()
+    {
+        var path = await WriteDayFileAsync();
+        var attempts = 0;
+
+        var groups = await ParquetStorageSink.ReadParquetFileAsync(path, (reader, _) => ++attempts == 1
+            ? throw new IOException("synthetic device error")
+            : Task.FromResult(reader.RowGroupCount), CancellationToken.None);
+
+        groups.Should().Be(1);
+        attempts.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task FlushAsync_WhenOneFileCannotBeWritten_StillMergesTheOtherSymbolsClosedParts()
+    {
+        _sink = CreateSink(bufferSize: 10000);
+        await _sink.AppendAsync(CreateTradeEvent("AAPL"));
+        await _sink.AppendAsync(CreateTradeEvent("SPY"));
+        await _sink.FlushAsync();
+        await CloseHourAsync();
+        var spyDay = Directory.GetFiles(TestDataRoot, "*.parquet", SearchOption.AllDirectories)
+            .Single(path => path.Contains("SPY", StringComparison.OrdinalIgnoreCase));
+        // Both symbols have a part from the hour now closing, and AAPL gets a new one that is held.
+        await _sink.AppendAsync(CreateTradeEvent("AAPL"));
+        await _sink.AppendAsync(CreateTradeEvent("SPY"));
+        await _sink.FlushAsync();
+        _clock.Advance(TimeSpan.FromHours(1));
+        await _sink.AppendAsync(CreateTradeEvent("AAPL"));
+        var directory = Path.GetDirectoryName(Directory.GetFiles(TestDataRoot, "*.parquet", SearchOption.AllDirectories)
+            .Single(path => path.Contains("AAPL", StringComparison.OrdinalIgnoreCase)))!;
+        var moved = directory + ".held";
+        Directory.Move(directory, moved);
+        await File.WriteAllTextAsync(directory, "a file where the folder should be");
+
+        await Assert.ThrowsAnyAsync<IOException>(() => _sink.FlushAsync());
+
+        (await CountRowsAsync(spyDay)).Should().Be(2, "SPY's closed part is merged although AAPL cannot be written");
+        File.Delete(directory);
+        Directory.Move(moved, directory);
+        await _sink.FlushAsync();
+    }
+
+    private async Task<string> WriteDayFileAsync()
+    {
+        _sink = CreateSink(bufferSize: 10000);
+        await _sink.AppendAsync(CreateTradeEvent("SPY"));
+        await _sink.FlushAsync();
+        await CloseHourAsync();
+        return Directory.GetFiles(TestDataRoot, "*.parquet", SearchOption.AllDirectories).Single();
+    }
+
+    [Fact]
+    public async Task FlushAsync_WhenOneFileCannotBeWritten_StillStoresTheOthersAndReportsTheFailure()
+    {
+        _sink = CreateSink(bufferSize: 10000);
+        await _sink.AppendAsync(CreateTradeEvent("AAPL"));
+        await _sink.AppendAsync(CreateTradeEvent("SPY"));
+        await _sink.FlushAsync();
+        var locked = Directory.GetFiles(TestDataRoot, "*", SearchOption.AllDirectories)
+            .Single(path => path.Contains("AAPL", StringComparison.OrdinalIgnoreCase) && path.EndsWith(ParquetStorageSink.PartFileExtension, StringComparison.Ordinal));
+        var other = Directory.GetFiles(TestDataRoot, "*", SearchOption.AllDirectories)
+            .Single(path => path.Contains("SPY", StringComparison.OrdinalIgnoreCase) && path.EndsWith(ParquetStorageSink.PartFileExtension, StringComparison.Ordinal));
+        await _sink.AppendAsync(CreateTradeEvent("AAPL"));
+        await _sink.AppendAsync(CreateTradeEvent("SPY"));
+
+        await using (new FileStream(locked, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            await Assert.ThrowsAnyAsync<IOException>(() => _sink.FlushAsync());
+
+        (await CountRowsAsync(other)).Should().Be(2, "the other symbol's file is not held back");
+        await _sink.FlushAsync();
+        (await CountRowsAsync(locked)).Should().Be(2, "the refused rows were kept and stored on the next flush");
     }
 
     [Fact]

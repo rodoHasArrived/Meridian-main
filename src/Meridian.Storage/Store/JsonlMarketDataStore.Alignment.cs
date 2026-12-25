@@ -60,14 +60,14 @@ public sealed partial class JsonlMarketDataStore
             var relativePath = Path.GetRelativePath(_root, JsonlArchiveFiles.LogicalPath(file)).Replace('\\', '/');
             if (relativePath.Length > 512)
                 throw new InvalidDataException("A retained archive path exceeds the alignment limit.");
-            // A closed capture lease keeps a changing file or torn tail out of a published result.
+            // Keeps a changing file or torn tail out of a published result; the live sink's open file is
+            // read up to its last complete line.
             var logicalPath = JsonlArchiveFiles.LogicalPath(file);
             RefuseLinkedAlignmentArchive(logicalPath);
             if (logicalPath.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase))
                 RefuseLinkedAlignmentArchive(logicalPath + ".gz");
-            await using var source = await JsonlArchiveFiles.OpenReadAsync(file, readToken, FileShare.None).ConfigureAwait(false);
-            using var stream = CompressedJsonlStream.Decompress(source, source.Name);
-            using var reader = new StreamReader(stream, new UTF8Encoding(false, throwOnInvalidBytes: true));
+            await using var source = await JsonlCapture.OpenAsync(file, readToken).ConfigureAwait(false);
+            using var reader = new StreamReader(source.Content, new UTF8Encoding(false, throwOnInvalidBytes: true));
             var nonDaily = BackfillBarFiles.DeclaredNonDaily(file);
             var warned = false;
             var lineNumber = 0;

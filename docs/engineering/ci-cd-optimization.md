@@ -451,6 +451,131 @@ that includes distinct subjects, refs and commits. This is not a durable FIFO qu
 who need every request executed must wait for completion before submitting the next.
 Production certification and release serialization retain their existing policies.
 
+### Duplicate type-check, integration split and browser batches — December 24, 2026 (cicd-optimization-008, -023, -024, -025)
+
+Hosted jobs ran against a ceiling of 20 at once for most of December 24. In fully green pull
+request runs since December 22 (n=289), each lane waited a median of seven to eight minutes for a
+runner. While that holds, runner time saved anywhere shortens every queue.
+
+**Duplicate type-check (-023).** `ensure-workstation-assets.py` prepares the bundle that .NET
+embeds. It ran the dashboard's full `npm run build`, whose governance scan and `tsc` took 46 to 81
+of its 51 to 91 seconds in six hosted runs; Vite took about two. It now runs `build:bundle`, which
+is the same preparation and the same `vite build` without those two checks. Both builds produced
+224 byte-identical files. The checks themselves stay in `npm run build`, which `verify-browser`
+runs for every change and `quality-gate` requires, beside the strict typecheck. A contract test
+holds the two scripts together. Demo Smoke, the nightly coverage run and Targeted Test use the
+same script. Installers and publishing call `npm run build` and are unchanged.
+
+**Integration split reverted (-024).** The December 24 experiment gave `Meridian.Tests.Storage` its
+own process, to be reverted unless hosted runs were at least 20 s faster with no process slower than
+the old remainder. From `integration-gate` logs of successful runs, December 23 to 24:
+
+| Median seconds | Before (69 runs) | With the split (70 runs) |
+| --- | --- | --- |
+| Test step | 517 | 567 |
+| remainder | 516 | 515 |
+| tax-lot-journal | 404 | 533 |
+| storage | — | 515 |
+
+The step was slower at every decile, and 6.5% slower relative to the same runs' .NET lane. The
+runner has four vCPUs; a fourth process slowed the others and the remainder gained nothing. The
+suite again runs as `tax-lot-journal` and `remainder`, whose filters are exact complements. Do not
+add processes here again without first cutting per-process start-up.
+
+**Overlapping browser batches (-025), measured but not adopted.** The dashboard's test files run in
+batches of eight, one Vitest process at a time with two workers. `DASHBOARD_VITEST_PARALLEL_BATCHES`
+lets that many batches run at once; the default is 1 everywhere, including hosted CI. On a four-vCPU
+container, one sixteenth of the roster (645 tests) left about 40% of the CPU idle at the default.
+
+| Setting | Wall seconds | CPU busy |
+| --- | --- | --- |
+| Default | 46.5, 50.6, 47.1 | 61% |
+| Four workers in one batch | 40.2, 39.3 | 78% |
+| Two batches at once | 30.2, 32.5 | 91% |
+
+Every figure is one run over the same files with the same 645 tests passing. The last row ran them
+as two concurrent shards. **Next step for the owner:** dispatch **CI Concurrency Benchmark** with
+`subject=vitest-overlap`. If it meets the [promotion criteria](#benchmark-promotion-criteria), set
+the variable to `2` on the browser lane in a separate reviewed change.
+
+**Missing lane results (-008).** `quality-gate` read an empty docs or workflow result as the shared
+job's result, so a renamed step id could have passed unnoticed. An empty result is now `missing` and
+fails. No hosted false pass was found.
+
+**Expected effect (estimate).** About 65 s less in each .NET lane and Demo Smoke run, and 30 to 50 s
+less in each integration job. **Measure** 30 successful runs of each: the lane's "Prepare
+workstation assets" step (target under 15 s) and the integration test step (target the earlier
+517 s or less). **Rollback:** each change is its own commit.
+
+### Complete pull request secret scans on a blobless checkout — December 24, 2026 (cicd-optimization-017, -019, -020)
+
+**Defect (-020).** `Secret Scan` could pass without reading the commits it reported on. For a pull
+request the gitleaks action asks the API for the commit list, takes one page (30 commits), and
+scans `first^..last` with `--no-merges --first-parent`. Commits after the thirtieth and commits
+that arrived through a merged-in branch are outside that range. For a push it applies the same
+options to the push payload, so an ordinary pull request merge contributes no commits.
+
+- PR #4215 merged with a green `Secret Scan` (run 49136476740) whose log says `0 commits scanned`.
+  It added 43 non-merge commits.
+- Recomputing the action's range for the final head of all 594 pull requests merged December 10 to
+  24, 44 had unread commits: 578 of 2,230 non-merge commits (26%). 28 of those 44 had 30 commits or
+  fewer. Some were read on another pull request or an earlier head; that was not traced.
+- Of 24 sampled green `main` push scans, 15 logged `0 commits scanned`.
+
+The nightly complete scan covers all of `main`, but only after the merge, and it was red on
+December 23 and 24 for false positives, which would hide a real finding.
+
+**Change.** Pull requests and `main` pushes run `scan-commit-secrets.py --base --head`: one
+gitleaks pass over every non-merge commit reachable from the head and not from the base
+(`--full-history --no-merges --no-renames --text`), using the scanner version, checksum,
+configuration and ignore file the complete scan already uses. It refuses shallow history, missing
+or all-zero boundaries, a base that does not exist, a head outside the checkout, and a missing
+SARIF report. `--text` also reads files that a NUL byte or a `.gitattributes` `-diff` entry makes
+git print as "Binary files differ", which gitleaks skips. Findings stay redacted and are named by
+fingerprint in the log and job summary. The check name, events, draft rule, permissions and
+10-minute timeout are unchanged. The complete scan and the manual all-refs scan are unchanged.
+
+Gitleaks ignores the exit code of the git it starts, so a log cut short partway would pass. The
+scan therefore fails unless `git log` exited 0 and gitleaks read exactly the commits in the range
+that add or change a file. That count matched gitleaks for all 594 replayed pull requests, and
+killing git during a real scan now fails the check.
+
+**Checkout (-017).** The scan reads only its own commits, but the job downloaded 2.2 GB of history:
+median 75 s of an 83 s pull request job and 72 s of a 79 s push job (60 sampled runs each). The
+range scan now uses `filter: blob:none`. The complete scan must stay unfiltered, because its
+re-merge pass writes missing-object errors. Gitleaks treats any git stderr output as a failure, so
+the script also turns off git's automatic maintenance. A contract test evaluates the step
+conditions for ten event cases and requires exactly one scanner for each, with the filter only on
+range scans.
+
+**IB API smoke cache (-019).** Pull request runs saved a NuGet cache of about 1 GB that no other
+branch can read: 44 of 77 measured runs, 79 runner-minutes in 14 days. They now restore only, as
+Windows Desktop Build does. Main pushes still save.
+
+**Validated locally.** The new range was replayed with Gitleaks 8.25.1 over all 594 merged pull
+requests: no findings and no scanner errors, so the wider coverage would not have blocked any of
+them (with today's ignore file). For five of them, `git log -p --full-index` was byte-identical on
+blobless and full clones. On a checkout fetched like `actions/checkout` (16 s), 32 commits took 11
+s and a merge push 1 s before `--text`. With it, #4215's 43 commits took 21 s and the largest range
+in the window, 71 commits, 33 s. A key planted on a merged-in branch, where the action's range is
+empty, was reported and redacted.
+
+**Expected effect (estimate).** About 55 s less per pull request or push scan with a few new
+commits, roughly 22 runner-hours per 14 days at the December volume (about 1,460 successful runs).
+There is no change to the Meridian CI critical path. **Measure** 30 pull request and 30 push scans:
+checkout and job medians, and that the summary's commit count is above zero for merge pushes.
+
+**Remaining limits.** Hand edits inside a merge commit are still first read by the nightly. The
+complete scan does not pass `--text` or check git's exit code, so it still skips binary-marked
+files and trusts a truncated log; changing it needs a timing and false-positive measurement over
+all history first. Pushes superseded while pending are not scanned on `main`, but their pull
+requests now are. About 0.5 s per commit means a range near 1,200 commits would reach the 10-minute
+timeout, which fails the check. Reading file contents without a token needs the repository to stay
+public, or the checkout to keep its credentials; otherwise the scan fails rather than passing.
+
+**Rollback.** Each change reverts independently. Revert the filter alone if a run reports git
+errors on valid history; keep the range scan.
+
 ### Single-copy lane evidence, provider evidence ownership and lazy repair history — December 23, 2026 (cicd-optimization-011, -012, -013)
 
 **Duplicate lane results (-011).** Since the lanes became one job each, `verify-dotnet` and
@@ -1026,48 +1151,6 @@ with no new integration failure attributable to concurrency or database isolatio
 change if a companion suite fails only when run concurrently, if PostgreSQL connection limits
 are reached, or if the Meridian processes slow by more than the companion lane saves.
 
-### Storage tests in their own integration process — December 24, 2026 (experiment, slow-tests follow-up)
-
-**Measured problem.** In Meridian CI run 51503806742 (main 92094f44) the integration test step
-took 371 s, and `meridian-integrations-remainder` was its critical path at 370 s. The companion
-lane took 346 s and `tax-lot-journal` 299 s. Remainder ran 1,831 tests (450 test-seconds) after
-about 69 s of start-up, at a steady concurrency of about 1.9, the shared
-`tests/xunit.runner.json` cap of two threads. `Meridian.Tests.Storage` (without the tax-lot class)
-was 204 of those 450 test-seconds.
-
-**Change.** `integration_evidence.MERIDIAN_PROCESSES` declares a third process, `storage`
-(`FullyQualifiedName~Meridian.Tests.Storage.` without the tax-lot class), against its own
-database, `meridian_storage`. The remainder now excludes the whole Storage namespace. The three
-terms partition the suite, because the tax-lot class lies inside the namespace.
-`meridian_process()` mirrors the filters, and the receipt routes every result through it, using the
-name before any theory arguments. The action creates and captures the new database and requires
-the new TRX prefix. The contract tests keep these lists equal to `integration_evidence.DATABASES`.
-
-**Local evidence (one four-vCPU container, PostgreSQL 16, warm templates; not hosted evidence).**
-A serial `integration-env run --external --suite meridian` ran 198 + 463 + 1,371 results with
-none failed and none misrouted. The 13 skips were the Testcontainers-only Banking tests, because
-there is no Docker daemon. The set matched the CI remainder plus tax-lot set, apart from three
-tests added since and two whose display names embed the checkout path. Running
-`run-service-backed-integrations.py` end to end, old contract then new:
-
-| Process | Old | New |
-| --- | --- | --- |
-| remainder | 462 s | 422 s |
-| storage | — | 326 s |
-| tax-lot-journal | 294 s | 343 s |
-| companion lane | 485 s | 546 s |
-| step wall | 485 s | 546 s |
-
-Locally the split was slower. The new process repeats about a minute of coverage instrumentation,
-and four test processes compete for four vCPUs, so the other lanes lost more than the remainder
-gained. On this machine the companion lane, not remainder, was already the floor.
-
-**Acceptance and rollback.** Accept only if hosted `integration-gate` runs show the integration
-test step at least 20 s faster than the 371 s baseline, with no lane slower than the old
-remainder. Otherwise revert. CI already runs near the runner's four vCPUs, so more promising
-next steps keep the process count. One is to cut per-process start-up, which is mostly coverage
-instrumentation. Another is to move test time between the existing lanes.
-
 ### Nightly commit secret scan within its timeout — December 6, 2026 (cicd-optimization-005, ci-health-014)
 
 **Measured problem.** Every nightly CI run from 2026-11-23 to 2026-12-06 was red because of
@@ -1120,8 +1203,8 @@ resolution, and one written only in an octopus merge, and checks that the passes
 and that `remerge` alone would miss the octopus one. Gitleaks exits 1 when Git writes to stderr,
 so a Git without `--diff-merges=remerge` (before 2.36) fails the scan instead of passing it.
 
-The job timeout stays 10 minutes for the gitleaks action's own-commit scans (pull requests, main
-pushes, `workflow_dispatch`) and is 60 minutes for the events that run the full-history scanner,
+The job timeout stays 10 minutes for the scans of an event's own commits (pull requests, main
+pushes; `workflow_dispatch` runs the gitleaks action) and is 60 minutes for the events that run the full-history scanner,
 using the scanner step's own condition. A contract test keeps the two conditions identical.
 
 **What the complete scan now reports (owner decision needed).** The full-history scan has never
@@ -1227,8 +1310,9 @@ test durations and hang/OOM evidence. Evaluate with `--paired-benchmark`; adopti
 at least 15% median paired improvement and no coverage or reliability regression. Promotion
 is a separate reviewed change, never an automatic reaction to timing noise.
 
-Dispatch **CI Concurrency Benchmark** at a fixed commit with `subject=dotnet`, `browser`, or
-`both`. Five pairs alternate execution order on the same hosted runner within each pair.
+Dispatch **CI Concurrency Benchmark** at a fixed commit with `subject=dotnet`, `browser`,
+`vitest-overlap` (one or two browser batches at once) or `both` (`dotnet` and `browser`). Five
+pairs alternate execution order on the same hosted runner within each pair.
 Decision artifacts include discovered-test digests, counts and test-only wall time. Failed or
 incomplete samples reject promotion. Vitest retains two workers and process recycling.
 

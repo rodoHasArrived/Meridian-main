@@ -57,7 +57,16 @@ public sealed record RecurringScheduleDefinition(
 
 public sealed record RecurringDefinitionActivation(
     string? ScheduleId, int? ScheduleVersion, string? TemplateId, int? TemplateVersion,
-    string Actor, string Reason, DateTimeOffset ActivatedAtUtc);
+    string Actor, string Reason, DateTimeOffset ActivatedAtUtc)
+{
+    /// <summary>
+    /// The schedule runs no later than this date; a date before the anchor means it never runs. The definition
+    /// itself is unchanged, so journals already drafted or posted keep their provenance and can still be corrected.
+    /// Omitted when null, so earlier activations keep their content hash.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateOnly? StoppedAfter { get; init; }
+}
 
 public enum RecurringOccurrenceState
 {
@@ -99,6 +108,10 @@ public sealed record RecurringOccurrenceRecord(
     /// <summary>Write-once daily economic obligations owned by this claim, independent of definition versions.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? EconomicObligationKeys { get; init; }
+
+    /// <summary>The fee a crystallizing performance fee run found already booked, when it therefore needed no journal.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SettledPerformanceFee? SettledPerformanceFee { get; init; }
 }
 
 /// <summary>A definition change cannot silently reinterpret a retained approval draft.</summary>
@@ -153,6 +166,29 @@ public interface IRecurringJournalSession : IAsyncDisposable
     Task<RecurringOccurrenceRecord> SetOutcomeAsync(string key, RecurringOccurrenceState state,
         string? reason, string? periodId, string? lockOwner, string? reopenPath,
         DateTimeOffset now, CancellationToken ct = default);
+
+    /// <summary>Completes a crystallizing performance fee run as needing no journal, and retains the fee it settled.</summary>
+    Task<RecurringOccurrenceRecord> SettleCrystallizationAsync(string key, SettledPerformanceFee fee,
+        string? reason, string? periodId, DateTimeOffset now, CancellationToken ct = default)
+        => Task.FromException<RecurringOccurrenceRecord>(new InvalidOperationException("This recurring registry cannot retain a settled performance fee."));
+
+    /// <summary>How the schedule was ended early, or null while it runs to its own last date.</summary>
+    RecurringDefinitionActivation? GetStop(string scheduleId) => null;
+
+    /// <summary>
+    /// Ends a schedule after one of its runs, or before all of them, without changing its definition. Later runs
+    /// that never became a journal are recorded as needing none; one that did refuses the change.
+    /// </summary>
+    Task StopScheduleAsync(string scheduleId, int expectedScheduleVersion, DateOnly? lastRunOn, string actor,
+        string reason, DateTimeOffset now, CancellationToken ct = default)
+        => Task.FromException(new NotSupportedException("This recurring registry cannot end a schedule early."));
+
+    /// <summary>The last date the schedule may run: its own last run or an earlier stop.</summary>
+    DateOnly? LastRunLimit(RecurringScheduleDefinition definition)
+    {
+        var stop = GetStop(definition.ScheduleId)?.StoppedAfter;
+        return stop is null || definition.Schedule.EndsOn < stop ? definition.Schedule.EndsOn : stop;
+    }
 }
 
 internal sealed record RecurringJournalDocument(
@@ -244,6 +280,10 @@ public static class RecurringJournalIdentity
     public static RecurringTemplateDefinition DeserializeTemplate(string json)
         => JsonSerializer.Deserialize(json, RecurringJournalJsonContext.Default.RecurringTemplateDefinition)
             ?? throw new JsonException("The retained recurring template definition is missing.");
+
+    public static RecurringScheduleDefinition DeserializeSchedule(string json)
+        => JsonSerializer.Deserialize(json, RecurringJournalJsonContext.Default.RecurringScheduleDefinition)
+            ?? throw new JsonException("The retained recurring schedule definition is missing.");
 
     public static string OccurrenceKey(string scheduleId, DateOnly date)
     {

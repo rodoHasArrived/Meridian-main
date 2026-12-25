@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json.Serialization;
 using Meridian.Contracts.Ledger;
 
 namespace Meridian.Contracts.Reconciliation;
@@ -29,6 +30,27 @@ public sealed record BankMovementJournalSource(
     /// </summary>
     public string? ExternalAccountId { get; init; }
 
+    /// <summary>The case this movement came from, when one journal records two cases.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ReconciliationBreakId { get; init; }
+
+    /// <summary>
+    /// The receiving side of a transfer between two of the fund's own accounts. The sending side is
+    /// always the outer record, so either case leads to the same journal. Never nested further.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BankMovementJournalSource? Counterpart { get; init; }
+
+    /// <summary>Every bank movement the journal records: one, or both sides of a transfer.</summary>
+    [JsonIgnore]
+    public IReadOnlyList<BankMovementJournalSource> Sides => Counterpart is { } other ? [this, other] : [this];
+
+    /// <summary>
+    /// Posting tag for one account's own bank terms. A transfer has two transaction IDs and two value
+    /// dates, so each statement must be able to read the terms of its own cash line.
+    /// </summary>
+    public static string AccountTag(Guid financialAccountId, string name) => $"bankMovement.account.{financialAccountId:D}.{name}";
+
     /// <summary>
     /// Another journal in the same ledger book that already records this bank transaction and can still
     /// post, or has posted. A renewed comparison opens a new case for the same movement, so the case
@@ -38,8 +60,9 @@ public sealed record BankMovementJournalSource(
     {
         ArgumentNullException.ThrowIfNull(bookDrafts);
         return bookDrafts.FirstOrDefault(other => other.JournalEntryId != journalEntryId &&
-            other.BankMovement is { } recorded && recorded.FinancialAccountId == FinancialAccountId &&
-            string.Equals(recorded.ExternalTransactionId, ExternalTransactionId, StringComparison.OrdinalIgnoreCase) &&
+            other.BankMovement is { } recorded && recorded.Sides.Any(theirs => Sides.Any(mine =>
+                theirs.FinancialAccountId == mine.FinancialAccountId &&
+                string.Equals(theirs.ExternalTransactionId, mine.ExternalTransactionId, StringComparison.OrdinalIgnoreCase))) &&
             // A draft that needs a fix cannot post, and is checked again when it is saved or submitted.
             other.Status is not (ManualJournalEntryStatusDto.NeedsFix or ManualJournalEntryStatusDto.Rejected
                 or ManualJournalEntryStatusDto.Reversed));
@@ -62,17 +85,29 @@ public sealed record BankMovementJournalSource(
         if (draft.Currency != Currency || draft.Lines.Any(line => line.Currency != Currency || line.TransactionCurrency is not null))
             return "Every line must use the bank movement currency.";
 
+        if (Counterpart is { } other)
+            // Nothing else belongs in a transfer: a fee or a difference is its own bank movement.
+            return draft.Lines.Count == 2 && IsCashLine(draft, this, signed) && IsCashLine(draft, other, -signed)
+                ? null
+                : "A transfer must keep one cash line for each bank account, with the direction and exact amount the banks reported.";
+
         // One cash leg on the bank's side for the full amount; everything else offsets it.
         var side = signed > 0m ? AccountingTemplateLineSideDto.Debit : AccountingTemplateLineSideDto.Credit;
         var amount = Math.Abs(signed);
-        if (draft.Lines.Where(line => line.Side == side).ToArray() is not [var cash] || cash.Amount != amount ||
-            cash.AccountPath != CashAccountPath || !string.IsNullOrWhiteSpace(cash.LedgerAccountSymbol) ||
-            !Guid.TryParse(cash.LedgerAccountFinancialAccountId, out var account) || account != FinancialAccountId)
+        if (!IsCashLine(draft, this, signed))
             return "The cash line must keep the bank account, direction and exact amount of the movement.";
         var offsets = draft.Lines.Where(line => line.Side != side).ToArray();
         if (offsets.Any(line => line.Amount <= 0m || line.Amount > amount || line.AccountPath == CashAccountPath) ||
             offsets.Sum(line => line.Amount) != amount)
             return "The offset lines must equal the bank movement and use another account.";
         return null;
+    }
+
+    private static bool IsCashLine(ManualJournalEntryDraftDto draft, BankMovementJournalSource movement, decimal signed)
+    {
+        var side = signed > 0m ? AccountingTemplateLineSideDto.Debit : AccountingTemplateLineSideDto.Credit;
+        return draft.Lines.Where(line => line.Side == side).ToArray() is [var cash] && cash.Amount == Math.Abs(signed) &&
+            cash.AccountPath == movement.CashAccountPath && string.IsNullOrWhiteSpace(cash.LedgerAccountSymbol) &&
+            Guid.TryParse(cash.LedgerAccountFinancialAccountId, out var account) && account == movement.FinancialAccountId;
     }
 }

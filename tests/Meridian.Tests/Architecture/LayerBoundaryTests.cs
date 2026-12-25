@@ -56,6 +56,7 @@ public sealed class LayerBoundaryTests
         .LoadAssemblies(
             // Leaf / shared contracts
             typeof(Meridian.Contracts.Domain.ProviderId).Assembly,
+            typeof(Meridian.Contracts.Api.UiApiRoutes).Assembly,
             // Provider SDK
             typeof(Meridian.Infrastructure.Adapters.Core.IProviderMetadata).Assembly,
             // Domain
@@ -308,6 +309,7 @@ public sealed class LayerBoundaryTests
             "Meridian.Wpf/Services/BackendServiceManager.cs",
             "Meridian.Wpf/Services/SetupWizardStateService.cs",
             "Meridian.Wpf/ViewModels/DiagnosticsPageViewModel.cs",
+            "Meridian.Wpf/ViewModels/InvestigationsViewModel.cs",
             "Meridian.Wpf/ViewModels/SettingsViewModel.cs",
             "Meridian.Wpf/ViewModels/WelcomePageViewModel.cs",
             "Meridian.Wpf/Views/HelpPage.xaml.cs"

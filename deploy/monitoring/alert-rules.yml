@@ -61,7 +61,9 @@ groups:
       # Sustained proportional loss while the process is still scraping.
       # Freshness has separate symbol-level SLA alerts; process health tracks pipeline drops.
       - alert: MeridianUnhealthy
-        expr: mdc_drop_rate_percent > 5
+        expr: |
+          100 * sum(rate(mdc_events_dropped_total[5m]))
+            / (sum(rate(mdc_events_dropped_total[5m])) + sum(rate(mdc_events_published_total[5m]))) > 5
         for: 2m
         labels:
           severity: warning
@@ -75,15 +77,19 @@ groups:
 
   - name: mdc_pipeline
     rules:
-      # Proportional drop rate (gauge, 0-100) exceeds the SLO-ING-002 critical threshold.
+      # Share of the last five minutes' events that were dropped exceeds the SLO-ING-002 critical
+      # threshold. mdc_drop_rate_percent is not used: it averages over the life of the process, so a
+      # new burst hardly moves it and an old one keeps it high.
       - alert: MeridianHighDropRate
-        expr: mdc_drop_rate_percent > 1
+        expr: |
+          100 * sum(rate(mdc_events_dropped_total[5m]))
+            / (sum(rate(mdc_events_dropped_total[5m])) + sum(rate(mdc_events_published_total[5m]))) > 1
         for: 5m
         labels:
           severity: warning
           incident_priority: P2
         annotations:
-          summary: "High pipeline event drop rate ({{ $value }}%)"
+          summary: "High pipeline event drop rate ({{ $value | humanize }}%)"
           description: "More than 1% of events have been dropped over the last 5 minutes."
           runbook_url: "docs/operators/operator-runbook.md#high-drop-rate"
           probable_causes: "Storage sink blocking (slow disk I/O), pipeline queue at capacity, too many subscriptions for processing capacity"
@@ -148,12 +154,14 @@ groups:
           incident_priority: P1
         annotations:
           summary: "Pipeline {{ $labels.pipeline }} persistence is failing and retrying"
-          description: "The {{ $labels.pipeline }} pipeline consumer failed more than 10 times in 5 minutes. It retries the same events every 250 ms, so nothing newer is stored."
+          description: "The {{ $labels.pipeline }} pipeline failed to store events more than 10 times in 5 minutes. It keeps retrying the same events, and newer ones wait behind them."
           runbook_url: "docs/operators/operator-runbook.md#pipeline-consumer-failing"
           probable_causes: "Data root full or read-only, storage sink failing, write-ahead log or dedup ledger unavailable"
-          immediate_mitigation: "1. Read the 'Pipeline consumer iteration failed' lines in <data-root>/_logs. 2. Check free space and permissions on the data root. 3. Check mdc_sink_write_failures_total. The pipeline resumes by itself once the cause is fixed."
+          immediate_mitigation: "1. Read the 'Pipeline consumer iteration failed' and 'Pipeline checkpoint failed' lines in <data-root>/_logs. 2. Check free space and permissions on the data root. 3. Check mdc_sink_write_failures_total. The pipeline resumes by itself once the cause is fixed."
 
-      # The consumer neither fails nor finishes: a hung disk or sink. mdc_processing_latency only
+      # The consumer neither fails nor finishes: a hung disk or sink. A flush that never returns shows
+      # here only once 80,000 events wait for it, because batches are flushed beside the consumer. All of
+      # them are already on disk in the write-ahead log. mdc_processing_latency only
       # records finished batches and mdc_pipeline_seconds_since_last_flush is refreshed by a timer,
       # so neither shows this.
       - alert: MeridianPipelineStalled

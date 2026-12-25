@@ -73,6 +73,35 @@ attention, 1 blocked, 2 invalid base or output path. Comparing the working tree 
 write unreferenced Git objects, as `regen` does; nothing else is written except an explicit
 `--output` file, which may not be a tracked file.
 
+### Check the merge before CI does (`--merge-preview`)
+
+The hook and local checks see your branch. A pull request run tests its merge with `main`. On
+2026-12-23 a file had 2,000 lines on `main` and 2,000 on a branch, and 2,001 once merged: every local
+check passed, `main` went red, and the open branches failed with it. When the branch is behind its
+base, `push-readiness` says so and points here:
+
+```bash
+git fetch origin main
+python build/python/cli/buildctl.py push-readiness --merge-preview   # or: make push-readiness MERGE=1
+```
+
+It merges `HEAD` with `--base` in memory, exports the result to a temporary directory, and reports:
+
+| Check | Meaning |
+| --- | --- |
+| `merge-preview` | `blocked` for files that conflict; `attention` when only generated files do (merge, then `regen --fix`) |
+| `merge-check` | One of the `scripts/ci.sh` source checks fails on the merged tree. It is rerun on the base and on `HEAD`, so the message says whether the base already fails (`attention`), this branch fails alone, or only the combination does (`blocked`). When the base already fails, only findings it does not have are blamed on the branch |
+| `merge-check`: "Reviewed generated files" | The merged sources no longer match a committed generated file, for example because one side changed a sample setting and the other its renderer. The fix is to merge and run `regen --fix` |
+| `merge-names` | One side removes a type or package and the other adds a use of it. Git sees no conflict, but the merged code may not compile |
+
+The checks are read from `scripts/ci.sh`: every `build/scripts/ci/check-*.py` step that needs only the
+source tree. Generated files are checked by running the generators that `run-maintained-generation.py`
+marks `source_only` on a second temporary copy. A run takes about 30 seconds, or about a minute when something fails. It tests commits, not
+uncommitted changes, needs Git 2.38 or newer, and leaves the checkout, index, refs and configuration
+alone. It compiles nothing and runs no tests, and it does not run the generators that need npm, Docker
+or Git history (WPF diagrams, the workflow overview, the docs automation profile and its health
+dashboard, source hashes). A clean preview does not replace a build or the hosted gates.
+
 ## Check overlap with other open pull requests
 
 ```bash
@@ -156,7 +185,8 @@ These checks read the working tree, so push from a clean checkout. See the
 [CI ratchet fixes](../ai/ai-known-errors.md#ai-20261130-ci-ratchets-trip-on-first-push).
 
 The hook compares the pushed tree with the regeneration stamp for those same paths. Run
-`python build/python/cli/buildctl.py regen --fix`, commit the reviewed outputs with your change,
+`python build/python/cli/buildctl.py regen --fix` (after `npm ci` in the root and the dashboard; it stops at
+once and names the command when their packages are missing), commit the reviewed outputs with your change,
 and run `make verify-fast` or the touched lane before pushing.
 
 To explicitly override all local pre-push validation for a push, set
@@ -204,7 +234,8 @@ The installer also enables `.githooks/post-merge`. After a successful merge, inc
 fast-forward, it runs `python build/python/cli/buildctl.py regen --fix`. Install Python docs
 requirements and both root/dashboard npm dependencies first. It regenerates local CI outputs
 and reviewed snapshots without staging or committing anything. A failed hook prints the rerun
-command; it cannot undo a merge that has already completed. Resolve source conflicts before
+command; it cannot undo a merge that has already completed. If you edit files while it runs, it
+stops and keeps your edits; rerun `regen --fix` when you are done. Resolve source conflicts before
 running regeneration manually. Hooks apply to this clone, not GitHub's merge service.
 
 See [generated output ownership](../engineering/generated-output-delivery.md) for which files

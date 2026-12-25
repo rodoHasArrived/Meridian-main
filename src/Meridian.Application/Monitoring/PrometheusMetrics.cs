@@ -134,11 +134,11 @@ public static partial class PrometheusMetrics
     // Latency metrics (using Histogram for percentile calculations)
     private static readonly Histogram ProcessingLatency = Prometheus.Metrics.CreateHistogram(
         "mdc_processing_latency_microseconds",
-        "Time from an event's acceptance into the live pipeline channel to the end of its batch's processing (WAL, sink append and flush), in microseconds",
+        "Time from an event's acceptance into the live pipeline channel until its batch is on disk in the WAL and handed to storage, in microseconds",
         new HistogramConfiguration
         {
-            // 1µs to 1s: the measurement includes queue wait and the sink flush, so the SLO-ING-001
-            // target (1ms) and critical (5ms) sit mid-range and slow flushes still land in a bucket.
+            // 1µs to 60s: the measurement includes queue wait, so the SLO-ING-001 target (1ms) and
+            // critical (5ms) sit mid-range and a backlog of several seconds still lands in a bucket.
             Buckets = ProcessingLatencyBuckets.Bounds
         });
 
@@ -481,7 +481,7 @@ public static partial class PrometheusMetrics
         new CounterConfiguration { LabelNames = PipelineLabel });
 
     private static readonly Counter PipelineEventsConsumed = Prometheus.Metrics.CreateCounter(
-        "mdc_pipeline_events_consumed_total", "Events the pipeline finished processing, stored or rejected",
+        "mdc_pipeline_events_consumed_total", "Events the pipeline finished processing: handed to storage, or rejected",
         new CounterConfiguration { LabelNames = PipelineLabel });
 
     /// <summary>The <c>pipeline</c> label value for the host's live market-data pipeline.</summary>
