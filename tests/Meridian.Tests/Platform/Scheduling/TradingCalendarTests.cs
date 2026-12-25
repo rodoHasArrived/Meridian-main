@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Meridian.Contracts.Services;
 using Meridian.Platform.Scheduling;
 using Xunit;
 
@@ -743,6 +744,144 @@ public sealed class TradingCalendarTests
         afterClose.State.Should().Be(MarketState.Closed);
         afterClose.IsHalfDay.Should().BeTrue();
         afterClose.Reason.Should().Be("Half-day close");
+    }
+
+    #endregion
+
+    #region One-off closures and early closes
+
+    [Theory]
+    [InlineData("1985-09-27", "Hurricane Gloria")]
+    [InlineData("1994-04-27", "National Day of Mourning for President Nixon")]
+    [InlineData("2001-09-11", "September 11 attacks")]
+    [InlineData("2001-09-14", "September 11 attacks")]
+    [InlineData("2004-06-11", "National Day of Mourning for President Reagan")]
+    [InlineData("2007-01-02", "National Day of Mourning for President Ford")]
+    [InlineData("2012-10-29", "Hurricane Sandy")]
+    [InlineData("2012-10-30", "Hurricane Sandy")]
+    [InlineData("2018-12-05", "National Day of Mourning for President George H. W. Bush")]
+    public void UnscheduledClosure_IsNamedAndHasNoSession(string closure, string name)
+    {
+        var date = DateOnly.Parse(closure);
+
+        _sut.IsTradingDay(date).Should().BeFalse();
+        _sut.GetHolidays(date.Year).Should().ContainSingle(holiday => holiday.Date == date).Which.Name.Should().Be(name);
+        _sut.GetStatusAt(EasternTime(date.Year, date.Month, date.Day, 10, 0)).Reason.Should().Be(name);
+    }
+
+    [Fact]
+    public void GetNextTradingDay_AcrossSeptember2001_ReopensOnMonday17th()
+    {
+        _sut.GetNextTradingDay(new DateOnly(2001, 9, 10)).Should().Be(new DateOnly(2001, 9, 17));
+    }
+
+    [Theory]
+    [InlineData("1997-01-20", true)]
+    [InlineData("1998-01-19", false)]
+    public void MartinLutherKingDay_ClosesTheExchangeFrom1998(string date, bool isTradingDay)
+    {
+        _sut.IsTradingDay(DateOnly.Parse(date)).Should().Be(isTradingDay);
+    }
+
+    [Theory]
+    [InlineData("1996-07-05", true)]
+    [InlineData("1997-12-26", true)]
+    [InlineData("1999-12-31", true)]
+    [InlineData("2002-07-03", false)]
+    [InlineData("2002-07-05", true)]
+    [InlineData("2003-12-26", true)]
+    [InlineData("2013-07-03", true)]
+    [InlineData("2013-07-05", false)]
+    [InlineData("2014-12-26", false)]
+    public void IsHalfDay_FollowsTheDatesTheExchangeActuallyClosedEarly(string date, bool isHalfDay)
+    {
+        _sut.IsTradingDay(DateOnly.Parse(date)).Should().BeTrue();
+        _sut.IsHalfDay(DateOnly.Parse(date)).Should().Be(isHalfDay);
+    }
+
+    // Session counts published by the independent exchange_calendars 4.13.4 XNYS calendar.
+    [Theory]
+    [InlineData("1981-01-01", "1997-12-31", 4299)]
+    [InlineData("1998-01-01", "2026-12-31", 7294)]
+    [InlineData("2001-01-01", "2001-12-31", 248)]
+    [InlineData("2012-01-01", "2012-12-31", 250)]
+    public void GetTradingDayCount_MatchesAnIndependentExchangeCalendar(string from, string to, int sessions)
+    {
+        _sut.GetTradingDayCount(DateOnly.Parse(from), DateOnly.Parse(to)).Should().Be(sessions);
+    }
+
+    #endregion
+
+    #region Overnight and early-close late sessions
+
+    [Theory]
+    // The first session opens on Sunday evening and belongs to Monday.
+    [InlineData("2026-12-06T20:59", MarketState.Closed)]
+    [InlineData("2026-12-06T21:00", MarketState.Overnight)]
+    [InlineData("2026-12-07T03:59", MarketState.Overnight)]
+    [InlineData("2026-12-07T04:00", MarketState.PreMarket)]
+    // The hour after after-hours is closed.
+    [InlineData("2026-12-07T19:59", MarketState.AfterHours)]
+    [InlineData("2026-12-07T20:00", MarketState.Closed)]
+    [InlineData("2026-12-07T21:00", MarketState.Overnight)]
+    // A week earlier there was none.
+    [InlineData("2026-11-30T21:00", MarketState.Closed)]
+    [InlineData("2026-12-01T02:00", MarketState.Closed)]
+    // No session on Friday or Saturday evening, or the evening before a closure.
+    [InlineData("2026-12-11T21:00", MarketState.Closed)]
+    [InlineData("2026-12-12T22:00", MarketState.Closed)]
+    [InlineData("2026-12-24T21:00", MarketState.Closed)]
+    [InlineData("2026-12-25T02:00", MarketState.Closed)]
+    // Thanksgiving evening belongs to the Friday early close.
+    [InlineData("2027-11-25T21:00", MarketState.Overnight)]
+    // Late session after an early close, only since the same date.
+    [InlineData("2026-12-24T12:59", MarketState.Open)]
+    [InlineData("2026-12-24T13:00", MarketState.AfterHours)]
+    [InlineData("2026-12-24T16:59", MarketState.AfterHours)]
+    [InlineData("2026-12-24T17:00", MarketState.Closed)]
+    [InlineData("2026-11-27T13:00", MarketState.Closed)]
+    public void GetStatusAt_CoversTheSessionsAddedInDecember2026(string eastern, MarketState expected)
+    {
+        var at = DateTime.Parse(eastern);
+        _sut.GetStatusAt(EasternTime(at.Year, at.Month, at.Day, at.Hour, at.Minute)).State.Should().Be(expected);
+    }
+
+    [Fact]
+    public void OvernightSession_ReportsItsBoundsAndKeepsItsLengthAcrossTheClockChange()
+    {
+        // Clocks go forward at 02:00 on Sunday 2027-03-14; Monday's session starts that evening.
+        var status = _sut.GetStatusAt(EasternTime(2027, 3, 14, 22, 0));
+
+        status.State.Should().Be(MarketState.Overnight);
+        status.IsAnySessionActive.Should().BeTrue();
+        status.IsDaySessionActive.Should().BeFalse("feeds without overnight data must not read as stalled");
+        status.CurrentSessionStart.Should().Be(new DateTimeOffset(2027, 3, 14, 21, 0, 0, TimeSpan.FromHours(-4)));
+        status.CurrentSessionEnd.Should().Be(new DateTimeOffset(2027, 3, 15, 4, 0, 0, TimeSpan.FromHours(-4)));
+        _sut.GetOvernightSession(new DateOnly(2027, 3, 15))!.OpenTime.Should().Be(status.CurrentSessionStart);
+    }
+
+    [Theory]
+    [InlineData("2026-12-11T20:30", "2026-12-13T21:00")] // Friday evening to Sunday evening
+    [InlineData("2026-12-24T18:00", "2026-12-27T21:00")] // over Christmas and the weekend
+    [InlineData("2026-12-04T20:30", "2026-12-06T21:00")] // into the first overnight session
+    [InlineData("2026-11-30T20:30", "2026-12-01T04:00")] // before it, pre-market
+    public void NextSession_IsTheOvernightSessionWhenThereIsOne(string eastern, string expected)
+    {
+        var at = DateTime.Parse(eastern);
+        var next = DateTime.Parse(expected);
+        _sut.GetStatusAt(EasternTime(at.Year, at.Month, at.Day, at.Hour, at.Minute)).NextSessionStart
+            .Should().Be(EasternTime(next.Year, next.Month, next.Day, next.Hour, next.Minute));
+    }
+
+    [Fact]
+    public void OperationalSessions_LeaveTheNightToMaintenance()
+    {
+        IOperationalTradingCalendar calendar = _sut;
+
+        calendar.GetTradingSessions(new DateOnly(2026, 12, 8)).Select(session => session.SessionType)
+            .Should().Equal("pre-market", "regular", "after-hours");
+        calendar.GetTradingSessions(new DateOnly(2026, 12, 24)).Single(session => session.SessionType == "after-hours")
+            .CloseTime.Should().Be(EasternTime(2026, 12, 24, 17, 0));
     }
 
     #endregion

@@ -376,7 +376,7 @@ public sealed class StatementToleranceProfilesViewModel : BindableBase
                 ? $" or {Number(basisPoints)} bps of the expected amount (the larger applies)"
                 : string.Empty;
             rows.Add(new("Cash", rule.RuleId,
-                $"Amount ±{Number(rule.AbsoluteCashTolerance)} base currency{bps}; settlement window {SettlementWindow(rule.SettlementDateToleranceDays)}"));
+                $"Amount ±{Number(rule.AbsoluteCashTolerance)} run currency{bps}; settlement window {SettlementWindow(rule.SettlementDateToleranceDays)}"));
         }
 
         foreach (var rule in rules.PositionRules ?? [])
@@ -385,12 +385,12 @@ public sealed class StatementToleranceProfilesViewModel : BindableBase
                 ? $" or {Number(basisPoints)} bps of the expected value (the larger applies)"
                 : string.Empty;
             rows.Add(new("Position", rule.RuleId,
-                $"Quantity ±{Number(rule.QuantityTolerance)} units; market value ±{Number(rule.MarketValueTolerance)} base currency{bps}; price ±{Number(rule.PriceTolerance)} per unit"));
+                $"Quantity ±{Number(rule.QuantityTolerance)} units; market value ±{Number(rule.MarketValueTolerance)} run currency{bps}; price ±{Number(rule.PriceTolerance)} per unit"));
         }
 
         foreach (var rule in rules.TransactionRules ?? [])
             rows.Add(new("Transaction", rule.RuleId,
-                $"Amount ±{Number(rule.AbsoluteCashTolerance)} base currency; settlement window {SettlementWindow(rule.SettlementDateToleranceDays)}; price ±{Number(rule.PriceTolerance)} per unit"));
+                $"Amount ±{Number(rule.AbsoluteCashTolerance)} run currency; settlement window {SettlementWindow(rule.SettlementDateToleranceDays)}; price ±{Number(rule.PriceTolerance)} per unit"));
 
         return rows;
     }
@@ -439,15 +439,32 @@ public sealed class StatementToleranceProfilesViewModel : BindableBase
 
     internal static string DescribePending(StatementTolerancePendingRevisionDto pending, int currentVersion)
     {
+        var runsUse = pending.InForceVersion is null
+            ? string.Create(CultureInfo.InvariantCulture, $"version {currentVersion}")
+            : "the version already in force for their period";
         var detail = string.Create(CultureInfo.InvariantCulture,
-            $"Proposed by {pending.ProposedBy} on {Timestamp(pending.ProposedAtUtc)}, from version {pending.BaseVersion}: {pending.Reason} Runs keep using version {currentVersion} until someone other than the proposer approves it. Approving or withdrawing is done from the browser Settings screen.");
-        if (pending.InForceVersion is not { } inForce || pending.ChangesFromInForce is not { Count: > 0 } fromInForce)
-            return detail;
-        var changes = string.Join("; ", fromInForce.Select(ToChangeRow)
-            .Select(static row => $"{row.Category} {row.RuleId} {row.Setting}: {row.Before} → {row.After}"));
-        return string.Create(CultureInfo.InvariantCulture,
-            $"{detail} Version {inForce} is in force today; approved from today, today's limits would change from it: {changes}.");
+            $"Proposed by {pending.ProposedBy} on {Timestamp(pending.ProposedAtUtc)}, from version {pending.BaseVersion}: {pending.Reason} Runs keep using {runsUse} until someone other than the proposer approves it. Approving or withdrawing is done from the browser Settings screen.");
+        if (pending.DefaultEffectiveFrom is { } defaultFrom)
+            detail = string.Create(CultureInfo.InvariantCulture,
+                $"{detail} Approved without a date, it applies to statement periods ending on or after {defaultFrom:yyyy-MM-dd}; an earlier date must be confirmed.");
+        if (pending.InForceVersion is { } inForce && pending.ChangesFromInForce is { Count: > 0 } fromInForce)
+            detail = string.Create(CultureInfo.InvariantCulture,
+                $"{detail} Version {inForce} is in force today; approved from today, today's limits would change from it: {DescribeChanges(fromInForce)}.");
+        // An earlier start also replaces versions that governed other periods; name each one's changes too.
+        var periods = pending.InForcePeriods ?? [];
+        for (var index = 0; index < periods.Count - 1; index++)
+        {
+            var period = periods[index];
+            if (period.Version != pending.BaseVersion && period.Version != pending.InForceVersion && period.Changes.Count > 0)
+                detail = string.Create(CultureInfo.InvariantCulture,
+                    $"{detail} Version {period.Version} is in force for periods ending before {periods[index + 1].From:yyyy-MM-dd}; approved from an earlier date, it would change: {DescribeChanges(period.Changes)}.");
+        }
+
+        return detail;
     }
+
+    private static string DescribeChanges(IEnumerable<StatementToleranceChangeDto> changes) => string.Join("; ", changes.Select(ToChangeRow)
+        .Select(static row => $"{row.Category} {row.RuleId} {row.Setting}: {row.Before} → {row.After}"));
 
     internal static StatementTolerancePendingChangeRow ToChangeRow(StatementToleranceChangeDto change)
     {

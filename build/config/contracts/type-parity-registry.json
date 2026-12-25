@@ -201,6 +201,12 @@
     },
     {
       "csharp_file": "src/Meridian.Contracts/Api/LiveDataModels.cs",
+      "csharp_record": "MarketDetailSnapshot",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/market-data.ts",
+      "typescript_interface": "MarketDetailSnapshot"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Api/LiveDataModels.cs",
       "csharp_record": "SessionStatsDto",
       "typescript_file": "src/Meridian.Ui/dashboard/src/types/market-data.ts",
       "typescript_interface": "SessionStatsDto"
@@ -926,6 +932,24 @@
       "csharp_record": "UpdateSetupAssistantProgressRequestDto",
       "typescript_file": "src/Meridian.Ui/dashboard/src/types/setup-assistant.ts",
       "typescript_interface": "UpdateSetupAssistantProgressRequestDto"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/SetupAssistantDtos.cs",
+      "csharp_record": "SetupGeneratedPricesDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/setup-assistant.ts",
+      "typescript_interface": "SetupGeneratedPricesDto"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/SetupAssistantDtos.cs",
+      "csharp_record": "UpdateSetupGeneratedPricesRequestDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/setup-assistant.ts",
+      "typescript_interface": "UpdateSetupGeneratedPricesRequestDto"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/SetupAssistantDtos.cs",
+      "csharp_record": "SetupGeneratedPricesResultDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/setup-assistant.ts",
+      "typescript_interface": "SetupGeneratedPricesResultDto"
     },
     {
       "csharp_file": "src/Meridian.Contracts/Workstation/AnalyticalClassificationDtos.cs",

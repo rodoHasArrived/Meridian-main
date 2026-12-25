@@ -16,7 +16,7 @@ import re
 import subprocess
 import tarfile
 import tempfile
-from typing import Any, Iterable, Sequence
+from typing import Any, Iterable, NamedTuple, Sequence
 
 
 MANIFEST_SCHEMA = "meridian.contract-manifest"
@@ -80,8 +80,7 @@ _CONTRACT_SET_ID_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _REFERENCE_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*")
 
 
-@dataclass(frozen=True)
-class _Token:
+class _Token(NamedTuple):
     text: str
     start: int
     end: int
@@ -188,76 +187,56 @@ def _consume_quoted(source: str, start: int) -> int:
     return len(source)
 
 
+# One alternative per lexical form, tried in order at each position. Characters outside ASCII that
+# start a token are left to `_tokenize`, because str.isalpha/isdigit and \w/\d classify some of them
+# (superscripts, fractions) differently.
+_LEXER = re.compile(
+    r"""(?P<space>\s+)
+      | (?P<comment>//[^\n]*|/\*.*?(?:\*/|\Z))
+      | (?P<string>[$@]*["'])
+      | (?P<identifier>[A-Za-z_]\w*)
+      | (?P<number>[0-9][\w.]*)
+      | (?P<symbol>=>|::|\?\?|\?\.|==|!=|<=|>=|[\x00-\x7f])
+    """,
+    re.VERBOSE | re.DOTALL,
+)
+_NUMBER_TAIL = re.compile(r"[\w.]*")
+_IDENTIFIER_TAIL = re.compile(r"\w*")
+
+
 def _tokenize(source: str) -> list[_Token]:
     tokens: list[_Token] = []
+    append = tokens.append
+    match_at = _LEXER.match
     cursor = 0
     line = 1
     length = len(source)
 
     while cursor < length:
-        char = source[cursor]
-        if char.isspace():
-            if char == "\n":
-                line += 1
-            cursor += 1
+        match = match_at(source, cursor)
+        if match is None:
+            char = source[cursor]
+            if char.isalpha():
+                kind, end = "identifier", _IDENTIFIER_TAIL.match(source, cursor + 1).end()
+            elif char.isdigit():
+                kind, end = "number", _NUMBER_TAIL.match(source, cursor + 1).end()
+            else:
+                kind, end = "symbol", cursor + 1
+            append(_Token(source[cursor:end], cursor, end, line, kind))
+            cursor = end
             continue
 
-        if source.startswith("//", cursor):
-            close = source.find("\n", cursor + 2)
-            if close < 0:
-                break
-            cursor = close
-            continue
-
-        if source.startswith("/*", cursor):
-            close = source.find("*/", cursor + 2)
-            close = length if close < 0 else close + 2
-            line += source.count("\n", cursor, close)
-            cursor = close
-            continue
-
-        quote_cursor = cursor
-        while quote_cursor < length and source[quote_cursor] in "$@":
-            quote_cursor += 1
-        if quote_cursor < length and source[quote_cursor] in {'"', "'"}:
+        kind = match.lastgroup
+        end = match.end()
+        if kind == "space" or kind == "comment":
+            line += source.count("\n", cursor, end)
+        elif kind == "string":
             end = _consume_quoted(source, cursor)
-            text = source[cursor:end]
-            tokens.append(_Token(text, cursor, end, line, "string"))
-            line += text.count("\n")
-            cursor = end
-            continue
-
-        if char.isalpha() or char == "_":
-            end = cursor + 1
-            while end < length and (source[end].isalnum() or source[end] == "_"):
-                end += 1
-            tokens.append(_Token(source[cursor:end], cursor, end, line, "identifier"))
-            cursor = end
-            continue
-
-        if char.isdigit():
-            end = cursor + 1
-            while end < length and (source[end].isalnum() or source[end] in "._"):
-                end += 1
-            tokens.append(_Token(source[cursor:end], cursor, end, line, "number"))
-            cursor = end
-            continue
-
-        operator = next(
-            (
-                candidate
-                for candidate in ("=>", "::", "??", "?.", "==", "!=", "<=", ">=")
-                if source.startswith(candidate, cursor)
-            ),
-            None,
-        )
-        if operator:
-            tokens.append(_Token(operator, cursor, cursor + len(operator), line))
-            cursor += len(operator)
-            continue
-
-        tokens.append(_Token(char, cursor, cursor + 1, line))
-        cursor += 1
+            append(_Token(source[cursor:end], cursor, end, line, "string"))
+            line += source.count("\n", cursor, end)
+        else:
+            append(_Token(match.group(), cursor, end, line, kind))
+        cursor = end
 
     return tokens
 

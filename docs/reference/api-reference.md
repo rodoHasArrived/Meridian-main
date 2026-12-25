@@ -938,11 +938,19 @@ Behavior:
   `no_pending_revision` (`404`). When a later approved version is not yet in force, `pending` also carries
   `inForceVersion` and `changesFromInForce`, the change from the version in force today. An approved version records `approvedBy`, `approvedAtUtc` and
   `effectiveFrom`, and applies only to statement periods ending on or after `effectiveFrom`. An
-  `effectiveFrom` before the approval date needs `acknowledgeEarlierPeriods` (`effective_date_in_past`, `400`).
+  `effectiveFrom` before the approval date (`effective_date_in_past`, `400`), or before the current version
+  starts (`effective_date_before_current_version`, `400`), needs `acknowledgeEarlierPeriods`; the refusal
+  lists every change against the versions it would replace. Without a date the approval uses
+  `pending.defaultEffectiveFrom`, the later of the approval date and the current version's `effectiveFrom`.
+  `pending.inForcePeriods` gives the version in force for each span of period ends and the change from it.
+- Creating a profile needs no second person, whatever its limits.
 - A version that only narrows what matches is saved at once and keeps the `effectiveFrom` of the version it
   narrows, so no statement period becomes looser than the version in force for it.
 - `rules` may carry `candidateDateWindowDays` (0 to 31 business days, default 2) and
-  `absorbedVarianceCap` (non-negative base-currency amount, default none).
+  `absorbedVarianceCap` (non-negative base-currency amount, default none). Rule amounts are in the run's
+  comparison currency: US dollars, or the account's own currency for a bank-statement run. A bank run's
+  total is converted to the ledger book's base currency before `absorbedVarianceCap` is checked, or raises
+  `TOLERANCE_AGGREGATE_NOT_COMPARABLE` when no dated rate is available.
 - A position rule may carry `basisPointMarketValueTolerance` (0 to 10,000, default none). The larger of it
   and `marketValueTolerance` applies, and a stated price may differ by the same basis points.
 - A run's `matchSummary` states `toleranceAbsorbedByCurrency`. `toleranceAbsorbedTotal` and
@@ -2261,15 +2269,17 @@ Source: [src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.c
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/api/provider-routing/connections` | POST | `(CreateOwnedProviderConnectionRequest request, HttpContext context, [FromServices]ProviderConnectionService service) => …` | `Results.BadRequest`; `Results.Json` | `WithName("CreateOwnedProviderConnection")` | [L23](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L23) |
-| `/api/provider-routing/connections/{connectionId}/institution` | PUT | `(string connectionId, SetProviderConnectionInstitutionRequest request, HttpContext context, [FromServices]ProviderConnectionService service) => …` | `Produces<ProviderConnectionDto>(StatusCodes.Status200OK)`; `Results.BadRequest`; `Results.NotFound`; `Results.Json` | `WithName("SetProviderConnectionInstitution")`; `WithDescription("States, corrects or clears the institution label on one owned connection. Nothing else on the connection changes.")` | [L45](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L45) |
-| `/api/provider-routing/connections/{connectionId}/runtime-credentials` | PUT | `(string connectionId, BindProviderRuntimeCredentialRequest request, HttpContext context, [FromServices]ProviderRuntimeCredentialService service) => …` | `Results.Json` | `WithName("BindProviderRuntimeCredentials")` | [L86](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L86) |
-| `/api/provider-routing/connections/{connectionId}/runtime-credentials/status` | GET | `(string connectionId, string providerId, HttpContext context, [FromServices]ProviderRuntimeCredentialService service) => …` | `Results.Json` | `WithName("GetProviderRuntimeCredentialApplicationStatus")` | [L92](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L92) |
-| `/api/provider-routing/connections/{connectionId}/runtime-credentials/apply` | POST | `(string connectionId, ApplyProviderRuntimeCredentialRequest request, HttpContext context, [FromServices]ProviderRuntimeCredentialService service) => …` | `Results.Json` | `WithName("ApplyProviderRuntimeCredentials")` | [L98](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L98) |
-| `/api/provider-routing/connections/{connectionId}/credentials/migration-preview` | GET | `(string connectionId, string providerId, HttpContext context, [FromServices]ProviderRuntimeCredentialService service) => …` | `Results.Json` | `WithName("PreviewProviderCredentialOwnershipMigration")` | [L104](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L104) |
-| `/api/provider-routing/connections/{connectionId}/credentials/migrate` | POST | `(string connectionId, ProviderCredentialMigrationRequest request, HttpContext context, [FromServices]ProviderRuntimeCredentialService service) => …` | — | `WithName("MigrateProviderCredentialOwnership")` | [L110](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L110) |
-| `/api/provider-routing/connections/{connectionId}/credentials/rollback` | POST | `(string connectionId, ProviderCredentialMigrationRequest request, HttpContext context, [FromServices]ProviderRuntimeCredentialService service) => …` | — | `WithName("RollbackProviderCredentialOwnership")` | [L113](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L113) |
-| `/api/provider-routing/connections/{connectionId}/credentials/finalize` | POST | `(string connectionId, ProviderCredentialMigrationRequest request, HttpContext context, [FromServices]ProviderRuntimeCredentialService service) => …` | `Results.Json` | `WithName("FinalizeProviderCredentialOwnership")` | [L116](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L116) |
+| `/api/provider-routing/connections` | POST | `(CreateOwnedProviderConnectionRequest request, HttpContext context, [FromServices]ProviderConnectionService service) => …` | `Results.Json` | `WithName("CreateOwnedProviderConnection")` | [L24](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L24) |
+| `/api/provider-routing/connections/{connectionId}/institution` | PUT | `(string connectionId, SetProviderConnectionInstitutionRequest request, HttpContext context, [FromServices]ProviderConnectionService service) => …` | `Produces<ProviderConnectionDto>(StatusCodes.Status200OK)`; `Results.BadRequest`; `Results.Json` | `WithName("SetProviderConnectionInstitution")`; `WithDescription("States, corrects or clears the institution label on one owned connection. Nothing else on the connection changes.")` | [L46](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L46) |
+| `/api/provider-routing/connections/{connectionId}/accounts/discover` | POST | `(string connectionId, HttpContext context, [FromServices]BrokeragePortfolioSyncService service) => …` | `Produces<ProviderConnectionAccountDiscoveryDto>(StatusCodes.Status200OK)`; `Results.Json` | `WithName("DiscoverProviderConnectionAccounts")`; `WithDescription("Reads which accounts one owned connection's login reaches, beside those the connection lists. It changes no account list, link or route.")` | [L74](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L74) |
+| `/api/provider-routing/connections/{connectionId}/accounts` | PUT | `(string connectionId, SetProviderConnectionAccountsRequest request, HttpContext context, [FromServices]ProviderConnectionService service) => …` | `Produces<ProviderConnectionDto>(StatusCodes.Status200OK)`; `Results.Json` | `WithName("SetProviderConnectionAccounts")`; `WithDescription("Saves which of the login's accounts one owned connection lists, and whether each one syncs. Order routing does not read this list.")` | [L83](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L83) |
+| `/api/provider-routing/connections/{connectionId}/runtime-credentials` | PUT | `(string connectionId, BindProviderRuntimeCredentialRequest request, HttpContext context, [FromServices]ProviderRuntimeCredentialService service) => …` | `Results.Json` | `WithName("BindProviderRuntimeCredentials")` | [L131](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L131) |
+| `/api/provider-routing/connections/{connectionId}/runtime-credentials/status` | GET | `(string connectionId, string providerId, HttpContext context, [FromServices]ProviderRuntimeCredentialService service) => …` | `Results.Json` | `WithName("GetProviderRuntimeCredentialApplicationStatus")` | [L137](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L137) |
+| `/api/provider-routing/connections/{connectionId}/runtime-credentials/apply` | POST | `(string connectionId, ApplyProviderRuntimeCredentialRequest request, HttpContext context, [FromServices]ProviderRuntimeCredentialService service) => …` | `Results.Json` | `WithName("ApplyProviderRuntimeCredentials")` | [L143](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L143) |
+| `/api/provider-routing/connections/{connectionId}/credentials/migration-preview` | GET | `(string connectionId, string providerId, HttpContext context, [FromServices]ProviderRuntimeCredentialService service) => …` | `Results.Json` | `WithName("PreviewProviderCredentialOwnershipMigration")` | [L149](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L149) |
+| `/api/provider-routing/connections/{connectionId}/credentials/migrate` | POST | `(string connectionId, ProviderCredentialMigrationRequest request, HttpContext context, [FromServices]ProviderRuntimeCredentialService service) => …` | — | `WithName("MigrateProviderCredentialOwnership")` | [L155](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L155) |
+| `/api/provider-routing/connections/{connectionId}/credentials/rollback` | POST | `(string connectionId, ProviderCredentialMigrationRequest request, HttpContext context, [FromServices]ProviderRuntimeCredentialService service) => …` | — | `WithName("RollbackProviderCredentialOwnership")` | [L158](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L158) |
+| `/api/provider-routing/connections/{connectionId}/credentials/finalize` | POST | `(string connectionId, ProviderCredentialMigrationRequest request, HttpContext context, [FromServices]ProviderRuntimeCredentialService service) => …` | `Results.Json` | `WithName("FinalizeProviderCredentialOwnership")` | [L161](../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs#L161) |
 
 ### ProviderEndpoints
 
@@ -2435,10 +2445,10 @@ Source: [src/Meridian/UiServer.cs](../../src/Meridian/UiServer.cs)
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/api/connectivity/fix-drop-copy/status` | GET | `(HttpContext context) => …` | `Results.Ok` | — | [L803](../../src/Meridian/UiServer.cs#L803) |
-| `/api/system/lifecycle` | GET | `(HttpContext context) => …` | `Results.Ok` | — | [L816](../../src/Meridian/UiServer.cs#L816) |
-| `/api/system/shutdown` | POST | `async (HttpContext context) => …`<br>Body reads: `DeserializeAsync` | `Results.Json` | — | [L850](../../src/Meridian/UiServer.cs#L850) |
-| `/api/system/shutdown/{operationId}` | GET | `(string operationId, HttpContext context) => …` | `Results.Ok` | — | [L904](../../src/Meridian/UiServer.cs#L904) |
-| `/api/system/shutdown/receipts/latest` | GET | `async (HttpContext context) => …` | `Results.Ok` | — | [L925](../../src/Meridian/UiServer.cs#L925) |
+| `/api/connectivity/fix-drop-copy/status` | GET | `(HttpContext context) => …` | `Results.Ok` | — | [L806](../../src/Meridian/UiServer.cs#L806) |
+| `/api/system/lifecycle` | GET | `(HttpContext context) => …` | `Results.Ok` | — | [L819](../../src/Meridian/UiServer.cs#L819) |
+| `/api/system/shutdown` | POST | `async (HttpContext context) => …`<br>Body reads: `DeserializeAsync` | `Results.Json` | — | [L853](../../src/Meridian/UiServer.cs#L853) |
+| `/api/system/shutdown/{operationId}` | GET | `(string operationId, HttpContext context) => …` | `Results.Ok` | — | [L907](../../src/Meridian/UiServer.cs#L907) |
+| `/api/system/shutdown/receipts/latest` | GET | `async (HttpContext context) => …` | `Results.Ok` | — | [L928](../../src/Meridian/UiServer.cs#L928) |
 
 <!-- END GENERATED HTTP DECLARATION REFERENCE -->

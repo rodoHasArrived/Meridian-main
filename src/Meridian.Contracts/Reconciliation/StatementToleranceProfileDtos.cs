@@ -3,7 +3,8 @@ using System.Text.Json.Serialization;
 namespace Meridian.Contracts.Reconciliation;
 
 /// <summary>
-/// A cash tolerance rule. Amounts are in the statement's base currency; a basis-point tolerance is a
+/// A cash tolerance rule. Amounts are in the currency the run compares in: US dollars for broker and
+/// custodian runs, the account's own currency for a bank-statement run. A basis-point tolerance is a
 /// fraction of the expected amount (the larger of the two allowances applies); the settlement window
 /// is in days.
 /// </summary>
@@ -13,7 +14,7 @@ public sealed record StatementCashToleranceRuleDto(
     decimal? BasisPointCashTolerance,
     decimal SettlementDateToleranceDays);
 
-/// <summary>A position tolerance rule: quantity in native units, market value in base currency, price per unit.</summary>
+/// <summary>A position tolerance rule: quantity in native units, market value in the run's comparison currency, price per unit.</summary>
 public sealed record StatementPositionToleranceRuleDto(
     string RuleId,
     decimal QuantityTolerance,
@@ -29,7 +30,7 @@ public sealed record StatementPositionToleranceRuleDto(
     public decimal? BasisPointMarketValueTolerance { get; init; }
 }
 
-/// <summary>A transaction tolerance rule: amount in base currency, settlement window in days, price per unit.</summary>
+/// <summary>A transaction tolerance rule: amount in the run's comparison currency (see <see cref="StatementCashToleranceRuleDto"/>), settlement window in days, price per unit.</summary>
 public sealed record StatementTransactionToleranceRuleDto(
     string RuleId,
     decimal AbsoluteCashTolerance,
@@ -54,7 +55,9 @@ public sealed record StatementToleranceRulesDto(
     /// <summary>
     /// The most one run may accept inside tolerance in total, in base currency, summed over the absolute
     /// amount differences of its within-tolerance matches. Null sets no limit; raising or removing it is a
-    /// loosening.
+    /// loosening. Broker and custodian runs compare in US dollars. A bank-statement run compares in the
+    /// account's own currency, so its total is converted to the ledger book's base currency first, or sent
+    /// to review when no dated rate is available.
     /// </summary>
     public decimal? AbsorbedVarianceCap { get; init; }
 }
@@ -126,7 +129,31 @@ public sealed record StatementTolerancePendingRevisionDto(
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<StatementToleranceChangeDto>? ChangesFromInForce { get; init; }
+
+    /// <summary>
+    /// The effective date an approval that names none gets: the later of today and the date
+    /// <see cref="BaseVersion"/> starts. An earlier date must be confirmed. Computed on every read and never stored.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DateOnly? DefaultEffectiveFrom { get; init; }
+
+    /// <summary>
+    /// The version in force for each span of statement period ends, earliest first, with the change from it.
+    /// An effective date replaces the version in force on that date and every later one, so an approver who
+    /// picks an earlier date can see everything it changes. Computed on every read and never stored.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<StatementToleranceInForcePeriodDto>? InForcePeriods { get; init; }
 }
+
+/// <summary>
+/// One span of statement period ends governed by the same version: from <see cref="From"/> (null for the
+/// earliest span) until the next span starts. <see cref="Changes"/> is what a pending loosening would change in it.
+/// </summary>
+public sealed record StatementToleranceInForcePeriodDto(
+    int Version,
+    DateOnly? From,
+    IReadOnlyList<StatementToleranceChangeDto> Changes);
 
 /// <summary>A host-scoped tolerance profile with its version history, newest first.</summary>
 public sealed record StatementToleranceProfileDto(
@@ -171,9 +198,10 @@ public sealed record ReviseStatementToleranceProfileRequest(
 /// <summary>
 /// Approves the pending loosening named by <see cref="ProposalId"/>, copied from
 /// <see cref="StatementTolerancePendingRevisionDto.ProposalId"/>. The approver must not be its maker. <see cref="EffectiveFrom"/> is the first
-/// statement period end the new version applies to; null means the approval date. An earlier date reaches
-/// periods that have already ended, so it must be confirmed with <see cref="AcknowledgeEarlierPeriods"/> and is
-/// recorded in the audit trail.
+/// statement period end the new version applies to; null means the later of the approval date and the date the
+/// current version starts. An earlier date reaches periods that have already ended, or brings an approved later
+/// change forward, so it must be confirmed with <see cref="AcknowledgeEarlierPeriods"/> and is recorded in the
+/// audit trail.
 /// </summary>
 public sealed record ApproveStatementToleranceRevisionRequest(
     int ProposedVersion,

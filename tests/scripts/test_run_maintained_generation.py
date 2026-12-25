@@ -498,8 +498,8 @@ class MaintainedGenerationTests(unittest.TestCase):
         retained = []
         real_snapshot = generation.snapshot
 
-        def capture(root, policy=None, *, reuse=None):
-            state = real_snapshot(root, policy, reuse=reuse)
+        def capture(root, policy=None, *, reuse=None, names=None):
+            state = real_snapshot(root, policy, reuse=reuse, names=names)
             retained.append(state)
             return state
 
@@ -622,6 +622,70 @@ class MaintainedGenerationTests(unittest.TestCase):
             failure["name"] == "uml" and failure["optional"]
             and failure["return_code"] == 9 for failure in report["failed_steps"]
         ), report)
+
+    def test_missing_npm_packages_stop_generation_before_any_producer_runs(self) -> None:
+        dashboard = "src/Meridian.Ui/dashboard"
+        self.write("package.json", '{"devDependencies": {"@synthetic/viz": "1.0.0", "present": "1.0.0"}}')
+        self.write("node_modules/present/package.json", "{}")
+        self.write(f"{dashboard}/package.json", '{"dependencies": {"react": "1.0.0"}, "optionalDependencies": {"native": "1"}}')
+        steps = [generation.Step("Build UI", ("npm", "--prefix", dashboard, "run", "build")),
+                 generation.Step("Diagrams", ("npm", "run", "generate-diagrams")),
+                 generation.Step("Advisory", ("npm", "--prefix", "missing", "run", "x"), True)]
+        problems = generation.missing_packages(self.repo, steps)
+        self.assertEqual(problems, [
+            f"Build UI needs react, not installed here. Run: npm --prefix {dashboard} ci --include=optional",
+            "Diagrams needs @synthetic/viz, not installed here. Run: npm ci"])
+        stamp = self.repo / generation.STAMP
+        stamp.parent.mkdir(parents=True)
+        stamp.write_text('{"tree": "kept"}', encoding="utf-8")
+        with patch.object(sys, "argv", ["regen", "--repo", str(self.repo)]), \
+                patch.object(generation, "discover_steps", return_value=steps), \
+                patch.object(generation, "run_generation") as producers:
+            self.assertEqual(generation.main(), 2)
+        producers.assert_not_called()
+        self.assertTrue(stamp.is_file(), "nothing was generated, so an earlier stamp is still true")
+
+        self.write("node_modules/@synthetic/viz/package.json", "{}")
+        self.write(f"{dashboard}/node_modules/react/package.json", "{}")
+        self.assertEqual(generation.missing_packages(self.repo, steps), [])
+
+    def test_later_pass_skips_only_steps_whose_declared_inputs_are_unchanged(self) -> None:
+        self.write("src/App.cs", "class App {}\n")
+        ran = []
+
+        def runner(root: Path, step) -> int:
+            ran.append(step.name)
+            if step.name == "Docs" and ran.count("Docs") == 1:
+                self.write(STRUCTURE, "structure\n")
+            return 0
+
+        steps = [generation.Step("Build", ("true",), inputs=("src/",)), generation.Step("Undeclared", ("true",)),
+                 generation.Step("Docs", ("true",))]
+        report = generation.run_generation(self.repo, steps, self.policy, runner=runner)
+        self.assertTrue(report["successful"])
+        self.assertEqual(ran, ["Build", "Undeclared", "Docs", "Undeclared", "Docs"])
+        self.assertEqual(report["passes"][1]["steps"][0]["status"], "skipped")
+
+    def test_changed_inputs_rerun_a_step_with_declared_inputs(self) -> None:
+        ran = []
+
+        def runner(root: Path, step) -> int:
+            ran.append(step.name)
+            if step.name == "Late" and ran.count("Late") == 1:
+                self.write(STRUCTURE, "new input\n")
+            return 0
+
+        steps = [generation.Step("Reader", ("true",), inputs=("docs/generated/",)), generation.Step("Late", ("true",))]
+        self.assertTrue(generation.run_generation(self.repo, steps, self.policy, runner=runner)["successful"])
+        self.assertEqual(ran, ["Reader", "Late", "Reader", "Late"])
+
+    def test_declared_inputs_match_real_paths(self) -> None:
+        root = SCRIPT.parents[2]
+        tops = {path.name for path in root.iterdir()}
+        for step in generation.discover_steps(root):
+            for prefix in step.inputs:
+                first = prefix.split("/")[0]
+                self.assertTrue(any(top == first or "/" not in prefix and top.startswith(first) for top in tops), prefix)
 
     def test_missing_executable_becomes_a_reported_failure(self) -> None:
         def runner(root: Path, step) -> int:
@@ -888,8 +952,8 @@ class MaintainedGenerationTests(unittest.TestCase):
         retained = []
         real_snapshot = generation.snapshot
 
-        def capture(root, policy=None, *, reuse=None):
-            state = real_snapshot(root, policy, reuse=reuse)
+        def capture(root, policy=None, *, reuse=None, names=None):
+            state = real_snapshot(root, policy, reuse=reuse, names=names)
             retained.append(state)
             return state
 

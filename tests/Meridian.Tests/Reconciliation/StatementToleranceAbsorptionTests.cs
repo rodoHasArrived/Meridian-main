@@ -1,5 +1,6 @@
 using System.Globalization;
 using FluentAssertions;
+using Meridian.Contracts.Integrations;
 using Meridian.Contracts.Reconciliation;
 using Meridian.Contracts.Workstation;
 using Meridian.Domain.Reconciliation;
@@ -175,6 +176,65 @@ public sealed class StatementToleranceAbsorptionTests
             .Should().Be(StatementToleranceAbsorption.AggregateExceededBreakCode);
         StatementToleranceAbsorption.Summarize(result.MatchGroups, result.GroupAllocations).ByCurrency
             .Should().Equal(new StatementToleranceAbsorbedAmountDto("USD", 2, 0.06m, 0.04m));
+    }
+
+    /// <summary>A bank account whose closing balance is 100 away from the ledger, in the account's own currency.</summary>
+    private static StatementRunMatchResult MatchBankCash(string accountCurrency, string? bookBaseCurrency, decimal cap,
+        params ReconciliationFxQuote[] quotes)
+    {
+        var periodEnd = new DateOnly(2026, 5, 31);
+        CanonicalStatementRow[] rows =
+        [
+            new("IMP-ABS", 1, "EXT-1", "", 0m, 0m, 10_100m, "cash", periodEnd, "raw-1") { Currency = accountCurrency }
+        ];
+        var accountId = Guid.NewGuid();
+        var import = Import() with { FundAccountId = accountId.ToString("D"), SourceFileHash = new string('d', 64) };
+        var bank = new StatementBankActivity(accountId, accountCurrency, import.SourceFileHash, Guid.NewGuid(), Guid.NewGuid(),
+            1, import.StatementDate, true, false, [], []);
+        var profile = Profile(cap) with { CashRules = [new CashToleranceRule("cash", 100m, null, TimeSpan.Zero)] };
+        return StatementRunMatcher.Match(import, rows,
+            new([], [new("internal-cash:1", "EXT-1", accountCurrency, 10_000m, "internal:balance:1", periodEnd)], [])
+            { BankActivity = bank, BookBaseCurrency = bookBaseCurrency },
+            profile, new TableReconciliationFxRateProvider(quotes), "USD", CreatedAt);
+    }
+
+    [Theory]
+    [InlineData("JPY", "USD")] // 100 yen is not 100 US dollars
+    [InlineData("USD", "EUR")] // the run's default currency is not the book's
+    [InlineData("JPY", null)] // no book was resolved, so the limit's currency is unknown
+    public void BankAccountInAnotherCurrencyWithoutARate_SendsTheLimitToReview(string accountCurrency, string? bookBaseCurrency)
+    {
+        var result = MatchBankCash(accountCurrency, bookBaseCurrency, cap: 100m);
+
+        result.MatchCount.Should().Be(1, "the match itself is unchanged");
+        var aggregate = result.Breaks.Should().ContainSingle().Subject;
+        aggregate.Record.BreakCode.Should().Be(StatementToleranceAbsorption.AggregateNotComparableBreakCode);
+        aggregate.Record.Delta.Should().Be(0m, "nothing was stated in the limit's currency");
+        aggregate.EngineResult.Explanation.Should().Contain($"100 {accountCurrency} across 1 match");
+        StatementToleranceAbsorption.Summarize(result.MatchGroups, result.GroupAllocations).ByCurrency
+            .Should().Equal(new StatementToleranceAbsorbedAmountDto(accountCurrency, 1, 100m, 100m));
+    }
+
+    [Theory]
+    [InlineData("USD")]
+    [InlineData("JPY")]
+    public void BankAccountInTheBooksOwnCurrency_IsJudgedDirectly(string currency)
+    {
+        MatchBankCash(currency, currency, cap: 100m).Breaks.Should().BeEmpty();
+        MatchBankCash(currency, currency, cap: 99m).Breaks.Should().ContainSingle().Which.Record.BreakCode
+            .Should().Be(StatementToleranceAbsorption.AggregateExceededBreakCode);
+    }
+
+    [Fact]
+    public void BankAccountInAnotherCurrencyWithADatedRate_IsConvertedBeforeTheLimitIsChecked()
+    {
+        var quote = new ReconciliationFxQuote("JPY", "USD", 0.0065m, new DateOnly(2026, 5, 29));
+
+        MatchBankCash("JPY", "USD", cap: 0.65m, quote).Breaks.Should().BeEmpty();
+        var aggregate = MatchBankCash("JPY", "USD", cap: 0.5m, quote).Breaks.Should().ContainSingle().Subject;
+        aggregate.Record.BreakCode.Should().Be(StatementToleranceAbsorption.AggregateExceededBreakCode);
+        aggregate.Record.Delta.Should().Be(0.65m);
+        aggregate.EngineResult.Explanation.Should().Contain("100 JPY was converted at 0.0065 USD per JPY (direct rate of 2026-05-29)");
     }
 
     private sealed class HalfRate : IReconciliationFxRateProvider

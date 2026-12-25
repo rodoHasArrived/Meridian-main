@@ -4,7 +4,11 @@
  * record the profile id and version they were matched with.
  */
 
-/** Cash rule: amounts in base currency, basis points of the expected amount, settlement window in days. */
+/**
+ * Cash rule: amounts in the currency the run compares in (US dollars for broker and custodian runs, the
+ * account's own currency for a bank-statement run), basis points of the expected amount, settlement window
+ * in days.
+ */
 export interface StatementCashToleranceRule {
   ruleId: string;
   absoluteCashTolerance: number;
@@ -12,7 +16,7 @@ export interface StatementCashToleranceRule {
   settlementDateToleranceDays: number;
 }
 
-/** Position rule: quantity in native units, market value in base currency, price per unit. */
+/** Position rule: quantity in native units, market value in the run's comparison currency, price per unit. */
 export interface StatementPositionToleranceRule {
   ruleId: string;
   quantityTolerance: number;
@@ -22,7 +26,7 @@ export interface StatementPositionToleranceRule {
   priceTolerance: number;
 }
 
-/** Transaction rule: amount in base currency, settlement window in days, price per unit. */
+/** Transaction rule: amount in the run's comparison currency, settlement window in days, price per unit. */
 export interface StatementTransactionToleranceRule {
   ruleId: string;
   absoluteCashTolerance: number;
@@ -42,7 +46,9 @@ export interface StatementToleranceRules {
   /**
    * The most one run may accept inside tolerance in total (base currency), summed over the absolute
    * amount differences of its within-tolerance matches. Null means no limit. Exceeding it raises one
-   * `TOLERANCE_AGGREGATE_EXCEEDED` review break; raising or removing it loosens matching.
+   * `TOLERANCE_AGGREGATE_EXCEEDED` review break; raising or removing it loosens matching. A bank-statement
+   * run converts its total from the account currency first, or raises
+   * `TOLERANCE_AGGREGATE_NOT_COMPARABLE` when no dated rate is available.
    */
   absorbedVarianceCap?: number | null;
 }
@@ -79,6 +85,18 @@ export interface StatementTolerancePendingRevision {
   inForceVersion?: number | null;
   /** The change from `inForceVersion`: what today's limits would become if approved from today. */
   changesFromInForce?: StatementToleranceChange[] | null;
+  /** ISO date an approval without a date gets: the later of today and the date `baseVersion` starts. */
+  defaultEffectiveFrom?: string | null;
+  /** The version in force for each span of period ends, earliest first, with the change from it. */
+  inForcePeriods?: StatementToleranceInForcePeriod[] | null;
+}
+
+/** One span of statement period ends governed by the same version, from `from` until the next span starts. */
+export interface StatementToleranceInForcePeriod {
+  version: number;
+  /** ISO date; null for the earliest span. */
+  from?: string | null;
+  changes: StatementToleranceChange[];
 }
 
 export interface StatementToleranceProfile {
@@ -117,8 +135,9 @@ export interface ReviseStatementToleranceProfileRequest {
 /**
  * Approves the pending loosening. Refused with 403 `self_approval` when the approver proposed it, 409
  * `stale_pending_revision` when `proposedVersion` or `proposalId` no longer matches, 404 `no_pending_revision`, and
- * 400 `effective_date_in_past` when `effectiveFrom` is before today without `acknowledgeEarlierPeriods`.
- * A null `effectiveFrom` means today.
+ * 400 `effective_date_in_past` or `effective_date_before_current_version` when `effectiveFrom` is before
+ * today, or before the current version starts, without `acknowledgeEarlierPeriods`. A null `effectiveFrom`
+ * means the later of those two dates.
  */
 export interface ApproveStatementToleranceRevisionRequest {
   proposedVersion: number;

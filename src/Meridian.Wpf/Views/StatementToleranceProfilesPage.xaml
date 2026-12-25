@@ -146,6 +146,11 @@
                                 <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding AbsorbedLimitText}" Style="{StaticResource BodyTextBlockStyle}"
                                            AutomationProperties.AutomationId="ToleranceProfilesAbsorbedLimit" />
                             </Grid>
+                            <TextBlock Text="Run currency is US dollars for broker and custodian runs, and the account's own currency for a bank-statement run. The absorbed variance limit stays in base currency: a bank run's total is converted first, or sent to review when no dated exchange rate is available."
+                                       Style="{StaticResource CaptionTextBlockStyle}"
+                                       TextWrapping="Wrap"
+                                       Margin="0,0,0,8"
+                                       AutomationProperties.AutomationId="ToleranceProfilesCurrencyNote" />
                             <workstation:DenseDataGridControl Table="{Binding RulesTable}"
                                                               Height="220"
                                                               GridAutomationId="ToleranceProfilesRulesGrid"

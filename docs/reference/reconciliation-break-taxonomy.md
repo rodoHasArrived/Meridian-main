@@ -113,7 +113,9 @@ run's within-tolerance matches differ by more in total than the profile's `absor
 one review break that cites every absorbed match on both sides; the matches stay matched and nothing
 posts. It cannot carry an adjusting journal, because it has no single residual.
 `TOLERANCE_AGGREGATE_NOT_COMPARABLE` (same category) means the limit could not be checked: some of those
-differences have no FX rate to the base currency. Its amount is the base-currency part only.
+differences have no FX rate to the base currency. Its amount is the base-currency part only. A
+bank-statement run compares in the account's currency, so when that is not the ledger book's base currency
+its total is converted at the period-end rate, or raises this break when no dated rate is available.
 
 Points that are easy to misread:
 
