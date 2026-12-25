@@ -27,8 +27,10 @@ public sealed class CompositeSinkOutageTests : IDisposable
 
     public void Dispose() => Directory.Delete(_root, recursive: true);
 
-    [Fact]
-    public async Task ParquetOutageAcrossCommitTruncationAndRestart_LosesNothing()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ParquetOutageAcrossCommitTruncationAndRestart_LosesNothing(bool acceptsAppends)
     {
         const int Count = 40;
         var storage = new StorageOptions { RootPath = Path.Combine(_root, "data") };
@@ -41,7 +43,7 @@ public sealed class CompositeSinkOutageTests : IDisposable
         await using (var ledger = new PersistentDedupLedger(dedupDirectory))
         {
             await ledger.InitializeAsync();
-            var parquet = new OutageSink(new ParquetStorageSink(storage), down: true);
+            var parquet = new OutageSink(new ParquetStorageSink(storage), down: true, acceptsAppends);
             await using var pipeline = new EventPipeline(
                 Create(healthyPath, parquet), EventPipelinePolicy.DurableStreaming,
                 flushInterval: TimeSpan.FromMilliseconds(50), wal: OpenWal(), dedupLedger: ledger);
@@ -104,12 +106,16 @@ public sealed class CompositeSinkOutageTests : IDisposable
             await Task.Delay(20, timeout.Token);
     }
 
-    private sealed class OutageSink(IStorageSink inner, bool down) : IStorageSink
+    private sealed class OutageSink(ParquetStorageSink inner, bool down, bool acceptsAppends = false) : IReclaimableStorageSink
     {
         public ValueTask AppendAsync(MarketEvent evt, CancellationToken ct = default) =>
-            down ? ValueTask.FromException(new IOException("synthetic outage")) : inner.AppendAsync(evt, ct);
+            down && !acceptsAppends ? ValueTask.FromException(new IOException("synthetic outage")) : inner.AppendAsync(evt, ct);
 
-        public Task FlushAsync(CancellationToken ct = default) => inner.FlushAsync(ct);
+        public Task FlushAsync(CancellationToken ct = default) =>
+            down && acceptsAppends ? Task.FromException(new IOException("synthetic flush outage")) : inner.FlushAsync(ct);
+
+        public Task ReclaimUnflushedAsync(Func<MarketEvent, CancellationToken, Task> takeOver, CancellationToken ct = default) =>
+            inner.ReclaimUnflushedAsync(takeOver, ct);
 
         public ValueTask DisposeAsync() => inner.DisposeAsync();
     }

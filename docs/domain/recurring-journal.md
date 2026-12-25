@@ -65,7 +65,7 @@ flow. Its memo states the inputs the amount came from.
 | Kind | Reads | Schedule terms and template inputs |
 | --- | --- | --- |
 | `management-fee-accrual` | Ledger net assets at the close of the day before the accrual window | `annualRate`, `yearBasisDays`; optional input `accrueFrom` |
-| `performance-fee-accrual` | Ledger net assets and the performance fee already payable at the effective date | `performanceFeeRate`, `highWaterMark`, `hurdleAmount`, `crystallize` (0 or 1) |
+| `performance-fee-accrual` | Ledger net assets at the close of the mark date plus net income since (capital movements excluded), and the performance fee expense booked since the mark | `performanceFeeRate`, `highWaterMark`, `highWaterMarkDate` (yyyyMMdd), `hurdleAmount`, `crystallize` (0 or 1); optional `hurdleRate` (annual, simple, on the mark) with `yearBasisDays`, and `openingBalanceDate` (yyyyMMdd) when the books start after the mark date. See [Performance fee marks](#performance-fee-marks) for how a crystallization moves the mark. |
 | `fund-expense-accrual` | Nothing | `annualAmount`, `yearBasisDays`; input `expenseId`, optional `accrueFrom` |
 | `fixed-asset-depreciation` | The fixed-asset register for the fund book | none |
 | `fixed-income-accrual` | Security Master cash-flow projection and the position's face-value lots at the effective date | inputs `securityId`, `ticker`, `bookPositionId`, optional `financialAccountId` |
@@ -81,6 +81,13 @@ Rules that keep an amount from being drafted twice:
   occurrence that was reversed or rebooked counts only once its correction journal is posted. The previous
   occurrence's retained draft decides, so one that was posted and whose period has since closed
   still counts as settled.
+- **One performance fee per book.** Every performance fee schedule of a book accrues the same cumulative fee,
+  whether they run side by side (monthly accruals and a year-end crystallization) or one continues another. An
+  occurrence waits while another schedule has an earlier occurrence that is not yet settled, or an open draft on
+  the same date. Retained occurrences count even when a newer schedule version has other dates, and the schedule's
+  own ones do too. Occurrences never wait for a later date, or for an undrafted one on the same date, so two
+  schedules cannot wait for each other. Ending the other schedule before a blocked
+  occurrence releases the rest; an open draft still has to be posted or rejected.
 - **Closing balances wait for the day to end.** The runner waits until the effective day ends
   (UTC) before drafting management fees, performance fees, FX revaluations and bond accruals.
   Calculations that read that day's closing balances then include later postings from the same
@@ -90,15 +97,14 @@ Rules that keep an amount from being drafted twice:
 - **One accrual window per occurrence.** The window ends on the effective date and starts the day
   after the previous occurrence; the first window starts at the covering period's start date, or on the
   template's `accrueFrom` day, which can reach back over at most one cadence interval.
-- **A fee continues after an ended schedule.** The first occurrence of a management or performance fee
-  schedule also waits until the last occurrence of any earlier schedule of the same fee and book is
-  settled. The [fund fees page](../operators/fund-fees.md) refuses two schedules that charge the same day.
+- **A fee continues after an ended schedule.** The first occurrence of a management fee schedule also waits
+  until the last occurrence of any earlier management fee schedule of the book is settled. The [fund fees page](../operators/fund-fees.md) refuses two schedules that charge the same day.
 - **Calculated once.** A retained draft is never recalculated. An occurrence that correctly has
   nothing to post is recorded as `NoDraftRequired` with its reason and is not retried.
 - **Performance fee is cumulative.** The fee above the high-water mark and hurdle is compared with
-  the performance fee already payable, and only the difference is drafted (a reversal when it has
-  fallen). After a fee is crystallized and paid, end the schedule and continue with the new mark. While
-  the old fee is still payable, a new mark would take it back.
+  the performance fee booked since the mark date, and only the difference is drafted (a reversal when it
+  has fallen). Whether the fee was paid does not matter. A crystallization moves the mark by itself. To move
+  the mark by hand, end the schedule and continue with the new mark and its date.
 - **FX revaluation covers monetary accounts.** That is accounts with no symbol and
   currency-scoped cash accounts such as `Cash (EUR)`. Accounts with an instrument symbol are
   excluded because they can include book-currency fair-value marks. Carrying value combines the
@@ -176,8 +182,8 @@ whole-coupon ledger-postings builder.
 
 ### Performance fee marks
 
-The schedule's `highWaterMark` and `highWaterMarkDate` apply until a posted journal crystallizes a
-fee. No mark is stored: each occurrence reads it from the posted ledger.
+The schedule's `highWaterMark` and `highWaterMarkDate` apply until a fee is crystallized. No mark
+amount is stored: each occurrence reads it from the posted ledger.
 
 - A crystallization is a posted journal whose recurring provenance names a `performance-fee-accrual`
   schedule of the fund with `crystallize` 1. A journal posted outside the runner counts when it carries
@@ -187,12 +193,72 @@ fee. No mark is stored: each occurrence reads it from the posted ledger.
   crystallized no fee, so the mark stays where it was. For example, with a 10,000,000 mark and
   200,000 accrued by November, a year end at 9,000,000 reverses the 200,000 and keeps the 10,000,000
   mark. Recovering to 10,000,000 then earns no fee.
+- A crystallizing occurrence whose whole fee is already accrued needs no journal. It completes as
+  `NoDraftRequired`, and its date sets the mark by the same rule. For example, with a 10,000,000 mark, a
+  1,000,000 gain and 200,000 booked by the December accrual, the year-end occurrence posts nothing and the
+  next year is measured from 10,800,000.
+- That occurrence retains the fee it settled and the close it was measured from. It sets the mark only while the
+  fee booked in between, with every later reversal or rebook of it, still equals that amount, whichever day the
+  correction carries. Otherwise the earlier mark applies again and the missing fee is accrued. An occurrence
+  completed before the amount was retained is checked for later corrections only, so one dated back
+  into the settled period is not noticed. A later crystallization measured from it falls away with it.
+- A crystallization that posted its own journal keeps its mark for as long as that journal stands. An earlier accrual
+  reversed after it is not charged again.
+- Restoring the schedule version of an occurrence that completed without a journal leaves it completed.
+- An occurrence of a crystallizing schedule that stopped undrafted when its schedule changed keeps the book's
+  other performance fee schedules waiting. Restore that version and complete it, or end the schedule before it.
+  When the current version has no occurrence on that date, ending the schedule on any date gives it up.
+- An undrafted occurrence dated before a later crystallization of the book blocks, because that crystallization
+  already charged its fee. End its schedule before it. When the same schedule made the later one, restore the
+  version that did, and likewise when this schedule already has a later journal, because it then cannot end earlier.
+  Other schedules do not wait for such an occurrence. A crystallization stops counting when a posted reversal
+  cancels it, and counts again when that reversal is itself reversed. A rebook leaves it in effect.
+- That check reads recurring occurrences only. A crystallization posted by hand with the tag
+  `performanceFee.crystallized` still sets the mark for later occurrences, but does not block an earlier undrafted
+  one, so end that schedule before it yourself.
+- An occurrence after the end of its schedule was not kept and sets no mark, even when it had completed
+  without a journal before the schedule was ended.
+- A preview on the [fund fees page](../operators/fund-fees.md) reads the same crystallizations as a run.
 - The new mark is ledger net assets at the close of that date, after the fee.
 - A reversed crystallization sets no mark. A reversal is recognised by `reversal.of` or
   `reversalOfJournalEntryId`, or by `sourceJournalEntryId` (which a workbench correction carries) when
   its lines cancel the source on every account. Reversing the reversal brings the mark back.
 - A correction never sets a mark itself, including a rebook. The original's date stays the mark date.
 - Subscriptions and redemptions after a mark do not scale the mark or the hurdle.
+
+**A mark dated before the books start.** The ledger has to state net assets at the mark date. If it
+holds nothing by then, or it is below the mark and an opening balance was posted later, the occurrence
+is blocked instead of reporting that no fee is due. Either date the opening balance on or before the
+mark date, or state `openingBalanceDate` as the day the opening balances made the books complete. The message
+names it: the first day the opening balances reach the mark, otherwise the last day one was posted. In that
+second case a later one may also be new capital, so the message also lists the earlier days on which the books
+may have been complete, and when each applies. The same
+check applies at the stated date. Net assets are then read at the close of that day and
+compared with the mark, so what the fund earned between the two dates counts, and the rate hurdle still runs
+from the mark date. For example, a 10,000,000 mark at 31 December with 10,000,000 opened on 1 January
+and 1,000,000 earned by 31 January is stated as `openingBalanceDate` 20260101 and accrues 200,000.
+
+- This assumes no capital moved between the mark date and the opening date. If it did, state the mark
+  adjusted for it.
+- A performance fee payable brought in with the opening balance counts as already charged. To keep an
+  uncrystallized accrual open, leave it out of the opening balance and book it as performance fee
+  expense on a later day.
+- An opening balance for a further account, posted while the fund is below its mark, also blocks. If it is new
+  capital, state `openingBalanceDate` as the mark date to confirm that the books were complete by then. When the
+  books opened after the mark date, state both `highWaterMarkDate` and `openingBalanceDate` as the day they were
+  complete; a rate hurdle then runs from that day.
+- A preview warns when the ledger already reached the mark on a day before `openingBalanceDate`, or already held
+  net assets at a mark date before it, because capital posted in between would count as performance. For example,
+  with a 10,000,000 mark, 10,000,000 opened on 1 January and 3,000,000 of new capital imported on 10 January,
+  20260101 accrues nothing and 20260110 would accrue 600,000.
+- An opening balance is recognised by the `portfolio-opening` activity type or a description that
+  starts with "Opening balance". Other journals posted after the mark date are not questioned once the
+  ledger holds net assets at the mark date.
+- A mark of zero states that the fund held nothing, so it does not need books at the mark date.
+
+**Changing a term of a blocked occurrence.** An occurrence stays with the schedule version that claimed
+it, so a new version of the same schedule does not release it. End the old schedule before the blocked date,
+or before any run, and register a new schedule with the corrected terms, first due on that date.
 
 ## Declared CertificateOfDeposit accrual profile
 

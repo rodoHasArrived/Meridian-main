@@ -182,7 +182,7 @@ public sealed partial class JsonlFilePaperSessionStore : IPaperSessionStore
     {
         ArgumentNullException.ThrowIfNull(order);
         var json = JsonSerializer.Serialize(order, ExecutionJsonContext.Default.OrderState);
-        await AppendLineAsync(OrdersPath(sessionId), json, ct).ConfigureAwait(false);
+        await AppendOrderLineAsync(OrdersPath(sessionId), json, ct).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -446,16 +446,18 @@ public sealed partial class JsonlFilePaperSessionStore : IPaperSessionStore
         await AtomicFileWriter.WriteAsync(path, content, ct).ConfigureAwait(false);
     }
 
-    private async Task AppendLineAsync(string path, string line, CancellationToken ct)
+    // Appended and fsynced in place, so an update does not copy the session's whole order history. A crash
+    // part-way leaves an unterminated last line, which loading skips and the next append removes. The
+    // fill, acknowledgement, settlement and split logs refuse a damaged line instead of skipping it, so
+    // they keep the copy-and-replace append that cannot leave one.
+    private async Task AppendOrderLineAsync(string path, string line, CancellationToken ct)
     {
-        var dir = Path.GetDirectoryName(path)!;
-        Directory.CreateDirectory(dir);
         _pathGuard.EnsurePath(path);
 
         await _appendLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            await AppendLineUnderLockAsync(path, line, ct).ConfigureAwait(false);
+            await JsonlAppendWriter.AppendLinesAsync(path, [line], ct).ConfigureAwait(false);
         }
         finally
         {

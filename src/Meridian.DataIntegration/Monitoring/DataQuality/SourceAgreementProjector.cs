@@ -26,11 +26,13 @@ public static class SourceAgreementProjector
     /// <param name="config">Comparison window and retention settings of the monitor.</param>
     /// <param name="currentResolution">Tolerances that apply to the symbol now.</param>
     /// <param name="utcHour">Optional detail filter applied before ranking and truncation.</param>
+    /// <param name="saved">Differences saved to disk for the day, or null when this host saves none.</param>
     public static SourceAgreementResponse Project(
         CrossProviderComparison comparison,
         CrossProviderConfig config,
         CrossProviderToleranceResolution currentResolution,
-        int? utcHour = null)
+        int? utcHour = null,
+        SourceAgreementSavedHistory? saved = null)
     {
         ArgumentNullException.ThrowIfNull(comparison);
         ArgumentNullException.ThrowIfNull(config);
@@ -79,7 +81,8 @@ public static class SourceAgreementProjector
             VolumeMode: tolerances.VolumeMode.ToString(),
             AssetClass: currentResolution.AssetClass,
             Retention: $"Held in memory by this host for up to {config.RetentionDays} days and cleared when the host restarts. " +
-                "Only streamed observations that named their provider are compared.");
+                "Only streamed observations that named their provider are compared." +
+                (saved is null ? string.Empty : " Differences are also saved about once a minute; the saved rows survive a restart."));
 
         return new SourceAgreementResponse(
             Symbol: comparison.Symbol,
@@ -97,7 +100,8 @@ public static class SourceAgreementProjector
             ComparedAt: comparison.ComparedAt)
         {
             Hours = hours,
-            UtcHour = utcHour
+            UtcHour = utcHour,
+            Saved = saved
         };
     }
 
@@ -184,7 +188,7 @@ public static class SourceAgreementProjector
             milliseconds.ToString(CultureInfo.InvariantCulture));
     }
 
-    private static double? ToleranceFor(string field, CrossProviderTolerances tolerances) => field switch
+    internal static double? ToleranceFor(string field, CrossProviderTolerances tolerances) => field switch
     {
         "Price" => tolerances.PriceTolerancePercent,
         "BidPrice" or "AskPrice" => tolerances.QuoteTolerancePercent,

@@ -49,7 +49,7 @@ public interface ITradeFillLotEvidenceSource
 /// matched to the security that held them at the declaration instant, so a rename keeps its lots.
 /// </para>
 /// </remarks>
-public sealed class BrokerFillLotBook : ITradeFillLotEvidenceSource, IAsyncDisposable
+public sealed partial class BrokerFillLotBook : ITradeFillLotEvidenceSource, IAsyncDisposable
 {
     /// <summary>Decimal places the ledger stores for a journal amount.</summary>
     internal const int LedgerScale = 10;
@@ -242,7 +242,7 @@ public sealed class BrokerFillLotBook : ITradeFillLotEvidenceSource, IAsyncDispo
             throw Refuse(fill, $"a later sale at {soldAt:O} has already been given its lots");
 
         var tradeDate = ExchangeTradeDate.For(fill.OccurredAt, _calendar);
-        var lots = await ApplySplitsAsync(fill, securityId, identities.Keys, position, tradeDate, ct).ConfigureAwait(false);
+        var lots = await ApplySplitsAsync(reason => Refuse(fill, reason), fill.OccurredAt, securityId, identities.Keys, position, tradeDate, ct).ConfigureAwait(false);
         // Journal amounts are stored at this scale; a fractional-share value beyond it would not
         // read back equal to what was posted.
         var gross = decimal.Round(fill.FilledQuantity * fill.FillPrice, LedgerScale, MidpointRounding.AwayFromZero);
@@ -481,13 +481,13 @@ public sealed class BrokerFillLotBook : ITradeFillLotEvidenceSource, IAsyncDispo
     }
 
     private async Task<List<BrokerLot>> ApplySplitsAsync(
-        TradeExecutedEvent fill, Guid securityId, IEnumerable<Guid> identities, BrokerLotPosition position, DateOnly tradeDate, CancellationToken ct)
+        Func<string, Exception> refuse, DateTimeOffset asOf, Guid securityId, IEnumerable<Guid> identities, BrokerLotPosition position, DateOnly tradeDate, CancellationToken ct)
     {
         var lots = position.Lots.ToList();
         if (lots.Count == 0)
             return lots;
-        if (lots.Any(lot => lot.QuantityAsOf > tradeDate && lot.AcquiredAt <= fill.OccurredAt))
-            throw Refuse(fill, "its lots were already restated for a later split");
+        if (lots.Any(lot => lot.QuantityAsOf > tradeDate && lot.AcquiredAt <= asOf))
+            throw refuse("its lots were already restated for a later split");
 
         // Which record of a merged security is complete is unknown, so its actions are never combined.
         foreach (var other in identities.Where(id => id != securityId))
@@ -495,7 +495,7 @@ public sealed class BrokerFillLotBook : ITradeFillLotEvidenceSource, IAsyncDispo
             var recorded = await _securities.GetEffectiveCorporateActionsAsync(other, DateTimeOffset.UtcNow, ct).ConfigureAwait(false);
             if (recorded.FirstOrDefault(action => action.ExDate > ExchangeTradeDate.CalendarDate(position.DeclaredAsOf)
                     && action.ExDate <= tradeDate && !LeavesLotsUnchanged(action)) is { } split)
-                throw Refuse(fill, $"{split.EventType} on {split.ExDate:yyyy-MM-dd} is recorded on merged security '{other:D}'; declare the account again after that date");
+                throw refuse($"{split.EventType} on {split.ExDate:yyyy-MM-dd} is recorded on merged security '{other:D}'; declare the account again after that date");
         }
 
         var actions = await _securities.GetEffectiveCorporateActionsAsync(securityId, DateTimeOffset.UtcNow, ct).ConfigureAwait(false);
@@ -505,14 +505,14 @@ public sealed class BrokerFillLotBook : ITradeFillLotEvidenceSource, IAsyncDispo
             if (affected.Length == 0 || LeavesLotsUnchanged(action))
                 continue;
             if (CorporateActionTerms.From(action) is not SplitCorporateActionTerms { Ratio: > 0m } split)
-                throw Refuse(fill, $"{action.EventType} on {action.ExDate:yyyy-MM-dd} may have changed its lots; declare the account again after that date");
+                throw refuse($"{action.EventType} on {action.ExDate:yyyy-MM-dd} may have changed its lots; declare the account again after that date");
             if (position.LastSoldAt is { } soldAt && ExchangeTradeDate.For(soldAt, _calendar) >= action.ExDate)
-                throw Refuse(fill, $"the {action.ExDate:yyyy-MM-dd} split was learned after a later sale was given its lots");
+                throw refuse($"the {action.ExDate:yyyy-MM-dd} split was learned after a later sale was given its lots");
 
             var before = affected.Sum(index => lots[index].Quantity);
             var after = decimal.Round(before * split.Ratio.Value, ShareScale, MidpointRounding.AwayFromZero);
             if (decimal.Truncate(before) == before && decimal.Truncate(after) != after)
-                throw Refuse(fill, $"the {action.ExDate:yyyy-MM-dd} split leaves a fraction the broker may have paid in cash; declare the account again after that date");
+                throw refuse($"the {action.ExDate:yyyy-MM-dd} split leaves a fraction the broker may have paid in cash; declare the account again after that date");
             var remaining = after;
             foreach (var index in affected)
             {
@@ -520,7 +520,7 @@ public sealed class BrokerFillLotBook : ITradeFillLotEvidenceSource, IAsyncDispo
                     ? remaining
                     : decimal.Round(lots[index].Quantity * split.Ratio.Value, ShareScale, MidpointRounding.AwayFromZero);
                 if (quantity <= 0m)
-                    throw Refuse(fill, $"the {action.ExDate:yyyy-MM-dd} split leaves a lot with no shares");
+                    throw refuse($"the {action.ExDate:yyyy-MM-dd} split leaves a lot with no shares");
                 remaining -= quantity;
                 lots[index] = lots[index] with { Quantity = quantity, QuantityAsOf = action.ExDate };
             }
@@ -597,6 +597,7 @@ public sealed class BrokerFillLotBook : ITradeFillLotEvidenceSource, IAsyncDispo
         _resolved.Clear();
         _held.Clear();
         _positions.Clear();
+        _history.Clear();
         if (!_walInitialized)
         {
             await _wal.InitializeAsync(ct).ConfigureAwait(false);
@@ -634,6 +635,7 @@ public sealed class BrokerFillLotBook : ITradeFillLotEvidenceSource, IAsyncDispo
         if (!_resolved.TryAdd(resolved.FillId, resolved))
             throw new InvalidDataException($"Fill '{resolved.FillId:D}' was given lots twice.");
         _held.Remove(resolved.FillId);
+        _history.Add(resolved);
         _positions[Key(resolved.Account, resolved.SecurityId)] = resolved.PositionAfter;
     }
 

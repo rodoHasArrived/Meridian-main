@@ -315,6 +315,7 @@ public sealed class ProviderIntegrationOpenApiImportService
                 }
 
                 var endpointKey = UniqueEndpointKey(endpointKeys, method.Value, capability.Value, httpMethod, path.Name);
+                var pagination = DescribePagination(root, method.Value, endpointKey, issues);
                 endpoints.Add(new EndpointDefinitionDto(
                     endpointKey,
                     capability.Value,
@@ -324,17 +325,15 @@ public sealed class ProviderIntegrationOpenApiImportService
                     {
                         ["Accept"] = "application/json"
                     },
-                    Query: ExtractQueryParameters(method.Value),
+                    // A run supplies the cursor itself from the second page on.
+                    Query: ExtractQueryParameters(method.Value)
+                        .Where(parameter => parameter.Key != pagination.CursorParam)
+                        .ToDictionary(StringComparer.OrdinalIgnoreCase),
                     RequestBodyTemplate: httpMethod == ProviderIntegrationHttpMethodDto.Get
                         ? null
                         : "{}",
                     DependsOn: null,
-                    Pagination: new EndpointPaginationDto(
-                        ProviderIntegrationPaginationTypeDto.Cursor,
-                        CursorPath: "$.nextCursor",
-                        CursorParam: "cursor",
-                        NextUrlPath: null,
-                        PageSize: 500),
+                    Pagination: pagination,
                     Response: new EndpointResponseShapeDto(
                         InferRecordsPath(root, method.Value, capability.Value),
                         SchemaFingerprint: null,
@@ -347,6 +346,35 @@ public sealed class ProviderIntegrationOpenApiImportService
             .ThenBy(endpoint => endpoint.EndpointKey, StringComparer.OrdinalIgnoreCase)
             .ToList();
     }
+
+    /// <summary>
+    /// Declares paging only when the description shows both halves of it: a cursor parameter to send
+    /// and a next-cursor field to read. Otherwise the cursor is left blank, which a run refuses,
+    /// because a wrong guess would read the first page and accept it as everything.
+    /// </summary>
+    private static EndpointPaginationDto DescribePagination(
+        JsonElement root, JsonElement operation, string endpointKey, List<ValidationIssueDto> issues)
+    {
+        var parameter = ExtractQueryParameters(operation).Keys.FirstOrDefault(static name => IsAny(name, "cursor", "page_token", "pageToken"));
+        var schema = GetResponseSchema(root, operation);
+        var field = schema.ValueKind is JsonValueKind.Object
+            ? FlattenSchemaFields(root, schema).Select(static source => source.SourcePath)
+                .FirstOrDefault(static path => IsAny(path, "nextCursor", "next_cursor", "nextPageToken", "next_page_token"))
+            : null;
+        if (parameter is not null && field is not null)
+            return new(ProviderIntegrationPaginationTypeDto.Cursor, "$." + field, parameter, NextUrlPath: null, PageSize: 500);
+
+        issues.Add(new ValidationIssueDto(
+            "openapi.pagination.unconfirmed",
+            ProviderIntegrationIssueSeverityDto.Warning,
+            $"The API description does not show how '{endpointKey}' returns further pages.",
+            endpointKey,
+            "State the cursor path and parameter, or set pagination to None when the response is never paged. A run is refused until then."));
+        return new(ProviderIntegrationPaginationTypeDto.Cursor, CursorPath: null, CursorParam: null, NextUrlPath: null, PageSize: null);
+    }
+
+    private static bool IsAny(string value, params string[] names)
+        => names.Contains(value, StringComparer.OrdinalIgnoreCase);
 
     private static IReadOnlyDictionary<string, string> ExtractQueryParameters(JsonElement operation)
     {

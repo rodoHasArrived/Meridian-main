@@ -2,7 +2,7 @@
 title: Setup Assistant
 status: active
 owner: core-team
-reviewed: 2026-12-23
+reviewed: 2026-12-24
 audience: operators
 ---
 
@@ -84,9 +84,8 @@ Direct lending uses the Security Master connection when it has none of its own.
    - When a source of real prices is active, the form opens empty and you choose the source.
    - When only the Synthetic source is active, the form opens with it and `SPY` filled in. Its
      prices are generated for demonstration. Preview and submit the form to store them.
-   - When no historical source is active, the step names the setting that enables the Synthetic
-     source, `Backfill:Providers:Synthetic:Enabled`. You can also import a CSV on the host with
-     `--import-bars-csv`.
+   - To work offline, [turn on generated prices](#generated-prices-for-offline-work). You can also
+     import a CSV on the host with `--import-bars-csv`.
 3. **Instruments accepted by Security Master.** The host checks every instrument of a backtest with
    its Security Master validation gate and refuses the run when one fails. The assistant asks the
    same gate about the first five instruments that have stored bars, and names the ones it refuses.
@@ -109,6 +108,62 @@ installed and activated minimum capability floor"* when a new Security Master da
 activated floor. `MERIDIAN_DATABASE_URL` configures Security Master too. Before you restart on a new
 database, follow [Security Master Terms Contract Rollout](security-master-terms-contract-rollout.md).
 Setup never activates it.
+
+## Generated prices for offline work
+
+The built-in Synthetic source generates daily bars without an account or an internet connection.
+It is off by default. In the Setup Assistant, expand **Generated prices for offline work**:
+
+1. Read what it does and tick **I understand these are not real prices**.
+2. Choose **Turn on generated prices**. The running host uses the change for its next load; no
+   restart or file edit is needed. The badge shows what the host actually offers. **Restart needed**
+   means the setting is saved but the host has not taken it.
+3. Load bars from **Backfills** with the Synthetic source. Turning the source on loads nothing.
+
+When real sources are also active they are tried first. A scheduled or multi-source load can still
+store generated bars when they return none, so choose a single source to prevent that. Generated
+bars keep their synthetic label, and **Turn off generated prices** does not delete them.
+
+This saves `Backfill:Providers:Synthetic:Enabled` in the host configuration file and keeps the
+seed, priority and every other setting. When `MDC_SYNTHETIC_MODE` or an overlay configuration file
+turns the source on, it stays on: the assistant says so and offers no switch. Saving needs the `ManageProviders` and `ModifyConfig`
+permissions.
+
+## What paper trading needs
+
+**Paper trading** is ready only when a market data source is available and the host's own order gate
+accepts simulated orders. The assistant asks the gate that order submission asks, and shows its
+reason when it refuses.
+
+| Host configuration | Shown as |
+| --- | --- |
+| Gateway `paper`, paper orders not switched on. **This is the default.** | Not configured |
+| Gateway `paper`, paper orders switched on | Verified |
+| Gateway `paper` with live execution on: every order is refused | Rejected by host |
+| A broker gateway with live execution off: the paper gateway runs, and every order is refused | Rejected by host |
+| A broker gateway with live execution on: orders go to that broker account | Not configured, whatever the connection test says |
+
+To accept simulated orders, merge this into the host configuration file and restart. It does not enable
+live trading:
+
+```json
+{
+  "Execution": {
+    "Brokerage": {
+      "Gateway": "paper",
+      "LiveExecutionEnabled": false,
+      "BrokerFlows": { "paper": { "PaperOrderFlowEnabled": true } }
+    }
+  }
+}
+```
+
+Setup shows this step but does not write it, because order routing is an execution control. A paper
+ticket also needs a fund account, and every order still passes the host's risk checks.
+
+Before 2026-12-24 the assistant showed paper trading as **Ready** whenever the gateway was named
+`paper`. If you rechecked readiness then, it can now say that paper trading is no longer ready. The
+host has not changed; the earlier answer was wrong.
 
 ## On the page you are using
 
@@ -286,7 +341,7 @@ What it can and cannot tell you:
 
 - It reads the configuration file, the data directory (existence and free space, by the same rule
   the host's `data-root` check uses), which database connections are configured, the market-data
-  source and the `Execution:Brokerage` gateway. The plan says `evaluatedBy: offline-cli`.
+  source and what the order gate would answer for the `Execution:Brokerage` section. The plan says `evaluatedBy: offline-cli`.
 - It looks for stored price history under the configured data directory, but cannot ask Security
   Master about the instruments, so research is never reported ready offline.
 - It does not start the host, connect to a database or a provider, or check the workstation bundle.
@@ -349,9 +404,11 @@ declarations with the browser and desktop source so they cannot silently drift.
 
 - It does not create, migrate, or reset databases. Migrations run only through the host's
   startup path.
-- It does not write host configuration, environment variables, or credentials, with one
-  exception: **Save data directory** writes `DataRoot` after a preview, an acknowledgement, and a
-  host re-check. That save never moves data and takes effect only after a restart.
+- It does not write host configuration, environment variables, or credentials, with two
+  exceptions. **Save data directory** writes `DataRoot` after a preview, an acknowledgement, and a
+  host re-check; it never moves data and takes effect only after a restart. **Turn on generated
+  prices** writes `Backfill:Providers:Synthetic:Enabled` after an acknowledgement.
+- It does not change order routing or switch on paper or live orders.
 - It does not connect to providers or brokers. Provider tests run from Provider Connections,
   and a successful login does not establish entitlement to every feed.
 - It does not grant or verify trading authority.
@@ -366,6 +423,8 @@ declarations with the browser and desktop source so they cannot silently drift.
 | GET | `/api/workstation/setup-assistant/upgrade-readiness` | Read-only upgrade and recovery assessment. Opens read-only database connections; never migrates. |
 | POST | `/api/workstation/setup-assistant/data-root/preview` | Read-only preview of a new `DataRoot` (needs `ModifyConfig`). Creates nothing and writes nothing. |
 | PUT | `/api/workstation/setup-assistant/data-root` | Save a new `DataRoot` after the host re-checks the preview (needs `ModifyConfig`). Returns 422 with the refreshed preview when refused. |
+| GET | `/api/workstation/setup-assistant/generated-prices` | The saved generated-price switch and what the running host offers (read-only). |
+| PUT | `/api/workstation/setup-assistant/generated-prices` | Turn generated prices on or off (needs `ManageProviders` and `ModifyConfig`). Returns 422 with the current state when refused. |
 
 In **Add a capability later**, expand **Inspect prerequisites** to review the host’s
 required and optional checks before adding anything to your personal plan. Follow the

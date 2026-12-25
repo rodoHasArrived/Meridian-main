@@ -321,6 +321,16 @@ medium is never accepted. Any other mark is `ReviewRequired`.
 One rejected mark blocks the whole daily mark-to-market batch, so no draft journal is created.
 Preview a batch with `POST /api/ledger/journal-automation/daily-mark-to-market-preview`.
 
+Each mark moves a holding from its carrying value in the ledger to its market value. Trade fills post
+without an entity, so the carrying value also counts journal lines that name no entity, unless another
+entity posts to the same account.
+
+When a holding has been sold, the next scheduled run drafts a journal that takes its remaining mark
+back out. It does this only when the ledger carries no cost for the holding. If a sale has not reached
+the ledger yet, or the security is no longer active, the mark stays in place and the run summary says
+why under `Review:`. A sold holding without an acceptable price is listed as a blocker but does not
+stop the holdings you still own from being marked.
+
 **Financial semantics:** a missing mark is a gap, not a zero, and position views show no mark
 rather than presenting cost as a price. `GET /api/portfolio/exposure` values strategy-run
 contributions at cost basis, not at marks. Ledger NAV uses the last posted mark on or before each
@@ -355,8 +365,10 @@ ticker text, so currency, price basis and unit are not verified, and two events 
 be different trades. Agreement does not make a price fit for valuation; see
 [Check marks before valuation](#10-check-marks-before-valuation).
 
-**Not covered:** this evidence is held in memory for up to seven days and is lost when the host
-restarts. Export what you need to keep. To ask whether a *backtest* or a *shortlist* depends on the
+**Not covered:** each exact comparison is held in memory for up to seven days and is lost when the
+host restarts. Export what you need to keep. **Saved differences** are kept for 30 days, but hold only
+the count and largest difference for about each minute. To see whether a strategy acted on a disputed
+price, open the order in the trade journal and read its strategy decision. To ask whether a *backtest* or a *shortlist* depends on the
 provider, use the source checks in the Strategy Builder instead.
 
 **Owner:** [Operator runbook, data-quality gap procedure](../operators/operator-runbook.md).
@@ -399,6 +411,8 @@ reprices from current quotes.
 | What if the worst days in stored history happened now? | [Worst single days](../operators/holdings-loss-study.md) | Browser and desktop |
 | What if a past stretch, such as early 2020, happened again? | [A past period](../operators/holdings-period-replay.md) | Browser |
 | What if prices, volatility or rates moved by an amount I choose? | [Moves I choose](../operators/holdings-scenario.md) | Browser |
+| Which of these trades or hedges holds up best, and what cash does each take? | [Trades side by side](../operators/holdings-choices.md) | Browser |
+| Would the same fall cost me more than last month, and why? | [Keep a scenario](../operators/holdings-scenario.md#keep-a-result-and-see-what-changed) | Browser |
 
 Each study can include draft trades, so you can see whether a hedge helps before you place it.
 To see how close you are to a limit, open **Trading → Risk → Room left before each limit**

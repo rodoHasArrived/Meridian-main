@@ -37,6 +37,8 @@ public static class IntercompanyEntityServiceRegistration
             services.TryAddSingleton<IEntityLifecycleStore, PostgresEntityLifecycleStore>();
             services.TryAddSingleton<IIntercompanyAccountingArrangementStore, PostgresIntercompanyAccountingArrangementStore>();
             services.TryAddSingleton<IIntercompanyRateFixingStore, PostgresIntercompanyRateFixingStore>();
+            services.TryAddSingleton<IEntityMasterLinkStore>(sp => new PostgresEntityMasterLinkStore(
+                sp.GetRequiredService<FundStructureStoreOptions>(), sp.GetRequiredService<IFundScopeTenantAccessor>()));
         }
         else
         {
@@ -46,6 +48,8 @@ public static class IntercompanyEntityServiceRegistration
                 Path.Combine(Root(sp), "governance", "intercompany-accounting-arrangements")));
             services.TryAddSingleton<IIntercompanyRateFixingStore>(sp => new FileIntercompanyRateFixingStore(
                 Path.Combine(Root(sp), "governance", "intercompany-rate-fixings"), sp.GetRequiredService<IFundScopeTenantAccessor>()));
+            services.TryAddSingleton<IEntityMasterLinkStore>(sp => new FileEntityMasterLinkStore(
+                Path.Combine(Root(sp), "governance", "entity-master-links"), sp.GetRequiredService<IFundScopeTenantAccessor>()));
         }
 
         if (hasLedgerDatabase)
@@ -57,6 +61,7 @@ public static class IntercompanyEntityServiceRegistration
             services.TryAddSingleton<ILegacyIntercompanyAttributionStore, PostgresLegacyIntercompanyAttributionStore>();
             services.TryAddSingleton<IIntercompanyProposalStore, PostgresIntercompanyProposalStore>();
             services.TryAddSingleton<IIntercompanyBalanceConfirmationStore, PostgresIntercompanyBalanceConfirmationStore>();
+            services.TryAddSingleton<IIntercompanySettlementStore, PostgresIntercompanySettlementStore>();
             services.TryAddSingleton<IIntercompanyAccrualScheduleStore, PostgresIntercompanyAccrualScheduleStore>();
             // Manual journal drafts join the other governed ledger stores in PostgreSQL; hosts without a
             // ledger database keep the file store registered by the workstation composition.
@@ -98,6 +103,8 @@ public static class IntercompanyEntityServiceRegistration
             services.TryAddSingleton<IIntercompanyBalanceConfirmationStore>(sp => new FileIntercompanyBalanceConfirmationStore(
                 Path.Combine(Root(sp), "accounting", "intercompany-balance-confirmations.json"),
                 sp.GetRequiredService<IFundScopeTenantAccessor>()));
+            services.TryAddSingleton<IIntercompanySettlementStore>(sp => new FileIntercompanySettlementStore(
+                Path.Combine(Root(sp), "accounting", "intercompany-settlements"), sp.GetRequiredService<IFundScopeTenantAccessor>()));
             services.TryAddSingleton<IIntercompanyConfirmationClosePolicyStore>(sp => new FileIntercompanyConfirmationClosePolicyStore(
                 Path.Combine(Root(sp), "accounting", "intercompany-confirmation-close-policies.json"),
                 sp.GetRequiredService<IFundScopeTenantAccessor>()));
@@ -146,7 +153,15 @@ public static class IntercompanyEntityServiceRegistration
             sp.GetService<ILedgerJournalStore>() is { } journals &&
             sp.GetService<IFundProfileTenancyRegistry>() is { } owners
                 ? new IntercompanyBalanceConfirmationService(confirmations, schedules, sp.GetRequiredService<IntercompanyAccountingArrangementService>(),
-                    sp.GetRequiredService<IIntercompanyAccountingArrangementStore>(), journals, owners, sp.GetRequiredService<TimeProvider>()) : null!);
+                    sp.GetRequiredService<IIntercompanyAccountingArrangementStore>(), journals, owners, sp.GetRequiredService<TimeProvider>(),
+                    sp.GetService<IIntercompanySettlementStore>()) : null!);
+        // Settlement of confirmed balances and netting (ADR-039); nothing posts from these services.
+        services.TryAddSingleton<IntercompanySettlementService>(sp =>
+            sp.GetService<IIntercompanySettlementStore>() is { } settlementStore &&
+            sp.GetService<IntercompanyBalanceConfirmationService>() is { } settlementConfirmations &&
+            sp.GetService<IIntercompanyBalanceConfirmationStore>() is { } settlementConfirmationStore
+                ? new IntercompanySettlementService(settlementStore, settlementConfirmations, settlementConfirmationStore,
+                    sp.GetRequiredService<TimeProvider>()) : null!);
         // Opt-in confirmation close blocking (ADR-032). With the policy store present the gate is always composed, so an
         // active policy fails closed when confirmation status cannot be read rather than silently dropping its control.
         services.TryAddSingleton<IntercompanyConfirmationClosePolicyService>(sp =>
@@ -165,6 +180,24 @@ public static class IntercompanyEntityServiceRegistration
             sp.GetService<IIntercompanyObligationHorizonStore>() is { } horizons
                 ? new IntercompanyObligationHorizonService(horizons, sp.GetService<TimeProvider>()) : null!);
         services.TryAddSingleton<IEntityLifecycleService, EntityLifecycleService>();
+        // ADR-033 stage 2: audited entity-master links, merger proposals and the divergence report. Identity only;
+        // no posting path depends on it. Durable links never point at an in-memory entity master that a restart would lose.
+        services.TryAddSingleton<EntityMasterLinkService>(sp =>
+            sp.GetService<Meridian.Contracts.EntityMaster.IEntityMasterStore>() is { } entityMaster
+                && !(entityMaster is Meridian.Storage.EntityMaster.InMemoryEntityMasterStore
+                    && sp.GetRequiredService<IEntityMasterLinkStore>() is not InMemoryEntityMasterLinkStore)
+                ? new EntityMasterLinkService(
+                    sp.GetRequiredService<IFundStructureService>(),
+                    sp.GetRequiredService<IEntityLifecycleStore>(),
+                    sp.GetRequiredService<IEntityMasterLinkStore>(),
+                    entityMaster,
+                    sp.GetRequiredService<IFundScopeTenantAccessor>(),
+                    sp.GetService<Meridian.Application.SecurityMaster.ISecurityMasterGovernanceRequirements>() is { } governance
+                        ? () => governance.Current.RequireIndependentReviewer
+                        : null,
+                    sp.GetService<TimeProvider>(),
+                    sp.GetService<Microsoft.Extensions.Logging.ILogger<EntityMasterLinkService>>())
+                : null!);
 
         if (hasLedgerDatabase)
         {

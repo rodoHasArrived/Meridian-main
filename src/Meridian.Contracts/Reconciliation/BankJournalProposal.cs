@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Meridian.Contracts.Ledger;
 
 namespace Meridian.Contracts.Reconciliation;
@@ -16,4 +17,16 @@ public sealed record BankJournalProposal(
     AccountingTemplateLineSideDto CashSide,
     string CashAccountPath,
     IReadOnlyList<string> OffsetAccountPaths,
-    string ChartVersion);
+    string ChartVersion)
+{
+    /// <summary>The verified other side when the movement is a transfer between the fund's own accounts.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BankTransferCounterpart? Counterpart { get; init; }
+}
+
+/// <summary>The other account's own reconciliation case for one bank transfer. Both cases share one journal.</summary>
+public sealed record BankTransferCounterpart(
+    string BreakId,
+    Guid FinancialAccountId,
+    string AccountName,
+    string ExternalTransactionId);

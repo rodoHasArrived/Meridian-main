@@ -51,6 +51,7 @@ def normalize(route: str) -> str:
 
 def _skip(path: Path, root: Path) -> bool:
     return any(part in {"bin", "obj", "node_modules"} for part in path.relative_to(root).parts)
+_ROUTE_CHARACTER = re.compile(r"[\w/{}-]")
 
 
 def mapped_routes(repo_root: Path) -> set[str]:
@@ -78,8 +79,15 @@ def mapped_routes(repo_root: Path) -> set[str]:
 
 
 def documented(route: str, reference_text: str) -> bool:
-    pattern = re.compile(r"(?<![\w/{}-])" + re.escape(route) + r"(?![\w/{}-])")
-    return pattern.search(reference_text) is not None
+    """Whether the reference names this route on its own, not as part of a longer route."""
+    # str.find first: a pattern that starts with a lookbehind is tried at every character instead.
+    start = reference_text.find(route)
+    while start >= 0:
+        end = start + len(route)
+        if not (_ROUTE_CHARACTER.match(reference_text[start - 1:start]) or _ROUTE_CHARACTER.match(reference_text[end:end + 1])):
+            return True
+        start = reference_text.find(route, start + 1)
+    return False
 
 
 def reference_text(repo_root: Path) -> str:
