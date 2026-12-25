@@ -163,6 +163,7 @@ public sealed class AccountPortfolioEndpointTests
     [Theory]
     [InlineData("account", true)]
     [InlineData("portfolio", true)]
+    [InlineData("positions/blotter", true)]
     [InlineData("account", false)]
     public async Task ExecutionValues_CarryTheSamplePriceDate_OnlyWhileTheBookHoldsSamplePositions(string route, bool sample)
     {
