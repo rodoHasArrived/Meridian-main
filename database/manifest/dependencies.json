@@ -23446,6 +23446,24 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerOutcomeNoteDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerOutcomeNoteRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerOutcomeNotesDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.BrokerReportedAccountStateDto"
     },
     {
@@ -26962,6 +26980,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.OperatorActionReasonDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.OperatorActionReasonRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.OperatorDesktopShortcutDto"
     },
     {
@@ -27191,6 +27221,24 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.OperatorWorklistSaveRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.OrderBookingDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.OrderFillBookingDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.OrderFillPostedEntryDto"
     },
     {
       "kind": "contract-set-member",
@@ -68637,6 +68685,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BrokerOutcomeNotesDto",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerOutcomeNoteDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.BrokerageAccountDiscoveryDto",
       "target": "contract:Meridian.Contracts.Workstation.BrokerageCatalogOutcomeDto"
     },
@@ -73421,6 +73475,24 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.OperatorWorklistSaveRequest",
       "target": "contract:Meridian.Contracts.Workstation.OperatorWorklistCriteriaDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.OrderBookingDto",
+      "target": "contract:Meridian.Contracts.Workstation.OrderFillBookingDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.OrderFillBookingDto",
+      "target": "contract:Meridian.Contracts.Workstation.OrderFillPostedEntryDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.OrderTimelineDto",
+      "target": "contract:Meridian.Contracts.Workstation.OrderBookingDto"
     },
     {
       "kind": "contract-reference",
@@ -115971,6 +116043,24 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.BrokerOutcomeNoteDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BrokerOutcomeNoteDto"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Workstation.BrokerOutcomeNoteRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BrokerOutcomeNoteRequest"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.BrokerOutcomeNotesDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BrokerOutcomeNotesDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.BrokerReportedAccountStateDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.BrokerReportedAccountStateDto"
@@ -119487,6 +119577,18 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.OperatorActionReasonDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.OperatorActionReasonDto"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Workstation.OperatorActionReasonRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.OperatorActionReasonRequest"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.OperatorDesktopShortcutDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.OperatorDesktopShortcutDto"
@@ -119718,6 +119820,24 @@
       "id": "contract:Meridian.Contracts.Workstation.OperatorWorklistSaveRequest",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.OperatorWorklistSaveRequest"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.OrderBookingDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.OrderBookingDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.OrderFillBookingDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.OrderFillBookingDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.OrderFillPostedEntryDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.OrderFillPostedEntryDto"
     },
     {
       "classification": "dto",
