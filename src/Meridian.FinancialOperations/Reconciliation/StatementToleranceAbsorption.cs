@@ -55,6 +55,10 @@ public static class StatementToleranceAbsorption
     /// <summary>Break category recorded on either break.</summary>
     public const string AggregateCategory = "tolerance-aggregate";
 
+    /// <summary>Whether a break reviews a run's total accepted inside tolerance, not one statement or book record.</summary>
+    public static bool IsAggregateBreak(string? breakCode) =>
+        breakCode is AggregateExceededBreakCode or AggregateNotComparableBreakCode;
+
     /// <summary>
     /// Sums the monetary differences of within-tolerance match groups, separately for each comparison
     /// currency. A position contributes its market value difference, cash and transactions their amount

@@ -62,6 +62,40 @@ public sealed partial class StatementRunWorkflowServiceTests
             .Should().Be(StatementToleranceProfile.DefaultProfileId);
     }
 
+    [Fact]
+    public async Task TotalAboveTheProfileLimit_OpensACaseAboutTheRunNotAnInternalRecord()
+    {
+        var store = new StatementToleranceProfileStore(Path.Combine(_root, "profiles"));
+        await store.CreateAsync(new CreateStatementToleranceProfileRequest("custody-cash",
+            CustodyCashRules(10m) with { AbsorbedVarianceCap = 1m }, "Custodian cash"), "controller");
+        var workflow = CreateGovernedWorkflow(new InternalReconciliationPopulations([], [
+            new("internal-cash", "EXT-1", "USD", 1000m, "internal:cash", new DateOnly(2026, 5, 31))], []),
+            store, new InMemoryStatementRunMatchArtifactStore());
+
+        var result = await workflow.CreateAsync(Request(
+            await WriteStatementAsync("cash-limit.csv", "EXT-1,,0,0,1005,cash,2026-05-31,,USD,,"), "custody-cash"));
+
+        var runId = result.Import.ImportId;
+        result.Breaks.Should().ContainSingle().Which.BreakCode.Should().Be(StatementToleranceAbsorption.AggregateExceededBreakCode);
+        var item = result.Cases.Should().ContainSingle().Subject;
+        var link = $"/api/workstation/reconciliation/statement-runs/{Uri.EscapeDataString(runId)}#match-summary";
+        var attachment = item.Attachments.Should().ContainSingle().Subject;
+        attachment.EvidenceKind.Should().Be("ToleranceAggregate");
+        attachment.SourceSystem.Should().Be("meridian-statement-matcher");
+        attachment.ContentHash.Should().MatchRegex("^[0-9A-Fa-f]{64}$");
+        attachment.Route.Should().Be(link);
+        item.EvidenceReferences.Should().BeEquivalentTo(
+        [
+            link, $"tolerance-aggregate:{runId}", $"tolerance-aggregate-hash:{attachment.ContentHash}",
+            $"statement-row:{runId}:2", "internal-record:internal:cash"
+        ], "the case cites the matches on both sides and no record that does not exist");
+        item.History.Should().ContainSingle().Which.Note.Should().Contain("accepted inside tolerance");
+        item.AuditEvents.Should().ContainSingle().Which.EventType.Should().Be("ToleranceAggregateCaseCreated");
+        item.CommentThreads.Should().ContainSingle().Which.ThreadId.Should().Be("tolerance-aggregate-intake");
+        item.BreakExplanation!.LedgerImpact.Should().Contain("stay matched").And.NotContain("unmatched");
+        item.Reason.Should().Contain("more than the profile's limit");
+    }
+
     private StatementRunWorkflowService CreateGovernedWorkflow(
         InternalReconciliationPopulations populations, IStatementToleranceProfileProvider profiles, InMemoryStatementRunMatchArtifactStore artifacts)
     {

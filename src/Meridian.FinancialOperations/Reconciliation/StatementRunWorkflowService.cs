@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.ComponentModel;
+using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Meridian.Contracts.Integrity;
 using StatementMatchingPreviewDto = Meridian.Contracts.Workstation.StatementMatchingPreviewDto;
@@ -1344,6 +1345,9 @@ public sealed partial class StatementRunWorkflowService(
     private static string BuildEvidenceLink(StatementRunBreak item)
     {
         var record = item.Record;
+        // A tolerance-aggregate break reviews the whole run, so it links to the run's match summary.
+        if (StatementToleranceAbsorption.IsAggregateBreak(record.BreakCode))
+            return $"/api/workstation/reconciliation/statement-runs/{Uri.EscapeDataString(record.ImportId)}#match-summary";
         // An internal-only break (no broker statement row) links to the retained internal record, not a
         // nonexistent statement row, so an operator investigating it gets true provenance.
         var anchor = item.EngineResult.BankActivity is { StatementLineIds.Count: 0, Feed.Count: > 0 }
@@ -1365,14 +1369,21 @@ public sealed partial class StatementRunWorkflowService(
             var engineResult = item.EngineResult;
             var row = item.StatementRow;
             var feedOnly = engineResult.BankActivity is { StatementLineIds.Count: 0, Feed.Count: > 0 };
-            var isInternalOnly = row is null && !feedOnly;
-            var sourceRowHash = feedOnly ? engineResult.BankActivity!.EvidenceDigest : row?.RawChecksum ?? breakRecord.SourceReference;
+            // The run's total accepted inside tolerance: it cites rows and book records on both sides, all of
+            // them matched, so it is neither a statement-row break nor an internal-only one.
+            var isAggregate = StatementToleranceAbsorption.IsAggregateBreak(breakRecord.BreakCode);
+            var isInternalOnly = row is null && !feedOnly && !isAggregate;
+            var sourceRowHash = feedOnly ? engineResult.BankActivity!.EvidenceDigest
+                : isAggregate ? HashAggregateEvidence(breakRecord, engineResult)
+                : row?.RawChecksum ?? breakRecord.SourceReference;
             var evidenceLink = breakRecord.EvidenceLink ?? BuildEvidenceLink(item);
             // An internal-only break has no broker statement row; its source reference is the retained
             // internal evidence id. Record it as internal evidence so an operator gets true provenance
             // and a link to the internal record instead of a fabricated external statement row.
             var evidenceReferences = feedOnly
                 ? new[] { evidenceLink, breakRecord.SourceReference, $"bank-evidence:{sourceRowHash}" }
+                : isAggregate
+                ? new[] { evidenceLink, $"tolerance-aggregate:{breakRecord.ImportId}", $"tolerance-aggregate-hash:{sourceRowHash}" }
                 : isInternalOnly
                 ? new[] { evidenceLink, $"internal-record:{breakRecord.SourceReference}", $"internal-hash:{sourceRowHash}" }
                 : new[] { evidenceLink, $"statement-row:{breakRecord.SourceReference}", $"statement-hash:{sourceRowHash}" };
@@ -1388,6 +1399,15 @@ public sealed partial class StatementRunWorkflowService(
                     AttachmentId: $"bank-receipt:{breakRecord.ImportId}:{breakRecord.SourceReference}",
                     EvidenceKind: "BookedBankMovement",
                     SourceSystem: "bank-feed",
+                    SourceReference: breakRecord.SourceReference,
+                    ContentHash: sourceRowHash,
+                    Route: evidenceLink,
+                    AttachedAtUtc: now)
+                : isAggregate
+                ? new ReconciliationCaseAttachment(
+                    AttachmentId: $"tolerance-aggregate:{breakRecord.ImportId}",
+                    EvidenceKind: "ToleranceAggregate",
+                    SourceSystem: "meridian-statement-matcher",
                     SourceReference: breakRecord.SourceReference,
                     ContentHash: sourceRowHash,
                     Route: evidenceLink,
@@ -1421,6 +1441,7 @@ public sealed partial class StatementRunWorkflowService(
                 History:
                 [
                     new ReconciliationCaseHistoryEntry(now, "None", "Open", feedOnly ? "Case created from booked bank activity." :
+                        isAggregate ? "Case created from the run's total accepted inside tolerance." :
                         isInternalOnly ? "Case created from internal-only reconciliation break." : "Case created from external statement break.")
                     {
                         Actor = string.IsNullOrWhiteSpace(actor) ? "system" : actor.Trim(),
@@ -1441,8 +1462,8 @@ public sealed partial class StatementRunWorkflowService(
                 CommentThreads =
                 [
                     new ReconciliationCaseCommentThread(
-                        feedOnly ? "bank-intake" : isInternalOnly ? "internal-intake" : "statement-intake",
-                        feedOnly ? "Bank activity intake" : isInternalOnly ? "Internal reconciliation intake" : "External statement intake",
+                        feedOnly ? "bank-intake" : isAggregate ? "tolerance-aggregate-intake" : isInternalOnly ? "internal-intake" : "statement-intake",
+                        feedOnly ? "Bank activity intake" : isAggregate ? "Tolerance total intake" : isInternalOnly ? "Internal reconciliation intake" : "External statement intake",
                         [
                             new ReconciliationCaseComment(
                                 BuildDeterministicId("statement-case-comment", breakRecord.BreakId),
@@ -1455,14 +1476,26 @@ public sealed partial class StatementRunWorkflowService(
                 [
                     new ReconciliationCaseAuditEvent(
                         BuildDeterministicId("statement-case-audit", breakRecord.BreakId),
-                        feedOnly ? "BankMovementCaseCreated" : isInternalOnly ? "InternalReconciliationCaseCreated" : "ExternalStatementCaseCreated",
+                        feedOnly ? "BankMovementCaseCreated" : isAggregate ? "ToleranceAggregateCaseCreated" : isInternalOnly ? "InternalReconciliationCaseCreated" : "ExternalStatementCaseCreated",
                         now,
                         "system",
-                        $"Case created from {(feedOnly ? "bank movement" : isInternalOnly ? "internal-only reconciliation" : "statement")} break {breakRecord.BreakId}.")
+                        $"Case created from {(feedOnly ? "bank movement" : isAggregate ? "tolerance total" : isInternalOnly ? "internal-only reconciliation" : "statement")} break {breakRecord.BreakId}.")
                 ]
             };
         }).ToArray();
     }
+
+    /// <summary>Fingerprints what an aggregate break cites: its amounts, its wording and both sides' records.</summary>
+    private static string HashAggregateEvidence(ReconciliationBreakRecord breakRecord, StatementMatchResult engineResult)
+        => Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(new
+        {
+            breakRecord.BreakCode,
+            breakRecord.Delta,
+            breakRecord.Tolerance,
+            engineResult.Explanation,
+            Statement = engineResult.AllBrokerEvidenceReferences,
+            Internal = engineResult.AllInternalEvidenceReferences
+        }));
 
     private static ReconciliationBreakExplanation BuildBreakExplanation(
         CanonicalStatementImport import,
@@ -1487,6 +1520,23 @@ public sealed partial class StatementRunWorkflowService(
                 LedgerImpact: "Review the recorded allocations. Reconciliation does not post or adjust cash.",
                 SuggestedNextAction: "Compare the retained statement, posted bank movements and journal entries before disposition.",
                 RequiredSignoffRole: "Fund accounting", EvidenceLinks: evidenceReferences);
+        }
+
+        if (StatementToleranceAbsorption.IsAggregateBreak(breakRecord.BreakCode))
+        {
+            var exceeded = breakRecord.BreakCode == StatementToleranceAbsorption.AggregateExceededBreakCode;
+            return new ReconciliationBreakExplanation(
+                Summary: exceeded
+                    ? $"Differences accepted inside tolerance on the {sourceSystem} statement total more than the profile's limit."
+                    : $"The limit on differences accepted inside tolerance could not be checked for the {sourceSystem} statement.",
+                SourceSystems: [sourceSystem, "Meridian ledger", "Meridian positions"],
+                ProbableCause: engineResult.Explanation,
+                LedgerImpact: $"The {engineResult.AllBrokerEvidenceReferences.Count} cited statement rows stay matched for {import.FundAccountId}; nothing is posted or adjusted.",
+                SuggestedNextAction: exceeded
+                    ? "Review the cited matches together for a repeated or one-sided difference, then attach support before disposition."
+                    : "Load the missing exchange rate or resolve the ledger book's base currency and rerun, or review the cited matches and attach support before disposition.",
+                RequiredSignoffRole: "Fund accounting",
+                EvidenceLinks: evidenceReferences);
         }
 
         return new ReconciliationBreakExplanation(

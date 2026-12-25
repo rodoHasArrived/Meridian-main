@@ -198,7 +198,7 @@ no dated rate, or no known base currency, it raises `TOLERANCE_AGGREGATE_NOT_COM
 (weekends excluded), so a Friday settlement booked on Monday is one day apart. This applies to every
 profile, existing ones included, without a new version or an approval: an existing profile with a
 one-day settlement window now matches a Friday settlement booked on Monday, which it used to break.
-Statement runs use the
+A bank run checks connected bank-feed payments over the same window. Statement runs use the
 weekends-only calendar, not the holiday file, so a later holiday edit cannot change how a retained run
 replays. Runs recorded before this change (matcher revision v6 and earlier) keep calendar-day windows
 when they are verified or replayed.

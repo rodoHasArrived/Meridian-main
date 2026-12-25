@@ -93,7 +93,9 @@ internal static class StatementRunMatcher
                 CandidateDateWindowDays = StatementToleranceProfile.DefaultCandidateDateWindowDays,
                 AbsorbedVarianceCap = null
             };
-        var engineResult = new StatementMatchingEngine(calendarDayWindows: earlierRevision).Run(new StatementMatchingRequest(
+        // Bank feed corroboration measures its window on the same calendar as the ledger match it confirms.
+        IAccountingCalendar? calendar = earlierRevision ? null : BusinessDayAccountingCalendar.Default;
+        var engineResult = new StatementMatchingEngine(calendar, calendarDayWindows: earlierRevision).Run(new StatementMatchingRequest(
             statementPositions,
             statementCash,
             statementTransactions,
@@ -109,7 +111,7 @@ internal static class StatementRunMatcher
 
         if (populations.BankActivity is { } bank)
             engineResult = BankActivityEvidenceMatcher.Apply(import, statementTransactions, rowByEvidence,
-                populations.LedgerTransactions, bank, toleranceProfile, engineResult);
+                populations.LedgerTransactions, bank, toleranceProfile, engineResult, calendar);
 
         var breaks = new List<StatementRunBreak>();
         var matchGroups = new List<StatementRunMatchGroupRecord>();
