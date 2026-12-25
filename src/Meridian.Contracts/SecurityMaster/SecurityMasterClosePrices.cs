@@ -119,7 +119,7 @@ public static class SecurityClosePriceEvidence
                     if (dispersion > maxDispersionPercent)
                         Block("SourceDispersion", FormattableString.Invariant($"Source dispersion {dispersion:0.####}% exceeds the retained {maxDispersionPercent:0.####}% limit."));
                 }
-                catch (OverflowException)
+                catch (ArithmeticException)
                 {
                     Block("SourceDispersion", "Source dispersion exceeds the supported decimal range; exact source observations remain retained and require correction.");
                 }

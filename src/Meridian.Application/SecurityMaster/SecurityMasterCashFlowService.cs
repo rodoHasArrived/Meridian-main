@@ -804,8 +804,7 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
             // An amortizing or accreting leg accrues on the notional in effect at the period start;
             // without a schedule this is the leg notional for every period, as before.
             var periodNotional = leg.NotionalOn(accrualStart, notional);
-            var annualRate = ResolveLegAnnualRate(assetClass, leg, scenario, curve, accrualStart, asOfDate, rejectNegativeInterest, terms.RecordRateUnit,
-                holdResetFixings, previousStart: accrualStart.AddMonths(-periodMonths));
+            var annualRate = ResolveLegAnnualRate(assetClass, leg, scenario, curve, accrualStart, asOfDate, rejectNegativeInterest, terms.RecordRateUnit, holdResetFixings);
             var interest = annualRate > 0m
                 ? RoundCash(periodNotional * annualRate * DayCountConventions.Fraction(dayCount, accrualStart, date))
                 : 0m;
@@ -839,7 +838,7 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
         StructuredCashFlowScenario scenario,
         SecurityForwardCurve? curve,
         DateOnly accrualStart,
-        DateOnly asOfDate, bool rejectNegativeInterest, RateUnit? recordUnit, bool holdResetFixings, DateOnly previousStart)
+        DateOnly asOfDate, bool rejectNegativeInterest, RateUnit? recordUnit, bool holdResetFixings)
     {
         // Fixed legs pay their contractual rate regardless of scenario; floating legs reset with
         // rates, so the scenario shift applies to them only. A period that has already reset (its
@@ -881,9 +880,7 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
         var indexFraction = forecastRate ? index
             : LegRateFraction(assetClass, leg, recordedFixing is not null ? "resetSchedule.fixingRate" : "currentIndexRate", index, recordUnit);
         // Receipts captured before the fixing was held replay the shift they applied to it.
-        // A current rate dated to an earlier period's reset is only an estimate for this one, so it still moves.
-        var rateIsFixed = recordedFixing is not null
-            || (hasReset && (leg.CurrentIndexResetDate is not { } observed || observed > previousStart));
+        var rateIsFixed = recordedFixing is not null || hasReset;
         var shift = rateIsFixed && holdResetFixings ? 0m : ScenarioRateShift(scenario);
         var rate = indexFraction + ((leg.SpreadBps ?? 0m) / 10_000m) + shift;
         decimal? capFraction = leg.CapRate is { } cap ? LegRateFraction(assetClass, leg, "capRate", cap, recordUnit) : null;

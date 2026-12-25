@@ -115,7 +115,7 @@ public static class SecurityCorporateActionsQueryExtensions
         {
             SecurityId = securityId,
             NewSecurityId = action.NewSecurityId == storedFor ? null : action.NewSecurityId,
-            Currency = action.EventType is CorporateActionEventTypes.StockSplit or CorporateActionEventTypes.ReverseStockSplit ? null : action.Currency,
+            Currency = CorporateActionEventTypes.Normalize(action.EventType) is CorporateActionEventTypes.StockSplit or CorporateActionEventTypes.ReverseStockSplit ? null : action.Currency,
             RecordDate = null,
             PayDate = null
         });

@@ -94,8 +94,8 @@ is recorded or acknowledged. Dividends of 25% or more and due bills follow other
 workflow.
 
 A rate scenario moves only coupons that are not yet known. A floating-leg period that has already reset
-keeps its fixing in every scenario; a current rate dated to an earlier period's reset is only an estimate
-and still moves. A scenario receipt retained before this rule replays the number it
+keeps its fixing in every scenario. A swap leg does not record when its current rate was set, so that rate is
+taken as the running period's fixing; add a reset schedule when it is not. A scenario receipt retained before this rule replays the number it
 recorded.
 
 A deliverable FX forward's contractual cash-flow preview shows its two undiscounted payments on the
