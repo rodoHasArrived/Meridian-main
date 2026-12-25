@@ -16,6 +16,12 @@
   "comment": null,
   "comments": [
     {
+      "comment": "Decimals the disposal proceeds were rounded to; null means 2.",
+      "fingerprint": "6e1646a139ffa15f394c7a70259c8595d3b0b2d868c4a90979849777a7b6d5e6",
+      "object": "ledger.atomic_tax_lot_posting_batches.proceeds_decimals",
+      "object_type": "column"
+    },
+    {
       "comment": "Security Master identity keying a per-security account. When present, symbol is display-only and does not participate in account identity.",
       "fingerprint": "6ff5cb2bccc2dd101fc9ac83d8174f3d1d06e3c0dcbcf0fc502de427ba1886bf",
       "object": "ledger.journal_legs.account_security_id",
@@ -55,6 +61,12 @@
       "comment": "Operator assertions that a ledger book with no retained currency evidence transacted only in its base currency, and the currency-blind journal legs each assertion completed. Append-only: this is the authority for a repair the data alone could not determine.",
       "fingerprint": "662387c5ef335ca3a3bb6e0725e799c48edddff894143d6884c1c4ef37b4e94f",
       "object": "ledger.journal_leg_currency_affirmations",
+      "object_type": "table"
+    },
+    {
+      "comment": "Append-only results of full ledger audit checks; the check that started last decides whether posting is blocked.",
+      "fingerprint": "57961e547fbb52eefdfc87a5056a6cd2a5758e06e3ade247680d6308c7176418",
+      "object": "ledger.ledger_audit_checks",
       "object_type": "table"
     },
     {
@@ -1232,6 +1244,30 @@
       "source_name": null,
       "source_schema": "ledger",
       "target": "ledger.atomic_tax_lot_posting_batches.proceeds_allocation_version",
+      "target_kind": "table column",
+      "target_name": "atomic_tax_lot_posting_batches",
+      "target_schema": "ledger"
+    },
+    {
+      "fingerprint": "cf08bdb17282a07a9ea38946cca5205a0914433cb3060e60615b4920ef31f4ac",
+      "kind": "normal",
+      "source": "ledger.ck_atomic_tax_lot_batch_proceeds_decimals on ledger.atomic_tax_lot_posting_batches",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.atomic_tax_lot_posting_batches.mutation_kind",
+      "target_kind": "table column",
+      "target_name": "atomic_tax_lot_posting_batches",
+      "target_schema": "ledger"
+    },
+    {
+      "fingerprint": "ef64867a9072f2f5fa9c6cae5b98046c03c9afc1fd4f3450f7bc11a4be36329b",
+      "kind": "normal",
+      "source": "ledger.ck_atomic_tax_lot_batch_proceeds_decimals on ledger.atomic_tax_lot_posting_batches",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.atomic_tax_lot_posting_batches.proceeds_decimals",
       "target_kind": "table column",
       "target_name": "atomic_tax_lot_posting_batches",
       "target_schema": "ledger"
@@ -4357,6 +4393,114 @@
       "target_schema": "ledger"
     },
     {
+      "fingerprint": "62f1a1df0f3fbc1a8e9a97ee94f3afe7fce929cadf8e8142775e3dc8a701dc8e",
+      "kind": "normal",
+      "source": "ledger.ledger_audit_checks_chained_events_check on ledger.ledger_audit_checks",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.ledger_audit_checks.chained_events",
+      "target_kind": "table column",
+      "target_name": "ledger_audit_checks",
+      "target_schema": "ledger"
+    },
+    {
+      "fingerprint": "462f6cb871dc9bc76d2fd0680a463e979799e8e3493d7f4a1e346f54a3bebcfe",
+      "kind": "normal",
+      "source": "ledger.ledger_audit_checks_check on ledger.ledger_audit_checks",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.ledger_audit_checks.detail",
+      "target_kind": "table column",
+      "target_name": "ledger_audit_checks",
+      "target_schema": "ledger"
+    },
+    {
+      "fingerprint": "3bf69e05b1071d9fcb2fb12d5c498460a0f2d8d7b88bd8c97250bc3f1da54d19",
+      "kind": "normal",
+      "source": "ledger.ledger_audit_checks_check on ledger.ledger_audit_checks",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.ledger_audit_checks.succeeded",
+      "target_kind": "table column",
+      "target_name": "ledger_audit_checks",
+      "target_schema": "ledger"
+    },
+    {
+      "fingerprint": "eb4f87c3a9aff711e471f5a14b55fe4cbec2c2cf196a7213b2dd02a88fbc8e83",
+      "kind": "normal",
+      "source": "ledger.ledger_audit_checks_check1 on ledger.ledger_audit_checks",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.ledger_audit_checks.failed_sequence",
+      "target_kind": "table column",
+      "target_name": "ledger_audit_checks",
+      "target_schema": "ledger"
+    },
+    {
+      "fingerprint": "b86e84bef70810c91d97e840848d3988a572505088293fc2bf2e2c63f8196f81",
+      "kind": "normal",
+      "source": "ledger.ledger_audit_checks_check1 on ledger.ledger_audit_checks",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.ledger_audit_checks.failure_kind",
+      "target_kind": "table column",
+      "target_name": "ledger_audit_checks",
+      "target_schema": "ledger"
+    },
+    {
+      "fingerprint": "ed63325acb1a43960d658fc39340f4d5a748b6cfe3a6e8a410f2efccfce3c3c6",
+      "kind": "normal",
+      "source": "ledger.ledger_audit_checks_check1 on ledger.ledger_audit_checks",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.ledger_audit_checks.succeeded",
+      "target_kind": "table column",
+      "target_name": "ledger_audit_checks",
+      "target_schema": "ledger"
+    },
+    {
+      "fingerprint": "3287a721502f3b9c3ea540e16eccbb0075593719c39badbf3fe20c5aa67dc98e",
+      "kind": "normal",
+      "source": "ledger.ledger_audit_checks_failed_sequence_check on ledger.ledger_audit_checks",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.ledger_audit_checks.failed_sequence",
+      "target_kind": "table column",
+      "target_name": "ledger_audit_checks",
+      "target_schema": "ledger"
+    },
+    {
+      "fingerprint": "f3445236d6242b5d4fb2bf874ecc9cc9bdd10884631fc0eb779e2757b83839fc",
+      "kind": "normal",
+      "source": "ledger.ledger_audit_checks_requested_by_check on ledger.ledger_audit_checks",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.ledger_audit_checks.requested_by",
+      "target_kind": "table column",
+      "target_name": "ledger_audit_checks",
+      "target_schema": "ledger"
+    },
+    {
+      "fingerprint": "3d377b030dc14f7492a1cff9dfbe2d10861667e233629d0e2df286cbc1be5089",
+      "kind": "normal",
+      "source": "ledger.ledger_audit_checks_trigger_kind_check on ledger.ledger_audit_checks",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.ledger_audit_checks.trigger_kind",
+      "target_kind": "table column",
+      "target_name": "ledger_audit_checks",
+      "target_schema": "ledger"
+    },
+    {
       "fingerprint": "e045534af22384e7f2bf2495ce6199f9b97b67f5801f254eb87cc7ba7c84faba",
       "kind": "normal",
       "source": "ledger.ledger_balance_checkpoint_rows_checkpoint_id_fkey on ledger.ledger_balance_checkpoint_rows",
@@ -6994,6 +7138,37 @@
       "security_definer": false,
       "security_labels": [],
       "signature": "refuse_intercompany_settlement_record_rewrite()",
+      "strict": false,
+      "volatility": "volatile"
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "PUBLIC",
+          "grantor": "meridian",
+          "privilege": "execute"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "execute"
+        }
+      ],
+      "comment": null,
+      "definition_hash": "504ea0ed4e7cbff9ef1ebb3678d0b3a86d9d2c3a9bee014f5227a00d7fc1933b",
+      "fingerprint": "6b9aa2c5fb4101e2a339f75eee688eecb6e7d9fc8b36e7f11e2ce3684dfeb4d4",
+      "kind": "function",
+      "language": "plpgsql",
+      "name": "refuse_ledger_audit_check_rewrite",
+      "owner": "meridian",
+      "parallel_safety": "unsafe",
+      "result_type": "trigger",
+      "schema": "ledger",
+      "security_definer": false,
+      "security_labels": [],
+      "signature": "refuse_ledger_audit_check_rewrite()",
       "strict": false,
       "volatility": "volatile"
     },
@@ -11686,6 +11861,22 @@
           "security_labels": [],
           "type_name": "jsonb",
           "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": "Decimals the disposal proceeds were rounded to; null means 2.",
+          "data_type": "smallint",
+          "default": null,
+          "fingerprint": "3582563cd6d4d55fd65fe14228fbef6b6501c8744eb9c193a8ff4251420e5387",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "proceeds_decimals",
+          "nullable": true,
+          "ordinal_position": 23,
+          "security_labels": [],
+          "type_name": "int2",
+          "type_schema": "pg_catalog"
         }
       ],
       "comment": null,
@@ -11846,6 +12037,27 @@
           "initially_deferred": false,
           "match_type": null,
           "name": "ck_atomic_tax_lot_batch_proceeds_allocation",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "proceeds_decimals",
+            "mutation_kind"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (proceeds_decimals IS NULL OR proceeds_decimals >= 0 AND proceeds_decimals <= 4 AND mutation_kind = 'Disposal'::text)",
+          "delete_action": null,
+          "fingerprint": "1cf614e049d6b6a4d9e8132bf4f629fbc2f71fa0e4ab2666c7a0db13d9fd1652",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "ck_atomic_tax_lot_batch_proceeds_decimals",
           "no_inherit": false,
           "referenced_columns": [],
           "referenced_schema": null,
@@ -12028,7 +12240,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "e2f6c0e8c7219f1d0294a35ce608c09d42b89c8b91d9898a9726bff27fa554ed",
+      "fingerprint": "47b04092b548170c8e0324a12ae522a4ff75da669b88f25795ca880b1cea53fa",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -26877,6 +27089,515 @@
         {
           "collation": null,
           "comment": null,
+          "data_type": "bigint",
+          "default": null,
+          "fingerprint": "9b515d04fbc48aa468871c27901cc11ac5b40d5247d10a8e8528e1a4b2f1f8fa",
+          "generated": null,
+          "generated_expression": null,
+          "identity": "always",
+          "name": "check_id",
+          "nullable": false,
+          "ordinal_position": 1,
+          "security_labels": [],
+          "type_name": "int8",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "c09db0f13ff61ab2db8d188d6622f8a6b36822353a29c3d73bcdf06f81ce8489",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "trigger_kind",
+          "nullable": false,
+          "ordinal_position": 2,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "0c290a166249b666c2f68a2c44f38806a0202169dbadfa2e2da671696dd4a14a",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "requested_by",
+          "nullable": true,
+          "ordinal_position": 3,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "timestamp with time zone",
+          "default": null,
+          "fingerprint": "193ab7ccd38a2c95ea11221f02071f3eed497d46106d9d5427ff4d82b7bd2b65",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "started_at_utc",
+          "nullable": false,
+          "ordinal_position": 4,
+          "security_labels": [],
+          "type_name": "timestamptz",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "timestamp with time zone",
+          "default": "now()",
+          "fingerprint": "65078b4913088423936e10e4e07a31200e37640b91165ab6a5ce8abeb3c45e15",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "completed_at_utc",
+          "nullable": false,
+          "ordinal_position": 5,
+          "security_labels": [],
+          "type_name": "timestamptz",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "boolean",
+          "default": null,
+          "fingerprint": "ec93847d8144b6fbcb15824ffa14620f31283bb9c78a5827e20935141e2aa798",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "succeeded",
+          "nullable": false,
+          "ordinal_position": 6,
+          "security_labels": [],
+          "type_name": "bool",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "bigint",
+          "default": null,
+          "fingerprint": "a589e0376715a499aedfa3390226c2fef14cb136619f19c650cb0b4b4ed2dd5e",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "chained_events",
+          "nullable": false,
+          "ordinal_position": 7,
+          "security_labels": [],
+          "type_name": "int8",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "c5b0152294e002dabc5453352fd276c7d7ad64e536e399ad248af45102ce2fa3",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "failure_kind",
+          "nullable": true,
+          "ordinal_position": 8,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "bigint",
+          "default": null,
+          "fingerprint": "9c79dc88c93ffc569368dff6d7ca54a9b49bcead17ccbdfa40a1bc6df5d38fd2",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "failed_sequence",
+          "nullable": true,
+          "ordinal_position": 9,
+          "security_labels": [],
+          "type_name": "int8",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "731bd95d245e71620d5af17fce16fc6f354244f799cc187c1a43d554068a55d5",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "detail",
+          "nullable": true,
+          "ordinal_position": 10,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        }
+      ],
+      "comment": "Append-only results of full ledger audit checks; the check that started last decides whether posting is blocked.",
+      "constraints": [
+        {
+          "columns": [
+            "chained_events"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (chained_events >= 0)",
+          "delete_action": null,
+          "fingerprint": "3b6a08fd9823e089f11d86d9447fc2ad0253dac2ecc6a44b5ff06f66d81d7339",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "ledger_audit_checks_chained_events_check",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "succeeded",
+            "detail"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (succeeded = (detail IS NULL))",
+          "delete_action": null,
+          "fingerprint": "a5541d83639c8239215dd750ac36c28ac98e25ba63b9c806d9d6c842ed10d887",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "ledger_audit_checks_check",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "succeeded",
+            "failure_kind",
+            "failed_sequence"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (NOT succeeded OR failure_kind IS NULL AND failed_sequence IS NULL)",
+          "delete_action": null,
+          "fingerprint": "5f10a1241958bdb2b22e40dea1692108320e4eb0d628c4274b41638e1578e948",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "ledger_audit_checks_check1",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "failed_sequence"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (failed_sequence > 0)",
+          "delete_action": null,
+          "fingerprint": "bac03c1ab22589aa2e5a2488735f6697f322b38daebfa93b8960909cda64edf9",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "ledger_audit_checks_failed_sequence_check",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "requested_by"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (requested_by IS NULL OR length(btrim(requested_by)) > 0)",
+          "delete_action": null,
+          "fingerprint": "abaa465bcf6bc2fc1d5c0dfb937b12e866ad77e2174547f01887cf264b35058e",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "ledger_audit_checks_requested_by_check",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "trigger_kind"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (trigger_kind = ANY (ARRAY['Scheduled'::text, 'NewJournals'::text, 'OnDemand'::text, 'PeriodChange'::text]))",
+          "delete_action": null,
+          "fingerprint": "bccfcb543475045c42e05fa2ad9932836efdeb40ce585b83cda066f5e9609027",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "ledger_audit_checks_trigger_kind_check",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "check_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "PRIMARY KEY (check_id)",
+          "delete_action": null,
+          "fingerprint": "bb1b30d0e8df2f779a82ae78542f5290c9557a0cf41bd6160a2a54c303d19ecd",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "ledger_audit_checks_pkey",
+          "no_inherit": true,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "primary_key",
+          "update_action": null,
+          "validated": true
+        }
+      ],
+      "definition": null,
+      "definition_hash": null,
+      "fingerprint": "729728824a253d135567ada2342cc6f0012bb3c8f122d9db11c306861eebfbc5",
+      "foreign_options": [],
+      "foreign_server": null,
+      "indexes": [
+        {
+          "comment": null,
+          "definition": "CREATE INDEX ix_ledger_audit_checks_latest ON ledger.ledger_audit_checks USING btree (started_at_utc DESC, check_id DESC)",
+          "expression": null,
+          "fingerprint": "6d6bc31a9033df117799f2e44b3337929ff719992e7dcae4c4711652c6c27283",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "started_at_utc",
+            "check_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "ix_ledger_audit_checks_latest",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": false,
+          "valid": true
+        },
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX ledger_audit_checks_pkey ON ledger.ledger_audit_checks USING btree (check_id)",
+          "expression": null,
+          "fingerprint": "8d9ea056d810c6666db9b1347879ca65af9cabba025d3bb46e80d8e067a32444",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "check_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "ledger_audit_checks_pkey",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": true,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        }
+      ],
+      "is_partition": false,
+      "kind": "table",
+      "name": "ledger_audit_checks",
+      "options": [],
+      "owner": "meridian",
+      "persistence": "permanent",
+      "policies": [],
+      "replica_identity": "default",
+      "rls_enabled": false,
+      "rls_forced": false,
+      "schema": "ledger",
+      "security_labels": [],
+      "sequence": null,
+      "triggers": [
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_ledger_audit_checks_immutable BEFORE DELETE OR UPDATE ON ledger.ledger_audit_checks FOR EACH ROW EXECUTE FUNCTION ledger.refuse_ledger_audit_check_rewrite()",
+          "definition_hash": "195c412b0a8cf2ba9cc6afccdaeefee3ccdb43ab48d00070a19c61ee6e629751",
+          "enabled": "origin",
+          "events": [
+            "delete",
+            "update"
+          ],
+          "fingerprint": "eb811e491742d5e14c0f7fd833c6154a6282ca4649faf1464408c503dfa3f830",
+          "function_schema": "ledger",
+          "function_signature": "refuse_ledger_audit_check_rewrite()",
+          "level": "row",
+          "name": "tr_ledger_audit_checks_immutable",
+          "relation": "ledger_audit_checks",
+          "schema": "ledger",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_ledger_audit_checks_no_truncate BEFORE TRUNCATE ON ledger.ledger_audit_checks FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_ledger_audit_check_rewrite()",
+          "definition_hash": "71128e823de956ee423764e37c10b4a01c2dd077c926716353d807b3bf163933",
+          "enabled": "origin",
+          "events": [
+            "truncate"
+          ],
+          "fingerprint": "5aa3063c12afd1ced22aee118a06dc43f259d86db2595a5c008bc6123a5722ec",
+          "function_schema": "ledger",
+          "function_signature": "refuse_ledger_audit_check_rewrite()",
+          "level": "statement",
+          "name": "tr_ledger_audit_checks_no_truncate",
+          "relation": "ledger_audit_checks",
+          "schema": "ledger",
+          "timing": "before"
+        }
+      ]
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "select"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "update"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "usage"
+        }
+      ],
+      "columns": [],
+      "comment": null,
+      "constraints": [],
+      "definition": null,
+      "definition_hash": null,
+      "fingerprint": "c89cf4e47500a7dd26cc7711516cc7261f14d24786cdddfb8193a5609b5020d0",
+      "foreign_options": [],
+      "foreign_server": null,
+      "indexes": [],
+      "is_partition": false,
+      "kind": "sequence",
+      "name": "ledger_audit_checks_check_id_seq",
+      "options": [],
+      "owner": "meridian",
+      "persistence": "permanent",
+      "policies": [],
+      "replica_identity": "nothing",
+      "rls_enabled": false,
+      "rls_forced": false,
+      "schema": "ledger",
+      "security_labels": [],
+      "sequence": {
+        "cache": 1,
+        "cycle": false,
+        "data_type": "bigint",
+        "increment": 1,
+        "maximum": 9223372036854775807,
+        "minimum": 1,
+        "start": 1
+      },
+      "triggers": []
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "delete"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "insert"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "references"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "select"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "trigger"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "truncate"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "update"
+        }
+      ],
+      "columns": [
+        {
+          "collation": null,
+          "comment": null,
           "data_type": "uuid",
           "default": null,
           "fingerprint": "5579831364c4a94f50e8f99c1c99547e2f8344c58e66919dd14356a0bd7b5f8a",
@@ -41458,6 +42179,14 @@
     },
     {
       "enabled": false,
+      "fingerprint": "a2a6e558fd681dbddedf5ad9a628270f9bcca1a803e742e4d1d463c322fa053c",
+      "forced": false,
+      "policies": [],
+      "relation": "ledger_audit_checks",
+      "schema": "ledger"
+    },
+    {
+      "enabled": false,
       "fingerprint": "5dbf514cba4ba08de0bd7c7b2869a07442da634101057df7e4681f75be2fd564",
       "forced": false,
       "policies": [],
@@ -41846,6 +42575,59 @@
       "is_partition": false,
       "kind": "sequence",
       "name": "journal_entries_global_sequence_seq",
+      "options": [],
+      "owner": "meridian",
+      "persistence": "permanent",
+      "policies": [],
+      "replica_identity": "nothing",
+      "rls_enabled": false,
+      "rls_forced": false,
+      "schema": "ledger",
+      "security_labels": [],
+      "sequence": {
+        "cache": 1,
+        "cycle": false,
+        "data_type": "bigint",
+        "increment": 1,
+        "maximum": 9223372036854775807,
+        "minimum": 1,
+        "start": 1
+      },
+      "triggers": []
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "select"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "update"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "usage"
+        }
+      ],
+      "columns": [],
+      "comment": null,
+      "constraints": [],
+      "definition": null,
+      "definition_hash": null,
+      "fingerprint": "c89cf4e47500a7dd26cc7711516cc7261f14d24786cdddfb8193a5609b5020d0",
+      "foreign_options": [],
+      "foreign_server": null,
+      "indexes": [],
+      "is_partition": false,
+      "kind": "sequence",
+      "name": "ledger_audit_checks_check_id_seq",
       "options": [],
       "owner": "meridian",
       "persistence": "permanent",
@@ -46081,6 +46863,22 @@
           "security_labels": [],
           "type_name": "jsonb",
           "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": "Decimals the disposal proceeds were rounded to; null means 2.",
+          "data_type": "smallint",
+          "default": null,
+          "fingerprint": "3582563cd6d4d55fd65fe14228fbef6b6501c8744eb9c193a8ff4251420e5387",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "proceeds_decimals",
+          "nullable": true,
+          "ordinal_position": 23,
+          "security_labels": [],
+          "type_name": "int2",
+          "type_schema": "pg_catalog"
         }
       ],
       "comment": null,
@@ -46241,6 +47039,27 @@
           "initially_deferred": false,
           "match_type": null,
           "name": "ck_atomic_tax_lot_batch_proceeds_allocation",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "proceeds_decimals",
+            "mutation_kind"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (proceeds_decimals IS NULL OR proceeds_decimals >= 0 AND proceeds_decimals <= 4 AND mutation_kind = 'Disposal'::text)",
+          "delete_action": null,
+          "fingerprint": "1cf614e049d6b6a4d9e8132bf4f629fbc2f71fa0e4ab2666c7a0db13d9fd1652",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "ck_atomic_tax_lot_batch_proceeds_decimals",
           "no_inherit": false,
           "referenced_columns": [],
           "referenced_schema": null,
@@ -46423,7 +47242,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "e2f6c0e8c7219f1d0294a35ce608c09d42b89c8b91d9898a9726bff27fa554ed",
+      "fingerprint": "47b04092b548170c8e0324a12ae522a4ff75da669b88f25795ca880b1cea53fa",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -60861,6 +61680,462 @@
           "level": "statement",
           "name": "trg_journal_legs_truncate_guard",
           "relation": "journal_legs",
+          "schema": "ledger",
+          "timing": "before"
+        }
+      ]
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "delete"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "insert"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "references"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "select"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "trigger"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "truncate"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "update"
+        }
+      ],
+      "columns": [
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "bigint",
+          "default": null,
+          "fingerprint": "9b515d04fbc48aa468871c27901cc11ac5b40d5247d10a8e8528e1a4b2f1f8fa",
+          "generated": null,
+          "generated_expression": null,
+          "identity": "always",
+          "name": "check_id",
+          "nullable": false,
+          "ordinal_position": 1,
+          "security_labels": [],
+          "type_name": "int8",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "c09db0f13ff61ab2db8d188d6622f8a6b36822353a29c3d73bcdf06f81ce8489",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "trigger_kind",
+          "nullable": false,
+          "ordinal_position": 2,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "0c290a166249b666c2f68a2c44f38806a0202169dbadfa2e2da671696dd4a14a",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "requested_by",
+          "nullable": true,
+          "ordinal_position": 3,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "timestamp with time zone",
+          "default": null,
+          "fingerprint": "193ab7ccd38a2c95ea11221f02071f3eed497d46106d9d5427ff4d82b7bd2b65",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "started_at_utc",
+          "nullable": false,
+          "ordinal_position": 4,
+          "security_labels": [],
+          "type_name": "timestamptz",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "timestamp with time zone",
+          "default": "now()",
+          "fingerprint": "65078b4913088423936e10e4e07a31200e37640b91165ab6a5ce8abeb3c45e15",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "completed_at_utc",
+          "nullable": false,
+          "ordinal_position": 5,
+          "security_labels": [],
+          "type_name": "timestamptz",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "boolean",
+          "default": null,
+          "fingerprint": "ec93847d8144b6fbcb15824ffa14620f31283bb9c78a5827e20935141e2aa798",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "succeeded",
+          "nullable": false,
+          "ordinal_position": 6,
+          "security_labels": [],
+          "type_name": "bool",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "bigint",
+          "default": null,
+          "fingerprint": "a589e0376715a499aedfa3390226c2fef14cb136619f19c650cb0b4b4ed2dd5e",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "chained_events",
+          "nullable": false,
+          "ordinal_position": 7,
+          "security_labels": [],
+          "type_name": "int8",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "c5b0152294e002dabc5453352fd276c7d7ad64e536e399ad248af45102ce2fa3",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "failure_kind",
+          "nullable": true,
+          "ordinal_position": 8,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "bigint",
+          "default": null,
+          "fingerprint": "9c79dc88c93ffc569368dff6d7ca54a9b49bcead17ccbdfa40a1bc6df5d38fd2",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "failed_sequence",
+          "nullable": true,
+          "ordinal_position": 9,
+          "security_labels": [],
+          "type_name": "int8",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "731bd95d245e71620d5af17fce16fc6f354244f799cc187c1a43d554068a55d5",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "detail",
+          "nullable": true,
+          "ordinal_position": 10,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        }
+      ],
+      "comment": "Append-only results of full ledger audit checks; the check that started last decides whether posting is blocked.",
+      "constraints": [
+        {
+          "columns": [
+            "chained_events"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (chained_events >= 0)",
+          "delete_action": null,
+          "fingerprint": "3b6a08fd9823e089f11d86d9447fc2ad0253dac2ecc6a44b5ff06f66d81d7339",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "ledger_audit_checks_chained_events_check",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "succeeded",
+            "detail"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (succeeded = (detail IS NULL))",
+          "delete_action": null,
+          "fingerprint": "a5541d83639c8239215dd750ac36c28ac98e25ba63b9c806d9d6c842ed10d887",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "ledger_audit_checks_check",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "succeeded",
+            "failure_kind",
+            "failed_sequence"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (NOT succeeded OR failure_kind IS NULL AND failed_sequence IS NULL)",
+          "delete_action": null,
+          "fingerprint": "5f10a1241958bdb2b22e40dea1692108320e4eb0d628c4274b41638e1578e948",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "ledger_audit_checks_check1",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "failed_sequence"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (failed_sequence > 0)",
+          "delete_action": null,
+          "fingerprint": "bac03c1ab22589aa2e5a2488735f6697f322b38daebfa93b8960909cda64edf9",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "ledger_audit_checks_failed_sequence_check",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "requested_by"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (requested_by IS NULL OR length(btrim(requested_by)) > 0)",
+          "delete_action": null,
+          "fingerprint": "abaa465bcf6bc2fc1d5c0dfb937b12e866ad77e2174547f01887cf264b35058e",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "ledger_audit_checks_requested_by_check",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "trigger_kind"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (trigger_kind = ANY (ARRAY['Scheduled'::text, 'NewJournals'::text, 'OnDemand'::text, 'PeriodChange'::text]))",
+          "delete_action": null,
+          "fingerprint": "bccfcb543475045c42e05fa2ad9932836efdeb40ce585b83cda066f5e9609027",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "ledger_audit_checks_trigger_kind_check",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "check_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "PRIMARY KEY (check_id)",
+          "delete_action": null,
+          "fingerprint": "bb1b30d0e8df2f779a82ae78542f5290c9557a0cf41bd6160a2a54c303d19ecd",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "ledger_audit_checks_pkey",
+          "no_inherit": true,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "primary_key",
+          "update_action": null,
+          "validated": true
+        }
+      ],
+      "definition": null,
+      "definition_hash": null,
+      "fingerprint": "729728824a253d135567ada2342cc6f0012bb3c8f122d9db11c306861eebfbc5",
+      "foreign_options": [],
+      "foreign_server": null,
+      "indexes": [
+        {
+          "comment": null,
+          "definition": "CREATE INDEX ix_ledger_audit_checks_latest ON ledger.ledger_audit_checks USING btree (started_at_utc DESC, check_id DESC)",
+          "expression": null,
+          "fingerprint": "6d6bc31a9033df117799f2e44b3337929ff719992e7dcae4c4711652c6c27283",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "started_at_utc",
+            "check_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "ix_ledger_audit_checks_latest",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": false,
+          "valid": true
+        },
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX ledger_audit_checks_pkey ON ledger.ledger_audit_checks USING btree (check_id)",
+          "expression": null,
+          "fingerprint": "8d9ea056d810c6666db9b1347879ca65af9cabba025d3bb46e80d8e067a32444",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "check_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "ledger_audit_checks_pkey",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": true,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        }
+      ],
+      "is_partition": false,
+      "kind": "table",
+      "name": "ledger_audit_checks",
+      "options": [],
+      "owner": "meridian",
+      "persistence": "permanent",
+      "policies": [],
+      "replica_identity": "default",
+      "rls_enabled": false,
+      "rls_forced": false,
+      "schema": "ledger",
+      "security_labels": [],
+      "sequence": null,
+      "triggers": [
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_ledger_audit_checks_immutable BEFORE DELETE OR UPDATE ON ledger.ledger_audit_checks FOR EACH ROW EXECUTE FUNCTION ledger.refuse_ledger_audit_check_rewrite()",
+          "definition_hash": "195c412b0a8cf2ba9cc6afccdaeefee3ccdb43ab48d00070a19c61ee6e629751",
+          "enabled": "origin",
+          "events": [
+            "delete",
+            "update"
+          ],
+          "fingerprint": "eb811e491742d5e14c0f7fd833c6154a6282ca4649faf1464408c503dfa3f830",
+          "function_schema": "ledger",
+          "function_signature": "refuse_ledger_audit_check_rewrite()",
+          "level": "row",
+          "name": "tr_ledger_audit_checks_immutable",
+          "relation": "ledger_audit_checks",
+          "schema": "ledger",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_ledger_audit_checks_no_truncate BEFORE TRUNCATE ON ledger.ledger_audit_checks FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_ledger_audit_check_rewrite()",
+          "definition_hash": "71128e823de956ee423764e37c10b4a01c2dd077c926716353d807b3bf163933",
+          "enabled": "origin",
+          "events": [
+            "truncate"
+          ],
+          "fingerprint": "5aa3063c12afd1ced22aee118a06dc43f259d86db2595a5c008bc6123a5722ec",
+          "function_schema": "ledger",
+          "function_signature": "refuse_ledger_audit_check_rewrite()",
+          "level": "statement",
+          "name": "tr_ledger_audit_checks_no_truncate",
+          "relation": "ledger_audit_checks",
           "schema": "ledger",
           "timing": "before"
         }
@@ -76207,6 +77482,41 @@
       "level": "statement",
       "name": "trg_journal_legs_truncate_guard",
       "relation": "journal_legs",
+      "schema": "ledger",
+      "timing": "before"
+    },
+    {
+      "comment": null,
+      "definition": "CREATE TRIGGER tr_ledger_audit_checks_immutable BEFORE DELETE OR UPDATE ON ledger.ledger_audit_checks FOR EACH ROW EXECUTE FUNCTION ledger.refuse_ledger_audit_check_rewrite()",
+      "definition_hash": "195c412b0a8cf2ba9cc6afccdaeefee3ccdb43ab48d00070a19c61ee6e629751",
+      "enabled": "origin",
+      "events": [
+        "delete",
+        "update"
+      ],
+      "fingerprint": "eb811e491742d5e14c0f7fd833c6154a6282ca4649faf1464408c503dfa3f830",
+      "function_schema": "ledger",
+      "function_signature": "refuse_ledger_audit_check_rewrite()",
+      "level": "row",
+      "name": "tr_ledger_audit_checks_immutable",
+      "relation": "ledger_audit_checks",
+      "schema": "ledger",
+      "timing": "before"
+    },
+    {
+      "comment": null,
+      "definition": "CREATE TRIGGER tr_ledger_audit_checks_no_truncate BEFORE TRUNCATE ON ledger.ledger_audit_checks FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_ledger_audit_check_rewrite()",
+      "definition_hash": "71128e823de956ee423764e37c10b4a01c2dd077c926716353d807b3bf163933",
+      "enabled": "origin",
+      "events": [
+        "truncate"
+      ],
+      "fingerprint": "5aa3063c12afd1ced22aee118a06dc43f259d86db2595a5c008bc6123a5722ec",
+      "function_schema": "ledger",
+      "function_signature": "refuse_ledger_audit_check_rewrite()",
+      "level": "statement",
+      "name": "tr_ledger_audit_checks_no_truncate",
+      "relation": "ledger_audit_checks",
       "schema": "ledger",
       "timing": "before"
     },

@@ -107,7 +107,8 @@ internal sealed class StorageFeatureRegistration : IServiceFeatureRegistration
         var assetOperationsOptions = CreateAssetOperationsOptions(configuration);
         var directLendingOptions = CreateDirectLendingOptions(configuration);
         var ledgerOptions = CreateLedgerOptions(configuration,
-            ProductionServiceRegistrationPolicy.IsProductionComposition(services));
+            ProductionServiceRegistrationPolicy.IsProductionComposition(services),
+            runsFullAuditChecks: options.EnableProcessWideHostedServices);
 
         services.TryAddSingleton<ISecurityValidationSnapshotStore, FileSecurityValidationSnapshotStore>();
         services.TryAddSingleton<FileBondExerciseNoticeStore>();
@@ -290,6 +291,12 @@ internal sealed class StorageFeatureRegistration : IServiceFeatureRegistration
                 () => sp.GetService<IIntercompanyAgreementPostingAuthority>());
             services.AddSingleton<PostgresLedgerJournalStore>();
             services.AddSingleton<ILedgerJournalStore>(sp => sp.GetRequiredService<PostgresLedgerJournalStore>());
+            services.AddSingleton<ILedgerAuditCheckStore>(sp => sp.GetRequiredService<PostgresLedgerJournalStore>());
+            services.TryAddSingleton(LedgerAuditCheckSchedule.Create(
+                configuration.GetInt32("MERIDIAN_LEDGER_AUDIT_CHECK_INTERVAL_HOURS", LedgerAuditCheckSchedule.DefaultIntervalHours),
+                configuration.GetInt32("MERIDIAN_LEDGER_AUDIT_CHECK_NEW_JOURNALS", LedgerAuditCheckSchedule.DefaultNewJournals)));
+            if (options.EnableProcessWideHostedServices)
+                services.AddHostedService<Meridian.Application.Accounting.LedgerAuditCheckWorker>();
             services.AddSingleton<Meridian.Contracts.Accounting.Lots.IBondCouponRecognitionStore>(sp => sp.GetRequiredService<PostgresLedgerJournalStore>());
             services.AddSingleton<IAutomatedPostingGrantStore>(sp => sp.GetRequiredService<PostgresLedgerJournalStore>());
             services.AddSingleton<IAtomicTaxLotJournalStore>(sp => sp.GetRequiredService<PostgresLedgerJournalStore>());
@@ -1004,7 +1011,8 @@ internal sealed class StorageFeatureRegistration : IServiceFeatureRegistration
             Schema = configuration.GetSchema(AssetOperationsStartup.SchemaVariable, AssetOperationsStartup.DefaultSchema)
         };
 
-    private static LedgerJournalStoreOptions CreateLedgerOptions(CompositionConfiguration configuration, bool requireGovernedProductionWrites)
+    private static LedgerJournalStoreOptions CreateLedgerOptions(
+        CompositionConfiguration configuration, bool requireGovernedProductionWrites, bool runsFullAuditChecks)
         => new()
         {
             ConnectionString = configuration.GetConnectionString(LedgerStartup.ConnectionStringVariable) ?? string.Empty,
@@ -1013,6 +1021,11 @@ internal sealed class StorageFeatureRegistration : IServiceFeatureRegistration
             EnablePeriodLocking = configuration.GetBoolean("MERIDIAN_LEDGER_ENABLE_PERIOD_LOCKING", true),
             RequireGovernedPostingCommand = requireGovernedProductionWrites,
             RequireExpectedVersion = requireGovernedProductionWrites,
+            // The shorter check relies on full checks, so only a graph that runs them uses it.
+            PostingAuditCheck = runsFullAuditChecks
+                && !string.Equals(configuration["MERIDIAN_LEDGER_POSTING_AUDIT_CHECK"]?.Trim(), nameof(LedgerPostingAuditCheck.WholeLedger), StringComparison.OrdinalIgnoreCase)
+                    ? LedgerPostingAuditCheck.NewestLink
+                    : LedgerPostingAuditCheck.WholeLedger,
             ChartEnforcement = LedgerChartEnforcement.Parse(configuration["MERIDIAN_LEDGER_CHART_ENFORCEMENT"])
         };
 

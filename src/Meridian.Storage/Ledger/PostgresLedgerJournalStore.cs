@@ -268,7 +268,7 @@ public sealed partial class PostgresLedgerJournalStore :
         await ValidateThreeWayFeeCorrectionOwnerAsync(connection, transaction, entry, ct).ConfigureAwait(false);
         entry = RetainPostingAuthorityDecision(transaction, entry, period);
         await ValidateAndRecordCouponRecognitionAsync(connection, transaction, entry, ct).ConfigureAwait(false);
-        var auditHead = await LockAndVerifyLedgerAuditAsync(connection, transaction, ct).ConfigureAwait(false);
+        var auditHead = await LockAndCheckLedgerAuditForPostingAsync(connection, transaction, ct).ConfigureAwait(false);
         await ValidatePostingDateNotHardClosedElsewhereAsync(connection, transaction, entry, period, ct).ConfigureAwait(false);
         await ValidateOpeningCutoverAsync(connection, transaction, entry, period, ct).ConfigureAwait(false);
         await ValidateAgreementReversalNotAlreadyPostedAsync(connection, transaction, entry, ct).ConfigureAwait(false);
@@ -732,7 +732,8 @@ public sealed partial class PostgresLedgerJournalStore :
                 await LockCloseSnapshotHistoryAsync(connection, transaction, current, ct).ConfigureAwait(false);
         }
 
-        var auditHead = await LockAndVerifyLedgerAuditAsync(connection, transaction, ct).ConfigureAwait(false);
+        var auditHead = await VerifyLedgerAuditForPeriodChangeAsync(connection, transaction,
+            closeEvent?.ClosedBy ?? period.MutationActor, ct).ConfigureAwait(false);
         if (requireClosedTemporaryAccounts)
         {
             if (current is { Status: "HardClosed" } && current.Version == expectedVersion + 1 && closeEvent is not null)

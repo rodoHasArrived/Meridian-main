@@ -53,6 +53,8 @@ classDiagram
     }
     class Meridian_Contracts_Ledger_IIntercompanySettlementStore["IIntercompanySettlementStore"] {
     }
+    class Meridian_Contracts_Ledger_ILedgerAuditCheckStore["ILedgerAuditCheckStore"] {
+    }
     class Meridian_Contracts_Ledger_ILedgerBookService["ILedgerBookService"] {
     }
     class Meridian_Contracts_Ledger_ILedgerEventAuditVerifier["ILedgerEventAuditVerifier"] {

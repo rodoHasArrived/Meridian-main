@@ -5,6 +5,7 @@ using Meridian.Application.DirectLending;
 using Meridian.Contracts.Tenancy;
 using Meridian.Core.Config;
 using Meridian.Storage;
+using Meridian.Storage.Ledger;
 using Meridian.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -25,6 +26,7 @@ public sealed class ProcessWideHostedServiceRegistrationTests
         "PolygonCorporateActionFetcher",
         "DirectLendingOutboxDispatcher",
         "DailyAccrualWorker",
+        "LedgerAuditCheckWorker",
         "ProjectionReconciliationHostedService",
         "ClusterCoordinatorService",
         "SplitBrainDetector"
@@ -117,6 +119,28 @@ public sealed class ProcessWideHostedServiceRegistrationTests
         workers.Should().Contain("ProjectionReconciliationHostedService");
     }
 
+    [Theory]
+    [InlineData(true, null, LedgerPostingAuditCheck.NewestLink)]
+    [InlineData(true, "wholeledger", LedgerPostingAuditCheck.WholeLedger)]
+    [InlineData(false, null, LedgerPostingAuditCheck.WholeLedger)]
+    public void ShorterPostingCheck_IsUsedOnlyWhereFullChecksRun(bool runsWorkers, string? configured, LedgerPostingAuditCheck expected)
+    {
+        using var environment = CompositionRegistrationTestEnvironment.Enable();
+        environment.Set("MERIDIAN_LEDGER_POSTING_AUDIT_CHECK", configured);
+        using var artifacts = TestArtifactDirectory.Create(nameof(ProcessWideHostedServiceRegistrationTests));
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddMarketDataServices(CompositionOptions.Default with
+        {
+            ConfigPath = WriteConfig(artifacts.RootPath),
+            EnableProcessWideHostedServices = runsWorkers
+        });
+
+        var options = services.Single(descriptor => descriptor.ServiceType == typeof(LedgerJournalStoreOptions)).ImplementationInstance;
+
+        options.Should().BeOfType<LedgerJournalStoreOptions>().Which.PostingAuditCheck.Should().Be(expected);
+    }
+
     private static async Task<HashSet<string>> ResolveHostedServiceNamesAsync(
         string configPath,
         bool enableProcessWideHostedServices,
@@ -188,6 +212,7 @@ public sealed class ProcessWideHostedServiceRegistrationTests
             AssetOperationsStartup.SchemaVariable,
             DirectLendingStartup.SchemaVariable,
             LedgerStartup.SchemaVariable,
+            "MERIDIAN_LEDGER_POSTING_AUDIT_CHECK",
             ScopedAccessSchemaVariable
         ];
 
