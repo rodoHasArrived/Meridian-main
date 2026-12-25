@@ -413,6 +413,12 @@
       "rule_id": "migration-drop-object",
       "reason": "Requires human schema/storage review. Functional, row-preserving index replacement following V_ledger_066: drops only ux_ledger_books_fund_node_basis and ux_ledger_books_consolidation_name and recreates both in the same migration transaction with one more excluded policy pair, consolidation-v5/w10-v5. Ordinary source/entity and Fund/Primary books keep their per-fund/node/basis uniqueness, and every existing row satisfies both new predicates. No table, column, book, journal, overlay or receipt is removed or rewritten; a failed creation rolls back the drop. PostgreSQL regression coverage: ConsolidationBookCreationTests.PartialUniqueIndexPermitsOnlyExactFundPrimaryConsolidationPolicyPairs. This exact path/rule exception is technical review, not a claim of independent human approval.",
       "review_after": "2027-06-24"
+    },
+    {
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_096__ledger_audit_checks.sql",
+      "rule_id": "migration-truncate",
+      "reason": "Authorized by the repository owner on 2026-12-25. The lexical TRUNCATE match declares only a BEFORE TRUNCATE rejection trigger protecting the new, append-only ledger audit check results. The migration executes no TRUNCATE command and removes no table, column, row or retained fact. Emptying the table would erase a failed check and unblock posting. PostgreSQL regression coverage (LedgerEventAuditPostgresTests.CheckResults_CannotBeRewritten) attempts update, delete and truncate and verifies refusal. Preserve this rejection trigger and the UPDATE/DELETE protection.",
+      "review_after": "2027-06-25"
     }
   ],
   "removed_migrations": [

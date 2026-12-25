@@ -2,11 +2,40 @@
 
 # `ledger-contracts` data objects - page 9 of 10
 
-Objects 641-720 of 740. References crossing pages remain available in the dependency manifest.
+Objects 641-720 of 743. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_PostedJournalRuleLineageDto["PostedJournalRuleLineageDto"] {
+        +PostedJournalRuleComparisonDto CurrentComparison
+        +string? CurrentRuleVersion
+        +PostingRuleEvidenceDto? Evidence
+        +Guid JournalEntryId
+        +Guid LedgerBookId
+        +Guid PeriodId
+        +DateTimeOffset PostedAtUtc
+        +PostingRuleDto? Rule
+        +string? RuleConfigurationVersion
+        +string? RuleId
+        +string? RuleVersion
+        +PostedJournalRuleLineageStateDto State
+    }
+    class Meridian_Contracts_Ledger_PostedJournalRuleLineageStateDto["PostedJournalRuleLineageStateDto"] {
+    }
+    class Meridian_Contracts_Ledger_PostedLedgerJournalEntryResultDto["PostedLedgerJournalEntryResultDto"] {
+        +AccountingBasisKindDto AccountingBasis
+        +Guid AggregateId
+        +Guid? CommandId
+        +Guid? CorrelationId
+        +long? GlobalSequence
+        +string? IdempotencyKey
+        +Guid JournalEntryId
+        +Guid LedgerBookId
+        +Guid PeriodId
+        +DateTimeOffset? PostedAtUtc
+        +Guid? SourceEventId
+    }
     class Meridian_Contracts_Ledger_PostedPeriodComparisonDto["PostedPeriodComparisonDto"] {
         +AccountingBasisKindDto AccountingBasis
         +string AccountingPolicyId
@@ -789,30 +818,12 @@ classDiagram
         +string RequestedBy
         +string RestatementId
     }
-    class Meridian_Contracts_Ledger_RetainBookFxSettlementSetRequestDto["RetainBookFxSettlementSetRequestDto"] {
-        +Guid CashBookId
-        +decimal CashRelievedBasis
-        +BookFxSettlementJournalDto CashSettlement
-        +string EvidenceReference
-        +string FinancialAccountId
-        +Guid GaapBookId
-        +decimal GaapCostBasis
-        +BookFxSettlementJournalDto GaapSettlement
-        +BookFxSettlementJournalDto GaapTrade
-        +decimal GrossProceeds
-        +Guid RateSetId
-        +int RateSetRevision
-    }
-    class Meridian_Contracts_Ledger_RetainPrivateCapitalCallRequest["RetainPrivateCapitalCallRequest"] {
-        +string ExpectedPlanHash
-        +PreviewPrivateCapitalCallRequest Preview
-    }
-    class Meridian_Contracts_Ledger_RetryIntercompanyProposalRequest["RetryIntercompanyProposalRequest"] {
-        +string Reason
-        +Guid RequestId
-    }
+    Meridian_Contracts_Ledger_PostedJournalRuleLineageDto --> Meridian_Contracts_Ledger_PostedJournalRuleLineageStateDto
+    Meridian_Contracts_Ledger_PostedJournalRuleLineageDto --> Meridian_Contracts_Ledger_PostingRuleDto
+    Meridian_Contracts_Ledger_PostedJournalRuleLineageDto --> Meridian_Contracts_Ledger_PostingRuleEvidenceDto
     Meridian_Contracts_Ledger_PostedPeriodComparisonDto --> Meridian_Contracts_Ledger_PostedPeriodComparisonLineDto
     Meridian_Contracts_Ledger_PostedPeriodComparisonDto --> Meridian_Contracts_Ledger_PostedPeriodComparisonRangeDto
+    Meridian_Contracts_Ledger_PostedPostingRuleJournalCandidateResultDto --> Meridian_Contracts_Ledger_PostedLedgerJournalEntryResultDto
     Meridian_Contracts_Ledger_PostedPostingRuleJournalCandidateResultDto --> Meridian_Contracts_Ledger_PostingRuleJournalCandidateResultDto
     Meridian_Contracts_Ledger_PostingRuleEvidenceDto --> Meridian_Contracts_Ledger_PostingRuleActivationStandingDto
     Meridian_Contracts_Ledger_PostingRuleEvidenceDto --> Meridian_Contracts_Ledger_PostingRuleDto
@@ -869,5 +880,4 @@ classDiagram
     Meridian_Contracts_Ledger_PrivateCapitalWorkbenchDto --> Meridian_Contracts_Ledger_PrivateCapitalScopeDto
     Meridian_Contracts_Ledger_ReportExportArtifactDto --> Meridian_Contracts_Ledger_ReportDimensionScopeDto
     Meridian_Contracts_Ledger_ReportExportArtifactManifestDto --> Meridian_Contracts_Ledger_ReportDimensionScopeDto
-    Meridian_Contracts_Ledger_RetainPrivateCapitalCallRequest --> Meridian_Contracts_Ledger_PreviewPrivateCapitalCallRequest
 ```

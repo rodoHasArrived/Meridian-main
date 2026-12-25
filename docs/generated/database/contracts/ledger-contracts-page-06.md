@@ -2,11 +2,21 @@
 
 # `ledger-contracts` data objects - page 6 of 10
 
-Objects 401-480 of 740. References crossing pages remain available in the dependency manifest.
+Objects 401-480 of 743. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_IntercompanyAccrualPrincipalEvidenceDto["IntercompanyAccrualPrincipalEvidenceDto"] {
+        +IReadOnlyList~IntercompanyAccrualPrincipalMovementDto~ Movements
+        +int OpeningJournalCount
+        +string OpeningJournalDigest
+        +decimal OpeningPrincipal
+        +IReadOnlyList~string~ PayableAccountNodeIds
+        +Guid PrincipalArrangementId
+        +IReadOnlyList~string~ ReceivableAccountNodeIds
+        +IntercompanyAccountRoleDto Role
+    }
     class Meridian_Contracts_Ledger_IntercompanyAccrualPrincipalMovementDto["IntercompanyAccrualPrincipalMovementDto"] {
         +DateOnly EffectiveDate
         +Guid JournalEntryId
@@ -528,17 +538,13 @@ classDiagram
         +string SourceKind
         +string Version
     }
-    class Meridian_Contracts_Ledger_IntercompanyOverviewAccrualSchedulesSectionDto["IntercompanyOverviewAccrualSchedulesSectionDto"] {
-        +IReadOnlyList~IntercompanyAccrualScheduleDto~ Items
-        +IntercompanyOverviewSectionStatusDto Status
-    }
+    Meridian_Contracts_Ledger_IntercompanyAccrualPrincipalEvidenceDto --> Meridian_Contracts_Ledger_IntercompanyAccrualPrincipalMovementDto
     Meridian_Contracts_Ledger_IntercompanyAccrualScheduleDto --> Meridian_Contracts_Ledger_IntercompanyAccrualScheduleEventDto
     Meridian_Contracts_Ledger_IntercompanyAccrualScheduleDto --> Meridian_Contracts_Ledger_IntercompanyAccrualScheduleKindDto
     Meridian_Contracts_Ledger_IntercompanyAccrualScheduleDto --> Meridian_Contracts_Ledger_IntercompanyAccrualScheduleStatusDto
     Meridian_Contracts_Ledger_IntercompanyAccrualScheduleEventDto --> Meridian_Contracts_Ledger_IntercompanyAccrualScheduleActionDto
     Meridian_Contracts_Ledger_IntercompanyAccrualScheduleRunDto --> Meridian_Contracts_Ledger_IntercompanyAccrualScheduleWindowDto
     Meridian_Contracts_Ledger_IntercompanyAccrualScheduleWindowDto --> Meridian_Contracts_Ledger_IntercompanyAccrualScheduleOutcomeDto
-    Meridian_Contracts_Ledger_IntercompanyAgreementOverviewBookDto --> Meridian_Contracts_Ledger_IntercompanyOverviewAccrualSchedulesSectionDto
     Meridian_Contracts_Ledger_IntercompanyAgreementOverviewDto --> Meridian_Contracts_Ledger_IntercompanyAgreementOverviewBookDto
     Meridian_Contracts_Ledger_IntercompanyAgreementOverviewDto --> Meridian_Contracts_Ledger_IntercompanyAgreementOverviewHeaderDto
     Meridian_Contracts_Ledger_IntercompanyAgreementProposalChangesDto --> Meridian_Contracts_Ledger_IntercompanyAgreementFieldChangeDto
@@ -578,5 +584,4 @@ classDiagram
     Meridian_Contracts_Ledger_IntercompanyObligationMonitorDto --> Meridian_Contracts_Ledger_IntercompanyBalanceScheduleDto
     Meridian_Contracts_Ledger_IntercompanyObligationMonitorDto --> Meridian_Contracts_Ledger_IntercompanyObligationFindingDto
     Meridian_Contracts_Ledger_IntercompanyObligationMonitorDto --> Meridian_Contracts_Ledger_IntercompanyObligationSourceVersionDto
-    Meridian_Contracts_Ledger_IntercompanyOverviewAccrualSchedulesSectionDto --> Meridian_Contracts_Ledger_IntercompanyAccrualScheduleDto
 ```

@@ -14626,6 +14626,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.ILedgerAuditCheckStore"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.ILedgerBookService"
     },
     {
@@ -15545,6 +15551,18 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.LedgerAgreementDimensions"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckResult"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckTrigger"
     },
     {
       "kind": "contract-set-member",
@@ -38566,6 +38584,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.ILedgerAuditCheckStore"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.ILedgerBookService"
     },
     {
@@ -39485,6 +39509,18 @@
       "label": "",
       "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.LedgerAgreementDimensions"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckResult"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckTrigger"
     },
     {
       "kind": "contract-set-member",
@@ -61259,6 +61295,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Ledger.LedgerAdjustmentApprovalMetadataDto",
       "target": "contract:Meridian.Contracts.Ledger.LedgerAdjustmentApprovalStatusDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckResult",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckTrigger"
     },
     {
       "kind": "contract-reference",
@@ -83728,6 +83770,60 @@
       "target": "database:ledger.journal_entries"
     },
     {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ledger_audit_checks_chained_events_check on ledger.ledger_audit_checks",
+      "target": "database:ledger.ledger_audit_checks.chained_events"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ledger_audit_checks_check on ledger.ledger_audit_checks",
+      "target": "database:ledger.ledger_audit_checks.detail"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ledger_audit_checks_check on ledger.ledger_audit_checks",
+      "target": "database:ledger.ledger_audit_checks.succeeded"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ledger_audit_checks_check1 on ledger.ledger_audit_checks",
+      "target": "database:ledger.ledger_audit_checks.failed_sequence"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ledger_audit_checks_check1 on ledger.ledger_audit_checks",
+      "target": "database:ledger.ledger_audit_checks.failure_kind"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ledger_audit_checks_check1 on ledger.ledger_audit_checks",
+      "target": "database:ledger.ledger_audit_checks.succeeded"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ledger_audit_checks_failed_sequence_check on ledger.ledger_audit_checks",
+      "target": "database:ledger.ledger_audit_checks.failed_sequence"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ledger_audit_checks_requested_by_check on ledger.ledger_audit_checks",
+      "target": "database:ledger.ledger_audit_checks.requested_by"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ledger_audit_checks_trigger_kind_check on ledger.ledger_audit_checks",
+      "target": "database:ledger.ledger_audit_checks.trigger_kind"
+    },
+    {
       "constraint": "ledger_balance_checkpoint_rows_checkpoint_id_fkey",
       "kind": "foreign-key",
       "label": "checkpoint_id",
@@ -90584,6 +90680,18 @@
       "label": "",
       "source": "schema:ledger",
       "target": "database:ledger.journal_legs"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:ledger",
+      "target": "database:ledger.ledger_audit_checks"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:ledger",
+      "target": "database:ledger.ledger_audit_checks_check_id_seq"
     },
     {
       "kind": "contains",
@@ -106635,6 +106743,12 @@
     },
     {
       "classification": "service_contract",
+      "id": "contract:Meridian.Contracts.Ledger.ILedgerAuditCheckStore",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.ILedgerAuditCheckStore"
+    },
+    {
+      "classification": "service_contract",
       "id": "contract:Meridian.Contracts.Ledger.ILedgerBookService",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.ILedgerBookService"
@@ -107556,6 +107670,18 @@
       "id": "contract:Meridian.Contracts.Ledger.LedgerAgreementDimensions",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.LedgerAgreementDimensions"
+    },
+    {
+      "classification": "result",
+      "id": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckResult",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.LedgerAuditCheckResult"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckTrigger",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.LedgerAuditCheckTrigger"
     },
     {
       "classification": "dto",
@@ -128520,6 +128646,83 @@
       "id": "database:ledger.journal_legs.transaction_debit",
       "kind": "database-object",
       "label": "ledger.journal_legs.transaction_debit"
+    },
+    {
+      "id": "database:ledger.ledger_audit_checks",
+      "kind": "database-table",
+      "label": "ledger.ledger_audit_checks",
+      "schema": "ledger"
+    },
+    {
+      "id": "database:ledger.ledger_audit_checks.chained_events",
+      "kind": "database-object",
+      "label": "ledger.ledger_audit_checks.chained_events"
+    },
+    {
+      "id": "database:ledger.ledger_audit_checks.detail",
+      "kind": "database-object",
+      "label": "ledger.ledger_audit_checks.detail"
+    },
+    {
+      "id": "database:ledger.ledger_audit_checks.failed_sequence",
+      "kind": "database-object",
+      "label": "ledger.ledger_audit_checks.failed_sequence"
+    },
+    {
+      "id": "database:ledger.ledger_audit_checks.failure_kind",
+      "kind": "database-object",
+      "label": "ledger.ledger_audit_checks.failure_kind"
+    },
+    {
+      "id": "database:ledger.ledger_audit_checks.requested_by",
+      "kind": "database-object",
+      "label": "ledger.ledger_audit_checks.requested_by"
+    },
+    {
+      "id": "database:ledger.ledger_audit_checks.succeeded",
+      "kind": "database-object",
+      "label": "ledger.ledger_audit_checks.succeeded"
+    },
+    {
+      "id": "database:ledger.ledger_audit_checks.trigger_kind",
+      "kind": "database-object",
+      "label": "ledger.ledger_audit_checks.trigger_kind"
+    },
+    {
+      "id": "database:ledger.ledger_audit_checks_chained_events_check on ledger.ledger_audit_checks",
+      "kind": "database-object",
+      "label": "ledger.ledger_audit_checks_chained_events_check on ledger.ledger_audit_checks"
+    },
+    {
+      "id": "database:ledger.ledger_audit_checks_check on ledger.ledger_audit_checks",
+      "kind": "database-object",
+      "label": "ledger.ledger_audit_checks_check on ledger.ledger_audit_checks"
+    },
+    {
+      "id": "database:ledger.ledger_audit_checks_check1 on ledger.ledger_audit_checks",
+      "kind": "database-object",
+      "label": "ledger.ledger_audit_checks_check1 on ledger.ledger_audit_checks"
+    },
+    {
+      "id": "database:ledger.ledger_audit_checks_check_id_seq",
+      "kind": "database-sequence",
+      "label": "ledger.ledger_audit_checks_check_id_seq",
+      "schema": "ledger"
+    },
+    {
+      "id": "database:ledger.ledger_audit_checks_failed_sequence_check on ledger.ledger_audit_checks",
+      "kind": "database-object",
+      "label": "ledger.ledger_audit_checks_failed_sequence_check on ledger.ledger_audit_checks"
+    },
+    {
+      "id": "database:ledger.ledger_audit_checks_requested_by_check on ledger.ledger_audit_checks",
+      "kind": "database-object",
+      "label": "ledger.ledger_audit_checks_requested_by_check on ledger.ledger_audit_checks"
+    },
+    {
+      "id": "database:ledger.ledger_audit_checks_trigger_kind_check on ledger.ledger_audit_checks",
+      "kind": "database-object",
+      "label": "ledger.ledger_audit_checks_trigger_kind_check on ledger.ledger_audit_checks"
     },
     {
       "id": "database:ledger.ledger_balance_checkpoint_rows",

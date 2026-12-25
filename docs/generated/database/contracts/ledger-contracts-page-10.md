@@ -2,11 +2,33 @@
 
 # `ledger-contracts` data objects - page 10 of 10
 
-Objects 721-740 of 740. References crossing pages remain available in the dependency manifest.
+Objects 721-743 of 743. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_RetainBookFxSettlementSetRequestDto["RetainBookFxSettlementSetRequestDto"] {
+        +Guid CashBookId
+        +decimal CashRelievedBasis
+        +BookFxSettlementJournalDto CashSettlement
+        +string EvidenceReference
+        +string FinancialAccountId
+        +Guid GaapBookId
+        +decimal GaapCostBasis
+        +BookFxSettlementJournalDto GaapSettlement
+        +BookFxSettlementJournalDto GaapTrade
+        +decimal GrossProceeds
+        +Guid RateSetId
+        +int RateSetRevision
+    }
+    class Meridian_Contracts_Ledger_RetainPrivateCapitalCallRequest["RetainPrivateCapitalCallRequest"] {
+        +string ExpectedPlanHash
+        +PreviewPrivateCapitalCallRequest Preview
+    }
+    class Meridian_Contracts_Ledger_RetryIntercompanyProposalRequest["RetryIntercompanyProposalRequest"] {
+        +string Reason
+        +Guid RequestId
+    }
     class Meridian_Contracts_Ledger_ReviewCloseEvidenceRequestDto["ReviewCloseEvidenceRequestDto"] {
         +OperationsActionOriginDto ActionOrigin
         +string Actor

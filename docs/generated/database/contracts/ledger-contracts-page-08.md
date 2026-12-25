@@ -2,11 +2,41 @@
 
 # `ledger-contracts` data objects - page 8 of 10
 
-Objects 561-640 of 740. References crossing pages remain available in the dependency manifest.
+Objects 561-640 of 743. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_LedgerBookRolloutAssessmentRequest["LedgerBookRolloutAssessmentRequest"] {
+        +AccountingBasisKindDto? AccountingBasis
+        +string? FundProfileId
+        +Guid? FundStructureNodeId
+        +FundStructureNodeKindDto? FundStructureNodeKind
+        +IReadOnlyList~LedgerBookRequiredScopeDto~ RequiredScopes
+    }
+    class Meridian_Contracts_Ledger_LedgerBookRolloutBookStatusDto["LedgerBookRolloutBookStatusDto"] {
+        +AccountingBasisKindDto AccountingBasis
+        +string AccountingPolicyId
+        +string AccountingPolicyVersion
+        +DateOnly? FirstPeriodStart
+        +string FundProfileId
+        +Guid FundStructureNodeId
+        +FundStructureNodeKindDto FundStructureNodeKind
+        +int HardClosedPeriodCount
+        +DateOnly? LastPeriodEnd
+        +Guid LedgerBookId
+        +int OpenPeriodCount
+        +int PeriodCount
+    }
+    class Meridian_Contracts_Ledger_LedgerBookRolloutIssueDto["LedgerBookRolloutIssueDto"] {
+        +AccountingBasisKindDto? AccountingBasis
+        +string Code
+        +Guid? FundStructureNodeId
+        +Guid? LedgerBookId
+        +string Message
+        +string? Scope
+        +LedgerBookRolloutIssueSeverityDto Severity
+    }
     class Meridian_Contracts_Ledger_LedgerBookRolloutIssueSeverityDto["LedgerBookRolloutIssueSeverityDto"] {
     }
     class Meridian_Contracts_Ledger_LedgerBookSetupCandidateDto["LedgerBookSetupCandidateDto"] {
@@ -654,35 +684,7 @@ classDiagram
     }
     class Meridian_Contracts_Ledger_PostedJournalRuleComparisonDto["PostedJournalRuleComparisonDto"] {
     }
-    class Meridian_Contracts_Ledger_PostedJournalRuleLineageDto["PostedJournalRuleLineageDto"] {
-        +PostedJournalRuleComparisonDto CurrentComparison
-        +string? CurrentRuleVersion
-        +PostingRuleEvidenceDto? Evidence
-        +Guid JournalEntryId
-        +Guid LedgerBookId
-        +Guid PeriodId
-        +DateTimeOffset PostedAtUtc
-        +PostingRuleDto? Rule
-        +string? RuleConfigurationVersion
-        +string? RuleId
-        +string? RuleVersion
-        +PostedJournalRuleLineageStateDto State
-    }
-    class Meridian_Contracts_Ledger_PostedJournalRuleLineageStateDto["PostedJournalRuleLineageStateDto"] {
-    }
-    class Meridian_Contracts_Ledger_PostedLedgerJournalEntryResultDto["PostedLedgerJournalEntryResultDto"] {
-        +AccountingBasisKindDto AccountingBasis
-        +Guid AggregateId
-        +Guid? CommandId
-        +Guid? CorrelationId
-        +long? GlobalSequence
-        +string? IdempotencyKey
-        +Guid JournalEntryId
-        +Guid LedgerBookId
-        +Guid PeriodId
-        +DateTimeOffset? PostedAtUtc
-        +Guid? SourceEventId
-    }
+    Meridian_Contracts_Ledger_LedgerBookRolloutIssueDto --> Meridian_Contracts_Ledger_LedgerBookRolloutIssueSeverityDto
     Meridian_Contracts_Ledger_LedgerCrossPeriodPnlReportDto --> Meridian_Contracts_Ledger_LedgerPeriodPnlSummaryDto
     Meridian_Contracts_Ledger_LedgerCrossPeriodTrialBalanceLineDto --> Meridian_Contracts_Ledger_LedgerDimensionSetDto
     Meridian_Contracts_Ledger_LedgerCrossPeriodTrialBalanceReportDto --> Meridian_Contracts_Ledger_LedgerCrossPeriodTrialBalanceLineDto
@@ -748,6 +750,4 @@ classDiagram
     Meridian_Contracts_Ledger_PostedBalanceExplanationDto --> Meridian_Contracts_Ledger_PostedComparisonMeasureDto
     Meridian_Contracts_Ledger_PostedBalanceExplanationEntryDto --> Meridian_Contracts_Ledger_LedgerPostingKindDto
     Meridian_Contracts_Ledger_PostedBalanceExplanationEntryDto --> Meridian_Contracts_Ledger_PostedBalanceExplanationEvidenceDto
-    Meridian_Contracts_Ledger_PostedJournalRuleLineageDto --> Meridian_Contracts_Ledger_PostedJournalRuleComparisonDto
-    Meridian_Contracts_Ledger_PostedJournalRuleLineageDto --> Meridian_Contracts_Ledger_PostedJournalRuleLineageStateDto
 ```
