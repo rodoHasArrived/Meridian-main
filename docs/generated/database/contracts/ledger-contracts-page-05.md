@@ -2,7 +2,7 @@
 
 # `ledger-contracts` data objects - page 5 of 10
 
-Objects 321-400 of 740. References crossing pages remain available in the dependency manifest.
+Objects 321-400 of 749. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -448,6 +448,10 @@ classDiagram
         +string DocumentId
         +string EvidenceLink
     }
+    class Meridian_Contracts_Ledger_InspectLedgerFileRequestDto["InspectLedgerFileRequestDto"] {
+        +string ContentBase64
+        +string? Delimiter
+    }
     class Meridian_Contracts_Ledger_IntercompanyAccountBindingDto["IntercompanyAccountBindingDto"] {
         +string AccountName
         +string AccountPath
@@ -490,16 +494,6 @@ classDiagram
     }
     class Meridian_Contracts_Ledger_IntercompanyAccrualJsonContext["IntercompanyAccrualJsonContext"] {
     }
-    class Meridian_Contracts_Ledger_IntercompanyAccrualPrincipalEvidenceDto["IntercompanyAccrualPrincipalEvidenceDto"] {
-        +IReadOnlyList~IntercompanyAccrualPrincipalMovementDto~ Movements
-        +int OpeningJournalCount
-        +string OpeningJournalDigest
-        +decimal OpeningPrincipal
-        +IReadOnlyList~string~ PayableAccountNodeIds
-        +Guid PrincipalArrangementId
-        +IReadOnlyList~string~ ReceivableAccountNodeIds
-        +IntercompanyAccountRoleDto Role
-    }
     Meridian_Contracts_Ledger_DepreciationPreviewDto --> Meridian_Contracts_Ledger_DepreciationPreviewRunDto
     Meridian_Contracts_Ledger_DepreciationPreviewRunDto --> Meridian_Contracts_Ledger_DepreciationPreviewAssetDto
     Meridian_Contracts_Ledger_ExternalGlExportPackageDto --> Meridian_Contracts_Ledger_ExternalGlExportCertificationDto
@@ -522,9 +516,6 @@ classDiagram
     Meridian_Contracts_Ledger_FundFeeWorkbenchDto --> Meridian_Contracts_Ledger_FundFeeRunDto
     Meridian_Contracts_Ledger_FundFeeWorkbenchDto --> Meridian_Contracts_Ledger_FundFeeScheduleDto
     Meridian_Contracts_Ledger_IntercompanyAccountBindingDto --> Meridian_Contracts_Ledger_IntercompanyAccountRoleDto
-    Meridian_Contracts_Ledger_IntercompanyAccrualCompoundingEvidenceDto --> Meridian_Contracts_Ledger_IntercompanyAccrualPrincipalEvidenceDto
     Meridian_Contracts_Ledger_IntercompanyAccrualEvidenceDto --> Meridian_Contracts_Ledger_IntercompanyAccountRoleDto
     Meridian_Contracts_Ledger_IntercompanyAccrualEvidenceDto --> Meridian_Contracts_Ledger_IntercompanyAccrualCompoundingEvidenceDto
-    Meridian_Contracts_Ledger_IntercompanyAccrualEvidenceDto --> Meridian_Contracts_Ledger_IntercompanyAccrualPrincipalEvidenceDto
-    Meridian_Contracts_Ledger_IntercompanyAccrualPrincipalEvidenceDto --> Meridian_Contracts_Ledger_IntercompanyAccountRoleDto
 ```
