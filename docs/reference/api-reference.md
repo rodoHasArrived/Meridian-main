@@ -1114,6 +1114,33 @@ recording require `ManageDirectLending`. Malformed request bodies return `400`.
 | GET | `/api/banking/transactions` | Bank transaction records, optionally filtered by `entityId` |
 | POST | `/api/dev/seed/bank-transactions` | Seed synthetic bank transactions; mapped only in Development and Test hosts, requires `AdminMaintenance` |
 
+### Bank transfers (`/api/plaid/transfers/*`)
+
+Every route requires `ManageDirectLending`. The three payment routes take a required `entityId`
+query parameter and return `404` for a payment of another entity. All four return `404` for a payment
+that does not record the caller's tenant and company. The payment routes never submit a transfer.
+See [Plaid Provider Operations](../operators/plaid-provider-operations.md#following-a-transfer).
+
+| Method | Route | Description |
+|--------|-------|-------------|
+| POST | `/api/plaid/transfers/sandbox` | Create a transfer for an approved payment; off by default |
+| GET | `/api/plaid/transfers/{pendingPaymentId}` | Retained transfer state and history |
+| POST | `/api/plaid/transfers/{pendingPaymentId}/status` | Read the status from Plaid and retain it |
+| POST | `/api/plaid/transfers/{pendingPaymentId}/resolution` | Record what an operator found about an uncertain transfer |
+
+### External liabilities (`/api/fund-accounts/external-liabilities`)
+
+Every route requires `ManageDirectLending` or `AdminMaintenance` and a required `fundProfileId` query
+parameter naming a fund of the caller's tenant and company. Amounts and rates are JSON strings;
+`null` means unknown. See
+[External Liability Observation](../domain/external-liability-observation.md).
+
+| Method | Route | Description |
+|--------|-------|-------------|
+| POST | `/api/fund-accounts/external-liabilities` | Record or correct an observation (`201`) |
+| GET | `/api/fund-accounts/external-liabilities` | Current observation per facility, with history |
+| GET | `/api/fund-accounts/external-liabilities/totals` | Principal per currency beside broker margin; never added or converted |
+
 ### Money market funds (`/api/security-master/money-market-funds/*`)
 
 Reads (including `POST .../search`) require `ViewSecurityMaster` or `ModifySecurityMaster`;
