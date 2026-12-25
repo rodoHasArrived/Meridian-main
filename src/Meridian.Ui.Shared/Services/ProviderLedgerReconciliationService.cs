@@ -490,9 +490,9 @@ public sealed partial class ProviderLedgerReconciliationService
                 .ConfigureAwait(false);
         IReadOnlyList<BankStatementLineDto> bankStatementLines = asOfDate is null
             ? []
-            : BankStatementClosingBalanceAuthority.ForStatementDate(await _fundAccountService
-                .GetBankStatementLinesAsync(accountId, ct: ct)
-                .ConfigureAwait(false), asOfDate.Value).ToArray();
+            : await _fundAccountService
+                .GetBankStatementLinesForStatementDateAsync(accountId, asOfDate.Value, ct)
+                .ConfigureAwait(false);
         var shadowBookComparison = BuildShadowBookComparison(
             accountId,
             createdAt,

@@ -949,8 +949,16 @@ public sealed partial class PostgresFundAccountStore : IFundAccountStore, IFinan
         return CustodianHoldingSnapshotSelector.Select(accountId, asOf, knownAt, batches, lines);
     }
 
-    public async Task<IReadOnlyList<BankStatementLineDto>> GetBankStatementLinesAsync(
+    public Task<IReadOnlyList<BankStatementLineDto>> GetBankStatementLinesAsync(
         Guid accountId, DateOnly? fromDate, DateOnly? toDate, CancellationToken ct = default)
+        => ReadBankStatementLinesAsync(accountId, fromDate, toDate, statementDate: null, ct);
+
+    public Task<IReadOnlyList<BankStatementLineDto>> GetBankStatementLinesForStatementDateAsync(
+        Guid accountId, DateOnly statementDate, CancellationToken ct = default)
+        => ReadBankStatementLinesAsync(accountId, fromDate: null, toDate: null, statementDate, ct);
+
+    private async Task<IReadOnlyList<BankStatementLineDto>> ReadBankStatementLinesAsync(
+        Guid accountId, DateOnly? fromDate, DateOnly? toDate, DateOnly? statementDate, CancellationToken ct)
     {
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await RequireAccountOwnerAsync(connection, transaction: null, accountId, ct).ConfigureAwait(false);
@@ -974,6 +982,11 @@ public sealed partial class PostgresFundAccountStore : IFundAccountStore, IFinan
         {
             sb.AppendLine("  AND l.statement_date <= @to_date");
             cmd.Parameters.AddWithValue("to_date", toDate.Value);
+        }
+        if (statementDate.HasValue)
+        {
+            sb.AppendLine("  AND b.statement_date = @header_date");
+            cmd.Parameters.AddWithValue("header_date", statementDate.Value);
         }
         sb.AppendLine("  ORDER BY l.statement_date DESC, b.statement_date DESC, b.statement_revision DESC, l.line_sequence");
         cmd.CommandText = sb.ToString();

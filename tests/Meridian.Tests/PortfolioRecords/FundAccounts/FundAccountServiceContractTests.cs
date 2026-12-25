@@ -650,6 +650,33 @@ public abstract class FundAccountServiceContractTests
             "the range is inclusive on TransactionDate, newest first");
     }
 
+    protected async Task GetBankStatementLinesForStatementDateAsync_SelectsByHeaderAndKeepsEveryRevision_Core()
+    {
+        var service = CreateService();
+        var account = await service.CreateAccountAsync(MakeBankRequest());
+        var day = Today().AddDays(-2);
+        async Task IngestAsync(DateOnly header, int revision, bool feed, params DateOnly[] bookings)
+        {
+            var batchId = Guid.NewGuid();
+            await service.IngestBankStatementAsync(new(batchId, account.AccountId, header, "Bank", null,
+                bookings.Select((date, i) => MakeBankLine(batchId, account.AccountId, date, amount: i + revision)).ToArray(),
+                "ops", StatementRevision: revision, IsTransactionFeed: feed));
+        }
+        await IngestAsync(day, 1, false, day.AddDays(-9), day);
+        // The correction moves its row to another date, and a neighbouring statement books a row on the requested one.
+        await IngestAsync(day, 2, false, day.AddDays(-1));
+        await IngestAsync(day, 1, true, day.AddDays(-1));
+        await IngestAsync(day.AddDays(1), 1, false, day, day.AddDays(1));
+
+        var selected = await service.GetBankStatementLinesForStatementDateAsync(account.AccountId, day);
+
+        selected.Should().HaveCount(4).And.OnlyContain(line => line.StatementAsOfDate == day);
+        selected.Should().BeEquivalentTo(BankStatementClosingBalanceAuthority.ForStatementDate(
+            await service.GetBankStatementLinesAsync(account.AccountId), day), options => options.WithStrictOrdering());
+        (await service.GetBankStatementLinesForStatementDateAsync(account.AccountId, day.AddDays(-9))).Should().BeEmpty(
+            "a booking date is not a statement date");
+    }
+
     // ── Reconciliation ────────────────────────────────────────────────────────
 
     protected async Task ReconcileAccountAsync_SameDayBalances_UsesSourceSequence_Core()
