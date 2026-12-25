@@ -1,6 +1,6 @@
 # Bottleneck Analysis Report
 
-**Date:** 2026-03-04 | **Updated:** 2026-12-24
+**Date:** 2026-03-04 | **Updated:** 2026-12-25
 **Scope:** Event pipeline hot paths — publish → canonicalize → deduplicate → WAL → storage;
 backtest replay and ledger account reads; report pack line provenance and trial-balance proof binding (2026-12-07);
 three-way fill pairing and report-amount contributing journals (2026-12-08);
@@ -1461,3 +1461,29 @@ Stored rows were identical. Evidence, limits and the ranked opportunity list:
 [results/bank-statement-storage-2026-12-24](results/bank-statement-storage-2026-12-24/README.md).
 
 **Still open, not changed here.** An account reconciliation run still loads every bank line of the account.
+
+---
+
+## Reads That Loaded a Whole History for One Answer (2026-12-25)
+
+**Scope:** the cash check before every automated fill, the account reconciliation run that follows every broker
+sync, and the Security Master classification drift report.
+
+| Finding | Cause | Fix |
+|---|---|---|
+| Each fill allocated 77 MB at 9,001 journals to check one balance | Every journal with a cash line was loaded and totalled in memory | PostgreSQL totals the account, and counts lines without proven currency |
+| Each reconciliation loaded every bank line of the account | Lines were filtered by statement date after the read | The query filters by the same statement date |
+| The drift report sent one query per security | The batch reader the rebuild uses was not used | One query per 256 securities |
+
+| Workload | Before | After |
+|---|---:|---:|
+| Fill cash check, 9,001 journals | 260–267 ms, 77.0 MB | 33–41 ms, 0.01 MB |
+| Account reconciliation, 600 statements of 100 lines | 145–165 ms, 22.7 MB | 5.6–5.8 ms, 0.1 MB |
+| Drift report, 5,000 securities | 2.0–2.3 s | 0.5 s |
+| Drift report, 1,000 securities, database 2 ms away | 3.7 s | 0.2 s |
+
+Result digests were identical. Evidence, limits and the ranked opportunity list:
+[results/bounded-reads-2026-12-25](results/bounded-reads-2026-12-25/README.md).
+
+**Still open, not changed here.** The fund bank view, the bank balance review and the cash-transfer trace still load
+every bank line. Period-end open positions still load every journal of the book.

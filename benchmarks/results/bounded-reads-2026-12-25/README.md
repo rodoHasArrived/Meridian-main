@@ -5,14 +5,12 @@ Release, 4-vCPU Linux VM, 15 GB.
 
 ## Finding
 
-Four reads took more as history grew, although the answer they give does not.
+Three reads took more as history grew, although the answer they give does not.
 
 1. **Every automated fill** loaded each journal that ever touched the account's cash, to total one balance.
 2. **Every account reconciliation run**, which also follows each broker sync, loaded every bank line the account
    ever had, to use one statement date.
 3. **The classification drift report** sent one query per active security.
-4. **Period-end open positions** parsed the state of each lot version twice and serialized it twice more, to
-   prove that each version starts where the one before it ended.
 
 ## Change
 
@@ -21,14 +19,31 @@ Four reads took more as history grew, although the answer they give does not.
 | Fill cash check | All journals with a cash line, totalled in memory | One total per account identity, summed by PostgreSQL |
 | Account reconciliation, and the bank lines beside a provider reconciliation | All lines, filtered by statement date in memory | Filtered by the same header date in the query |
 | Drift report | One query per security | One query per 256 securities, with the reader the rebuild already uses |
-| Open positions | Two parses and two serializations per version | Retained text compared first; a difference is still compared by value |
 
 ## Results
 
-@@RESULTS@@
+Medians, with the range over both rounds. The builds ran in turn, two rounds each, after three warm-up runs, with a
+full collection before each run. The two medians are one per round.
+
+| Read | Before | After | Allocated |
+|---|---:|---:|---:|
+| Fill cash check, 901 journals (n = 14) | 57 and 63 ms (53–74) | 6.4 and 6.3 ms (4.9–25.8) | 7.9 → 0.02 MB |
+| Fill cash check, 9,001 journals (n = 14) | 260 and 267 ms (223–310) | 41 and 33 ms (29–63) | 77.0 → 0.01 MB |
+| Account reconciliation, 60 statements of 100 lines (n = 18) | 71 and 61 ms (56–82) | 8.5 and 8.2 ms (7.4–9.6) | 2.6 → 0.1 MB |
+| Account reconciliation, 600 statements of 100 lines (n = 18) | 145 and 165 ms (132–194) | 5.8 and 5.6 ms (4.6–7.2) | 22.7 → 0.1 MB |
+| Drift report, 1,000 securities (n = 10) | 390 and 423 ms (361–490) | 153 and 158 ms (133–204) | 30.6 → 27.5 MB |
+| Drift report, 5,000 securities (n = 10) | 2,010 and 2,251 ms (1,763–2,267) | 535 and 480 ms (465–638) | 153 → 135 MB |
+| Drift report, 1,000 securities, database 2 ms away (n = 3, one round) | 3,656 ms (3,617–3,670) | 179 ms (167–218) | 30.6 → 27.5 MB |
+
+"2 ms away" is the local database behind a delaying proxy. The rows are different operations and do not add up.
+
+**Tried and removed.** Period-end open positions compare each lot version with the one before it by parsing and
+serializing both. Comparing the retained text first cut allocation from 238 to 175 MB at 3,000 lots, but the time
+only from 888 and 980 ms to 798 and 878 ms, with overlapping ranges. That did not justify touching an evidence
+rule. The benchmark stays, as the baseline for opportunity 1.
 
 **Costs.** No index, migration, cache or setting was added. The database now does the summing: the fill check
-still reads every cash line of the account, so it still grows, about eight times more slowly.
+still reads every cash line of the account, so it still grows, about seven times more slowly.
 
 **Limits.** One shared VM, synthetic data, warm cache, no concurrent work, one session. Peak memory and CPU use were
 not measured. The fill rows time the cash check alone. A fill also posts to the ledger, which took about
@@ -39,8 +54,7 @@ fill gets faster by much less than the check. If PR #4820 lands, posting stops g
 
 - **Unchanged:** amounts, rounding, account identity, accounting-date and posting-time cut-offs, currency proof,
   tenant scope, statement revisions, refusals and their messages. No activity is still not a zero balance.
-- Both builds gave identical digests for every workload above: positions, closed lots, blockers, balances,
-  reconciliation outcomes and drift entries.
+- Both builds gave identical digests for every workload above: balances, reconciliation outcomes and drift entries.
 - `LedgerAccountActivityTests` compares the database total with the full-history total for six accounts that
   share a name or differ only in spelling, at four cut-offs, over 60 seeded journals. It also covers lines
   without currency detail, lines in another currency, another tenant and another book.
@@ -48,7 +62,6 @@ fill gets faster by much less than the check. If PR #4820 lands, posting stops g
   and lines booked on other dates. It runs against the PostgreSQL and in-memory services.
 - An event stream that cannot be read fails its group, which is then read one security at a time. The report counts
   exactly that stream, as before.
-- An altered version hand-over still blocks its lot.
 - **One difference.** The fill check no longer parses unrelated fields of old journals, so a journal with damaged
   metadata no longer stops the fill at this step. On this baseline the post that follows still verifies every
   retained journal before it writes. Open PR #4820 moves that check to a schedule, where such damage is still found.
@@ -78,8 +91,8 @@ and a reproducible saving; revert it otherwise.
 | A | Automated fill cash check | Measured | Total in SQL; or read only cash lines | Medium: accounting read / S | Done |
 | B | Account reconciliation run | Measured | Filter by statement date | Medium: superseding statements / S | Done |
 | C | Classification drift report | Measured | Existing batch reader | Low, S | Done |
-| D | Period-end open positions | Measured | Compare text first; look lots up by account | Medium: evidence rule / S | Done |
-| 1 | Period-end open positions | Source: most of what is left loads every journal of the book to total carrying accounts | Total in SQL the lines whose role does not depend on metadata | High: role rules / M | Next |
+| D | Period-end open positions | Measured: about 10% faster, within the noise | Compare text first; look lots up by account | Medium: evidence rule / S | Removed |
+| 1 | Period-end open positions | Measured: 0.9 s at 9,001 journals. Source: it loads every journal of the book to total carrying accounts | Total in SQL the lines whose role does not depend on metadata | High: role rules / M | Next |
 | 2 | Fund bank view | Source: `ReadFundBankSnapshotsAsync` loads every bank line of every account for the latest line and a count | Read the latest statement and count in SQL | Medium: ambiguous statements / M | Next |
 | 3 | Bank balance review, cash-transfer trace, Plaid sync | Source: each loads every bank line of an account | Read by statement; the trace needs superseding statements | Medium, M | Next |
 | 4 | Fill cash check | Measured: still grows with cash lines | Start from the last balance checkpoint | High: must prove currency for the skipped lines / M | Needs a design |
