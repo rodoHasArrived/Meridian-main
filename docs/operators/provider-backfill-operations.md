@@ -334,6 +334,29 @@ mode:
   history is retained. Data-quality and quality-alert triggers remain single-symbol remediation
   signals.
 
+## Downloading stored sessions again
+
+A download never replaces a stored bar. When a source reports a session again:
+
+- **The same values** as its last report: a scheduled backfill skips the bar, and any other identical copy
+  counts once when it is read.
+- **Other values:** the bar is kept as a new version with the time it was received.
+
+Daily backtests, Designer replays, Strategy Builder discovery, QuantScript prices and CSV import previews use
+one version of each session per source:
+
+| Price basis | Version used | Why |
+| --- | --- | --- |
+| Raw (as traded) | The latest | A vendor's correction takes effect |
+| Adjusted, or not declared by the source | The original | After a split a source restates its whole history. Using only the sessions downloaded again would mix two price scales and show a jump that never happened |
+
+A backtest names every symbol for which versions were set aside in its data coverage warnings. To move an
+adjusted series to its restated values, load the whole series into an empty data root.
+
+Limits: a backtest cannot yet be rerun with only the versions received by a given time, so a correction to raw
+prices can change a rerun. Data queries, stored-bar endpoints and Parquet files still show every version. Bars
+stored before versions existed carry no received time and count as the oldest.
+
 ## Execution commands
 
 Choose one execution command for the approved scope. These examples use the configured provider;

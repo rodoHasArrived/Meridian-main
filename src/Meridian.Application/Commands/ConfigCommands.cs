@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Meridian.Core.Config;
 using Meridian.Platform.Results;
 using Meridian.Application.Services;
@@ -158,8 +160,11 @@ internal sealed class ConfigCommands : ICliCommand
         if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
             Directory.CreateDirectory(dir);
 
+        // A template must not change whether a configuration already there accepts orders.
+        var document = JsonNode.Parse(template.Json)!.AsObject();
+        NewInstallationDefaults.PrepareTemplate(document, outputPath);
         // Atomic replace: an interrupted write must not leave a truncated config behind.
-        AtomicFileWriter.Write(outputPath, template.Json);
+        AtomicFileWriter.Write(outputPath, document.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
         Console.WriteLine($"Generated {template.Name} configuration template: {outputPath}");
 
         if (template.EnvironmentVariables?.Count > 0)

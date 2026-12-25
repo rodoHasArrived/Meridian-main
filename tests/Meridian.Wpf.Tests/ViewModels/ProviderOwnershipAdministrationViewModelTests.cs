@@ -43,6 +43,116 @@ public sealed class ProviderOwnershipAdministrationViewModelTests
         view.MigrateCommand.CanExecute(null).Should().BeFalse();
     }
 
+    private static ProviderConnectionCapabilityReportDto Routing(string id, string state, bool canBind, string? source = null) => new(
+        id, id, "alpaca", "DataVendor", "ReadOnly", true, false, "acct", null,
+        [
+            Row("HistoricalBars", canBind ? "NotBound" : "Configured", canBind),
+            Row("OrderExecution", "NotBound", canBind: false)
+        ], [])
+    { Source = source, Routing = new(state, $"{state} summary.") };
+
+    private static ProviderConnectionCapabilityRowDto Row(string capability, string state, bool canBind) => new(
+        capability, "DeclaredByAdapter", state, "Reason.", false, false, 0, 0, "HealthAwareFailover", false, false, true)
+    { CanBind = canBind, BindNote = canBind ? "Ranked last." : null };
+
+    [Fact]
+    public async Task SelectingASavedConnection_SaysItIsNotRouted_AndRoutesOnlyWhatIsOffered()
+    {
+        var client = Substitute.For<IWorkstationProviderOwnershipApiClient>();
+        client.GetConnectionsAsync(Arg.Any<CancellationToken>()).Returns(ApiResponse<ProviderConnectionDto[]>.Ok([Connection("paper-a")]));
+        client.GetConnectionCapabilitiesAsync(Arg.Any<CancellationToken>()).Returns(ApiResponse<ProviderConnectionCapabilityReportDto[]>.Ok(
+            [Routing("PAPER-A", "NotRouted", canBind: true), Routing("paper-a", "Bound", canBind: false, source: "IntegrationManifest")]));
+        BindProviderConnectionCapabilitiesRequest? sent = null;
+        client.BindCapabilitiesAsync("paper-a", Arg.Do<BindProviderConnectionCapabilitiesRequest>(request => sent = request), Arg.Any<CancellationToken>())
+            .Returns(ApiResponse<ProviderConnectionCapabilityReportDto>.Ok(Routing("paper-a", "Bound", canBind: false)));
+        var view = new ProviderOwnershipAdministrationViewModel(client) { ProviderId = "alpaca" };
+        await view.LoadConnectionsCommand.ExecuteAsync(null);
+        view.RoutingText.Should().BeEmpty();
+        view.RouteCommand.CanExecute(null).Should().BeFalse();
+
+        view.SelectedConnection = view.OwnedConnections[0];
+        view.RoutingText.Should().Be("Saved, not routed. NotRouted summary.");
+        view.RoutingOfferText.Should().Contain("HistoricalBars (Ranked last.)").And.NotContain("OrderExecution");
+        await view.RouteCommand.ExecuteAsync(null);
+
+        sent!.Capabilities.Should().Equal("HistoricalBars");
+        view.RoutingText.Should().Be("Bound. Bound summary.");
+        view.RouteCommand.CanExecute(null).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task RemovingABinding_SaysWhatItDoesFirst_AndNeverOffersAnOrderBinding()
+    {
+        var client = Substitute.For<IWorkstationProviderOwnershipApiClient>();
+        client.GetConnectionsAsync(Arg.Any<CancellationToken>()).Returns(ApiResponse<ProviderConnectionDto[]>.Ok([Connection("paper-a")]));
+        client.GetConnectionCapabilitiesAsync(Arg.Any<CancellationToken>()).Returns(ApiResponse<ProviderConnectionCapabilityReportDto[]>.Ok(
+            [Routing("paper-a", "Bound", canBind: false) with
+            {
+                Bindings =
+                [
+                    new("b-1", "HistoricalBars", true, 110, null, "Added by operator-1.", true, "Nothing else is bound."),
+                    new("b-2", "OrderExecution", true, 100, null, null, false, "Part of order handling.")
+                ]
+            }]));
+        client.UnbindCapabilityAsync("paper-a", "b-1", Arg.Any<CancellationToken>())
+            .Returns(ApiResponse<ProviderConnectionCapabilityReportDto>.Ok(Routing("paper-a", "NotRouted", canBind: true)));
+        var view = new ProviderOwnershipAdministrationViewModel(client) { ProviderId = "alpaca" };
+        await view.LoadConnectionsCommand.ExecuteAsync(null);
+        view.HasBindings.Should().BeFalse();
+
+        view.SelectedConnection = view.OwnedConnections[0];
+        view.Bindings.Should().HaveCount(2);
+        view.RemoveBindingCommand.CanExecute(null).Should().BeFalse("no binding is selected yet");
+        view.SelectedBinding = view.Bindings[1];
+        view.RemoveBindingCommand.CanExecute(null).Should().BeFalse();
+        view.BindingRemovalText.Should().Be("Part of order handling.");
+        view.SelectedBinding = view.Bindings[0];
+        view.BindingRemovalText.Should().Be("If you remove it: Nothing else is bound.");
+        await view.RemoveBindingCommand.ExecuteAsync(null);
+
+        view.HasBindings.Should().BeFalse();
+        view.SelectedBinding.Should().BeNull();
+        view.RoutingText.Should().StartWith("Saved, not routed.");
+        view.StatusText.Should().Contain("Removed the HistoricalBars binding");
+    }
+
+    [Fact]
+    public async Task SavingAccounts_ReadsTheRoutingAgain()
+    {
+        var client = Substitute.For<IWorkstationProviderOwnershipApiClient>();
+        client.GetConnectionsAsync(Arg.Any<CancellationToken>()).Returns(ApiResponse<ProviderConnectionDto[]>.Ok([Connection("paper-a")]));
+        client.GetConnectionCapabilitiesAsync(Arg.Any<CancellationToken>()).Returns(
+            ApiResponse<ProviderConnectionCapabilityReportDto[]>.Ok([Routing("paper-a", "NotRouted", canBind: true)]),
+            ApiResponse<ProviderConnectionCapabilityReportDto[]>.Ok([Routing("paper-a", "NotRouted", canBind: false)]));
+        client.SetAccountsAsync("paper-a", Arg.Any<SetProviderConnectionAccountsRequest>(), Arg.Any<CancellationToken>())
+            .Returns(call => ApiResponse<ProviderConnectionDto>.Ok(Connection("paper-a") with { Accounts = call.Arg<SetProviderConnectionAccountsRequest>().Accounts }));
+        var view = new ProviderOwnershipAdministrationViewModel(client) { ProviderId = "alpaca" };
+        await view.LoadConnectionsCommand.ExecuteAsync(null);
+        view.SelectedConnection = view.OwnedConnections[0];
+        view.HasRoutingOffer.Should().BeTrue();
+
+        view.AccountEditor.NewAccountId = "SECOND";
+        view.AccountEditor.AddCommand.Execute(null);
+        await view.AccountEditor.SaveCommand.ExecuteAsync(null);
+
+        view.AccountEditor.StatusText.Should().StartWith("Saved.");
+        view.HasRoutingOffer.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task UnreadableRouting_StillListsTheConnection_AndOffersNothing()
+    {
+        var client = Substitute.For<IWorkstationProviderOwnershipApiClient>();
+        client.GetConnectionsAsync(Arg.Any<CancellationToken>()).Returns(ApiResponse<ProviderConnectionDto[]>.Ok([Connection("paper-a")]));
+        client.GetConnectionCapabilitiesAsync(Arg.Any<CancellationToken>()).Returns(ApiResponse<ProviderConnectionCapabilityReportDto[]>.Fail("down", 503));
+        var view = new ProviderOwnershipAdministrationViewModel(client) { ProviderId = "alpaca" };
+        await view.LoadConnectionsCommand.ExecuteAsync(null);
+        view.SelectedConnection = view.OwnedConnections[0];
+
+        view.RoutingText.Should().Contain("could not be read");
+        view.HasRoutingOffer.Should().BeFalse();
+    }
+
     [Fact]
     public async Task Migrate_EchoesPreviewedGeneration_ThenRollsBackTheSameReceipt()
     {

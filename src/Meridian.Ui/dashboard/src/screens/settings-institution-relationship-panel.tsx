@@ -15,7 +15,8 @@ import type {
   ProviderInstitutionConnection,
   ProviderInstitutionRelationship
 } from "@/types/provider-ownership.types";
-import { capabilityLabel, runtimePathLabel, runtimeStateLabel, stateLabel } from "./settings-connection-capabilities-panel";
+import { capabilityLabel } from "@/lib/provider-capability-label";
+import { runtimePathLabel, runtimeStateLabel, stateLabel } from "./settings-connection-capabilities-panel";
 
 export interface InstitutionRelationshipPanelProps {
   displayName: string;

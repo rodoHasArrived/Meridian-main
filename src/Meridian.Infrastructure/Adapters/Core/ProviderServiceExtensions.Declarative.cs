@@ -1,4 +1,5 @@
 using Meridian.Contracts.ReferenceRates;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Core.Config;
 using Meridian.Infrastructure.Adapters.Declarative;
 using Microsoft.Extensions.DependencyInjection;
@@ -65,6 +66,37 @@ public static partial class ProviderServiceExtensions
             published.Add(descriptor.Provenance.InstanceId);
             log?.Information("Declarative connector instance {InstanceId} publishes exchange-rate fixings against {BaseCurrency}",
                 descriptor.Provenance.InstanceId, descriptor.Spec.FxFixings!.BaseCurrency);
+        }
+
+        return published;
+    }
+
+    /// <summary>
+    /// Publishes the interest-rate fixing capability of every configured declarative instance that
+    /// declares one as an ordinary <see cref="ISecurityRateObservationProvider"/>. Discovery reads
+    /// definitions only. Discovery already refuses an instance that takes a built-in provider's
+    /// name or repeats another instance's, so each source answers under a name of its own.
+    /// </summary>
+    internal static IReadOnlyList<string> AddDeclarativeReferenceRateSources(
+        IServiceCollection services,
+        AppConfig registrationConfig,
+        ILogger? log = null,
+        Func<string, string>? readDefinition = null)
+    {
+        var configured = registrationConfig.Backfill?.DeclarativeConnectors;
+        if (configured is not { Length: > 0 })
+            return [];
+
+        var published = new List<string>();
+        foreach (var descriptor in DeclarativeConnectorRuntime.Shared.Discover(configured, readDefinition).Instances
+                     .Where(static d => d.Spec.RateFixings is not null))
+        {
+            var instanceId = descriptor.Provenance.InstanceId;
+            services.AddSingleton<ISecurityRateObservationProvider>(sp => new DeclarativeReferenceRateSource(descriptor,
+                sp.GetService<DeclarativeConnectorRuntime>() ?? DeclarativeConnectorRuntime.Shared, log, sp.GetService<TimeProvider>()));
+            published.Add(instanceId);
+            log?.Information("Declarative connector instance {InstanceId} publishes interest-rate fixings ({Authority}, {SeriesCount} series)",
+                instanceId, descriptor.Spec.RateFixings!.Authority, descriptor.Spec.RateFixings.Series.Count);
         }
 
         return published;

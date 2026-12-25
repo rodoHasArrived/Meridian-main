@@ -2,7 +2,7 @@
 title: Bond workflows
 status: active
 owner: core-team
-reviewed: 2026-12-22
+reviewed: 2026-12-24
 audience: operators
 ---
 
@@ -48,7 +48,7 @@ Reference routes under `/api/reference-data/bonds` include `POST /screen`,
 `GET`/`POST /opportunities/studies`, `GET /opportunities/studies/{studyId}`,
 `POST /opportunities/studies/{studyId}/recheck`, `GET`/`POST /opportunities/studies/{studyId}/monitor`,
 `POST /opportunities/studies/{studyId}/monitor/review`, `GET /connection-readiness` and
-`GET`/`POST /market-observations`. `POST /identifier-discovery` preserves competing bond FIGIs;
+`GET`/`POST /market-observations` and `POST /market-observations/csv`. `POST /identifier-discovery` preserves competing bond FIGIs;
 `POST /fred-observations/import` performs the reviewed typed intake below, and
 `GET /provider-responses/{contentSha256}` reopens the exact retained provider JSON within its original
 tenant/company scope. Use account routes for account-specific pricing or retained results.
@@ -165,6 +165,57 @@ missing and conflicting evidence in its coverage gaps.
   The stored request preserves the selected membership even if an individual calculation becomes
   unavailable. The criteria describe the researcher's selection and the reference screen cannot
   verify when its terms were recorded.
+
+### Import market inputs from a CSV file
+
+Use this for a source Meridian has no connector for: a pricing vendor's evaluated prices, a
+custodian's factor file, an agency's ratings. Open **Retained quotes, fixings and market inputs**,
+then **Import market inputs from a CSV file**. State the source once for the file: an identifier
+(lower-case letters, digits and hyphens, the same for every file from that source), its name, and a
+delivery reference (the file name when left blank). The panel offers a template.
+
+| Column | Rule |
+|---|---|
+| `kind` | Required: `Quote`, `Fixing`, `InflationIndex`, `PrincipalFactor` or `CreditRating` |
+| `seriesKey` | Required. A reference index uses its contractual series name, such as `SOFR` |
+| `economicDate` | Required, `YYYY-MM-DD` only |
+| `unit` | Required: `PercentOfPar` or `CurrencyPerUnit` for a quote, `Percent` or `AnnualFraction` for a fixing, `IndexLevel`, `PrincipalFactor`, `Rating`. Never inferred from the size of a number |
+| `value` | A plain number such as `99.875` or `-0.25`. Blank only for a rating. A blank is never read as zero |
+| `securityId` | The Security Master identifier. Required for a quote, factor or rating |
+| `currency` | ISO code. Required for a quote |
+| `rating`, `ratingAgency` | Required for a rating, blank otherwise |
+| `quoteCategory`, `priceBasis`, `settlementDate` | Required for a quote: `EvaluatedValuation`, `ReportedTrade`, `IndicativeQuote` or `ExecutableQuote`; `Clean` or `Dirty`; the settlement date the price is for. A price is never assumed to be clean |
+| `availableFace`, `providerYield`, `providerYieldConvention`, `pricingSourceId`, `observedAtUtc`, `expiresAtUtc`, `settlementBasis` | Optional quote details. A yield must name its convention. Times are UTC, written `2026-11-30T16:00:00Z` |
+| `observationKey`, `revision` | Optional. Without a key, an observation is identified by its kind, series, security and date (and, for a quote, its category and basis). `revision` defaults to 1 |
+| `publishedAtUtc`, `sourceVintageDate` | Optional |
+
+The file must be UTF-8, comma-separated, at most 10,000 observations and 4 MB. A longer file is
+refused whole, never read as its first part. Thousands separators,
+decimal commas, exponents, other date formats and unknown columns are refused.
+
+**Check file** reads the file and stores nothing. It lists each row as **New**, **Correction** or
+**Already stored**. **Store N observations** is offered only after a check with no refusal, and any
+edit to the file or the source discards the check. The store step names the checked file by its
+SHA-256, and the server refuses any other text. The source fields are locked while a request is in
+flight. Any refused row refuses the whole file and lists
+the rows, so a partly read price file is never stored as if complete.
+
+- A row whose observation, revision and facts are already stored is **Already stored**, even when a
+  later file delivers it again. Nothing is written for it and the first delivery stays its evidence.
+  `4.31` and `4.310` are the same fact. When a stored row has since been corrected, a warning names
+  the row and the correction, which stays in force.
+- A row that changes a stored observation at the same revision is refused, with the stored value and
+  the revision to use. Give the next `revision` to correct it; the earlier revision stays readable at
+  its knowledge time.
+- A correction keeps its kind, series, security and date. Use another `observationKey` for a
+  different observation.
+- Each stored row carries the SHA-256 of the file's text, the delivery reference, the operator and
+  the time. A file from another source is a separate set of observations: two sources that disagree
+  on a fixing are both kept, and the workflow still asks for a source selection.
+- A fixing, index level or factor dated after today is refused as a forecast.
+
+Storing a file selects no valuation price, changes no bond terms and posts nothing to the ledger. It
+needs the permission to change Security Master.
 
 ### Price and order matching bonds
 

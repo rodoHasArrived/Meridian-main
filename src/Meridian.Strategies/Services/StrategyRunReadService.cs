@@ -335,7 +335,8 @@ public sealed partial class StrategyRunReadService
             ReadCostPreset(run.ParameterSet))
         {
             CommissionScheduleId = realism.CommissionScheduleId,
-            CommissionScheduleVersion = realism.CommissionScheduleVersion
+            CommissionScheduleVersion = realism.CommissionScheduleVersion,
+            SlippageVolatilityMultiplier = realism.SlippageVolatilityMultiplier ?? BacktestDefaults.SlippageVolatilityMultiplier
         };
     }
 

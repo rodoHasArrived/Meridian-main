@@ -43,6 +43,47 @@ public sealed class UnwrittenSeriesWiringTests
     }
 
     [Fact]
+    public async Task ProviderReconnections_AreExportedByProviderAndOutcome()
+    {
+        var provider = $"P{Guid.NewGuid():N}"[..12];
+        Meridian.Core.Monitoring.MigrationDiagnostics.IncReconnectSuccess(provider);
+        Meridian.Core.Monitoring.MigrationDiagnostics.IncReconnectFailure(provider);
+        Meridian.Core.Monitoring.MigrationDiagnostics.IncReconnectFailure(provider);
+
+        PrometheusMetrics.UpdateFromSnapshot();
+        PrometheusMetrics.UpdateFromSnapshot();
+
+        var lines = await ExportAsync();
+        double Count(string outcome) => lines
+            .Where(l => l.StartsWith("mdc_provider_reconnection_attempts_total{", StringComparison.Ordinal)
+                        && l.Contains($"provider=\"{provider}\"", StringComparison.Ordinal)
+                        && l.Contains($"outcome=\"{outcome}\"", StringComparison.Ordinal))
+            .Sum(ValueOf);
+        (Count("success"), Count("failure")).Should().Be((1d, 2d), "a second scrape adds nothing");
+    }
+
+    [Fact]
+    public async Task ProviderReceiveLag_IsExportedFromLiveTrades_AndClockDisagreementIsCounted()
+    {
+        var provider = $"P{Guid.NewGuid():N}"[..12];
+        await using var quality = new DataQualityMonitoringService();
+        await using var sut = new QualityMonitoringPublisher(new AcceptingPublisher(), quality);
+
+        // One in sixteen is sampled: the first sample is 2 s late, the second 1 s early.
+        for (var i = 0; i < 32; i++)
+        {
+            var trade = CreateTrade("ZZLAG", 10m, 1, "XNAS") with { Source = provider };
+            sut.TryPublish(trade.StampReceiveTime(DateTimeOffset.UtcNow.AddSeconds(i < 16 ? -2 : 1))).Should().BeTrue();
+        }
+        await WaitUntilAsync(() => sut.TradesObserved == 32);
+
+        var lines = await ExportAsync();
+        Read(lines, $"mdc_provider_receive_lag_seconds_count{{provider=\"{provider}\"}}").Should().Be(1);
+        Read(lines, $"mdc_provider_receive_lag_seconds_sum{{provider=\"{provider}\"}}").Should().BeApproximately(2, 0.5);
+        Read(lines, $"mdc_provider_receive_lag_negative_total{{provider=\"{provider}\"}}").Should().Be(1);
+    }
+
+    [Fact]
     public async Task TradeWithoutVenue_IsLabelledUnknown()
     {
         PrometheusMetrics.RecordTrade("ZZNOVENUE", null, 10m, 1);

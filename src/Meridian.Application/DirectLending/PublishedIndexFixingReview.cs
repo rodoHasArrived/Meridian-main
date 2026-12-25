@@ -1,5 +1,6 @@
 using System.Globalization;
 using Meridian.Contracts.DirectLending;
+using Meridian.Contracts.ReferenceRates;
 using Meridian.Contracts.SecurityMaster;
 using SecurityRateUnits = Meridian.Contracts.SecurityMaster.RateUnitNormalizer;
 
@@ -81,6 +82,8 @@ public static class PublishedIndexFixingReview
         ArgumentNullException.ThrowIfNull(request);
         if (string.Equals(provider.Name, "fred", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("FRED is an indicative data distributor, not a verified contractual fixing publisher. Use the authoritative publisher or a separately governed fixing source.");
+        if (RateFixingAuthority.RecordingRefusal(provider) is { } refusal)
+            throw new InvalidOperationException(refusal);
         if (string.IsNullOrWhiteSpace(actor))
             throw new ArgumentException("Recording a published fixing needs an identified operator.");
         var (index, series) = ResolveNames(request.IndexName, request.SeriesId);
