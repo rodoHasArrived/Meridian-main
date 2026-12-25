@@ -1579,7 +1579,7 @@ export interface StrategyRunExecutionAssumptions {
   commissionScheduleId?: string | null;
   commissionScheduleVersion?: string | null;
   slippageBasisPoints: number;
-  /** How strongly bar fills scale slippage with each bar's range; zero charges the stated figure. */
+  /** How strongly bar fills scale slippage with the range of each bar; zero charges the stated figure. */
   slippageVolatilityMultiplier?: number | null;
   maxParticipationRate: number;
   marketImpactCoefficient: number;
