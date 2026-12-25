@@ -568,6 +568,15 @@ promotion that created it; a measure with fewer than 20 observations on either s
 against a `detail-not-retained` envelope (`envelope-detail-not-retained`), from the whole-account
 figures of an account-bound paper session (`figures-withheld`, the same decision every other read
 model applies), or from a realized run that kept only summary figures (`realized-detail-not-retained`).
+A `compared` read also returns `RealizedPath`: the run's day-end equity from its first positive-equity
+snapshot (cumulative P&L and basis points of that equity), thinned evenly to at most 500 points that
+keep the first and last day. It is attached only to the live read and never written into a post-mortem.
+The browser Strategy run detail draws it against the envelope's daily percentiles compounded in log
+returns and spread by the square root of elapsed days (an illustrative cone, labelled as not a test;
+both lines are equity changes, so cash moved in or out shows in them), lists every measure against the
+envelope percentiles with sample sizes, and offers retirement with its post-mortem.
+`PromotionEvaluationResult` writes `SourceMode`/`TargetMode` by name, as the approval readiness does;
+readers still accept the ordinal older hosts wrote.
 `StrategyRetirementService` retires a paper or live run (`POST /api/workstation/runs/{runId}/retirement`):
 it requires a reason from `Decay`, `Data`, `ExecutionCost`, `Capacity`, `Operator` or `Other` plus
 free text, stops an open run through `StrategyLifecycleManager.StopRunAsync` first (which stops

@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Workstation;
 using Meridian.Strategies.Models;
@@ -90,12 +91,16 @@ public sealed record PromotionSelectionAssessment(
 public sealed record PromotionChecklistReview(string Item, string? EvidenceReference = null, string? Note = null);
 
 /// <summary>Result of evaluating a run for promotion eligibility.</summary>
+/// <remarks>
+/// The modes are written by name ("Backtest", "Paper", "Live"), as the approval readiness is, because
+/// the browser compares them as text. Readers still accept the ordinal older hosts wrote.
+/// </remarks>
 public sealed record PromotionEvaluationResult(
     string RunId,
     string? StrategyId,
     string? StrategyName,
-    RunType? SourceMode,
-    RunType? TargetMode,
+    [property: JsonConverter(typeof(JsonStringEnumConverter<RunType>))] RunType? SourceMode,
+    [property: JsonConverter(typeof(JsonStringEnumConverter<RunType>))] RunType? TargetMode,
     bool IsEligible,
     double SharpeRatio,
     decimal MaxDrawdownPercent,

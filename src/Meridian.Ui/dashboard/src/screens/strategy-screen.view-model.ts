@@ -2269,6 +2269,7 @@ export function buildPromotionHistoryDetail(
       { label: "Max drawdown", value: formatRatioAsPercent(record.qualifyingMaxDrawdownPercent, 1) },
       { label: "Total return", value: formatRatioAsPercent(record.qualifyingTotalReturn, 1) },
       { label: "Approved by", value: approvedBy },
+      ...buildLiveAuthorizationFields(record),
       ...(record.checklistReviews ?? []).map((review) => ({
         label: humanizePromotionItem(review.item),
         value: [review.note, review.evidenceReference].filter(Boolean).join(" · ") || "Confirmed without evidence"
@@ -2281,6 +2282,27 @@ export function buildPromotionHistoryDetail(
       { label: "Audit ref", value: auditReference }
     ]
   };
+}
+
+/**
+ * The live grant a promotion recorded, with its run capital budget when the grant set one. A grant
+ * without a budget says so, so an absent budget is never read as an unlimited one by omission.
+ */
+export function buildLiveAuthorizationFields(record: PromotionRecord): Array<{ label: string; value: string }> {
+  const grant = record.liveAuthorization;
+  if (!grant) return [];
+  return [
+    {
+      label: "Live authorization",
+      value: `${grant.allowedSymbols.join(", ")} · ${grant.currency} ${formatNumber(grant.maxOrderNotional)} per order · expires ${formatText(grant.expiresAt)}${record.liveAuthorizationStatus?.state ? ` · ${record.liveAuthorizationStatus.state}` : ""}`
+    },
+    {
+      label: "Run capital budget",
+      value: grant.maxGrossExposure != null
+        ? `${grant.currency} ${formatNumber(grant.maxGrossExposure)} gross exposure (holdings at mark plus working opening orders)`
+        : "None set: the run is limited by the per-order ceiling and account controls"
+    }
+  ];
 }
 
 function resolveSelectedPromotionHistoryId(

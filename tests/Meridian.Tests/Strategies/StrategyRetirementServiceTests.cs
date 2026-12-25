@@ -100,6 +100,38 @@ public sealed class StrategyRetirementServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task RetireAsync_ComparedRun_RetainsTheEnvelopeReadingWithoutTheLiveReadsRealizedPath()
+    {
+        var backtest = Fixture.Run("bt-1", RunType.Backtest, new DateOnly(2024, 1, 1), new DateOnly(2024, 12, 31), 0.12m, 0.05m)
+            .WithStrategyArtifact(Version);
+        var paper = EndedPaper("paper-1", parent: "bt-1") with
+        {
+            Metrics = PromotionServiceTests.RoundTripResult(trades: 25, winningEvery: 2)
+        };
+        await _runs.RecordRunAsync(backtest);
+        await _runs.RecordRunAsync(paper);
+        var envelope = ExpectedBehaviourCalculator.Build(
+            ExpectedBehaviourEnvelopeBasis.InSampleBacktest, ["bt-1"], null,
+            [PromotionServiceTests.RoundTripResult(trades: 30, winningEvery: 3)], _time.GetUtcNow());
+        var promotions = new RecordedPromotions(Approved("promo-1", "bt-1", "paper-1") with { ExpectedBehaviour = envelope });
+        var liveRead = await new StrategyRunReadService(_runs, new PortfolioReadService(), new LedgerReadService(), promotions)
+            .GetExpectedBehaviourAsync("paper-1", Scope);
+        liveRead!.RealizedPath.Should().NotBeNull("the live read of this run carries a path, so its absence below is meaningful");
+
+        var result = await Build(promotions).RetireAsync(
+            "paper-1", new RetireStrategyRunRequest("Decay", "Edge has gone."), Scope, "ops");
+
+        result.Outcome.Should().Be(StrategyRetirementOutcome.Ok, string.Join("; ", result.Errors));
+        result.PostMortem!.ExpectedBehaviour!.Status.Should().Be(StrategyRunExpectedBehaviourStatus.Compared);
+        result.PostMortem.ExpectedBehaviour.RealizedPath.Should().BeNull(
+            "a retained post-mortem keeps the envelope reading as recorded, never the live read's day-end path");
+        (await Build().GetAsync("paper-1", Scope))!.ExpectedBehaviour!.RealizedPath.Should().BeNull();
+        var retained = Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories).Select(File.ReadAllText).ToArray();
+        retained.Should().NotBeEmpty();
+        retained.Should().OnlyContain(text => !text.Contains("realizedPath", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
     public async Task RetireAsync_OpenRun_StopsItFirstAndRecordsThatItDid()
     {
         await _runs.RecordRunAsync(EndedPaper("paper-open") with { EndedAt = null });

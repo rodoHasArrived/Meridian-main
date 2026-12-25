@@ -1370,7 +1370,7 @@ function AppShell({
                   <Route path="/strategy/workspaces" element={<PanelWorkspaceScreen />} />
                   <Route path="/strategy/run-ledger" element={<StrategyRunLedgerScreen onLedgerRead={setLedgerRead} />} />
                   {STRATEGY_WORKSTATION_SCREEN_ROUTES.map((route) => (
-                    <Route key={route} path={route} element={<StrategyScreen key={operatingScopeInput.fundAccountId ?? ""} data={strategy} fundAccountId={operatingScopeInput.fundAccountId} />} />
+                    <Route key={route} path={route} element={<StrategyScreen key={operatingScopeInput.fundAccountId ?? ""} data={strategy} fundAccountId={operatingScopeInput.fundAccountId} onRefresh={refreshEverything} />} />
                   ))}
                   <Route path="/data/import/start" element={<ImportStartScreen />} />
                   <Route path="/data/quotes" element={<MarketDataScreen />} />

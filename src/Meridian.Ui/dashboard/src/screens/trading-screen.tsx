@@ -1,6 +1,8 @@
 import { DecisionStudies } from "./trading-screen.decision-studies";
 import { PageHeading } from "@/components/ui/page-heading";
 import { PromotionDisclosureList } from "@/screens/strategy-screen.promotion-review-form";
+import { PromotionGovernanceEvidence } from "@/screens/strategy-screen.promotion-governance-panel";
+import { isLivePromotionTarget } from "@/screens/trading-screen.promotion-evidence";
 import { useOnGlobalRefresh } from "@/lib/global-refresh";
 import { WorkspaceWorkbenchShell } from "@/components/meridian/workspace-workbench-shell";
 import { Activity, Cable, CandlestickChart, ClipboardList, FastForward, FlaskConical, Layers, PauseCircle, PlayCircle, PlusCircle, RotateCcw, StopCircle, Trash2, Wallet, XCircle } from "lucide-react";
@@ -1538,7 +1540,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
           <SheetHeader>
             <SheetTitle id="promotion-gate-title">
               <FlaskConical className="h-4 w-4 text-primary" />
-              {promotionGate.evaluation?.targetMode?.toLowerCase() === "live"
+              {isLivePromotionTarget(promotionGate.evaluation)
                 ? "Paper → Live promotion gate" : "Backtest → Paper promotion gate"}
             </SheetTitle>
             <SheetDescription id="promotion-gate-description">Requires eligibility check before confirmation and audit refresh.</SheetDescription>
@@ -1659,7 +1661,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
                 <span id={promotionGate.fields.evidenceReferences.helpId ?? undefined} className="text-xs text-muted-foreground">{promotionGate.fields.evidenceReferences.helpText}</span>
               ) : null}
             </label>
-            {promotionGate.evaluation?.targetMode?.toLowerCase() === "live" && (
+            {promotionGate.evaluation && isLivePromotionTarget(promotionGate.evaluation) && (
               <fieldset className="grid gap-3 rounded-lg border border-border/60 p-3 text-xs sm:grid-cols-4" disabled={promotionGate.busy}>
                 <legend className="px-1 font-semibold">Live authorization</legend>
                 <p className="break-all text-muted-foreground sm:col-span-4">
@@ -1774,6 +1776,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
                   reevaluate={promotionGate.evaluateGateChecks}
                   disabled={promotionGate.busy}
                 />
+                {promotionGate.evaluation ? <PromotionGovernanceEvidence evaluation={promotionGate.evaluation} /> : null}
                 <div className="rounded-lg border border-border/60 p-3 text-xs">
                   <p className="font-semibold">Approval checklist</p>
                   <ul className="mt-2 space-y-2">

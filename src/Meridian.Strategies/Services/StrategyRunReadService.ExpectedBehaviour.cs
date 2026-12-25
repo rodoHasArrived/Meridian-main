@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json.Serialization;
 using Meridian.Strategies.Models;
 using Meridian.Strategies.Promotions;
 
@@ -46,7 +47,40 @@ public sealed record StrategyRunExpectedBehaviourDto(
     string? PromotionId,
     ExpectedBehaviourEnvelope? Envelope,
     ExpectedBehaviourComparison? Comparison,
-    string Detail);
+    string Detail)
+{
+    /// <summary>
+    /// The realized run's day-end equity path, read from the same snapshots as
+    /// <see cref="Comparison"/>, so a reader can draw it against the envelope. Present only on a
+    /// live read whose status is <see cref="StrategyRunExpectedBehaviourStatus.Compared"/>; never
+    /// written into a retained post-mortem, whose envelope reading stays as it was recorded.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ExpectedBehaviourRealizedPath? RealizedPath { get; init; }
+}
+
+/// <summary>
+/// One day-end of a realized run against its first day-end with positive equity.
+/// </summary>
+/// <param name="DayIndex">Day-on-day observations since the first day-end: 0 on the first.</param>
+/// <param name="CumulativePnl">Equity change since the first day-end, in the run's currency. Includes any cash moved in or out, as the daily returns do.</param>
+/// <param name="CumulativeReturnBps">Equity change since the first day-end, in basis points of its equity.</param>
+public sealed record ExpectedBehaviourRealizedDay(
+    DateOnly Date,
+    int DayIndex,
+    decimal Equity,
+    decimal CumulativePnl,
+    decimal CumulativeReturnBps);
+
+/// <summary>
+/// The realized day-end path. A long run is thinned evenly to at most
+/// <see cref="StrategyRunReadService.MaxRealizedPathPoints"/> points that always keep the first
+/// and last day; <see cref="DayCount"/> is the true number of day-ends read.
+/// </summary>
+public sealed record ExpectedBehaviourRealizedPath(
+    int DayCount,
+    bool Thinned,
+    IReadOnlyList<ExpectedBehaviourRealizedDay> Days);
 
 public sealed partial class StrategyRunReadService
 {
@@ -84,7 +118,47 @@ public sealed partial class StrategyRunReadService
                 "The run has retained no result yet, so nothing realized can be read against the envelope.");
         }
 
-        return ReadAgainst(run, promotion.PromotionId, envelope, realized);
+        var reading = ReadAgainst(run, promotion.PromotionId, envelope, realized);
+        return string.Equals(reading.Status, StrategyRunExpectedBehaviourStatus.Compared, StringComparison.Ordinal)
+            ? reading with { RealizedPath = ReadRealizedPath(realized.Snapshots ?? []) }
+            : reading;
+    }
+
+    /// <summary>Points beyond which a realized path is thinned before it is returned.</summary>
+    public const int MaxRealizedPathPoints = 500;
+
+    /// <summary>
+    /// The day-end equity path from the first snapshot with positive equity, ordered by date as the
+    /// envelope comparison reads it. Null when no snapshot has positive equity.
+    /// </summary>
+    internal static ExpectedBehaviourRealizedPath? ReadRealizedPath(
+        IReadOnlyList<Meridian.Backtesting.Sdk.PortfolioSnapshot> snapshots,
+        int maxPoints = MaxRealizedPathPoints)
+    {
+        ArgumentNullException.ThrowIfNull(snapshots);
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxPoints, 2);
+        var days = snapshots
+            .OrderBy(static snapshot => snapshot.Date)
+            .SkipWhile(static snapshot => snapshot.TotalEquity <= 0m)
+            .ToArray();
+        if (days.Length == 0)
+            return null;
+
+        var start = days[0].TotalEquity;
+        var indices = days.Length <= maxPoints
+            ? Enumerable.Range(0, days.Length)
+            : Enumerable.Range(0, maxPoints)
+                .Select(point => (int)Math.Round((double)point * (days.Length - 1) / (maxPoints - 1), MidpointRounding.AwayFromZero))
+                .Distinct();
+        var path = indices
+            .Select(index => new ExpectedBehaviourRealizedDay(
+                days[index].Date,
+                index,
+                days[index].TotalEquity,
+                days[index].TotalEquity - start,
+                (days[index].TotalEquity - start) / start * 10_000m))
+            .ToArray();
+        return new ExpectedBehaviourRealizedPath(days.Length, days.Length > maxPoints, path);
     }
 
     /// <summary>The comparison of a retained run with an envelope, as the read and a retirement record it.</summary>
