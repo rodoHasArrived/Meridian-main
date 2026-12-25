@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { InvestigationFigures } from "@/components/meridian/investigation-figures";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogCloseButton, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -65,7 +66,7 @@ function FreshnessNote({ freshness }: { freshness: InvestigationPageFreshness | 
 /**
  * Lists the operator's investigations and the pages gathered for the active one. An entry reopens a
  * page; it never copies or changes a record. On a host that keeps investigations, each page also says
- * whether the record it shows changed after it was added.
+ * whether the record it shows changed after it was added, and each kept figure what it was and is now.
  */
 export function InvestigationsDialog({ open, onOpenChange, currentPage, source }: InvestigationsDialogProps) {
   const { checkFreshness, mode, owner, saveNotes } = source;
@@ -192,7 +193,7 @@ export function InvestigationsDialog({ open, onOpenChange, currentPage, source }
   const freshnessSummary = source.freshnessError
     ? `Changes could not be checked: ${source.freshnessError}`
     : freshness
-      ? `${describeFindings((active?.pages ?? []).map((page) => freshnessByRoute.get(page.route)?.status))} · last check ${formatInvestigationTimestamp(freshness.checkedAt)}`
+      ? `${active?.pages.length ? describeFindings(active.pages.map((page) => freshnessByRoute.get(page.route)?.status)) : "Figures checked"} · last check ${formatInvestigationTimestamp(freshness.checkedAt)}`
       : "Checking whether records changed…";
 
   return (
@@ -202,7 +203,7 @@ export function InvestigationsDialog({ open, onOpenChange, currentPage, source }
         <DialogHeader>
           <DialogTitle id={titleId}>Investigations</DialogTitle>
           <DialogDescription id={helpId}>
-            Keep a question and the pages you used to answer it, with their scope and filters. {storageText} Reopening a
+            Keep a question, the pages you used to answer it, with their scope and filters, and figures to check again. {storageText} Reopening a
             page shows the record as it is now, which may differ from when you added it.
           </DialogDescription>
         </DialogHeader>
@@ -305,7 +306,7 @@ export function InvestigationsDialog({ open, onOpenChange, currentPage, source }
                 ) : null}
               </div>
 
-              {active.revision !== null && active.pages.length > 0 ? (
+              {active.revision !== null && active.pages.length + active.figures.length > 0 ? (
                 <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
                   <span aria-live="polite">{freshnessSummary}</span>
                   <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void checkFreshness()}>
@@ -348,6 +349,14 @@ export function InvestigationsDialog({ open, onOpenChange, currentPage, source }
                   })}
                 </ol>
               )}
+
+              <InvestigationFigures
+                figures={active.figures}
+                checks={freshness ? freshness.figures ?? [] : source.freshnessError ? [] : null}
+                busy={busy}
+                onOpen={close}
+                onRemove={(figureId) => void run(() => source.removeFigure(figureId))}
+              />
 
               <TextArea
                 label="Your notes (not a record; only you see them)"

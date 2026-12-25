@@ -118,7 +118,7 @@ import { resolveShellFreshness } from "@/app-shell.trust-strip";
 import { WorkspaceSectionNav } from "@/components/meridian/workspace-section-nav";
 import { PageReadinessNotice } from "@/features/setup-assistant/page-readiness-notice";
 import { recordRecentPage, togglePinnedPage, useSavedPages } from "@/lib/recent-pages";
-import { useInvestigationsSource } from "@/lib/investigations-source";
+import { useInvestigationFigurePin, useInvestigationsSource } from "@/lib/investigations-source";
 import { DesignSystemMasthead } from "@/design-system/masthead";
 import {
   WorkstationStatusBar,
@@ -1004,6 +1004,7 @@ function AppShell({
   const investigationOwner = strategyDraftOwner(operator.username, operator.companyId);
   const investigations = useInvestigationsSource(investigationOwner);
   const activeInvestigation = investigations.active;
+  const figurePin = useInvestigationFigurePin(investigations);
   // An investigation page reopens in the scope it was captured with, including none selected, so
   // the scope in use at that later moment cannot fill in what this one left empty.
   const investigationPageRoute = useMemo(
@@ -1179,7 +1180,7 @@ function AppShell({
     <ShellStatusSignalsProvider value={shellStatusSignals}>
     <WorkspaceFigureContextProvider value={workspaceFigureContext}>
     <PageTrustProvider registry={pageTrustRegistry}>
-    <AmountPassportProvider enabled={shell.canRenderRoutes} scopeKey={JSON.stringify(operatingScopeInput)} session={session}>
+    <AmountPassportProvider enabled={shell.canRenderRoutes} scopeKey={JSON.stringify(operatingScopeInput)} session={session} figurePin={figurePin}>
     <KpiProvider models={{ portfolio, trading, overview, strategy, data, accounting, crossScreenCounts }}>
     <div className="workstation-frame">
       <a className="skip-link" href="#workbench-content">Skip to workbench</a>

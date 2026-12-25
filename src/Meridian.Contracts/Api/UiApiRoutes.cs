@@ -1072,7 +1072,10 @@ public static class UiApiRoutes
     /// <summary>Pages of one investigation (add with POST; remove with DELETE and a route query value).</summary>
     public const string WorkstationInvestigationPages = "/api/workstation/operator/investigations/{investigationId}/pages";
 
-    /// <summary>Whether the records behind an investigation's pages changed since each page was added. Reads only.</summary>
+    /// <summary>Figures of one investigation (add with POST by source address; remove with DELETE and a figureId query value).</summary>
+    public const string WorkstationInvestigationFigures = "/api/workstation/operator/investigations/{investigationId}/figures";
+
+    /// <summary>Whether the records behind an investigation's pages and figures changed since each was added. Reads only.</summary>
     public const string WorkstationInvestigationFreshness = "/api/workstation/operator/investigations/{investigationId}/freshness";
 
     /// <summary>The signed-in operator's presentation preferences (theme, density, time zone, descriptions, shortcuts).</summary>
@@ -1159,6 +1162,7 @@ public static class UiApiRoutes
     public const string ReconciliationStatementRunValidation = "/api/workstation/reconciliation/statement-runs/{runId}/validation";
     public const string ReconciliationStatementRunBrokerCash = "/api/workstation/reconciliation/statement-runs/{runId}/broker-cash";
     public const string ReconciliationStatementRunBrokerCashInvestigate = "/api/workstation/reconciliation/statement-runs/{runId}/broker-cash/investigate";
+    public const string ReconciliationStatementRunBrokerCashCases = "/api/workstation/reconciliation/statement-runs/{runId}/broker-cash/cases";
     public const string ReconciliationStatementRunBreaks = "/api/workstation/reconciliation/statement-runs/{runId}/breaks";
     public const string ReconciliationStatementRunManualMatch = "/api/workstation/reconciliation/statement-runs/{runId}/manual-match";
     public const string ReconciliationStatementRunReconcile = "/api/workstation/reconciliation/statement-runs/{runId}/reconcile";
@@ -1582,6 +1586,7 @@ public static class UiApiRoutes
     public const string ReconciliationBreakSignOff = "/api/workstation/reconciliation/break-queue/{breakId}/sign-off";
     public const string ReconciliationBreakReopen = "/api/workstation/reconciliation/break-queue/{breakId}/reopen";
     public const string ReconciliationBreakAdjustingJournal = "/api/workstation/reconciliation/break-queue/{breakId}/adjusting-journal";
+    public const string ReconciliationBreakMatchCheck = "/api/workstation/reconciliation/break-queue/{breakId}/match-check";
     public const string ReconciliationBreakBulkDryRun = "/api/workstation/reconciliation/break-queue/bulk/dry-run";
     public const string ReconciliationBreakBulkExecute = "/api/workstation/reconciliation/break-queue/bulk/execute";
     public const string ReconciliationBreakBulkStatus = "/api/workstation/reconciliation/break-queue/bulk/{bulkActionId}";

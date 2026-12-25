@@ -24,52 +24,7 @@ public static partial class EvidenceEndpoints
                 return Results.Unauthorized();
             if (subjectKind is not (LedgerKind or PositionKind) || !TryReadPassportIdentity(context.Request.Query, subjectKind, subjectId, out var identity))
                 return Results.BadRequest(Error("amount-passport-scope-required", "The passport requires its exact subject, scope, date and revision."));
-            if (identity.Scope.TenantId != tenant.TenantId || identity.Scope.CompanyId != tenant.CompanyId)
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
-
-            try
-            {
-                if (subjectKind == PositionKind)
-                {
-                    if (!BrokeragePortfolioSyncService.TryParsePositionPassport(subjectId, out var accountId, out _, out _, out _)
-                        || identity.Scope.AccountId != accountId.ToString("D"))
-                        return Results.BadRequest(Error("amount-passport-scope-required", "The position observation requires its exact account identity."));
-                    if (!await FundAccountEndpoints.CanAccessFundAccountBrokerageSyncAsync(accountId, context).ConfigureAwait(false))
-                        return Results.StatusCode(StatusCodes.Status403Forbidden);
-                    var positions = context.RequestServices.GetService<BrokeragePortfolioSyncService>();
-                    if (positions is null)
-                        return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
-                    return PassportResult(await positions.GetPositionPassportAsync(identity, context.RequestAborted).ConfigureAwait(false));
-                }
-
-                if (!CanReadSubject(LedgerKind, context, subjectId))
-                    return Results.StatusCode(StatusCodes.Status403Forbidden);
-                if (identity.Scope.FundProfileId is not { } fundId || identity.Scope.LedgerBookId is not { } bookId
-                    || identity.Scope.PeriodId is not { } periodId)
-                    return Results.BadRequest(Error("amount-passport-scope-required", "Ledger amounts require their exact fund, book and period."));
-                var scope = new LedgerAmountScopeDto(tenant.TenantId!, tenant.CompanyId!, fundId, bookId, periodId);
-                if (ReportLedgerAmountProvenanceService.IsReportSubject(subjectId))
-                    return await FundStructureEndpoints.ReadReportAmountPassportAsync(identity, scope, BuildAmountReportAccess(context), context, jsonOptions)
-                        .ConfigureAwait(false);
-                if (TrialBalanceAmountProvenanceService.IsSubject(subjectId))
-                {
-                    var trialBalance = context.RequestServices.GetService<TrialBalanceAmountProvenanceService>();
-                    if (trialBalance is null)
-                        return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
-                    return PassportResult(await trialBalance.GetPassportAsync(identity, scope, context.RequestAborted).ConfigureAwait(false));
-                }
-                var posted = context.RequestServices.GetRequiredService<PostedLedgerAmountProvenanceService>();
-                var packet = await posted.GetPacketAsync(subjectId, scope, context.RequestAborted, identity).ConfigureAwait(false);
-                return PassportResult(packet?.LedgerAmount?.AmountPassport);
-            }
-            catch (AmountPassportScopeMismatchException)
-            {
-                return Results.Conflict(Error("amount-passport-scope-mismatch", "The retained record does not match the declared scope, date or revision."));
-            }
-            catch (IOException)
-            {
-                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
-            }
+            return await ReadAmountPassportAsync(context, identity, jsonOptions).ConfigureAwait(false);
         })
         .WithName("GetWorkstationAmountPassport")
         .Produces<AmountPassportDto>(200)
@@ -82,11 +37,100 @@ public static partial class EvidenceEndpoints
         .RequireAnyPermission(UserPermission.ViewLedgerReports, UserPermission.ManageLedgerReports,
             UserPermission.ManageDirectLending, UserPermission.AdminMaintenance, UserPermission.ViewTrades)
         .RequireWorkstationTenantCompanyScope();
-
-        IResult PassportResult(AmountPassportDto? passport) => passport is null
-            ? Results.NotFound(Error("amount-passport-unavailable", "The retained source is missing or unavailable in the declared scope."))
-            : Results.Json(passport, jsonOptions);
     }
+
+    /// <summary>
+    /// Reads one amount address as the caller. The passport route and the investigation change check both
+    /// use it, so neither can read an amount the other would refuse.
+    /// </summary>
+    internal static async Task<IResult> ReadAmountPassportAsync(HttpContext context, AmountPassportIdentityDto identity,
+        JsonSerializerOptions jsonOptions)
+    {
+        var tenant = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+        var subjectId = identity.SubjectId;
+        if (identity.Scope.TenantId != tenant.TenantId || identity.Scope.CompanyId != tenant.CompanyId)
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+
+        try
+        {
+            if (identity.SubjectKind == PositionKind)
+            {
+                if (!BrokeragePortfolioSyncService.TryParsePositionPassport(subjectId, out var accountId, out _, out _, out _)
+                    || identity.Scope.AccountId != accountId.ToString("D"))
+                    return Results.BadRequest(Error("amount-passport-scope-required", "The position observation requires its exact account identity."));
+                if (!await FundAccountEndpoints.CanAccessFundAccountBrokerageSyncAsync(accountId, context).ConfigureAwait(false))
+                    return Results.StatusCode(StatusCodes.Status403Forbidden);
+                var positions = context.RequestServices.GetService<BrokeragePortfolioSyncService>();
+                if (positions is null)
+                    return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+                return PassportResult(await positions.GetPositionPassportAsync(identity, context.RequestAborted).ConfigureAwait(false), jsonOptions);
+            }
+
+            if (AuthorizeLedgerAmount(context, identity, out var scope) is { } refusal)
+                return refusal;
+            if (ReportLedgerAmountProvenanceService.IsReportSubject(subjectId))
+                return await FundStructureEndpoints.ReadReportAmountPassportAsync(identity, scope, BuildAmountReportAccess(context), context, jsonOptions)
+                    .ConfigureAwait(false);
+            if (TrialBalanceAmountProvenanceService.IsSubject(subjectId))
+            {
+                var trialBalance = context.RequestServices.GetService<TrialBalanceAmountProvenanceService>();
+                if (trialBalance is null)
+                    return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+                return PassportResult(await trialBalance.GetPassportAsync(identity, scope, context.RequestAborted).ConfigureAwait(false), jsonOptions);
+            }
+            var posted = context.RequestServices.GetRequiredService<PostedLedgerAmountProvenanceService>();
+            var packet = await posted.GetPacketAsync(subjectId, scope, context.RequestAborted, identity).ConfigureAwait(false);
+            return PassportResult(packet?.LedgerAmount?.AmountPassport, jsonOptions);
+        }
+        catch (AmountPassportScopeMismatchException)
+        {
+            return Results.Conflict(Error("amount-passport-scope-mismatch", "The retained record does not match the declared scope, date or revision."));
+        }
+        catch (IOException)
+        {
+            return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+        }
+    }
+
+    /// <summary>
+    /// The one amount the released restatement of a retained report states for the same statement row, read
+    /// with the report's own access rules. Null when that release does not hold exactly one such amount.
+    /// </summary>
+    internal static AmountPassportIdentityDto? FindReportAmount(HttpContext context, string runId, string subjectId)
+    {
+        if (!ReportLedgerAmountProvenanceService.TryParseSubject(subjectId, out _, out var amountId))
+            return null;
+        try
+        {
+            var matches = context.RequestServices.GetRequiredService<ReportLedgerAmountProvenanceService>()
+                .List(runId, BuildAmountReportAccess(context)).Where(amount => amount.AmountId == amountId).Take(2).ToArray();
+            return matches is [{ AmountPassport.Identity: { } found }] ? found : null;
+        }
+        catch (KeyNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The caller's tenant, permission and exact ledger scope for a ledger amount; null when allowed.</summary>
+    internal static IResult? AuthorizeLedgerAmount(HttpContext context, AmountPassportIdentityDto identity, out LedgerAmountScopeDto scope)
+    {
+        scope = null!;
+        var tenant = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+        if (string.IsNullOrWhiteSpace(tenant.TenantId) || string.IsNullOrWhiteSpace(tenant.CompanyId)
+            || identity.Scope.TenantId != tenant.TenantId || identity.Scope.CompanyId != tenant.CompanyId
+            || !CanReadSubject(LedgerKind, context, identity.SubjectId))
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        if (identity.Scope.FundProfileId is not { } fundId || identity.Scope.LedgerBookId is not { } bookId
+            || identity.Scope.PeriodId is not { } periodId)
+            return Results.BadRequest(Error("amount-passport-scope-required", "Ledger amounts require their exact fund, book and period."));
+        scope = new LedgerAmountScopeDto(tenant.TenantId, tenant.CompanyId, fundId, bookId, periodId);
+        return null;
+    }
+
+    private static IResult PassportResult(AmountPassportDto? passport, JsonSerializerOptions jsonOptions) => passport is null
+        ? Results.NotFound(Error("amount-passport-unavailable", "The retained source is missing or unavailable in the declared scope."))
+        : Results.Json(passport, jsonOptions);
 
     private static bool TryReadPassportIdentity(IQueryCollection query, string kind, string subjectId,
         out AmountPassportIdentityDto identity)
