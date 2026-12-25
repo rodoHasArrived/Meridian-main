@@ -36,7 +36,7 @@ public sealed record CompositeDataQualityGap(
 /// per-symbol 0-100 projection. Expensive storage and adapter reads are cached independently so
 /// live streaming state can still refresh on every dashboard request.
 /// </summary>
-public sealed class CompositeDataQualityReadService : ICompositeDataQualityReadService
+public sealed class CompositeDataQualityReadService : ICompositeDataQualityReadService, IDisposable
 {
     private const double StoredWeight = 0.40;
     private const double StreamingWeight = 0.35;
@@ -50,9 +50,12 @@ public sealed class CompositeDataQualityReadService : ICompositeDataQualityReadS
     private readonly DataQualityMonitor? _adapter;
     private readonly ISymbolRegistryService? _symbols;
     private readonly ILogger<CompositeDataQualityReadService> _logger;
-    private readonly SemaphoreSlim _storedRefreshGate = new(1, 1);
+    private readonly TimeProvider _timeProvider;
+    private readonly CancellationTokenSource _disposing = new();
+    private readonly Lock _storedLock = new();
     private DataQualityScoringReport? _storedCache;
     private DateTimeOffset _storedCacheExpiresAt;
+    private Task<DataQualityScoringReport?>? _storedRefresh;
     private IReadOnlyDictionary<string, CompositeDataQualityGap> _gapLookup =
         new Dictionary<string, CompositeDataQualityGap>(StringComparer.OrdinalIgnoreCase);
 
@@ -61,8 +64,10 @@ public sealed class CompositeDataQualityReadService : ICompositeDataQualityReadS
         IDataQualityScoringService? stored = null,
         DataQualityMonitor? adapter = null,
         ISymbolRegistryService? symbols = null,
-        ILogger<CompositeDataQualityReadService>? logger = null)
+        ILogger<CompositeDataQualityReadService>? logger = null,
+        TimeProvider? timeProvider = null)
     {
+        _timeProvider = timeProvider ?? TimeProvider.System;
         _streaming = streaming ?? throw new ArgumentNullException(nameof(streaming));
         _stored = stored;
         _adapter = adapter;
@@ -72,10 +77,10 @@ public sealed class CompositeDataQualityReadService : ICompositeDataQualityReadS
 
     public async Task<QualityCompositeDashboardResponse> GetDashboardAsync(CancellationToken ct = default)
     {
-        var observedAt = DateTimeOffset.UtcNow;
+        var observedAt = _timeProvider.GetUtcNow();
         var version = observedAt.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture);
         var streamingDashboard = _streaming.GetDashboard();
-        var storedReport = await GetStoredReportAsync(observedAt, ct).ConfigureAwait(false);
+        var storedReport = await GetStoredReportAsync(ct).ConfigureAwait(false);
         var rawGaps = _streaming.GapAnalyzer.GetRecentGaps(500);
 
         var symbolNames = new HashSet<string>(SymbolComparer);
@@ -312,33 +317,62 @@ public sealed class CompositeDataQualityReadService : ICompositeDataQualityReadS
         }
     }
 
-    private async Task<DataQualityScoringReport?> GetStoredReportAsync(DateTimeOffset now, CancellationToken ct)
+    /// <summary>
+    /// The latest stored-file report. Only the first caller waits for one: later refreshes run behind the
+    /// previous report, whose own time the dashboard shows. A refresh is shared and outlives the request
+    /// that started it, because a caller that goes away would otherwise discard minutes of reading.
+    /// </summary>
+    private async Task<DataQualityScoringReport?> GetStoredReportAsync(CancellationToken ct)
     {
         if (_stored is null)
             return null;
-        if (_storedCache is not null && now < _storedCacheExpiresAt)
-            return _storedCache;
 
-        await _storedRefreshGate.WaitAsync(ct).ConfigureAwait(false);
+        Task<DataQualityScoringReport?> refresh;
+        lock (_storedLock)
+        {
+            if (_storedRefresh is null)
+            {
+                if (_timeProvider.GetUtcNow() < _storedCacheExpiresAt || _disposing.IsCancellationRequested)
+                    return _storedCache;
+                _storedRefresh = Task.Run(() => RefreshStoredReportAsync(_stored, _disposing.Token), CancellationToken.None);
+            }
+
+            if (_storedCache is not null)
+                return _storedCache;
+            refresh = _storedRefresh;
+        }
+
+        return await refresh.WaitAsync(ct).ConfigureAwait(false);
+    }
+
+    private async Task<DataQualityScoringReport?> RefreshStoredReportAsync(IDataQualityScoringService stored, CancellationToken ct)
+    {
+        DataQualityScoringReport? report = null;
         try
         {
-            if (_storedCache is not null && now < _storedCacheExpiresAt)
-                return _storedCache;
-
-            _storedCache = await _stored.GenerateReportAsync(ct).ConfigureAwait(false);
-            _storedCacheExpiresAt = now + ExpensiveSignalCacheDuration;
-            return _storedCache;
+            report = await stored.GenerateReportAsync(ct).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
         {
             _logger.LogWarning(ex, "Stored data-quality assessment is unavailable");
-            _storedCacheExpiresAt = now + TimeSpan.FromMinutes(1);
-            return _storedCache;
         }
-        finally
+
+        lock (_storedLock)
         {
-            _storedRefreshGate.Release();
+            // Counted from completion: a scan longer than the interval must not expire before it is served.
+            _storedCacheExpiresAt = _timeProvider.GetUtcNow() + (report is null ? TimeSpan.FromMinutes(1) : ExpensiveSignalCacheDuration);
+            _storedRefresh = null;
+            return _storedCache = report ?? _storedCache;
         }
+    }
+
+    public void Dispose()
+    {
+        // The source is not disposed: a refresh may still be reading its token.
+        _disposing.Cancel();
     }
 
     private async Task<IReadOnlyDictionary<string, QualityScore>> GetAdapterScoresAsync(

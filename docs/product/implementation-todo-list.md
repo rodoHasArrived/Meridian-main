@@ -9,7 +9,7 @@ The single list of work between current `main` and a certified Meridian release.
 | Signal | Value |
 | --- | --- |
 | Production certification | **blocked** |
-| Open P0 release requirements | **21** of 21 |
+| Open P0 release requirements | **22** of 22 |
 | Last reviewed | 2026-12-15 |
 | Release commit | not frozen |
 | Historical certification baseline | `e0ecd952d24b1e8d09a8de282ed90c98cffe1bb3` |
@@ -18,10 +18,10 @@ Rows by implementation state:
 
 | Priority | `in_progress` | `open` | `evidence_gated` | `implementation_complete` | Total |
 | --- | --- | --- | --- | --- | --- |
-| [P0](#p0--release-blockers) | 1 | 3 | 6 | 11 | 21 |
+| [P0](#p0--release-blockers) | 1 | 4 | 6 | 11 | 22 |
 | [P1](#p1--required-hardening-and-acceptance) | 2 | 12 | 0 | 2 | 16 |
 | [P2](#p2--cleanup-after-critical-migrations) | 1 | 5 | 0 | 0 | 6 |
-| **Total** | 4 | 20 | 6 | 13 | 43 |
+| **Total** | 4 | 21 | 6 | 13 | 44 |
 
 ## How to Read This Page
 
@@ -32,7 +32,7 @@ Rows by implementation state:
 
 ## P0 — Release Blockers
 
-### Needs implementation (4)
+### Needs implementation (5)
 
 Source work is still required before release evidence can be gathered.
 
@@ -42,6 +42,7 @@ Source work is still required before release evidence can be gathered.
 | `PRD-018` | Make the demo/quickstart serve one verified workstation asset tree. | Release Engineering + Documentation + Browser | `open` | Prove clean-clone demo behavior regardless of launch directory and asset freshness against the same dashboard source commit. | - |
 | `PRD-019` | Certify sanitized readiness and monitoring deployment | SRE/Operations + Runtime Host | `open` | Retain ADR-019 acceptance and same-commit hosted compose/running-host proof of sanitized readiness, authenticated health and loopback-only scraping. | - |
 | `PRD-020` | Close the designer-strategy activation gap and retire fabricated strategy lifecycles. | Strategy + Execution + Product | `open` | Complete the promoted Designer-to-paper path with actual fills or explicit fail-closed reasons, visible catalog-resolution failure and genuine lifecycle state/results. | - |
+| `PRD-021` | Archive the production PostgreSQL write-ahead log continuously and prove point-in-time recovery. | Storage + SRE/Operations | `open` | Before go-live, archive WAL off-host with archive_timeout at most 300 seconds, pass the nightly restore check with -RequireContinuousArchiving on the production host, and retain one point-in-time recovery drill into a clean target. | `DEC-PRD021-CONTINUOUS-ARCHIVING-001`, [E1](../../docs/operators/failover-and-recovery.md#continuous-archiving-before-go-live) |
 
 ### Needs release-commit evidence only (17)
 

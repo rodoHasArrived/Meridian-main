@@ -451,6 +451,48 @@ that includes distinct subjects, refs and commits. This is not a durable FIFO qu
 who need every request executed must wait for completion before submitting the next.
 Production certification and release serialization retain their existing policies.
 
+### Browser static checks before the tests — December 24, 2026 (cicd-optimization-026)
+
+**Measured problem.** From December 24 05:40Z the hosted 20-job ceiling was full for most of the
+day. Fully green pull request runs (n=106) waited a median of 37 to 40 minutes for each lane, and
+35% of Meridian CI runner time (about 4,500 of 12,700 minutes) went to runs that a newer push
+cancelled. Many of those had already failed, so a late failure costs a second full run.
+
+`verify-browser` ran the dashboard governance scan, the `tsc` in `npm run build` and Vite after
+about eleven minutes of tests. In that day, 14 of its 17 failed jobs stopped there, a median of 14
+minutes into the lane, all on governance findings the scan itself reports in about five seconds.
+The .NET lane used to report them within two minutes, until -023 removed its duplicate copy.
+
+**Change.** The bundle build, lint and strict typecheck run before the tests. On the hosted lane
+they also run at the same time: between `begin_overlap` and `finish_overlap`, `run_step` in
+`scripts/ci.sh` starts each command in the background, then replays its output in order and records
+its own duration and exit code. All three finish and report before the lane fails, and a step that
+dies without recording a result counts as failed. Locally the same steps run one at a time, which
+keeps local memory use as it was. The three contract generators, which each of these npm scripts
+runs first, no longer rewrite a file that is already current, so one step cannot read a file
+another is writing. `buildctl ci-failures` reads each overlapped step's own exit code. No check,
+test, step name or verdict was removed. When a static check fails, that run no longer reports test
+results; lint and the strict typecheck already behaved this way.
+
+**Measured locally** (four vCPUs, slower than the hosted runner). Lint, strict typecheck and build
+took 42, 92 and 95 s one after another and 105 s together, with memory peaking at 6.8 GB of the
+16 GB a hosted runner has.
+
+**Measured hosted, one run** (51736852436). The three took 90 s together. Across 29 earlier green
+runs they took a median of 163 s one after another (fastest 117 s).
+
+**Expected effect (estimate).** A governance failure is reported about twelve minutes sooner and
+frees the runner for that time. A green browser job is about 70 s shorter. The lane is not usually
+the last to finish, so the merge gate itself gains little except through shorter queues.
+**Measure** 30 successful runs: a median under 110 s from the start of the three checks to "Run
+dashboard tests", and no out-of-memory failure. **Rollback:** remove `MERIDIAN_CI_OVERLAP_STATIC`
+to run the checks one at a time.
+
+**Tried and dropped (-027).** `test_production_recovery` is the longest script-test module, a median
+of 332 s in a 340 s step (44 runs). Running it as two processes saved 26 s and 0 s in two paired
+local runs of the whole suite, because it is CPU-bound and shares the four cores with the other
+workers. Cut the work in that module instead: each recovery-script start compiles C#.
+
 ### Disposable PostgreSQL durability off, and the nightly secret-scan false positive — December 25, 2026
 
 **Problem: the shared PostgreSQL server stalls.** Service-backed tests give each test a clone of a

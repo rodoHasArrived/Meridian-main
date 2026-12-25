@@ -37,4 +37,23 @@ internal static class CommandTestConsole
             Gate.Release();
         }
     }
+
+    /// <summary>Runs the action and returns what it wrote to standard error.</summary>
+    public static string CaptureErrorText(Action action)
+    {
+        Gate.Wait();
+        var originalError = Console.Error;
+        try
+        {
+            using var writer = new StringWriter();
+            Console.SetError(writer);
+            action();
+            return writer.ToString();
+        }
+        finally
+        {
+            Console.SetError(originalError);
+            Gate.Release();
+        }
+    }
 }

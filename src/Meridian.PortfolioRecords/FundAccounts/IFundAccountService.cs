@@ -70,6 +70,15 @@ public interface IFundAccountService
         DateOnly? toDate = null,
         CancellationToken ct = default);
 
+    /// <summary>
+    /// Every line of the statements and feed deliveries whose header carries <paramref name="statementDate"/>. See
+    /// <see cref="BankStatementClosingBalanceAuthority.ForStatementDate"/>, which stores without such a read use.
+    /// </summary>
+    async Task<IReadOnlyList<BankStatementLineDto>> GetBankStatementLinesForStatementDateAsync(
+        Guid accountId, DateOnly statementDate, CancellationToken ct = default)
+        => BankStatementClosingBalanceAuthority.ForStatementDate(
+            await GetBankStatementLinesAsync(accountId, ct: ct).ConfigureAwait(false), statementDate).ToArray();
+
     // ── Reconciliation ────────────────────────────────────────────────────────────
 
     Task<AccountReconciliationRunDto> ReconcileAccountAsync(

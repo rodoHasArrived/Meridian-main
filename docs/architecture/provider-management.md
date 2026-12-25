@@ -30,7 +30,7 @@ At runtime, provider registration and routing are handled by `DataSourceRegistry
 
 ```text
 UI / API Layer
-└── ProviderManagementService / ProviderHealthService / Endpoint handlers
+└── ProviderManagementService / Endpoint handlers
     └── Monitoring Layer
         ├── ConnectionHealthMonitor (heartbeat, reconnect, latency)
         ├── ProviderDegradationScorer (composite health scoring)
@@ -726,15 +726,11 @@ Desktop/UI service for managing multi-provider configurations:
 - Failover rule management
 - Rate limit monitoring
 
-### ProviderHealthService
+### Provider health on the desktop
 
-**Location:** `src/Meridian.Ui.Services/Services/ProviderHealthService.cs`
-
-UI-side health monitoring service:
-
-- Periodic health polling (5-second interval)
-- Health history tracking per provider
-- `HealthUpdated` and `HealthAlert` events for UI updates
+The WPF provider health page reads the host's status through `StatusService` and `ConnectionService`.
+`ProviderDegradationScorer` on the host owns health scoring. The `ProviderHealthService` that scored
+providers a second time in the client was never used by a screen and was removed on 2026-12-25.
 
 ---
 
@@ -816,6 +812,11 @@ brokerage sync has none. Only Alpaca is supported: Interactive Brokers is sessio
 Robinhood adapter is configured for the whole host. Account
 discovery uses the same source: it returns one outcome per connection and labels each account with
 the connection that listed it.
+
+This source is the only connection-scoped read path. There is no general factory by capability, because
+nothing else may use one: [ADR-023](../adr/023-host-wide-provider-credential-ownership.md) fixes one
+credential owner per market-data family when providers are built, never per request, so historical bars
+cannot be read with a chosen connection's credentials until a decision changes that.
 
 One login can reach several accounts, as an Interactive Brokers session does.
 `ProviderConnectionConfig.Accounts` lists them, and each can be turned off; a connection without the
@@ -1007,7 +1008,7 @@ export TIINGO__TOKEN=your-token
 - Documented the `IDataSource` / `DataSourceCapabilities` contract system alongside `IProviderMetadata` / `ProviderCapabilities`.
 - Added `IProviderModule` and credential management (`CredentialValidator`, `ProviderCredentialField`).
 - Added configuration examples for failover rules and degradation scoring.
-- Added UI services (`ProviderManagementService`, `ProviderHealthService`) and API endpoint reference.
+- Added UI services (`ProviderManagementService`; `ProviderHealthService`, since removed) and API endpoint reference.
 - Documented gap detection/repair pipeline (`DataGapAnalyzer`, `DataGapRepair`, `DataQualityMonitor`).
 - Documented `PriorityBackfillQueue` and `BackfillWorkerService` for historical backfill job management.
 

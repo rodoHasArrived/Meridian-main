@@ -241,30 +241,6 @@ public sealed class LegalHoldEventArgs : EventArgs
 
 
 /// <summary>
-/// Response from /api/storage/search/files endpoint.
-/// </summary>
-public sealed class FileSearchApiResponse
-{
-    public int TotalMatches { get; set; }
-    public List<FileSearchResult> Results { get; set; } = new();
-}
-
-/// <summary>
-/// File search result from core API.
-/// </summary>
-public sealed class FileSearchResult
-{
-    public string Path { get; set; } = string.Empty;
-    public string? Symbol { get; set; }
-    public string? EventType { get; set; }
-    public string? Source { get; set; }
-    public DateTimeOffset Date { get; set; }
-    public long SizeBytes { get; set; }
-    public long EventCount { get; set; }
-    public double QualityScore { get; set; }
-}
-
-/// <summary>
 /// Response from /api/storage/health/check endpoint.
 /// </summary>
 public sealed class StorageHealthCheckResult

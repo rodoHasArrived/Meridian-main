@@ -26,6 +26,41 @@ public sealed class DesktopConfigurationRecoveryServiceTests : IDisposable
         File.Exists(configPath).Should().BeTrue();
         File.Exists(service.LastKnownGoodPath).Should().BeTrue();
         ReadConfiguration(configPath).Should().NotBeNull();
+        using var document = JsonDocument.Parse(File.ReadAllText(configPath));
+        document.RootElement.GetProperty("Execution").GetProperty("Brokerage").GetProperty("BrokerFlows").GetProperty("paper")
+            .GetProperty("PaperOrderFlowEnabled").GetBoolean().Should().BeTrue("a new installation accepts paper orders");
+    }
+
+    [Theory]
+    [InlineData("last-known-good")]
+    [InlineData("invalid-1.bak")]
+    public void EnsureReadableConfiguration_WhenMissingButAnEarlierCopyExists_DoesNotAcceptPaperOrders(string copy)
+    {
+        var configPath = Path.Combine(_tempRoot, "appsettings.json");
+        Directory.CreateDirectory(_tempRoot);
+        File.WriteAllText($"{configPath}.{copy}",
+            """{ "Execution": { "Brokerage": { "BrokerFlows": { "paper": { "PaperOrderFlowEnabled": false } } } } }""");
+
+        new DesktopConfigurationRecoveryService(configPath).EnsureReadableConfiguration();
+
+        File.ReadAllText(configPath).Should().NotContain("PaperOrderFlowEnabled\": true");
+    }
+
+    [Fact]
+    public void ResetToDefaults_KeepsHostSections_SoTheSaveGuardAcceptsIt()
+    {
+        var configPath = Path.Combine(_tempRoot, "appsettings.json");
+        new DesktopConfigurationRecoveryService(configPath).EnsureReadableConfiguration();
+        var json = File.ReadAllText(configPath);
+        var existing = JsonSerializer.Deserialize<AppConfigDto>(json, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+
+        var reset = Meridian.Wpf.ViewModels.SettingsViewModel.CreateResetConfiguration(existing);
+
+        reset.AdditionalSections.Should().ContainKey("Execution");
+        reset.DataRoot = existing.DataRoot;
+        Action save = () => Meridian.Ui.Shared.Services.UiConfigurationSaveGuard.ValidateWholeDocumentJson(json,
+            JsonSerializer.Serialize(reset, new JsonSerializerOptions { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull }));
+        save.Should().NotThrow();
     }
 
     [Fact]

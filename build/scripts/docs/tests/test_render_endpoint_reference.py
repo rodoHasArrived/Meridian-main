@@ -173,6 +173,13 @@ public class Example {
             with self.subTest(broken=broken), self.assertRaises(ValueError):
                 reference.update_document(broken, generated)
 
+    def test_code_added_above_a_route_does_not_change_its_row(self):
+        source = self.write_source('public class Example { void MapExample(WebApplication app) {\n app.MapGet("/api/one", Handler);\n} }')
+        before = reference.render(reference.collect(self.root))
+        source.write_text("// a new comment\n\n" + source.read_text(encoding="utf-8"), encoding="utf-8")
+        self.assertEqual(before, reference.render(reference.collect(self.root)))
+        self.assertIn("(../../src/Fixture/Example.cs)", before)
+
     def test_cli_check_detects_source_drift_without_overwriting_reference(self):
         source = self.write_source('public class Example { void MapExample(WebApplication app) { app.MapGet("/api/one", Handler); } }')
         document = self.root / "docs/reference/api-reference.md"

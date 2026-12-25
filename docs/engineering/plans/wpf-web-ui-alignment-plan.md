@@ -470,8 +470,15 @@ routes. Browser adoption is sequenced under this plan and will consume the same 
 Aggregate portfolio hosts the loss study over the shared `POST /api/portfolio/loss-study` route.
 Wording, input parsing and formatting live in `HoldingsLossStudyPresentation` (Meridian.Ui.Services),
 which mirrors the browser's `portfolio-loss-study.form.ts`. Not on desktop: opening a study from an
-order ticket and keeping its inputs. The period replay (`POST /api/portfolio/period-replay`, with its kept `records`) and the
-scenario (`POST /api/portfolio/scenario`, with its kept `records` and `choices`) are browser only so far. The risk limit board (`GET /api/risk/headroom`) has no desktop
+order ticket and keeping its inputs.
+
+The scenario (`POST /api/portfolio/scenario`) and the period replay (`POST /api/portfolio/period-replay`), each
+with its kept `records`, are tabs beside it. `HoldingsStudyClient` and the presentations in
+`Meridian.Ui.Services/Services/HoldingsStudies` own the routes, input parsing and wording, and mirror
+`portfolio-scenario.form.ts`, `portfolio-period-replay.form.ts` and `portfolio-kept-studies.tsx`.
+`HoldingsStudyViewModel` and `KeptHoldingsStudiesViewModel` hold screen state only. Still browser only: comparing
+sets of trades (`choices`), opening a scenario from an order ticket or a replay, replaying a bad day from the loss
+study, and the bar charts and heatmap, whose figures are tables on the desktop. The risk limit board (`GET /api/risk/headroom`) has no desktop
 page yet. Exercise notices (`/api/security-master/{id}/exercise-notices`) are recorded and decided in the
 browser only; the desktop inbox shows an undecided notice and opens Security Master.
 

@@ -165,6 +165,8 @@ class WebWorkstationInstallerScriptTests(unittest.TestCase):
             appsettings = (app_data_root / "appsettings.json").read_text()
             self.assertIn('"DataRoot": "data"', appsettings)
             self.assertIn('"DataSource": "Synthetic"', appsettings)
+            paper = json.loads(appsettings.lstrip("\ufeff"))["Execution"]["Brokerage"]
+            self.assertEqual(paper, {"BrokerFlows": {"paper": {"PaperOrderFlowEnabled": True}}})
             self.assertIn('"Synthetic"', appsettings)
             install_manifest = (app_data_root / "service" / "web-workstation-install-manifest.json").read_text()
             self.assertIn('"hostCopySkipped": false', install_manifest)

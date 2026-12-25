@@ -122,6 +122,8 @@ request (AGENTS.md rules 10 and 13; CLAUDE.md rules 11 and 13):
   from `Directory.Packages.props`. It then lists open pull requests whose *added* lines name a
   removed type, or reference a removed package from a project or props file. When GitHub omits a
   file's diff (very large or binary), the file is listed so you can inspect that branch yourself.
+- **Migration numbers.** A migration this branch adds whose number the base or an open pull request
+  also uses under another file name. Git merges both without a conflict.
 
 The branch's changes are the commits since the merge base with `--base` plus uncommitted and
 untracked working-tree files (`--committed-only` ignores the working tree). Pull-request data comes
@@ -134,6 +136,37 @@ found, and a clean result does not replace rule 13's requirement to merge curren
 green run immediately before merging. Exit codes: 0 report produced, 1 with `--fail-on-overlap`
 when anything overlaps, 2 invalid arguments, unreadable input, or a failed GitHub request. Nothing
 is written except explicit `--save-pulls`/`--output` files, which may not be tracked files.
+
+## See the whole landing queue
+
+```bash
+git fetch origin main
+python build/python/cli/buildctl.py landing              # every open pull request
+python build/python/cli/buildctl.py landing --pr 1234    # one of them, with the files it shares with others
+```
+
+`landing` merges every open pull request in memory with `main` and with the others that change the
+same hand-written files. With about 55 open pull requests it takes about 20 seconds. Conflicts between two
+pull requests are listed for hand-written files only. It lists:
+
+| Group | What to do |
+| --- | --- |
+| Merges cleanly now | Sorted so that the ones conflicting with the fewest others come first |
+| Conflicts only in generated files, or in text the recovery command can merge | Merge `main`, run `resolve-generated-merge-conflicts.py --apply`, then `regen --fix` |
+| Conflicts in database manifests | Merge `main`, then take and promote a new [schema snapshot](../../tools/schema_control/README.md#commands) |
+| Needs a decision | Two people changed the same lines, or a reviewed source hash needs a new review; the files are named |
+| Stacked | Based on another open pull request, which lands first |
+| Targets another branch | Its base branch has no open pull request; the results are still against `main` |
+| Could not be merged here | The head or the shared history is missing, for example in a shallow clone. Reported as not checked, also for migration numbers |
+
+It also lists migration numbers claimed by two pull requests, migrations that must land in number
+order, and the next free number of each set. Only Security Master enforces the order: its runner
+refuses to start when a script is numbered below one the database has already applied.
+
+A clean merge says nothing about compilation, tests or review. Every merge can change the list, so
+run it again after each one. The command makes GitHub `GET` requests and fetches Git objects. It
+creates no refs, changes no files and runs nothing from a pull request. Exit codes: 0 report produced,
+2 invalid input or GitHub unavailable.
 
 ## Current pre-commit checks
 

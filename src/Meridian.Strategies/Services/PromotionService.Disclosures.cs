@@ -172,8 +172,12 @@ public sealed partial class PromotionService
             request.FillConservatism == FillConservatism.Optimistic ||
             warnings.Any(static item => item.Code != "corporate-actions");
 
+        // Bar fills scale the stated slippage by each bar's range, so say what was really charged.
+        var charged = !noSlippage && run.Metrics.TcaReport?.EffectiveSlippage?.AverageBasisPoints is { } average
+            ? string.Create(CultureInfo.InvariantCulture, $" stated, {average:0.##} bp charged on average")
+            : string.Empty;
         var detail = string.Create(CultureInfo.InvariantCulture,
-            $"Same-bar fills: {(sameBar ? "yes, so orders could trade inside the bar that triggered them" : "no")}. Commission: {(noCommission ? "none charged" : "charged")}. Slippage: {(noSlippage ? "none" : request.SlippageBasisPoints == 0m ? "from the order book" : $"{request.SlippageBasisPoints:0.##} bp")}.");
+            $"Same-bar fills: {(sameBar ? "yes, so orders could trade inside the bar that triggered them" : "no")}. Commission: {(noCommission ? "none charged" : "charged")}. Slippage: {(noSlippage ? "none" : request.SlippageBasisPoints == 0m ? "from the order book" : $"{request.SlippageBasisPoints:0.##} bp{charged}")}.");
         if (warnings.Length > 0)
             detail += $" Also disclosed by the run: {string.Join("; ", warnings.Select(static item => item.Title))}.";
         else if (run.Metrics.BiasDisclosure is null)
