@@ -221,7 +221,7 @@ public sealed class PostedPriceChangeReviewService(
                 && source.Correction is not { ReverseSides: true }
                 && draft.Status is not ManualJournalEntryStatusDto.Rejected
                 && !IsUndone(draft, adjustments))
-            .Select(static draft => (Draft: draft, Correction: new PostedPriceCorrection(
+            .Select(draft => (Draft: draft, Correction: new PostedPriceCorrection(
                 draft.JournalEntryId,
                 draft.Status is ManualJournalEntryStatusDto.Posted or ManualJournalEntryStatusDto.CloseLocked || RecurringJournalSettlement.IsCorrected(draft)
                     ? PostedPriceCorrectionState.Posted
