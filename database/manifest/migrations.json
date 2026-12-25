@@ -847,15 +847,6 @@
       "sha256": "922a255215ea4bf2c764b8accb48edeba7bd13cfa796defed44195325a81e175"
     },
     {
-      "filename": "014_loan_event_position_sequence.sql",
-      "immutable": true,
-      "migration_set_id": "direct-lending",
-      "ordinal": null,
-      "path": "src/Meridian.Storage/DirectLending/Migrations/014_loan_event_position_sequence.sql",
-      "schema": "security_master",
-      "sha256": "12622222213e6f52c5c1eb2474dac4e915f9df2bc0d97722d559aa9d19144996"
-    },
-    {
       "filename": "001_asset_operations.sql",
       "immutable": true,
       "migration_set_id": "asset-operations",
@@ -2180,7 +2171,7 @@
     }
   ],
   "findings": [],
-  "fingerprint": "2dc5fdfd358045f6aa63e325d3a60794c1ebfa40b96736f48f4ff0a6ff13ebad",
+  "fingerprint": "b8445c5473eaccf22003cf474c488faa6b3482ce81b2501327b0246d5f2c497c",
   "format": "meridian.migration-manifest.v1",
   "migration_sets": [
     {
@@ -2260,7 +2251,7 @@
       ],
       "directory": "src/Meridian.Storage/Ledger/Migrations",
       "display_name": "Ledger and Operations Continuity",
-      "drift_policy": "reapply",
+      "drift_policy": "throw",
       "glob": "*.sql",
       "id": "ledger",
       "immutable": true,
@@ -2488,7 +2479,7 @@
   ],
   "summary": {
     "errors": 0,
-    "files": 242,
+    "files": 241,
     "migration_sets": 13,
     "waivers": 70,
     "warnings": 0

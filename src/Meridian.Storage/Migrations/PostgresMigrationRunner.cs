@@ -71,10 +71,11 @@ public sealed class PostgresMigrationRunner
             if (appliedChecksums.TryGetValue(script.FileName, out var appliedChecksum))
             {
                 var action = ResolveAppliedMigrationAction(
-                    appliedChecksum,
+                    MatchLineEndings(appliedChecksum, checksum, sql),
                     checksum,
                     _options.DriftPolicy,
-                    _options.RepeatableMigrationFileNames.Contains(script.FileName));
+                    _options.RepeatableMigrationFileNames.Contains(script.FileName),
+                    IsEarlierVersion(script.FileName, appliedChecksum));
                 switch (action)
                 {
                     case AppliedMigrationAction.Skip:
@@ -87,10 +88,12 @@ public sealed class PostgresMigrationRunner
                         continue;
                     case AppliedMigrationAction.Throw:
                         throw new InvalidOperationException(
-                            $"{_options.DisplayName} migration '{script.FileName}' has changed since it was applied.");
+                            $"{_options.DisplayName} migration '{script.FileName}' has changed since it was applied. " +
+                            "Applied migrations are never edited: restore the original file and put the change in a new migration.");
                     case AppliedMigrationAction.ExecuteAndUpdateChecksum:
-                        // Explicitly repeatable migrations run on every startup; changed scripts in
-                        // Reapply mode also run so their revised idempotent behavior takes effect.
+                        // Explicitly repeatable migrations run on every startup. Recognized earlier
+                        // content, and any changed script in Reapply mode, also runs so the revised
+                        // idempotent behavior takes effect.
                         await BeforeScriptAsync(script.FileName, connection, transaction, isUpgrade, ct).ConfigureAwait(false);
                         await ExecuteScriptAsync(connection, transaction, sql, ct).ConfigureAwait(false);
                         await UpdateChecksumAsync(connection, transaction, script.FileName, checksum, ct)
@@ -128,11 +131,10 @@ public sealed class PostgresMigrationRunner
     public async Task<PostgresMigrationInspection> InspectAsync(CancellationToken ct = default)
     {
         var scripts = GetMigrationScripts();
-        var bundled = new List<(string FileName, string Checksum, int Ordinal)>(scripts.Count);
+        var scriptSql = new List<(string FileName, string Sql, int Ordinal)>(scripts.Count);
         foreach (var script in scripts)
         {
-            var sql = await File.ReadAllTextAsync(script.Path, ct).ConfigureAwait(false);
-            bundled.Add((script.FileName, Sha256Digest.ComputeUtf8(sql), script.Ordinal));
+            scriptSql.Add((script.FileName, await File.ReadAllTextAsync(script.Path, ct).ConfigureAwait(false), script.Ordinal));
         }
 
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
@@ -176,6 +178,16 @@ public sealed class PostgresMigrationRunner
                 }
             }
 
+            var bundled = scriptSql.Select(script =>
+            {
+                var checksum = Sha256Digest.ComputeUtf8(script.Sql);
+                // Report the recorded checksum when only line endings differ, as a start would skip it.
+                return (script.FileName,
+                    MatchLineEndings(applied.GetValueOrDefault(script.FileName), checksum, script.Sql) == checksum
+                        ? applied.GetValueOrDefault(script.FileName) ?? checksum
+                        : checksum,
+                    script.Ordinal);
+            }).ToList();
             return CompareWithLedger(bundled, applied, ledgerExists);
         }
         finally
@@ -187,8 +199,9 @@ public sealed class PostgresMigrationRunner
     /// <summary>
     /// Pure comparison behind <see cref="InspectAsync"/>, using the same rules as
     /// <see cref="EnsureMigratedAsync"/>: a null recorded checksum is adopted rather than treated as
-    /// drift, repeatable scripts under <see cref="MigrationDriftPolicy.Reapply"/> are expected to
-    /// change, and ordinal-tracked sets refuse an unapplied script below the highest applied one.
+    /// drift, repeatable scripts are expected to change, recognized earlier content is upgraded
+    /// rather than refused, and ordinal-tracked sets refuse an unapplied script below the highest
+    /// applied one.
     /// </summary>
     internal PostgresMigrationInspection CompareWithLedger(
         IReadOnlyList<(string FileName, string Checksum, int Ordinal)> bundled,
@@ -205,8 +218,7 @@ public sealed class PostgresMigrationRunner
                 continue;
             }
 
-            var repeatable = _options.DriftPolicy == MigrationDriftPolicy.Reapply
-                && _options.RepeatableMigrationFileNames.Contains(script.FileName);
+            var repeatable = _options.RepeatableMigrationFileNames.Contains(script.FileName);
             if (!repeatable && recorded is not null && !string.Equals(recorded, script.Checksum, StringComparison.Ordinal))
             {
                 changed.Add(script.FileName);
@@ -247,7 +259,8 @@ public sealed class PostgresMigrationRunner
             applied.Count,
             pending,
             changed,
-            ChangedScriptsBlockStartup: changed.Count > 0 && _options.DriftPolicy == MigrationDriftPolicy.Throw,
+            ChangedScriptsBlockStartup: _options.DriftPolicy == MigrationDriftPolicy.Throw
+                && changed.Any(name => !IsEarlierVersion(name, applied[name])),
             unknown,
             ordinalRefusal);
     }
@@ -394,13 +407,39 @@ public sealed class PostgresMigrationRunner
         await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
+    private bool IsEarlierVersion(string fileName, string? appliedChecksum)
+        => appliedChecksum is not null
+           && _options.EarlierScriptChecksums.TryGetValue(fileName, out var earlier)
+           && earlier.Contains(appliedChecksum);
+
+    /// <summary>
+    /// Returns <paramref name="currentChecksum"/> when the recorded checksum is the same script with
+    /// other line endings, otherwise the recorded checksum. A Windows checkout can bundle CRLF copies
+    /// of scripts another build applied with LF; the SQL is the same, so it is not drift.
+    /// </summary>
+    internal static string? MatchLineEndings(string? appliedChecksum, string currentChecksum, string sql)
+    {
+        if (appliedChecksum is null || string.Equals(appliedChecksum, currentChecksum, StringComparison.Ordinal))
+        {
+            return appliedChecksum;
+        }
+
+        var lf = sql.Replace("\r\n", "\n", StringComparison.Ordinal);
+        return string.Equals(appliedChecksum, Sha256Digest.ComputeUtf8(lf), StringComparison.Ordinal)
+               || string.Equals(appliedChecksum,
+                   Sha256Digest.ComputeUtf8(lf.Replace("\n", "\r\n", StringComparison.Ordinal)), StringComparison.Ordinal)
+            ? currentChecksum
+            : appliedChecksum;
+    }
+
     internal static AppliedMigrationAction ResolveAppliedMigrationAction(
         string? appliedChecksum,
         string currentChecksum,
         MigrationDriftPolicy driftPolicy,
-        bool isRepeatableMigration = false)
+        bool isRepeatableMigration = false,
+        bool isEarlierVersion = false)
     {
-        if (driftPolicy == MigrationDriftPolicy.Reapply && isRepeatableMigration)
+        if (isRepeatableMigration)
         {
             return AppliedMigrationAction.ExecuteAndUpdateChecksum;
         }
@@ -415,7 +454,7 @@ public sealed class PostgresMigrationRunner
             return AppliedMigrationAction.Skip;
         }
 
-        return driftPolicy == MigrationDriftPolicy.Reapply
+        return driftPolicy == MigrationDriftPolicy.Reapply || isEarlierVersion
             ? AppliedMigrationAction.ExecuteAndUpdateChecksum
             : AppliedMigrationAction.Throw;
     }

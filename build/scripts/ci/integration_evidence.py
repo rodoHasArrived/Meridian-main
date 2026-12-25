@@ -20,37 +20,20 @@ RECEIPT = "integration-receipt.json"
 # them through this composite action. The receipt key stays "producerWorkflow" (schema 1).
 WORKFLOW = ".github/actions/service-backed-integrations/action.yml"
 # One xUnit class runs serially, and this one is about a third of the suite's test time, so
-# it was the floor under the whole job. It runs as its own process against its own database.
-# The rest of the Meridian.Tests.Storage namespace (about 45% of the remaining test time) runs
-# in a second process against a third database, and every other test runs in the remainder.
-# The terms partition the tests exactly: the tax-lot class lies inside the Storage namespace,
-# so the processes together select the suite filter once. evidence() checks each result's
-# fully qualified name against meridian_process(), which mirrors these filters.
+# it was the floor under the whole job. It runs as its own process against its own database
+# while every other test runs in a second process. The two terms are exact complements, so
+# together the processes select the suite filter once; evidence() checks each result's class.
 TAX_LOT_JOURNAL_CLASS = "Meridian.Tests.Storage.AtomicTaxLotJournalStoreTests"
-STORAGE_NAMESPACE = "Meridian.Tests.Storage."
 MERIDIAN_PROCESSES = {
     "tax-lot-journal": {
         "filter": f"FullyQualifiedName~{TAX_LOT_JOURNAL_CLASS}",
         "database": "meridian_tax_lot",
     },
-    "storage": {
-        "filter": f"FullyQualifiedName~{STORAGE_NAMESPACE}&FullyQualifiedName!~{TAX_LOT_JOURNAL_CLASS}",
-        "database": "meridian_storage",
-    },
     "remainder": {
-        "filter": f"FullyQualifiedName!~{STORAGE_NAMESPACE}",
+        "filter": f"FullyQualifiedName!~{TAX_LOT_JOURNAL_CLASS}",
         "database": "meridian",
     },
 }
-
-
-def meridian_process(fully_qualified_name: str) -> str:
-    """The Meridian process whose filter selects a test, by its vstest FullyQualifiedName."""
-    if TAX_LOT_JOURNAL_CLASS in fully_qualified_name:
-        return "tax-lot-journal"
-    if STORAGE_NAMESPACE in fully_qualified_name:
-        return "storage"
-    return "remainder"
 # Direct Lending, Demo and the acceptance rehearsal each need seconds of test time but tens of
 # seconds of coverage instrumentation, and they used to run one after another behind the
 # Meridian suite. They now run in that order as a third lane against their own database while
@@ -187,9 +170,8 @@ def evidence(root: Path) -> dict:
                     name = result.attrib.get("testName", "")
                     if not name:
                         raise ValueError("Integration TRX result lacks a test identity")
-                    # xUnit names a result "Namespace.Class.Method(arguments)"; the part
-                    # before the arguments is the FullyQualifiedName the filters select on.
-                    if path in owners and meridian_process(name.split("(", 1)[0]) != owners[path]:
+                    if path in owners and (
+                            (TAX_LOT_JOURNAL_CLASS in name) != (owners[path] == "tax-lot-journal")):
                         raise ValueError(f"Integration test ran in the wrong process: {name}")
                     identities.append([path.relative_to(root).as_posix(), name,
                                        result.attrib.get("testId", "")])
