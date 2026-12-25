@@ -347,9 +347,12 @@ missed: the same steps join the two files.
    store them twice.
 2. Back up the data root.
 3. Skip this step if the older version runs with a profile or setting that stores plain files (for example
-   `LowLatency`). Otherwise run the script below. It finds every plain file of live market events by its
+   `LowLatency`). Otherwise run the script below. It finds every plain file of stored market events by its
    content, turns it into an archive, keeps the original under `ASIDE`, and can be run again after an
-   interruption. Historical bars and folders starting with `_` or `.` are left alone.
+   interruption. That includes historical bars from an on-demand backfill, which current versions leave plain.
+   Bars from a scheduled backfill (`HistoricalBar/bar_daily_2026-01-02.jsonl`) or a CSV import
+   (`HistoricalBar/bars_csv_2026-01-02.jsonl`) are left alone, because every version keeps those plain. So are
+   folders starting with `_` or `.`.
 4. Start the older version and replay the current day once. Delete `ASIDE` only after that succeeds.
 
 ```bash
@@ -357,11 +360,13 @@ missed: the same steps join the two files.
 # Linux, needs jq. DATA_ROOT: absolute path of the data root. ASIDE: a new folder outside it.
 set -euo pipefail
 : "${DATA_ROOT:?}" "${ASIDE:?}"
-# Only live market events. In stored files the type is a number (8 is HistoricalBar) or a name.
-live='has("symbol") and has("payload") and has("schemaVersion") and .type != null and .type != 8 and (.type | tostring | ascii_downcase) != "historicalbar"'
+stored='has("symbol") and has("payload") and has("schemaVersion") and .type != null'
+# Bars from a scheduled backfill or a CSV import: older versions also keep these plain.
+always_plain='/HistoricalBar/(bar_[0-9a-z]+|bars_csv)_[0-9]{4}-[0-9]{2}-[0-9]{2}\.jsonl$'
 find "$DATA_ROOT" -mindepth 1 \( -name '_*' -o -name '.*' \) -prune -o -type f -name '*.jsonl' -print0 |
 while IFS= read -r -d '' f; do
-  head -n 1 "$f" | jq -e "$live" > /dev/null 2>&1 || continue
+  [[ ! "$f" =~ $always_plain ]] || continue
+  head -n 1 "$f" | jq -e "$stored" > /dev/null 2>&1 || continue
   new="$f.gz.rollback"
   if [ ! -e "$f.gz" ]; then
     gzip -c "$f" > "$new"
@@ -381,9 +386,9 @@ while IFS= read -r -d '' f; do
 done
 ```
 
-On Windows, gzip each plain `.jsonl` file of live market events (not historical bars) to the same name plus
-`.gz`, check that the archive opens, and move the original out of the data root. If an archive already exists beside a listed file, join
-the two on a Linux copy with the script.
+On Windows, gzip each plain `.jsonl` file of stored market events, except the scheduled and imported bars
+named in step 3, to the same name plus `.gz`, check that the archive opens, and move the original out of the
+data root. If an archive already exists beside such a file, join the two on a Linux copy with the script.
 
 ## Recovery Posture
 
