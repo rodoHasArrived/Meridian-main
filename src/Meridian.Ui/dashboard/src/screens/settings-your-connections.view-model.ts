@@ -50,6 +50,8 @@ export interface YourConnection {
   tone: ConnectionTone;
   editHref: string;
   editLabel: string;
+  /** Set on a linked bank whose access has ended or is about to, so that same bank can be renewed. */
+  renewItemId?: string;
 }
 
 export interface SourceResult<T> { value: T | null; failure: "refused" | "failed" | null }
@@ -104,8 +106,13 @@ export function sourceGaps(sources: ConnectionSources): string[] {
 }
 
 const EXPIRY_WARNING_DAYS = 14;
+/** Bank rows carry no freshness from the host. A week also covers banks that are synced by hand. */
+const BANK_SYNC_STALE_DAYS = 7;
 const DAY_MS = 86_400_000;
 const NOT_REPORTED = "Not reported";
+// Robinhood account reads use their own sign-in. Orders use the saved access token, which it does not affect.
+const READ_SIGN_IN = "Read-only sign-in ends";
+const READ_SIGN_IN_LAPSE = "Stops: account, holding and transaction sync. Orders use a separate access token.";
 const NO_TRADING: ConnectionPermission = { can: "Does not trade", allowed: "Not applicable" };
 
 function expiryOf(label: string, at: string | null | undefined, now: Date): ConnectionExpiry | null {
@@ -139,6 +146,7 @@ function expiryCondition(expiry: ConnectionExpiry | null): Condition | null {
   if (!expiry || expiry.state === "ok") return null;
   // A rotation date is a reminder. Passing it does not end access.
   if (expiry.label === "Rotation due") return { status: expiry.state === "past" ? "Credential rotation overdue" : "Credential rotation due soon", tone: "warning" };
+  if (expiry.label === READ_SIGN_IN) return expiry.state === "past" ? { status: "Read-only sign-in has ended", tone: "danger" } : { status: "Read-only sign-in ends soon", tone: "warning" };
   return expiry.state === "past" ? { status: "Access has ended", tone: "danger" } : { status: "Access ends soon", tone: "warning" };
 }
 
@@ -168,7 +176,7 @@ function kindOf(connectionType: string): ConnectionKind {
   }
 }
 
-function readPermission(report: ProviderConnectionCapabilityReport): ConnectionPermission {
+function readPermission(report: ProviderConnectionCapabilityReport, signInEnded: boolean): ConnectionPermission {
   const offered = report.capabilities.filter(row => !row.sendsInstructions && row.support !== "NotSupported" && row.state !== "NotOffered");
   const names = (rows: typeof offered) => rows.map(row => capabilityLabel(row.capability).toLowerCase()).join(", ");
   if (!offered.length) return { can: NOT_REPORTED, allowed: NOT_REPORTED };
@@ -176,11 +184,12 @@ function readPermission(report: ProviderConnectionCapabilityReport): ConnectionP
   const allowed = offered.filter(row => row.state === "Configured" || row.state === "ReportedOnly" || (row.state === "NotRouted" && report.enabled));
   return {
     can: `Can read ${names(offered)}`,
-    allowed: !report.enabled ? "No, turned off" : !allowed.length ? "Nothing set up yet" : allowed.length === offered.length ? "Yes, all of these" : `Only ${names(allowed)}`
+    allowed: !report.enabled ? "No, turned off" : signInEnded ? "No, sign in again first" : !allowed.length ? "Nothing set up yet" : allowed.length === offered.length ? "Yes, all of these" : `Only ${names(allowed)}`
   };
 }
 
-function tradePermission(report: ProviderConnectionCapabilityReport, entitlements: ProviderConnectionEntitlementReport | undefined): ConnectionPermission {
+function tradePermission(report: ProviderConnectionCapabilityReport, entitlements: ProviderConnectionEntitlementReport | undefined,
+  readSignInEnded: boolean, credential: ProviderConnectionRow | null): ConnectionPermission {
   const kind = kindOf(report.connectionType);
   if (kind === "Bank" || kind === "Market data") return NO_TRADING;
   const orders = report.capabilities.find(row => row.capability === "OrderExecution");
@@ -194,7 +203,10 @@ function tradePermission(report: ProviderConnectionCapabilityReport, entitlement
     : said === "ReportedMixed" ? "The broker reports trading blocked on some accounts."
       : said === "ReportedAllowed" ? "The broker reports no block."
         : "The broker has not reported whether trading is allowed.";
-  return { can, allowed: `Set up for ${report.connectionMode.toLowerCase()} orders. ${broker}` };
+  const refused = credentialCondition(credential);
+  // Never "No" for either of these: orders may still go out, so the operator must not read them as off.
+  const notes = [refused ? `${refused.status}.` : null, readSignInEnded ? "The read-only sign-in has ended, so this broker status may be out of date." : null];
+  return { can, allowed: [`Set up for ${report.connectionMode.toLowerCase()} orders.`, broker, ...notes].filter(Boolean).join(" ") };
 }
 
 /** The oldest answer across the connection's accounts, so one fresh account cannot cover a silent one. */
@@ -234,7 +246,8 @@ function routedConnection(report: ProviderConnectionCapabilityReport, sources: C
   const manifest = Boolean(report.source);
   const credential = sources.connectionCredentials.get(report.connectionId)?.value?.[0] ?? null;
   const entitlements = sources.entitlements.value?.find(row => !row.source === !manifest && row.connectionId.toLowerCase() === report.connectionId.toLowerCase());
-  const expiry = expiryOf("Sign-in ends", robinhood?.expiresAt, now) ?? expiryOf("Rotation due", credential?.rotationDueAt, now);
+  const expiry = expiryOf(READ_SIGN_IN, robinhood?.expiresAt, now) ?? expiryOf("Rotation due", credential?.rotationDueAt, now);
+  const signInEnded = accessEnded(expiry) !== null;
   const syncs = !manifest && (kind === "Broker" || kind === "Custodian");
   const sync = syncs ? brokerSync(entitlements, sources.entitlements.failure !== null) : null;
   const condition = !report.enabled ? { status: "Turned off", tone: "outline" as const }
@@ -245,9 +258,9 @@ function routedConnection(report: ProviderConnectionCapabilityReport, sources: C
     id: `${manifest ? "manifest" : "connection"}:${report.connectionId}`,
     name: report.displayName, kind,
     accounts: maskedAccounts([report.externalAccountId, ...(report.accounts ?? []).map(account => account.externalAccountId)]),
-    read: readPermission(report), trade: tradePermission(report, entitlements),
+    read: readPermission(report, signInEnded), trade: tradePermission(report, entitlements, signInEnded, credential),
     lastGoodSync: sync?.lastGoodSync ?? null, syncNote: sync ? sync.syncNote : NOT_REPORTED,
-    expiry, ifItLapses: stops(credential?.affectedWorkflows), ...condition,
+    expiry, ifItLapses: expiry?.label === READ_SIGN_IN ? READ_SIGN_IN_LAPSE : stops(credential?.affectedWorkflows), ...condition,
     editHref: manifest ? settingsProviderAdvancedRoute(report.providerFamilyId) : settingsProviderSetupRoute(canonicalCredentialProviderFamily(report.providerFamilyId)) + scope,
     editLabel: "Edit"
   };
@@ -259,6 +272,8 @@ function bankConnection(item: BankConnectionItem, accounts: BankConnectionAccoun
   const status = typeof item.status === "number" ? BANK_STATUS[item.status] : item.status;
   const expiry = expiryOf("Consent ends", item.consentExpiresAt, now);
   const linked = status === "Linked";
+  const usable = linked && expiry?.state !== "past";
+  const syncedAt = item.lastSyncedAt ? Date.parse(item.lastSyncedAt) : null;
   const own = accounts?.filter(account => account.itemId === item.itemId);
   const condition = first(
     accessEnded(expiry),
@@ -266,16 +281,19 @@ function bankConnection(item: BankConnectionItem, accounts: BankConnectionAccoun
     status === "RequiresUpdate" ? { status: "The bank needs you to sign in again", tone: "danger" } : null,
     !linked ? { status: "The bank connection reported an error", tone: "danger" } : null,
     expiryCondition(expiry),
-    item.lastSyncedAt ? { status: "Synced", tone: "success" } : { status: "Not synced yet", tone: "warning" });
+    syncedAt === null ? { status: "Not synced yet", tone: "warning" } : null,
+    item.transactionsSyncIncomplete ? { status: "Latest sync not finished", tone: "warning" } : null,
+    syncedAt !== null && !(now.getTime() - syncedAt <= BANK_SYNC_STALE_DAYS * DAY_MS) ? { status: "Last sync is old", tone: "warning" } : null,
+    { status: "Synced", tone: "success" });
   return {
     id: `bank:${item.itemId}`, name: item.institutionName, kind: "Bank",
     accounts: own?.length ? own.map(account => account.mask ? `${account.name} …${account.mask.slice(-4)}` : account.name).join(", ") : NOT_REPORTED,
-    read: { can: "Can read bank balances, transactions", allowed: linked && expiry?.state !== "past" ? "Yes, with the bank's consent" : "No, access must be restored" },
+    read: { can: "Can read bank balances, transactions", allowed: usable ? "Yes, with the bank's consent" : "No, access must be restored" },
     trade: NO_TRADING,
-    lastGoodSync: item.lastSyncedAt, syncNote: item.lastSyncedAt ? null : "None recorded",
+    lastGoodSync: item.lastSyncedAt, syncNote: !item.lastSyncedAt ? "None recorded" : item.transactionsSyncIncomplete ? "The latest sync has not finished" : null,
     expiry, ifItLapses: "Stops: new bank balances and transactions. Saved records stay.", ...condition,
-    editHref: linked && expiry?.state !== "past" ? WORKSTATION_ROUTE_CATALOG.dataProviders : BANK_SETUP_ROUTE,
-    editLabel: linked && expiry?.state !== "past" ? "Edit" : "Restore access"
+    editHref: WORKSTATION_ROUTE_CATALOG.dataProviders, editLabel: "Edit",
+    renewItemId: usable && expiry?.state !== "soon" ? undefined : item.itemId
   };
 }
 
@@ -301,7 +319,7 @@ function accountingConnection(system: AccountingSystemProvider, credential: Prov
 function savedCredentials(row: ProviderConnectionRow, robinhood: BrokerageConnectionStatus | null, now: Date): YourConnection {
   const plaid = row.providerId === "plaid";
   const kind: ConnectionKind = plaid ? "Bank" : row.capability === "AccountingSystem" ? "Accounting system" : row.capability === "Data" ? "Market data" : "Broker";
-  const expiry = expiryOf("Sign-in ends", robinhood?.expiresAt, now) ?? expiryOf("Rotation due", row.rotationDueAt, now);
+  const expiry = expiryOf(READ_SIGN_IN, robinhood?.expiresAt, now) ?? expiryOf("Rotation due", row.rotationDueAt, now);
   const unknown = "Not known from saved credentials";
   return {
     id: `credentials:${row.providerId}`, name: row.displayName, kind,
@@ -309,16 +327,25 @@ function savedCredentials(row: ProviderConnectionRow, robinhood: BrokerageConnec
     read: { can: NOT_REPORTED, allowed: unknown },
     trade: kind === "Broker" ? { can: NOT_REPORTED, allowed: unknown } : NO_TRADING,
     lastGoodSync: null, syncNote: NOT_REPORTED,
-    expiry, ifItLapses: stops(row.affectedWorkflows),
+    expiry, ifItLapses: expiry?.label === READ_SIGN_IN ? READ_SIGN_IN_LAPSE : stops(row.affectedWorkflows),
     ...first(accessEnded(expiry), credentialCondition(row), expiryCondition(expiry), credentialsChecked(row)),
     editHref: plaid ? BANK_SETUP_ROUTE : settingsProviderSetupRoute(row.providerId), editLabel: plaid ? "Link a bank" : "Edit"
   };
 }
 
+// StatementFetchScheduleRunner writes the status text, and the host adds a note about earlier periods to
+// it. Neither the note nor waiting for a ledger period is a failure; text it does not write counts as one.
+const EARLIER_PERIOD_NOTE = /(The periods? ending|\d+ earlier period).*closed before a settled fetch/;
+
 function scheduledStatement(schedule: StatementFetchSchedule): YourConnection {
-  const failed = Boolean(schedule.lastRunStatus) && !/^(Imported run|Duplicate:)/.test(schedule.lastRunStatus ?? "");
+  const result = schedule.lastRunStatus ?? "";
+  const earlier = EARLIER_PERIOD_NOTE.exec(result);
+  const waiting = result.startsWith("Waiting:");
+  const failed = Boolean(result) && !waiting && earlier?.index !== 0 && !/^(Imported run|Duplicate:)/.test(result);
+  const notes = [schedule.lastRunAtUtc ? null : "None recorded", earlier ? "An earlier period closed without a final statement. Review it" : null];
   const condition: Condition = !schedule.enabled ? { status: "Turned off", tone: "outline" }
     : failed ? { status: "Last attempt failed", tone: "danger" }
+      : waiting ? { status: "Waiting for an open ledger period", tone: "warning" }
       : schedule.lastRunAtUtc ? { status: "Statement received", tone: "success" } : { status: "Not run yet", tone: "warning" };
   return {
     id: `schedule:${schedule.scheduleId}`, name: `${schedule.sourceInstitution} statements`, kind: "Scheduled statements",
@@ -326,7 +353,7 @@ function scheduledStatement(schedule: StatementFetchSchedule): YourConnection {
     read: { can: "Can fetch statements", allowed: schedule.enabled ? `Yes, every ${formatCount(schedule.cadenceHours)} hours` : "No, turned off" },
     trade: NO_TRADING,
     // The host moves lastRunAtUtc only when a statement was accepted; a failed attempt leaves it.
-    lastGoodSync: schedule.lastRunAtUtc, syncNote: schedule.lastRunAtUtc ? null : "None recorded",
+    lastGoodSync: schedule.lastRunAtUtc, syncNote: notes.filter(Boolean).join(". ") || null,
     expiry: null, ifItLapses: "Stops: new statements for this account. You can still import a file.", ...condition,
     editHref: WORKSTATION_ROUTE_CATALOG.accountingStatementImport, editLabel: "Edit"
   };

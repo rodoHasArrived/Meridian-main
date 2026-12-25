@@ -239,10 +239,13 @@ at the moment (locked, access denied, device error) stays in place; the write fa
 `CompositeSink` in `FailOnAnyFailure` mode
 retains per-child acknowledgements for the same in-process event admission, preventing retries
 from re-appending to successful children; this is not cross-process replay deduplication.
-With a backlog directory, a failed child flush counts towards that child's circuit breaker, and only a
-successful flush clears it: an accepted append says nothing about a buffering sink that cannot store.
+With a backlog directory, a failed child flush counts towards that child's circuit breaker while
+another child stores the events; a fault shared by every child opens no circuit. Only a successful
+flush clears the count: an accepted append says nothing about a buffering sink that cannot store.
 Once the circuit opens, the child's unflushed events are recorded in its backlog and the healthy
-children keep committing. Composites without a backlog keep reporting every failed flush.
+children keep committing. A child that implements `IReclaimableStorageSink` (Parquet) gives those
+events up as they are recorded, so writing its buffers at shutdown cannot store them a second time.
+Other children keep them, and a restart may deliver them again. Composites without a backlog keep reporting every failed flush.
 `CatalogSyncSink` carries whole-file counts and ranges across flush windows and restarts, with
 directory indexes persisted when a file first enters the catalog.
 
@@ -1539,6 +1542,9 @@ lookup paths, and evidence trails those layers rely on.
   `Meridian.Storage.Coordination` for contracts-owned `Meridian.Contracts.Coordination` records.
 - `Etl/` - ETL staging, audit, reject, and local JSON job-definition stores.
 - `Interfaces/` and `Sinks/` - contracts and implementations that receive data to be saved.
+- `Store/WriteOnceJsonStore.cs` - keeps analysis records that must never be rewritten, one durable JSON
+  file per id. Of several writers racing for an id exactly one succeeds. Margin stress runs and kept
+  holdings scenarios use it.
 - `Store/`, `Policies/`, and `Replay/` - JSONL market-data storage, rules for using it, and readers
   that can play saved data back. `JsonlReplayer` external-sorts physical partitions by full UTC
   timestamp with ordinal file and physical-line tie-breakers, or explicit symbol ranks for grouped

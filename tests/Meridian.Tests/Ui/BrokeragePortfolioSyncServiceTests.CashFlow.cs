@@ -419,7 +419,7 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
         public bool? CashSupported { get; set; } = true;
         public IReadOnlyList<BrokerageCashTransactionDto> Rows { get; set; } = [];
         public IReadOnlyList<BrokerageFillSnapshotDto> Fills { get; set; } = [];
-        public IReadOnlyList<BrokerageActivityEventDto> Events { get; set; } = [];
+        public IReadOnlyList<BrokerageActivityEventDto>? Events { get; set; } = [];
         public bool Complete { get; set; } = true;
 
         public Task<BrokerageActivitySnapshotDto> GetActivitySnapshotAsync(

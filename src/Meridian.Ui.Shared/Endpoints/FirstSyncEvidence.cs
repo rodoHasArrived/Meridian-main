@@ -11,7 +11,7 @@ namespace Meridian.Ui.Shared.Endpoints;
 /// <summary>
 /// Finds the earliest finished sync the caller may see, for the getting-started checklist. It reads
 /// what earlier syncs retained and contacts no broker, bank or data provider. Saved credentials, a
-/// passed credential check, a failed attempt and generated prices are not a sync.
+/// passed credential check, a failed attempt, a sandbox bank and generated prices are not a sync.
 /// </summary>
 internal static class FirstSyncEvidence
 {
@@ -51,7 +51,9 @@ internal static class FirstSyncEvidence
         if (!EndpointAuthorization.HasAnyPermission(context, UserPermission.ManageCredentials, UserPermission.ViewTrades, UserPermission.ViewDirectLending)
             || context.RequestServices.GetService<IPlaidIngestionService>() is not { } bank)
             return [];
-        return (await bank.ListItemsAsync(ct).ConfigureAwait(false)).Select(static item => item.LastSyncedAt).OfType<DateTimeOffset>();
+        // A Plaid sandbox bank holds invented accounts and money.
+        return (await bank.ListItemsAsync(ct).ConfigureAwait(false))
+            .Where(static item => item.Environment != PlaidEnvironmentDto.Sandbox).Select(static item => item.LastSyncedAt).OfType<DateTimeOffset>();
     }
 
     // LastRunAtUtc moves only when a statement was accepted. A failed attempt leaves it alone.

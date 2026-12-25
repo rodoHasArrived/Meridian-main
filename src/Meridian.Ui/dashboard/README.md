@@ -1060,9 +1060,15 @@ and the loss study share `hooks/use-addressed-study.ts`, which runs, cancels and
 address. The browser parses text and does no pricing. See the
 [operator guide](../../../docs/operators/holdings-scenario.md).
 
-Portfolio → **What could these holdings lose?** (`portfolio-risk-studies.tsx`) shows one of three studies at
-a time: the loss study, the period replay and the scenario. The `riskStudy` query key, or a link to a
+Portfolio → **What could these holdings lose?** (`portfolio-risk-studies.tsx`) shows one of four studies at
+a time: the loss study, the period replay, the scenario and trades side by side. The `riskStudy` query key, or a link to a
 study's section, says which. Hidden studies keep their inputs and send no request.
+
+Under the scenario, `portfolio-kept-scenarios.tsx` keeps a result and lists, reopens, compares and deletes kept ones
+(`/api/portfolio/scenario/records`). It clears when the account changes. `portfolio-choices.tsx` posts to
+`POST /api/portfolio/scenario/choices`; its rows live as one JSON value in the `choicesInputs` query key,
+and an address that cannot be read whole is ignored. See the
+[operator guide](../../../docs/operators/holdings-choices.md).
 
 The period replay (`portfolio-period-replay.tsx`) posts to `POST /api/portfolio/period-replay`. Inputs live
 in the `replay*` query keys. The loss study's worst days link to it, and it links to the scenario with
@@ -1075,7 +1081,8 @@ sleeve targets, holdings, prices, working orders and settled cash to
 settled cash covers and the findings to read first. The browser parses text and does no sizing.
 Empty cash is sent as unknown, never zero. Loading from the execution account copies outright
 equity rows and says what it left out. Settled cash comes only from the broker's own settled figure for
-that account and currency; otherwise the field stays empty with a reason. The panel has no submit action;
+that account and currency; otherwise the field stays empty with a reason. An account with no positions
+cannot be matched to a report. The report date stays beside the figure, with a warning when the server calls it stale. The panel has no submit action;
 editing any input clears a prepared plan.
 
 Every registered figure also has a fixed population and comparison basis (`KPI_DEFINITIONS`),
@@ -2186,16 +2193,20 @@ reported by the surface that did the work -- statement import commit, reconcilia
 resolution, report run, and analysis export each call `recordActivationOutcome` in
 `src/lib/first-run/activation.ts` -- so the count never advances on a page visit alone. The first
 sync is the exception: the host records it from a sync it retained, and refuses a browser that
-reports it. A checklist finished before that step existed stays finished, and a sample workspace
+reports it. A Plaid sandbox bank does not count. A checklist finished before that step existed stays finished, and a sample workspace
 does not show it. Once every
 outcome is complete the chip leaves the masthead (it stays while its checklist sheet is open); the
 host keeps the completion record, and the sample-workspace badge and desktop launch remain.
 
 `/settings/providers` opens with **Your connections** (`src/screens/settings-your-connections.tsx`):
 one row for each broker, bank, market data source, accounting system and scheduled statement fetch
-someone set up. It is read-only and joins existing reads. Reading data and permission to trade are
+someone set up. It joins existing reads, and its one action renews a bank's access. Reading data and permission to trade are
 separate columns, a source that did not load is named, and access that ends within 14 days or has
-ended shows on the row. "Synced" means data arrived, not that it was reconciled. **+ Connect** links
+ended shows on the row. "Synced" means data arrived, not that it was reconciled. A bank row says so
+when its latest sync has not finished or its last good sync is more than seven days old. A statement
+schedule that is waiting for a ledger period, or has an earlier period to review, is not shown as
+failed. Bank access is renewed on the linked bank (`src/screens/bank-access-renewal.tsx`), here and in
+Bank activity sync, so its accounts stay with it. **+ Connect** links
 to the existing setup for each kind; `/data/providers?setup=bank` opens the bank form.
 
 Strategy Lab displays analytical results only for the matching study with retained evidence.

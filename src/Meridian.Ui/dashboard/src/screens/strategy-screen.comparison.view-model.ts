@@ -418,7 +418,7 @@ const COMPATIBILITY_LEVELS: Record<string, string> = {
   Compatible: "Same basis",
   CrossStrategy: "Different strategies",
   CrossEngine: "Different engines",
-  DifferentBasis: "Different dates, instruments, capital or data",
+  DifferentBasis: "Different dates, instruments, capital, data, currency, costs or fills",
   EvidenceLimited: "Limited evidence",
   NotEstablished: "Not established"
 };
