@@ -64,7 +64,7 @@ rather than measured against the book it replaced. An unset limit is listed unde
 `IDailyPnlSource` (Healthy, Observe at 80%, Constrained at the limit or while the day cannot be
 measured) and a read-only `MaxDailyLoss` config; an unset limit gets no status, so a host that never
 set one keeps its readiness. Per-run loss limits are not enforced here: orders carry no run identity
-at this seam. They are enforced by the live strategy authorization (`MaxRunLoss`) instead.
+at this seam.
 
 `RequiredLiveLimitsRule` refuses live orders while the order-notional or gross-exposure limit is unset,
 except confirmed reductions. Paper orders are unaffected. Trading readiness lists every limit that is

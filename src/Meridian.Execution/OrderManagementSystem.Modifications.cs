@@ -151,12 +151,11 @@ public sealed partial class OrderManagementSystem
                         throw new BrokerageRequestNotSentException(refusal.Reason ?? "Live replacement authority was withdrawn.");
 
                     var authorization = await _admissionPolicy.AcquireLiveStrategyAuthorizationAsync(
-                        replacement, state.RunId, state.StrategyArtifactId, resolved: null, sendToken, orderId: state.OrderId).ConfigureAwait(false);
+                        replacement, state.RunId, state.StrategyArtifactId, resolved: null, sendToken).ConfigureAwait(false);
                     if (authorization.Refusal is { } reason)
                     {
-                        var reasonCode = authorization.ReasonCode;
                         await authorization.DisposeAsync().ConfigureAwait(false);
-                        throw new BrokerageRequestNotSentException(reason) { ReasonCode = reasonCode };
+                        throw new BrokerageRequestNotSentException(reason);
                     }
                     if (EvaluateAmendmentConnection(state, modification) is { } sendRefusal)
                     {
@@ -204,11 +203,7 @@ public sealed partial class OrderManagementSystem
                 OrderId = orderId,
                 OrderState = rejectedState,
                 ErrorMessage = notSent.Message,
-                RiskWarnings = amendmentWarnings,
-                AuthorityDecision = notSent.ReasonCode is { } notSentCode && rejectedState.Origin is { } origin
-                    ? new AuthorityDecisionSummary(origin, IsAuthorized: false, notSentCode, notSent.Message,
-                        Checkpoint: "dispatch", ReadinessSnapshotVersion: null, PromotionAuditReference: null)
-                    : null
+                RiskWarnings = amendmentWarnings
             };
         }
         catch

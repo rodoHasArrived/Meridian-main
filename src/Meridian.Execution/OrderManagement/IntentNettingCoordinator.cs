@@ -33,8 +33,8 @@ internal sealed record IntentNettingRoute(
 /// Holds admitted same-side strategy market orders on one fund account for a short window and
 /// routes them as one combined order when two or more strategy runs are represented.
 /// <para>
-/// Every order reaching here has already passed the OMS's full per-run admission (authority, the
-/// run's capital budget, operator controls, risk and its reservation) as an order of its own, and
+/// Every order reaching here has already passed the OMS's full per-run admission (authority,
+/// operator controls, risk and its reservation) as an order of its own, and
 /// is registered under its own id and run attribution. The window changes only how the gateway is
 /// asked: the combined order is checked again as one order (structure, sizing, the brokerage
 /// notional limit and an observation-only pass of the risk rules) and, if refused, its orders are

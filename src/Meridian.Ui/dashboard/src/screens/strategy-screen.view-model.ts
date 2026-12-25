@@ -2284,10 +2284,7 @@ export function buildPromotionHistoryDetail(
   };
 }
 
-/**
- * The live grant a promotion recorded, with its run capital budget when the grant set one. A grant
- * without a budget says so, so an absent budget is never read as an unlimited one by omission.
- */
+/** The live grant a promotion recorded: its symbols, per-order ceiling, expiry and current state. */
 export function buildLiveAuthorizationFields(record: PromotionRecord): Array<{ label: string; value: string }> {
   const grant = record.liveAuthorization;
   if (!grant) return [];
@@ -2295,12 +2292,6 @@ export function buildLiveAuthorizationFields(record: PromotionRecord): Array<{ l
     {
       label: "Live authorization",
       value: `${grant.allowedSymbols.join(", ")} · ${grant.currency} ${formatNumber(grant.maxOrderNotional)} per order · expires ${formatText(grant.expiresAt)}${record.liveAuthorizationStatus?.state ? ` · ${record.liveAuthorizationStatus.state}` : ""}`
-    },
-    {
-      label: "Run capital budget",
-      value: grant.maxGrossExposure != null
-        ? `${grant.currency} ${formatNumber(grant.maxGrossExposure)} gross exposure (holdings at mark plus working opening orders)`
-        : "None set: the run is limited by the per-order ceiling and account controls"
     }
   ];
 }

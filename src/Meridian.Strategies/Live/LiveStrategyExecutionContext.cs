@@ -143,17 +143,6 @@ public sealed partial class LiveStrategyExecutionContext : IBacktestContext, IEx
         return (quantity * multiplier * position.AverageCostBasis) + position.UnrealizedPnl;
     }
 
-    /// <summary>
-    /// The holdings strategies observe through <see cref="Positions"/> (the scoped account, or the
-    /// shared portfolio), at their exact size and with their contract multiplier. Throws as
-    /// <see cref="Positions"/> does when the scoped account cannot be read.
-    /// </summary>
-    internal IReadOnlyList<Promotions.StrategyRunHolding> CaptureObservedHoldings() =>
-        (_accountingFinancialAccountId is null ? _portfolio.Positions.Values : ReadScopedAccountSnapshot().Positions)
-            .Select(static position => new Promotions.StrategyRunHolding(position.Symbol, position.ExactQuantity,
-                position is ExecutionPosition { ContractMultiplier: > 0m } execution ? execution.ContractMultiplier : 1m))
-            .ToArray();
-
     /// <summary>The run's own book, when strategies trade against it; otherwise null.</summary>
     internal LiveRunBook? RunBook { get; }
 

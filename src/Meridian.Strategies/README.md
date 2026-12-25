@@ -303,7 +303,9 @@ every time; an approved live promotion found for a run is remembered, because pr
 append-only, so the promotion file is not re-read for every order. The active live grant also
 binds the exact executable artifact, account, expiry, and exposure limits. Dispatch checks the
 grant and its withdrawal state. Scoped Designer paper review retains the saved version and
-backtest input hashes with a dedicated paper session.
+backtest input hashes with a dedicated paper session. A live grant sets no per-run capital budget
+or loss limit: per-run limits, including the run loss limit, are follow-up work for the run budget
+(`StrategyRunBudget`, PR #4808).
 
 A decision made on a trade or quote also keeps whether other providers agreed with that price: disputed
 (with the largest difference), within tolerance, or not compared. The price itself is judged against each

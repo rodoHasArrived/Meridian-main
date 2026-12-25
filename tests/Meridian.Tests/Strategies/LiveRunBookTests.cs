@@ -155,27 +155,6 @@ public sealed class LiveRunBookContextTests
     }
 
     [Fact]
-    public void Context_WithoutARunBook_ReportsTheHoldingsItObserves_ForTellingExitsApart()
-    {
-        var portfolio = Substitute.For<Meridian.Execution.Models.IPortfolioState>();
-        portfolio.Positions.Returns(new Dictionary<string, Meridian.Execution.Sdk.IPosition>
-        {
-            ["AAPL"] = new Meridian.Execution.Models.ExecutionPosition("AAPL", 90, 100m, 0m, 0m),
-            ["ESZ6"] = new Meridian.Execution.Models.ExecutionPosition("ESZ6", -2, 5_000m, 0m, 0m) { ContractMultiplier = 50m }
-        });
-        var gateway = Substitute.For<Meridian.Execution.Interfaces.IOrderGateway>();
-        gateway.BrokerName.Returns("Paper");
-        var context = new LiveStrategyExecutionContext(gateway,
-            new Meridian.Execution.Adapters.LiveMarketDataCache(), portfolio, new HashSet<string> { "AAPL" });
-
-        context.CaptureObservedHoldings().Should().BeEquivalentTo(new[]
-        {
-            new Meridian.Strategies.Promotions.StrategyRunHolding("AAPL", 90m, 1m),
-            new Meridian.Strategies.Promotions.StrategyRunHolding("ESZ6", -2m, 50m)
-        });
-    }
-
-    [Fact]
     public void ClosedPosition_LeavesThePositionList_ButKeepsItsRealisedPnlInEquity()
     {
         var book = new LiveRunBook(10_000m, "acct", null);

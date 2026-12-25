@@ -97,29 +97,6 @@ internal sealed class LiveRunBook
     /// <summary>The book as an execution portfolio, valued at <paramref name="markPrice"/> on each read.</summary>
     public IPortfolioState AsPortfolioState(Func<string, decimal?> markPrice) => new PortfolioStateView(this, markPrice);
 
-    /// <summary>The book's open holdings, signed, with each one's value factor; unvalued.</summary>
-    public IReadOnlyList<Promotions.StrategyRunHolding> SnapshotHoldings()
-    {
-        lock (_sync)
-        {
-            return _holdings.Where(static pair => pair.Value.Quantity != 0L)
-                .Select(static pair => new Promotions.StrategyRunHolding(pair.Key, pair.Value.Quantity, pair.Value.ValueFactor))
-                .ToArray();
-        }
-    }
-
-    /// <summary>
-    /// The book's open holdings with its starting capital and cash, read under one lock so a fill
-    /// cannot land between them; unvalued.
-    /// </summary>
-    public (IReadOnlyList<Promotions.StrategyRunHolding> Holdings, Promotions.StrategyRunBookBalance Balance) SnapshotBook()
-    {
-        lock (_sync)
-        {
-            return (SnapshotHoldings(), new Promotions.StrategyRunBookBalance(InitialCapital, _cash));
-        }
-    }
-
     private LiveRunBookValuation ValueCore(Func<string, decimal?> markPrice)
     {
         var positions = new Dictionary<string, Position>(StringComparer.OrdinalIgnoreCase);

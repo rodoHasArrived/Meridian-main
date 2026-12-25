@@ -20,7 +20,7 @@ public sealed class BrokerageRequestNotSentException : InvalidOperationException
 
     /// <summary>
     /// A specific refusal code for the local check that stopped the request, when it gave one
-    /// (for example a run capital budget refusal). Null for failures without a code.
+    /// (for example an intent-netting refusal). Null for failures without a code.
     /// </summary>
     public string? ReasonCode { get; init; }
 }

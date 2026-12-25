@@ -1,187 +1,64 @@
 using System.Collections.Concurrent;
 using FluentAssertions;
+using Meridian.Backtesting.Sdk;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Operations;
 using Meridian.Contracts.Workstation;
 using Meridian.Execution.OrderManagement;
 using Meridian.Execution.Sdk;
+using Meridian.Execution.Services;
+using Meridian.Storage.Operations;
+using Meridian.Strategies.Artifacts;
 using Meridian.Strategies.Interfaces;
+using Meridian.Strategies.Live.Strategies;
 using Meridian.Strategies.Models;
 using Meridian.Strategies.Promotions;
 using Meridian.Strategies.Services;
 using Meridian.Strategies.Storage;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace Meridian.Tests.Strategies;
 
 /// <summary>
-/// Run governance on a live grant: the run's own loss limit, revocation and pause when the run's
-/// authority drifts, and retirement withdrawing the run's authority for good.
+/// Run governance on a live grant: revocation and pause when the run's authority drifts, and
+/// retirement withdrawing the run's authority for good.
 /// </summary>
 public sealed partial class LiveTradingEngineTests
 {
     private static readonly StrategyRunReadScope LegacyScope = new(null, null);
 
     [Fact]
-    public async Task Authorization_RunLossLimit_RefusesOpeningOrdersAtTheLimit_AndAlwaysAllowsReductions()
+    public void PromotionRecord_WithARemovedRunBudgetOrLossLimit_StillReads_AndIsRewrittenWithoutThem()
     {
-        await using var fixture = await BudgetGrantFixture.CreateAsync();
-        var (gate, promotions, history, request, artifactId, account) =
-            (fixture.Gate, fixture.Promotions, fixture.History, fixture.Request, fixture.ArtifactId, fixture.Account);
+        // A promotion record written while the live grant carried a run capital budget and loss
+        // limit. Those fields no longer exist: the record still reads, and the grant keeps its
+        // per-order ceiling and scope.
+        const string retained = """
+            {"promotionId":"p-budgeted","strategyId":"s","strategyName":"S","sourceRunType":"Paper","targetRunType":"Live",
+            "sourceRunId":"paper-1","targetRunId":"live-1","qualifyingSharpe":1.2,"qualifyingMaxDrawdownPercent":0.1,
+            "qualifyingTotalReturn":0.05,"decision":"Approved","promotedAt":"2026-11-30T12:00:00+00:00",
+            "liveAuthorization":{"fundAccountId":"bec00700-f1a1-4000-8000-000000000002","gatewayId":"alpaca",
+            "brokerScope":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","allowedSymbols":["AAPL"],
+            "maxOrderNotional":1200,"maxGrossExposure":25000,"maxRunLoss":800,"currency":"USD",
+            "expiresAt":"2026-12-31T00:00:00+00:00"}}
+            """;
 
-        var zeroLimit = await promotions.ApproveAsync(request with
-        {
-            LiveAuthorization = request.LiveAuthorization! with { MaxRunLoss = 0m }
-        });
-        zeroLimit.Success.Should().BeFalse();
-        zeroLimit.Reason.Should().Contain("run loss limit");
+        var record = System.Text.Json.JsonSerializer.Deserialize(retained,
+            Meridian.Strategies.Serialization.PromotionRecordJsonContext.Default.StrategyPromotionRecord)!;
 
-        var approval = await promotions.ApproveAsync(request with
-        {
-            LiveAuthorization = request.LiveAuthorization! with { MaxRunLoss = 500m }
-        });
-        approval.Success.Should().BeTrue(approval.Reason);
-        var retained = (await history.LoadAllAsync()).Should().ContainSingle().Subject;
-        retained.LiveAuthorization!.MaxRunLoss.Should().Be(500m, "the approver's loss limit is retained with the grant");
-        retained.LiveAuthorization.MaxGrossExposure.Should().BeNull();
-        var runId = retained.TargetRunId!;
-        // The run's book started with 10,000 and spent 9,000 (and 1 of commission) on 90 shares.
-        var book = new StrategyRunBookBalance(10_000m, 999m);
-        IReadOnlyList<StrategyRunHolding> held = [new("AAPL", 90m, 1m)];
-        static LiveStrategyOrderTerms Order(string id, OrderSide side, decimal quantity, decimal mark, decimal? bid = null) =>
-            new(id, side, quantity, _ => mark)
-            {
-                MarkUsdPriceForSide = (_, exitSide) => exitSide == OrderSide.Sell ? bid ?? mark : mark
-            };
-
-        // No exposure source: the run's result cannot be measured and an order cannot be classified.
-        await using (var unmeasured = await gate.AcquireAsync(runId, artifactId, account, "AAPL", () => 1_000m, default,
-            Order("order-new", OrderSide.Buy, 10m, 100m)))
-            unmeasured.ReasonCode.Should().Be(StrategyRunLossLimitCodes.Unmeasurable);
-
-        var source = new FakeExposureSource();
-        gate.AttachRunExposureSource(source);
-        source.Snapshots[runId] = new(held, []) { Balance = book };
-        await using (var flat = await gate.AcquireAsync(runId, artifactId, account, "AAPL", () => 1_000m, default,
-            Order("order-new", OrderSide.Buy, 10m, 100m)))
-            flat.Refusal.Should().BeNull("999 + 90 x 100 - 10,000 = -1 lost, inside 500");
-        await using (var nearLimit = await gate.AcquireAsync(runId, artifactId, account, "AAPL", () => 1_000m, default,
-            Order("order-new", OrderSide.Buy, 10m, 100m, bid: 94.47m)))
-            nearLimit.Refusal.Should().BeNull("marked at the 94.47 bid the run has lost 498.70");
-        await using (var atLimit = await gate.AcquireAsync(runId, artifactId, account, "AAPL", () => 1_000m, default,
-            Order("order-new", OrderSide.Buy, 10m, 100m, bid: 94.45m)))
-        {
-            atLimit.ReasonCode.Should().Be(StrategyRunLossLimitCodes.Reached,
-                "a long is marked at what selling it fetches: 999 + 90 x 94.45 - 10,000 = -500.50");
-            atLimit.Refusal.Should().Contain("loss limit");
-        }
-
-        // At the limit the run may still reduce what it holds, including without a measurable result.
-        await using (var exit = await gate.AcquireAsync(runId, artifactId, account, "AAPL", () => 900m, default,
-            Order("order-exit", OrderSide.Sell, 90m, 100m, bid: 50m)))
-            exit.Refusal.Should().BeNull("a reduction is always allowed");
-        source.Snapshots[runId] = new(held, []);
-        await using (var exitWithoutBalance = await gate.AcquireAsync(runId, artifactId, account, "AAPL", () => 900m, default,
-            Order("order-exit", OrderSide.Sell, 90m, 100m)))
-            exitWithoutBalance.Refusal.Should().BeNull("a reduction needs no measured result");
-        await using (var openWithoutBalance = await gate.AcquireAsync(runId, artifactId, account, "AAPL", () => 1_000m, default,
-            Order("order-new", OrderSide.Buy, 10m, 100m)))
-            openWithoutBalance.ReasonCode.Should().Be(StrategyRunLossLimitCodes.Unmeasurable);
-
-        // Stacked exits share the holding: with a working sell of 90 already closing it, a further
-        // sell opens a short and is refused once the limit is reached.
-        source.Snapshots[runId] = new(held, [new("order-exit-1", "AAPL", -90m, null)]) { Balance = book };
-        await using (var stacked = await gate.AcquireAsync(runId, artifactId, account, "AAPL", () => 500m, default,
-            Order("order-exit-2", OrderSide.Sell, 5m, 100m, bid: 90m)))
-            stacked.ReasonCode.Should().Be(StrategyRunLossLimitCodes.Reached);
-
-        // A held symbol without a fresh mark, or an order without terms, cannot be checked.
-        source.Snapshots[runId] = new([.. held, new("MSFT", 5m, 1m)], []) { Balance = book };
-        await using (var unmarked = await gate.AcquireAsync(runId, artifactId, account, "AAPL", () => 1_000m, default,
-            new LiveStrategyOrderTerms("order-new", OrderSide.Buy, 10m, symbol => symbol == "AAPL" ? 100m : null)))
-            unmarked.Refusal.Should().Contain("MSFT");
-        await using (var noTerms = await gate.AcquireAsync(runId, artifactId, account, "AAPL", () => 1_000m, default))
-            noTerms.ReasonCode.Should().Be(StrategyRunLossLimitCodes.Unmeasurable);
-    }
-
-    [Fact]
-    public async Task Authorization_RunLossLimit_ForARunWithoutItsOwnBook_LetsExitsOfItsObservedHoldingThrough()
-    {
-        await using var fixture = await BudgetGrantFixture.CreateAsync();
-        (await fixture.Promotions.ApproveAsync(fixture.Request with
-        {
-            LiveAuthorization = fixture.Request.LiveAuthorization! with { MaxRunLoss = 500m, MaxGrossExposure = 2_000m }
-        })).Success.Should().BeTrue();
-        var runId = (await fixture.History.LoadAllAsync()).Single().TargetRunId!;
-        var (gate, artifactId, account) = (fixture.Gate, fixture.ArtifactId, fixture.Account);
-        static LiveStrategyOrderTerms Order(string id, OrderSide side, decimal quantity) => new(id, side, quantity, _ => 100m);
-        var source = new FakeExposureSource();
-        gate.AttachRunExposureSource(source);
-
-        // Restored after a restart: no run book, and nothing observed either. Every order, exits
-        // included, is refused, because none can be told apart from an opening order.
-        await using (var trapped = await gate.AcquireAsync(runId, artifactId, account, "AAPL", () => 900m, default,
-            Order("order-exit", OrderSide.Sell, 9m)))
-            trapped.ReasonCode.Should().Be(StrategyRunLossLimitCodes.Unmeasurable);
-
-        // The restored run observes the 90 shares it trades against, with a 40-share exit working.
-        source.ReductionBases[runId] = new([new("AAPL", 90m, 1m)], [new("order-exit-1", "AAPL", -40m, null)]);
-        await using (var exit = await gate.AcquireAsync(runId, artifactId, account, "AAPL", () => 1_000m, default,
-            Order("order-exit-2", OrderSide.Sell, 10m)))
-            exit.Refusal.Should().BeNull("the rest of the observed holding may still be sold, under both run limits");
-        await using (var replacement = await gate.AcquireAsync(runId, artifactId, account, "AAPL", () => 900m, default,
-            Order("order-exit-1", OrderSide.Sell, 9m)))
-            replacement.Refusal.Should().BeNull("replacing the working exit is still a reduction");
-        await using (var rest = await gate.AcquireAsync(runId, artifactId, account, "AAPL", () => 1_000m, default,
-            Order("order-exit-3", OrderSide.Sell, 50m)))
-            rest.Refusal.Should().BeNull("40 working + 50 = the whole 90 observed");
-        await using (var opensShort = await gate.AcquireAsync(runId, artifactId, account, "AAPL", () => 1_000m, default,
-            Order("order-exit-3", OrderSide.Sell, 51m)))
-            opensShort.ReasonCode.Should().Be(StrategyRunLossLimitCodes.Unmeasurable, "40 working + 51 would sell a share the run does not hold");
-        await using (var opening = await gate.AcquireAsync(runId, artifactId, account, "AAPL", () => 100m, default,
-            Order("order-new", OrderSide.Buy, 1m)))
-            opening.ReasonCode.Should().Be(StrategyRunLossLimitCodes.Unmeasurable, "the run's own result cannot be measured");
-
-        // A run that keeps its own book is classified from that book, never the observation: flat
-        // and 1,000 down, its sell opens a short and is refused at the limit.
-        source.Snapshots[runId] = new([], []) { Balance = new(10_000m, 9_000m) };
-        await using (var fromBook = await gate.AcquireAsync(runId, artifactId, account, "AAPL", () => 1_000m, default,
-            Order("order-exit-2", OrderSide.Sell, 10m)))
-            fromBook.ReasonCode.Should().Be(StrategyRunLossLimitCodes.Reached);
-    }
-
-    [Fact]
-    public async Task Authorization_WithoutRunLossLimit_RetainsGrantJsonWithoutTheField()
-    {
-        await using var fixture = await BudgetGrantFixture.CreateAsync();
-        (await fixture.Promotions.ApproveAsync(fixture.Request)).Success.Should().BeTrue();
-        var retained = (await fixture.History.LoadAllAsync()).Should().ContainSingle().Subject;
-        retained.LiveAuthorization!.MaxRunLoss.Should().BeNull();
-
-        var stored = string.Concat(Directory.EnumerateFiles(Path.Combine(fixture.Root, "promotions"), "*", SearchOption.AllDirectories)
-            .Select(File.ReadAllText));
-        stored.Should().Contain("maxOrderNotional", "the grant is retained");
-        stored.Should().NotContainEquivalentOf("maxRunLoss", "an unset limit is not written, so older readers see the grant unchanged");
-    }
-
-    [Fact]
-    public void RunBook_SnapshotBook_ReadsHoldingsWithCashAndStartingCapital()
-    {
-        var book = new Meridian.Strategies.Live.LiveRunBook(10_000m, "acct", null);
-        book.ApplyFill(new Meridian.Backtesting.Sdk.FillEvent(Guid.NewGuid(), Guid.NewGuid(), "AAPL", 10, 100m, 1m,
-            DateTimeOffset.UtcNow, "acct"), 1m);
-        book.ApplyFinancingCharge(2m);
-
-        var (holdings, balance) = book.SnapshotBook();
-
-        holdings.Should().ContainSingle().Which.Quantity.Should().Be(10m);
-        balance.Should().Be(new StrategyRunBookBalance(10_000m, 10_000m - 1_000m - 1m - 2m));
+        record.LiveAuthorization.Should().NotBeNull();
+        record.LiveAuthorization!.MaxOrderNotional.Should().Be(1_200m);
+        record.LiveAuthorization.AllowedSymbols.Should().Equal("AAPL");
+        var rewritten = System.Text.Json.JsonSerializer.Serialize(record,
+            Meridian.Strategies.Serialization.PromotionRecordJsonContext.Default.StrategyPromotionRecord);
+        rewritten.Should().NotContainEquivalentOf("maxGrossExposure").And.NotContainEquivalentOf("maxRunLoss");
     }
 
     [Fact]
     public async Task Authorization_ExpiredOrDriftedArtifact_AsksForAPauseWithTheReason_ButARevocationDoesNot()
     {
-        await using var fixture = await BudgetGrantFixture.CreateAsync();
+        await using var fixture = await LiveGrantFixture.CreateAsync();
         (await fixture.Promotions.ApproveAsync(fixture.Request)).Success.Should().BeTrue();
         var retained = (await fixture.History.LoadAllAsync()).Should().ContainSingle().Subject;
         // Run records are rewritten in memory: the durable store only accepts real lifecycle progressions.
@@ -241,7 +118,7 @@ public sealed partial class LiveTradingEngineTests
     [Fact]
     public async Task Authorization_RunArtifactDrift_AsksForAPause()
     {
-        await using var fixture = await BudgetGrantFixture.CreateAsync();
+        await using var fixture = await LiveGrantFixture.CreateAsync();
         (await fixture.Promotions.ApproveAsync(fixture.Request)).Success.Should().BeTrue();
         var runId = (await fixture.History.LoadAllAsync()).Single().TargetRunId!;
         var runs = new OverlayRuns(fixture.Runs);
@@ -261,7 +138,7 @@ public sealed partial class LiveTradingEngineTests
     [Fact]
     public async Task Authorization_RevocationRacingSubmits_NeverAdmitsAnOrderAfterTheRevocationCommits_AndPersists()
     {
-        await using var fixture = await BudgetGrantFixture.CreateAsync();
+        await using var fixture = await LiveGrantFixture.CreateAsync();
         (await fixture.Promotions.ApproveAsync(fixture.Request)).Success.Should().BeTrue();
         var runId = (await fixture.History.LoadAllAsync()).Single().TargetRunId!;
         var live = (await fixture.Runs.GetRunByIdAsync(runId))!;
@@ -307,7 +184,7 @@ public sealed partial class LiveTradingEngineTests
     [Fact]
     public async Task Retirement_RevokesTheRunsLiveAuthorization_WithTheReason_AndTheRevocationSurvivesRestart()
     {
-        await using var fixture = await BudgetGrantFixture.CreateAsync();
+        await using var fixture = await LiveGrantFixture.CreateAsync();
         (await fixture.Promotions.ApproveAsync(fixture.Request)).Success.Should().BeTrue();
         var promotion = (await fixture.History.LoadAllAsync()).Single();
         var runId = promotion.TargetRunId!;
@@ -344,7 +221,7 @@ public sealed partial class LiveTradingEngineTests
     [Fact]
     public async Task Retirement_WhenTheGrantCannotBeRevoked_RetainsNoPostMortem_AndARetryRetires()
     {
-        await using var fixture = await BudgetGrantFixture.CreateAsync();
+        await using var fixture = await LiveGrantFixture.CreateAsync();
         (await fixture.Promotions.ApproveAsync(fixture.Request)).Success.Should().BeTrue();
         var runId = (await fixture.History.LoadAllAsync()).Single().TargetRunId!;
         var runs = new OverlayRuns(fixture.Runs);
@@ -373,7 +250,7 @@ public sealed partial class LiveTradingEngineTests
     [Fact]
     public async Task Authorization_ReadsTheRetiredMarker_EvenWhenTheRevocationWasNeverWritten_AndReRetiringRevokes()
     {
-        await using var fixture = await BudgetGrantFixture.CreateAsync();
+        await using var fixture = await LiveGrantFixture.CreateAsync();
         (await fixture.Promotions.ApproveAsync(fixture.Request)).Success.Should().BeTrue();
         var runId = (await fixture.History.LoadAllAsync()).Single().TargetRunId!;
         var runs = new OverlayRuns(fixture.Runs);
@@ -401,7 +278,7 @@ public sealed partial class LiveTradingEngineTests
     [Fact]
     public async Task Authorization_WithAnUnreadableRetirementRecord_FailsClosed_UntilTheStoreIsRestored()
     {
-        await using var fixture = await BudgetGrantFixture.CreateAsync();
+        await using var fixture = await LiveGrantFixture.CreateAsync();
         (await fixture.Promotions.ApproveAsync(fixture.Request)).Success.Should().BeTrue();
         var runId = (await fixture.History.LoadAllAsync()).Single().TargetRunId!;
         var live = (await fixture.Runs.GetRunByIdAsync(runId))!;
@@ -507,6 +384,77 @@ public sealed partial class LiveTradingEngineTests
         {
             if (Directory.Exists(root))
                 Directory.Delete(root, recursive: true);
+        }
+    }
+
+    /// <summary>A retained paper run, its artifact, and a promotion service whose live grants the gate enforces.</summary>
+    private sealed class LiveGrantFixture : IAsyncDisposable
+    {
+        private readonly string _root;
+        private readonly RehearsalBroker _broker;
+
+        private LiveGrantFixture(string root, RehearsalBroker broker) => (_root, _broker) = (root, broker);
+
+        public Guid Account { get; } = Guid.Parse("bec00700-f1a1-4000-8000-000000000002");
+        public string ArtifactId { get; private set; } = "";
+        public StrategyLiveAuthorizationService Gate { get; private set; } = null!;
+        public PromotionService Promotions { get; private set; } = null!;
+        public JsonlPromotionRecordStore History { get; private set; } = null!;
+        public PromotionApprovalRequest Request { get; private set; } = null!;
+        public string Root => _root;
+        public RehearsalClock Clock { get; private set; } = null!;
+        public StrategyRunStore Runs { get; private set; } = null!;
+        public StrategyArtifactRegistry Registry { get; private set; } = null!;
+
+        /// <summary>A second gate over the same retained state, as after a host restart.</summary>
+        public StrategyLiveAuthorizationService NewGate(IStrategyRetirementStore? retirements = null, IStrategyRepository? runs = null) =>
+            new(_root, runs ?? Runs, History, Registry, _broker, Clock, (id, _) => Task.FromResult(id == Account), retirements);
+
+        public static async Task<LiveGrantFixture> CreateAsync()
+        {
+            var root = Path.Combine(Path.GetTempPath(), "strategy-authorization-governance", Guid.NewGuid().ToString("N"));
+            var fixture = new LiveGrantFixture(root, new RehearsalBroker());
+            var account = fixture.Account;
+            var now = DateTimeOffset.UtcNow;
+            var clock = new RehearsalClock(now);
+            fixture.Clock = clock;
+            var registry = new StrategyArtifactRegistry(root);
+            fixture.Registry = registry;
+            var strategy = new BuyAndHoldLiveStrategy();
+            var parameters = new Dictionary<string, string> { ["symbols"] = "AAPL", ["quantity"] = "10" };
+            fixture.ArtifactId = await registry.RetainAsync(StrategyArtifact.FromCode(strategy.StrategyId, strategy, parameters,
+                new BacktestRequest(new DateOnly(2025, 1, 6), new DateOnly(2025, 1, 7), Symbols: ["AAPL"])));
+            var runs = new StrategyRunStore(new FileOperationalCaseHistoryStore(root));
+            fixture.Runs = runs;
+            fixture.History = new JsonlPromotionRecordStore(Path.Combine(root, "promotions"), NullLogger<JsonlPromotionRecordStore>.Instance);
+            var paper = (StrategyRunEntry.StartForFundAccount(strategy.StrategyId, strategy.Name, RunType.Paper,
+                account, parameterSet: parameters).WithStrategyArtifact(fixture.ArtifactId).Complete(BuildPassingResult()) with
+            {
+                WalkForwardEvidence = new(1.1d, 0.08m, 0.85d, 6, now, "synthetic")
+            }).AsTestedRevision();
+            await runs.RecordRunAsync(paper);
+            var controls = new ExecutionOperatorControlService(new(Path.Combine(root, "controls")),
+                NullLogger<ExecutionOperatorControlService>.Instance);
+            var allow = await controls.CreateManualOverrideAsync(new(ExecutionManualOverrideKinds.AllowLivePromotion,
+                "Synthetic approval", "synthetic-reviewer", StrategyId: paper.StrategyId, RunId: paper.RunId));
+            fixture.Gate = new StrategyLiveAuthorizationService(root, runs, fixture.History, registry, fixture._broker, clock,
+                (id, _) => Task.FromResult(id == account));
+            fixture.Promotions = new PromotionService(runs, new(), fixture.History, NullLogger<PromotionService>.Instance,
+                controls, brokerageConfiguration: CreateLiveBrokerageConfiguration(),
+                trustEvidenceProvider: new PromotionTrustEvidenceStub(), liveAuthorizations: fixture.Gate,
+                walkForwardReports: TestWalkForwardReportStore.Shared);
+            fixture.Request = RehearsalApproval(paper.RunId, RunType.Live, allow.OverrideId) with
+            {
+                LiveAuthorization = new(fixture.ArtifactId, ["AAPL"], 1_200m, "USD", now.AddHours(1))
+            };
+            return fixture;
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await _broker.DisposeAsync();
+            if (Directory.Exists(_root))
+                Directory.Delete(_root, recursive: true);
         }
     }
 

@@ -3892,7 +3892,7 @@ export function usePromotionGateViewModel(
 
     if (field === "runId") {
       setEvaluation(null);
-      setForm((current) => ({ ...current, approvalChecklist: [], acknowledgedDisclosures: [], liveSymbols: "", liveNotional: "", liveGrossExposure: "", liveRunLoss: "", liveExpiry: "" }));
+      setForm((current) => ({ ...current, approvalChecklist: [], acknowledgedDisclosures: [], liveSymbols: "", liveNotional: "", liveExpiry: "" }));
     }
   }, []);
 
@@ -4410,9 +4410,7 @@ function buildPromotionHistoryRows(history: PromotionRecord[]): PromotionHistory
     }
     if (record.liveAuthorization) {
       const grant = record.liveAuthorization;
-      const budget = grant.maxGrossExposure != null ? ` · ${grant.currency} ${grant.maxGrossExposure} run capital budget` : "";
-      const lossLimit = grant.maxRunLoss != null ? ` · ${grant.currency} ${grant.maxRunLoss} run loss limit` : "";
-      parts.push(`${grant.allowedSymbols.join(", ")} · ${grant.currency} ${grant.maxOrderNotional} per order${budget}${lossLimit} · expires ${grant.expiresAt}`);
+      parts.push(`${grant.allowedSymbols.join(", ")} · ${grant.currency} ${grant.maxOrderNotional} per order · expires ${grant.expiresAt}`);
     }
 
     const label = parts.join(" | ");

@@ -126,23 +126,20 @@ describe("live grant on the promotion history detail", () => {
     liveAuthorizationStatus: { state: "Active" },
     liveAuthorization: {
       fundAccountId: "53bf0251-17f6-4fb7-8dbe-6fb4966e2749", allowedSymbols: ["AAPL", "MSFT"], maxOrderNotional: 1200,
-      maxGrossExposure: 25000, currency: "USD", expiresAt: "2027-01-02T00:00:00Z"
+      currency: "USD", expiresAt: "2027-01-02T00:00:00Z"
     }
   } as unknown as PromotionRecord;
 
-  it("shows the run capital budget the grant set, and says so when it set none", () => {
+  it("shows the grant's symbols, per-order ceiling, expiry and state", () => {
     expect(buildLiveAuthorizationFields(record)).toEqual([
-      { label: "Live authorization", value: "AAPL, MSFT · USD 1,200 per order · expires 2027-01-02T00:00:00Z · Active" },
-      { label: "Run capital budget", value: "USD 25,000 gross exposure (holdings at mark plus working opening orders)" }
+      { label: "Live authorization", value: "AAPL, MSFT · USD 1,200 per order · expires 2027-01-02T00:00:00Z · Active" }
     ]);
-    const unbudgeted = { ...record, liveAuthorization: { ...record.liveAuthorization!, maxGrossExposure: null } } as PromotionRecord;
-    expect(buildLiveAuthorizationFields(unbudgeted)[1]!.value).toBe("None set: the run is limited by the per-order ceiling and account controls");
-    expect(buildPromotionHistoryDetail(record).fields.map((field) => field.label)).toContain("Run capital budget");
+    expect(buildPromotionHistoryDetail(record).fields.map((field) => field.label)).toContain("Live authorization");
   });
 
   it("adds nothing for a promotion without a live grant", () => {
     const paper = { ...record, targetRunType: "paper", liveAuthorization: null } as PromotionRecord;
     expect(buildLiveAuthorizationFields(paper)).toEqual([]);
-    expect(buildPromotionHistoryDetail(paper).fields.map((field) => field.label)).not.toContain("Run capital budget");
+    expect(buildPromotionHistoryDetail(paper).fields.map((field) => field.label)).not.toContain("Live authorization");
   });
 });

@@ -7,8 +7,8 @@ using Meridian.Execution.Services;
 namespace Meridian.Execution;
 
 // Opt-in same-side aggregation of strategy-run market orders on one fund account. Each order is
-// admitted in full as its own order first (authority, the run's capital budget, operator controls,
-// risk and reservation, registration under its own id and run); only the gateway request is
+// admitted in full as its own order first (authority, operator controls, risk and reservation,
+// registration under its own id and run); only the gateway request is
 // combined. See IntentNettingCoordinator for the window and NettedOrderGroup for fill allocation.
 public sealed partial class OrderManagementSystem
 {

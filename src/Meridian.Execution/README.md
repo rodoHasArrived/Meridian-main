@@ -562,26 +562,8 @@ identity the caller put in metadata (`actor`, `runId`, `correlationId`, `session
   applies the refusals and carries the resolved SecurityId. The trading owner decides when to enforce.
 
 The live authorization lease binds the active run, retained artifact, and account through the
-broker send. A grant may also carry a run capital budget (`MaxGrossExposure`, USD): the run's own
-holdings at fresh marks plus its working opening orders plus the new order's opening part must fit
-within it. Reductions are always allowed. The run's exposure comes from the live engine's run book
-(`IStrategyRunExposureSource`); when it cannot be measured (for example a recovered run, which has
-no run-scoped book) an opening order is refused with `RUN_CAPITAL_BUDGET_UNMEASURABLE`, and one that
-would exceed the budget with `RUN_CAPITAL_BUDGET_EXCEEDED`. Working exits against one holding share
-it once, so stacked exits beyond the holding count as opening exposure. A refusal at preflight,
-dispatch or replacement keeps its code on the order result's `authorityDecision` (and, at preflight
-and dispatch, on the audit entry's reason). Grants without a budget are unchanged. A grant may also
-carry a run loss limit (`MaxRunLoss`, USD): the run book's cash plus its holdings marked at the sided
-fresh reference (`LiveStrategyOrderTerms.MarkUsdPriceForSide`: a long at what selling fetches, a short
-at what buying back costs), less its starting capital, is the run's realized and marked result net of
-its costs. At or beyond the limit an opening order is refused with `RUN_LOSS_LIMIT_REACHED`; an
-order that only reduces what the run holds is always allowed; with a limit set, a result that cannot
-be measured refuses an opening order with `RUN_LOSS_LIMIT_UNMEASURABLE`. A run without a book of its
-own (recovered or restored, or observing a scoped account) has no measurable result or exposure, so
-with a loss limit or capital budget its opening orders are refused; its reductions are classified
-against the holdings it observes plus its own working orders
-(`IStrategyRunExposureSource.CaptureRunReductionBasis`), and when those cannot be read every order,
-exits included, is refused. When the lease finds the
+broker send. The grant limits each order (`MaxOrderNotional`); it carries no per-run capital budget
+or loss limit. When the lease finds the
 grant expired or the run executing an artifact other than the authorized one, the live engine pauses
 the run through `StrategyLifecycleManager.PauseRunAsync` with the drift as the retained reason; the
 order is refused either way, and a revocation (which takes the same run lock as the lease) admits no
@@ -625,8 +607,8 @@ strategy runs on one fund account, per symbol and side, for one window. When ord
 more runs share a window they reach the gateway as one combined order (client id `mnet-<window>`).
 Otherwise each routes on its own. With netting off, routing is unchanged.
 
-- Every order is still admitted in full as its own order before it is held: authority, the run's
-  capital budget, operator controls, risk and its reservation. It is registered under its own id
+- Every order is still admitted in full as its own order before it is held: authority, operator
+  controls, risk and its reservation. It is registered under its own id
   and run, and it is held inside its own authority lease. The combined order is checked again as
   one order (structure, gateway sizing, the brokerage notional limit, `MaxCombinedQuantity`, an
   observation-only pass of the risk validator, and the dispatch market checks). The risk pass

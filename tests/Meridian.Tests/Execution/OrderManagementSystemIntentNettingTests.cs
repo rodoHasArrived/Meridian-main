@@ -544,9 +544,9 @@ public sealed class OrderManagementSystemIntentNettingTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task LiveRuns_KeepTheirOwnCapitalBudget_AndARefusedRunIsLeftOutOfTheCombinedOrder()
+    public async Task LiveRuns_KeepTheirOwnLiveAuthorization_AndARefusedRunIsLeftOutOfTheCombinedOrder()
     {
-        var budget = new RecordingBudget(refusedRunId: "run-over");
+        var budget = new RecordingAuthorization(refusedRunId: "run-over");
         var gateway = new NettingGateway(ExecutionMode.Live);
         var liveRuns = new LiveRunOrderAuthority(Account);
         var oms = await StartAsync(gateway, liveRuns: liveRuns, budget: budget);
@@ -554,7 +554,7 @@ public sealed class OrderManagementSystemIntentNettingTests : IAsyncDisposable
         var a = oms.SubmitAsync(Command("run-a", "a-1", OrderSide.Buy, 10m, artifactId: "artifact-a"));
         var over = oms.SubmitAsync(Command("run-over", "o-1", OrderSide.Buy, 50m, artifactId: "artifact-over"));
         var b = oms.SubmitAsync(Command("run-b", "b-1", OrderSide.Buy, 20m, artifactId: "artifact-b"));
-        (await over).Success.Should().BeFalse("the run over its own budget is refused as its own order");
+        (await over).Success.Should().BeFalse("the run its authorization refuses is refused as its own order");
         await WaitUntilAsync(() => oms.IntentNetting!.HeldCount == 2 || a.IsCompleted || b.IsCompleted);
         a.IsCompleted.Should().BeFalse(a.IsCompleted ? a.Result.ErrorMessage : null);
         b.IsCompleted.Should().BeFalse(b.IsCompleted ? b.Result.ErrorMessage : null);
@@ -564,11 +564,12 @@ public sealed class OrderManagementSystemIntentNettingTests : IAsyncDisposable
         results.Should().OnlyContain(result => result.Success, string.Join(";", results.Select(result => result.ErrorMessage)));
         gateway.Submitted.Should().ContainSingle().Which.Quantity.Should().Be(30m);
         budget.Requests.Should().NotBeEmpty();
+        // The quote is 100 USD, so each run's authorization measures only its own order's notional.
         budget.Requests.Should().OnlyContain(request =>
-            request.RunId == "run-a" && request.Quantity == 10m ||
-            request.RunId == "run-b" && request.Quantity == 20m ||
-            request.RunId == "run-over" && request.Quantity == 50m,
-            "each run's budget measures only its own order, never the combined quantity");
+            request.RunId == "run-a" && request.UsdNotional == 1_000m ||
+            request.RunId == "run-b" && request.UsdNotional == 2_000m ||
+            request.RunId == "run-over" && request.UsdNotional == 5_000m,
+            "each run's authorization measures only its own order, never the combined quantity");
     }
 
     private async Task<OrderManagementSystem> StartAsync(NettingGateway gateway, bool enabled = true,
@@ -727,16 +728,16 @@ public sealed class OrderManagementSystemIntentNettingTests : IAsyncDisposable
         };
     }
 
-    private sealed class RecordingBudget(string refusedRunId) : ILiveStrategyOrderAuthorization
+    private sealed class RecordingAuthorization(string refusedRunId) : ILiveStrategyOrderAuthorization
     {
-        public ConcurrentQueue<(string RunId, decimal Quantity)> Requests { get; } = new();
+        public ConcurrentQueue<(string RunId, decimal? UsdNotional)> Requests { get; } = new();
 
         public Task<LiveStrategyOrderAuthorizationLease> AcquireAsync(string runId, string? strategyArtifactId, Guid? fundAccountId,
-            string symbol, Func<decimal?> measureUsdNotional, CancellationToken ct, LiveStrategyOrderTerms? terms = null)
+            string symbol, Func<decimal?> measureUsdNotional, CancellationToken ct)
         {
-            Requests.Enqueue((runId, terms?.Quantity ?? -1m));
+            Requests.Enqueue((runId, measureUsdNotional()));
             return Task.FromResult(new LiveStrategyOrderAuthorizationLease(
-                runId == refusedRunId ? "The run's capital budget is exhausted." : null, reasonCode: "RUN_CAPITAL_BUDGET_EXCEEDED"));
+                runId == refusedRunId ? "The run's live authorization refuses the order." : null));
         }
     }
 

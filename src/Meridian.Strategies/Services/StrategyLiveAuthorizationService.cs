@@ -27,15 +27,7 @@ public sealed class StrategyLiveAuthorizationService(
     IStrategyRetirementStore? retirements = null) : ILiveStrategyOrderAuthorization
 {
     private readonly string _directory = Path.GetFullPath(Path.Combine(dataRoot, "strategies", "authorization-revocations"));
-    private IStrategyRunExposureSource? _runExposure;
     private Action<string, string>? _authorityDrift;
-
-    /// <summary>
-    /// Supplies the active runs' own holdings and working orders for capital budgets. Until one is
-    /// attached, an order under a grant with a budget is refused as unmeasurable.
-    /// </summary>
-    public void AttachRunExposureSource(IStrategyRunExposureSource source) =>
-        Volatile.Write(ref _runExposure, source ?? throw new ArgumentNullException(nameof(source)));
 
     /// <summary>
     /// Supplies what to do with a live run whose authority has drifted: its grant expired, or the
@@ -60,10 +52,6 @@ public sealed class StrategyLiveAuthorizationService(
         if (!string.Equals(request.Currency, "USD", StringComparison.OrdinalIgnoreCase) ||
             request.MaxOrderNotional <= 0m || request.ExpiresAt <= clock.GetUtcNow())
             return (null, "Enter a positive USD per-order ceiling and a future expiry.");
-        if (request.MaxGrossExposure is <= 0m)
-            return (null, "Enter a positive USD run capital budget, or leave it blank for none.");
-        if (request.MaxRunLoss is <= 0m)
-            return (null, "Enter a positive USD run loss limit, or leave it blank for none.");
         if (await artifacts.GetAsync(artifactId, ct).ConfigureAwait(false) is not { } artifact ||
             !string.Equals(artifact.StrategyId, source.StrategyId, StringComparison.Ordinal) ||
             artifact.Route is StrategyAuthoringRoute.QuantScript or StrategyAuthoringRoute.ComposedResearch)
@@ -76,13 +64,8 @@ public sealed class StrategyLiveAuthorizationService(
         if (symbols.Length == 0 || symbols.Any(symbol => !artifact.Universe.Contains(symbol, StringComparer.OrdinalIgnoreCase)))
             return (null, "Authorize at least one symbol from the retained strategy universe.");
 
-        var grant = new StrategyLiveAuthorization(account, gateway.GatewayId, Sha256Digest.ComputeUtf8(brokerScope), symbols,
-            request.MaxOrderNotional, "USD", request.ExpiresAt.ToUniversalTime())
-        {
-            MaxGrossExposure = request.MaxGrossExposure,
-            MaxRunLoss = request.MaxRunLoss
-        };
-        return (grant, null);
+        return (new(account, gateway.GatewayId, Sha256Digest.ComputeUtf8(brokerScope), symbols, request.MaxOrderNotional,
+            "USD", request.ExpiresAt.ToUniversalTime()), null);
     }
 
     public async Task<StrategyLiveAuthorizationStatus> CheckRunAsync(StrategyRunEntry run, CancellationToken ct)
@@ -93,7 +76,7 @@ public sealed class StrategyLiveAuthorizationService(
 
     public async Task<LiveStrategyOrderAuthorizationLease> AcquireAsync(
         string runId, string? strategyArtifactId, Guid? fundAccountId, string symbol, Func<decimal?> measureUsdNotional,
-        CancellationToken ct, LiveStrategyOrderTerms? terms = null)
+        CancellationToken ct)
     {
         var authorityLock = await LockAsync(runId, ct).ConfigureAwait(false);
         try
@@ -127,26 +110,6 @@ public sealed class StrategyLiveAuthorizationService(
             {
                 SignalDrift(runId, ExpiredDrift(grant));
                 return new("The live strategy authorization has expired.", authorityLock);
-            }
-            // The run's own book, read once under the run's authority lock for both checks. A run
-            // without one is given the holdings it observes, which only tell its reductions apart.
-            if (grant.MaxRunLoss is not null || grant.MaxGrossExposure is not null)
-            {
-                var source = Volatile.Read(ref _runExposure);
-                var exposure = source?.CaptureRunExposure(runId);
-                var reductionBasis = exposure is null ? source?.CaptureRunReductionBasis(runId) : null;
-                // Without a limit the grant is unchanged; with one, a result that cannot be
-                // measured refuses an opening order.
-                if (grant.MaxRunLoss is { } lossLimit &&
-                    StrategyRunLossLimit.Evaluate(lossLimit, exposure, symbol, terms?.Side, terms?.Quantity ?? 0m, terms?.OrderId,
-                        terms?.MarkUsdPrice, terms?.MarkUsdPriceForSide, reductionBasis) is { } lossRefusal)
-                    return new(lossRefusal.Reason, authorityLock, lossRefusal.Code);
-                // Without a budget the grant is unchanged; with one, an exposure that cannot be
-                // measured refuses an opening order.
-                if (grant.MaxGrossExposure is { } budget &&
-                    StrategyRunCapitalBudget.Evaluate(budget, exposure, symbol, terms?.Side, terms?.Quantity ?? 0m, terms?.OrderId,
-                        usdNotional.Value, terms?.MarkUsdPrice, reductionBasis) is { } refusal)
-                    return new(refusal.Reason, authorityLock, refusal.Code);
             }
 
             return new(null, authorityLock);

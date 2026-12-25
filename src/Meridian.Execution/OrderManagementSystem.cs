@@ -691,10 +691,10 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
 
             Task<ExecutionReport> submission;
             await using (var authorization = await _admissionPolicy.AcquireLiveStrategyAuthorizationAsync(
-                safeRequest, runId, orderState.StrategyArtifactId, resolvedOrder, ct, orderId).ConfigureAwait(false))
+                safeRequest, runId, orderState.StrategyArtifactId, resolvedOrder, ct).ConfigureAwait(false))
             {
                 if (authorization.Refusal is { } reason)
-                    throw new BrokerageRequestNotSentException(reason) { ReasonCode = authorization.ReasonCode };
+                    throw new BrokerageRequestNotSentException(reason);
                 if (permissionRelease is { } approved)
                 {
                     var latest = _admissionPolicy.CheckAccountPermissions(prepared, observationOnly: false);
@@ -986,8 +986,8 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                 RequiresOrderReconciliation = outcomeUncertain,
                 RiskWarnings = riskWarnings,
                 RiskDecision = riskDecision?.ToSummary(),
-                // A coded refusal at the dispatch-time authorization (for example a run capital
-                // budget) keeps its code for the ticket, as a preflight refusal does.
+                // A coded refusal before the gateway call (for example an intent-netting refusal)
+                // keeps its code for the ticket, as a preflight refusal does.
                 AuthorityDecision = !dispatchAttempted && ex is BrokerageRequestNotSentException { ReasonCode: { } notSentCode }
                     ? new AuthorityDecisionSummary(prepared.Authority.Origin, IsAuthorized: false, notSentCode, ex.Message,
                         Checkpoint: "dispatch", ReadinessSnapshotVersion: null, PromotionAuditReference: null)

@@ -24,7 +24,7 @@ namespace Meridian.Strategies.Live;
 /// delivery-or-accounted execution-report subscription into <c>OnOrderFill</c>, closing the
 /// trading loop without allowing one slow run to block every other run.
 /// </summary>
-public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivitySource, IAsyncDisposable, Promotions.IStrategyRunExposureSource
+public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivitySource, IAsyncDisposable
 {
     private const string ActorId = "live-trading-engine";
 
@@ -112,8 +112,6 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
         _liveAuthorizations = liveAuthorizations;
         _paperFillPricing = paperFillPricing;
         _decisionAgreement = decisionAgreement;
-        // Capital budgets on live grants are measured from the runs this engine owns.
-        liveAuthorizations?.AttachRunExposureSource(this);
         // A live run whose grant expired or no longer matches its artifact is paused, not left
         // running with every order refused.
         liveAuthorizations?.AttachAuthorityDriftHandler(RequestAuthorityPause);
@@ -173,14 +171,6 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
             }
         }, CancellationToken.None);
     }
-
-    /// <inheritdoc/>
-    Promotions.StrategyRunExposureSnapshot? Promotions.IStrategyRunExposureSource.CaptureRunExposure(string runId) =>
-        _activeRuns.TryGetValue(runId, out var activeRun) ? activeRun.Session.CaptureExposure() : null;
-
-    /// <inheritdoc/>
-    Promotions.StrategyRunExposureSnapshot? Promotions.IStrategyRunExposureSource.CaptureRunReductionBasis(string runId) =>
-        _activeRuns.TryGetValue(runId, out var activeRun) ? activeRun.Session.CaptureReductionBasis() : null;
 
     /// <summary>Run ids owned by this engine, including restored paused runs.</summary>
     public IReadOnlyCollection<string> ActiveRunIds => _activeRuns.Keys.ToArray();
