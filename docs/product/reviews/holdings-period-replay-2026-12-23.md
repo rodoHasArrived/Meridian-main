@@ -73,7 +73,7 @@ Effort: S days, M one to two weeks, L longer. **Built** items are in this change
 | 5 | Continue from a bad day, and into a scenario | Everyone | S | **Built** |
 | 6 | Show one loss study at a time | Everyone | S | **Built** |
 | 7 | Give desktop the replay and scenario over the same routes | Desktop user | M | Now; needs Windows |
-| 8 | Keep a study with its inputs and compare two dates | Risk reviewer | M | Next, after #4484 |
+| 8 | Keep a study with its inputs and compare two dates | Risk reviewer | M | Built 2026-12-25 |
 | 9 | Check a stand-in against the shared history of both symbols | Portfolio manager | S | Now |
 | 10 | Replay margin room and calls along the path | Leveraged investor | L | Next; governed, after #4484 |
 | 11 | Compare whole replays under each provider | Data steward | M | Next |

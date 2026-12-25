@@ -15,8 +15,9 @@ namespace Meridian.Ui.Shared.Services;
 /// </summary>
 /// <remarks>
 /// A completed backtest's scope is its retained request: the requested symbols (or, when the request
-/// named none, the universe it actually read) over its <c>From</c>..<c>To</c> dates. A backtest that
-/// has not finished has no retained request yet, so it is reported as depending on all stored data
+/// named none, the universe it actually read) over its <c>From</c>..<c>To</c> dates, starting earlier
+/// when it replayed a warm-up. A backtest that has not finished has no retained request yet, so it is
+/// reported as depending on all stored data
 /// until it ends. A backtest that ended without a retained result is not a dependent: nothing it
 /// retained can be reproduced from the data. If the history cannot be read the scan is reported
 /// unavailable, never empty.
@@ -102,13 +103,14 @@ public sealed class RetainedBacktestMarketDataDependencySource : IMarketDataDepe
                 : run.Metrics.Universe is { Count: > 0 } universe
                     ? Normalize(universe)
                     : null;
+            var from = request.WarmupFrom is { } warmup && warmup < request.From ? warmup : request.From;
             var scope = symbols is null ? "all stored symbols" : $"{symbols.Count} symbol(s)";
             return new MarketDataDependency(
                 $"strategy-run:{run.RunId}",
                 DependencyKind,
-                $"Backtest '{run.StrategyName}' run {run.RunId} read {scope} from {request.From:yyyy-MM-dd} to {request.To:yyyy-MM-dd}.",
+                $"Backtest '{run.StrategyName}' run {run.RunId} read {scope} from {from:yyyy-MM-dd} to {request.To:yyyy-MM-dd}.",
                 symbols,
-                request.From,
+                from,
                 request.To);
         }
 

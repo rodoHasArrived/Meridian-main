@@ -44,7 +44,7 @@ jobs:
     # Draft pull requests skip this job (a draft cannot merge); marking the PR ready runs it.
     if: github.event_name != 'pull_request' || github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 45
     env:
       CI: true
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'

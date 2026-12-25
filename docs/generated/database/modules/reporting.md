@@ -275,13 +275,13 @@ erDiagram
 | `reporting_artifact_audit` | table | 12 | `sequence` | 0 | 3 | - |
 | `reporting_artifact_audit_chain_head` | table | 3 | `chain_id` | 0 | 1 | - |
 | `reporting_artifact_blobs` | table | 5 | `tenant_id`, `content_hash_sha256` | 0 | 2 | - |
-| `reporting_artifact_catalog` | table | 6 | `tenant_id`, `package_id`, `artifact_id` | 1 | 2 | - |
+| `reporting_artifact_catalog` | table | 6 | `tenant_id`, `package_id`, `artifact_id` | 1 | 1 | - |
 | `reporting_artifact_packages` | table | 6 | `tenant_id`, `package_id` | 0 | 1 | - |
 | `reporting_delivery_jobs` | table | 22 | `job_id` | 0 | 7 | - |
 | `reporting_delivery_receipts` | table | 11 | `job_id`, `receipt_id` | 1 | 2 | - |
 | `reporting_delivery_receipts_receipt_sequence_seq` | sequence | 0 | - | 0 | 0 | - |
 | `reporting_governance_audit` | table | 11 | `tenant_id`, `aggregate_kind`, `aggregate_id`, `aggregate_version` | 0 | 3 | - |
-| `reporting_governed_runs` | table | 14 | `tenant_id`, `run_id` | 0 | 4 | - |
+| `reporting_governed_runs` | table | 14 | `tenant_id`, `run_id` | 0 | 3 | - |
 | `reporting_reconciliation_evidence` | table | 16 | `tenant_id`, `receipt_key_sha256` | 0 | 3 | - |
 | `reporting_reconciliation_evidence_v2` | table | 18 | `tenant_id`, `receipt_key_sha256` | 0 | 3 | - |
 | `reporting_restatement_requests` | table | 11 | `tenant_id`, `request_id` | 1 | 2 | - |

@@ -32,6 +32,7 @@ public static partial class LedgerEndpoints
         MapJournalPostingRuleEndpoint(app, jsonOptions);
         MapGeneralLedgerExportEndpoint(app);
         MapJournalFileImportEndpoints(app, jsonOptions);
+        MapJournalFileImportRegistryEndpoints(app, jsonOptions);
         MapAccountActivityJournalEndpoints(app);
         MapConsolidationEndpoints(app, jsonOptions);
         MapConsolidationFxEndpoints(app, jsonOptions);
@@ -49,6 +50,7 @@ public static partial class LedgerEndpoints
         MapPrivateCapitalEndpoints(app, jsonOptions);
         MapFundUnitRegisterEndpoints(app, jsonOptions);
         MapPostedPeriodComparisonEndpoints(app, jsonOptions);
+        MapPostedPriceChangeEndpoints(app);
         MapExecutionJournalLineageEndpoint(app, jsonOptions);
         MapBasisReconciliationEndpoint(app, jsonOptions);
         MapEconomicEventCoverageEndpoint(app, jsonOptions);

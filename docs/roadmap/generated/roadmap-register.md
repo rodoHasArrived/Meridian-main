@@ -3956,7 +3956,7 @@ W12-ICSETTLE-001: in_progress; health green; evidence partial. Implemented under
 | Priority | medium |
 | Owner lane | Accounting and Ledger |
 | Evidence posture | in_progress |
-| Last reviewed | 2026-12-23 |
+| Last reviewed | 2026-12-24 |
 
 ### Current Summary
 
@@ -3967,10 +3967,12 @@ W12-INTEROP-001: in_progress; health green; evidence in_progress. Registered 202
 - Decisions: none recorded
 - PR references (not inferred acceptance): [#3984](https://github.com/rodoHasArrived/Meridian-main/pull/3984), [#4004](https://github.com/rodoHasArrived/Meridian-main/pull/4004), [#4006](https://github.com/rodoHasArrived/Meridian-main/pull/4006), [#4010](https://github.com/rodoHasArrived/Meridian-main/pull/4010), [#4038](https://github.com/rodoHasArrived/Meridian-main/pull/4038), [#4042](https://github.com/rodoHasArrived/Meridian-main/pull/4042), [#4349](https://github.com/rodoHasArrived/Meridian-main/pull/4349), [#4578](https://github.com/rodoHasArrived/Meridian-main/pull/4578), [#4661](https://github.com/rodoHasArrived/Meridian-main/pull/4661)
 - Evidence: [docs/reference/security-master-exchange.md](../../reference/security-master-exchange.md)
+- Evidence: [docs/operators/journal-file-import.md](../../operators/journal-file-import.md)
 - Evidence: [docs/operators/external-gl-providers.md](../../operators/external-gl-providers.md)
 - Evidence: [tests/Meridian.Tests/FinancialOperations/AccountingSystem/TrialBalanceFileParserTests.cs](../../../tests/Meridian.Tests/FinancialOperations/AccountingSystem/TrialBalanceFileParserTests.cs)
 - Evidence: [tests/Meridian.Tests/SecurityMaster/SecurityMasterExchangeTests.cs](../../../tests/Meridian.Tests/SecurityMaster/SecurityMasterExchangeTests.cs)
 - Evidence: [tests/Meridian.Tests/Application/Subscriptions/ExchangeWorkbookTests.cs](../../../tests/Meridian.Tests/Application/Subscriptions/ExchangeWorkbookTests.cs)
+- Evidence: [tests/Meridian.Tests/Ui/JournalFileImportEndpointsTests.cs](../../../tests/Meridian.Tests/Ui/JournalFileImportEndpointsTests.cs)
 
 
 ### Exit Criteria
