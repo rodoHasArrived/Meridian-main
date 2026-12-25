@@ -27,6 +27,7 @@ public abstract class PollingProviderBase
 
     private CancellationTokenSource? _pollCts;
     private Task? _pollTask;
+    private volatile TaskCompletionSource? _pollingMayStart;
     private volatile bool _disposed;
     private volatile ProviderConnectionLifecycleState _lifecycleState = ProviderConnectionLifecycleState.Configured;
     private DateTimeOffset? _connectedAt;
@@ -104,6 +105,7 @@ public abstract class PollingProviderBase
         }
 
         await _connectionSupervisor.ConnectAsync(StartPollingTransactionAsync, ct).ConfigureAwait(false);
+        _pollingMayStart?.TrySetResult();
         Log.LogInformation("{Provider} connected (polling interval {Interval})", _providerName, PollInterval);
     }
 
@@ -257,7 +259,11 @@ public abstract class PollingProviderBase
         _pollCts?.Dispose();
         _pollCts = CancellationTokenSource.CreateLinkedTokenSource(
             _connectionSupervisor.ConnectionLifetimeToken);
-        _pollTask = RunPollLoopAsync(_pollCts.Token);
+        // The supervisor recovers only from a connection it has confirmed. A poll that failed before
+        // then would end the loop for good, while the provider went on to report itself connected.
+        var mayStart = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _pollingMayStart = mayStart;
+        _pollTask = RunPollLoopAsync(mayStart.Task, _pollCts.Token);
         return Task.CompletedTask;
     }
 
@@ -286,11 +292,12 @@ public abstract class PollingProviderBase
         pollCts.Dispose();
     }
 
-    private async Task RunPollLoopAsync(CancellationToken ct)
+    private async Task RunPollLoopAsync(Task mayStart, CancellationToken ct)
     {
         Log.LogInformation("{Provider} poll loop started", _providerName);
         try
         {
+            await mayStart.WaitAsync(ct).ConfigureAwait(false);
             while (!ct.IsCancellationRequested)
             {
                 await Task.Delay(PollInterval, ct).ConfigureAwait(false);
