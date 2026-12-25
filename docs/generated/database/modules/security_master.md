@@ -2126,7 +2126,7 @@ erDiagram
 | `corporate_action_processing_options` | table | 12 | `option_id` | 1 | 2 | - |
 | `corporate_action_restatement_obligations` | table | 10 | `obligation_id` | 2 | 4 | - |
 | `corporate_action_source_proposals` | table | 29 | `proposal_id` | 4 | 7 | - |
-| `corporate_actions` | table | 22 | `corp_act_id` | 2 | 5 | - |
+| `corporate_actions` | table | 22 | `corp_act_id` | 2 | 4 | - |
 | `credit_default_swap_projection` | table | 19 | `security_id` | 0 | 3 | Relational projection of CreditDefaultSwap asset-specific terms, keyed by security_id. Additive read model over securities.asset_specific_terms. |
 | `crypto_projection` | table | 7 | `security_id` | 0 | 3 | - |
 | `custom_asset_profile_field_projection` | table | 10 | `security_id`, `field_key` | 0 | 3 | Profile-keyed projection of CustomAsset profileFields: one row per field key, keyed by (security_id, field_key). Additive read model over securities.asset_specific_terms. |
@@ -2194,7 +2194,7 @@ erDiagram
 | `security_close_price_snapshots` | table | 9 | `snapshot_id` | 1 | 4 | Immutable exact account/book/date price-set versions retaining selected receipts, quote units, overrides, source rows and blockers. |
 | `security_curve_versions` | table | 12 | `curve_version_id` | 1 | 5 | Append-only, immutable published versions of a stored curve: economic as-of, knowledge time, actor, dated points and a canonical content hash. |
 | `security_curves` | table | 13 | `curve_id` | 0 | 3 | Write-once identity of a stored market curve (discount, forward or inflation): key, kind, currency, index, tenor, day count, interpolation and source. |
-| `security_events` | table | 12 | `global_sequence` | 0 | 4 | - |
+| `security_events` | table | 12 | `global_sequence` | 0 | 3 | - |
 | `security_events_global_sequence_seq` | sequence | 0 | - | 0 | 0 | - |
 | `security_factor_observations` | table | 8 | `observation_id` | 0 | 2 | Review C3: append-only pool-factor observations; a restatement is a later row for the same effective date. |
 | `security_field_provenance` | table | 10 | `security_id`, `field_path`, `origin` | 0 | 2 | - |
