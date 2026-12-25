@@ -73,6 +73,13 @@ public sealed partial class IBBrokerageGateway
     public string? VerifiedDispatchAccountId => _verifiedAccounts is { Count: 1 } accounts && IsConnected &&
         TryGetVerifiedEnvironment(accounts, out _) ? accounts.Single() : null;
 
+    /// <summary>
+    /// True only when every account IB reported for the connected session is a DU paper account. The
+    /// configured paper setting can refuse the claim, but never makes it.
+    /// </summary>
+    public bool IsVerifiedPaperSession => IsConnected &&
+        TryGetVerifiedEnvironment(_verifiedAccounts, out var environment) && environment == "paper";
+
     private bool TryGetVerifiedEnvironment(IReadOnlySet<string> accounts, out string environment)
     {
         environment = string.Empty;

@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Meridian.Contracts.AccountingSystem;
 using Meridian.Contracts.Integrity;
+using Meridian.FinancialOperations.FileExchange;
 using Meridian.FinancialOperations.Reconciliation.Connectors;
 
 namespace Meridian.FinancialOperations.AccountingSystem.TrialBalanceExchange;
@@ -26,7 +27,7 @@ public sealed record ParsedTrialBalanceFile(
 }
 
 /// <summary>
-/// Reads <c>meridian.trial-balance</c> v1 CSV text. It performs no I/O and never evaluates cell
+/// Reads <c>meridian.trial-balance</c> v1 CSV text or an Excel workbook with the same columns. It performs no I/O and never evaluates cell
 /// content: amounts are invariant decimals only, a blank amount is missing (never zero), account
 /// types are stated by the source, and a trial balance is accepted whole or not at all because a
 /// partial trial balance is not a trial balance.
@@ -47,9 +48,10 @@ public static partial class TrialBalanceFileParser
     public static ParsedTrialBalanceFile Parse(TrialBalanceFileRequestDto request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var content = request.Content ?? string.Empty;
         var issues = new List<TrialBalanceFileIssueDto>();
-        var contentSha = Sha256Digest.ComputeUtf8(content);
+        var workbook = DecodeWorkbook(request, issues);
+        var content = request.Content ?? string.Empty;
+        var contentSha = workbook is null ? Sha256Digest.ComputeUtf8(content) : Sha256Digest.Compute(workbook);
         var interpretationSha = ComputeInterpretationSha(request, contentSha);
 
         ParsedTrialBalanceFile Fail(params TrialBalanceFileIssueDto[] extra)
@@ -59,29 +61,12 @@ public static partial class TrialBalanceFileParser
         }
 
         ValidateRequest(request, issues);
-        if (Encoding.UTF8.GetByteCount(content) > MaxContentBytes)
-            return Fail(Error("FILE_TOO_LARGE", $"The file exceeds the {MaxContentBytes / (1024 * 1024)} MiB trial-balance limit."));
-
-        var lines = CsvLineSplitter.SplitLines(content, MaxDataRows + 1, MaxLineBytes, out var lineTooLong);
-        if (lineTooLong)
-            return Fail(Error("LINE_TOO_LONG", $"A line exceeds the {MaxLineBytes / 1024} KiB limit."));
-        var nonEmpty = lines.Select(static (line, index) => (Line: line, Number: index + 1))
-            .Where(static pair => !string.IsNullOrWhiteSpace(pair.Line))
-            .ToArray();
-        if (nonEmpty.Length == 0)
-            return Fail(Error("EMPTY_FILE", "The file has no header row."));
-        if (nonEmpty.Length - 1 > MaxDataRows)
-            return Fail(Error("TOO_MANY_ROWS", $"The file exceeds the {MaxDataRows:N0}-row trial-balance limit."));
-
-        IReadOnlyList<string> header;
-        try
-        {
-            header = CsvLineSplitter.Split(nonEmpty[0].Line).Select(static cell => cell.Trim()).ToArray();
-        }
-        catch (FormatException ex)
-        {
-            return Fail(Error("CSV_INVALID_SYNTAX", ex.Message, nonEmpty[0].Number));
-        }
+        if (issues.Any(static issue => issue.Code is "UNREADABLE_WORKBOOK" or "AMBIGUOUS_CONTENT" or "FILE_TOO_LARGE"))
+            return Fail();
+        var source = workbook is null ? ReadText(content, issues) : ReadWorkbook(workbook, request, issues);
+        if (source is null)
+            return Fail();
+        var header = source.Header;
 
         var columns = ResolveColumns(request, header, issues);
         if (columns is null)
@@ -90,17 +75,15 @@ public static partial class TrialBalanceFileParser
         var rows = new List<TrialBalanceFileRowDto>();
         var rejected = 0;
         var seenAccounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (line, number) in nonEmpty.Skip(1))
+        var readColumns = columns.Read(request.SignConvention).Select(index => header[index]).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var (number, cells, cellIssues) in source.Rows)
         {
             var rowIssues = new List<TrialBalanceFileIssueDto>();
-            IReadOnlyList<string> cells;
-            try
+            // Cells outside the contract are not read, so what they hold cannot misstate a balance.
+            var untrusted = cellIssues.Where(issue => issue.Field is null || readColumns.Contains(issue.Field)).ToArray();
+            if (untrusted.Length > 0)
             {
-                cells = CsvLineSplitter.Split(line);
-            }
-            catch (FormatException ex)
-            {
-                issues.Add(Error("CSV_INVALID_SYNTAX", ex.Message, number));
+                issues.AddRange(untrusted);
                 rejected++;
                 continue;
             }
@@ -131,7 +114,36 @@ public static partial class TrialBalanceFileParser
             rows.Add(row);
         }
 
-        var totals = rows.GroupBy(static row => row.Currency, StringComparer.Ordinal)
+        TrialBalanceFileCurrencyTotalDto[] totals;
+        try
+        {
+            totals = Totals(rows);
+        }
+        catch (OverflowException)
+        {
+            return Fail(Error("AMOUNTS_TOO_LARGE", "The amounts are too large to be totalled exactly."));
+        }
+
+        foreach (var total in totals.Where(static total => !total.Balanced))
+        {
+            issues.Add(Error("UNBALANCED_CURRENCY",
+                $"{total.Currency} debits {total.Debit.ToString(CultureInfo.InvariantCulture)} do not equal credits {total.Credit.ToString(CultureInfo.InvariantCulture)} (difference {total.Difference.ToString(CultureInfo.InvariantCulture)}).",
+                Field: TrialBalanceFileSchema.Currency));
+        }
+
+        if (source.Rows.Count == 0)
+            issues.Add(Error("EMPTY_TRIAL_BALANCE", "The file has a header but no account rows."));
+
+        ValidateRetainedEarnings(request, rows, issues);
+        if (rejected > 0)
+            issues.Add(Error("ROWS_REJECTED",
+                $"{rejected} row(s) were rejected. A trial balance is accepted whole: correct the rejected rows and preview the file again."));
+
+        return new(contentSha, interpretationSha, source.Rows.Count, rejected, rows, totals, issues);
+    }
+
+    private static TrialBalanceFileCurrencyTotalDto[] Totals(IEnumerable<TrialBalanceFileRowDto> rows)
+        => rows.GroupBy(static row => row.Currency, StringComparer.Ordinal)
             .OrderBy(static group => group.Key, StringComparer.Ordinal)
             .Select(static group =>
             {
@@ -140,23 +152,116 @@ public static partial class TrialBalanceFileParser
                 return new TrialBalanceFileCurrencyTotalDto(group.Key, group.Count(), debit, credit, debit - credit, debit == credit);
             })
             .ToArray();
-        foreach (var total in totals.Where(static total => !total.Balanced))
+
+    private sealed record SourceRow(int Number, IReadOnlyList<string> Cells, IReadOnlyList<TrialBalanceFileIssueDto> Issues);
+
+    private sealed record SourceTable(IReadOnlyList<string> Header, IReadOnlyList<SourceRow> Rows);
+
+    /// <summary>Null when the request carries text. A request carries one or the other, never both.</summary>
+    private static byte[]? DecodeWorkbook(TrialBalanceFileRequestDto request, List<TrialBalanceFileIssueDto> issues)
+    {
+        if (string.IsNullOrWhiteSpace(request.WorkbookBase64))
+            return null;
+        if (!string.IsNullOrEmpty(request.Content))
+            issues.Add(Error("AMBIGUOUS_CONTENT", "The request carries both text and a workbook; send one of them."));
+        if (request.WorkbookBase64.Length > (MaxContentBytes / 3 + 1) * 4)
         {
-            issues.Add(Error("UNBALANCED_CURRENCY",
-                $"{total.Currency} debits {total.Debit.ToString(CultureInfo.InvariantCulture)} do not equal credits {total.Credit.ToString(CultureInfo.InvariantCulture)} (difference {total.Difference.ToString(CultureInfo.InvariantCulture)}).",
-                Field: TrialBalanceFileSchema.Currency));
+            issues.Add(Error("FILE_TOO_LARGE", $"The file exceeds the {MaxContentBytes / (1024 * 1024)} MiB trial-balance limit."));
+            return null;
         }
 
-        if (nonEmpty.Length == 1)
-            issues.Add(Error("EMPTY_TRIAL_BALANCE", "The file has a header but no account rows."));
+        try
+        {
+            var bytes = Convert.FromBase64String(request.WorkbookBase64);
+            if (ExchangeWorkbookReader.IsWorkbook(bytes))
+                return bytes;
+        }
+        catch (FormatException)
+        {
+            // Reported below: neither case is a workbook.
+        }
 
-        ValidateRetainedEarnings(request, rows, issues);
-        if (rejected > 0)
-            issues.Add(Error("ROWS_REJECTED",
-                $"{rejected} row(s) were rejected. A trial balance is accepted whole: correct the rejected rows and preview the file again."));
-
-        return new(contentSha, interpretationSha, nonEmpty.Length - 1, rejected, rows, totals, issues);
+        issues.Add(Error("UNREADABLE_WORKBOOK", "The file is not an Excel workbook (.xlsx). Save it as .xlsx or as UTF-8 CSV."));
+        return null;
     }
+
+    private static SourceTable? ReadText(string content, List<TrialBalanceFileIssueDto> issues)
+    {
+        SourceTable? Fail(TrialBalanceFileIssueDto issue)
+        {
+            issues.Add(issue);
+            return null;
+        }
+
+        if (Encoding.UTF8.GetByteCount(content) > MaxContentBytes)
+            return Fail(Error("FILE_TOO_LARGE", $"The file exceeds the {MaxContentBytes / (1024 * 1024)} MiB trial-balance limit."));
+
+        var lines = CsvLineSplitter.SplitLines(content, MaxDataRows + 1, MaxLineBytes, out var lineTooLong);
+        if (lineTooLong)
+            return Fail(Error("LINE_TOO_LONG", $"A line exceeds the {MaxLineBytes / 1024} KiB limit."));
+        var nonEmpty = lines.Select(static (line, index) => (Line: line, Number: index + 1))
+            .Where(static pair => !string.IsNullOrWhiteSpace(pair.Line))
+            .ToArray();
+        if (nonEmpty.Length == 0)
+            return Fail(Error("EMPTY_FILE", "The file has no header row."));
+        if (nonEmpty.Length - 1 > MaxDataRows)
+            return Fail(Error("TOO_MANY_ROWS", $"The file exceeds the {MaxDataRows:N0}-row trial-balance limit."));
+
+        IReadOnlyList<string> header;
+        try
+        {
+            header = CsvLineSplitter.Split(nonEmpty[0].Line).Select(static cell => cell.Trim()).ToArray();
+        }
+        catch (FormatException ex)
+        {
+            return Fail(Error("CSV_INVALID_SYNTAX", ex.Message, nonEmpty[0].Number));
+        }
+
+        return new(header, nonEmpty.Skip(1).Select(static pair =>
+        {
+            try
+            {
+                return new SourceRow(pair.Number, CsvLineSplitter.Split(pair.Line), []);
+            }
+            catch (FormatException ex)
+            {
+                return new SourceRow(pair.Number, [], [Error("CSV_INVALID_SYNTAX", ex.Message, pair.Number)]);
+            }
+        }).ToArray());
+    }
+
+    /// <summary>
+    /// Typed dates are written yyyy-MM-dd and numbers from their stored literal, then read by the same
+    /// rules as text. A formula, an error or an inexact number rejects its row when the row uses it.
+    /// </summary>
+    private static SourceTable? ReadWorkbook(byte[] workbook, TrialBalanceFileRequestDto request, List<TrialBalanceFileIssueDto> issues)
+    {
+        var table = ExchangeWorkbookReader.Read(workbook, new ExchangeCellConventions("yyyy-MM-dd", CommaDecimal: false)
+        {
+            IdentifierColumns = new[] { TrialBalanceFileSchema.AccountCode, TrialBalanceFileSchema.ExternalAccountId }
+                .Select(field => request.ColumnMap?.GetValueOrDefault(field)?.Trim() is { Length: > 0 } mapped ? mapped : field)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase)
+        }, MaxDataRows);
+        if (table.FileIssue is { } failure)
+        {
+            issues.Add(Error(WorkbookCode(failure.Code), failure.Message, failure.RowNumber));
+            return null;
+        }
+
+        if (table.RowLimitExceededAtRow is not null)
+        {
+            issues.Add(Error("TOO_MANY_ROWS", $"The file exceeds the {MaxDataRows:N0}-row trial-balance limit."));
+            return null;
+        }
+
+        issues.AddRange(table.Notes.Select(static note => Warning(WorkbookCode(note.Code), note.Message)));
+        return new(table.Headers, table.Rows.Select(static row => new SourceRow(row.RowNumber, row.Values,
+            (row.CellIssues ?? []).Select(issue => Error(WorkbookCode(issue.Code), issue.Message, row.RowNumber, issue.Column)).ToArray())).ToArray());
+    }
+
+    /// <summary>The workbook reader's code in this contract's style: <c>FormulaCell</c> becomes <c>FORMULA_CELL</c>.</summary>
+    private static string WorkbookCode(string code)
+        => string.Concat(code.Select(static (c, index) => index > 0 && char.IsAsciiLetterUpper(c) ? "_" + c : char.ToUpperInvariant(c).ToString()));
 
     /// <summary>
     /// Hashes the bytes together with every interpretation decision and the destination scope, so a
@@ -207,7 +312,19 @@ public static partial class TrialBalanceFileParser
 
     private sealed record ColumnIndexes(
         int AccountCode, int AccountName, int AccountType, int Currency, int AsOfDate,
-        int Debit, int Credit, int Balance, int SchemaVersion, int ExternalAccountId, int SourceRecordId);
+        int Debit, int Credit, int Balance, int SchemaVersion, int ExternalAccountId, int SourceRecordId)
+    {
+        /// <summary>Header positions this reading uses.</summary>
+        public IEnumerable<int> Bound => new[]
+        {
+            AccountCode, AccountName, AccountType, Currency, AsOfDate,
+            Debit, Credit, Balance, SchemaVersion, ExternalAccountId, SourceRecordId
+        }.Where(static index => index >= 0);
+
+        /// <summary>Of those, the ones whose values are used: the other convention's amounts are not.</summary>
+        public IEnumerable<int> Read(TrialBalanceFileSignConventionDto convention) => Bound.Except(
+            convention == TrialBalanceFileSignConventionDto.DebitCreditColumns ? [Balance] : [Debit, Credit]);
+    }
 
     private static ColumnIndexes? ResolveColumns(
         TrialBalanceFileRequestDto request, IReadOnlyList<string> header, List<TrialBalanceFileIssueDto> issues)
@@ -276,11 +393,7 @@ public static partial class TrialBalanceFileParser
             issues.Add(Warning("AMOUNT_COLUMNS_IGNORED",
                 "The file also has a balance column; under the declared debit/credit convention only 'debit' and 'credit' are read."));
 
-        var bound = new[]
-        {
-            columns.AccountCode, columns.AccountName, columns.AccountType, columns.Currency, columns.AsOfDate,
-            columns.Debit, columns.Credit, columns.Balance, columns.SchemaVersion, columns.ExternalAccountId, columns.SourceRecordId
-        }.Where(static index => index >= 0).ToHashSet();
+        var bound = columns.Bound.ToHashSet();
         var unread = header.Where((_, index) => !bound.Contains(index) && header[index].Length > 0).ToArray();
         if (unread.Length > 0)
             issues.Add(Warning("UNMAPPED_COLUMNS",

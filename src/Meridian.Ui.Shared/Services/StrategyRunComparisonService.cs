@@ -219,7 +219,7 @@ public sealed class StrategyRunComparisonService
             BaseStrategyVersion: baseStrategyVersion,
             TargetStrategyVersion: targetStrategyVersion,
             LineageRelation: ResolveLineageRelation(baseDetail, targetDetail),
-            CompatibilityLevel: ResolveCompatibilityLevel(baseDetail, targetDetail, baseCompleteness, targetCompleteness, basisIssues))
+            CompatibilityLevel: ResolveCompatibilityLevel(baseDetail, targetDetail, baseCompleteness, targetCompleteness, basisIssues, assumptionChanges))
         {
             BasisIssues = basisIssues,
             BaseStrategyArtifactId = baseDetail.StrategyArtifactId,
@@ -401,7 +401,8 @@ public sealed class StrategyRunComparisonService
         StrategyRunDetail targetRun,
         StrategyRunArtifactCompleteness baseCompleteness,
         StrategyRunArtifactCompleteness targetCompleteness,
-        IReadOnlyList<StrategyRunBasisIssue> basisIssues)
+        IReadOnlyList<StrategyRunBasisIssue> basisIssues,
+        IReadOnlyList<ExecutionAssumptionChange>? assumptionChanges)
     {
         if (!string.Equals(baseRun.Summary.StrategyId, targetRun.Summary.StrategyId, StringComparison.Ordinal))
             return StrategyRunCompatibilityLevels.CrossStrategy;
@@ -409,8 +410,19 @@ public sealed class StrategyRunComparisonService
         if (baseRun.Summary.Engine != targetRun.Summary.Engine)
             return StrategyRunCompatibilityLevels.CrossEngine;
 
-        if (basisIssues.Any(static issue => issue.Established))
+        // Each pair is both runs' value for something that moves the result. The warnings name them.
+        (string? Left, string? Right)[] inputs =
+        [
+            (baseRun.Portfolio?.LedgerCurrency?.Trim(), targetRun.Portfolio?.LedgerCurrency?.Trim()),
+            (baseRun.ReplayProvenance?.SourceMixHash, targetRun.ReplayProvenance?.SourceMixHash),
+            (baseRun.ReplayProvenance?.SecurityInputsHash, targetRun.ReplayProvenance?.SecurityInputsHash)
+        ];
+        if (basisIssues.Any(static issue => issue.Established) || assumptionChanges is { Count: > 0 } ||
+            inputs.Any(static pair => !string.IsNullOrEmpty(pair.Left) && !string.IsNullOrEmpty(pair.Right) &&
+                !string.Equals(pair.Left, pair.Right, StringComparison.OrdinalIgnoreCase)))
+        {
             return StrategyRunCompatibilityLevels.DifferentBasis;
+        }
 
         if (baseRun.HasSummaryOnlyResult || targetRun.HasSummaryOnlyResult ||
             !baseCompleteness.HasPortfolio || !targetCompleteness.HasPortfolio ||
@@ -421,6 +433,10 @@ public sealed class StrategyRunComparisonService
         }
 
         // Something not recorded is unknown, not the same.
-        return basisIssues.Count > 0 ? StrategyRunCompatibilityLevels.NotEstablished : StrategyRunCompatibilityLevels.Compatible;
+        return basisIssues.Count > 0 || assumptionChanges is null ||
+            inputs[..2].Any(static pair => string.IsNullOrEmpty(pair.Left) || string.IsNullOrEmpty(pair.Right)) ||
+            // Security evidence kept by neither run is ordinary; kept by only one, it cannot be compared.
+            string.IsNullOrEmpty(inputs[2].Left) != string.IsNullOrEmpty(inputs[2].Right)
+            ? StrategyRunCompatibilityLevels.NotEstablished : StrategyRunCompatibilityLevels.Compatible;
     }
 }

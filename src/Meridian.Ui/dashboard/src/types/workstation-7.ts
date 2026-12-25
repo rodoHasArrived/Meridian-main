@@ -277,6 +277,8 @@ export interface PlaidLinkTokenRequest {
   countryCodes?: string[] | null;
   institutionId?: string | null;
   institutionName?: string | null;
+  /** Renews this linked bank instead of linking a new one. */
+  updateItemId?: string | null;
 }
 
 export interface PlaidLinkTokenResponse {
@@ -356,6 +358,8 @@ export interface ProviderRoutingBinding {
   failoverConnectionIds: string[];
   safetyModeOverride: string | null;
   notes: string | null;
+  /** The one external account of the connection this binding is for. Absent or null means the whole connection. */
+  externalAccountId?: string | null;
 }
 
 export interface ProviderRoutingTrustSnapshot {
@@ -1088,65 +1092,6 @@ export interface ProviderIntegrationActivationResult {
   manifestReference?: ProviderIntegrationManifestReference | null;
 }
 
-export interface ProviderRoutingProposedConfig {
-  bindings?: { bindingId: string; priority?: number; enabled?: boolean }[];
-  backfillProviders?: { providerId: string; priority?: number; enabled?: boolean }[];
-}
-
-export interface ProviderRoutePreviewRequest {
-  capability: string;
-  workspace?: string | null;
-  fundProfileId?: string | null;
-  entityId?: string | null;
-  sleeveId?: string | null;
-  vehicleId?: string | null;
-  accountId?: string | null;
-  securityId?: string | null;
-  symbol?: string | null;
-  market?: string | null;
-  assetClass?: string | null;
-  requireProductionReady?: boolean;
-  proposedConfig?: ProviderRoutingProposedConfig | null;
-  previewBackfill?: boolean;
-  granularity?: string;
-  from?: string | null;
-  to?: string | null;
-}
-
-export interface ProviderRoutePreviewCandidate {
-  connectionId: string;
-  providerFamilyId: string;
-  isHealthy: boolean;
-  scopeRank: number;
-  priority: number;
-  reasonCodes: string[];
-  fallbackConnectionIds: string[];
-  policyGate: string | null;
-  compositeScore: number;
-  healthScore: number;
-  latencyScore: number;
-  dataQualityScore: number;
-  coverageScore: number;
-  policyGateScore: number;
-}
-
-export interface ProviderRoutePreviewResponse {
-  capability: string;
-  isRoutable: boolean;
-  selectedConnectionId: string | null;
-  selectedProviderFamilyId: string | null;
-  safetyMode: string;
-  requiresManualApproval: boolean;
-  reasonCodes: string[];
-  skippedCandidates: string[];
-  fallbackConnectionIds: string[];
-  policyGate: string | null;
-  candidates: ProviderRoutePreviewCandidate[];
-  rankedAlternatives?: ProviderRoutePreviewCandidate[] | null;
-  warnings?: string[] | null;
-  isProposed?: boolean;
-}
-
 // --- Backfill mutation types ---
 
 export interface BackfillTriggerRequest {
@@ -1424,48 +1369,6 @@ export interface BackfillRemediationSla {
   provider: string;
   triggerSource: string | null;
   isCompatibilityDerived: boolean;
-}
-
-export interface BackfillExecutionHistoryRow {
-  executionId: string;
-  scheduleName: string;
-  trigger: string;
-  scheduleId: string;
-  status: string;
-  startedAt: string;
-  completedAt: string | null;
-  symbolsProcessed: number;
-  barsDownloaded: number;
-  errorMessage: string | null;
-  fromDate: string;
-  toDate: string;
-  symbols: string[];
-  autoRemediationTriggerReason: string | null;
-  autoRemediationAttemptCount: number;
-  autoRemediationLastOutcome: string | null;
-  autoRemediationIdempotencyKey: string | null;
-  autoRemediationSla: BackfillRemediationSla | null;
-  requestedProvider?: string | null;
-  scheduledAt?: string | null;
-  throttledUntil?: string | null;
-  submissionEstimate?: BackfillQuotaEstimate | null;
-  quotaReceipt?: BackfillQuotaReceipt | null;
-  batchReceipts?: BackfillBatchReceiptSummary[] | null;
-  routingAttempts?: BackfillRoutingAttempt[] | null;
-  /** True when the host stopped while this job was running. */
-  interruptedByRestart?: boolean;
-}
-
-export interface BackfillExecutionHistoryResponse {
-  executions: BackfillExecutionHistoryRow[];
-  total: number;
-  autoRemediation: {
-    total: number;
-    withReason: number;
-    lastOutcome: string | null;
-    defaultProvider: string;
-  };
-  timestamp: string;
 }
 
 // --- System Overview types ---
@@ -1848,6 +1751,10 @@ export interface ReconciliationCalibrationSummary {
   missingCalibrationMetadataCount: number;
   breakCountTrend?: number | null;
   autoMatchRate?: number | null;
+  /** False when no retained statement run carried match evidence, so `autoMatchRate` was not measured. */
+  autoMatchRateMeasured?: boolean;
+  /** The statement runs and items `autoMatchRate` was measured over. */
+  autoMatch?: { runCount: number; statementItemCount: number; autoMatchedItemCount: number; rate?: number | null; unavailableRunCount?: number } | null;
   t0ClosureRate?: number | null;
   breakCountAlertThreshold?: number | null;
   autoMatchRateAlertThreshold?: number | null;

@@ -196,6 +196,30 @@ public sealed class PostedPriceChangeReviewServiceTests : TempDirectoryTestBase
     }
 
     [Fact]
+    public async Task Read_AdjustmentWhoseReversalWasItselfReversed_IsBackInForce()
+    {
+        PeriodIs("HardClosed");
+        var journal = Journal("AAPL", 100m, 250m);
+        var adjustment = Adjustment(journal, ManualJournalEntryStatusDto.Reversed);
+        var undoing = Undo(adjustment, ManualJournalEntryStatusDto.Reversed);
+        PriceIs("AAPL", 101m);
+
+        Posted(journal, adjustment, undoing, Undo(undoing, ManualJournalEntryStatusDto.Posted));
+        (await ReadAsync()).Changes.Single().Correction.Should().Be(
+            new PostedPriceCorrection(adjustment.JournalEntryId, PostedPriceCorrectionState.Posted, false, "2026-08"));
+
+        // Until the second reversal posts, the first one still cancels the adjustment.
+        Posted(journal, adjustment, undoing, Undo(undoing, ManualJournalEntryStatusDto.Draft));
+        (await ReadAsync()).Changes.Single().Correction.Should().BeNull();
+
+        ManualJournalEntryDraftDto Undo(ManualJournalEntryDraftDto of, ManualJournalEntryStatusDto status)
+        {
+            var draft = Adjustment(journal, status);
+            return draft with { PriorPeriodAdjustmentSource = draft.PriorPeriodAdjustmentSource! with { Correction = new(of.JournalEntryId, true, "Wrong") }, ReversalOfJournalEntryId = of.JournalEntryId };
+        }
+    }
+
+    [Fact]
     public async Task Accept_AfterThePriceWasCorrected_IsRefused()
     {
         PeriodIs("HardClosed");

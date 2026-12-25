@@ -48,6 +48,8 @@ export interface PendingPaymentRow {
   initiatedByLabel: string;
   /** The server's reason this operator may not approve; null when approval is open to them. */
   approveBlockedReason: string | null;
+  /** Direction and external account in words, or a statement that they were not given. */
+  transferTermsLabel: string;
   statusLabel: string;
   statusTone: PaymentApprovalTone;
   initiatedAt: string;
@@ -91,6 +93,7 @@ export function buildPendingPaymentRow(payment: PendingPayment): PendingPaymentR
     approveBlockedReason: !decided && payment.approverSeparation?.canApprove === false
       ? payment.approverSeparation.reason ?? "A different approver is required."
       : null,
+    transferTermsLabel: transferTermsLabel(payment),
     statusLabel: paymentStatusLabel(payment.status),
     statusTone: paymentStatusTone(payment.status),
     initiatedAt: payment.initiatedAt,
@@ -98,8 +101,16 @@ export function buildPendingPaymentRow(payment: PendingPayment): PendingPaymentR
       ? `${paymentStatusLabel(payment.status)} by ${payment.reviewedBy ?? "unattributed reviewer"}${payment.reviewNotes ? ` — ${payment.reviewNotes}` : ""}`
       : null,
     canDecide: !decided,
-    ariaLabel: `Payment ${formatAmount(payment.amount)} ${payment.currency ?? "in an unretained currency"} effective ${payment.effectiveDate}, ${paymentStatusLabel(payment.status)}`
+    ariaLabel: `Payment ${formatAmount(payment.amount)} ${payment.currency ?? "in an unretained currency"} effective ${payment.effectiveDate}, ${transferTermsLabel(payment)}, ${paymentStatusLabel(payment.status)}`
   };
+}
+
+/** What approval covers. An unknown direction is stated, never guessed. */
+function transferTermsLabel(payment: PendingPayment): string {
+  if (!payment.externalBankAccountId) return "Not stated; no bank transfer allowed";
+  if (payment.direction === "Debit") return `Debit: pull from ${payment.externalBankAccountId}`;
+  if (payment.direction === "Credit") return `Credit: pay into ${payment.externalBankAccountId}`;
+  return "Not stated; no bank transfer allowed";
 }
 
 export function buildPaymentQueueSummary(
@@ -154,6 +165,7 @@ export interface PaymentDecisionReceipt {
   decidedBy: string;
   decidedAt: string;
   notes: string;
+  transferTerms: string;
 }
 
 export function buildPaymentDecisionReceipt(payment: PendingPayment): PaymentDecisionReceipt {
@@ -165,7 +177,8 @@ export function buildPaymentDecisionReceipt(payment: PendingPayment): PaymentDec
     initiatedBy: payment.initiatedBy ?? "Initiator not recorded",
     decidedBy: payment.reviewedBy ?? VALUE_STATE_LABELS.unavailable,
     decidedAt: payment.reviewedAt ?? "",
-    notes: payment.reviewNotes ?? VALUE_STATE_LABELS.unavailable
+    notes: payment.reviewNotes ?? VALUE_STATE_LABELS.unavailable,
+    transferTerms: transferTermsLabel(payment)
   };
 }
 

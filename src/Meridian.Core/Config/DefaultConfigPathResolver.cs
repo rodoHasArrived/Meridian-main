@@ -18,29 +18,21 @@ public static class DefaultConfigPathResolver
             ? Environment.CurrentDirectory
             : Path.GetFullPath(startDirectory);
 
-        foreach (var candidateDirectory in EnumerateDirectories(directory))
-        {
-            var configDirectoryPath = Path.Combine(candidateDirectory, "config", DefaultConfigFileName);
-            if (File.Exists(configDirectoryPath))
-            {
-                return configDirectoryPath;
-            }
-
-            var rootConfigPath = Path.Combine(candidateDirectory, DefaultConfigFileName);
-            if (File.Exists(rootConfigPath))
-            {
-                return rootConfigPath;
-            }
-        }
-
-        return Path.Combine(directory, DefaultConfigFileName);
+        return EnumerateCandidates(directory).FirstOrDefault(File.Exists)
+            ?? Path.Combine(directory, DefaultConfigFileName);
     }
 
-    private static IEnumerable<string> EnumerateDirectories(string startDirectory)
+    /// <summary>
+    /// Lists, in search order, every path the default search looks at when it starts in
+    /// <paramref name="startDirectory"/>: <c>config/appsettings.json</c> and then
+    /// <c>appsettings.json</c> in that directory and in each of its ancestors.
+    /// </summary>
+    public static IEnumerable<string> EnumerateCandidates(string startDirectory)
     {
         for (var current = new DirectoryInfo(startDirectory); current is not null; current = current.Parent)
         {
-            yield return current.FullName;
+            yield return Path.Combine(current.FullName, "config", DefaultConfigFileName);
+            yield return Path.Combine(current.FullName, DefaultConfigFileName);
         }
     }
 }

@@ -270,7 +270,7 @@ public sealed class FinancialSyncMonitorViewModel : BindableBase
             _issue = Issues.FirstOrDefault();
             _reason = string.Empty;
             Status = connection is null ? "No governed bank connections are visible. Check provider setup and account access."
-                : connection.AccessStatus != "Linked" ? "Restore access in provider setup."
+                : connection.AccessStatus != "Linked" ? "Renew this bank's access in the browser: Settings, Your connections, Sign in to bank again."
                 : view?.Guidance ?? "No synchronization runs recorded for this connection.";
         }
         catch (Exception ex)

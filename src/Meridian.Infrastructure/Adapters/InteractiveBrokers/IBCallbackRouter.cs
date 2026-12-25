@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using Meridian.Contracts.Domain;
 using Meridian.Contracts.Domain.Enums;
 using Meridian.Contracts.Domain.Models;
@@ -24,6 +25,12 @@ public sealed class IBCallbackRouter
     private readonly ConcurrentDictionary<int, string> _tradeTickerMap = new();
     private readonly ConcurrentDictionary<int, string> _quoteTickerMap = new();
     private readonly ConcurrentDictionary<int, OptionContractSpec> _optionTickerMap = new();
+
+    // IB trade ticks carry whole-second times and no ID or sequence, so genuine prints can look
+    // identical. Meridian asks for no tick history, so nothing is resent after a reconnect and the
+    // arrival is the identity.
+    private readonly string _arrivalSession = Guid.NewGuid().ToString("N");
+    private long _arrivals;
 
     // Per-ticker state for building quotes from separate price/size callbacks
     private readonly ConcurrentDictionary<int, QuoteState> _quoteStates = new();
@@ -144,9 +151,9 @@ public sealed class IBCallbackRouter
     // ---------------------------
     // Tick-by-tick trades
     // ---------------------------
-    public void OnTickByTickAllLast(int reqId, int tickType, long time, double price, double size, string exchange, string specialConditions)
+    public void OnTickByTickAllLast(int reqId, int tickType, long time, double price, decimal size, string exchange, string specialConditions)
     {
-        if (!_tradeTickerMap.TryGetValue(reqId, out var symbol))
+        if (!_tradeTickerMap.TryGetValue(reqId, out var symbol) || !IsTradeSize(size))
             return;
 
         // IB provides epoch seconds in 'time'
@@ -165,7 +172,11 @@ public sealed class IBCallbackRouter
             StreamId: "IB-TBT",
             Venue: exchange,
             Source: MarketDataSources.Ib
-        );
+        )
+        {
+            ExactSize = FractionalSize(size),
+            ArrivalId = string.Create(CultureInfo.InvariantCulture, $"{_arrivalSession}-{Interlocked.Increment(ref _arrivals)}")
+        };
 
         _tradeCollector.OnTrade(trade);
     }
@@ -476,30 +487,44 @@ public sealed class IBCallbackRouter
         if (parts.Length < 6)
             return;
 
-        if (!double.TryParse(parts[0], out var price))
+        // TWS always writes a period, whatever the culture of this machine.
+        if (!decimal.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var price))
             return;
-        if (!double.TryParse(parts[1], out var size))
+        if (!decimal.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var size) || !IsTradeSize(size))
             return;
-        if (!long.TryParse(parts[2], out var timeMs))
+        if (!long.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out var timeMs))
             return;
 
         var timestamp = DateTimeOffset.FromUnixTimeMilliseconds(timeMs);
 
-        // RT Volume represents a trade
+        // RT Volume represents a trade. TWS may send the latest value again when the subscription is
+        // renewed, so the identity comes from the message: the day's running total differs between
+        // genuine prints and repeats with a resend.
         var trade = new MarketTradeUpdate(
             Timestamp: timestamp,
             Symbol: symbol,
-            Price: (decimal)price,
+            Price: price,
             Size: (long)Math.Round(size),
             Aggressor: AggressorSide.Unknown,
             SequenceNumber: 0,
             StreamId: "IB-RTV",
             Venue: null,
             Source: MarketDataSources.Ib
-        );
+        )
+        {
+            ExactSize = FractionalSize(size),
+            ArrivalId = string.Create(CultureInfo.InvariantCulture, $"rtv-{timeMs}-{parts[3]}")
+        };
 
         _tradeCollector.OnTrade(trade);
     }
+
+    // TWS sends decimal.MaxValue for an unset size.
+    private static bool IsTradeSize(decimal size) => size is >= 0m and <= long.MaxValue;
+
+    // Size stays the rounded share count that whole-share consumers read; ExactSize carries what it
+    // cannot hold. Whole sizes leave it null, so their stored form and dedup identity do not change.
+    private static decimal? FractionalSize(decimal size) => decimal.IsInteger(size) ? null : size;
 
     /// <summary>
     /// Internal state for building quotes from separate tick callbacks.

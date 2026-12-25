@@ -107,7 +107,7 @@ public static partial class LedgerEndpoints
         catch (PostedPriceChangeStaleException ex) { return ApiProblemDetails.Conflict(context, ex.Message); }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException or DbException)
         {
-            logger.LogWarning(ex, "Posted prices could not be checked for fund {FundProfileId}", fundProfileId);
+            logger.LogWarning(ex, "Posted prices could not be checked for fund {FundProfileId}", Meridian.Execution.Logging.LogSanitizer.Sanitize(fundProfileId));
             return Results.Problem("Posted prices could not be checked. Nothing was changed; try again.", statusCode: StatusCodes.Status503ServiceUnavailable);
         }
     }

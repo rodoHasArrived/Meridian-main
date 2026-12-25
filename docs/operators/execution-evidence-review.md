@@ -304,7 +304,7 @@ ID or the statement that fill posting is off on this host.
 | Symptom | Diagnostic | Safe next action |
 | --- | --- | --- |
 | `503` from execution routes | The order manager or the needed store is not active on this host. | Check the host mode and preflight. |
-| Order answered `502` | The outcome is unconfirmed. | Run brokerage sync or the Alpaca **Synchronize and reconcile** action. Do not resubmit until the order's state is known. See [Brokerage and Bank Account Sync](brokerage-account-sync.md). |
+| Order answered `502` | The outcome is unconfirmed. | Do not resubmit until the order's state is known. For Alpaca, run **Synchronize and reconcile**. For Robinhood, Meridian cannot recover the order: check it, and cancel it if needed, directly at the broker. For other brokers, see [Brokerage and Bank Account Sync](brokerage-account-sync.md). If the order is at Robinhood, or the broker has no such order, see [When the broker never received the order](provider-onboarding-alpaca.md#when-the-broker-never-received-the-order). |
 | Every order refused with `CIRCUIT_BREAKER_OPEN` | The breaker is open, possibly from a Critical rule. | Read the audit entry that opened it before closing it. |
 | Fill present but no ledger entry | Fill posting is off, the fill is outside the posting scope, or a broker fill has no known lots. | Check the handoff status; it gives the reason for each pending fill. For a broker fill, see [Post broker fills](#post-broker-fills). Book the trade through governed journal workflows, not by editing the session. |
 | Session close answers `409` | The session's ledger checks do not agree. | Review the session reconciliation before trying again. |
