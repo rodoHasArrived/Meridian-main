@@ -130,7 +130,7 @@ export function inquiryFromBrokerCash(row: BrokerStatementCashRow, account?: str
   return {
     account: maskedAccount(account),
     entries: [...(statement ? [legEntry(statement, "Your statement")] : []), ...(broker ? [legEntry(broker, "Your account activity")] : [])],
-    differences: comparable ? [{ label: "Your account activity minus your statement", amount: brokerMinusStatement, unit: statement.currency }] : [],
+    differences: comparable && brokerMinusStatement ? [{ label: "Your account activity minus your statement", amount: brokerMinusStatement, unit: statement.currency }] : [],
     question: brokerCashQuestion(row)
   };
 }
