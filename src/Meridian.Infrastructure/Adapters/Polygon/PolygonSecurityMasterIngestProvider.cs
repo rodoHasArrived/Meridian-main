@@ -178,6 +178,11 @@ public sealed class PolygonSecurityMasterIngestProvider : IDisposable
 
         var name = Read(row, "currency_name");
         var symbol = Read(row, "currency_symbol");
+        // "GBp" is pence. Folding its case would master a pence listing in pounds.
+        if (new[] { name, symbol }.FirstOrDefault(static stated => ProviderCurrencyCodes.Canonicalize(stated) is { } canonical
+                && canonical != stated!.Trim().ToUpperInvariant()) is { } minor)
+            return new(null, "missing", $"'{minor.Trim()}' names a minor currency unit");
+
         var observed = CurrencyCodeCatalog.TryNormalizeRecognized(name, out var code);
         var namedCode = observed ? code : name?.Trim().ToUpperInvariant() switch
         {

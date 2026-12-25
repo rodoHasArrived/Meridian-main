@@ -336,7 +336,12 @@ public sealed partial class DeclarativeHistoricalDataProvider
                 var currency = actions.Currency;
                 if (actions.CurrencyField is not null)
                 {
-                    currency = ReadText(row, actions.CurrencyField)?.Trim().ToUpperInvariant();
+                    if (!ProviderCurrencyCodes.TryNormalize(ReadText(row, actions.CurrencyField), out currency, out _))
+                    {
+                        Fail("currency-unsupported", family);
+                        continue;
+                    }
+
                     if (currency is null || currency.Length != 3 || !currency.All(char.IsAsciiLetterUpper))
                     {
                         Fail(currency is null ? ProviderCorporateActionObservation.MissingFieldCode : "currency-invalid", family);

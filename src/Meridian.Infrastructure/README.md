@@ -166,6 +166,12 @@ Pinned and composite routes retain the original observation when an adapter tran
 typed failure. Composite routing also records the next provider as a distinct rotation. A host's
 data root retains daily throttle and rotation totals across restarts. Vendor body-level quota
 denials have no HTTP 429 status. This evidence is synthetic-verified and live-untested.
+Corporate-action adapters read a currency through `ProviderCurrencyCodes`, which looks at the case
+before folding it: `GBp` is pence and becomes `GBX`. A minor unit without an accepted code (`ZAr`,
+`ILA`) withholds the record with `currency-unsupported`. No adapter converts an amount.
+A declarative connector's `semantics.currency` follows the same rule: `GBp` declares `GBX`, and a
+definition that declares `ZAc` or `ILA` is refused with `unsupported-minor-unit`.
+
 Twelve Data history, symbol search and corporate actions share the `api-requests` budget
 for the same API credential; different credentials and vendor quota groups retain separate budgets.
 Provider disposal does not discard a shared budget. Credential values are hashed in registry keys.

@@ -14,6 +14,7 @@ import {
   type HistoricalSourceFinding,
   type HistoricalSourceRequirementEcho
 } from "@/lib/api/declarative-connectors.api";
+import { statedCurrencyCode } from "@/lib/stated-currency";
 import type { DesignSystemSeverity } from "@/design-system/status";
 
 /* ------------------------------------------------------------------------------------------ */
@@ -293,7 +294,7 @@ export function buildSourceResolutionQuery(form: SourceResolutionFormState): Sou
       ...(from ? { from } : {}),
       ...(to ? { to } : {}),
       ...(form.priceBasis ? { priceBasis: form.priceBasis } : {}),
-      ...(currency ? { currency: currency.toUpperCase() } : {}),
+      ...(currency ? { currency: statedCurrencyCode(currency) } : {}),
       use: form.use,
       ...(form.completeness ? { completeness: form.completeness } : {}),
       ...(market ? { market } : {}),

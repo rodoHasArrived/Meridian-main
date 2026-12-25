@@ -204,7 +204,9 @@ public static partial class DeclarativeConnectorDocument
                     $"maxWindowDays must be between {MinFxWindowDays} (a rate date and its look-back) and 366.");
         }
 
-        var baseCurrency = semantics?.BaseCurrency?.ToUpperInvariant();
+        var baseCurrency = semantics?.BaseCurrency is { } statedBase && CurrencyPattern().IsMatch(statedBase)
+            ? ReadCurrency(statedBase, $"{p}.semantics.baseCurrency", d)
+            : null;
         var rows = ParsePath(fixings.RowsPath, $"{p}.rowsPath", d);
         var f = fixings.Fields;
         if (f is null)
@@ -218,8 +220,11 @@ public static partial class DeclarativeConnectorDocument
         var columns = new Dictionary<string, DeclarativeJsonPath>(StringComparer.Ordinal);
         foreach (var (code, text) in f?.Rates ?? new())
         {
-            var normalized = code.ToUpperInvariant();
-            if (!CurrencyPattern().IsMatch(code) || normalized == baseCurrency)
+            var isCode = CurrencyPattern().IsMatch(code);
+            var normalized = isCode ? ReadCurrency(code, $"{p}.fields.rates.{code}", d) : null;
+            if (isCode && normalized is null)
+                continue;
+            if (normalized is null || normalized == baseCurrency)
                 Add($"{p}.fields.rates.{code}", "invalid-currency", "Each rates entry names an ISO 4217 currency other than the base currency.");
             else if (ParsePath(text, $"{p}.fields.rates.{code}", d) is { } column && !columns.TryAdd(normalized, column))
                 Add($"{p}.fields.rates.{code}", "duplicate-currency", $"{normalized} is mapped more than once.");

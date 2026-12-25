@@ -9,6 +9,7 @@ using System.Text.Json.Serialization;
 using TwelveDataQuotaConfig = Meridian.Core.Config.TwelveDataQuotaConfig;
 using Meridian.Core.Exceptions;
 using Meridian.Contracts.Domain.Models;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Domain.Models;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Contracts;
@@ -318,7 +319,7 @@ public sealed partial class TwelveDataHistoricalDataProvider : BaseHistoricalDat
         return new HistoricalInstrumentIdentity(
             meta.Symbol.Trim().ToUpperInvariant(),
             meta.Interval.Trim().ToUpperInvariant(),
-            meta.Currency.Trim().ToUpperInvariant(),
+            ProviderCurrencyCodes.Canonicalize(meta.Currency)!,
             NormalizeMetadata(meta.Exchange),
             NormalizeMetadata(meta.MicCode),
             NormalizeMetadata(meta.Type));

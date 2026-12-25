@@ -43,6 +43,13 @@ quote units. Golden-copy selection uses both economic and knowledge cutoffs with
 hierarchy version. An untyped legacy quote or an assumed class-level par value is insufficient
 valuation evidence.
 
+Data providers mark minor units with a lower-case last letter. `ProviderCurrencyCodes` reads the case
+before folding it: `GBp` becomes `GBX`, and a minor unit without an accepted code (`ZAr`, `ILA`) is
+refused with a reason. This covers the currency a declarative connector declares for its bars, dividends or
+fixings, a historical source requirement, and the Security Master CSV import, where a `GBp` listing is
+recorded as `GBX`. Amounts are kept as the provider sent them. A dividend in pence does not match a
+GBP accounting scope, so it is reported instead of accrued.
+
 An absent coupon or fixing is unresolved economics, distinct from contractual zero. A normalized
 per-100 schedule is analysis only until actual principal/notional is retained. Bills and discount
 commercial paper pay principal rather than coupon interest; carrying-value accretion is separate.
