@@ -7,6 +7,7 @@ export type * from "./types/export-usage-rights";
 export * from "./types/accounting-onboarding";
 export * from "./types/accounting-integration";
 export type * from "./types/amount-passport";
+export type * from "./types/bank-connection.types";
 export * from "./types/audit-integrity";
 export * from "./types/account-oversight";
 export * from "./types/instrument-accounting";

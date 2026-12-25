@@ -41,7 +41,9 @@ public sealed partial class PlaidHttpClient
     private static bool ValidDate(string date) => DateOnly.TryParseExact(date, "yyyy-MM-dd",
         System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _);
 
-    private static async Task<PlaidProviderException> ReadFinancialFailureAsync(HttpResponseMessage response, CancellationToken ct)
+    private const string TransactionsPath = "/transactions/sync";
+
+    private static async Task<PlaidProviderException> ReadFinancialFailureAsync(HttpResponseMessage response, bool transactions, CancellationToken ct)
     {
         string? code = null;
         try
@@ -64,6 +66,11 @@ public sealed partial class PlaidHttpClient
             _ => PlaidFailureKind.Rejected
         };
         var retry = response.Headers.RetryAfter;
-        return new(kind, retry?.Delta ?? (retry?.Date - DateTimeOffset.UtcNow));
+        return new(kind, retry?.Delta ?? (retry?.Date - DateTimeOffset.UtcNow))
+        {
+            // A bank can withhold identity or investments alone. Without transactions the item is no use here.
+            ItemAccessLost = code is "ITEM_LOGIN_REQUIRED" or "INVALID_ACCESS_TOKEN" or "ITEM_NOT_FOUND"
+                || (transactions && kind == PlaidFailureKind.ConsentRequired)
+        };
     }
 }
