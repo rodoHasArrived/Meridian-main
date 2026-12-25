@@ -307,6 +307,21 @@ export interface ProviderConnectionCertificationSummary {
   expired: boolean;
 }
 
+/** One binding retained for a connection. */
+export interface ProviderConnectionBinding {
+  bindingId: string;
+  capability: string;
+  enabled: boolean;
+  priority: number;
+  /** What requests it is limited to, in words. Null when it has no limit. */
+  limit: string | null;
+  notes: string | null;
+  /** False for order bindings. */
+  canRemove: boolean;
+  /** What removing it would do, or why it is not removed here. */
+  removeNote: string;
+}
+
 /** Whether the router can select a saved connection. Saving one adds no binding. */
 export interface ProviderConnectionRouting {
   state: "Bound" | "BackupOnly" | "Blocked" | "NotRouted" | "NothingToRoute" | "Disabled";
@@ -334,6 +349,8 @@ export interface ProviderConnectionCapabilityReport {
   notes: string[];
   /** Whether anything is routed to the connection. Absent from older hosts; null for a manifest connection. */
   routing?: ProviderConnectionRouting | null;
+  /** The bindings retained for the connection, on or off. Absent from older hosts. */
+  bindings?: ProviderConnectionBinding[];
   /** Which paths of the running host use the connection. Absent or null when the host does not report it. */
   runtime?: ProviderConnectionRuntimePath[] | null;
   /** "IntegrationManifest" when set up through a manifest, which the router never selects. Absent or null when routed. */

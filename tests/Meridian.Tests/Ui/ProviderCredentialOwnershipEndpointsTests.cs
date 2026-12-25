@@ -186,7 +186,18 @@ public sealed class ProviderCredentialOwnershipEndpointsTests : IDisposable
         none.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         foreign.StatusCode.Should().Be(HttpStatusCode.NotFound);
         Config.LoadRequired().ProviderConnections!.Bindings.Should().ContainSingle().Which.ConnectionId.Should().Be("own");
+
+        var bindingId = Config.LoadRequired().ProviderConnections!.Bindings![0].BindingId;
+        (await app.GetTestClient().DeleteAsync(BindingRoute("foreign", bindingId))).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        var removed = await app.GetTestClient().DeleteAsync(BindingRoute("own", bindingId));
+        removed.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await removed.Content.ReadFromJsonAsync<ProviderConnectionCapabilityReportDto>())!.Bindings.Should().BeEmpty();
+        (await app.GetTestClient().DeleteAsync(BindingRoute("own", bindingId))).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        Config.LoadRequired().ProviderConnections!.Bindings.Should().BeEmpty();
     }
+
+    private static string BindingRoute(string connectionId, string bindingId)
+        => UiApiRoutes.ProviderRoutingConnectionBinding.Replace("{connectionId}", connectionId).Replace("{bindingId}", bindingId);
 
     [Fact]
     public async Task ConnectionBindings_RequireAllAdministrativeGrants()
@@ -194,6 +205,7 @@ public sealed class ProviderCredentialOwnershipEndpointsTests : IDisposable
         await using var app = await CreateAppAsync(UserPermission.ManageCredentials);
         (await app.GetTestClient().PostAsJsonAsync(UiApiRoutes.ProviderRoutingConnectionBindings.Replace("{connectionId}", "own"),
             new { capabilities = new[] { "ReconciliationFeed" } })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await app.GetTestClient().DeleteAsync(BindingRoute("own", "any"))).StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
     private sealed class NoAdapters : IProviderFamilyCatalogService

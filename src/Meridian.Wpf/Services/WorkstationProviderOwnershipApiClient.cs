@@ -22,6 +22,8 @@ public interface IWorkstationProviderOwnershipApiClient
     Task<ApiResponse<ProviderConnectionCapabilityReportDto[]>> GetConnectionCapabilitiesAsync(CancellationToken ct = default);
     /// <summary>Adds a routing binding per named capability. The server refuses order capabilities.</summary>
     Task<ApiResponse<ProviderConnectionCapabilityReportDto>> BindCapabilitiesAsync(string connectionId, BindProviderConnectionCapabilitiesRequest request, CancellationToken ct = default);
+    /// <summary>Removes one retained routing binding. The server refuses order bindings.</summary>
+    Task<ApiResponse<ProviderConnectionCapabilityReportDto>> UnbindCapabilityAsync(string connectionId, string bindingId, CancellationToken ct = default);
     /// <summary>Opt-in, never hot: the default host reports the binding as pending a deliberate restart.</summary>
     Task<ApiResponse<ProviderRuntimeCredentialApplicationStatus>> ApplyRuntimeCredentialAsync(string connectionId, ApplyProviderRuntimeCredentialRequest request, CancellationToken ct = default);
     /// <summary>Non-secret preview; its <c>AuditMetadata["credentialGeneration"]</c> is the token a migrate command must echo.</summary>
@@ -62,6 +64,10 @@ public sealed class WorkstationProviderOwnershipApiClient : IWorkstationProvider
 
     public Task<ApiResponse<ProviderConnectionCapabilityReportDto>> BindCapabilitiesAsync(string connectionId, BindProviderConnectionCapabilitiesRequest request, CancellationToken ct = default)
         => _apiClient.PostWithResponseAsync<ProviderConnectionCapabilityReportDto>(Route(UiApiRoutes.ProviderRoutingConnectionBindings, connectionId), request, ct);
+
+    public Task<ApiResponse<ProviderConnectionCapabilityReportDto>> UnbindCapabilityAsync(string connectionId, string bindingId, CancellationToken ct = default)
+        => _apiClient.DeleteWithResponseAsync<ProviderConnectionCapabilityReportDto>(
+            Route(UiApiRoutes.ProviderRoutingConnectionBinding, connectionId).Replace("{bindingId}", Uri.EscapeDataString(bindingId), StringComparison.Ordinal), ct);
 
     public Task<ApiResponse<ProviderRuntimeCredentialApplicationStatus>> ApplyRuntimeCredentialAsync(string connectionId, ApplyProviderRuntimeCredentialRequest request, CancellationToken ct = default)
         => _apiClient.PostWithResponseAsync<ProviderRuntimeCredentialApplicationStatus>(Route(UiApiRoutes.ProviderRoutingConnectionRuntimeCredentialApply, connectionId), request, ct);

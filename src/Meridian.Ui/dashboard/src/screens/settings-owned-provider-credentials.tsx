@@ -41,6 +41,7 @@ export function OwnedProviderCredentialPanel({ row, session, requestedConnection
   const [editor, setEditor] = useState<Editor>(emptyEditor);
   const [failed, setFailed] = useState(false);
   const [routingRevision, setRoutingRevision] = useState(0);
+  const [accountsRevision, setAccountsRevision] = useState(0);
   const epoch = useRef(0);
   const request = useRef<AbortController | null>(null);
   const selected = editor.choices.find(choice => choice.connectionId === editor.connectionId);
@@ -219,7 +220,7 @@ export function OwnedProviderCredentialPanel({ row, session, requestedConnection
     </div>
     {row.credentialStatus === "not-required" ? <p className="text-xs text-muted-foreground">No credential fields are required for this provider.</p> : null}
     {selected ? <p className="text-xs text-muted-foreground">Account {selected.externalAccountId} · Environment {selected.credentialEnvironment}</p> : null}
-    {selected && showOwnership ? <ConnectionRoutingStatus connectionId={selected.connectionId} onChanged={() => { setRoutingRevision(previous => previous + 1); return onRefresh?.(); }} /> : null}
+    {selected && showOwnership ? <ConnectionRoutingStatus connectionId={selected.connectionId} revision={accountsRevision} onChanged={() => { setRoutingRevision(previous => previous + 1); return onRefresh?.(); }} /> : null}
     {rotationDate ? <p className="text-xs" role="status">Credential rotation due {rotationDate} UTC.</p> : null}
     <div className="flex flex-wrap gap-2">
       <Button variant="outline" size="sm" disabled={!ready || busy} onClick={() => setEditor(previous => ({ ...previous, editing: !previous.editing, values: {}, draftStatus: null }))} aria-label={editor.editing ? `Close editor for ${row.displayName}` : `Edit ${row.displayName} credentials`}>{editor.editing ? "Close editor" : "Edit"}</Button>
@@ -255,7 +256,7 @@ export function OwnedProviderCredentialPanel({ row, session, requestedConnection
     <div className="text-xs text-muted-foreground" aria-label={`${row.displayName} readiness checks`}>Readiness checks. Provider overview: <span>Verification freshness: {row.freshnessStatus === "delayed" ? "Delayed" : row.freshnessStatus === "stale" ? "Stale" : row.freshnessStatus === "current" ? "Current" : "Not reported"}</span>. Selected connection: {editor.status ? `${editor.status.credentialState} · ${editor.status.verificationState}` : "Select a current owned connection; provider-wide readiness does not authorize credential changes."}</div>
     <p className="text-xs text-muted-foreground">Impact summary: {row.affectedWorkflowsLabel}. Changes apply only to the selected retained connection.</p>
     {showOwnership && (selected?.connectionType === "Brokerage" || hasBrokerageAccounts(row.providerId))
-      ? <ConnectionAccountsPanel displayName={row.displayName} connection={selected ?? null} onChanged={async () => { await refreshOwnership(); await onRefresh?.(); }} /> : null}
+      ? <ConnectionAccountsPanel displayName={row.displayName} connection={selected ?? null} onChanged={async () => { setAccountsRevision(previous => previous + 1); await refreshOwnership(); await onRefresh?.(); }} /> : null}
     {showOwnership ? <ConnectionCapabilitiesPanel displayName={row.displayName} connection={selected ?? null} revision={routingRevision} /> : null}
     {showOwnership ? <InstitutionRelationshipPanel displayName={row.displayName} connection={selected ?? null} /> : null}
     {showOwnership ? <ProviderOwnershipPanel providerId={row.providerId} displayName={row.displayName} credentialFields={row.credentialFields} connection={selected ?? null} onChanged={async () => { await refreshOwnership(); await onRefresh?.(); }} /> : null}
