@@ -30,7 +30,7 @@ At runtime, provider registration and routing are handled by `DataSourceRegistry
 
 ```text
 UI / API Layer
-└── ProviderManagementService / ProviderHealthService / Endpoint handlers
+└── ProviderManagementService / Endpoint handlers
     └── Monitoring Layer
         ├── ConnectionHealthMonitor (heartbeat, reconnect, latency)
         ├── ProviderDegradationScorer (composite health scoring)
@@ -726,15 +726,11 @@ Desktop/UI service for managing multi-provider configurations:
 - Failover rule management
 - Rate limit monitoring
 
-### ProviderHealthService
+### Provider health on the desktop
 
-**Location:** `src/Meridian.Ui.Services/Services/ProviderHealthService.cs`
-
-UI-side health monitoring service:
-
-- Periodic health polling (5-second interval)
-- Health history tracking per provider
-- `HealthUpdated` and `HealthAlert` events for UI updates
+The WPF provider health page reads the host's status through `StatusService` and `ConnectionService`.
+`ProviderDegradationScorer` on the host owns health scoring. The `ProviderHealthService` that scored
+providers a second time in the client was never used by a screen and was removed on 2026-12-25.
 
 ---
 
@@ -997,7 +993,7 @@ export TIINGO__TOKEN=your-token
 - Documented the `IDataSource` / `DataSourceCapabilities` contract system alongside `IProviderMetadata` / `ProviderCapabilities`.
 - Added `IProviderModule` and credential management (`CredentialValidator`, `ProviderCredentialField`).
 - Added configuration examples for failover rules and degradation scoring.
-- Added UI services (`ProviderManagementService`, `ProviderHealthService`) and API endpoint reference.
+- Added UI services (`ProviderManagementService`; `ProviderHealthService`, since removed) and API endpoint reference.
 - Documented gap detection/repair pipeline (`DataGapAnalyzer`, `DataGapRepair`, `DataQualityMonitor`).
 - Documented `PriorityBackfillQueue` and `BackfillWorkerService` for historical backfill job management.
 
