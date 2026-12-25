@@ -639,6 +639,16 @@ public static partial class WorkstationServiceCollectionExtensions
             sp.GetService<Meridian.Execution.Sdk.IExecutionGateway>() is null || sp.GetService<Meridian.Execution.Sdk.IOrderManager>() is null
                 ? null! : ActivatorUtilities.CreateInstance<OrderPreviewService>(sp));
         services.TryAddSingleton<ExecutionAlertService>();
+        // Tolerance bands for the banded parity verdict (Strategies:Parity:Tolerance). The defaults
+        // match the strict verdict's one cent; invalid values fail at resolution.
+        services.TryAddSingleton(sp =>
+        {
+            var options = new Meridian.Strategies.Services.StrategyRunParityToleranceOptions();
+            (hostConfiguration ?? sp.GetService<IConfiguration>())?
+                .GetSection(Meridian.Strategies.Services.StrategyRunParityToleranceOptions.SectionKey)
+                .Bind(options);
+            return options.EnsureValid();
+        });
         services.TryAddSingleton<StrategyRunParityService>();
         services.TryAddSingleton<ExecutionWorkflowWorker>();
         services.AddHostedService(sp => sp.GetRequiredService<ExecutionWorkflowWorker>());

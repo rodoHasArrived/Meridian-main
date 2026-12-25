@@ -6,6 +6,8 @@ using Meridian.Execution.Services;
 using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Models;
 using Meridian.Strategies.Services;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Meridian.Ui.Shared.Services;
 
@@ -21,6 +23,18 @@ public sealed record StrategyRunParityReport(string RunId, string? BaselineRunId
 
     /// <summary>Which filled orders the parent backtest also produced, and how the pairs differ; null without a comparable parent.</summary>
     public StrategyRunFillComparison? Fills { get; init; }
+
+    /// <summary>
+    /// The cash gap to the parent backtest after every charge, split by cause, symbol and group of
+    /// orders over each booking's own economics; null without a parent of the same strategy and parameters.
+    /// </summary>
+    public StrategyRunGapAttribution? Gap { get; init; }
+
+    /// <summary>
+    /// That gap set against the configured tolerance bands, beside the strict <see cref="Status"/>,
+    /// which still requires the same fills and net P&amp;L within one cent.
+    /// </summary>
+    public StrategyRunParityBandedVerdict? Banded { get; init; }
 }
 
 /// <summary>How <see cref="StrategyRunCostComparison"/> reads.</summary>
@@ -89,8 +103,12 @@ public sealed record StrategyRunCostComparison(
 }
 
 /// <summary>Compares retained operands/results; agreement never grants promotion or live authority.</summary>
-public sealed class StrategyRunParityService(IStrategyRepository repository)
+public sealed class StrategyRunParityService(IStrategyRepository repository, StrategyRunParityToleranceOptions? tolerance = null,
+    ILogger<StrategyRunParityService>? logger = null)
 {
+    private readonly StrategyRunParityToleranceOptions _tolerance = (tolerance ?? new StrategyRunParityToleranceOptions()).EnsureValid();
+    private readonly ILogger<StrategyRunParityService> _logger = logger ?? NullLogger<StrategyRunParityService>.Instance;
+
     /// <summary>
     /// When <paramref name="journal"/> is supplied, the report also sets the retained slippage
     /// assumption beside the run's observed price cost in <paramref name="journalScope"/>.
@@ -146,11 +164,41 @@ public sealed class StrategyRunParityService(IStrategyRepository repository)
                 _ => "unassessed"
             }, fills.Detail));
         var cost = journal is null ? null : await CompareCostAsync(journal, journalScope, account, run, baseline, checks, ct).ConfigureAwait(false);
+        StrategyRunGapAttribution? gap = null;
+        if (sameStrategy)
+        {
+            var (runFills, unreadable) = journal is null ? (null, false)
+                : await ReadRunFillsAsync(journal, journalScope, account, run.RunId, ct).ConfigureAwait(false);
+            gap = StrategyRunGapAttribution.Compare(baseline, run, _tolerance, runFills);
+            if (unreadable)
+            {
+                const string unreadableDetail = "The execution journal could not be read, so the gap is read from the run's own fills and their fees and slippage are unknown.";
+                gap = gap with { Detail = $"{gap.Detail} {unreadableDetail}" };
+                checks.Add(new("GAP_ATTRIBUTION", "unassessed", unreadableDetail));
+            }
+        }
         return new(runId, baseline?.RunId, !comparable ? "not-comparable" : matched ? "controlled-evidence-agrees" : "observed-differences",
             run.ParameterSet?.GetValueOrDefault("inputMode") ?? "legacy/unspecified",
             baselineNetPnl, observedNetPnl, RetainedFills(baseline), RetainedFills(run),
             checks, $"/trading/orders?fundAccountId={account:D}&runId={Uri.EscapeDataString(runId)}")
-        { Cost = cost, Fills = fills };
+        { Cost = cost, Fills = fills, Gap = gap, Banded = StrategyRunParityBandedVerdict.Evaluate(gap, _tolerance) };
+    }
+
+    // The journal holds the fees and slippage the paper book charged as cash. An unreadable journal
+    // leaves the attribution on the run's own fills, with those parts marked unknown, and says so.
+    private async Task<(JournalRunFills? Fills, bool Unreadable)> ReadRunFillsAsync(ExecutionJournal journal, string? scope, Guid account,
+        string runId, CancellationToken ct)
+    {
+        try
+        {
+            return (await journal.RunFillsAsync(account, runId, ct, scope).ConfigureAwait(false), false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Execution journal fills for run {RunId} in scope {JournalScope} could not be read for gap attribution",
+                runId, scope);
+            return (null, true);
+        }
     }
 
     // A backtest applies its flat slippage to each fill off the bar price the strategy saw, so the
