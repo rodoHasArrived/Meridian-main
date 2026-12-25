@@ -6,6 +6,10 @@ using Meridian.Storage.Archival;
 namespace Meridian.Application.Accounting;
 
 /// <summary>One immutable file per reviewed change, in a folder per tenant and company. The first review wins.</summary>
+/// <remarks>
+/// Concurrency posture: write-once files with no read-modify-write. Each review is published with
+/// <see cref="ExclusiveFilePublisher"/>, so of two writers one publishes and the other reads that review back.
+/// </remarks>
 public sealed class FilePostedPriceReviewStore(string directory) : IPostedPriceReviewStore
 {
     private readonly string _directory = Path.GetFullPath(directory);
