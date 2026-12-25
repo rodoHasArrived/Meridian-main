@@ -1184,8 +1184,8 @@ describe("useReportingScreenViewModel", () => {
     const exportRoute = renderHook(() => useReportingScreenViewModel(reporting, undefined, "/reporting/exports"));
     expect(exportRoute.result.current.taskMode).toMatchObject({
       id: "exports",
-      label: "Exports",
-      routeLabel: "Exports"
+      label: "Report exports",
+      routeLabel: "Report exports"
     });
     const reportBuilderRoute = renderHook(() => useReportingScreenViewModel(reporting, undefined, "/reporting/report-builder"));
     expect(reportBuilderRoute.result.current.taskMode).toMatchObject({

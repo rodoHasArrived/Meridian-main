@@ -1,5 +1,5 @@
 // Meridian chart card — the ChartCardStyle wrapper: header row (title + optional small-caps
-// OHLC/stat readout + actions) over a framed plot area. Hosts CandleChart / EquityCurve panes.
+// OHLC/stat readout + actions) over a framed plot area. Hosts EquityCurve / TimeSeriesChart panes.
 // Flat Concrete surface: white panel, hairline border, no shadow.
 import { useId, type CSSProperties, type ReactNode } from "react";
 import { VALUE_STATE_LABELS } from "@/lib/format";

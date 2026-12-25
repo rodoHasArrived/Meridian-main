@@ -2,6 +2,8 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { axe } from "jest-axe";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api-errors";
+import { MemoryRouter } from "react-router-dom";
+import { ConfirmationHost } from "./confirmation-host";
 import { PricingSourceHierarchyPanel } from "./pricing-source-hierarchy-panel";
 import type { PricingSourceHierarchy } from "@/lib/api/pricing-hierarchy.api";
 
@@ -42,6 +44,23 @@ describe("Pricing source hierarchy journey", () => {
     expect(dirty).toHaveBeenLastCalledWith(false);
     api.load.mockResolvedValue({ ...hierarchy, entries: api.save.mock.calls[0][0].entries, asOf: "2026-11-01T12:30:00.000Z" });
     load(); expect(await screen.findByLabelText("Source ID 1")).toHaveValue("vendor-b");
+  });
+
+  it("asks before a different security discards unsaved edits", async () => {
+    render(<MemoryRouter><PricingSourceHierarchyPanel {...props} /><ConfirmationHost /></MemoryRouter>); load();
+    await screen.findByText(/Loaded version effective/);
+    fireEvent.click(screen.getByRole("button", { name: "Add pricing source" }));
+    const security = screen.getByLabelText("Hierarchy security ID");
+    fireEvent.change(security, { target: { value: "2" } });
+    expect(await screen.findByRole("dialog", { name: "Change to another security?" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(security).toHaveValue(securityId);
+    expect(screen.getByLabelText("Source ID 2")).toBeInTheDocument();
+    fireEvent.change(security, { target: { value: "2" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Discard and change security" }));
+    await waitFor(() => expect(security).toHaveValue("2"));
+    expect(screen.queryByLabelText("Source ID 2")).not.toBeInTheDocument();
   });
 
   it("offers first-version creation after a missing hierarchy and validates duplicates and staleness", async () => {

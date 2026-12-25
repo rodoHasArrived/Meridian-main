@@ -87,7 +87,7 @@ export function ExportsReportRunner({
 }: ExportsReportRunnerProps) {
   const isRunWorkspace = context === "run";
   const contextLabel = isRunWorkspace ? "Report run" : "Exports report";
-  const workspaceLabel = isRunWorkspace ? "Report run" : "Exports";
+  const workspaceLabel = isRunWorkspace ? "Report run" : "Report exports";
   const selectedDataset = datasetSources.find((source) => source.sourceId === draft.datasetSourceId) ?? null;
   // Only the latest released run per series can be restated: the backend supersedes the series'
   // released head, so offering an older released version would mismatch the run the operator picked.

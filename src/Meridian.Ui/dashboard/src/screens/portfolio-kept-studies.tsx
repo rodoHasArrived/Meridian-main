@@ -87,6 +87,7 @@ function Since({ since, assumptions, measures, differenceTitle }: { since: KeptC
       {difference ? (
         <ChartCard height={divergingBarsHeight(parts.length) + 24} title={`${differenceTitle} ${money(difference.total)}`} subtitle="The parts add up to the difference. A bar to the left makes today's result worse.">
           <DivergingBars ariaLabel="Parts of the difference" ariaDescription="What accounts for the difference between the kept result and today's."
+            accessibleData={{ columns: ["Part", "Difference"], rows: parts.map(part => [part.label, money(part.read(difference))]) }}
             rows={parts.map(part => ({ id: part.id, label: part.label, values: [part.read(difference)], valueLabels: [formatNumber(part.read(difference), { minimumFractionDigits: 2, maximumFractionDigits: 2, signed: part.read(difference) !== 0 })] }))} />
         </ChartCard>
       ) : null}

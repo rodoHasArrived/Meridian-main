@@ -53,10 +53,33 @@ describe("KPI registry ownership and financial meaning", () => {
     empty.financialValue = { ...empty.financialValue!, coveredCount: 0, totalCount: 0 };
     const models = { portfolio: portfolio([], [empty]) };
     expect(resolveKpi("portfolio.open-positions", models).value).toBe("0");
-    expect(resolveKpi("portfolio.total-exposure", models)).toMatchObject({ value: "$0.00", delta: "No open positions" });
+    expect(resolveKpi("portfolio.total-exposure", models)).toMatchObject({ value: "No positions", status: "available" });
     expect(resolveKpi("portfolio.total-exposure", {})).toMatchObject({ value: "Unavailable", status: "unavailable" });
     const denied = portfolio([], [{ ...empty, id: "portfolio-open-positions", financialValue: { availability: "Unavailable", basis: "PositionCount" } }]);
     expect(resolveKpi("portfolio.open-positions", { portfolio: denied }).status).toBe("unavailable");
+  });
+
+  it("says No positions only for a confirmed empty book, never for an unknown count or for cash", () => {
+    const zero = (id: string, basis: string, totalCount: number | undefined, currency: string | null = null) => ({
+      id, label: "Amount", value: "0", delta: "", tone: "default" as const,
+      financialValue: { exactValue: "0", currency, availability: "Complete" as const, basis, coveredCount: totalCount, totalCount }
+    });
+    const read = (id: "portfolio.total-exposure" | "portfolio.unrealized-pnl" | "portfolio.cash", metric: PortfolioWorkspaceResponse["metrics"][number]) =>
+      resolveKpi(id, { portfolio: portfolio([], [metric]) }).value;
+    expect(read("portfolio.total-exposure", zero("portfolio-total-exposure", "GrossMarketValue", 0))).toBe("No positions");
+    expect(read("portfolio.unrealized-pnl", zero("portfolio-unrealized-pnl", "MarkedPnl", 0))).toBe("No positions");
+    expect(read("portfolio.total-exposure", zero("portfolio-total-exposure", "GrossMarketValue", undefined))).toBe("0 · Currency unavailable");
+    expect(read("portfolio.total-exposure", zero("portfolio-total-exposure", "GrossMarketValue", 2))).toBe("0 · Currency unavailable");
+    expect(read("portfolio.cash", zero("portfolio-cash", "Cash", undefined))).toBe("0 · Currency unavailable");
+
+    const net = (currency: string | null, exactValue = "0") => {
+      const metric = zero("trading-net-pnl", "RealizedPlusUnrealizedPnl", 0, currency);
+      metric.financialValue.exactValue = exactValue;
+      return resolveKpi("trading.net-pnl", { trading: { metrics: [metric] } } as unknown as KpiReadModels).value;
+    };
+    expect(net(null)).toBe("No positions");
+    expect(net("USD")).toBe("$0.00");
+    expect(net("USD", "12.5")).toBe("+$12.50");
   });
 
   it("does not recalculate gross exposure from abbreviated values or a filtered table", () => {
