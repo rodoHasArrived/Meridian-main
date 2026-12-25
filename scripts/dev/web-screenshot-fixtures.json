@@ -1953,6 +1953,111 @@
       "auditTrail": [],
       "privateCapitalActivity": null
     },
+    "/api/ledger/journal-file-import/profiles": {
+      "profiles": [
+        {
+          "profile": {
+            "profileId": "acme-monthly",
+            "revision": 2,
+            "sourceNamespace": "acme-gl",
+            "displayName": "Acme general ledger",
+            "journalIdColumn": "Journal",
+            "accountingDateColumn": "Date",
+            "accountColumn": "Account",
+            "amountConvention": "SignedAmountDebitPositive",
+            "amountColumn": "Net",
+            "currencyColumn": "Currency",
+            "dateFormats": [
+              "yyyy-MM-dd"
+            ],
+            "delimiter": ",",
+            "decimalStyle": "PointDecimal",
+            "accountMappings": [
+              {
+                "externalAccount": "1000",
+                "accountPath": "Assets:Cash"
+              },
+              {
+                "externalAccount": "1200",
+                "accountPath": "Assets:Investments"
+              }
+            ]
+          },
+          "profileFingerprint": "synthetic-profile-2",
+          "savedBy": "Fund controller",
+          "savedAtUtc": "2026-04-02T09:00:00Z"
+        }
+      ],
+      "unreadable": 0
+    },
+    "/api/ledger/journal-file-import/receipts": {
+      "receipts": [
+        {
+          "receiptId": "synthetic-receipt-1",
+          "state": "Completed",
+          "fileName": "march-journals.xlsx",
+          "fileSha256": "synthetic-file-1",
+          "profile": {
+            "profileId": "acme-monthly",
+            "revision": 2,
+            "sourceNamespace": "acme-gl",
+            "displayName": "Acme general ledger",
+            "journalIdColumn": "Journal",
+            "accountingDateColumn": "Date",
+            "accountColumn": "Account",
+            "amountConvention": "SignedAmountDebitPositive",
+            "amountColumn": "Net",
+            "currencyColumn": "Currency",
+            "dateFormats": [
+              "yyyy-MM-dd"
+            ],
+            "delimiter": ",",
+            "decimalStyle": "PointDecimal",
+            "accountMappings": [
+              {
+                "externalAccount": "1000",
+                "accountPath": "Assets:Cash"
+              },
+              {
+                "externalAccount": "1200",
+                "accountPath": "Assets:Investments"
+              }
+            ]
+          },
+          "actor": "Fund controller",
+          "startedAtUtc": "2026-04-02T09:05:00Z",
+          "finishedAtUtc": "2026-04-02T09:05:02Z",
+          "plannedJournals": [
+            "JE-301"
+          ],
+          "createdDrafts": [
+            {
+              "externalJournalId": "JE-301",
+              "journalEntryId": "synthetic-draft-1",
+              "version": 1
+            }
+          ],
+          "skippedDuplicates": [],
+          "unappliedCorrections": [],
+          "rejectedJournals": [],
+          "notSelected": [],
+          "currencyTotals": [
+            {
+              "currency": "USD",
+              "journalCount": 1,
+              "sourceDebits": 1000.25,
+              "sourceCredits": 1000.25,
+              "newDebits": 1000.25,
+              "duplicateDebits": 0,
+              "correctionDebits": 0,
+              "invalidDebits": 0
+            }
+          ]
+        }
+      ],
+      "truncated": false,
+      "unreadable": 0
+    },
     "/api/ledger/private-capital/capital-account-workbench": {
       "fundProfileId": "default-fund",
       "ledgerBookId": "book-primary",

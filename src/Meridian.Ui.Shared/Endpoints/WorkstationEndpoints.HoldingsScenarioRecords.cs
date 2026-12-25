@@ -73,9 +73,7 @@ public static partial class WorkstationEndpoints
         {
             if (!await records.DeleteAsync(scope.FundAccountId, recordId, ct).ConfigureAwait(false))
                 return NoScenarioRecord();
-            // A deleted id was 32 hexadecimal characters. Logged as a GUID it can carry no other text; the account is left out.
-            context.RequestServices.GetService<ILoggerFactory>()?.CreateLogger("Meridian.HoldingsScenarioRecords")
-                .LogInformation("Kept holdings scenario {RecordId} deleted by {Actor}", Guid.ParseExact(recordId, "N"), ResolveCurrentActor(context));
+            LogKeptStudyDeleted(context, "scenario", recordId);
             return Results.NoContent();
         }))
         .WithName("DeletePortfolioScenarioRecord")
@@ -145,14 +143,24 @@ public static partial class WorkstationEndpoints
     private static IResult NoScenarioRecord() =>
         Results.Problem("No kept scenario with this id belongs to this portfolio scope.", statusCode: StatusCodes.Status404NotFound);
 
+    private static Task<IResult> WithScenarioRecordsAsync(
+        HttpContext context, Func<HoldingsScenarioRecordService, HoldingsScenarioScope, IOrderManager?, Task<IResult>> read) =>
+        WithKeptStudiesAsync(context, "Kept scenarios are not available on this host.", read);
+
+    /// <summary>Records who deleted a kept study.</summary>
+    /// <param name="recordId">Id of a study that was found, so 32 hexadecimal characters. Logged as a GUID it can carry no other text; the account is left out.</param>
+    private static void LogKeptStudyDeleted(HttpContext context, string study, string recordId) =>
+        context.RequestServices.GetService<ILoggerFactory>()?.CreateLogger("Meridian.KeptHoldingsStudies")
+            .LogInformation("Kept holdings {Study} {RecordId} deleted by {Actor}", study, Guid.ParseExact(recordId, "N"), ResolveCurrentActor(context));
+
     /// <summary>Checks the scope and the caller's right to read it before any record is touched.</summary>
-    private static async Task<IResult> WithScenarioRecordsAsync(
-        HttpContext context, Func<HoldingsScenarioRecordService, HoldingsScenarioScope, IOrderManager?, Task<IResult>> read)
+    private static async Task<IResult> WithKeptStudiesAsync<TRecords>(
+        HttpContext context, string unavailable, Func<TRecords, HoldingsScenarioScope, IOrderManager?, Task<IResult>> read) where TRecords : class
     {
         if (!TryPortfolioScope(context.Request.Query, out var accountId))
             return Results.Problem("This portfolio scope is not supported. Choose the whole book or one account.", statusCode: StatusCodes.Status400BadRequest);
-        if (context.RequestServices.GetService<HoldingsScenarioRecordService>() is not { } records)
-            return WorkstationServiceUnavailable("Kept scenarios are not available on this host.");
+        if (context.RequestServices.GetService<TRecords>() is not { } records)
+            return WorkstationServiceUnavailable(unavailable);
         var oms = context.RequestServices.GetService<IOrderManager>();
         if (!await CanReadPortfolioScopeAsync(context, accountId, oms).ConfigureAwait(false))
             return Results.Problem(NoPortfolioForScope, statusCode: StatusCodes.Status409Conflict);

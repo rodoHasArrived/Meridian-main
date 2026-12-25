@@ -92,6 +92,38 @@ describe("portfolio study helpers", () => {
 });
 
 describe("StrategyRunPortfolioStudyPanel", () => {
+  it("shows what the other runs did without each run, against all of them together", async () => {
+    respondWith({
+      ...studied,
+      runs: [
+        { ...studied.runs[0]!, without: { netChange: 1000, maxDrawdownAmount: 1000, peakCashDrawn: 40000, datesOverSharedCash: 0 } },
+        { ...studied.runs[1]!, without: { netChange: 4000, maxDrawdownAmount: 300, peakCashDrawn: null, datesOverSharedCash: null } }
+      ]
+    } satisfies StrategyRunPortfolioStudy);
+    const user = userEvent.setup();
+    renderPanel();
+    await pickBoth(user);
+    await user.click(screen.getByRole("button", { name: "Add 2 runs together" }));
+    const table = await screen.findByRole("table", { name: "Result of the other runs when one is left out" });
+    const first = within(table).getByRole("row", { name: /Momentum/ });
+    expect(first).toHaveTextContent(/1,000\.00.*3,000\.00 less/);
+    expect(first).toHaveTextContent(/1,000\.00.*500\.00 more/);
+    const second = within(table).getByRole("row", { name: /Reversal/ });
+    expect(second).toHaveTextContent("no change");
+    expect(second).toHaveTextContent(/200\.00 less/);
+    expect(second).toHaveTextContent(VALUE_STATE_LABELS.unavailable);
+  });
+
+  it("leaves the section out of an older response", async () => {
+    respondWith(studied);
+    const user = userEvent.setup();
+    renderPanel();
+    await pickBoth(user);
+    await user.click(screen.getByRole("button", { name: "Add 2 runs together" }));
+    await screen.findByLabelText("Combined result");
+    expect(screen.queryByRole("region", { name: "Without each run" })).toBeNull();
+  });
+
   it.each([
     ["small-sample", -0.10, "-10%", "Small sample"],
     ["measured", 0.02, "+2%", "Measured"],

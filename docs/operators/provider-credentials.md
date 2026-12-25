@@ -413,6 +413,7 @@ Each row is one capability:
 | Needs an account-specific binding | The capability's policy requires a binding for one account and the bindings here are wider, so a request for an account is not routed. |
 | Not routed: not production ready | The capability's policy requires a production-ready connection and this one is not. |
 | Binding skipped | A binding names a capability the connection does not offer. |
+| Binding skipped: account not available | Every binding for the capability names one account, and the connection does not list it or has it turned off. Turn the account on, or correct the binding. Order capabilities accept only the connection's own account. |
 | Connection disabled | Nothing is routed to a disabled connection. |
 | Reported only | Settlement status, margin and financing, or securities borrow: read together with the account's balances. Nothing is routed by it, so it needs no binding and a template cannot request it. |
 | Not offered | The provider's adapter does not read that settlement, margin or borrow fact. This is not a statement that there is none. |
@@ -657,6 +658,29 @@ connection to `POST /api/provider-routing/connections`:
   holds only that account.
 - An account that is not on the list is refused, even when the login reaches it.
 - Existing connections have no list and work as before, with one account.
+
+A binding can send a capability to one listed account instead of the whole connection. Set
+`externalAccountId` on the binding in the host configuration, spelled exactly as the connection lists it:
+
+```json
+{ "bindingId": "fund-a-balances", "capability": "AccountBalances", "connectionId": "ib-main",
+  "externalAccountId": "DU-2", "target": { "accountId": "..." } }
+```
+
+- Bindings without it work as before.
+- If the connection does not list the account, or has it turned off, routing skips the binding and says
+  so in the route preview. It never uses another account instead.
+- The best-matching binding that names an account decides which account the route is for. The most specific
+  target wins, then the lowest priority number, then the order in the file. If that binding is skipped or
+  blocked, the route is refused, even when a second binding names another account or a broader one names
+  none. The route preview and the reconciliation check give the reason. To move the route on purpose, change
+  or disable that binding.
+- Another account's failed sync does not make this binding's route unhealthy. After a failed discovery or
+  test, a later successful sync of any account shows that the shared login works again.
+- The provider comparison and failover pages show account numbers only to users who can manage credentials.
+- A backup is used only when it also lists the account.
+- Order capabilities accept only the connection's own `externalAccountId`.
+- The binding does not choose what account sync reads: each fund-account link still names its own account.
 
 #### What a connection's health means
 

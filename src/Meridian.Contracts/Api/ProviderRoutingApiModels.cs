@@ -48,7 +48,14 @@ public sealed record UpdateProviderBindingRequest(
     bool Enabled = true,
     string[]? FailoverConnectionIds = null,
     string? SafetyModeOverride = null,
-    string? Notes = null);
+    string? Notes = null)
+{
+    /// <summary>
+    /// The one external account of the connection to send the capability to. On an update, leaving it out
+    /// keeps the retained account while the connection stays the same; a blank value clears it.
+    /// </summary>
+    public string? ExternalAccountId { get; init; }
+}
 
 /// <summary>
 /// Request for a route preview.
@@ -121,7 +128,11 @@ public sealed record ProviderBindingDto(
     bool Enabled,
     string[] FailoverConnectionIds,
     string? SafetyModeOverride,
-    string? Notes);
+    string? Notes)
+{
+    /// <summary>The one external account of the connection this binding is for. Null means the whole connection.</summary>
+    public string? ExternalAccountId { get; init; }
+}
 
 /// <summary>
 /// Policy DTO exposed to clients.
@@ -194,7 +205,11 @@ public sealed record RoutePreviewCandidateDto(
     double LatencyScore = 0,
     double DataQualityScore = 0,
     double CoverageScore = 0,
-    double PolicyGateScore = 0);
+    double PolicyGateScore = 0)
+{
+    /// <summary>The one external account the binding names. Null when the binding is for the whole connection.</summary>
+    public string? ExternalAccountId { get; init; }
+}
 
 /// <summary>
 /// Route preview response.
@@ -213,7 +228,11 @@ public sealed record RoutePreviewResponse(
     RoutePreviewCandidateDto[] Candidates,
     RoutePreviewCandidateDto[]? RankedAlternatives = null,
     string[]? Warnings = null,
-    bool IsProposed = false);
+    bool IsProposed = false)
+{
+    /// <summary>The one external account the selected binding names. Null when it is for the whole connection.</summary>
+    public string? SelectedExternalAccountId { get; init; }
+}
 
 /// <summary>
 /// Shared scope DTO used by provider routing APIs.
@@ -317,7 +336,8 @@ public sealed record ProviderConnectionCertificationSummaryDto(
 /// </param>
 /// <param name="State">
 /// <c>Configured</c> (the router would consider it), <c>NotBound</c>, <c>BlockedByConnectionMode</c>, <c>NeedsAccountScopedBinding</c>,
-/// <c>NotProductionReady</c>, <c>ConnectionDisabled</c>, <c>BoundButNotSupported</c> or <c>NotRouted</c>
+/// <c>NotProductionReady</c>, <c>ConnectionDisabled</c>, <c>BoundButNotSupported</c>,
+/// <c>BoundToUnavailableAccount</c> (every binding names an account the connection cannot serve) or <c>NotRouted</c>
 /// (a manifest connection, which the router never selects). For settlement, margin and
 /// stock borrow without a binding: <c>ReportedOnly</c> (read with the account; nothing is routed by it) or
 /// <c>NotOffered</c> (the provider's adapters do not read it).
@@ -629,7 +649,8 @@ public sealed record ProviderInstitutionCapabilitySourceDto(
 /// <c>BackupInstitutionNotStated</c>, <c>DifferentInstitution</c>, <c>DifferentExternalAccount</c>,
 /// <c>DifferentEnvironment</c>, <c>DifferentOwner</c>, <c>PrimaryDisabled</c>,
 /// <c>PrimaryDoesNotOfferCapability</c>, <c>BackupDisabled</c>, <c>BackupDoesNotOfferCapability</c> or
-/// <c>BackupNotProductionReady</c>.
+/// <c>BackupNotProductionReady</c>. For a binding that names one account: <c>PrimaryAccountUnavailable</c> or
+/// <c>BackupAccountUnavailable</c>.
 /// </param>
 /// <param name="WouldBeUsed">True only when the backup could be selected for an unhealthy primary.</param>
 public sealed record ProviderInstitutionBackupDto(

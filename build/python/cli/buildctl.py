@@ -44,6 +44,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build_profiles import prepare_profile, mark_profile_built, mark_profile_build_started, normalize_properties
+import run_console
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from prerequisites import PROFILE_NAMES, check_node, check_prerequisites, check_python
@@ -138,6 +139,12 @@ def _build_serialized_msbuild_args(args: argparse.Namespace) -> list[str]:
         "/p:BuildInParallel=false",
         "/p:UseSharedCompilation=false",
     ]
+
+
+def _console_verbosity(args: argparse.Namespace) -> tuple[str, bool]:
+    """(dotnet verbosity, concise). An explicit --verbosity or BUILD_VERBOSITY streams dotnet's own output."""
+    chosen = getattr(args, "verbosity", None) or os.environ.get("BUILD_VERBOSITY") or None
+    return (chosen or "normal"), chosen is None
 
 
 def _have(tool: str) -> bool:
@@ -1177,7 +1184,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 def cmd_build(args: argparse.Namespace) -> int:
     project = getattr(args, "project", "Meridian.sln")
     configuration = getattr(args, "configuration", "Release")
-    verbosity = getattr(args, "verbosity", "normal")
+    verbosity, concise = _console_verbosity(args)
     run_id = _new_run_id(f"build-{Path(project).stem}")
     try:
         _validate_output_options(args)
@@ -1202,6 +1209,16 @@ def cmd_build(args: argparse.Namespace) -> int:
             return 3
         effective, profile = _prepare_outputs(args, run_id, command="build")
         msbuild_args = _build_serialized_msbuild_args(effective)
+        changed = run_console.changed_paths(REPO_ROOT) if concise else set()
+
+        def run_step(name: str, command: list[str]) -> int:
+            if not concise:
+                return _run_passthrough(command)
+            result = run_console.run_step(name, command, REPO_ROOT,
+                                          run_console.prepare_log(REPO_ROOT, run_id, name), changed=changed)
+            print("\n".join(run_console.render_build_step(name, result)))
+            return result.exit_code
+
         _prune_for_isolation(args, getattr(effective, "isolation_key", None))
         if profile:
             print(f"Build profile: {profile['profileName']} ({profile['isolationKey']})")
@@ -1211,13 +1228,13 @@ def cmd_build(args: argparse.Namespace) -> int:
             if code != 0:
                 return code
         if not getattr(args, "skip_restore", False):
-            code = _run_passthrough([
+            code = run_step("restore", [
                 "dotnet", "restore", project, "--verbosity", verbosity,
                 f"/p:Configuration={configuration}", *msbuild_args,
             ])
             if code != 0:
                 return code
-        code = _run_passthrough([
+        code = run_step("build", [
             "dotnet", "build", project, "-c", configuration,
             "--verbosity", verbosity, "-nologo", "--no-restore", *msbuild_args,
         ])
@@ -1227,6 +1244,8 @@ def cmd_build(args: argparse.Namespace) -> int:
     except (ValueError, OSError) as exc:
         print(str(exc), file=sys.stderr)
         return 2
+    except KeyboardInterrupt:
+        return 130
     finally:
         _release_validation_lock(REPO_ROOT, run_id)
 
@@ -1307,7 +1326,7 @@ def cmd_test(args: argparse.Namespace) -> int:
     feedback_started = time.monotonic()
     project: str = getattr(args, "project", "tests/Meridian.Tests/Meridian.Tests.csproj")
     configuration: str = getattr(args, "configuration", "Release")
-    verbosity: str = getattr(args, "verbosity", os.environ.get("BUILD_VERBOSITY", "normal"))
+    verbosity, concise = _console_verbosity(args)
     no_build = getattr(args, "no_build", False)
     run_id = getattr(args, "run_id", None) or _new_run_id(f"test-{Path(project).stem}")
     try:
@@ -1436,28 +1455,38 @@ def cmd_test(args: argparse.Namespace) -> int:
             results_directory = REPO_ROOT / results_directory
         results_directory.mkdir(parents=True, exist_ok=False)
         _record_validation_run(run_path, run_payload, resultsDirectory=str(results_directory))
+        changed = run_console.changed_paths(REPO_ROOT) if concise and not no_build else set()
 
         step_results: list[dict[str, object]] = []
 
-        def run_step(name: str, command: list[str]) -> int:
+        def run_step(name: str, command: list[str], *, stream: bool = not concise) -> int:
             nonlocal phase
             phase = name
-            print(f"{name}: {' '.join(command)}")
             started = time.monotonic()
-            code = _run_passthrough(command)
+            log = None
+            if stream:
+                print(f"{name}: {' '.join(command)}")
+                code = _run_passthrough(command)
+            else:
+                log = run_console.prepare_log(REPO_ROOT, run_id, name)
+                result = run_console.run_step(name, command, REPO_ROOT, log, changed=changed)
+                code = result.exit_code
+                print("\n".join(run_console.render_test_step(result, results_directory, REPO_ROOT) if name == "test"
+                                else run_console.render_build_step(name, result)))
             step_results.append(
                 {
                     "name": name,
                     "command": command,
                     "exitCode": code,
                     "durationSeconds": round(time.monotonic() - started, 2),
+                    **({"log": str(log)} if log else {}),
                 }
             )
             _record_validation_run(run_path, run_payload, steps=step_results)
             return code
 
         if getattr(args, "shutdown_build_servers", False):
-            shutdown_code = run_step("shutdown-build-servers", ["dotnet", "build-server", "shutdown"])
+            shutdown_code = run_step("shutdown-build-servers", ["dotnet", "build-server", "shutdown"], stream=True)
             if shutdown_code != 0:
                 finish_run(status="failed", exitCode=shutdown_code)
                 return shutdown_code
@@ -1521,7 +1550,9 @@ def cmd_test(args: argparse.Namespace) -> int:
             test_command.extend(["--collect", collector])
         test_command.extend(msbuild_args)
 
-        test_code = run_step("test", test_command)
+        # A console logger the caller chose is output they asked to see.
+        own_console = any(logger.split(";", 1)[0].strip().lower() == "console" for logger in getattr(args, "logger", None) or [])
+        test_code = run_step("test", test_command, stream=not concise or own_console)
         if test_code != 0 and no_build:
             print(
                 "Tests failed while reusing outputs (--no-build --no-restore). "
@@ -1944,13 +1975,18 @@ def cmd_regen(args: argparse.Namespace) -> int:
     if unmerged.stdout:
         print("Resolve source/prose conflicts with the generated merge recovery procedure before regeneration.", file=sys.stderr)
         return 2
-    command = [sys.executable, "build/scripts/run-maintained-generation.py"]
+    # Someone may be editing this checkout while generators run, above all from the post-merge hook.
+    command = [sys.executable, "build/scripts/run-maintained-generation.py", "--keep-unexpected"]
     if args.docs_only:
         command.append("--docs-only")
     result = _run_passthrough(command)
     if result or args.fix:
         return result
     return _run_passthrough([sys.executable, "build/scripts/ci/check-generated-output.py"])
+
+
+VERBOSITY_HELP = ("Stream dotnet's own output at this level. By default only errors, warnings in changed files, "
+                  "failed tests and progress are shown, and the full output is kept in .ai/build-logs/.")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -1989,12 +2025,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     # build
-    p_build = sub.add_parser("build", help="Restore once and build sequentially")
+    p_build = sub.add_parser("build", help="Restore once and build, showing errors and keeping the full log")
     p_build.add_argument("--project", default="Meridian.sln")
     p_build.add_argument("--configuration", default="Release")
     p_build.add_argument("--framework")
     p_build.add_argument("--runtime")
-    p_build.add_argument("--verbosity", default=os.environ.get("BUILD_VERBOSITY", "normal"))
+    p_build.add_argument("--verbosity", help=VERBOSITY_HELP)
     p_build.add_argument("--skip-restore", action="store_true")
     p_build.add_argument("--full-wpf-build", action="store_true")
     p_build.add_argument("--shutdown-build-servers", action="store_true")
@@ -2041,7 +2077,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_test.add_argument("--framework")
     p_test.add_argument("--runtime")
     p_test.add_argument("--filter", default="")
-    p_test.add_argument("--verbosity", default=os.environ.get("BUILD_VERBOSITY", "normal"))
+    p_test.add_argument("--verbosity", help=VERBOSITY_HELP)
     p_test.add_argument("--skip-restore", action="store_true")
     p_test.add_argument(
         "--no-build",
@@ -2252,4 +2288,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    run_console.prepare_stdout()
     sys.exit(main())
