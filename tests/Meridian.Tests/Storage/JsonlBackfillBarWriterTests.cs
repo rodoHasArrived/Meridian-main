@@ -158,6 +158,50 @@ public sealed class JsonlBackfillBarWriterTests
         Assert.Equal(186m, Close(Assert.Single(HistoricalBarVersions.Select([old, otherOld, Event(1, Bar("AAPL", 186m))]))));
     }
 
+    [Fact]
+    public async Task SeriesDownloads_CountOnlyWhenTheirRequestsCoverTheSeriesToTheDayTheyRan()
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(SeriesDownloads_CountOnlyWhenTheirRequestsCoverTheSeriesToTheDayTheyRan));
+        var today = DateOnly.FromDateTime(Downloaded.UtcDateTime);
+        var original = Event(1, Bar("AAPL", 185m, HistoricalPriceBasis.SplitAdjusted));
+        var restated = Event(2, Bar("AAPL", 92.5m, HistoricalPriceBasis.SplitAdjusted));
+        async Task<decimal[]> ChosenAsync() => [.. (await HistoricalBarVersions.SelectAsync(
+            [original, restated], new SeriesDownloads(artifacts.RootPath))).Select(Close)];
+        Task RecordAsync(string id, DateOnly from, DateOnly to, int hour, params MarketEvent[] bars) =>
+            new SeriesDownloads(artifacts.RootPath).RecordAsync(id, from, to, Downloaded.AddHours(hour), bars);
+
+        await RecordAsync("stops-early", new DateOnly(2024, 1, 1), new DateOnly(2024, 6, 28), 3, restated);
+        Assert.Equal([185m], await ChosenAsync());
+
+        // A request in the middle failed, so months of the series were never fetched.
+        await RecordAsync("has-a-hole", new DateOnly(2024, 1, 1), new DateOnly(2024, 6, 28), 3, restated);
+        await RecordAsync("has-a-hole", new DateOnly(2025, 1, 2), today, 3, Event(3, LaterBar()));
+        Assert.Equal([185m], await ChosenAsync());
+
+        // The second request starts after a weekend.
+        await RecordAsync("whole", new DateOnly(2024, 1, 1), new DateOnly(2024, 6, 28), 3, restated);
+        await RecordAsync("whole", new DateOnly(2024, 7, 1), today, 4, Event(4, LaterBar()));
+        Assert.Equal([92.5m], await ChosenAsync());
+
+        // A session the source no longer returns is on the old scale, so it cannot stay in the series.
+        await RecordAsync("without-it", new DateOnly(2024, 1, 1), today, 5, Event(5, LaterBar()));
+        Assert.Empty(await ChosenAsync());
+
+        static HistoricalBar LaterBar() => new("AAPL", new DateOnly(2025, 6, 2), 100m, 100m, 100m, 100m, 100, "stooq",
+            PriceBasis: HistoricalPriceBasis.SplitAdjusted);
+    }
+
+    [Fact]
+    public async Task SeriesDownloads_AreNotRecordedForAsTradedBars()
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(SeriesDownloads_AreNotRecordedForAsTradedBars));
+
+        await new JsonlBackfillBarWriter(artifacts.RootPath).RecordDownloadAsync(
+            "job", new DateOnly(2024, 1, 1), new DateOnly(2024, 1, 5), [Bar("AAPL", 185m)], "stooq");
+
+        Assert.Empty(Directory.EnumerateFiles(artifacts.RootPath, "*", SearchOption.AllDirectories));
+    }
+
     private static readonly DateTimeOffset Downloaded = new(2026, 7, 2, 0, 0, 0, TimeSpan.Zero);
 
     private static decimal Close(MarketEvent item) => ((HistoricalBar)item.Payload).Close;

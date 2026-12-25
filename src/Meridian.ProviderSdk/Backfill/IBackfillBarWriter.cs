@@ -13,4 +13,16 @@ public interface IBackfillBarWriter
         IReadOnlyList<HistoricalBar> bars,
         string fallbackSource,
         CancellationToken ct = default);
+
+    /// <summary>
+    /// Records what one request of a refreshing download returned, after its bars were written, so
+    /// that readers can tell when a whole adjusted series was fetched again. Optional.
+    /// </summary>
+    Task RecordDownloadAsync(
+        string downloadId,
+        DateOnly from,
+        DateOnly to,
+        IReadOnlyList<HistoricalBar> bars,
+        string fallbackSource,
+        CancellationToken ct = default) => Task.CompletedTask;
 }

@@ -82,6 +82,24 @@ public sealed class HistoricalBackfillDurabilityTests : IDisposable
         sink.OnFlush = null;
     }
 
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 0)]
+    public async Task RunAsync_RecordsAFetchedSeries_OnlyWhenItFetchedTheWholeRange(bool resume, int expected)
+    {
+        var store = new BackfillStatusStore(_dataRoot);
+        await using var pipeline = new EventPipeline(new ProbeSink(), capacity: 1_000, enablePeriodicFlush: false);
+        var service = new HistoricalBackfillService([new OneBarProvider()], checkpointStore: store);
+
+        var result = await service.RunAsync(
+            new AppBackfillRequest("test", ["SPY"], From: new DateOnly(2024, 1, 2), To: new DateOnly(2024, 1, 2)) { ResumeFromCheckpoint = resume },
+            pipeline);
+
+        result.Success.Should().BeTrue();
+        var directory = Path.Combine(_dataRoot, "_status", "series-downloads");
+        (Directory.Exists(directory) ? Directory.GetFiles(directory, "*.json", SearchOption.AllDirectories) : []).Should().HaveCount(expected);
+    }
+
     private sealed class ProbeSink : IStorageSink
     {
         private int _appended;
