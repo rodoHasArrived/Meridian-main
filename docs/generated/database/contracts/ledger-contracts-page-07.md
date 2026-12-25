@@ -2,11 +2,15 @@
 
 # `ledger-contracts` data objects - page 7 of 10
 
-Objects 481-560 of 740. References crossing pages remain available in the dependency manifest.
+Objects 481-560 of 749. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_IntercompanyOverviewAccrualSchedulesSectionDto["IntercompanyOverviewAccrualSchedulesSectionDto"] {
+        +IReadOnlyList~IntercompanyAccrualScheduleDto~ Items
+        +IntercompanyOverviewSectionStatusDto Status
+    }
     class Meridian_Contracts_Ledger_IntercompanyOverviewBreaksSectionDto["IntercompanyOverviewBreaksSectionDto"] {
         +IReadOnlyList~IntercompanyBreakDto~ Items
         +IntercompanyOverviewSectionStatusDto Status
@@ -321,6 +325,11 @@ classDiagram
         +int RowNumber
         +AccountingTemplateLineSideDto Side
     }
+    class Meridian_Contracts_Ledger_JournalFileImportPossibleDuplicateDto["JournalFileImportPossibleDuplicateDto"] {
+        +string ExternalJournalId
+        +Guid RetainedJournalEntryId
+        +string RetainedSourceNamespace
+    }
     class Meridian_Contracts_Ledger_JournalFileImportPreviewDto["JournalFileImportPreviewDto"] {
         +IReadOnlyList~JournalFileImportCurrencyTotalDto~ CurrencyTotals
         +int DataRowCount
@@ -329,11 +338,11 @@ classDiagram
         +DateTimeOffset GeneratedAtUtc
         +IReadOnlyList~JournalFileImportJournalDto~ Journals
         +IReadOnlyList~string~ NotCarriedColumns
+        +IReadOnlyList~JournalFileImportPossibleDuplicateDto~ PossibleDuplicates
         +string PreviewFingerprint
         +string ProfileFingerprint
         +string ProfileId
-        +int ProfileRevision
-        +string RejectedRowsCsv
+        +bool ProfileRetained
     }
     class Meridian_Contracts_Ledger_JournalFileImportProfileDto["JournalFileImportProfileDto"] {
         +string AccountColumn
@@ -349,6 +358,16 @@ classDiagram
         +char Delimiter
         +string? DisplayName
     }
+    class Meridian_Contracts_Ledger_JournalFileImportProfileListDto["JournalFileImportProfileListDto"] {
+        +IReadOnlyList~JournalFileImportProfileRecordDto~ Profiles
+        +int Unreadable
+    }
+    class Meridian_Contracts_Ledger_JournalFileImportProfileRecordDto["JournalFileImportProfileRecordDto"] {
+        +JournalFileImportProfileDto Profile
+        +string ProfileFingerprint
+        +DateTimeOffset SavedAtUtc
+        +string SavedBy
+    }
     class Meridian_Contracts_Ledger_JournalFileImportReceiptDto["JournalFileImportReceiptDto"] {
         +DateTimeOffset AcceptedAtUtc
         +string Actor
@@ -362,6 +381,27 @@ classDiagram
         +string ProfileFingerprint
         +string ReceiptId
         +IReadOnlyList~string~ RejectedJournals
+    }
+    class Meridian_Contracts_Ledger_JournalFileImportReceiptListDto["JournalFileImportReceiptListDto"] {
+        +IReadOnlyList~JournalFileImportReceiptRecordDto~ Receipts
+        +bool Truncated
+        +int Unreadable
+    }
+    class Meridian_Contracts_Ledger_JournalFileImportReceiptRecordDto["JournalFileImportReceiptRecordDto"] {
+        +AccountingBasisKindDto AccountingBasis
+        +string Actor
+        +IReadOnlyList~JournalFileImportCreatedDraftDto~ CreatedDrafts
+        +IReadOnlyList~JournalFileImportCurrencyTotalDto~ CurrencyTotals
+        +string EntityId
+        +string? EvidenceHash
+        +string FileName
+        +string FileSha256
+        +DateTimeOffset? FinishedAtUtc
+        +string FundProfileId
+        +Guid LedgerBookId
+        +IReadOnlyList~string~ NotSelected
+    }
+    class Meridian_Contracts_Ledger_JournalFileImportReceiptStateDto["JournalFileImportReceiptStateDto"] {
     }
     class Meridian_Contracts_Ledger_JournalFileJournalDispositionDto["JournalFileJournalDispositionDto"] {
     }
@@ -542,71 +582,7 @@ classDiagram
         +Guid LedgerBookId
         +IReadOnlyList~LedgerBookIdentityRevisionDto~ Revisions
     }
-    class Meridian_Contracts_Ledger_LedgerBookIdentityRevisionDto["LedgerBookIdentityRevisionDto"] {
-        +AccountingBasisKindDto AccountingBasis
-        +string AccountingPolicyId
-        +string AccountingPolicyVersion
-        +string BaseCurrency
-        +string ChangeKind
-        +DateOnly? EffectiveFrom
-        +string FundProfileId
-        +Guid FundStructureNodeId
-        +FundStructureNodeKindDto FundStructureNodeKind
-        +Guid LedgerBookId
-        +string? PriorAccountingPolicyId
-        +string? PriorAccountingPolicyVersion
-    }
-    class Meridian_Contracts_Ledger_LedgerBookQuery["LedgerBookQuery"] {
-        +AccountingBasisKindDto? AccountingBasis
-        +string? FundProfileId
-        +Guid? FundStructureNodeId
-        +FundStructureNodeKindDto? FundStructureNodeKind
-    }
-    class Meridian_Contracts_Ledger_LedgerBookRequiredScopeDto["LedgerBookRequiredScopeDto"] {
-        +AccountingBasisKindDto AccountingBasis
-        +string? DisplayName
-        +Guid FundStructureNodeId
-        +FundStructureNodeKindDto FundStructureNodeKind
-    }
-    class Meridian_Contracts_Ledger_LedgerBookRolloutAssessmentDto["LedgerBookRolloutAssessmentDto"] {
-        +AccountingBasisKindDto? AccountingBasis
-        +IReadOnlyList~LedgerBookRolloutBookStatusDto~ Books
-        +string? FundProfileId
-        +Guid? FundStructureNodeId
-        +FundStructureNodeKindDto? FundStructureNodeKind
-        +DateTimeOffset GeneratedAtUtc
-        +IReadOnlyList~LedgerBookRolloutIssueDto~ Issues
-    }
-    class Meridian_Contracts_Ledger_LedgerBookRolloutAssessmentRequest["LedgerBookRolloutAssessmentRequest"] {
-        +AccountingBasisKindDto? AccountingBasis
-        +string? FundProfileId
-        +Guid? FundStructureNodeId
-        +FundStructureNodeKindDto? FundStructureNodeKind
-        +IReadOnlyList~LedgerBookRequiredScopeDto~ RequiredScopes
-    }
-    class Meridian_Contracts_Ledger_LedgerBookRolloutBookStatusDto["LedgerBookRolloutBookStatusDto"] {
-        +AccountingBasisKindDto AccountingBasis
-        +string AccountingPolicyId
-        +string AccountingPolicyVersion
-        +DateOnly? FirstPeriodStart
-        +string FundProfileId
-        +Guid FundStructureNodeId
-        +FundStructureNodeKindDto FundStructureNodeKind
-        +int HardClosedPeriodCount
-        +DateOnly? LastPeriodEnd
-        +Guid LedgerBookId
-        +int OpenPeriodCount
-        +int PeriodCount
-    }
-    class Meridian_Contracts_Ledger_LedgerBookRolloutIssueDto["LedgerBookRolloutIssueDto"] {
-        +AccountingBasisKindDto? AccountingBasis
-        +string Code
-        +Guid? FundStructureNodeId
-        +Guid? LedgerBookId
-        +string Message
-        +string? Scope
-        +LedgerBookRolloutIssueSeverityDto Severity
-    }
+    Meridian_Contracts_Ledger_IntercompanyOverviewAccrualSchedulesSectionDto --> Meridian_Contracts_Ledger_IntercompanyOverviewSectionStatusDto
     Meridian_Contracts_Ledger_IntercompanyOverviewBreaksSectionDto --> Meridian_Contracts_Ledger_IntercompanyOverviewSectionStatusDto
     Meridian_Contracts_Ledger_IntercompanyOverviewConfirmationsSectionDto --> Meridian_Contracts_Ledger_IntercompanyOverviewSectionStatusDto
     Meridian_Contracts_Ledger_IntercompanyOverviewJournalCoverageSectionDto --> Meridian_Contracts_Ledger_IntercompanyOverviewSectionStatusDto
@@ -638,11 +614,19 @@ classDiagram
     Meridian_Contracts_Ledger_JournalFileImportPreviewDto --> Meridian_Contracts_Ledger_JournalFileImportCurrencyTotalDto
     Meridian_Contracts_Ledger_JournalFileImportPreviewDto --> Meridian_Contracts_Ledger_JournalFileImportIssueDto
     Meridian_Contracts_Ledger_JournalFileImportPreviewDto --> Meridian_Contracts_Ledger_JournalFileImportJournalDto
+    Meridian_Contracts_Ledger_JournalFileImportPreviewDto --> Meridian_Contracts_Ledger_JournalFileImportPossibleDuplicateDto
     Meridian_Contracts_Ledger_JournalFileImportProfileDto --> Meridian_Contracts_Ledger_JournalFileAccountMappingDto
     Meridian_Contracts_Ledger_JournalFileImportProfileDto --> Meridian_Contracts_Ledger_JournalFileAmountConventionDto
     Meridian_Contracts_Ledger_JournalFileImportProfileDto --> Meridian_Contracts_Ledger_JournalFileDecimalStyleDto
+    Meridian_Contracts_Ledger_JournalFileImportProfileListDto --> Meridian_Contracts_Ledger_JournalFileImportProfileRecordDto
+    Meridian_Contracts_Ledger_JournalFileImportProfileRecordDto --> Meridian_Contracts_Ledger_JournalFileImportProfileDto
     Meridian_Contracts_Ledger_JournalFileImportReceiptDto --> Meridian_Contracts_Ledger_JournalFileImportCreatedDraftDto
     Meridian_Contracts_Ledger_JournalFileImportReceiptDto --> Meridian_Contracts_Ledger_JournalFileImportCurrencyTotalDto
+    Meridian_Contracts_Ledger_JournalFileImportReceiptListDto --> Meridian_Contracts_Ledger_JournalFileImportReceiptRecordDto
+    Meridian_Contracts_Ledger_JournalFileImportReceiptRecordDto --> Meridian_Contracts_Ledger_JournalFileImportCreatedDraftDto
+    Meridian_Contracts_Ledger_JournalFileImportReceiptRecordDto --> Meridian_Contracts_Ledger_JournalFileImportCurrencyTotalDto
+    Meridian_Contracts_Ledger_JournalFileImportReceiptRecordDto --> Meridian_Contracts_Ledger_JournalFileImportProfileDto
+    Meridian_Contracts_Ledger_JournalFileImportReceiptRecordDto --> Meridian_Contracts_Ledger_JournalFileImportReceiptStateDto
     Meridian_Contracts_Ledger_LedgerAccountRunningBalanceDto --> Meridian_Contracts_Ledger_LedgerAccountRunningBalancePointDto
     Meridian_Contracts_Ledger_LedgerAdjustmentApprovalMetadataDto --> Meridian_Contracts_Ledger_LedgerAdjustmentApprovalStatusDto
     Meridian_Contracts_Ledger_LedgerBasisBridgeSectionDto --> Meridian_Contracts_Ledger_LedgerBasisBridgeSectionKindDto
@@ -654,8 +638,4 @@ classDiagram
     Meridian_Contracts_Ledger_LedgerBasisReconciliationDto --> Meridian_Contracts_Ledger_LedgerBasisReconciliationStatusDto
     Meridian_Contracts_Ledger_LedgerBasisReconciliationLineDto --> Meridian_Contracts_Ledger_LedgerBasisDifferenceAttributionDto
     Meridian_Contracts_Ledger_LedgerBookControlProfileDto --> Meridian_Contracts_Ledger_LedgerBookControlModeDto
-    Meridian_Contracts_Ledger_LedgerBookIdentityHistoryDto --> Meridian_Contracts_Ledger_LedgerBookIdentityRevisionDto
-    Meridian_Contracts_Ledger_LedgerBookRolloutAssessmentDto --> Meridian_Contracts_Ledger_LedgerBookRolloutBookStatusDto
-    Meridian_Contracts_Ledger_LedgerBookRolloutAssessmentDto --> Meridian_Contracts_Ledger_LedgerBookRolloutIssueDto
-    Meridian_Contracts_Ledger_LedgerBookRolloutAssessmentRequest --> Meridian_Contracts_Ledger_LedgerBookRequiredScopeDto
 ```
