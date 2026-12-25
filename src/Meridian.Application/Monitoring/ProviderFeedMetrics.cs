@@ -9,8 +9,7 @@ namespace Meridian.Application.Monitoring;
 internal readonly record struct ProviderFeedReading(string ProviderId, WebSocketConnectionDiagnostics Diagnostics);
 
 /// <summary>
-/// Per-provider feed series: connection state, silence, unreadable messages and exchange-to-receive
-/// latency. The connection series are read from the clients on the scrape, so they cost nothing per
+/// Per-provider feed series: connection state, silence and unreadable messages. They are read from the clients on the scrape, so they cost nothing per
 /// event. The only label is the provider, and its number of values is capped.
 /// </summary>
 internal sealed class ProviderFeedMetrics(CollectorRegistry registry)
@@ -53,21 +52,6 @@ internal sealed class ProviderFeedMetrics(CollectorRegistry registry)
         "Received provider messages discarded because they exceeded the size limit",
         new CounterConfiguration { LabelNames = ProviderLabelNames });
 
-    // 1 ms to 20 minutes: a direct feed takes milliseconds, a delayed entitlement 15 minutes.
-    private readonly Histogram _receiveLatency = Prometheus.Metrics.WithCustomRegistry(registry).CreateHistogram(
-        "mdc_provider_receive_latency_seconds",
-        "Time from the exchange timestamp to receipt, for a sample of live trades and quotes; includes any clock offset between the two machines",
-        new HistogramConfiguration
-        {
-            LabelNames = ProviderLabelNames,
-            Buckets = [0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 300, 1200]
-        });
-
-    private readonly Counter _clockSkewSamples = Prometheus.Metrics.WithCustomRegistry(registry).CreateCounter(
-        "mdc_provider_clock_skew_samples_total",
-        "Latency samples left out of the histogram because the exchange timestamp was later than receipt",
-        new CounterConfiguration { LabelNames = ProviderLabelNames });
-
     private readonly ProviderLabels _labels = new(MaxProviderLabels);
     private readonly object _updateLock = new();
     private readonly Dictionary<string, FeedState> _exported = new(StringComparer.Ordinal);
@@ -76,23 +60,6 @@ internal sealed class ProviderFeedMetrics(CollectorRegistry registry)
     {
         public long ParseFailures;
         public long OversizedMessages;
-    }
-
-    /// <summary>
-    /// Records one sampled exchange-to-receive latency. A negative value means that the clocks
-    /// disagree; counting it as zero would make the feed look faster than it is, so it is only counted
-    /// as clock skew.
-    /// </summary>
-    public void ObserveReceiveLatency(string provider, double latencyMs)
-    {
-        if (string.IsNullOrWhiteSpace(provider) || !double.IsFinite(latencyMs))
-            return;
-
-        var label = _labels.For(provider);
-        if (latencyMs < 0)
-            _clockSkewSamples.WithLabels(label).Inc();
-        else
-            _receiveLatency.WithLabels(label).Observe(latencyMs / 1000d);
     }
 
     /// <summary>

@@ -117,8 +117,7 @@ public static class HistoricalEndpoints
             int? intervalMinutes = null,
             DateOnly? from = null,
             DateOnly? to = null,
-            int? maxBars = null,
-            bool? fresh = null) =>
+            int? maxBars = null) =>
         {
             if (string.IsNullOrWhiteSpace(symbol))
             {
@@ -148,8 +147,7 @@ public static class HistoricalEndpoints
                 IntervalMinutes: interval,
                 From: from,
                 To: to,
-                MaxBars: capped,
-                ForDisplay: fresh is not true);
+                MaxBars: capped);
 
             try
             {
@@ -170,7 +168,6 @@ public static class HistoricalEndpoints
             }
         })
         .WithName("GetSymbolBars").RequirePermission(UserPermission.ViewHistoricalData)
-        .WithDescription("Returns bars built from stored trades for display. Bars of closed files may come from memory; pass fresh=true to read every file again when the result feeds a calculation.")
         .Produces(200)
         .Produces(400)
         .Produces(499);

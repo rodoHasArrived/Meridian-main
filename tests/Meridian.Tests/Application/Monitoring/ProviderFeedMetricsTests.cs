@@ -1,13 +1,7 @@
 using System.Globalization;
 using System.Net.WebSockets;
 using FluentAssertions;
-using Meridian.Application.DataQuality;
 using Meridian.Application.Monitoring;
-using Meridian.Contracts.Domain.Enums;
-using Meridian.Contracts.Domain.Models;
-using Meridian.DataIntegration.Monitoring;
-using Meridian.DataIntegration.Monitoring.DataQuality;
-using Meridian.Domain.Events;
 using Meridian.Infrastructure.Resilience;
 using Prometheus;
 using Xunit;
@@ -16,7 +10,7 @@ namespace Meridian.Tests.Application.Monitoring;
 
 /// <summary>
 /// The per-provider feed series, on a registry of their own: a scrape in another test refreshes the
-/// default one. The sampling test goes through the publisher and so has to use the default registry.
+/// default one.
 /// </summary>
 [Trait("Category", "Unit")]
 public sealed class ProviderFeedMetricsTests
@@ -79,31 +73,6 @@ public sealed class ProviderFeedMetricsTests
     }
 
     [Fact]
-    public async Task ReceiveLatency_IsSampledOneInSixteen_AndClockSkewIsKeptOut()
-    {
-        const string late = "feedtest-latency";
-        const string skewed = "feedtest-skew";
-        await using var quality = new DataQualityMonitoringService();
-        using var latency = new ProviderLatencyService();
-        await using var sut = new QualityMonitoringPublisher(new AcceptingPublisher(), quality, latency: latency);
-
-        for (var i = 1; i <= 32; i++)
-            sut.TryPublish(TimedTrade(late, TimeSpan.FromMilliseconds(40), i));
-        for (var i = 1; i <= 16; i++)
-            sut.TryPublish(TimedTrade(skewed, TimeSpan.FromMilliseconds(-40), i));
-
-        // The latency is recorded just after the trade is counted, so wait for the last sample itself.
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        while (await ReadDefaultAsync("mdc_provider_clock_skew_samples_total", skewed) != 1)
-            await Task.Delay(10, timeout.Token);
-
-        (await ReadDefaultAsync("mdc_provider_receive_latency_seconds_count", late)).Should().Be(2);
-        (await ReadDefaultAsync("mdc_provider_receive_latency_seconds_sum", late)).Should().BeApproximately(0.08, 0.01);
-        (await ReadDefaultAsync("mdc_provider_receive_latency_seconds_count", skewed)).Should().BeNull(
-            "a negative latency counted as zero would flatter the feed");
-    }
-
-    [Fact]
     public void ProviderLabels_AreCapped_AndUseTheCanonicalId()
     {
         var labels = new ProviderFeedMetrics.ProviderLabels(capacity: 2);
@@ -131,17 +100,7 @@ public sealed class ProviderFeedMetricsTests
             LastMessageReceivedAt: lastMessage, LastReconnectAttemptAt: null, LastError: null, LastFailureKind: null,
             ConnectionAge: null, IdleDuration: null, ParseFailures: parseFailures, OversizedMessages: oversized));
 
-    private static MarketEvent TimedTrade(string source, TimeSpan latency, long sequence)
-    {
-        var received = DateTimeOffset.UtcNow;
-        var trade = new Trade(received, "SPY", 500m, 1, AggressorSide.Buy, SequenceNumber: sequence);
-        return MarketEvent.Trade(received, "SPY", trade, source, sequence).StampReceiveTime(received - latency);
-    }
-
     private Task<double?> ReadAsync(string series, string provider) => ReadAsync(_registry, series, provider);
-
-    private static Task<double?> ReadDefaultAsync(string series, string provider)
-        => ReadAsync(Prometheus.Metrics.DefaultRegistry, series, provider);
 
     private static async Task<double?> ReadAsync(CollectorRegistry registry, string series, string provider)
     {
@@ -150,10 +109,5 @@ public sealed class ProviderFeedMetricsTests
         var line = System.Text.Encoding.UTF8.GetString(buffer.ToArray()).Split('\n')
             .SingleOrDefault(l => l.StartsWith($"{series}{{provider=\"{provider}\"}} ", StringComparison.Ordinal));
         return line is null ? null : double.Parse(line[(line.LastIndexOf(' ') + 1)..], CultureInfo.InvariantCulture);
-    }
-
-    private sealed class AcceptingPublisher : IMarketEventPublisher
-    {
-        public bool TryPublish(in MarketEvent evt) => true;
     }
 }

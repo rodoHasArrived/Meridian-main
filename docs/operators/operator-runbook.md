@@ -368,13 +368,10 @@ applies to every streaming provider; -1 or no value is no limit, and 0 never rec
 `DataSources:Sources:nyse:NYSE:MaxReconnectAttempts` takes precedence for NYSE. The
 `Settings.MaxReconnectAttempts` value belongs to the desktop client and does not affect the feeds.
 
-Related series, all by `provider`. With failover, the connection series use the configured source ID (for
-example `alpaca-primary`) and the latency series the provider's own name (`alpaca`): `mdc_provider_disconnected_seconds`,
-`mdc_provider_seconds_since_last_message`, `mdc_provider_parse_failures_total`,
-`mdc_provider_oversized_messages_total`, and `mdc_provider_receive_latency_seconds` (time from the
-exchange timestamp to receipt, for one in 16 live trades and quotes). The latency includes any clock
-difference with the exchange; samples that come out negative are counted in
-`mdc_provider_clock_skew_samples_total` instead, so a rising count means the host clock is behind.
+Related series, all by `provider`: `mdc_provider_disconnected_seconds`,
+`mdc_provider_seconds_since_last_message`, `mdc_provider_parse_failures_total` and
+`mdc_provider_oversized_messages_total`. With failover, `provider` is the configured source ID (for example
+`alpaca-primary`).
 
 **Resolved when:** `mdc_provider_connection_up` is 1 for the provider and the reconnection gap has been
 backfilled.

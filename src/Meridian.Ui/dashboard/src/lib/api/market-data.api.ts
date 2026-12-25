@@ -83,8 +83,6 @@ export interface HistoricalBarsRequest {
   from?: string;
   to?: string;
   maxBars?: number;
-  /** Read every stored file again. Set this when the bars feed a calculation instead of a chart. */
-  fresh?: boolean;
 }
 
 export function getHistoricalBars(symbol: string, request: HistoricalBarsRequest, options: ApiRequestOptions = {}) {

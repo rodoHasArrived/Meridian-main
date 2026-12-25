@@ -266,22 +266,6 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
   empty. Files are read in order of path. When one fails partway, the records before that point are
   returned and counted, with `Success=false`. Without a `Limit` every record is returned, so the HTTP
   endpoint always sets one.
-- `Historical/HistoricalDataQueryService.Bars.cs`, `HistoricalTradeFile.cs`,
-  `HistoricalTradeLineReader.cs`, `HistoricalMinuteBars.cs` and `HistoricalMinuteBarCache.cs` - bar
-  aggregation. Each file is read into one-minute bars, and every interval is built from those. Files that
-  the storage layout names for another event type are not opened. If a file's minutes cannot give exactly
-  the bars that single trades give (a rounded or overflowing sum, or one source in two letter cases), that
-  file's trades are read and added one by one, on every request. The other files keep using minutes.
-  With `HistoricalBarsQuery.ForDisplay`, minutes of closed files are kept in memory, up to 1/64 of the
-  memory the process may use, but at least 64 MiB and at most 256 MiB. The least recently used file is
-  dropped first, but never for another file of the same request, so a range that does not fit still
-  reuses the part that does. Requests that wait for the same file share one read, even a failed one. A
-  closed file is dated before today (UTC) and has not changed for five minutes. An entry is used only
-  while the file's length, last-write time, change time and file ID are the same
-  (`HistoricalFileStamp.cs`). The change time is what notices a same-length replacement whose last-write
-  time was put back. macOS and some network volumes report none, so nothing is kept there. This is
-  evidence about metadata, not content, so backtests, accounting and valuation must leave `ForDisplay`
-  off. It is off by default, and only the chart endpoint sets it.
 - `Monitoring/BadTickFilter.cs`, `Monitoring/TickSizeValidator.cs`,
   `Monitoring/TimestampMonotonicityChecker.cs`, `Monitoring/ValidationMetrics.cs`,
   `Monitoring/ClockSkewEstimator.cs`, `Monitoring/SpreadMonitor.cs`,
