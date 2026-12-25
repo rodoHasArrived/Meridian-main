@@ -34,9 +34,14 @@ Consumers on this contract:
 | `AccountingConfigurationService` posting-rule dry run | `PercentageOfSourceAmount` formula lines and weighted allocation slices. The last slice takes the residual. |
 | `SecurityMasterAccountingEventService` | Expected fixed-coupon accrual and coupon cash, which reconciliation compares against custodian cash |
 | `AccountCashForecastEngine` | Projected and FX-converted forecast cash, the exactness check on observed cash and balances, and the receipt-stress magnitude and reserve checks |
+| `DailyPortfolioPricingProjector` | Cost basis, market value and the fair-value adjustment of a daily valuation, in the book's base currency |
 | `Bai2StatementConnector` | Balances and transactions converted from BAI2 minor units |
 | `FinancialArrangementBuilder` and `FinancialArrangementReamortization` | The regular repayment of an interest-only-then-equal-principal loan, and of equal principal recast after an amendment. The last repayment takes the residual. |
 | `FinancialArrangementBreakEvenSolver` | The solved upfront fee, and the bound on the solve's residual: one minor unit per cash date |
+
+Daily valuations rounded to 2 decimals in every currency until December 2026. Drafts and journals saved
+then are not rewritten. A yen holding can therefore still carry a fraction of a yen, and its next
+valuation adjustment clears it. That one adjustment can itself have a fraction.
 
 A weight resolved from a percentage formula is a ratio, not money. It keeps the historical
 2-decimal rounding.
@@ -183,7 +188,7 @@ These were found but not changed in this batch. Each needs a methodology or migr
 - **Balance history without a securities value.** Brokerage performance measures such a snapshot as
   cash-only equity, and a test pins that choice. If the account did hold securities, the first full
   valuation appears as a gain. The owner should decide whether a missing value may still mean none.
-- **Minor units in ledger kernels.** Daily mark-to-market, recurring fees, depreciation, distribution
+- **Minor units in ledger kernels.** Recurring fees, depreciation, distribution
   waterfalls and explicit disposal prices round to 2 decimals although the book currency is known.
 - **Tax-lot relief rounding.** `LedgerTaxLotReliefProjector` rounds proceeds, cost basis and
   wash-sale amounts with the one-argument `RoundCurrency`, which is always 2 decimals. JPY, KRW, KWD
