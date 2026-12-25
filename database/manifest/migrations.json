@@ -703,22 +703,22 @@
       "sha256": "2a04ec94d79ba6c34bc5621e0cff99ead6f441e680c781fede3d4b5e7f689a00"
     },
     {
-      "filename": "081_security_cashflow_source_history.sql",
+      "filename": "083_security_cashflow_source_history.sql",
       "immutable": true,
       "migration_set_id": "security-master",
-      "ordinal": 81,
-      "path": "src/Meridian.Storage/SecurityMaster/Migrations/081_security_cashflow_source_history.sql",
+      "ordinal": 83,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/083_security_cashflow_source_history.sql",
       "schema": "security_master",
-      "sha256": "2bba5882ca38c80f9c0a1cadfa2c53ae4bcd0896ae975e0a32f5d7ddff6434d3"
+      "sha256": "e079af3e39354e71da05bfd390c2c97d490a3be33bae58406ac2781d5a6ae219"
     },
     {
-      "filename": "082_security_raw_price_quote_currency.sql",
+      "filename": "084_security_raw_price_quote_currency.sql",
       "immutable": true,
       "migration_set_id": "security-master",
-      "ordinal": 82,
-      "path": "src/Meridian.Storage/SecurityMaster/Migrations/082_security_raw_price_quote_currency.sql",
+      "ordinal": 84,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/084_security_raw_price_quote_currency.sql",
       "schema": "security_master",
-      "sha256": "d537e2a513ef7dae8aa9882660604824853d10bec606b2280313e9adb34b0240"
+      "sha256": "8193e173d4325ee01b686f60c7e28de7cd14c0a8cef0505e8ad1ef9b3cff3f95"
     },
     {
       "filename": "001_direct_lending.sql",
@@ -2198,7 +2198,7 @@
     }
   ],
   "findings": [],
-  "fingerprint": "13f87c5d1034d9589b57b37936d04ac0393fa91ebdf55b55d5fb28e654cc89eb",
+  "fingerprint": "8021adb921696e7c1c5b218bf585cd484a0ae8fd6eae92fda2410f8e4b2a5d64",
   "format": "meridian.migration-manifest.v1",
   "migration_sets": [
     {
@@ -2997,7 +2997,7 @@
     },
     {
       "category": "destructive_changes",
-      "path": "src/Meridian.Storage/SecurityMaster/Migrations/081_security_cashflow_source_history.sql",
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/083_security_cashflow_source_history.sql",
       "reason": "Requires human schema/storage review. The lexical TRUNCATE match declares only a BEFORE TRUNCATE rejection trigger protecting the new append-only security_cashflow_source_history table. The migration executes no TRUNCATE command and removes no table, column, row or retained fact. PostgreSQL regression coverage (SecurityCashFlowSourceRecorderTests) attempts update, delete and truncate and verifies refusal. Preserve this rejection trigger and the UPDATE/DELETE protection. This exact path/rule exception is technical review, not a claim of independent human approval.",
       "review_after": "2027-06-14",
       "rule_id": "migration-truncate"
