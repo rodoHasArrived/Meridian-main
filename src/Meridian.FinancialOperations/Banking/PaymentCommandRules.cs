@@ -62,6 +62,22 @@ internal static class PaymentCommandRules
         }
     }
 
+    /// <summary>
+    /// Refuses to move forward a payment saved before amounts were checked, when its amount cannot be
+    /// paid in <paramref name="currency"/>. Rejecting it stays possible.
+    /// </summary>
+    internal static void EnsurePayable(PendingPaymentDto payment, string? currency)
+    {
+        var decimals = CurrencyMinorUnits.GetPrecision(currency);
+        if (payment.Amount <= 0m)
+            throw new BankingException($"Payment '{payment.PendingPaymentId}' has no positive amount, so it can only be rejected.");
+        if (currency is not null && decimal.Round(payment.Amount, decimals) != payment.Amount)
+        {
+            throw new BankingException(
+                $"Payment '{payment.PendingPaymentId}' has a finer amount than {currency} can pay ({decimals} decimal places). Reject it and request a new payment.");
+        }
+    }
+
     private static string? NormalizeRequestKey(string? key)
     {
         if (key is null)

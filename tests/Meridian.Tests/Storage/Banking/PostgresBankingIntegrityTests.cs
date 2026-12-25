@@ -84,13 +84,48 @@ public sealed class PostgresBankingIntegrityTests : IAsyncLifetime
 
         (await service.GetPaymentAsync(payment.PendingPaymentId))!.Amount.Should().Be(0m);
         var approve = () => service.ApprovePaymentAsync(payment.PendingPaymentId, new ApprovePaymentRequest("ok", "checker"));
-        (await approve.Should().ThrowAsync<PostgresException>()).Which.ConstraintName.Should().Be("ck_pending_payments_amount_positive");
+        await approve.Should().ThrowAsync<BankingException>().WithMessage("*can only be rejected*");
         await service.RejectPaymentAsync(payment.PendingPaymentId, new RejectPaymentRequest("zero amount", "checker"));
         (await service.GetPaymentAsync(payment.PendingPaymentId))!.Status.Should().Be(PaymentApprovalStatus.Rejected);
 
         await service.InitiatePaymentAsync(Guid.NewGuid(), request);
         await using var insert = new NpgsqlCommand($"UPDATE {options.Schema}.pending_payments SET amount = -1 WHERE status = 0", connection);
         await insert.Invoking(command => command.ExecuteNonQueryAsync()).Should().ThrowAsync<PostgresException>();
+    }
+
+    [BankingDatabaseFact]
+    public async Task PaymentSavedWithAnAmountItsCurrencyCannotPay_CanOnlyBeRejected()
+    {
+        var (options, service) = await CreateServiceAsync("banking_fine", CancellationToken.None);
+        var request = new InitiatePaymentRequest(100.50m, new DateOnly(2026, 2, 1), null, null, "USD") { BoundInitiatedBy = "maker" };
+        var fine = await service.InitiatePaymentAsync(Guid.NewGuid(), request);
+        var noCurrency = await service.InitiatePaymentAsync(Guid.NewGuid(), request);
+        // States an earlier version could leave: a finer amount, and a payment without a currency.
+        await using var connection = new NpgsqlConnection(options.ConnectionString);
+        await connection.OpenAsync();
+        await using (var legacy = new NpgsqlCommand($"""
+            UPDATE {options.Schema}.pending_payments SET amount = 100.0050 WHERE pending_payment_id = @fine;
+            UPDATE {options.Schema}.pending_payments SET currency = NULL WHERE pending_payment_id = @no_currency;
+            """, connection))
+        {
+            legacy.Parameters.AddWithValue("fine", fine.PendingPaymentId);
+            legacy.Parameters.AddWithValue("no_currency", noCurrency.PendingPaymentId);
+            await legacy.ExecuteNonQueryAsync();
+        }
+
+        var approve = () => service.ApprovePaymentAsync(fine.PendingPaymentId, new ApprovePaymentRequest("ok", "checker"));
+        await approve.Should().ThrowAsync<BankingException>().WithMessage("*finer amount than USD*");
+        await service.RejectPaymentAsync(fine.PendingPaymentId, new RejectPaymentRequest("too fine", "checker"));
+        (await service.GetPaymentAsync(fine.PendingPaymentId))!.Status.Should().Be(PaymentApprovalStatus.Rejected);
+
+        var asYen = () => service.RemediatePaymentCurrencyAsync(
+            noCurrency.PendingPaymentId, new RemediatePaymentCurrencyRequest("JPY", "from the bank file", "checker"));
+        await asYen.Should().ThrowAsync<BankingException>().WithMessage("*finer amount than JPY*");
+        (await service.GetPaymentAsync(noCurrency.PendingPaymentId))!.Currency.Should().BeNull();
+        await service.RemediatePaymentCurrencyAsync(
+            noCurrency.PendingPaymentId, new RemediatePaymentCurrencyRequest("USD", "from the bank file", "checker"));
+        (await service.ApprovePaymentAsync(noCurrency.PendingPaymentId, new ApprovePaymentRequest("ok", "checker")))!
+            .Status.Should().Be(PaymentApprovalStatus.Approved);
     }
 
     [BankingDatabaseFact]

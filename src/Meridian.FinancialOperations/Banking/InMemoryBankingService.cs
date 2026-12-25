@@ -71,6 +71,7 @@ public sealed class InMemoryBankingService : IBankingService
         if (candidate.Status == PaymentApprovalStatus.Pending)
         {
             PaymentApproverSeparation.EnsureIndependent(candidate, request.ReviewedBy);
+            EnsurePayable(candidate, candidate.Currency);
             await PaymentBookOfRecordBinding.EnsureBookOfRecordAsync(_bookOfRecord, candidate, ct).ConfigureAwait(false);
         }
 
@@ -120,6 +121,7 @@ public sealed class InMemoryBankingService : IBankingService
             if (!_pendingPayments.TryGetValue(pendingPaymentId, out var pending))
                 return Task.FromResult<PendingPaymentDto?>(null);
             EnsurePendingForCurrencyRemediation(pending);
+            EnsurePayable(pending, currency);
 
             var remediated = pending with
             {
