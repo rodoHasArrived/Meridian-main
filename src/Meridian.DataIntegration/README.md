@@ -360,6 +360,12 @@ owning file-backed historical-data query logic.
 `DataQualityReportGenerator` exports daily and weekly reports as JSON, CSV, HTML, or Markdown; CSV
 text cells use the Storage `SpreadsheetFormulaGuard` and HTML text values are HTML-encoded.
 
+`ProviderDiscrepancyHistory` saves differences between live providers to
+`{DataRoot}/_quality/provider-discrepancies/{UTC date}.ndjson`. About once a minute it writes one row
+per symbol, provider pair and field with a count and the largest difference; a crash can lose the
+last minute. Files are deleted after 30 days (`DiscrepancyHistoryDays`). They must not be named `.jsonl`: universe discovery, gap
+analysis and exports read every such file below the data root as market data.
+
 Provider data-quality validators, analyzers, freshness SLA monitoring, report generation,
 clock-skew estimation, spread monitoring, pipeline data-loss accounting, stored market-event schema
 compatibility checks, and validation-stage counters live in this module. Connection-health
