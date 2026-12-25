@@ -82,7 +82,8 @@ public sealed class LoanCashSettlementsTests
     private static LedgerJournalEntryRecord Move(decimal amount, int day, LedgerJournalEntryRecord? of = null, LedgerJournalEntryRecord? corrects = null,
         string? loan = null) => Post(amount, day, loan ?? Loan, new(EffectiveDate: new(2026, 5, day), Tags: of is null ? null
             : new Dictionary<string, string> { [LoanCashSettlements.LoanJournalTag] = of.Entry.JournalEntryId.ToString("D") }))
-        with { SourceJournalEntryId = corrects?.Entry.JournalEntryId };
+        with
+        { SourceJournalEntryId = corrects?.Entry.JournalEntryId };
 
     private static LedgerJournalEntryRecord Post(decimal amount, int day, string loan, JournalEntryMetadata metadata)
     {

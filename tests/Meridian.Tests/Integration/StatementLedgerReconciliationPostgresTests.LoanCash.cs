@@ -123,8 +123,11 @@ public sealed partial class StatementLedgerReconciliationPostgresTests
         LedgerJournalEntryWrite Move(decimal amount, LedgerJournalEntryWrite source, string? tag = "source", LedgerAccount? other = null) => With(db.Journal(amount),
             other ?? new LedgerAccount("Cash", LedgerAccountType.Asset, FinancialAccountId: db.AccountId.ToString("D")),
             source.Entry.Lines.Single(line => line.Account.Name == "Cash").Account,
-            metadata => metadata with { Tags = tag is null ? null : new Dictionary<string, string>
-                { [LoanCashSettlements.LoanJournalTag] = tag == "source" ? source.Entry.JournalEntryId.ToString("D") : tag } });
+            metadata => metadata with
+            {
+                Tags = tag is null ? null : new Dictionary<string, string>
+                { [LoanCashSettlements.LoanJournalTag] = tag == "source" ? source.Entry.JournalEntryId.ToString("D") : tag }
+            });
     }
 
     // The harness builds an approved balanced entry on one account. This keeps its command and changes the lines.
@@ -132,7 +135,8 @@ public sealed partial class StatementLedgerReconciliationPostgresTests
         db.Journal(amount, tradeDate: date), new LedgerAccount("Cash", LedgerAccountType.Asset, FinancialAccountId: loanId),
         new LedgerAccount("Loan Principal", LedgerAccountType.Asset, FinancialAccountId: loanId),
         metadata => metadata with { ActivityType = activity, FinancialAccountId = loanId, Tags = new Dictionary<string, string> { ["loanId"] = loanId } })
-        with { RuleId = activity };
+        with
+    { RuleId = activity };
 
     private static LedgerJournalEntryWrite With(LedgerJournalEntryWrite write, LedgerAccount cash, LedgerAccount contra,
         Func<JournalEntryMetadata, JournalEntryMetadata> metadata)
