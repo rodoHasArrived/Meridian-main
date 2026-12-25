@@ -712,6 +712,15 @@
       "sha256": "2bba5882ca38c80f9c0a1cadfa2c53ae4bcd0896ae975e0a32f5d7ddff6434d3"
     },
     {
+      "filename": "082_security_raw_price_quote_currency.sql",
+      "immutable": true,
+      "migration_set_id": "security-master",
+      "ordinal": 82,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/082_security_raw_price_quote_currency.sql",
+      "schema": "security_master",
+      "sha256": "d537e2a513ef7dae8aa9882660604824853d10bec606b2280313e9adb34b0240"
+    },
+    {
       "filename": "001_direct_lending.sql",
       "immutable": true,
       "migration_set_id": "direct-lending",
@@ -2189,7 +2198,7 @@
     }
   ],
   "findings": [],
-  "fingerprint": "1f43694304d169ee740bcf959abcb4347debe38cbd36022cbde98ec0eda3db48",
+  "fingerprint": "13f87c5d1034d9589b57b37936d04ac0393fa91ebdf55b55d5fb28e654cc89eb",
   "format": "meridian.migration-manifest.v1",
   "migration_sets": [
     {
@@ -2497,7 +2506,7 @@
   ],
   "summary": {
     "errors": 0,
-    "files": 243,
+    "files": 244,
     "migration_sets": 13,
     "waivers": 71,
     "warnings": 0

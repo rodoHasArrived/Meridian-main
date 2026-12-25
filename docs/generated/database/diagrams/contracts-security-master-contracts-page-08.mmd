@@ -131,6 +131,8 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_SecurityPriceBasis["SecurityPriceBasis"] {
     }
+    class Meridian_Contracts_SecurityMaster_SecurityPriceCurrency["SecurityPriceCurrency"] {
+    }
     class Meridian_Contracts_SecurityMaster_SecurityPriceGoldenCopyDto["SecurityPriceGoldenCopyDto"] {
         +IReadOnlyList~SecurityComparisonPriceDto~ ComparisonPrices
         +int? DaysStale
@@ -143,7 +145,12 @@ classDiagram
         +DateTimeOffset PriceAsOf
         +SecurityPriceKind PriceKind
         +SecurityPriceQuotationEvidence? Quotation
-        +Guid SecurityId
+        +string? QuoteCurrency
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityPriceInCurrency["SecurityPriceInCurrency"] {
+        +SecurityValuationBlockerDto? Blocker
+        +string? Diagnostic
+        +decimal? Price
     }
     class Meridian_Contracts_SecurityMaster_SecurityPriceKind["SecurityPriceKind"] {
     }
@@ -237,6 +244,7 @@ classDiagram
         +decimal Price
         +DateTimeOffset PriceAsOf
         +SecurityPriceQuotationEvidence? Quotation
+        +string? QuoteCurrency
         +string SourceId
         +SecurityPriceUnit Unit
     }
@@ -381,11 +389,6 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_SecurityTermsFormats["SecurityTermsFormats"] {
         +IReadOnlyList~string~ All
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityTermsHistoryStatus["SecurityTermsHistoryStatus"] {
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityTermsLegacyEventClassifier["SecurityTermsLegacyEventClassifier"] {
-        +IReadOnlyList~string~ ShapeRuleModules
     }
     Meridian_Contracts_SecurityMaster_SecurityMasterExchangePackage --> Meridian_Contracts_SecurityMaster_SecurityMasterExchangeScope
     Meridian_Contracts_SecurityMaster_SecurityMasterExchangeReconciliation --> Meridian_Contracts_SecurityMaster_SecurityMasterExchangeReconciliationRow

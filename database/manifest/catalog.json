@@ -1,5 +1,5 @@
 {
-  "database_fingerprint": "8b2099da69c979f8581ba0310e12ff09178f854324cc36a3286baf90f2c2ca28",
+  "database_fingerprint": "7fd3a27303b0bbb96d256f51749393e84bd6084b1a23fe07d2de9dcd101b117f",
   "dependencies": [
     {
       "fingerprint": "e279d558691afb7877ace3a75b68e4c7ff3a0f0cf4d2f09daa2c58690a98e75d",
@@ -13475,6 +13475,18 @@
       "target": "security_master.security_master_redirects.survivor_security_id",
       "target_kind": "table column",
       "target_name": "security_master_redirects",
+      "target_schema": "security_master"
+    },
+    {
+      "fingerprint": "90ff237a09c7346961a04bb027486450964355cae382f4c1b287fac810385524",
+      "kind": "normal",
+      "source": "security_master.ck_security_raw_prices_quote_currency on security_master.security_raw_prices",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "security_master",
+      "target": "security_master.security_raw_prices.quote_currency",
+      "target_kind": "table column",
+      "target_name": "security_raw_prices",
       "target_schema": "security_master"
     },
     {
@@ -30327,6 +30339,10 @@
       "object": "column:security_master.security_raw_prices.quotation_evidence"
     },
     {
+      "fingerprint": "8327ecfe8f75e3e46944add160e97576eaeeca8ab8876c07b7db0a69db84a8fe",
+      "object": "column:security_master.security_raw_prices.quote_currency"
+    },
+    {
       "fingerprint": "05e663a913cf9e98ebdf7d0bad03bd6b9d3c48c3ec6277a3d499ccdf7333a154",
       "object": "column:security_master.security_raw_prices.recorded_at"
     },
@@ -31545,6 +31561,10 @@
     {
       "fingerprint": "1627e1a683e5a50f99f4331fc42e298023c64f6c8f24e994095ed835808e76d5",
       "object": "comment:column:security_master.security_raw_prices.quotation_evidence"
+    },
+    {
+      "fingerprint": "4756c215a46f6e8f30c351d4bffff0dfb82a1349086ddd33fe22d2003b943bbd",
+      "object": "comment:column:security_master.security_raw_prices.quote_currency"
     },
     {
       "fingerprint": "9af3a9c01d3e7201b7b8f1bded226afb864952fa26ac93e83eb83a6d100e473d",
@@ -36711,6 +36731,10 @@
       "object": "constraint:security_master.security_rate_repair_state.security_rate_repair_state_version_check"
     },
     {
+      "fingerprint": "01c66222b42f5e8acf478b0d40e0d0788c4c10db36dab225b276e6afb603b592",
+      "object": "constraint:security_master.security_raw_prices.ck_security_raw_prices_quote_currency"
+    },
+    {
       "fingerprint": "9c6301c712828862ab58a9dfb10a7c4f4c256b85441d529a58ea3993a14e0419",
       "object": "constraint:security_master.security_raw_prices.security_raw_prices_pkey"
     },
@@ -41417,6 +41441,10 @@
     {
       "fingerprint": "fd388bd8c844367aa3aa34df672d12a59cb771ca640b083134f482eb65b845e2",
       "object": "dependency:security_master.ck_security_master_redirects_distinct on security_master.security_master_redirects->security_master.security_master_redirects.survivor_security_id:normal"
+    },
+    {
+      "fingerprint": "90ff237a09c7346961a04bb027486450964355cae382f4c1b287fac810385524",
+      "object": "dependency:security_master.ck_security_raw_prices_quote_currency on security_master.security_raw_prices->security_master.security_raw_prices.quote_currency:normal"
     },
     {
       "fingerprint": "83dcefa50abea855290bdbff7f8a1a3449e64e63191ed7965b5aaee1dec974fb",
@@ -47859,7 +47887,7 @@
       "object": "schema:reporting"
     },
     {
-      "fingerprint": "82b9441b6a9637a38e6a66e71217166a9e2c2caf7b50e796dd64862b9c6c277f",
+      "fingerprint": "0c8252c8f3905a3817fb53c28aa9e2c397f080187f4d06b8d4ad3b15397f554c",
       "object": "schema:security_master"
     },
     {
@@ -49191,7 +49219,7 @@
       "object": "table:security_master.security_rate_repair_state"
     },
     {
-      "fingerprint": "509ce79a2944e6b5a5d1fab4047485af61485acdb2b418a3f57a9fafd6008d83",
+      "fingerprint": "16a2637322533868abd7eca0d17b46a700c4b78fab4d678af94d1681bba9a1b7",
       "object": "table:security_master.security_raw_prices"
     },
     {
@@ -224260,6 +224288,12 @@
           "object_type": "column"
         },
         {
+          "comment": "Currency the source states for this price, for example GBP or GBX (pence). Null means unstated.",
+          "fingerprint": "4756c215a46f6e8f30c351d4bffff0dfb82a1349086ddd33fe22d2003b943bbd",
+          "object": "security_master.security_raw_prices.quote_currency",
+          "object_type": "column"
+        },
+        {
           "comment": "Loss attachment point as a fraction of the deal balance (0..1).",
           "fingerprint": "9af3a9c01d3e7201b7b8f1bded226afb864952fa26ac93e83eb83a6d100e473d",
           "object": "security_master.structured_credit_projection.attachment_point",
@@ -226342,6 +226376,18 @@
           "target": "security_master.security_master_redirects.survivor_security_id",
           "target_kind": "table column",
           "target_name": "security_master_redirects",
+          "target_schema": "security_master"
+        },
+        {
+          "fingerprint": "90ff237a09c7346961a04bb027486450964355cae382f4c1b287fac810385524",
+          "kind": "normal",
+          "source": "security_master.ck_security_raw_prices_quote_currency on security_master.security_raw_prices",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "security_master",
+          "target": "security_master.security_raw_prices.quote_currency",
+          "target_kind": "table column",
+          "target_name": "security_raw_prices",
           "target_schema": "security_master"
         },
         {
@@ -229817,7 +229863,7 @@
       "enums": [],
       "exists": true,
       "extensions": [],
-      "fingerprint": "82b9441b6a9637a38e6a66e71217166a9e2c2caf7b50e796dd64862b9c6c277f",
+      "fingerprint": "0c8252c8f3905a3817fb53c28aa9e2c397f080187f4d06b8d4ad3b15397f554c",
       "foreign_tables": [],
       "functions": [
         {
@@ -276984,10 +277030,46 @@
               "security_labels": [],
               "type_name": "numeric",
               "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": "Currency the source states for this price, for example GBP or GBX (pence). Null means unstated.",
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "8327ecfe8f75e3e46944add160e97576eaeeca8ab8876c07b7db0a69db84a8fe",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "quote_currency",
+              "nullable": true,
+              "ordinal_position": 10,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
             }
           ],
           "comment": null,
           "constraints": [
+            {
+              "columns": [
+                "quote_currency"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (quote_currency ~ '^[A-Z]{3}$'::text)",
+              "delete_action": null,
+              "fingerprint": "01c66222b42f5e8acf478b0d40e0d0788c4c10db36dab225b276e6afb603b592",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_security_raw_prices_quote_currency",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
             {
               "columns": [
                 "price_unit"
@@ -277055,7 +277137,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "509ce79a2944e6b5a5d1fab4047485af61485acdb2b418a3f57a9fafd6008d83",
+          "fingerprint": "16a2637322533868abd7eca0d17b46a700c4b78fab4d678af94d1681bba9a1b7",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -333437,10 +333519,46 @@
               "security_labels": [],
               "type_name": "numeric",
               "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": "Currency the source states for this price, for example GBP or GBX (pence). Null means unstated.",
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "8327ecfe8f75e3e46944add160e97576eaeeca8ab8876c07b7db0a69db84a8fe",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "quote_currency",
+              "nullable": true,
+              "ordinal_position": 10,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
             }
           ],
           "comment": null,
           "constraints": [
+            {
+              "columns": [
+                "quote_currency"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (quote_currency ~ '^[A-Z]{3}$'::text)",
+              "delete_action": null,
+              "fingerprint": "01c66222b42f5e8acf478b0d40e0d0788c4c10db36dab225b276e6afb603b592",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_security_raw_prices_quote_currency",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
             {
               "columns": [
                 "price_unit"
@@ -333508,7 +333626,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "509ce79a2944e6b5a5d1fab4047485af61485acdb2b418a3f57a9fafd6008d83",
+          "fingerprint": "16a2637322533868abd7eca0d17b46a700c4b78fab4d678af94d1681bba9a1b7",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [

@@ -21904,7 +21904,19 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityPriceCurrency"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityPriceGoldenCopyDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityPriceInCurrency"
     },
     {
       "kind": "contract-set-member",
@@ -44644,7 +44656,19 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityPriceCurrency"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityPriceGoldenCopyDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityPriceInCurrency"
     },
     {
       "kind": "contract-set-member",
@@ -67803,6 +67827,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.SecurityMaster.SecurityPriceInCurrency",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityValuationBlockerDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.SecurityMaster.SecurityPriceQuotationEvidence",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityPriceBasis"
     },
@@ -87950,6 +87980,12 @@
       "label": "",
       "source": "database:security_master.ck_security_master_redirects_distinct on security_master.security_master_redirects",
       "target": "database:security_master.security_master_redirects.survivor_security_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:security_master.ck_security_raw_prices_quote_currency on security_master.security_raw_prices",
+      "target": "database:security_master.security_raw_prices.quote_currency"
     },
     {
       "constraint": "commitment_guarantee_covenant_projection_security_id_fkey",
@@ -114620,10 +114656,22 @@
       "label": "Meridian.Contracts.SecurityMaster.SecurityPriceBasis"
     },
     {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.SecurityMaster.SecurityPriceCurrency",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.SecurityPriceCurrency"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.SecurityMaster.SecurityPriceGoldenCopyDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.SecurityMaster.SecurityPriceGoldenCopyDto"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.SecurityMaster.SecurityPriceInCurrency",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.SecurityPriceInCurrency"
     },
     {
       "classification": "enum",
@@ -133399,6 +133447,11 @@
       "label": "security_master.ck_security_master_redirects_distinct on security_master.security_master_redirects"
     },
     {
+      "id": "database:security_master.ck_security_raw_prices_quote_currency on security_master.security_raw_prices",
+      "kind": "database-object",
+      "label": "security_master.ck_security_raw_prices_quote_currency on security_master.security_raw_prices"
+    },
+    {
       "id": "database:security_master.commercial_paper_projection",
       "kind": "database-table",
       "label": "security_master.commercial_paper_projection",
@@ -135767,6 +135820,11 @@
       "id": "database:security_master.security_raw_prices.price_unit",
       "kind": "database-object",
       "label": "security_master.security_raw_prices.price_unit"
+    },
+    {
+      "id": "database:security_master.security_raw_prices.quote_currency",
+      "kind": "database-object",
+      "label": "security_master.security_raw_prices.quote_currency"
     },
     {
       "id": "database:security_master.security_raw_prices_security_id_fkey on security_master.security_raw_prices",

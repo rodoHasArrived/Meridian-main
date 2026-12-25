@@ -346,6 +346,7 @@ classDiagram
         +decimal? ClosePrice
         +IReadOnlyList~SecurityRawPriceDto~ Observations
         +SecurityClosePriceOverrideDto? Override
+        +string? SecurityCurrency
         +Guid SecurityId
         +SecurityPriceGoldenCopyDto? Selection
         +SecurityPriceUnit Unit
@@ -381,6 +382,7 @@ classDiagram
         +decimal Price
         +DateTimeOffset PriceAsOf
         +SecurityPriceQuotationEvidence? Quotation
+        +string? QuoteCurrency
         +string SourceId
         +SecurityPriceUnit Unit
     }

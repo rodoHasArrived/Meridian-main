@@ -1,5 +1,10 @@
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_SecurityTermsHistoryStatus["SecurityTermsHistoryStatus"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityTermsLegacyEventClassifier["SecurityTermsLegacyEventClassifier"] {
+        +IReadOnlyList~string~ ShapeRuleModules
+    }
     class Meridian_Contracts_SecurityMaster_SecurityTermsProjectionChildRowsDto["SecurityTermsProjectionChildRowsDto"] {
         +IReadOnlyList~IReadOnlyDictionary~string__JsonElement~~ Rows
         +string TableName
@@ -518,18 +523,6 @@ classDiagram
         +Guid? NettingSetId
         +string? Notes
         +string? UpdatedBy
-    }
-    class Meridian_Contracts_SecurityMaster_UpsertSecurityAliasRequest["UpsertSecurityAliasRequest"] {
-        +Guid AliasId
-        +string AliasKind
-        +string AliasValue
-        +string CreatedBy
-        +string? Provider
-        +string? Reason
-        +SecurityAliasScope Scope
-        +Guid SecurityId
-        +DateTimeOffset ValidFrom
-        +DateTimeOffset? ValidTo
     }
     Meridian_Contracts_SecurityMaster_SecurityTermsProjectionReadDto --> Meridian_Contracts_SecurityMaster_SecurityTermsProjectionChildRowsDto
     Meridian_Contracts_SecurityMaster_SecurityTermsProjectionReadDto --> Meridian_Contracts_SecurityMaster_SecurityTermsProjectionSatelliteRowDto
