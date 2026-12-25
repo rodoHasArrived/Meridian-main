@@ -26,7 +26,7 @@ public static class HistoricalEndpoints
     {
         var group = app.MapGroup(UiApiRoutes.HistoricalData).WithTags("Historical");
 
-        // Query historical data. One page of at most MaxRecordLimit records; hasMore says whether more follow.
+        // Query historical data. One page of at most MaxRecordLimit records; hasMore says whether more may follow.
         group.MapGet("", async (
             HttpContext context,
             HistoricalDataQueryService queryService,
@@ -65,7 +65,7 @@ public static class HistoricalEndpoints
             }
         })
         .WithName("QueryHistoricalData").RequirePermission(UserPermission.ViewHistoricalData)
-        .WithDescription("Returns stored records for a symbol in order of file path: one event type after another, each from its oldest day. Set dataType for one event type. Accepts a limit from 1 to 5000; the default is 1000. When hasMore is true, ask again with skip raised by totalRecords.")
+        .WithDescription("Returns stored records for a symbol in order of file path: one event type after another, each from its oldest day. Set dataType for one event type. Accepts a limit from 1 to 5000; the default is 1000. When hasMore is true, ask again with skip raised by totalRecords; the last page can be empty.")
         .Produces(200)
         .Produces(400)
         .Produces(499);

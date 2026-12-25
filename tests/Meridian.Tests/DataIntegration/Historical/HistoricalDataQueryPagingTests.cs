@@ -70,6 +70,37 @@ public sealed class HistoricalDataQueryPagingTests : IDisposable
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FullPage_DoesNotOpenTheFilesAfterIt(bool lastFileHoldsOne)
+    {
+        // In the flat layout, a search for A finds every file with an A in its name.
+        await File.WriteAllTextAsync(Path.Combine(_root, "A_Trade_2024-06-03.jsonl"), Line(3, 0, "A"));
+        for (var index = 0; index < 20; index++)
+            await File.WriteAllTextAsync(Path.Combine(_root, $"BA{index:00}_Trade_2024-06-03.jsonl"), Line(3, 1, $"BA{index:00}"));
+        // A file is named for the canonical symbol, while its records keep the provider's symbol.
+        await File.WriteAllTextAsync(Path.Combine(_root, "ZA_Trade_2024-06-03.jsonl"), Line(3, 2, lastFileHoldsOne ? "A" : "ZA"));
+        var opened = 0;
+        var service = new HistoricalDataQueryService(_root, null, path =>
+        {
+            opened++;
+            return File.OpenRead(path);
+        });
+
+        var first = await service.QueryAsync(new HistoricalDataQuery("A", Limit: 1));
+        var openedByFirst = opened;
+        var second = await service.QueryAsync(new HistoricalDataQuery("A", Skip: 1, Limit: 1));
+
+        openedByFirst.Should().Be(1);
+        first.TotalRecords.Should().Be(1);
+        first.FilesProcessed.Should().Be(1);
+        first.HasMore.Should().BeTrue("the files after it were not read");
+        second.Success.Should().BeTrue();
+        second.TotalRecords.Should().Be(lastFileHoldsOne ? 1 : 0);
+        second.HasMore.Should().BeFalse();
+    }
+
+    [Theory]
     [InlineData(false, 3)]
     [InlineData(false, 10)]
     [InlineData(false, 25)]

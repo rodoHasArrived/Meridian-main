@@ -88,7 +88,15 @@ public sealed partial class HistoricalDataQueryService
         {
             ct.ThrowIfCancellationRequested();
 
-            var pageIsFull = records.Count == limit;
+            if (records.Count == limit)
+            {
+                // Most of the files left may be other symbols' (a search for A also finds BA_Trade_...), so do
+                // not read them all to look for one more record. A name does not rule a file out either:
+                // files are named for the canonical symbol, and records are matched on the provider's own.
+                result.HasMore = true;
+                break;
+            }
+
             var read = await ReadDataFileAsync(file, query, skip, limit - records.Count, ct);
             records.AddRange(read.Records);
             skip -= read.Skipped;
@@ -98,7 +106,7 @@ public sealed partial class HistoricalDataQueryService
                 _log.LogWarning(failure, "Failed to read file {File}", file);
                 failures.Add(new HistoricalFileFailure(Path.GetRelativePath(_dataRoot, file), failure.Message));
             }
-            else if (!pageIsFull)
+            else
             {
                 filesProcessed++;
             }
@@ -341,8 +349,9 @@ public sealed partial class HistoricalDataQueryService
 
     /// <summary>
     /// Reads up to <paramref name="room"/> matching records after passing over <paramref name="skip"/> of
-    /// them, then looks for one more to tell whether the page is the last. When the file fails partway, the
-    /// records before that point still count and are returned, so that an offset means the same on every page.
+    /// them, then looks for one more in this file to tell whether the page is the last. When the file fails
+    /// partway, the records before that point still count and are returned, so that an offset means the same
+    /// on every page.
     /// </summary>
     private async Task<(List<HistoricalDataRecord> Records, int Skipped, bool HasMore, Exception? Failure)> ReadDataFileAsync(
         string filePath,
@@ -611,7 +620,9 @@ public sealed class HistoricalDataQueryResult
     /// <summary>Records in this page, not in the whole range.</summary>
     public int TotalRecords { get; set; }
     /// <summary>
-    /// More records follow this page. Ask again with <c>Skip</c> raised by <see cref="TotalRecords"/>.
+    /// More records may follow this page. Ask again with <c>Skip</c> raised by <see cref="TotalRecords"/>.
+    /// When the page became full at the end of a file, the files after it are not read, so the next page
+    /// can be empty. When false, no more follow.
     /// </summary>
     public bool HasMore { get; set; }
     public int FilesProcessed { get; set; }
