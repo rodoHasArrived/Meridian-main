@@ -1,5 +1,5 @@
 {
-  "database_fingerprint": "e1e926024fcf40585205eab9c7a1a8695aa49f38a6dc4759f4c30f528e1b13c1",
+  "database_fingerprint": "d6d64415480816f077df10890471fbf8c79b3495a3c243e5ccf6a04804950371",
   "dependencies": [
     {
       "fingerprint": "e279d558691afb7877ace3a75b68e4c7ff3a0f0cf4d2f09daa2c58690a98e75d",
@@ -410,6 +410,30 @@
       "target_schema": "banking"
     },
     {
+      "fingerprint": "8ba3a3109cd0bbadfc4a50929af9754aeec9c886a7748358a5f21c3bf68eb319",
+      "kind": "normal",
+      "source": "banking.ck_pending_payments_amount_positive on banking.pending_payments",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "banking",
+      "target": "banking.pending_payments.amount",
+      "target_kind": "table column",
+      "target_name": "pending_payments",
+      "target_schema": "banking"
+    },
+    {
+      "fingerprint": "cf50d1b5b2184f11693b9c2449f44c2cd80ccbb2bc0a0772321c93c984550de6",
+      "kind": "normal",
+      "source": "banking.ck_pending_payments_amount_positive on banking.pending_payments",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "banking",
+      "target": "banking.pending_payments.status",
+      "target_kind": "table column",
+      "target_name": "pending_payments",
+      "target_schema": "banking"
+    },
+    {
       "fingerprint": "ec1901a264ebba44ab92b4a3c220143b118fafc880e77027a53b8e17a0cdea94",
       "kind": "normal",
       "source": "banking.ck_pending_payments_book_binding on banking.pending_payments",
@@ -501,6 +525,30 @@
       "source_name": null,
       "source_schema": "banking",
       "target": "banking.pending_payments.currency_remediation_reason",
+      "target_kind": "table column",
+      "target_name": "pending_payments",
+      "target_schema": "banking"
+    },
+    {
+      "fingerprint": "e26742759dc9031c3b0c8a3a34a41fc954ccfc25dce3b8d417dcdbe989208edf",
+      "kind": "normal",
+      "source": "banking.ck_pending_payments_transfer_terms on banking.pending_payments",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "banking",
+      "target": "banking.pending_payments.direction",
+      "target_kind": "table column",
+      "target_name": "pending_payments",
+      "target_schema": "banking"
+    },
+    {
+      "fingerprint": "e9d2f4fd5b2de99f54a05c74101b6a6a21ffdacaa76f8f738f47940f77c0e832",
+      "kind": "normal",
+      "source": "banking.ck_pending_payments_transfer_terms on banking.pending_payments",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "banking",
+      "target": "banking.pending_payments.external_bank_account_id",
       "target_kind": "table column",
       "target_name": "pending_payments",
       "target_schema": "banking"
@@ -17799,12 +17847,20 @@
       "object": "column:banking.pending_payments.currency_remediation_reason"
     },
     {
+      "fingerprint": "a3b2634a3c7dff7562dd361275377a87ddcb00b265805a35ed642e68735add63",
+      "object": "column:banking.pending_payments.direction"
+    },
+    {
       "fingerprint": "9c084f84f49754cf51a03c184d135d81be504c94fa5dcd33f344f97f66f0c727",
       "object": "column:banking.pending_payments.effective_date"
     },
     {
       "fingerprint": "3e8ef78be37d1ab7aa383d5574cac4817dc91528843c047a84280b0cce8d2197",
       "object": "column:banking.pending_payments.entity_id"
+    },
+    {
+      "fingerprint": "685c4ae51834e042bd2783a1e721f939534092d0bbc19f6e875a36f9a4b41069",
+      "object": "column:banking.pending_payments.external_bank_account_id"
     },
     {
       "fingerprint": "8be5fb7a6ddb33bd197763b3557d9ddfe7088618bb2f9da10329b247f1ded903",
@@ -17829,6 +17885,10 @@
     {
       "fingerprint": "3525e63711a00cbf72add6da74d9670e6a655250eedff857fba56a2f1b9ad8e0",
       "object": "column:banking.pending_payments.pending_payment_id"
+    },
+    {
+      "fingerprint": "1668480097edc2507742ab63cd6b1df32abc248d884d24d713abd2b32a6990eb",
+      "object": "column:banking.pending_payments.request_key"
     },
     {
       "fingerprint": "769063c210bd4e4582fbcbeef97c0a4e825daf5ff0df36b55c5697b832b40c54",
@@ -17975,12 +18035,20 @@
       "object": "column:fund_accounts.account_balance_snapshot.external_reference"
     },
     {
+      "fingerprint": "9c8596ea914658bc740365af405872f0c84e7e80e27314dc368e22b4f702cabd",
+      "object": "column:fund_accounts.account_balance_snapshot.fetched_at"
+    },
+    {
       "fingerprint": "2ba4eb0a6919382cbd5c6f2355ce85044e43dfdc7a44edae34615f08509c7a43",
       "object": "column:fund_accounts.account_balance_snapshot.fund_id"
     },
     {
       "fingerprint": "47d8ca4ba8f40cd46f0efc6080dd1a4f96bcaadef3c755a856ceae60e8119a50",
       "object": "column:fund_accounts.account_balance_snapshot.pending_settlement"
+    },
+    {
+      "fingerprint": "c089a75bb7df0cb628eed40bf85dc74844803ad4af82ceb52dc4254509eab579",
+      "object": "column:fund_accounts.account_balance_snapshot.provider_balance_at"
     },
     {
       "fingerprint": "6bc08c2e788fe5e1f3abda51459feaa1ad5179cbc935005505700aa49ae0c99b",
@@ -31455,6 +31523,14 @@
       "object": "column:security_master.warrant_projection.warrant_type"
     },
     {
+      "fingerprint": "fdada198d709adb61921fa966a54a518d8df60e2aca491e39c5c5ab6f9e24ca9",
+      "object": "comment:column:fund_accounts.account_balance_snapshot.fetched_at"
+    },
+    {
+      "fingerprint": "3a1be0361d846756717b27b9ef4717dbc3ad07c25ff9ffad91613c06684f4ea6",
+      "object": "comment:column:fund_accounts.account_balance_snapshot.provider_balance_at"
+    },
+    {
       "fingerprint": "6ff5cb2bccc2dd101fc9ac83d8174f3d1d06e3c0dcbcf0fc502de427ba1886bf",
       "object": "comment:column:ledger.journal_legs.account_security_id"
     },
@@ -32099,6 +32175,10 @@
       "object": "constraint:banking.bank_transactions.fk_bank_transactions_pending_payment"
     },
     {
+      "fingerprint": "aee6bb61e87a22a0d6bdf9975b496ef5201e6e2e5c2552cfdc321d71365e46b1",
+      "object": "constraint:banking.pending_payments.ck_pending_payments_amount_positive"
+    },
+    {
       "fingerprint": "d610daa8c264580b303ec2304993f99f15a6fe093f07b1c4c5a9e126e311f43f",
       "object": "constraint:banking.pending_payments.ck_pending_payments_book_binding"
     },
@@ -32109,6 +32189,10 @@
     {
       "fingerprint": "6928f107a62fd7807b08345e793b993e7a141ae4c45f8f07d6bd8d23e303c139",
       "object": "constraint:banking.pending_payments.ck_pending_payments_currency_remediation"
+    },
+    {
+      "fingerprint": "4d6fe14735d666430f5e9c2b9d11ee7b24be78a14cce085a31f273b89243bdac",
+      "object": "constraint:banking.pending_payments.ck_pending_payments_transfer_terms"
     },
     {
       "fingerprint": "57b4cbe750d44b75019082196b824b55ecc4ae474842b65de087949b19dcb3da",
@@ -37015,6 +37099,14 @@
       "object": "dependency:banking.ck_bank_transactions_payment_evidence on banking.bank_transactions->banking.bank_transactions.pending_payment_id:normal"
     },
     {
+      "fingerprint": "8ba3a3109cd0bbadfc4a50929af9754aeec9c886a7748358a5f21c3bf68eb319",
+      "object": "dependency:banking.ck_pending_payments_amount_positive on banking.pending_payments->banking.pending_payments.amount:normal"
+    },
+    {
+      "fingerprint": "cf50d1b5b2184f11693b9c2449f44c2cd80ccbb2bc0a0772321c93c984550de6",
+      "object": "dependency:banking.ck_pending_payments_amount_positive on banking.pending_payments->banking.pending_payments.status:normal"
+    },
+    {
       "fingerprint": "ec1901a264ebba44ab92b4a3c220143b118fafc880e77027a53b8e17a0cdea94",
       "object": "dependency:banking.ck_pending_payments_book_binding on banking.pending_payments->banking.pending_payments.company_id:normal"
     },
@@ -37045,6 +37137,14 @@
     {
       "fingerprint": "edb4e5dda454680ac8472d54cf03a791727ffd2df6fa15437082ad2cf7ebbc0f",
       "object": "dependency:banking.ck_pending_payments_currency_remediation on banking.pending_payments->banking.pending_payments.currency_remediation_reason:normal"
+    },
+    {
+      "fingerprint": "e26742759dc9031c3b0c8a3a34a41fc954ccfc25dce3b8d417dcdbe989208edf",
+      "object": "dependency:banking.ck_pending_payments_transfer_terms on banking.pending_payments->banking.pending_payments.direction:normal"
+    },
+    {
+      "fingerprint": "e9d2f4fd5b2de99f54a05c74101b6a6a21ffdacaa76f8f738f47940f77c0e832",
+      "object": "dependency:banking.ck_pending_payments_transfer_terms on banking.pending_payments->banking.pending_payments.external_bank_account_id:normal"
     },
     {
       "fingerprint": "2ffb2b4f1149d23d999460815cdae25ab79e1fe45c2f1e670548d6859c0ede82",
@@ -43127,6 +43227,10 @@
       "object": "index:banking.ux_bank_transactions_payment_evidence"
     },
     {
+      "fingerprint": "fd04f66a92295b5ce4eb45f7c8d3db143e27f79c4ee40722de971a91dc46faa4",
+      "object": "index:banking.ux_pending_payments_request_key"
+    },
+    {
       "fingerprint": "9840588548ca02d2c9f7d55c21fe73c87e75c5b4a9bef5f013e26778d6e9f594",
       "object": "index:entity_master.entity_master_schema_migrations_pkey"
     },
@@ -47727,7 +47831,7 @@
       "object": "schema:asset_operations"
     },
     {
-      "fingerprint": "b030cf9cc8e4b81240eddab80ac069cc785c80563a3455a95fa8ddc9084f2151",
+      "fingerprint": "243c3cbef6256e24d45cad9be95eeb5eb84eabb91811246b35bde41029c66e20",
       "object": "schema:banking"
     },
     {
@@ -47735,7 +47839,7 @@
       "object": "schema:entity_master"
     },
     {
-      "fingerprint": "30c70336b3c8165a6046b54fb885fe614fd7ddba32f8824ad5b960f967b4cd59",
+      "fingerprint": "5efb2a052a631065e0d868bd5cb1035721a93abe2f49b2a718ed326d53e22b9f",
       "object": "schema:fund_accounts"
     },
     {
@@ -47891,7 +47995,7 @@
       "object": "table:banking.bank_transactions"
     },
     {
-      "fingerprint": "a8386da80099fc6be5797a8e588d0d6b98fc02739ab09814156fcc0e6e1b2afa",
+      "fingerprint": "591ff743a2bcc13320e830bf11ffc295d782b29b89ed1bbd908cfdbdcc3313b4",
       "object": "table:banking.pending_payments"
     },
     {
@@ -47915,7 +48019,7 @@
       "object": "table:entity_master.security_issuer_links"
     },
     {
-      "fingerprint": "438224fca9ad4beb2abf0f56471c94c2cf41eac18f3b4512c822c79e88cc93dc",
+      "fingerprint": "ad5de2ad5b5a529584a747c69f7d9993e8a723a2be991c5908f799113fb6b89c",
       "object": "table:fund_accounts.account_balance_snapshot"
     },
     {
@@ -62690,6 +62794,30 @@
           "target_schema": "banking"
         },
         {
+          "fingerprint": "8ba3a3109cd0bbadfc4a50929af9754aeec9c886a7748358a5f21c3bf68eb319",
+          "kind": "normal",
+          "source": "banking.ck_pending_payments_amount_positive on banking.pending_payments",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "banking",
+          "target": "banking.pending_payments.amount",
+          "target_kind": "table column",
+          "target_name": "pending_payments",
+          "target_schema": "banking"
+        },
+        {
+          "fingerprint": "cf50d1b5b2184f11693b9c2449f44c2cd80ccbb2bc0a0772321c93c984550de6",
+          "kind": "normal",
+          "source": "banking.ck_pending_payments_amount_positive on banking.pending_payments",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "banking",
+          "target": "banking.pending_payments.status",
+          "target_kind": "table column",
+          "target_name": "pending_payments",
+          "target_schema": "banking"
+        },
+        {
           "fingerprint": "ec1901a264ebba44ab92b4a3c220143b118fafc880e77027a53b8e17a0cdea94",
           "kind": "normal",
           "source": "banking.ck_pending_payments_book_binding on banking.pending_payments",
@@ -62786,6 +62914,30 @@
           "target_schema": "banking"
         },
         {
+          "fingerprint": "e26742759dc9031c3b0c8a3a34a41fc954ccfc25dce3b8d417dcdbe989208edf",
+          "kind": "normal",
+          "source": "banking.ck_pending_payments_transfer_terms on banking.pending_payments",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "banking",
+          "target": "banking.pending_payments.direction",
+          "target_kind": "table column",
+          "target_name": "pending_payments",
+          "target_schema": "banking"
+        },
+        {
+          "fingerprint": "e9d2f4fd5b2de99f54a05c74101b6a6a21ffdacaa76f8f738f47940f77c0e832",
+          "kind": "normal",
+          "source": "banking.ck_pending_payments_transfer_terms on banking.pending_payments",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "banking",
+          "target": "banking.pending_payments.external_bank_account_id",
+          "target_kind": "table column",
+          "target_name": "pending_payments",
+          "target_schema": "banking"
+        },
+        {
           "fingerprint": "2ffb2b4f1149d23d999460815cdae25ab79e1fe45c2f1e670548d6859c0ede82",
           "kind": "normal",
           "source": "banking.fk_bank_transactions_pending_payment on banking.bank_transactions",
@@ -62814,7 +62966,7 @@
       "enums": [],
       "exists": true,
       "extensions": [],
-      "fingerprint": "b030cf9cc8e4b81240eddab80ac069cc785c80563a3455a95fa8ddc9084f2151",
+      "fingerprint": "243c3cbef6256e24d45cad9be95eeb5eb84eabb91811246b35bde41029c66e20",
       "foreign_tables": [],
       "functions": [],
       "logical_modules": [
@@ -63683,10 +63835,79 @@
               "security_labels": [],
               "type_name": "text",
               "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "a3b2634a3c7dff7562dd361275377a87ddcb00b265805a35ed642e68735add63",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "direction",
+              "nullable": true,
+              "ordinal_position": 20,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "685c4ae51834e042bd2783a1e721f939534092d0bbc19f6e875a36f9a4b41069",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "external_bank_account_id",
+              "nullable": true,
+              "ordinal_position": 21,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "1668480097edc2507742ab63cd6b1df32abc248d884d24d713abd2b32a6990eb",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "request_key",
+              "nullable": true,
+              "ordinal_position": 22,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
             }
           ],
           "comment": null,
           "constraints": [
+            {
+              "columns": [
+                "amount",
+                "status"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (amount > 0::numeric OR (status = ANY (ARRAY[2, 3]))) NOT VALID",
+              "delete_action": null,
+              "fingerprint": "aee6bb61e87a22a0d6bdf9975b496ef5201e6e2e5c2552cfdc321d71365e46b1",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_pending_payments_amount_positive",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": false
+            },
             {
               "columns": [
                 "tenant_id",
@@ -63754,6 +63975,27 @@
             },
             {
               "columns": [
+                "direction",
+                "external_bank_account_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (direction IS NULL AND external_bank_account_id IS NULL OR direction IS NOT NULL AND (direction = ANY (ARRAY['Debit'::text, 'Credit'::text])) AND external_bank_account_id IS NOT NULL AND btrim(external_bank_account_id) <> ''::text) NOT VALID",
+              "delete_action": null,
+              "fingerprint": "4d6fe14735d666430f5e9c2b9d11ee7b24be78a14cce085a31f273b89243bdac",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_pending_payments_transfer_terms",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": false
+            },
+            {
+              "columns": [
                 "pending_payment_id"
               ],
               "comment": null,
@@ -63775,7 +64017,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "a8386da80099fc6be5797a8e588d0d6b98fc02739ab09814156fcc0e6e1b2afa",
+          "fingerprint": "591ff743a2bcc13320e830bf11ffc295d782b29b89ed1bbd908cfdbdcc3313b4",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -63862,6 +64104,29 @@
               "owner": "meridian",
               "predicate": null,
               "primary": true,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX ux_pending_payments_request_key ON banking.pending_payments USING btree (entity_id, request_key) WHERE (request_key IS NOT NULL)",
+              "expression": null,
+              "fingerprint": "fd04f66a92295b5ce4eb45f7c8d3db143e27f79c4ee40722de971a91dc46faa4",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "entity_id",
+                "request_key"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ux_pending_payments_request_key",
+              "options": [],
+              "owner": "meridian",
+              "predicate": "request_key IS NOT NULL",
+              "primary": false,
               "ready": true,
               "security_labels": [],
               "unique": true,
@@ -64931,10 +65196,79 @@
               "security_labels": [],
               "type_name": "text",
               "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "a3b2634a3c7dff7562dd361275377a87ddcb00b265805a35ed642e68735add63",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "direction",
+              "nullable": true,
+              "ordinal_position": 20,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "685c4ae51834e042bd2783a1e721f939534092d0bbc19f6e875a36f9a4b41069",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "external_bank_account_id",
+              "nullable": true,
+              "ordinal_position": 21,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "1668480097edc2507742ab63cd6b1df32abc248d884d24d713abd2b32a6990eb",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "request_key",
+              "nullable": true,
+              "ordinal_position": 22,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
             }
           ],
           "comment": null,
           "constraints": [
+            {
+              "columns": [
+                "amount",
+                "status"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (amount > 0::numeric OR (status = ANY (ARRAY[2, 3]))) NOT VALID",
+              "delete_action": null,
+              "fingerprint": "aee6bb61e87a22a0d6bdf9975b496ef5201e6e2e5c2552cfdc321d71365e46b1",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_pending_payments_amount_positive",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": false
+            },
             {
               "columns": [
                 "tenant_id",
@@ -65002,6 +65336,27 @@
             },
             {
               "columns": [
+                "direction",
+                "external_bank_account_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (direction IS NULL AND external_bank_account_id IS NULL OR direction IS NOT NULL AND (direction = ANY (ARRAY['Debit'::text, 'Credit'::text])) AND external_bank_account_id IS NOT NULL AND btrim(external_bank_account_id) <> ''::text) NOT VALID",
+              "delete_action": null,
+              "fingerprint": "4d6fe14735d666430f5e9c2b9d11ee7b24be78a14cce085a31f273b89243bdac",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_pending_payments_transfer_terms",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": false
+            },
+            {
+              "columns": [
                 "pending_payment_id"
               ],
               "comment": null,
@@ -65023,7 +65378,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "a8386da80099fc6be5797a8e588d0d6b98fc02739ab09814156fcc0e6e1b2afa",
+          "fingerprint": "591ff743a2bcc13320e830bf11ffc295d782b29b89ed1bbd908cfdbdcc3313b4",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -65110,6 +65465,29 @@
               "owner": "meridian",
               "predicate": null,
               "primary": true,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX ux_pending_payments_request_key ON banking.pending_payments USING btree (entity_id, request_key) WHERE (request_key IS NOT NULL)",
+              "expression": null,
+              "fingerprint": "fd04f66a92295b5ce4eb45f7c8d3db143e27f79c4ee40722de971a91dc46faa4",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "entity_id",
+                "request_key"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ux_pending_payments_request_key",
+              "options": [],
+              "owner": "meridian",
+              "predicate": "request_key IS NOT NULL",
+              "primary": false,
               "ready": true,
               "security_labels": [],
               "unique": true,
@@ -67719,6 +68097,18 @@
       "comment": null,
       "comments": [
         {
+          "comment": "When Meridian read the balance from the provider; null when it was not read from one.",
+          "fingerprint": "fdada198d709adb61921fa966a54a518d8df60e2aca491e39c5c5ab6f9e24ca9",
+          "object": "fund_accounts.account_balance_snapshot.fetched_at",
+          "object_type": "column"
+        },
+        {
+          "comment": "When the institution says the balance was last updated; null means it did not say.",
+          "fingerprint": "3a1be0361d846756717b27b9ef4717dbc3ad07c25ff9ffad91613c06684f4ea6",
+          "object": "fund_accounts.account_balance_snapshot.provider_balance_at",
+          "object_type": "column"
+        },
+        {
           "comment": "Scoped source bytes, immutable normalized rows and row dispositions, with recovery state for a bank statement delivery.",
           "fingerprint": "7173db0829dbac4b3b9f24b0ee7d4bf9f094d318a6b20ae0d409ec7be170018e",
           "object": "fund_accounts.bank_statement_import",
@@ -69616,7 +70006,7 @@
       "enums": [],
       "exists": true,
       "extensions": [],
-      "fingerprint": "30c70336b3c8165a6046b54fb885fe614fd7ddba32f8824ad5b960f967b4cd59",
+      "fingerprint": "5efb2a052a631065e0d868bd5cb1035721a93abe2f49b2a718ed326d53e22b9f",
       "foreign_tables": [],
       "functions": [],
       "logical_modules": [
@@ -69898,6 +70288,38 @@
               "security_labels": [],
               "type_name": "text",
               "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": "When the institution says the balance was last updated; null means it did not say.",
+              "data_type": "timestamp with time zone",
+              "default": null,
+              "fingerprint": "c089a75bb7df0cb628eed40bf85dc74844803ad4af82ceb52dc4254509eab579",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "provider_balance_at",
+              "nullable": true,
+              "ordinal_position": 15,
+              "security_labels": [],
+              "type_name": "timestamptz",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": "When Meridian read the balance from the provider; null when it was not read from one.",
+              "data_type": "timestamp with time zone",
+              "default": null,
+              "fingerprint": "9c8596ea914658bc740365af405872f0c84e7e80e27314dc368e22b4f702cabd",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "fetched_at",
+              "nullable": true,
+              "ordinal_position": 16,
+              "security_labels": [],
+              "type_name": "timestamptz",
+              "type_schema": "pg_catalog"
             }
           ],
           "comment": null,
@@ -69947,7 +70369,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "438224fca9ad4beb2abf0f56471c94c2cf41eac18f3b4512c822c79e88cc93dc",
+          "fingerprint": "ad5de2ad5b5a529584a747c69f7d9993e8a723a2be991c5908f799113fb6b89c",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -83679,6 +84101,38 @@
               "security_labels": [],
               "type_name": "text",
               "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": "When the institution says the balance was last updated; null means it did not say.",
+              "data_type": "timestamp with time zone",
+              "default": null,
+              "fingerprint": "c089a75bb7df0cb628eed40bf85dc74844803ad4af82ceb52dc4254509eab579",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "provider_balance_at",
+              "nullable": true,
+              "ordinal_position": 15,
+              "security_labels": [],
+              "type_name": "timestamptz",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": "When Meridian read the balance from the provider; null when it was not read from one.",
+              "data_type": "timestamp with time zone",
+              "default": null,
+              "fingerprint": "9c8596ea914658bc740365af405872f0c84e7e80e27314dc368e22b4f702cabd",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "fetched_at",
+              "nullable": true,
+              "ordinal_position": 16,
+              "security_labels": [],
+              "type_name": "timestamptz",
+              "type_schema": "pg_catalog"
             }
           ],
           "comment": null,
@@ -83728,7 +84182,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "438224fca9ad4beb2abf0f56471c94c2cf41eac18f3b4512c822c79e88cc93dc",
+          "fingerprint": "ad5de2ad5b5a529584a747c69f7d9993e8a723a2be991c5908f799113fb6b89c",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [

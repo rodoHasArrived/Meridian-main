@@ -1981,6 +1981,15 @@
       "sha256": "99c9595ffeb6fc0c653b7fac0d33b72674e7b1b56ea7a1bd465ab2f1212c2a42"
     },
     {
+      "filename": "021_balance_observation_times.sql",
+      "immutable": true,
+      "migration_set_id": "fund-accounts",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/FundAccounts/Migrations/021_balance_observation_times.sql",
+      "schema": "fund_accounts",
+      "sha256": "2b6d380f5e44c53a9ed279fdb98e83b9fff2713af632b58bd8dad7e1b49cfd78"
+    },
+    {
       "filename": "022_bank_statement_line_batch_index.sql",
       "immutable": true,
       "migration_set_id": "fund-accounts",
@@ -2033,6 +2042,33 @@
       "path": "src/Meridian.Storage/Banking/Migrations/005_payment_initiated_by.sql",
       "schema": "banking",
       "sha256": "b61a078141d357c563757461e1419c474e2c72913880214ae83c95703af2f51b"
+    },
+    {
+      "filename": "006_payment_transfer_terms.sql",
+      "immutable": true,
+      "migration_set_id": "banking",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Banking/Migrations/006_payment_transfer_terms.sql",
+      "schema": "banking",
+      "sha256": "e923b744a59043c3fbe22d0b08e4dd24b749d3dd7fbbe2bb1de1f1c61ec16ae1"
+    },
+    {
+      "filename": "007_payment_request_key.sql",
+      "immutable": true,
+      "migration_set_id": "banking",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Banking/Migrations/007_payment_request_key.sql",
+      "schema": "banking",
+      "sha256": "848f3acc85df2b4cfe7c89cbf2b41cfc5b132fce2bb92672ca9dee7802729aa0"
+    },
+    {
+      "filename": "008_payment_amount_positive.sql",
+      "immutable": true,
+      "migration_set_id": "banking",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Banking/Migrations/008_payment_amount_positive.sql",
+      "schema": "banking",
+      "sha256": "56aab8c1b10797483f1efaf883441a844edbb279e8aac4aecf59ef2b29ed9f63"
     },
     {
       "filename": "001_money_market.sql",
@@ -2207,7 +2243,7 @@
     }
   ],
   "findings": [],
-  "fingerprint": "1103180956e5edfff9480960c918e4aa415a09c051961356304224613745de09",
+  "fingerprint": "dc053e652a4a3d95f482ddbec7197bacb74837c9885b1f737f79014d9e016eb3",
   "format": "meridian.migration-manifest.v1",
   "migration_sets": [
     {
@@ -2515,7 +2551,7 @@
   ],
   "summary": {
     "errors": 0,
-    "files": 245,
+    "files": 249,
     "migration_sets": 13,
     "waivers": 74,
     "warnings": 0
