@@ -73,7 +73,7 @@ fill gets faster by much less than the check. If PR #4820 lands, posting stops g
 export MERIDIAN_LEDGER_CONNECTION_STRING="<disposable database>"
 export MERIDIAN_FUND_ACCOUNTS_CONNECTION_STRING="$MERIDIAN_LEDGER_CONNECTION_STRING"
 export MERIDIAN_SECURITY_MASTER_CONNECTION_STRING="$MERIDIAN_LEDGER_CONNECTION_STRING"
-dotnet run --project benchmarks/Meridian.Benchmarks -c Release -- --inProcess --memory \
+dotnet run --project benchmarks/Meridian.Benchmarks/Meridian.Benchmarks.csproj -c Release -- --inProcess --memory \
   --filter "*LedgerPositionHistoryBenchmarks*" "*ReconcileAccount*" "*ClassificationDriftReport*"
 ```
 
