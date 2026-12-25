@@ -2,6 +2,7 @@
 // JSON is camelCase and enums are strings. The server rejects unknown properties on a
 // definition, so `StrategyDefinition` lists exactly what may be sent.
 
+import type { BenchmarkRelativeMetrics, StrategyBuilderProviderDayClose, StrategyBuilderProviderEquityPoint } from "./strategy-builder-research-surfaces.types";
 import type {
   StrategyBuilderDiscoveryFact,
   StrategyBuilderDiscoveryFundamental,
@@ -292,6 +293,7 @@ export interface StrategyBuilderBacktestRequest {
    * zero against those entered while it was not. A name that is not a series is refused with 400.
    */
   regimeSeries?: string | null;
+  benchmarkSymbol?: string | null;
 }
 
 export interface StrategyBuilderBacktestSummary {
@@ -543,6 +545,7 @@ export interface StrategyBuilderBacktestResponse {
   dataSources?: StrategyBuilderDataSource[] | null;
   /** The sealed research working set the run read; null when it read the data root as is. */
   workingSet?: ResearchWorkingSetEvidence | null;
+  benchmark?: BenchmarkRelativeMetrics | null;
 }
 
 /** The sealed research working set a run read, verified immediately before replay. */
@@ -874,6 +877,8 @@ export interface StrategyBuilderProviderRun {
   entries?: number | null;
   closedTrades?: number | null;
   error?: string | null;
+  equity?: StrategyBuilderProviderEquityPoint[] | null;
+  equityDays?: number | null;
 }
 
 export interface StrategyBuilderProviderPriceDifference {
@@ -900,6 +905,7 @@ export interface StrategyBuilderProviderEntryDifference {
   takenBy: string;
   cause: StrategyBuilderProviderDifferenceCause;
   relativePnl?: number | null;
+  closes?: StrategyBuilderProviderDayClose[] | null;
 }
 
 export interface StrategyBuilderEquityGap {

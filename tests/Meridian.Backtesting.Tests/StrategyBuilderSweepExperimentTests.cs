@@ -90,6 +90,31 @@ public sealed class StrategyBuilderSweepExperimentTests : IDisposable
     }
 
     [Fact]
+    public async Task Sweep_WithABenchmark_KeepsAssumptionsThatNameNone_AndRefusesAMalformedOne()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+        var ct = timeout.Token;
+        await StoreWeeksAsync(ct);
+        var saved = await SaveAsync(Definition(), ct);
+        var (service, ledger) = Open();
+        var request = Sweep(saved.Definition, [70, 95], [0.25, 0.5]);
+
+        var measured = await service.SweepAsync(Tenant, Company, saved.DefinitionId,
+            request with { Backtest = request.Backtest! with { BenchmarkSymbol = "SPY" } }, ct);
+        var malformed = await service.SweepAsync(Tenant, Company, saved.DefinitionId,
+            request with { Backtest = request.Backtest! with { BenchmarkSymbol = "../ESCAPE" } }, ct);
+
+        measured!.Runs.Should().HaveCount(4).And.OnlyContain(run => run.Summary != null);
+        var kept = await service.GetExperimentAsync(Tenant, Company, saved.DefinitionId, measured.ExperimentId!, ct);
+        kept!.Assumptions.BenchmarkSymbol.Should().BeNull("a sweep reports no benchmark, so its kept assumptions name none");
+        malformed!.Error.Should().Contain("benchmark");
+        malformed.Runs.Should().BeNull();
+        malformed.ExperimentId.Should().BeNull();
+        (await ledger.CountOtherTrialsAsync(Tenant, Company, saved.DefinitionId, new HashSet<string>(StringComparer.Ordinal), ct))
+            .Should().Be(4, "only the sweep that ran counted its combinations");
+    }
+
+    [Fact]
     public async Task KeptSweep_ReloadsByteForByte()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));

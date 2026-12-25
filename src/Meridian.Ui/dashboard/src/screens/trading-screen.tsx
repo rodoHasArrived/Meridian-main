@@ -13,6 +13,7 @@ import { cancelAllDisabledReason } from "./trading-screen.cancel-preview";
 import { PaperReconciliationPanel } from "./trading-screen.paper-reconciliation";
 import { PaperSessionTcaPanel } from "./trading-screen.paper-session-tca";
 import { WalkForwardEvidencePanel } from "./trading-screen.walk-forward-evidence-panel";
+import { CrossEngineReproductionPanel } from "./trading-screen.cross-engine-reproduction-panel";
 import { MarkFreshnessCell } from "@/components/meridian/mark-freshness-cell";
 import { RecordIdentitySpine, useRecordWorkspaceContext } from "@/components/meridian/record-identity-spine";
 import { Link, useLocation } from "react-router-dom";
@@ -1767,6 +1768,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
                   onAcknowledge={promotionGate.acknowledgeDisclosure}
                   disabledReason={promotionGate.busy ? "Wait for the running promotion command." : null}
                 />
+                <CrossEngineReproductionPanel evaluation={promotionGate.evaluation} />
                 <WalkForwardEvidencePanel
                   evaluation={promotionGate.evaluation}
                   reevaluate={promotionGate.evaluateGateChecks}

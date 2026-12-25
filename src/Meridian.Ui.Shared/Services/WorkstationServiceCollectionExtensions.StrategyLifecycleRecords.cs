@@ -38,6 +38,10 @@ public static partial class WorkstationServiceCollectionExtensions
                 sp.GetService<TimeProvider>());
         });
 
+        // Cross-engine reconciliations linked to runs. The promotion review shows the latest as a
+        // reproduction badge; no gate, approval or order admission reads it.
+        services.TryAddSingleton<ICrossEngineReproductionStore>(sp => new JsonlCrossEngineReproductionStore(ResolveConfigDataRoot(sp)));
+
         // Retained deployment drafts. A draft approves, starts and reserves nothing; the promotion
         // service reads a cited draft through IDeploymentDraftPromotionEvidence. The gate is
         // resolved when a draft is read, so neither service is constructed from the other.

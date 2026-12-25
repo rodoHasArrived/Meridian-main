@@ -915,6 +915,8 @@ export interface PromotionEvaluationResult {
   coolingOff?: PromotionCoolingOffStatus | null;
   /** The investment theses the run was researched under, with their trial counts. Never a gate. */
   theses?: PromotionThesisLink[] | null;
+  /** Whether the run reproduces in another engine; evidence only, never a gate. */
+  crossEngineReproduction?: import("./promotion-cross-engine.types").PromotionCrossEngineReproduction | null;
 }
 
 /** TimeSpan values serialize as .NET "d.hh:mm:ss" strings. */

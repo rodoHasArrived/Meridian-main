@@ -46,10 +46,14 @@ public sealed class StrategyBuilderScanService(StrategyBuilderBacktestService ba
         if (!Enum.IsDefined(request.Objective))
             return new StrategyBuilderUniverseScanResponse(NotRunnable, request.Objective, Error: "Unknown objective.");
 
-        var backtest = request.Backtest;
-        var validation = await backtests.ValidateAsync(definition, backtest.To, ct).ConfigureAwait(false);
+        var validation = await backtests.ValidateAsync(definition, request.Backtest.To, ct).ConfigureAwait(false);
         if (!validation.IsRunnable)
             return new StrategyBuilderUniverseScanResponse(validation, request.Objective, Error: "The definition has errors and cannot be run.");
+        // A scan row reports no benchmark figure, so no candidate's run measures one.
+        var (studied, benchmarkError) = StrategyBuilderBacktestService.ForStudy(request.Backtest);
+        if (benchmarkError is not null)
+            return new StrategyBuilderUniverseScanResponse(validation, request.Objective, Error: benchmarkError);
+        var backtest = studied!;
 
         var (candidates, error) = await CandidatesAsync(definition, request.Universe, backtest.From, backtest.To, ct).ConfigureAwait(false);
         if (error is not null)

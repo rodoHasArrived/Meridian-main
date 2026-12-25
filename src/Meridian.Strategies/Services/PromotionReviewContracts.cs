@@ -161,6 +161,13 @@ public sealed record PromotionEvaluationResult(
     /// </summary>
     public IReadOnlyList<PromotionThesisLink> Theses { get; init; } = [];
 
+    /// <summary>
+    /// Whether the run's behaviour was reproduced in another engine: the latest retained
+    /// cross-engine reconciliation of the run, or <see cref="CrossEngineReproductionStatuses.NotChecked"/>.
+    /// Evidence only; no gate reads it. Null only on results that are not evaluations (not found, not ready).
+    /// </summary>
+    public PromotionCrossEngineReproduction? CrossEngineReproduction { get; init; }
+
     public static PromotionEvaluationResult NotFound(string runId) => new(
         RunId: runId, StrategyId: null, StrategyName: null,
         SourceMode: null, TargetMode: null, IsEligible: false,
@@ -246,3 +253,90 @@ public sealed record PromotionThesisLink(
     int BacktestsOfCandidateVersions,
     int OtherBacktestsOfCandidateStrategies,
     string TrialStatement);
+
+/// <summary>The states of a run's cross-engine reproduction badge.</summary>
+public static class CrossEngineReproductionStatuses
+{
+    /// <summary>The latest reconciliation agreed within its tolerances under the same declared assumptions.</summary>
+    public const string Reproduces = "Reproduces";
+
+    /// <summary>The latest reconciliation found differences, or an engine run did not complete.</summary>
+    public const string Differs = "Differs";
+
+    /// <summary>No reconciliation of the run is retained (or none could be read).</summary>
+    public const string NotChecked = "NotChecked";
+}
+
+/// <summary>
+/// The promotion review's reading of the run's latest retained cross-engine reconciliation. Shown
+/// for the reviewer; no gate, approval or order admission reads it.
+/// </summary>
+/// <param name="Status">One of <see cref="CrossEngineReproductionStatuses"/>.</param>
+/// <param name="Statement">The badge in words, for example "Reproduces in NautilusTrader backtest engine within tolerance".</param>
+/// <param name="Engine">Operator-facing name of the compared engine; null when not checked.</param>
+/// <param name="EngineIdentity">The compared engine's component and version; null when not checked.</param>
+/// <param name="RecordId">The reconciliation record read; null when not checked.</param>
+/// <param name="RecordedAt">When it was retained; null when not checked.</param>
+/// <param name="DifferenceCount">Every difference the reconciliation found.</param>
+/// <param name="Differences">The retained differences, unexplained ones first.</param>
+/// <param name="ScenarioId">The engine scenario it was reconciled on, when one was used.</param>
+/// <param name="SyntheticScenario">True when that scenario's bars were generated rather than observed.</param>
+public sealed record PromotionCrossEngineReproduction(
+    string Status,
+    string Statement,
+    string? Engine = null,
+    string? EngineIdentity = null,
+    string? RecordId = null,
+    DateTimeOffset? RecordedAt = null,
+    int DifferenceCount = 0,
+    IReadOnlyList<CrossEngineNamedDifference>? Differences = null,
+    string? ScenarioId = null,
+    bool? SyntheticScenario = null)
+{
+    /// <summary>Most differences the statement names; the rest are counted.</summary>
+    public const int MaxNamedDifferences = 3;
+
+    /// <summary>No reconciliation of the run is retained.</summary>
+    public static PromotionCrossEngineReproduction NotChecked(string? detail = null) => new(
+        CrossEngineReproductionStatuses.NotChecked,
+        detail is null ? "Not checked: no cross-engine reconciliation is retained for this run." : $"Not checked: {detail}");
+
+    /// <summary>The badge for <paramref name="record"/>.</summary>
+    public static PromotionCrossEngineReproduction From(StrategyRunCrossEngineReproduction record)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        var engine = record.ComparedEngineName;
+        var scenario = record.ScenarioId is { Length: > 0 } id
+            ? record.SyntheticScenario == true ? $" on synthetic scenario {id}" : $" on scenario {id}"
+            : string.Empty;
+        string status, statement;
+        if (record.Agrees)
+        {
+            status = CrossEngineReproductionStatuses.Reproduces;
+            statement = $"Reproduces in {engine} within tolerance{scenario}.";
+        }
+        else
+        {
+            status = CrossEngineReproductionStatuses.Differs;
+            var named = new List<string>();
+            if (!record.BothCompleted)
+                named.Add($"the {engine} run did not complete");
+            named.AddRange(record.Differences
+                .Take(MaxNamedDifferences)
+                .Select(static difference => difference.Category == "AssumptionMismatch"
+                    ? $"assumption {difference.Subject}"
+                    : $"{difference.Category} {difference.Subject}"
+                      + (difference.AttributedTo is { } key ? $" (explained by {key})" : string.Empty)));
+            var rest = record.DifferenceCount - Math.Min(record.DifferenceCount, Math.Min(MaxNamedDifferences, record.Differences.Count));
+            if (rest > 0)
+                named.Add($"{rest} more");
+            if (named.Count == 0)
+                named.Add("no difference was recorded, but the engines did not agree");
+            statement = $"Differs from {engine}{scenario}: {string.Join("; ", named)}.";
+        }
+
+        return new PromotionCrossEngineReproduction(
+            status, statement, engine, record.ComparedEngine, record.RecordId, record.RecordedAt,
+            record.DifferenceCount, record.Differences, record.ScenarioId, record.SyntheticScenario);
+    }
+}

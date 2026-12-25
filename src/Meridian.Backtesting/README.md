@@ -101,7 +101,16 @@ metrics, the serialized request and the realism descriptor unchanged. A named be
 `ExecutionRealismDescriptor.BenchmarkSymbol`, so two runs that differ only in benchmark have
 different run identities. Backtest Studio passes
 `BacktestStudioRunRequest.BenchmarkSymbol` to the native engine when the native request has no
-benchmark of its own.
+benchmark of its own. The Strategy Builder backtest (`StrategyBuilderBacktestRequest.BenchmarkSymbol`,
+both the in-memory and the counted trial route) passes a validated symbol to the engine and returns
+`StrategyBuilderBacktestResponse.Benchmark`; its rules-off baseline is run without one, and the trial
+key ignores it, since a benchmark changes no fill or trade. No study, scan or evidence record reports a
+benchmark, so each one refuses a malformed benchmark with the single backtest's message and otherwise
+removes it before running (`StrategyBuilderBacktestService.ForStudy`): none of their runs reads the
+benchmark's bars, and a kept sweep's assumptions name none. The source comparison returns each source
+run's equity curve (`StrategyBuilderProviderRun.Equity`, at most
+`StrategyBuilderResearchService.MaxProviderEquityPoints`, sampled evenly) and, on each one-sided trade,
+both sources' closes for that day (`StrategyBuilderProviderEntryDifference.Closes`).
 
 `MarketImpactFillModel` leaves an order working on a zero-volume bar (no traded liquidity) and caps
 square-root impact at `MaxImpactFraction` (50%), so a thin bar can no longer drive a sell fill price

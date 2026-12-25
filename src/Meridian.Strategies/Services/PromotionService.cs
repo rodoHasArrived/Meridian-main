@@ -37,6 +37,7 @@ public sealed partial class PromotionService
     private readonly PromotionCoolingOffOptions? _coolingOff;
     private readonly InvestmentThesisService? _theses;
     private readonly IStrategyRetirementStore? _retirements;
+    private readonly ICrossEngineReproductionStore? _crossEngineReproductions;
 
     /// <param name="coolingOff">
     /// The wait between the last change of a strategy and a live approval of it. Hosts register it
@@ -46,6 +47,10 @@ public sealed partial class PromotionService
     /// <param name="retirements">
     /// Retained retirement post-mortems. A run with one is retired and is not promoted further;
     /// null, as in a direct construction, reads no retirements.
+    /// </param>
+    /// <param name="crossEngineReproductions">
+    /// Retained cross-engine reconciliations of runs, shown on the evaluation. Never a gate; null,
+    /// as in a direct construction, reads none and shows the run as not checked.
     /// </param>
     public PromotionService(
         IStrategyRepository repository,
@@ -64,7 +69,8 @@ public sealed partial class PromotionService
         IWalkForwardReportStore? walkForwardReports = null,
         PromotionCoolingOffOptions? coolingOff = null,
         InvestmentThesisService? theses = null,
-        IStrategyRetirementStore? retirements = null)
+        IStrategyRetirementStore? retirements = null,
+        ICrossEngineReproductionStore? crossEngineReproductions = null)
     {
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _promoter = promoter ?? throw new ArgumentNullException(nameof(promoter));
@@ -83,6 +89,7 @@ public sealed partial class PromotionService
         _coolingOff = coolingOff?.EnsureValid();
         _theses = theses;
         _retirements = retirements;
+        _crossEngineReproductions = crossEngineReproductions;
     }
 
     /// <summary>
@@ -310,6 +317,7 @@ public sealed partial class PromotionService
         if (await ReadRetirementBlockerAsync(run, ct).ConfigureAwait(false) is { } retired)
             approvalBlockers = [.. approvalBlockers, new PromotionApprovalBlocker(PromotionApprovalBlockerCodes.RunRetired, retired)];
         var theses = await ReadThesesAsync(run, scope, ct).ConfigureAwait(false);
+        var crossEngine = await ReadCrossEngineReproductionAsync(run, ct).ConfigureAwait(false);
 
         _logger.LogInformation(
             "Promotion evaluation for run {RunId}: eligible={Eligible}, target={Target}, sharpe={Sharpe:F3}",
@@ -342,7 +350,8 @@ public sealed partial class PromotionService
             CitableEvidenceReferences = citableEvidence,
             ApprovalBlockers = approvalBlockers,
             CoolingOff = coolingOff,
-            Theses = theses
+            Theses = theses,
+            CrossEngineReproduction = crossEngine
         };
     }
 

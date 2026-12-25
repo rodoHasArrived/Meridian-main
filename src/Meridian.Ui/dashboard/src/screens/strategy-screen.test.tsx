@@ -1185,6 +1185,30 @@ describe("StrategyScreen", () => {
     })).toBeInTheDocument();
   });
 
+  it("shows whether the run reproduces in another engine beside the review, without gating it", async () => {
+    vi.spyOn(api, "evaluatePromotion").mockResolvedValue(eligiblePromotionEvaluation({
+      crossEngineReproduction: {
+        status: "Differs",
+        statement: "Differs from NautilusTrader backtest engine: FillPrice order at bar 2 (sell).",
+        engine: "NautilusTrader backtest engine",
+        recordedAt: "2026-12-01T12:00:00Z",
+        differenceCount: 1,
+        differences: [{ category: "FillPrice", subject: "order at bar 2 (sell)", left: "102.4", right: "101.7", attributedTo: null }]
+      }
+    }));
+
+    const user = userEvent.setup();
+    renderWithRouter(<StrategyScreen data={twoRuns} />);
+    await user.click(screen.getByRole("checkbox", { name: "Select Index Momentum for compare and diff" }));
+    await user.click(screen.getByRole("button", { name: /promote to paper/i }));
+
+    const badge = await screen.findByRole("region", { name: "Cross-engine reproduction" });
+    expect(badge).toHaveTextContent("Differs from NautilusTrader backtest engine");
+    expect(badge).toHaveTextContent("FillPrice: order at bar 2 (sell) (102.4 against 101.7)");
+    expect(badge).toHaveTextContent("Evidence only: it does not gate this promotion.");
+    expect(screen.getAllByRole("checkbox", { name: /^Confirm / }).length).toBeGreaterThan(0);
+  });
+
   it("keeps governed promotion review visible and locked while approval is pending", async () => {
     vi.spyOn(api, "evaluatePromotion").mockResolvedValue(eligiblePromotionEvaluation());
     const pendingDecision = createDeferred<Awaited<ReturnType<typeof api.approvePromotion>>>();

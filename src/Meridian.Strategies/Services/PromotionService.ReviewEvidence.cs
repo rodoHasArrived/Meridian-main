@@ -129,6 +129,38 @@ public sealed partial class PromotionService
     }
 
     /// <summary>
+    /// The badge for the latest retained cross-engine reconciliation of <paramref name="run"/>.
+    /// Evidence only: it changes no eligibility, blocker or decision, and a store that cannot be
+    /// read shows the run as not checked rather than failing the evaluation.
+    /// </summary>
+    private async Task<PromotionCrossEngineReproduction> ReadCrossEngineReproductionAsync(StrategyRunEntry run, CancellationToken ct)
+    {
+        if (_crossEngineReproductions is null)
+            return PromotionCrossEngineReproduction.NotChecked();
+
+        try
+        {
+            var load = await _crossEngineReproductions.LoadAsync(ct).ConfigureAwait(false);
+            var latest = load.Records
+                .Where(record => string.Equals(record.RunId, run.RunId, StringComparison.Ordinal))
+                .OrderBy(static record => record.RecordedAt)
+                .LastOrDefault();
+            if (latest is not null)
+                return PromotionCrossEngineReproduction.From(latest);
+
+            return load.UnreadableLines > 0
+                ? PromotionCrossEngineReproduction.NotChecked(
+                    $"no readable cross-engine reconciliation is retained for this run ({load.UnreadableLines} retained line(s) could not be read).")
+                : PromotionCrossEngineReproduction.NotChecked();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Cross-engine reconciliations for run {RunId} could not be read for its promotion review.", run.RunId);
+            return PromotionCrossEngineReproduction.NotChecked("the retained cross-engine reconciliations could not be read.");
+        }
+    }
+
+    /// <summary>
     /// Builds the envelope recorded with an approval: the test windows of the research run's
     /// retained walk-forward report when it resolves and every window retained its detail,
     /// otherwise the research backtest itself, flagged in-sample. When the research retained only

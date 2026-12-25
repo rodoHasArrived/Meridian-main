@@ -88,6 +88,10 @@ public sealed class StrategyBuilderTrialService(
             return null;
 
         // A request the sweep will refuse is passed straight through for its own error text.
+        if (StrategyBuilderBacktestService.ForStudy(request.Backtest) is not { Error: null } studied)
+            return await research.SweepAsync(request, ct).ConfigureAwait(false);
+        // The sweep measures no benchmark, so the experiment kept for it names none either.
+        request = request with { Backtest = studied.Request };
         if (StrategyBuilderResearchService.VariantRequests(request) is not { } variants)
             return await research.SweepAsync(request, ct).ConfigureAwait(false);
 

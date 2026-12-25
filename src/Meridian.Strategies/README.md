@@ -582,6 +582,17 @@ no lifecycle "retired" state, so lifecycle start/resume do not read the post-mor
 approval is not yet a segregation-of-duties `SensitiveAction` in
 `src/Meridian.Audit/Compliance/ComplianceServices.cs`: adding it would require a second approver and
 block solo operation, so the cooling-off stands in for it.
+
+`PromotionEvaluationResult.CrossEngineReproduction` is a reproduction badge read from the latest
+`StrategyRunCrossEngineReproduction` retained for the run in `strategies/cross-engine/reproductions.jsonl`
+(`JsonlCrossEngineReproductionStore`): `Reproduces` (the reconciliation agreed within its tolerances
+under the same declared assumptions), `Differs` (named differences, unexplained ones first, or an engine
+run that did not complete) or `NotChecked` (nothing retained, or the store could not be read). It is
+evidence only: no eligibility, blocker, readiness gate or decision reads it. A record links a
+`CrossEngineReconciliation` to a run id through `CrossEngineReproductionRecords.Create`/`RetainAsync`
+in `Meridian.Backtesting.Interop`, which copy the price and cash tolerances `CrossEngineReconciler.Reconcile`
+recorded on the reconciliation rather than taking them from the caller; nothing in the host writes one yet, because the interop check runs
+synthetic scenarios rather than a strategy run, so every run reads `NotChecked` until a producer exists.
 Reconciliation also projects Security Master accounting inputs for Operations Continuity: fixed
 coupon accruals, expected journal previews, and factor-schedule principal paydowns are generated
 from resolved Security Master economic definitions before ledger/reconciliation gate posture is

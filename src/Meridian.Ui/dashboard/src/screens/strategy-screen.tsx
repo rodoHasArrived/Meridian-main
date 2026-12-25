@@ -6,6 +6,7 @@ import { CompareToggle } from "@/components/charts/SelectionCompare";
 import { Sparkline } from "@/components/charts/Sparkline";
 import { RunReviewSourceList, useRunComparisonNavigation, useRunReviewNavigation } from "./strategy-screen.review-sources";
 import { PromotionReviewBlockers, PromotionReviewForm } from "./strategy-screen.promotion-review-form";
+import { CrossEngineReproductionPanel } from "./trading-screen.cross-engine-reproduction-panel";
 import { StrategyRunParityPanel } from "./strategy-screen.parity";
 import { StrategyRunResearchComparisonPanel } from "./strategy-screen.research-comparison";
 import { StrategyRunMonitoringPanel } from "./strategy-screen.run-monitoring";
@@ -714,6 +715,7 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
                   )}
                 </div>
               )}
+              {vm.promotionPanel.evaluation ? <CrossEngineReproductionPanel evaluation={vm.promotionEval} /> : null}
               <PromotionReviewBlockers blockers={vm.promotionPanel.reviewBlockers} />
               {vm.promotionPanel.approval && (
                 <div className="space-y-2">

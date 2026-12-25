@@ -59,7 +59,8 @@ public sealed partial class StrategyBuilderResearchService(StrategyBuilderBackte
         if (request.PriorTrials is < 0 or > MaxPriorTrials)
             return new StrategyBuilderSweepResponse(validation, request.Objective, Error: $"Earlier runs must be between 0 and {MaxPriorTrials}.");
 
-        var (frozen, storedDividends) = await backtests.FreezeStoredDividendsAsync(request.Backtest, ct).ConfigureAwait(false);
+        // No sweep result reports a benchmark, so no combination's run measures one.
+        var (frozen, storedDividends) = await backtests.FreezeStoredDividendsAsync(request.Backtest with { BenchmarkSymbol = null }, ct).ConfigureAwait(false);
         var runs = await RunGridAsync(
             frozen, grid, request.Objective, StrategyBuilderBacktestService.ShareStoredBars(frozen), ct).ConfigureAwait(false);
         var best = Best(runs);
@@ -281,7 +282,8 @@ public sealed partial class StrategyBuilderResearchService(StrategyBuilderBackte
         if (error is not null)
             return new StrategyBuilderWalkForwardResponse(validation, request.Objective, Error: error);
 
-        var backtest = request.Backtest!;
+        // No walk-forward result reports a benchmark, so no training or test run measures one.
+        var backtest = request.Backtest! with { BenchmarkSymbol = null };
         var (grid, gridError) = BuildGrid(backtest.Definition!, request.Parameters);
         if (gridError is not null)
             return new StrategyBuilderWalkForwardResponse(validation, request.Objective, Error: gridError);
@@ -411,7 +413,8 @@ public sealed partial class StrategyBuilderResearchService(StrategyBuilderBackte
         if (levels.Any(level => level is < 0m or > 1_000m))
             return new StrategyBuilderCostSensitivityResponse(validation, Error: "Slippage must be between 0 and 1000 basis points.");
 
-        var (backtest, storedDividends) = await backtests.FreezeStoredDividendsAsync(request.Backtest!, ct).ConfigureAwait(false);
+        // No cost level reports a benchmark, so none of their runs measures one.
+        var (backtest, storedDividends) = await backtests.FreezeStoredDividendsAsync(request.Backtest! with { BenchmarkSymbol = null }, ct).ConfigureAwait(false);
         var runs = new StrategyBuilderCostRun[levels.Length];
         var studyInputs = StrategyBuilderBacktestService.ShareStoredBars(backtest);
         await Parallel.ForEachAsync(
@@ -467,7 +470,10 @@ public sealed partial class StrategyBuilderResearchService(StrategyBuilderBackte
             return (new StrategyBuilderValidation(false, []), "Unknown objective.");
 
         var validation = await backtests.ValidateAsync(backtest.Definition, backtest.To, ct).ConfigureAwait(false);
-        return (validation, validation.IsRunnable ? null : "The definition has errors and cannot be run.");
+        if (!validation.IsRunnable)
+            return (validation, "The definition has errors and cannot be run.");
+        // Checked as a single run checks it; each study then removes the benchmark before it runs.
+        return (validation, StrategyBuilderBacktestService.BenchmarkError(backtest.BenchmarkSymbol));
     }
 
     /// <summary>

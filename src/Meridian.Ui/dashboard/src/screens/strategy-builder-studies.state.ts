@@ -27,7 +27,7 @@ import type {
 } from "@/types";
 import { STUDY_SETTINGS_INVALID } from "@/screens/strategy-builder-screen.copy";
 import type { StrategyBuilderState } from "@/screens/strategy-builder-screen.state";
-import { describeBuilderError } from "@/screens/strategy-builder-screen.view-model";
+import { describeBuilderError, studyBacktestForm } from "@/screens/strategy-builder-screen.view-model";
 import { useStrategyBuilderTrialCount } from "@/screens/strategy-builder-trial-count";
 import {
   buildCombinationRequest,
@@ -131,8 +131,11 @@ export function useStrategyBuilderStudies(builder: BuilderSeam) {
     [definition, ownCapital, saved, sleeveDrafts]
   );
 
-  /** The backtest settings these studies reuse: window, cash, costs and corporate actions. */
-  const settingsKey = useMemo(() => JSON.stringify(backtestForm), [backtestForm]);
+  /**
+   * The backtest settings these studies reuse: window, cash, costs and corporate actions. The
+   * benchmark is not one of them, so changing it alone leaves every study result current.
+   */
+  const settingsKey = useMemo(() => JSON.stringify(studyBacktestForm(backtestForm)), [backtestForm]);
   const walkInputs = JSON.stringify([settingsKey, rangeDrafts, walkForwardForm, walkForwardObjective]);
   /** A source comparison is stale once the sources, tolerance or settings change. */
   const providerInputs = JSON.stringify([sourceText, toleranceText.trim(), settingsKey]);

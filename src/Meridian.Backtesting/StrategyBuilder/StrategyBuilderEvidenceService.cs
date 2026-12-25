@@ -172,8 +172,11 @@ public sealed class StrategyBuilderEvidenceService(
         if (await store.CountEvidenceAsync(tenantId, companyId, definitionId, ct).ConfigureAwait(false) >= StrategyBuilderEvidenceStore.MaxEvidencePerDefinition)
             return LimitReached();
 
-        var assumptions = request.Backtest;
-        var backtest = assumptions with { Definition = saved.Definition };
+        // A record keeps no benchmark figure, so neither its assumptions nor its runs name one.
+        var (assumptions, benchmarkError) = StrategyBuilderBacktestService.ForStudy(request.Backtest);
+        if (benchmarkError is not null)
+            return Refused(benchmarkError);
+        var backtest = assumptions! with { Definition = saved.Definition };
         var recordedAt = _clock.GetUtcNow();
         var record = new StrategyBuilderEvidenceRecord(
             StrategyBuilderEvidenceStore.NewId(recordedAt),

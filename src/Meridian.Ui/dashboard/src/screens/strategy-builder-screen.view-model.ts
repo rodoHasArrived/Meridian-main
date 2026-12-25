@@ -899,6 +899,8 @@ export interface BacktestForm {
   regimeSeries: string;
   /** Sealed research working set the run must read; blank reads the live data root. */
   workingSetId: string;
+  /** Symbol to measure the run against (SPY, for example); blank measures no benchmark. */
+  benchmarkSymbol: string;
 }
 
 export const CORPORATE_ACTION_OPTIONS: ReadonlyArray<{ value: StrategyBuilderCorporateActionSource; label: string; hint: string }> = [
@@ -950,8 +952,19 @@ export function createBacktestForm(): BacktestForm {
     requireSecurityMaster: false,
     useStoredDividends: true,
     regimeSeries: "",
-    workingSetId: ""
+    workingSetId: "",
+    benchmarkSymbol: ""
   };
+}
+
+/**
+ * The settings a study, scan, discovery check or evidence record runs on: the backtest's, without
+ * the benchmark. None of them reports a benchmark figure (the service removes the field from them
+ * too), so sending it would only read the benchmark's bars again on every run, and changing it
+ * alone leaves their results current.
+ */
+export function studyBacktestForm(form: BacktestForm): BacktestForm {
+  return { ...form, benchmarkSymbol: "" };
 }
 
 export type BacktestRequestResult =
@@ -959,6 +972,8 @@ export type BacktestRequestResult =
   | { ok: false; errors: Record<string, string> };
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+/** Mirrors the service's benchmark check: a stored-history symbol. */
+const BENCHMARK_SYMBOL = /^[A-Z][A-Z0-9.-]{0,31}$/;
 
 export function isRealDate(value: string): boolean {
   if (!ISO_DATE.test(value)) return false;
@@ -1028,6 +1043,12 @@ export function buildBacktestRequest(definition: StrategyDefinition, form: Backt
     errors.workingSetId = "Choose a working set from the list, or the live data root.";
   }
 
+  // The same shape the service accepts; it re-checks the symbol and reports a benchmark it cannot read.
+  const benchmarkSymbol = (form.benchmarkSymbol ?? "").trim().toUpperCase();
+  if (benchmarkSymbol && (!BENCHMARK_SYMBOL.test(benchmarkSymbol) || benchmarkSymbol.includes(".."))) {
+    errors.benchmarkSymbol = "Enter a symbol of letters, digits, '.' or '-', starting with a letter (at most 32).";
+  }
+
   if (Object.keys(errors).length > 0) return { ok: false, errors };
   return {
     ok: true,
@@ -1045,7 +1066,8 @@ export function buildBacktestRequest(definition: StrategyDefinition, form: Backt
       ...(form.requireSecurityMaster ? { requireSecurityMaster: true } : {}),
       ...(cashEvents.length > 0 ? { cashEvents } : {}),
       ...(regimeSeries ? { regimeSeries } : {}),
-      ...(workingSetId ? { workingSetId } : {})
+      ...(workingSetId ? { workingSetId } : {}),
+      ...(benchmarkSymbol ? { benchmarkSymbol } : {})
     }
   };
 }
