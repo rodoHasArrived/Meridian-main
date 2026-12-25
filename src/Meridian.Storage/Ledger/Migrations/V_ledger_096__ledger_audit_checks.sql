@@ -1,8 +1,8 @@
 -- Migration: ledger / ledger_audit_checks
 -- Append-only: never rename or renumber applied migrations.
 -- The migration runner owns the transaction.
--- Results of full ledger audit checks. The latest result decides whether posting is blocked, so a
--- result is never changed or removed: a later passing check supersedes a failed one.
+-- Results of full ledger audit checks. The check that started last decides whether posting is
+-- blocked, so a result is never changed or removed: a later passing check supersedes a failed one.
 create table if not exists __SCHEMA__.ledger_audit_checks (
     check_id bigint generated always as identity primary key,
     trigger_kind text not null check (trigger_kind in ('Scheduled', 'NewJournals', 'OnDemand', 'PeriodChange')),
@@ -18,8 +18,11 @@ create table if not exists __SCHEMA__.ledger_audit_checks (
     check (not succeeded or (failure_kind is null and failed_sequence is null))
 );
 
+create index if not exists ix_ledger_audit_checks_latest
+    on __SCHEMA__.ledger_audit_checks (started_at_utc desc, check_id desc);
+
 comment on table __SCHEMA__.ledger_audit_checks is
-    'Append-only results of full ledger audit checks; the latest one decides whether posting is blocked.';
+    'Append-only results of full ledger audit checks; the check that started last decides whether posting is blocked.';
 
 create or replace function __SCHEMA__.refuse_ledger_audit_check_rewrite() returns trigger language plpgsql as $$
 begin

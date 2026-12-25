@@ -18,13 +18,14 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerAuditCheckStore
     public async Task<LedgerAuditCheckResult> RunLedgerAuditCheckAsync(
         LedgerAuditCheckTrigger trigger, string? requestedBy, CancellationToken ct = default)
     {
-        var startedAt = DateTimeOffset.UtcNow;
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        DateTimeOffset startedAt;
         LedgerValidationException failure;
         // One snapshot sees the head, the chain and the ledger at the same moment, so the head needs
         // no lock and postings do not wait for the scan. The scan has no time limit of its own.
         await using (var transaction = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct).ConfigureAwait(false))
         {
+            startedAt = await ReadTransactionStartAsync(connection, transaction, ct).ConfigureAwait(false);
             try
             {
                 var head = await VerifyLedgerAuditAsync(connection, transaction, lockHead: false, commandTimeoutSeconds: 0, ct).ConfigureAwait(false);
@@ -109,7 +110,7 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerAuditCheckStore
     private async Task<LedgerAuditHead> VerifyLedgerAuditForPeriodChangeAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, string? requestedBy, CancellationToken ct)
     {
-        var startedAt = DateTimeOffset.UtcNow;
+        var startedAt = await ReadTransactionStartAsync(connection, transaction, ct).ConfigureAwait(false);
         try
         {
             var head = await LockAndVerifyLedgerAuditAsync(connection, transaction, ct).ConfigureAwait(false);
@@ -123,6 +124,18 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerAuditCheckStore
             await RetainFailedAuditCheckAsync(connection, LedgerAuditCheckTrigger.PeriodChange, requestedBy, startedAt, ex).ConfigureAwait(false);
             throw;
         }
+    }
+
+    // Results are ordered by this time, so it comes from the database clock that every host shares.
+    private static async Task<DateTimeOffset> ReadTransactionStartAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, CancellationToken ct)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "select transaction_timestamp();";
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        await reader.ReadAsync(ct).ConfigureAwait(false);
+        return reader.GetFieldValue<DateTimeOffset>(0);
     }
 
     // A chain written under hashing rules this build does not implement could not be checked, which
@@ -175,9 +188,14 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerAuditCheckStore
     private async Task<LedgerAuditCheckResult?> ReadLatestAuditCheckAsync(
         NpgsqlConnection connection, NpgsqlTransaction? transaction, CancellationToken ct)
     {
+        // The check that started last saw the newest ledger. A slower one that started before a break
+        // can pass after the break was reported, and must not unblock posting.
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = $"select {AuditCheckColumns} from {Qualified("ledger_audit_checks")} order by check_id desc limit 1;";
+        command.CommandText = $"""
+            select {AuditCheckColumns} from {Qualified("ledger_audit_checks")}
+            order by started_at_utc desc, check_id desc limit 1;
+            """;
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         return await reader.ReadAsync(ct).ConfigureAwait(false) ? ReadAuditCheck(reader) : null;
     }

@@ -14,6 +14,7 @@ Use `Meridian.Storage.Ledger.LedgerJournalStoreOptions`:
 | `SchemaName` | `ledger` | Schema that owns journal and period tables. |
 | `EnablePeriodLocking` | `true` | Adds `FOR UPDATE` when period records are saved inside serializable transactions. A hard close is refused when it is `false`. |
 | `ChartEnforcement` | `Report` | What an append does with a line whose account neither the book's configured chart nor the standard posting chart knows: `Report` logs and accepts it, `Enforce` refuses the journal, `Off` skips the check. |
+| `PostingAuditCheck` | `WholeLedger` | How much of the audit chain each posting checks. `WholeLedger` checks all of it; `NewestLink` checks the newest event and relies on full checks. See [Ledger audit checks](#ledger-audit-checks). No environment variable sets it yet. |
 
 Production composition also recognizes these environment variables:
 
@@ -65,6 +66,7 @@ all of them.
 | `018`–`022`, `038` | Tenancy | Fund-profile ownership registry, tenant partition columns and read indexes (SEC-005); `038` re-runs audit-safe tenant attribution on every start |
 | `030`, `031`, `083` | Database-level journal integrity | See [Database-enforced journal integrity](#database-enforced-journal-integrity) |
 | `032`, `036` | Audit chains | Hash-chained accounting-configuration audit (`032`) and a separate ledger-event audit chain (`036`) |
+| `096` | Audit check results | Append-only `ledger_audit_checks`, one row for each retained full check of the ledger-event audit chain |
 | `024`, `027`, `028`, `033`–`037`, `039`–`043`, `050`–`053`, `085`, `086` | Canonical lots | Average-cost relief; atomic journal-and-lot posting; wash-sale activation; face terms; open-lot acquisition, backfill and basis adjustment; proceeds allocation; amortization and its reversal; current-basis disposal; successor lots; return of capital; current factor and factor paydown; case-insensitive and security-ID account keys and re-keying |
 | `054`, `089` | Private capital | Commitment authority, immutable call and posting receipts; commitment approval review |
 | `055`, `071` | Income and fees | Bond coupon recognition receipts; fee economic identity, so a pending execution fee and an approved reconciliation correction cannot both book one fee |
@@ -125,6 +127,30 @@ Basis-aware books use `Primary`, `Gaap`, `Cash`, `Tax`, or `Statutory` as the co
 basis. Existing books migrate as `Primary` with the `legacy-v1` policy. New books are unique by
 fund profile, fund-structure node, and basis, so a fund node can carry parallel books for different
 accounting policies without reclassifying historical primary evidence.
+
+### Ledger audit checks
+
+A full check compares every journal and period change with the ledger-event audit chain. It finds rows
+that were edited directly in the database. `ILedgerAuditCheckStore.RunLedgerAuditCheckAsync` runs one
+and retains the result in `ledger_audit_checks`. It reads a single snapshot, so postings continue
+while it runs.
+
+| When | What is checked |
+| --- | --- |
+| A posting, with `PostingAuditCheck = WholeLedger` (default) | The whole ledger |
+| A posting, with `PostingAuditCheck = NewestLink` | The newest audit event, the chain head, and that the latest full check did not fail |
+| A period is created, closed, reopened or changed | The whole ledger, whatever the setting. The result is retained |
+
+With `NewestLink`, an older row edited in the database stays unnoticed until the next full check. No
+schedule runs full checks yet, so do not select `NewestLink` in a deployment unless something else
+calls `RunLedgerAuditCheckAsync`.
+
+**A failed check blocks postings made with `NewestLink`** on every host that shares the database. To
+unblock posting, investigate the difference, restore the affected rows from a trusted copy, and run a
+check that passes. A period change that passes also counts, because it makes the full check. The check
+that started last decides, so a slow check that began before the failure cannot unblock posting.
+Results cannot be updated or deleted. A check that could not run, for example because the database
+was unreachable, retains nothing and blocks nothing.
 
 ## Store Contract
 

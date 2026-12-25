@@ -49,10 +49,10 @@ public sealed partial class LedgerEventAuditPostgresTests
         // Any host sharing the database is blocked, because the result is retained.
         var blocked = () => NewestLinkStore(database).AppendAsync(Write(book, period, "blocked"), ct);
         await blocked.Should().ThrowAsync<LedgerValidationException>().WithMessage($"*Posting is blocked because full check {failed.CheckId} failed*");
-        (await store.GetByPeriodAsync(period.PeriodId, ct)).Should().HaveCount(3);
 
         await SqlAsync(database, RepairFirstJournal, ct);
         await blocked.Should().ThrowAsync<LedgerValidationException>("a repair counts only once a check has passed");
+        (await store.GetByPeriodAsync(period.PeriodId, ct)).Should().HaveCount(3);
         var passed = await store.RunLedgerAuditCheckAsync(LedgerAuditCheckTrigger.OnDemand, " controller ", ct);
         passed.Should().BeEquivalentTo(new { Succeeded = true, RequestedBy = "controller", ChainedEvents = 4L, Trigger = LedgerAuditCheckTrigger.OnDemand });
         (await store.GetLatestLedgerAuditCheckAsync(ct)).Should().Be(passed);
@@ -132,6 +132,30 @@ public sealed partial class LedgerEventAuditPostgresTests
             .WaitAsync(TimeSpan.FromSeconds(20), ct);
 
         check.Succeeded.Should().BeTrue();
+    }
+
+    [LedgerDatabaseFact]
+    public async Task ACheckThatStartedBeforeAFailure_CannotUnblockPostingByFinishingLater()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        var ct = timeout.Token;
+        await using var database = await LedgerPostgresTestDatabase.CreateAsync(ct);
+        var (book, period) = await CreatePeriodAsync(database, ct);
+        var store = NewestLinkStore(database);
+        await store.AppendAsync(Write(book, period, "first"), ct);
+        await store.AppendAsync(Write(book, period, "second"), ct);
+        await SqlAsync(database, TamperFirstJournal, ct);
+        var failed = await store.RunLedgerAuditCheckAsync(LedgerAuditCheckTrigger.Scheduled, null, ct);
+
+        // What a slow check retains when it read the ledger before the change and finishes now.
+        await SqlAsync(database, """
+            insert into {schema}.ledger_audit_checks (trigger_kind, started_at_utc, succeeded, chained_events)
+            select 'Scheduled', started_at_utc - interval '1 minute', true, 3 from {schema}.ledger_audit_checks where not succeeded
+            """, ct);
+
+        (await store.GetLatestLedgerAuditCheckAsync(ct)).Should().Be(failed);
+        var post = () => store.AppendAsync(Write(book, period, "third"), ct);
+        await post.Should().ThrowAsync<LedgerValidationException>().WithMessage("*Posting is blocked*");
     }
 
     [LedgerDatabaseFact]

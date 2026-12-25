@@ -17,10 +17,10 @@ public enum LedgerAuditCheckTrigger
 }
 
 /// <summary>The retained result of one full ledger audit check.</summary>
-/// <param name="CheckId">Order of the results. The latest one decides whether posting is blocked.</param>
+/// <param name="CheckId">Identifies the result.</param>
 /// <param name="Trigger">What started the check.</param>
 /// <param name="RequestedBy">The user who asked for it, when there was one.</param>
-/// <param name="StartedAtUtc">When the check started.</param>
+/// <param name="StartedAtUtc">When the check started, by the database clock. The result with the latest start decides whether posting is blocked.</param>
 /// <param name="CompletedAtUtc">When its result was retained.</param>
 /// <param name="Succeeded">Whether the whole ledger agreed with its audit chain.</param>
 /// <param name="ChainedEvents">Audit events that verified, up to the break when there is one.</param>
@@ -50,6 +50,6 @@ public interface ILedgerAuditCheckStore
     Task<LedgerAuditCheckResult> RunLedgerAuditCheckAsync(
         LedgerAuditCheckTrigger trigger, string? requestedBy, CancellationToken ct = default);
 
-    /// <summary>The latest retained result, or null before the first check.</summary>
+    /// <summary>The retained result of the check that started last, or null before the first check.</summary>
     Task<LedgerAuditCheckResult?> GetLatestLedgerAuditCheckAsync(CancellationToken ct = default);
 }
