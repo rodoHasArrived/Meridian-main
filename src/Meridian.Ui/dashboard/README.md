@@ -1060,9 +1060,15 @@ and the loss study share `hooks/use-addressed-study.ts`, which runs, cancels and
 address. The browser parses text and does no pricing. See the
 [operator guide](../../../docs/operators/holdings-scenario.md).
 
-Portfolio → **What could these holdings lose?** (`portfolio-risk-studies.tsx`) shows one of three studies at
-a time: the loss study, the period replay and the scenario. The `riskStudy` query key, or a link to a
+Portfolio → **What could these holdings lose?** (`portfolio-risk-studies.tsx`) shows one of four studies at
+a time: the loss study, the period replay, the scenario and trades side by side. The `riskStudy` query key, or a link to a
 study's section, says which. Hidden studies keep their inputs and send no request.
+
+Under the scenario, `portfolio-kept-scenarios.tsx` keeps a result and lists, reopens, compares and deletes kept ones
+(`/api/portfolio/scenario/records`). It clears when the account changes. `portfolio-choices.tsx` posts to
+`POST /api/portfolio/scenario/choices`; its rows live as one JSON value in the `choicesInputs` query key,
+and an address that cannot be read whole is ignored. See the
+[operator guide](../../../docs/operators/holdings-choices.md).
 
 The period replay (`portfolio-period-replay.tsx`) posts to `POST /api/portfolio/period-replay`. Inputs live
 in the `replay*` query keys. The loss study's worst days link to it, and it links to the scenario with
@@ -1075,7 +1081,8 @@ sleeve targets, holdings, prices, working orders and settled cash to
 settled cash covers and the findings to read first. The browser parses text and does no sizing.
 Empty cash is sent as unknown, never zero. Loading from the execution account copies outright
 equity rows and says what it left out. Settled cash comes only from the broker's own settled figure for
-that account and currency; otherwise the field stays empty with a reason. The panel has no submit action;
+that account and currency; otherwise the field stays empty with a reason. An account with no positions
+cannot be matched to a report. The report date stays beside the figure, with a warning when the server calls it stale. The panel has no submit action;
 editing any input clears a prepared plan.
 
 Every registered figure also has a fixed population and comparison basis (`KPI_DEFINITIONS`),

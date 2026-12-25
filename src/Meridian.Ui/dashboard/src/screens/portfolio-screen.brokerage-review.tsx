@@ -200,7 +200,7 @@ function AccountReviewPeriod({ account }: { account: BrokerageHouseholdAccount }
               {coverageStatus(performance.coverage) === "Covered" && performance.hasSufficientHistory && performance.currency && performance.points.length >= 2 ? (
                 <>
                   <p className="text-muted-foreground">Change in equity less all observed net cash flow from {performance.points[0].date} through {performance.points.at(-1)?.date}.
-                    This includes unclassified cash and can differ from investment return.</p>
+                    This includes unclassified cash and holdings transferred in or out, and can differ from investment return.</p>
                   <DetailFields columns="auto" label="Performance over retained balances" fields={[
                     { label: "Opening equity", value: brokerageAmount(performance.beginningEquityExact, performance.currency) },
                     { label: "Closing equity", value: brokerageAmount(performance.endingEquityExact, performance.currency) },

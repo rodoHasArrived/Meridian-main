@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using Meridian.Backtesting.Sdk;
 using Meridian.Contracts.Integrity;
+using Meridian.Execution.Logging;
 using Meridian.Strategies.Artifacts;
 using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Live.Designer;
@@ -15,10 +16,11 @@ namespace Meridian.Backtesting.StrategyBuilder;
 /// beside every other run.
 /// </summary>
 /// <remarks>
-/// The run holds the figures the record kept and nothing else: what the record does not hold is
-/// named, never filled in. Its identifier is derived from the evidence, so adding the same record
-/// twice gives the same run. Before a run is written the backtest is run again on the definition and
-/// assumptions it kept; a result that no longer matches, or that cannot be checked, is refused.
+/// Before a run is written the backtest is run again on the definition and assumptions the record
+/// kept. A result, or any figure the record states, that no longer matches, or that cannot be
+/// checked, is refused. The run's figures come from that re-run, never from the stored file, and it
+/// holds only what a record holds: anything else is named, never filled in. Its identifier is
+/// derived from the evidence, so adding the same record twice gives the same run.
 /// The run is research only. Its strategy identifier is one promotion always refuses, and its
 /// artifact is of a kind no trading engine can load.
 /// </remarks>
@@ -32,6 +34,7 @@ public sealed class StrategyBuilderRunPublisher(
     ILogger<StrategyBuilderRunPublisher> logger)
 {
     private const string Engine = "MeridianNative";
+    private const string RecordAgain = "Record the backtest again, then add the new record.";
 
     private static readonly IReadOnlyList<string> NotRetained =
     [
@@ -39,7 +42,8 @@ public sealed class StrategyBuilderRunPublisher(
         "The largest drawdown is known as a percentage only. Sortino and Calmar ratios, profit factor, the number of losing trades, financing costs, positions, the ledger and the time the run took were not kept."
     ];
 
-    private readonly SemaphoreSlim _gate = new(1, 1);
+    // Held only while a run is written, never while a backtest runs.
+    private readonly SemaphoreSlim _writeGate = new(1, 1);
 
     /// <summary>Whether the recorded backtest can be added, with the facts to weigh first. Writes nothing.</summary>
     public async Task<StrategyBuilderPublication> GetAsync(
@@ -49,50 +53,63 @@ public sealed class StrategyBuilderRunPublisher(
         if (facts is null)
             return refusal!;
         if (await FindRunAsync(tenantId, companyId, record!, ct).ConfigureAwait(false) is { } run)
-            return new(StrategyBuilderPublicationStatus.Published, evidenceId, facts, run.RunId);
+        {
+            // The run stands on its own, but facts read from a record changed since are not its facts.
+            return StatesRun(record!, run) && await evidence.IsUnchangedAsync(tenantId, companyId, record!, ct).ConfigureAwait(false) is not false
+                ? new(StrategyBuilderPublicationStatus.Published, evidenceId, facts, run.RunId)
+                : new(StrategyBuilderPublicationStatus.Published, evidenceId, RunId: run.RunId,
+                    Error: "The record has changed since its backtest was added. The run in strategy history keeps the figures it was added with.");
+        }
+
         return refusal ?? new(StrategyBuilderPublicationStatus.Ready, evidenceId, facts);
     }
 
     /// <summary>
-    /// Runs the backtest again and, when the result is the one recorded, adds it to strategy history.
+    /// Runs the backtest again and, when it gives what the record states, adds it to strategy history.
     /// A record already there is returned as it is.
     /// </summary>
     public async Task<StrategyBuilderPublication> PublishAsync(
         string tenantId, string companyId, string actor, string definitionId, string evidenceId, CancellationToken ct = default)
     {
-        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        var current = await GetAsync(tenantId, companyId, definitionId, evidenceId, ct).ConfigureAwait(false);
+        if (current.Status == StrategyBuilderPublicationStatus.Published)
+            return current with { AlreadyPublished = true };
+        if (current.Status == StrategyBuilderPublicationStatus.NotFound || current.Facts is null)
+            return current;
+        // A re-run is allowed to clear an earlier difference, so only the other refusals stop here.
+        if (current.Status == StrategyBuilderPublicationStatus.Blocked
+            && current.Facts.Reproduction != StrategyBuilderReproductionState.Diverged)
+            return current;
+
+        var (check, observed, warnings) = await research.RepeatAsync(tenantId, companyId, actor, definitionId, evidenceId, ct).ConfigureAwait(false);
+        if (check.Check is not { Outcome: StrategyBuilderReproductionOutcome.Reproduced } || observed is null)
+        {
+            return current with
+            {
+                Status = StrategyBuilderPublicationStatus.Blocked,
+                Error = check.Check is { Outcome: StrategyBuilderReproductionOutcome.Diverged } diverged
+                    ? $"{diverged.Detail} {RecordAgain}"
+                    : $"Whether the stored data still gives the recorded result could not be checked. {check.Check?.Detail ?? check.Error}"
+            };
+        }
+
+        await _writeGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            var current = await GetAsync(tenantId, companyId, definitionId, evidenceId, ct).ConfigureAwait(false);
-            if (current.Status == StrategyBuilderPublicationStatus.Published)
-                return current with { AlreadyPublished = true };
-            if (current.Status == StrategyBuilderPublicationStatus.NotFound || current.Facts is null)
-                return current;
-            // A re-run is allowed to clear an earlier difference, so only the other refusals stop here.
-            if (current.Status == StrategyBuilderPublicationStatus.Blocked
-                && current.Facts.Reproduction != StrategyBuilderReproductionState.Diverged)
-                return current;
-
-            var check = await research.ReproduceAsync(tenantId, companyId, actor, definitionId, evidenceId, ct).ConfigureAwait(false);
-            if (check.Check is not { Outcome: StrategyBuilderReproductionOutcome.Reproduced })
-            {
-                return current with
-                {
-                    Status = StrategyBuilderPublicationStatus.Blocked,
-                    Error = check.Check is { Outcome: StrategyBuilderReproductionOutcome.Diverged }
-                        ? "The backtest gives a different result now, so the stored data or something else it reads has changed. Record it again, then add the new record."
-                        : $"Whether the stored data still gives the recorded result could not be checked. {check.Check?.Detail ?? check.Error}"
-                };
-            }
-
-            // Read again: the definition may have been saved while the backtest ran.
+            // Read again: the definition may have been saved, or the same record added, while the backtest ran.
             var (record, facts, refusal) = await ReadAsync(tenantId, companyId, definitionId, evidenceId, ct).ConfigureAwait(false);
-            if (refusal is not null || record is null || facts is null)
+            if (record is null || facts is null)
                 return refusal ?? NotFound(evidenceId);
+            if (await FindRunAsync(tenantId, companyId, record, ct).ConfigureAwait(false) is { } existing)
+                return new(StrategyBuilderPublicationStatus.Published, evidenceId, facts, existing.RunId, AlreadyPublished: true);
+            if (refusal is not null)
+                return refusal;
 
             var artifactId = await artifacts.RetainAsync(
                 StrategyArtifact.FromComposedResearch(tenantId, companyId, definitionId, record.Definition!), ct).ConfigureAwait(false);
-            var entry = BuildRun(tenantId, companyId, actor, record, facts, artifactId);
+            // A record that never kept its dataset's identity does not gain one from the re-run.
+            var entry = BuildRun(tenantId, companyId, actor, record,
+                observed with { DatasetIdentity = record.Backtest!.DatasetIdentity }, warnings, facts, artifactId);
             var alreadyThere = false;
             try
             {
@@ -106,12 +123,13 @@ public sealed class StrategyBuilderRunPublisher(
                 alreadyThere = true;
             }
 
-            logger.LogInformation("Strategy Builder evidence {EvidenceId} is in strategy history as run {RunId}", evidenceId, entry.RunId);
+            logger.LogInformation("Strategy Builder evidence {EvidenceId} is in strategy history as run {RunId}",
+                LogSanitizer.Sanitize(evidenceId), LogSanitizer.Sanitize(entry.RunId));
             return new(StrategyBuilderPublicationStatus.Published, evidenceId, facts, entry.RunId, AlreadyPublished: alreadyThere);
         }
         finally
         {
-            _gate.Release();
+            _writeGate.Release();
         }
     }
 
@@ -147,7 +165,7 @@ public sealed class StrategyBuilderRunPublisher(
             assumptions.CorporateActions,
             backtest.Summary.FillCount,
             counted.DistinctTrials,
-            DescribeAgreement(record, records.Evidence),
+            await DescribeAgreementAsync(tenantId, companyId, record, records.Evidence, ct).ConfigureAwait(false),
             latest?.Outcome switch
             {
                 StrategyBuilderReproductionOutcome.Reproduced => StrategyBuilderReproductionState.Reproduced,
@@ -159,12 +177,14 @@ public sealed class StrategyBuilderRunPublisher(
             StrategyRunEntry.ResearchOnlyReason);
 
         var saved = await definitions.GetAsync(tenantId, companyId, definitionId, ct).ConfigureAwait(false);
-        var error = saved is null
+        var error = await evidence.IsUnchangedAsync(tenantId, companyId, record, ct).ConfigureAwait(false) is false
+            ? $"{StrategyBuilderEvidenceService.ChangedRecordReason} {RecordAgain}"
+            : saved is null
             ? "The definition this backtest was run on is no longer saved."
             : !string.Equals(StrategyDefinitionStore.ComputeEconomicFingerprint(saved.Definition), record.EconomicFingerprint, StringComparison.Ordinal)
                 ? "The saved definition has changed since this backtest was recorded. Record a backtest of the saved revision, then add that."
                 : facts.Reproduction == StrategyBuilderReproductionState.Diverged
-                    ? "The latest re-run gave a different result, so the stored data or something else it reads has changed. Record the backtest again, then add the new record."
+                    ? $"{latest!.Detail} {RecordAgain}"
                     : null;
         return (record, facts, error is null
             ? null
@@ -182,17 +202,25 @@ public sealed class StrategyBuilderRunPublisher(
                 ? run : null;
     }
 
+    /// <summary>Whether the record still states the result its run was added with.</summary>
+    private static bool StatesRun(StrategyBuilderEvidenceRecord record, StrategyRunEntry run) =>
+        record.Backtest is { Summary: { } summary } backtest
+        && run.ParameterSet?.GetValueOrDefault(StrategyBuilderRunParameters.OutcomeFingerprint) == backtest.OutcomeFingerprint
+        && run.Metrics?.Metrics is { } metrics
+        && metrics.NetPnl == summary.NetPnl
+        && metrics.InitialCapital == summary.InitialCapital
+        && run.ObservedFillCount == summary.FillCount;
+
     private static string RunId(string tenantId, string companyId, StrategyBuilderEvidenceRecord record) =>
         "builder-" + Sha256Digest.ComputeUtf8(
             $"{StrategyDefinitionStore.ScopeKey(tenantId, companyId)}|{record.DefinitionId}|{record.EvidenceId}")[..32];
 
     private StrategyRunEntry BuildRun(
         string tenantId, string companyId, string actor, StrategyBuilderEvidenceRecord record,
-        StrategyBuilderPublicationFacts facts, string artifactId)
+        StrategyBuilderBacktestEvidence backtest, IReadOnlyList<string> warnings, StrategyBuilderPublicationFacts facts, string artifactId)
     {
         var definition = record.Definition!;
         var assumptions = record.Assumptions;
-        var backtest = record.Backtest!;
         var request = StrategyBuilderBacktestService.EngineRequest(assumptions, facts.Symbols, evidence.StorageRoot, [], []);
         var parameters = new Dictionary<string, string>(StringComparer.Ordinal)
         {
@@ -232,7 +260,7 @@ public sealed class StrategyBuilderRunPublisher(
         };
         entry = entry.WithStrategyArtifact(artifactId);
 
-        return entry.Complete(BuildResult(record, backtest, request, facts)) with
+        return entry.Complete(BuildResult(record, backtest, warnings, request, facts)) with
         {
             EndedAt = record.RecordedAt,
             Reason = "Recorded Strategy Builder backtest added to strategy history.",
@@ -249,7 +277,8 @@ public sealed class StrategyBuilderRunPublisher(
     }
 
     private static BacktestResult BuildResult(
-        StrategyBuilderEvidenceRecord record, StrategyBuilderBacktestEvidence backtest, BacktestRequest request, StrategyBuilderPublicationFacts facts)
+        StrategyBuilderEvidenceRecord record, StrategyBuilderBacktestEvidence backtest, IReadOnlyList<string> warnings,
+        BacktestRequest request, StrategyBuilderPublicationFacts facts)
     {
         var summary = backtest.Summary;
         // Values the record does not hold keep the result type's own placeholders. The read models
@@ -266,7 +295,7 @@ public sealed class StrategyBuilderRunPublisher(
         [
             "This run is a copy of a recorded Strategy Builder backtest.",
             .. facts.NotRetained,
-            .. record.Warnings,
+            .. warnings,
             .. (backtest.BiasWarnings ?? []).Select(static item => item.Title)
         ];
         return new BacktestResult(
@@ -299,14 +328,17 @@ public sealed class StrategyBuilderRunPublisher(
     }
 
     /// <summary>The newest source comparison of the same rules with the same settings, in words.</summary>
-    private static string DescribeAgreement(StrategyBuilderEvidenceRecord record, IReadOnlyList<StrategyBuilderEvidenceRecord> all)
+    private async Task<string> DescribeAgreementAsync(
+        string tenantId, string companyId, StrategyBuilderEvidenceRecord record, IReadOnlyList<StrategyBuilderEvidenceRecord> all, CancellationToken ct)
     {
         var settings = Canonical(record.Assumptions with { BarSources = null });
-        var study = all.FirstOrDefault(candidate => candidate.SourceAgreement is not null
+        var comparison = all.FirstOrDefault(candidate => candidate.SourceAgreement is not null
             && string.Equals(candidate.EconomicFingerprint, record.EconomicFingerprint, StringComparison.Ordinal)
-            && string.Equals(Canonical(candidate.Assumptions with { BarSources = null }), settings, StringComparison.Ordinal))?.SourceAgreement;
-        if (study is null)
+            && string.Equals(Canonical(candidate.Assumptions with { BarSources = null }), settings, StringComparison.Ordinal));
+        if (comparison?.SourceAgreement is not { } study)
             return "Not established: no comparison of data sources is recorded with these settings.";
+        if (await evidence.IsUnchangedAsync(tenantId, companyId, comparison, ct).ConfigureAwait(false) is false)
+            return "Not established: the recorded comparison of data sources has changed since it was recorded.";
         if (study.Comparisons.Count == 0)
             return "Not established: fewer than two data sources could be compared.";
 

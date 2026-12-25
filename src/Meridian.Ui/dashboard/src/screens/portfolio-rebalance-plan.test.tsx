@@ -3,7 +3,7 @@ import { axe } from "jest-axe";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api-errors";
 import { getExecutionAccountSnapshot, getExecutionBlotter } from "@/lib/api/execution-blotter.api";
-import { getBrokerReportedAccountStates } from "@/lib/api/provider-ownership.api";
+import { getBrokerFinancingCapacity } from "@/lib/api/provider-ownership.api";
 import { previewSleeveRebalance } from "@/lib/api/sleeve-rebalance.api";
 import { PortfolioRebalancePlanPanel } from "@/screens/portfolio-rebalance-plan";
 import type { SleeveRebalanceLine, SleeveRebalancePlan } from "@/types/sleeve-rebalance";
@@ -12,7 +12,7 @@ vi.mock("@/lib/api/sleeve-rebalance.api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api/sleeve-rebalance.api")>();
   return { ...actual, previewSleeveRebalance: vi.fn() };
 });
-vi.mock("@/lib/api/provider-ownership.api", () => ({ getBrokerReportedAccountStates: vi.fn() }));
+vi.mock("@/lib/api/provider-ownership.api", () => ({ getBrokerFinancingCapacity: vi.fn() }));
 vi.mock("@/lib/api/execution-blotter.api", () => ({ getExecutionAccountSnapshot: vi.fn(), getExecutionBlotter: vi.fn() }));
 
 function line(overrides: Partial<SleeveRebalanceLine>): SleeveRebalanceLine {
@@ -59,7 +59,7 @@ function fillValidPlan() {
 
 beforeEach(() => {
   vi.resetAllMocks();
-  vi.mocked(getBrokerReportedAccountStates).mockResolvedValue([]);
+  vi.mocked(getBrokerFinancingCapacity).mockResolvedValue({ accounts: [] } as never);
 });
 
 describe("PortfolioRebalancePlanPanel", () => {
@@ -181,24 +181,43 @@ describe("PortfolioRebalancePlanPanel", () => {
   });
 
   const fundAccountId = "11111111-1111-1111-1111-111111111111";
-  const brokerReport = { fundAccountId, settledCash: 18000.5, currency: "USD", reportedAt: "2026-12-14T14:55:00Z" };
-  const load = async (reports: unknown) => {
+  const brokerReport = { fundAccountId, settledCash: 18000.5, currency: "USD", reportedAt: "2026-12-14T14:55:00Z", freshness: "Current" };
+  const load = async (reports: unknown, holdsPositions = true) => {
     vi.mocked(getExecutionAccountSnapshot).mockResolvedValue({ cash: 25000, portfolioValue: 125000, unrealisedPnl: 0, realisedPnl: 0, positionCount: 1, asOf: "2026-12-14T15:00:00Z" });
     vi.mocked(getExecutionBlotter).mockResolvedValue({
       isBrokerBacked: true, isLive: false, source: "Broker", statusMessage: "", asOf: "2026-12-14T15:00:00Z",
-      positions: [{ positionKey: `${fundAccountId.replace(/-/g, "")}/abc`, symbol: "AAPL", underlyingSymbol: "AAPL", productDescription: "", quantity: 300, averageCostBasis: 150, marketPrice: 200, marketValue: 60000, unrealisedPnl: 0, realisedPnl: 0, assetClass: "equity", side: "long" }]
+      positions: !holdsPositions ? [] : [{ positionKey: `${fundAccountId.replace(/-/g, "")}/abc`, symbol: "AAPL", underlyingSymbol: "AAPL", productDescription: "", quantity: 300, averageCostBasis: 150, marketPrice: 200, marketValue: 60000, unrealisedPnl: 0, realisedPnl: 0, assetClass: "equity", side: "long" }]
     });
-    if (reports instanceof Error) vi.mocked(getBrokerReportedAccountStates).mockRejectedValue(reports);
-    else vi.mocked(getBrokerReportedAccountStates).mockResolvedValue(reports as never);
+    if (reports instanceof Error) vi.mocked(getBrokerFinancingCapacity).mockRejectedValue(reports);
+    else vi.mocked(getBrokerFinancingCapacity).mockResolvedValue({ accounts: reports } as never);
     render(<PortfolioRebalancePlanPanel />);
     fireEvent.click(screen.getByRole("button", { name: /Load holdings and cash/ }));
-    await waitFor(() => expect(screen.getByLabelText(/Holdings and prices/)).toHaveValue("AAPL, 300, 200"));
+    await screen.findByText(/^Loaded /);
   };
 
   it("fills settled cash with the broker's own figure for the same account, not total cash", async () => {
     await load([{ ...brokerReport, fundAccountId: "22222222-2222-2222-2222-222222222222", settledCash: 999 }, brokerReport]);
     expect(screen.getByLabelText(/Settled cash/)).toHaveValue("18000.5");
-    expect(screen.getByRole("status")).toHaveTextContent("Settled cash is what the broker reported on Dec 14, 2026");
+    expect(screen.getByText(/^Settled cash is what the broker reported on Dec 14, 2026/)).toBeVisible();
+    expect(screen.queryByText(/out of date/)).toBeNull();
+  });
+
+  it("leaves settled cash empty when the account holds nothing, even with one broker report", async () => {
+    await load([brokerReport], false);
+    expect(screen.getByLabelText(/Settled cash/)).toHaveValue("");
+    expect(screen.getByRole("status")).toHaveTextContent("the account holds no positions, so the broker report that belongs to it cannot be confirmed");
+  });
+
+  it("keeps the report date and a warning beside an old settled figure after the plan is prepared", async () => {
+    vi.mocked(previewSleeveRebalance).mockResolvedValue(plan());
+    await load([{ ...brokerReport, reportedAt: "2026-11-02T14:55:00Z", freshness: "Stale" }]);
+    fill(/Account or portfolio/, "paper-1");
+    fill(/Sleeves: one per line/, "momentum, 100000, AAPL 50%");
+    fireEvent.click(screen.getByRole("button", { name: "Prepare plan" }));
+    await screen.findByRole("region", { name: "Rebalance plan" });
+    expect(screen.getByText(/reported on Nov 2, 2026.*Warning: that report is out of date/)).toBeVisible();
+    fill(/Settled cash/, "700");
+    expect(screen.queryByText(/out of date/)).toBeNull();
   });
 
   it("clears the broker's settled cash when the plan currency changes, and keeps a typed figure", async () => {

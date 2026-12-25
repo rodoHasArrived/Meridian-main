@@ -230,6 +230,8 @@ public sealed partial class PromotionServiceTests
 
         var disclosure = Disclosure(result, PromotionDisclosureCodes.Selection);
         disclosure.Detail.Should().Contain(expected).And.NotContain("variants tried in Strategy Builder, or outside Meridian");
+        if (count is not null)
+            disclosure.Detail.Should().Contain("under another saved definition, including one this was copied from", "a copy starts its own count");
         disclosure.RequiresAcknowledgement.Should().Be(acknowledge);
         result.Selection!.TrialCount.Should().Be(1, "the deflated Sharpe calculation is unchanged");
         counts.Asked.Should().Be(("tenant-a", "company-a", "buy-the-dip"));

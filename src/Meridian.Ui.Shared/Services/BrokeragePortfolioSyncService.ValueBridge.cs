@@ -16,8 +16,10 @@ public sealed partial class BrokeragePortfolioSyncService
         DateOnly? to,
         CancellationToken ct = default)
     {
-        var (performance, entries, timeline) = await ReadPerformanceAsync(fundAccountId, from, to, ct).ConfigureAwait(false);
+        var (performance, entries, timeline, holdingsTransferred) = await ReadPerformanceAsync(fundAccountId, from, to, ct).ConfigureAwait(false);
         var reasons = new List<string>();
+        if (holdingsTransferred is not null)
+            reasons.Add(holdingsTransferred);
         IReadOnlyList<DateOnly> nearestOpening = [];
         IReadOnlyList<DateOnly> nearestClosing = [];
 
@@ -29,10 +31,17 @@ public sealed partial class BrokeragePortfolioSyncService
         {
             var recorded = (await GetBalanceHistoryAsync(fundAccountId, null, null, ct).ConfigureAwait(false))
                 .Select(static row => row.AsOfDate).Distinct().Order().ToArray();
+            // A suggestion replaces one date and leaves the other, so it must fall strictly before the
+            // closing date or after the opening date, whether that date is given or still to be chosen.
+            DateOnly? latest = missingClosing ? Neighbours(recorded, closingDate!.Value).Cast<DateOnly?>().LastOrDefault()
+                : closingDate ?? recorded.Cast<DateOnly?>().LastOrDefault();
+            if (closingDate < latest)
+                latest = closingDate;
+            var earliest = openingDate ?? recorded.Cast<DateOnly?>().FirstOrDefault();
             if (missingOpening)
-                nearestOpening = NearestDates(recorded, openingDate!.Value, reasons);
+                nearestOpening = NearestDates(recorded, openingDate!.Value, date => date < latest, "earlier than the closing date", reasons);
             if (missingClosing)
-                nearestClosing = NearestDates(recorded, closingDate!.Value, reasons);
+                nearestClosing = NearestDates(recorded, closingDate!.Value, date => date > earliest, "later than the opening date", reasons);
         }
 
         foreach (var row in timeline.Where(row => (row.AsOfDate == openingDate || row.AsOfDate == closingDate)
@@ -62,8 +71,8 @@ public sealed partial class BrokeragePortfolioSyncService
             };
         }
 
-        // Balances are treated as end of day, so cash dated on the opening date is already in the opening value.
-        // The return kernel uses the same rule.
+        // Balances are treated as end of day, so cash dated on the opening date is not counted again. The
+        // return kernel uses the same rule. It is an assumption, and a note below says so.
         var rows = entries.Where(entry => DateOnly.FromDateTime(entry.PostedAt.UtcDateTime) > openingDate)
             .ToLookup(BridgeLine);
         BrokerageValueBridgeLineDto Line(BrokerageValueBridgeLineKind kind, string label) =>
@@ -78,35 +87,42 @@ public sealed partial class BrokeragePortfolioSyncService
             Line(BrokerageValueBridgeLineKind.DepositsLessWithdrawals, "Deposits less withdrawals"),
             Line(BrokerageValueBridgeLineKind.DividendsAndInterest, "Dividends and interest received"),
             Line(BrokerageValueBridgeLineKind.FeesAndInterestCharged, "Fees and interest charged"),
-            Line(BrokerageValueBridgeLineKind.OtherCash, "Other or unclassified cash")
         };
+        void AddIfRecorded(BrokerageValueBridgeLineKind kind, string label)
+        {
+            if (rows[kind].Any())
+                lines.Add(Line(kind, label));
+        }
+        AddIfRecorded(BrokerageValueBridgeLineKind.CapitalGainDistributions, "Capital gain distributions");
+        AddIfRecorded(BrokerageValueBridgeLineKind.ReturnOfCapital, "Return of capital");
+        AddIfRecorded(BrokerageValueBridgeLineKind.WithholdingTax, "Withholding tax");
+        lines.Add(Line(BrokerageValueBridgeLineKind.OtherCash, "Other or unclassified cash"));
         // Purchases and sales swap cash for holdings at the traded price, so they leave the value
-        // unchanged. Their cash is therefore not a line: it would be reversed inside the remainder.
+        // unchanged. So does a holding given up for cash in a merger. That cash is therefore not a line: it would be reversed inside the remainder.
         lines.Add(new(BrokerageValueBridgeLineKind.Remainder, "Price movement and unrecorded activity",
             closingValue - openingValue - lines.Sum(static line => line.Amount),
             TradeEntries(rows[BrokerageValueBridgeLineKind.Remainder], fills)));
 
         var notes = new List<string>
         {
-            "The last line is what the recorded cash does not explain. It includes price changes, transfers of holdings, and trades that had not settled on either date.",
-            "Buying or selling swaps cash for holdings, so it is not a line of its own.",
+            "The last line is what the recorded cash does not explain. It includes price changes, trades that had not settled on either date, and anything the broker did not report as cash.",
+            "Buying, selling or a merger for cash swaps cash for holdings, so it is not a line of its own.",
             "Each balance is treated as the value at the end of its UTC day."
         };
-        var openingDayRows = entries.Length - rows.Sum(static group => group.Count());
-        if (openingDayRows > 0)
-            notes.Add($"{openingDayRows} cash row(s) dated on the opening date are treated as already in the opening value.");
-        var closingDayRows = rows.Where(static group => group.Key != BrokerageValueBridgeLineKind.Remainder)
-            .Sum(group => group.Count(entry => DateOnly.FromDateTime(entry.PostedAt.UtcDateTime) == closingDate));
-        if (closingDayRows > 0)
-        {
-            var taken = BalanceTakenAt(timeline.First(row => row.AsOfDate == closingDate)) is { } takenAt ? $" at {UtcTime(takenAt)} UTC" : "";
-            notes.Add($"{closingDayRows} cash row(s) dated on the closing date are counted. The closing balance was taken{taken} and may not include them. If it does not, the last line holds the opposite amount.");
-        }
+        int RowsOn(DateOnly? date) => entries.Count(entry => DateOnly.FromDateTime(entry.PostedAt.UtcDateTime) == date
+            && BridgeLine(entry) != BrokerageValueBridgeLineKind.Remainder);
+        string Taken(DateOnly? date) => BalanceTakenAt(timeline.First(row => row.AsOfDate == date)) is { } takenAt ? $" at {UtcTime(takenAt)} UTC" : "";
+        // A row can carry a date and no time, so neither end can be settled by comparing clocks.
+        if (RowsOn(openingDate) is > 0 and var openingDayRows)
+            notes.Add($"{openingDayRows} cash row(s) dated on the opening date are not counted. The opening balance was taken{Taken(openingDate)} and may not include them. If it does not, the last line holds their amount.");
+        if (RowsOn(closingDate) is > 0 and var closingDayRows)
+            notes.Add($"{closingDayRows} cash row(s) dated on the closing date are counted. The closing balance was taken{Taken(closingDate)} and may not include them. If it does not, the last line holds the opposite amount.");
         var commissioned = fills.Count(static fill => fill.Commission is not (null or 0m));
         if (commissioned > 0)
             notes.Add($"{commissioned} trade(s) carried a commission. No currency is recorded for it, so it is not added to fees. It is in the last line unless the broker also charged it as a fee.");
-        if (lines[3].Entries.Count > 0)
-            notes.Add("The broker did not say what the other cash was for. If any of it paid for a trade, the opposite amount is in the last line.");
+        var unclassified = rows[BrokerageValueBridgeLineKind.OtherCash].Count();
+        if (unclassified > 0)
+            notes.Add($"{unclassified} cash row(s) are unclassified: Meridian does not recognize the broker's type, or the broker's records disagree. If any of it paid for a trade, the opposite amount is in the last line.");
         notes.AddRange(performance.Warnings);
         return Bridge(performance, currency, openingValue, closingValue, lines, [], notes);
     }
@@ -130,7 +146,10 @@ public sealed partial class BrokeragePortfolioSyncService
         "Interest" when entry.Amount < 0m => BrokerageValueBridgeLineKind.FeesAndInterestCharged,
         "Dividend" or "Interest" => BrokerageValueBridgeLineKind.DividendsAndInterest,
         "Fee" => BrokerageValueBridgeLineKind.FeesAndInterestCharged,
-        "Trade" or "Option Premium" => BrokerageValueBridgeLineKind.Remainder,
+        CapitalGainCategory => BrokerageValueBridgeLineKind.CapitalGainDistributions,
+        ReturnOfCapitalCategory => BrokerageValueBridgeLineKind.ReturnOfCapital,
+        WithholdingTaxCategory => BrokerageValueBridgeLineKind.WithholdingTax,
+        "Trade" or "Option Premium" or MergerCashCategory => BrokerageValueBridgeLineKind.Remainder,
         _ => BrokerageValueBridgeLineKind.OtherCash
     };
 
@@ -176,12 +195,17 @@ public sealed partial class BrokeragePortfolioSyncService
 
     private static string UtcTime(DateTimeOffset at) => at.UtcDateTime.ToString("HH:mm", CultureInfo.InvariantCulture);
 
-    private static DateOnly[] NearestDates(DateOnly[] recorded, DateOnly requested, List<string> reasons)
-    {
-        var nearest = recorded.Where(date => date < requested).TakeLast(1)
+    private static DateOnly[] Neighbours(IEnumerable<DateOnly> recorded, DateOnly requested)
+        => recorded.Where(date => date < requested).TakeLast(1)
             .Concat(recorded.Where(date => date > requested).Take(1)).ToArray();
-        reasons.Add($"No balance is recorded for {IsoDate(requested)}. " + (nearest.Length == 0
+
+    private static DateOnly[] NearestDates(DateOnly[] recorded, DateOnly requested, Func<DateOnly, bool> usable,
+        string usableMeans, List<string> reasons)
+    {
+        var nearest = Neighbours(recorded.Where(usable), requested);
+        reasons.Add($"No balance is recorded for {IsoDate(requested)}. " + (recorded.Length == 0
             ? "No other balance is recorded for this account."
+            : nearest.Length == 0 ? $"No recorded balance is {usableMeans}."
             : $"The nearest recorded {(nearest.Length == 1 ? "date is" : "dates are")} {string.Join(" and ", nearest.Select(IsoDate))}."));
         return nearest;
     }

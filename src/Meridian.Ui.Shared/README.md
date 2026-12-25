@@ -89,8 +89,9 @@ and a reason. The comparison uses the run-read scope for both inputs.
 
 The diff also compares what the two backtests were run on: date window, instruments, starting capital and
 dataset identity (`StrategyRunDataBasis`). A known difference is listed in `basisIssues` and gives
-`compatibilityLevel` `DifferentBasis`. A value either run did not record is `NotEstablished`, never
-`Compatible`; most runs read unsealed data, so their dataset is not established. A sealed working set and
+`compatibilityLevel` `DifferentBasis`, and so does a known difference in currency, provider mix, security
+inputs, or cost and fill assumptions, which `assumptionChanges` and the warnings name. A value either run
+did not record is `NotEstablished`, never `Compatible`; most runs read unsealed data, so their dataset is not established. A sealed working set and
 the bars a Strategy Designer backtest captured are identified in different ways, so a pair of those is
 also not established.
 

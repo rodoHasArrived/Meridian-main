@@ -92,11 +92,47 @@ public sealed class StrategyRunDataBasisTests
     [Fact]
     public void Level_WithFullDetail_SeparatesCompatibleFromNotEstablished()
     {
-        StrategyRunComparisonService.ResolveCompatibilityLevel(Detail(Run("a", dataset: Dataset)), Detail(Run("b", dataset: Dataset)), Full, Full, [])
-            .Should().Be(StrategyRunCompatibilityLevels.Compatible);
+        Level(Funded("a"), Funded("b")).Should().Be(StrategyRunCompatibilityLevels.Compatible);
         StrategyRunComparisonService.ResolveCompatibilityLevel(Detail(Run("a", null)), Detail(Run("b", null)), Full, Full,
-                StrategyRunDataBasis.Compare(StrategyRunDataBasis.Read(Run("a", null)), StrategyRunDataBasis.Read(Run("b", null))))
+                StrategyRunDataBasis.Compare(StrategyRunDataBasis.Read(Run("a", null)), StrategyRunDataBasis.Read(Run("b", null))), [])
             .Should().Be(StrategyRunCompatibilityLevels.NotEstablished);
+    }
+
+    [Fact]
+    public void Level_KnownCostFillOrCurrencyDifference_IsNeverSameBasis()
+    {
+        var run = Funded("a");
+        var costs = run.ExecutionAssumptions!;
+
+        Level(run, Funded("b") with { ExecutionAssumptions = costs with { SlippageBasisPoints = costs.SlippageBasisPoints + 1m } })
+            .Should().Be(StrategyRunCompatibilityLevels.DifferentBasis);
+        Level(run, Funded("b") with { ExecutionAssumptions = costs with { FillTiming = "another" } })
+            .Should().Be(StrategyRunCompatibilityLevels.DifferentBasis);
+        Level(run, Funded("b", currency: "EUR")).Should().Be(StrategyRunCompatibilityLevels.DifferentBasis);
+        Level(run, Funded("b") with { ReplayProvenance = run.ReplayProvenance! with { SourceMixHash = "other" } })
+            .Should().Be(StrategyRunCompatibilityLevels.DifferentBasis);
+    }
+
+    [Fact]
+    public void Level_CostsCurrencyOrSourcesNotRecorded_IsNotEstablished()
+    {
+        var run = Funded("a");
+
+        Level(run, Funded("b") with { ExecutionAssumptions = null }).Should().Be(StrategyRunCompatibilityLevels.NotEstablished);
+        Level(run, Funded("b", currency: null)).Should().Be(StrategyRunCompatibilityLevels.NotEstablished);
+        Level(run, Funded("b") with { ReplayProvenance = null }).Should().Be(StrategyRunCompatibilityLevels.NotEstablished);
+    }
+
+    [Fact]
+    public async Task Diff_KnownCostDifference_IsDifferentBasisAndKeepsTheNamedList()
+    {
+        var other = Run("b", dataset: Dataset);
+        other = other with { Metrics = other.Metrics! with { Request = other.Metrics.Request with { SlippageBasisPoints = 40m } } };
+
+        var diff = await DiffAsync(Run("a", dataset: Dataset), other);
+
+        diff.CompatibilityLevel.Should().Be(StrategyRunCompatibilityLevels.DifferentBasis);
+        diff.AssumptionChanges.Should().ContainSingle(change => change.Key == "slippageBasisPoints" && change.TargetValue == "40 bps");
     }
 
     [Fact]
@@ -119,6 +155,17 @@ public sealed class StrategyRunDataBasisTests
     }
 
     private static readonly StrategyRunArtifactCompleteness Full = new(true, true, true, true, true);
+
+    /// <summary>A run that recorded everything two runs are compared on.</summary>
+    private static StrategyRunDetail Funded(string id, string? currency = "USD") => Detail(Run(id, dataset: Dataset)) with
+    {
+        Portfolio = new PortfolioSummary("p", id, default, 0m, 0m, 0m, 0m, 0m, 0m, 0m, 0m, 0m, 0m, []) { LedgerCurrency = currency },
+        ReplayProvenance = new StrategyRunReplayProvenanceDto([], [], "mix", null)
+    };
+
+    private static string Level(StrategyRunDetail left, StrategyRunDetail right) =>
+        StrategyRunComparisonService.ResolveCompatibilityLevel(left, right, Full, Full, StrategyRunDataBasis.Compare(left.DataBasis, right.DataBasis),
+            StrategyRunComparisonService.BuildAssumptionChanges(left.ExecutionAssumptions, right.ExecutionAssumptions));
 
     private static StrategyRunDetail Detail(StrategyRunEntry run)
     {
