@@ -114,7 +114,9 @@ public enum JournalEntryLifecycleActionDto
     Post = 4,
     Reverse = 5,
     Rebook = 6,
-    LockAfterClose = 7
+    LockAfterClose = 7,
+    /// <summary>History only: a case prepared its rejected journal again. It cannot be requested as an action.</summary>
+    Relink = 8
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<AccountingCertificationStateDto>))]

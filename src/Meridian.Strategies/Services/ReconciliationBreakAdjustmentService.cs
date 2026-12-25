@@ -73,6 +73,7 @@ public sealed partial class ReconciliationBreakAdjustmentService
     private readonly Func<SaveManualJournalEntryDraftRequest, CancellationToken, Task<ManualJournalEntryDraftDto>> _saveDraft;
     private readonly Func<ReconciliationBreakQueueScope, ReconciliationCaseworkCommand, CancellationToken, Task<ReconciliationBreakQueueTransitionResult>> _applyCasework;
     private readonly Func<ReconciliationBreakQueueItem, CancellationToken, Task<(BankJournalProposal? Proposal, string? BlockedReason, string? ExternalAccountId)>>? _reviewBank;
+    private readonly PrepareBankSettlement? _prepareSettlement;
 
     /// <param name="saveDraft">
     /// The workbench save that may state the server-retained break link. The host supplies its
@@ -84,18 +85,23 @@ public sealed partial class ReconciliationBreakAdjustmentService
     /// <param name="reviewBank">
     /// Re-derives the bank journal proposal from current evidence. Bank cases cannot be drafted without it.
     /// </param>
+    /// <param name="prepareSettlement">
+    /// Supplies the posting terms of the open item a deposit or payment settles. Neither can be drafted without it.
+    /// </param>
     public ReconciliationBreakAdjustmentService(
         IReconciliationBreakQueueRepository breaks,
         IManualJournalEntryDraftStore drafts,
         Func<SaveManualJournalEntryDraftRequest, CancellationToken, Task<ManualJournalEntryDraftDto>> saveDraft,
         Func<ReconciliationBreakQueueScope, ReconciliationCaseworkCommand, CancellationToken, Task<ReconciliationBreakQueueTransitionResult>>? applyCasework = null,
-        Func<ReconciliationBreakQueueItem, CancellationToken, Task<(BankJournalProposal? Proposal, string? BlockedReason, string? ExternalAccountId)>>? reviewBank = null)
+        Func<ReconciliationBreakQueueItem, CancellationToken, Task<(BankJournalProposal? Proposal, string? BlockedReason, string? ExternalAccountId)>>? reviewBank = null,
+        PrepareBankSettlement? prepareSettlement = null)
     {
         _breaks = breaks ?? throw new ArgumentNullException(nameof(breaks));
         _drafts = drafts ?? throw new ArgumentNullException(nameof(drafts));
         _saveDraft = saveDraft ?? throw new ArgumentNullException(nameof(saveDraft));
         _applyCasework = applyCasework ?? ((scope, command, ct) => breaks.ApplyCaseworkCommandAsync(scope, command, ct));
         _reviewBank = reviewBank;
+        _prepareSettlement = prepareSettlement;
     }
 
     public static string BuildJournalLink(string fundProfileId, Guid journalEntryId)
@@ -161,15 +167,17 @@ public sealed partial class ReconciliationBreakAdjustmentService
         var draft = await _drafts.GetAsync(fundProfileId, draftId, ct, tenantId, companyId).ConfigureAwait(false);
         if (draft is null && boundId != item.BreakId)
             throw new ReconciliationBreakAdjustmentConflictException("The original adjusting journal is unavailable.");
-        var alreadyExisted = draft is not null;
+        var alreadyExisted = draft is not null && !CanRelink(draft, request);
         if (draft is not null)
         {
             if (!string.Equals(draft.ReconciliationBreakId, boundId, StringComparison.Ordinal) ||
                 draft.LedgerBookId != ledgerBookId)
                 throw new ReconciliationBreakAdjustmentConflictException(
                     "The retained adjusting journal identity belongs to another break or ledger book.");
+            if (alreadyExisted)
+                RequireSameSettlement(draft, request);
         }
-        else
+        if (!alreadyExisted)
         {
             if (item.Version != request.ExpectedVersion)
                 throw new ReconciliationBreakAdjustmentConflictException(
@@ -177,10 +185,11 @@ public sealed partial class ReconciliationBreakAdjustmentService
 
             var currency = request.Currency.Trim().ToUpperInvariant();
             BankMovementJournalSource? movement = null;
+            BankSettlementOption? settlement = null;
             var memo = $"Adjustment for reconciliation break {item.BreakId}: {request.Reason.Trim()}";
             if (isBankProposal)
             {
-                (movement, amount, _) = await ConfirmBankProposalAsync(item, request, currency, ct).ConfigureAwait(false);
+                (movement, amount, _, settlement) = await ConfirmBankProposalAsync(WithoutJournalLink(item), request, currency, ct).ConfigureAwait(false);
                 var bookDrafts = await _drafts.ListAsync(fundProfileId, ledgerBookId, ct, tenantId, companyId).ConfigureAwait(false);
                 if (movement.FindDuplicate(bookDrafts, draftId) is { } recorded)
                     throw new ReconciliationBreakAdjustmentConflictException(
@@ -201,7 +210,9 @@ public sealed partial class ReconciliationBreakAdjustmentService
             }
 
             // The bank's own cash leg carries its account, or that account's comparison cannot see the posting.
-            string? CashAccount(string path) => movement is not null && path.Trim() == movement.CashAccountPath
+            // The other line can use the same chart account when it is also cash, so the bank's side decides.
+            string? CashAccount(AccountingTemplateLineSideDto side) => movement is not null &&
+                side == (movement.SignedAmount.StartsWith('-') ? AccountingTemplateLineSideDto.Credit : AccountingTemplateLineSideDto.Debit)
                 ? movement.FinancialAccountId.ToString("D") : null;
             var entityId = string.IsNullOrWhiteSpace(request.EntityId) ? null : request.EntityId.Trim();
             var prepared = new ManualJournalEntryDraftDto(
@@ -219,17 +230,17 @@ public sealed partial class ReconciliationBreakAdjustmentService
                 PreparedBy: actor,
                 CreatedAtUtc: default,
                 UpdatedAtUtc: default,
-                Version: 0,
+                Version: draft?.Version ?? 0,
                 Lines:
                 [
                     new ManualJournalEntryLineDto(
                         "adjustment-debit", AccountingTemplateLineSideDto.Debit, amount, currency,
                         request.DebitAccountPath.Trim(), EntityId: entityId, Description: memo, EvidenceLink: breakLink,
-                        LedgerAccountFinancialAccountId: CashAccount(request.DebitAccountPath)),
+                        LedgerAccountFinancialAccountId: CashAccount(AccountingTemplateLineSideDto.Debit)),
                     new ManualJournalEntryLineDto(
                         "adjustment-credit", AccountingTemplateLineSideDto.Credit, amount, currency,
                         request.CreditAccountPath.Trim(), EntityId: entityId, Description: memo, EvidenceLink: breakLink,
-                        LedgerAccountFinancialAccountId: CashAccount(request.CreditAccountPath))
+                        LedgerAccountFinancialAccountId: CashAccount(AccountingTemplateLineSideDto.Credit))
                 ],
                 EvidenceLinks: [breakLink],
                 ValidationIssues: [],
@@ -242,18 +253,22 @@ public sealed partial class ReconciliationBreakAdjustmentService
                 CompanyId: companyId)
             {
                 IsAdjustingEntry = true,
-                ReconciliationBreakId = item.BreakId,
+                ReconciliationBreakId = boundId,
                 BankMovement = movement,
                 DataProvenanceToken = item.DataProvenanceToken
             };
+            if (settlement is not null)
+                prepared = await ApplySettlementAsync(prepared, item, settlement, movement!, actor, ct).ConfigureAwait(false);
             var save = new SaveManualJournalEntryDraftRequest(
                 prepared, actor, CorrelationId: idempotencyKey, EvidenceLinks: [breakLink],
                 LedgerBookId: ledgerBookId, TenantId: tenantId, CompanyId: companyId);
+            if (draft is not null)
+                item = await RecordRelinkAsync(scope, item, draft, request, actor, actionOrigin, ct).ConfigureAwait(false);
             draft = await _saveDraft(save, ct).ConfigureAwait(false);
         }
 
-        item = await LinkJournalAsync(scope, item, draft, request.Reason, actor, actionOrigin, ct).ConfigureAwait(false);
-        return new ReconciliationBreakAdjustmentResult(draft, item, alreadyExisted);
+        item = await LinkJournalAsync(scope, item, draft!, request.Reason, actor, actionOrigin, ct).ConfigureAwait(false);
+        return new ReconciliationBreakAdjustmentResult(draft!, item, alreadyExisted);
     }
 
     private async Task<ReconciliationBreakQueueItem> LinkJournalAsync(ReconciliationBreakQueueScope scope, ReconciliationBreakQueueItem item,
@@ -291,7 +306,7 @@ public sealed partial class ReconciliationBreakAdjustmentService
 
     // The operator approved specific terms. Re-derive them now and refuse anything else: the browser
     // confirms a proposal, it never supplies the amount, dates or cash side.
-    private async Task<(BankMovementJournalSource Movement, decimal Amount, BankTransferCounterpart? Counterpart)> ConfirmBankProposalAsync(
+    private async Task<(BankMovementJournalSource Movement, decimal Amount, BankTransferCounterpart? Counterpart, BankSettlementOption? Settlement)> ConfirmBankProposalAsync(
         ReconciliationBreakQueueItem item, PrepareReconciliationBreakAdjustmentRequest request, string currency, CancellationToken ct)
     {
         if (_reviewBank is null)
@@ -316,7 +331,8 @@ public sealed partial class ReconciliationBreakAdjustmentService
             throw new ReconciliationBreakAdjustmentConflictException(
                 "The journal must use the proposed bank terms and one of its eligible offset accounts.");
 
-        return (BuildMovement(item, proposal, externalAccountId), amount, proposal.Counterpart);
+        return (BuildMovement(item, proposal, externalAccountId), amount, proposal.Counterpart,
+            RequireSettlement(proposal, request.SettlementId, offset));
     }
 
     private static BankMovementJournalSource BuildMovement(ReconciliationBreakQueueItem item, BankJournalProposal proposal, string? externalAccountId)
