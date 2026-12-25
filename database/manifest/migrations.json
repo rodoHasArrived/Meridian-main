@@ -865,24 +865,6 @@
       "sha256": "922a255215ea4bf2c764b8accb48edeba7bd13cfa796defed44195325a81e175"
     },
     {
-      "filename": "014_loan_event_position_sequence.sql",
-      "immutable": true,
-      "migration_set_id": "direct-lending",
-      "ordinal": null,
-      "path": "src/Meridian.Storage/DirectLending/Migrations/014_loan_event_position_sequence.sql",
-      "schema": "security_master",
-      "sha256": "12622222213e6f52c5c1eb2474dac4e915f9df2bc0d97722d559aa9d19144996"
-    },
-    {
-      "filename": "015_duplicate_indexes.sql",
-      "immutable": true,
-      "migration_set_id": "direct-lending",
-      "ordinal": null,
-      "path": "src/Meridian.Storage/DirectLending/Migrations/015_duplicate_indexes.sql",
-      "schema": "security_master",
-      "sha256": "82810cb5c242cfcdba842427d5ff7bf4b783c2531d15f3d83d8209a2f6d6964f"
-    },
-    {
       "filename": "001_asset_operations.sql",
       "immutable": true,
       "migration_set_id": "asset-operations",
@@ -1999,6 +1981,15 @@
       "sha256": "99c9595ffeb6fc0c653b7fac0d33b72674e7b1b56ea7a1bd465ab2f1212c2a42"
     },
     {
+      "filename": "021_balance_observation_times.sql",
+      "immutable": true,
+      "migration_set_id": "fund-accounts",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/FundAccounts/Migrations/021_balance_observation_times.sql",
+      "schema": "fund_accounts",
+      "sha256": "2b6d380f5e44c53a9ed279fdb98e83b9fff2713af632b58bd8dad7e1b49cfd78"
+    },
+    {
       "filename": "022_bank_statement_line_batch_index.sql",
       "immutable": true,
       "migration_set_id": "fund-accounts",
@@ -2051,6 +2042,15 @@
       "path": "src/Meridian.Storage/Banking/Migrations/005_payment_initiated_by.sql",
       "schema": "banking",
       "sha256": "b61a078141d357c563757461e1419c474e2c72913880214ae83c95703af2f51b"
+    },
+    {
+      "filename": "006_payment_transfer_terms.sql",
+      "immutable": true,
+      "migration_set_id": "banking",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Banking/Migrations/006_payment_transfer_terms.sql",
+      "schema": "banking",
+      "sha256": "e923b744a59043c3fbe22d0b08e4dd24b749d3dd7fbbe2bb1de1f1c61ec16ae1"
     },
     {
       "filename": "001_money_market.sql",
@@ -2225,7 +2225,7 @@
     }
   ],
   "findings": [],
-  "fingerprint": "3198084a7c70935a8db54e69365e7304ca9756627b5ba360688f5b233a10c5c0",
+  "fingerprint": "fd46e77baef7df00cc72275cefdbf2b3cae10e6cbf9c01cfd53fc03487d717f1",
   "format": "meridian.migration-manifest.v1",
   "migration_sets": [
     {
@@ -2535,7 +2535,7 @@
     "errors": 0,
     "files": 247,
     "migration_sets": 13,
-    "waivers": 75,
+    "waivers": 74,
     "warnings": 0
   },
   "waivers": [
@@ -2545,13 +2545,6 @@
       "reason": "Requires human schema/storage review. Authorized by the repository owner on 2026-10-16. The lexical TRUNCATE match declares a BEFORE TRUNCATE trigger that rejects truncation of the append-only Asset Operations write-event log; no data is truncated. PostgreSQL regression coverage attempts delete and truncate and verifies refusal.",
       "review_after": "2027-04-16",
       "rule_id": "migration-truncate"
-    },
-    {
-      "category": "destructive_changes",
-      "path": "src/Meridian.Storage/DirectLending/Migrations/015_duplicate_indexes.sql",
-      "reason": "Requires human schema/storage review. Drops five indexes that 005_direct_lending_operations and 005_direct_lending_workflows both built under different names. Each dropped index has the same columns, order, uniqueness and filter as the one that stays, so no rule or read path is lost. No table, column, row or constraint is removed. PostgreSQL regression coverage: DuplicateIndexMigrationTests. This exact path/rule exception is technical review, not a claim of independent human approval.",
-      "review_after": "2027-06-25",
-      "rule_id": "migration-drop-object"
     },
     {
       "category": "destructive_changes",

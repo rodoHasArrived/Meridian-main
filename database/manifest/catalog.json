@@ -1,5 +1,5 @@
 {
-  "database_fingerprint": "e6bccbc42ea968f86c565a2f28699a1865b28b112e05c76b6453b1f73cfd7fcf",
+  "database_fingerprint": "be60f562352c47de48c3be366f4456661bf861c56b68c6186272d96ca479dc21",
   "dependencies": [
     {
       "fingerprint": "e279d558691afb7877ace3a75b68e4c7ff3a0f0cf4d2f09daa2c58690a98e75d",
@@ -501,6 +501,30 @@
       "source_name": null,
       "source_schema": "banking",
       "target": "banking.pending_payments.currency_remediation_reason",
+      "target_kind": "table column",
+      "target_name": "pending_payments",
+      "target_schema": "banking"
+    },
+    {
+      "fingerprint": "e26742759dc9031c3b0c8a3a34a41fc954ccfc25dce3b8d417dcdbe989208edf",
+      "kind": "normal",
+      "source": "banking.ck_pending_payments_transfer_terms on banking.pending_payments",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "banking",
+      "target": "banking.pending_payments.direction",
+      "target_kind": "table column",
+      "target_name": "pending_payments",
+      "target_schema": "banking"
+    },
+    {
+      "fingerprint": "e9d2f4fd5b2de99f54a05c74101b6a6a21ffdacaa76f8f738f47940f77c0e832",
+      "kind": "normal",
+      "source": "banking.ck_pending_payments_transfer_terms on banking.pending_payments",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "banking",
+      "target": "banking.pending_payments.external_bank_account_id",
       "target_kind": "table column",
       "target_name": "pending_payments",
       "target_schema": "banking"
@@ -17799,12 +17823,20 @@
       "object": "column:banking.pending_payments.currency_remediation_reason"
     },
     {
+      "fingerprint": "a3b2634a3c7dff7562dd361275377a87ddcb00b265805a35ed642e68735add63",
+      "object": "column:banking.pending_payments.direction"
+    },
+    {
       "fingerprint": "9c084f84f49754cf51a03c184d135d81be504c94fa5dcd33f344f97f66f0c727",
       "object": "column:banking.pending_payments.effective_date"
     },
     {
       "fingerprint": "3e8ef78be37d1ab7aa383d5574cac4817dc91528843c047a84280b0cce8d2197",
       "object": "column:banking.pending_payments.entity_id"
+    },
+    {
+      "fingerprint": "685c4ae51834e042bd2783a1e721f939534092d0bbc19f6e875a36f9a4b41069",
+      "object": "column:banking.pending_payments.external_bank_account_id"
     },
     {
       "fingerprint": "8be5fb7a6ddb33bd197763b3557d9ddfe7088618bb2f9da10329b247f1ded903",
@@ -17975,12 +18007,20 @@
       "object": "column:fund_accounts.account_balance_snapshot.external_reference"
     },
     {
+      "fingerprint": "9c8596ea914658bc740365af405872f0c84e7e80e27314dc368e22b4f702cabd",
+      "object": "column:fund_accounts.account_balance_snapshot.fetched_at"
+    },
+    {
       "fingerprint": "2ba4eb0a6919382cbd5c6f2355ce85044e43dfdc7a44edae34615f08509c7a43",
       "object": "column:fund_accounts.account_balance_snapshot.fund_id"
     },
     {
       "fingerprint": "47d8ca4ba8f40cd46f0efc6080dd1a4f96bcaadef3c755a856ceae60e8119a50",
       "object": "column:fund_accounts.account_balance_snapshot.pending_settlement"
+    },
+    {
+      "fingerprint": "c089a75bb7df0cb628eed40bf85dc74844803ad4af82ceb52dc4254509eab579",
+      "object": "column:fund_accounts.account_balance_snapshot.provider_balance_at"
     },
     {
       "fingerprint": "6bc08c2e788fe5e1f3abda51459feaa1ad5179cbc935005505700aa49ae0c99b",
@@ -31455,6 +31495,14 @@
       "object": "column:security_master.warrant_projection.warrant_type"
     },
     {
+      "fingerprint": "fdada198d709adb61921fa966a54a518d8df60e2aca491e39c5c5ab6f9e24ca9",
+      "object": "comment:column:fund_accounts.account_balance_snapshot.fetched_at"
+    },
+    {
+      "fingerprint": "3a1be0361d846756717b27b9ef4717dbc3ad07c25ff9ffad91613c06684f4ea6",
+      "object": "comment:column:fund_accounts.account_balance_snapshot.provider_balance_at"
+    },
+    {
       "fingerprint": "6ff5cb2bccc2dd101fc9ac83d8174f3d1d06e3c0dcbcf0fc502de427ba1886bf",
       "object": "comment:column:ledger.journal_legs.account_security_id"
     },
@@ -32109,6 +32157,10 @@
     {
       "fingerprint": "6928f107a62fd7807b08345e793b993e7a141ae4c45f8f07d6bd8d23e303c139",
       "object": "constraint:banking.pending_payments.ck_pending_payments_currency_remediation"
+    },
+    {
+      "fingerprint": "4d6fe14735d666430f5e9c2b9d11ee7b24be78a14cce085a31f273b89243bdac",
+      "object": "constraint:banking.pending_payments.ck_pending_payments_transfer_terms"
     },
     {
       "fingerprint": "57b4cbe750d44b75019082196b824b55ecc4ae474842b65de087949b19dcb3da",
@@ -37045,6 +37097,14 @@
     {
       "fingerprint": "edb4e5dda454680ac8472d54cf03a791727ffd2df6fa15437082ad2cf7ebbc0f",
       "object": "dependency:banking.ck_pending_payments_currency_remediation on banking.pending_payments->banking.pending_payments.currency_remediation_reason:normal"
+    },
+    {
+      "fingerprint": "e26742759dc9031c3b0c8a3a34a41fc954ccfc25dce3b8d417dcdbe989208edf",
+      "object": "dependency:banking.ck_pending_payments_transfer_terms on banking.pending_payments->banking.pending_payments.direction:normal"
+    },
+    {
+      "fingerprint": "e9d2f4fd5b2de99f54a05c74101b6a6a21ffdacaa76f8f738f47940f77c0e832",
+      "object": "dependency:banking.ck_pending_payments_transfer_terms on banking.pending_payments->banking.pending_payments.external_bank_account_id:normal"
     },
     {
       "fingerprint": "2ffb2b4f1149d23d999460815cdae25ab79e1fe45c2f1e670548d6859c0ede82",
@@ -45271,6 +45331,10 @@
       "object": "index:security_master.ix_cash_dividend_attestation_reservation_month"
     },
     {
+      "fingerprint": "242352e345c450fa40737043e179159c4653a84946f3d024062d912c80451103",
+      "object": "index:security_master.ix_cash_transaction_loan"
+    },
+    {
       "fingerprint": "5e04cb6f79a73c97bafe9f6239830b3b4a3a1a19c00b609d1593ddedc8cd187c",
       "object": "index:security_master.ix_cash_txn_loan_settle"
     },
@@ -45391,6 +45455,10 @@
       "object": "index:security_master.ix_fxspot_projection_quote_currency"
     },
     {
+      "fingerprint": "75b5f25719dd27814bf6a2cbdc059aa3cc6c10248f27a9b82dde4062c5e739b3",
+      "object": "index:security_master.ix_journal_entry_loan"
+    },
+    {
       "fingerprint": "d8e41cdbec5da82fc42680a9530f60bf1772f3c2e7b7302529256cacae08d77e",
       "object": "index:security_master.ix_journal_entry_loan_date"
     },
@@ -45401,6 +45469,10 @@
     {
       "fingerprint": "4a93c1747757b6959563997f0c80c03e9608723bed4a1927bc37153085407896",
       "object": "index:security_master.ix_loan_contract_status"
+    },
+    {
+      "fingerprint": "ffa25f1de8d947f120682eca7b1822c61a310fe48005c0fa8161ae1ae5d1d4fa",
+      "object": "index:security_master.ix_loan_event_event_position"
     },
     {
       "fingerprint": "31ec407ca7b90a4ffe88fc9fe8f707a8a46ece08df748e7294662b92d89c3eca",
@@ -45433,6 +45505,10 @@
     {
       "fingerprint": "835aefa039d8b5ce24437bce756ded82121217b57839d1594cfe7660c6d72a90",
       "object": "index:security_master.ix_otc_master_agreements_counterparty_entity"
+    },
+    {
+      "fingerprint": "ee62fc7703d2c873356f6cdb0d7b6afabb52d9398d10c49ee2297c2d32f86d33",
+      "object": "index:security_master.ix_outbox_message_pending"
     },
     {
       "fingerprint": "f703d92c4fc69ba3502c1a8fade170653c9293486e8ddf7206152fc264f53bda",
@@ -46197,6 +46273,10 @@
     {
       "fingerprint": "519edc0d3bae024092620cdbbbde5c25c509cf2838fb979b4aba1264130c36f0",
       "object": "index:security_master.ux_cash_dividend_attestation_declaration_owner"
+    },
+    {
+      "fingerprint": "ac99d46fa92430acdd30459eec941ac4a9bde2a64aea080691498cab18748bd6",
+      "object": "index:security_master.ux_cash_transaction_external_ref"
     },
     {
       "fingerprint": "4cb44d3f7bac22014b16261686ffc80a6a8b505512985a8a97d2ba3a7c0a6f84",
@@ -47707,7 +47787,7 @@
       "object": "schema:asset_operations"
     },
     {
-      "fingerprint": "b030cf9cc8e4b81240eddab80ac069cc785c80563a3455a95fa8ddc9084f2151",
+      "fingerprint": "a6462c689b99432c8b471b941a0c73afe2e44925b20bc21ad26e43b0e4e59f08",
       "object": "schema:banking"
     },
     {
@@ -47715,7 +47795,7 @@
       "object": "schema:entity_master"
     },
     {
-      "fingerprint": "30c70336b3c8165a6046b54fb885fe614fd7ddba32f8824ad5b960f967b4cd59",
+      "fingerprint": "5efb2a052a631065e0d868bd5cb1035721a93abe2f49b2a718ed326d53e22b9f",
       "object": "schema:fund_accounts"
     },
     {
@@ -47751,7 +47831,7 @@
       "object": "schema:reporting"
     },
     {
-      "fingerprint": "09a9db3128dcab241a03ea4079a0f4c210e47b663083465bc0626bca5b9f0731",
+      "fingerprint": "ba36d8b59fb348cb3cc1a472dbdf5658f2c7a3a15c0111fc53a01e1730a99167",
       "object": "schema:security_master"
     },
     {
@@ -47871,7 +47951,7 @@
       "object": "table:banking.bank_transactions"
     },
     {
-      "fingerprint": "a8386da80099fc6be5797a8e588d0d6b98fc02739ab09814156fcc0e6e1b2afa",
+      "fingerprint": "3f63c4734fb923446e611b0cce7593bce0a013023af52d664f6dc9c041545597",
       "object": "table:banking.pending_payments"
     },
     {
@@ -47895,7 +47975,7 @@
       "object": "table:entity_master.security_issuer_links"
     },
     {
-      "fingerprint": "438224fca9ad4beb2abf0f56471c94c2cf41eac18f3b4512c822c79e88cc93dc",
+      "fingerprint": "ad5de2ad5b5a529584a747c69f7d9993e8a723a2be991c5908f799113fb6b89c",
       "object": "table:fund_accounts.account_balance_snapshot"
     },
     {
@@ -48655,7 +48735,7 @@
       "object": "table:security_master.cash_sweep_projection"
     },
     {
-      "fingerprint": "bd26e9e0be16060504a3a48f69a9e7d045b009c8b6290beee0e042c0fa94215b",
+      "fingerprint": "13aa4f53afa420f1d489ab2226dcff0549c179616da1f35d0134cc11431180d9",
       "object": "table:security_master.cash_transaction"
     },
     {
@@ -48799,7 +48879,7 @@
       "object": "table:security_master.investment_fund_projection"
     },
     {
-      "fingerprint": "97f56dfe82375d4f8d1b1c4b21dba4532b16625f27f2d124e7c3831a93bf5b37",
+      "fingerprint": "8a9b418457c3ae4772bcdd621b14c94da71e48c36296c78583391e21c5467d29",
       "object": "table:security_master.journal_entry"
     },
     {
@@ -48811,7 +48891,7 @@
       "object": "table:security_master.loan_contract"
     },
     {
-      "fingerprint": "53e53a6452d84752d04f1920c546a2c02bef7a6483dac9837446f0b54069b1ec",
+      "fingerprint": "ddba8edda1acc0ba3fc0be81ee32e6ca22bb311ba12845968813c3b36072d309",
       "object": "table:security_master.loan_event"
     },
     {
@@ -48907,7 +48987,7 @@
       "object": "table:security_master.other_security_projection"
     },
     {
-      "fingerprint": "eeb3ee9907a1d25d0995ac6df246271d6098e3d24416bcf5af73a0e33cb6f184",
+      "fingerprint": "6f189ac1a64be0b9bbcd2b9acedcf7cc1bbadf42f3765d1d194a05f276bc2288",
       "object": "table:security_master.outbox_message"
     },
     {
@@ -62766,6 +62846,30 @@
           "target_schema": "banking"
         },
         {
+          "fingerprint": "e26742759dc9031c3b0c8a3a34a41fc954ccfc25dce3b8d417dcdbe989208edf",
+          "kind": "normal",
+          "source": "banking.ck_pending_payments_transfer_terms on banking.pending_payments",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "banking",
+          "target": "banking.pending_payments.direction",
+          "target_kind": "table column",
+          "target_name": "pending_payments",
+          "target_schema": "banking"
+        },
+        {
+          "fingerprint": "e9d2f4fd5b2de99f54a05c74101b6a6a21ffdacaa76f8f738f47940f77c0e832",
+          "kind": "normal",
+          "source": "banking.ck_pending_payments_transfer_terms on banking.pending_payments",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "banking",
+          "target": "banking.pending_payments.external_bank_account_id",
+          "target_kind": "table column",
+          "target_name": "pending_payments",
+          "target_schema": "banking"
+        },
+        {
           "fingerprint": "2ffb2b4f1149d23d999460815cdae25ab79e1fe45c2f1e670548d6859c0ede82",
           "kind": "normal",
           "source": "banking.fk_bank_transactions_pending_payment on banking.bank_transactions",
@@ -62794,7 +62898,7 @@
       "enums": [],
       "exists": true,
       "extensions": [],
-      "fingerprint": "b030cf9cc8e4b81240eddab80ac069cc785c80563a3455a95fa8ddc9084f2151",
+      "fingerprint": "a6462c689b99432c8b471b941a0c73afe2e44925b20bc21ad26e43b0e4e59f08",
       "foreign_tables": [],
       "functions": [],
       "logical_modules": [
@@ -63663,6 +63767,38 @@
               "security_labels": [],
               "type_name": "text",
               "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "a3b2634a3c7dff7562dd361275377a87ddcb00b265805a35ed642e68735add63",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "direction",
+              "nullable": true,
+              "ordinal_position": 20,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "685c4ae51834e042bd2783a1e721f939534092d0bbc19f6e875a36f9a4b41069",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "external_bank_account_id",
+              "nullable": true,
+              "ordinal_position": 21,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
             }
           ],
           "comment": null,
@@ -63734,6 +63870,27 @@
             },
             {
               "columns": [
+                "direction",
+                "external_bank_account_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (direction IS NULL AND external_bank_account_id IS NULL OR direction IS NOT NULL AND (direction = ANY (ARRAY['Debit'::text, 'Credit'::text])) AND external_bank_account_id IS NOT NULL AND btrim(external_bank_account_id) <> ''::text) NOT VALID",
+              "delete_action": null,
+              "fingerprint": "4d6fe14735d666430f5e9c2b9d11ee7b24be78a14cce085a31f273b89243bdac",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_pending_payments_transfer_terms",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": false
+            },
+            {
+              "columns": [
                 "pending_payment_id"
               ],
               "comment": null,
@@ -63755,7 +63912,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "a8386da80099fc6be5797a8e588d0d6b98fc02739ab09814156fcc0e6e1b2afa",
+          "fingerprint": "3f63c4734fb923446e611b0cce7593bce0a013023af52d664f6dc9c041545597",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -64911,6 +65068,38 @@
               "security_labels": [],
               "type_name": "text",
               "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "a3b2634a3c7dff7562dd361275377a87ddcb00b265805a35ed642e68735add63",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "direction",
+              "nullable": true,
+              "ordinal_position": 20,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "685c4ae51834e042bd2783a1e721f939534092d0bbc19f6e875a36f9a4b41069",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "external_bank_account_id",
+              "nullable": true,
+              "ordinal_position": 21,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
             }
           ],
           "comment": null,
@@ -64982,6 +65171,27 @@
             },
             {
               "columns": [
+                "direction",
+                "external_bank_account_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (direction IS NULL AND external_bank_account_id IS NULL OR direction IS NOT NULL AND (direction = ANY (ARRAY['Debit'::text, 'Credit'::text])) AND external_bank_account_id IS NOT NULL AND btrim(external_bank_account_id) <> ''::text) NOT VALID",
+              "delete_action": null,
+              "fingerprint": "4d6fe14735d666430f5e9c2b9d11ee7b24be78a14cce085a31f273b89243bdac",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_pending_payments_transfer_terms",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": false
+            },
+            {
+              "columns": [
                 "pending_payment_id"
               ],
               "comment": null,
@@ -65003,7 +65213,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "a8386da80099fc6be5797a8e588d0d6b98fc02739ab09814156fcc0e6e1b2afa",
+          "fingerprint": "3f63c4734fb923446e611b0cce7593bce0a013023af52d664f6dc9c041545597",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -67699,6 +67909,18 @@
       "comment": null,
       "comments": [
         {
+          "comment": "When Meridian read the balance from the provider; null when it was not read from one.",
+          "fingerprint": "fdada198d709adb61921fa966a54a518d8df60e2aca491e39c5c5ab6f9e24ca9",
+          "object": "fund_accounts.account_balance_snapshot.fetched_at",
+          "object_type": "column"
+        },
+        {
+          "comment": "When the institution says the balance was last updated; null means it did not say.",
+          "fingerprint": "3a1be0361d846756717b27b9ef4717dbc3ad07c25ff9ffad91613c06684f4ea6",
+          "object": "fund_accounts.account_balance_snapshot.provider_balance_at",
+          "object_type": "column"
+        },
+        {
           "comment": "Scoped source bytes, immutable normalized rows and row dispositions, with recovery state for a bank statement delivery.",
           "fingerprint": "7173db0829dbac4b3b9f24b0ee7d4bf9f094d318a6b20ae0d409ec7be170018e",
           "object": "fund_accounts.bank_statement_import",
@@ -69596,7 +69818,7 @@
       "enums": [],
       "exists": true,
       "extensions": [],
-      "fingerprint": "30c70336b3c8165a6046b54fb885fe614fd7ddba32f8824ad5b960f967b4cd59",
+      "fingerprint": "5efb2a052a631065e0d868bd5cb1035721a93abe2f49b2a718ed326d53e22b9f",
       "foreign_tables": [],
       "functions": [],
       "logical_modules": [
@@ -69878,6 +70100,38 @@
               "security_labels": [],
               "type_name": "text",
               "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": "When the institution says the balance was last updated; null means it did not say.",
+              "data_type": "timestamp with time zone",
+              "default": null,
+              "fingerprint": "c089a75bb7df0cb628eed40bf85dc74844803ad4af82ceb52dc4254509eab579",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "provider_balance_at",
+              "nullable": true,
+              "ordinal_position": 15,
+              "security_labels": [],
+              "type_name": "timestamptz",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": "When Meridian read the balance from the provider; null when it was not read from one.",
+              "data_type": "timestamp with time zone",
+              "default": null,
+              "fingerprint": "9c8596ea914658bc740365af405872f0c84e7e80e27314dc368e22b4f702cabd",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "fetched_at",
+              "nullable": true,
+              "ordinal_position": 16,
+              "security_labels": [],
+              "type_name": "timestamptz",
+              "type_schema": "pg_catalog"
             }
           ],
           "comment": null,
@@ -69927,7 +70181,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "438224fca9ad4beb2abf0f56471c94c2cf41eac18f3b4512c822c79e88cc93dc",
+          "fingerprint": "ad5de2ad5b5a529584a747c69f7d9993e8a723a2be991c5908f799113fb6b89c",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -83659,6 +83913,38 @@
               "security_labels": [],
               "type_name": "text",
               "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": "When the institution says the balance was last updated; null means it did not say.",
+              "data_type": "timestamp with time zone",
+              "default": null,
+              "fingerprint": "c089a75bb7df0cb628eed40bf85dc74844803ad4af82ceb52dc4254509eab579",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "provider_balance_at",
+              "nullable": true,
+              "ordinal_position": 15,
+              "security_labels": [],
+              "type_name": "timestamptz",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": "When Meridian read the balance from the provider; null when it was not read from one.",
+              "data_type": "timestamp with time zone",
+              "default": null,
+              "fingerprint": "9c8596ea914658bc740365af405872f0c84e7e80e27314dc368e22b4f702cabd",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "fetched_at",
+              "nullable": true,
+              "ordinal_position": 16,
+              "security_labels": [],
+              "type_name": "timestamptz",
+              "type_schema": "pg_catalog"
             }
           ],
           "comment": null,
@@ -83708,7 +83994,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "438224fca9ad4beb2abf0f56471c94c2cf41eac18f3b4512c822c79e88cc93dc",
+          "fingerprint": "ad5de2ad5b5a529584a747c69f7d9993e8a723a2be991c5908f799113fb6b89c",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -229485,7 +229771,7 @@
       "enums": [],
       "exists": true,
       "extensions": [],
-      "fingerprint": "09a9db3128dcab241a03ea4079a0f4c210e47b663083465bc0626bca5b9f0731",
+      "fingerprint": "ba36d8b59fb348cb3cc1a472dbdf5658f2c7a3a15c0111fc53a01e1730a99167",
       "foreign_tables": [],
       "functions": [
         {
@@ -235676,7 +235962,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "bd26e9e0be16060504a3a48f69a9e7d045b009c8b6290beee0e042c0fa94215b",
+          "fingerprint": "13aa4f53afa420f1d489ab2226dcff0549c179616da1f35d0134cc11431180d9",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -235704,6 +235990,29 @@
             },
             {
               "comment": null,
+              "definition": "CREATE INDEX ix_cash_transaction_loan ON security_master.cash_transaction USING btree (loan_id, settlement_date DESC)",
+              "expression": null,
+              "fingerprint": "242352e345c450fa40737043e179159c4653a84946f3d024062d912c80451103",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "loan_id",
+                "settlement_date"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ix_cash_transaction_loan",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": false,
+              "valid": true
+            },
+            {
+              "comment": null,
               "definition": "CREATE INDEX ix_cash_txn_loan_settle ON security_master.cash_transaction USING btree (loan_id, settlement_date DESC)",
               "expression": null,
               "fingerprint": "5e04cb6f79a73c97bafe9f6239830b3b4a3a1a19c00b609d1593ddedc8cd187c",
@@ -235723,6 +236032,30 @@
               "ready": true,
               "security_labels": [],
               "unique": false,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX ux_cash_transaction_external_ref ON security_master.cash_transaction USING btree (loan_id, external_ref, transaction_type) WHERE (external_ref IS NOT NULL)",
+              "expression": null,
+              "fingerprint": "ac99d46fa92430acdd30459eec941ac4a9bde2a64aea080691498cab18748bd6",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "loan_id",
+                "external_ref",
+                "transaction_type"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ux_cash_transaction_external_ref",
+              "options": [],
+              "owner": "meridian",
+              "predicate": "external_ref IS NOT NULL",
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
               "valid": true
             },
             {
@@ -250044,10 +250377,33 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "97f56dfe82375d4f8d1b1c4b21dba4532b16625f27f2d124e7c3831a93bf5b37",
+          "fingerprint": "8a9b418457c3ae4772bcdd621b14c94da71e48c36296c78583391e21c5467d29",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
+            {
+              "comment": null,
+              "definition": "CREATE INDEX ix_journal_entry_loan ON security_master.journal_entry USING btree (loan_id, accounting_date DESC)",
+              "expression": null,
+              "fingerprint": "75b5f25719dd27814bf6a2cbdc059aa3cc6c10248f27a9b82dde4062c5e739b3",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "loan_id",
+                "accounting_date"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ix_journal_entry_loan",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": false,
+              "valid": true
+            },
             {
               "comment": null,
               "definition": "CREATE INDEX ix_journal_entry_loan_date ON security_master.journal_entry USING btree (loan_id, accounting_date DESC)",
@@ -251095,10 +251451,32 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "53e53a6452d84752d04f1920c546a2c02bef7a6483dac9837446f0b54069b1ec",
+          "fingerprint": "ddba8edda1acc0ba3fc0be81ee32e6ca22bb311ba12845968813c3b36072d309",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX ix_loan_event_event_position ON security_master.loan_event USING btree (event_position)",
+              "expression": null,
+              "fingerprint": "ffa25f1de8d947f120682eca7b1822c61a310fe48005c0fa8161ae1ae5d1d4fa",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "event_position"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ix_loan_event_event_position",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            },
             {
               "comment": null,
               "definition": "CREATE INDEX ix_loan_event_recorded_at ON security_master.loan_event USING btree (loan_id, recorded_at DESC)",
@@ -260834,10 +261212,33 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "eeb3ee9907a1d25d0995ac6df246271d6098e3d24416bcf5af73a0e33cb6f184",
+          "fingerprint": "6f189ac1a64be0b9bbcd2b9acedcf7cc1bbadf42f3765d1d194a05f276bc2288",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
+            {
+              "comment": null,
+              "definition": "CREATE INDEX ix_outbox_message_pending ON security_master.outbox_message USING btree (processed_at, visible_after) WHERE (processed_at IS NULL)",
+              "expression": null,
+              "fingerprint": "ee62fc7703d2c873356f6cdb0d7b6afabb52d9398d10c49ee2297c2d32f86d33",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "processed_at",
+                "visible_after"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ix_outbox_message_pending",
+              "options": [],
+              "owner": "meridian",
+              "predicate": "processed_at IS NULL",
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": false,
+              "valid": true
+            },
             {
               "comment": null,
               "definition": "CREATE INDEX ix_outbox_unprocessed ON security_master.outbox_message USING btree (processed_at, visible_after) WHERE (processed_at IS NULL)",
@@ -291840,7 +292241,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "bd26e9e0be16060504a3a48f69a9e7d045b009c8b6290beee0e042c0fa94215b",
+          "fingerprint": "13aa4f53afa420f1d489ab2226dcff0549c179616da1f35d0134cc11431180d9",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -291868,6 +292269,29 @@
             },
             {
               "comment": null,
+              "definition": "CREATE INDEX ix_cash_transaction_loan ON security_master.cash_transaction USING btree (loan_id, settlement_date DESC)",
+              "expression": null,
+              "fingerprint": "242352e345c450fa40737043e179159c4653a84946f3d024062d912c80451103",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "loan_id",
+                "settlement_date"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ix_cash_transaction_loan",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": false,
+              "valid": true
+            },
+            {
+              "comment": null,
               "definition": "CREATE INDEX ix_cash_txn_loan_settle ON security_master.cash_transaction USING btree (loan_id, settlement_date DESC)",
               "expression": null,
               "fingerprint": "5e04cb6f79a73c97bafe9f6239830b3b4a3a1a19c00b609d1593ddedc8cd187c",
@@ -291887,6 +292311,30 @@
               "ready": true,
               "security_labels": [],
               "unique": false,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX ux_cash_transaction_external_ref ON security_master.cash_transaction USING btree (loan_id, external_ref, transaction_type) WHERE (external_ref IS NOT NULL)",
+              "expression": null,
+              "fingerprint": "ac99d46fa92430acdd30459eec941ac4a9bde2a64aea080691498cab18748bd6",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "loan_id",
+                "external_ref",
+                "transaction_type"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ux_cash_transaction_external_ref",
+              "options": [],
+              "owner": "meridian",
+              "predicate": "external_ref IS NOT NULL",
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
               "valid": true
             },
             {
@@ -306208,10 +306656,33 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "97f56dfe82375d4f8d1b1c4b21dba4532b16625f27f2d124e7c3831a93bf5b37",
+          "fingerprint": "8a9b418457c3ae4772bcdd621b14c94da71e48c36296c78583391e21c5467d29",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
+            {
+              "comment": null,
+              "definition": "CREATE INDEX ix_journal_entry_loan ON security_master.journal_entry USING btree (loan_id, accounting_date DESC)",
+              "expression": null,
+              "fingerprint": "75b5f25719dd27814bf6a2cbdc059aa3cc6c10248f27a9b82dde4062c5e739b3",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "loan_id",
+                "accounting_date"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ix_journal_entry_loan",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": false,
+              "valid": true
+            },
             {
               "comment": null,
               "definition": "CREATE INDEX ix_journal_entry_loan_date ON security_master.journal_entry USING btree (loan_id, accounting_date DESC)",
@@ -307259,10 +307730,32 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "53e53a6452d84752d04f1920c546a2c02bef7a6483dac9837446f0b54069b1ec",
+          "fingerprint": "ddba8edda1acc0ba3fc0be81ee32e6ca22bb311ba12845968813c3b36072d309",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX ix_loan_event_event_position ON security_master.loan_event USING btree (event_position)",
+              "expression": null,
+              "fingerprint": "ffa25f1de8d947f120682eca7b1822c61a310fe48005c0fa8161ae1ae5d1d4fa",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "event_position"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ix_loan_event_event_position",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            },
             {
               "comment": null,
               "definition": "CREATE INDEX ix_loan_event_recorded_at ON security_master.loan_event USING btree (loan_id, recorded_at DESC)",
@@ -316892,10 +317385,33 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "eeb3ee9907a1d25d0995ac6df246271d6098e3d24416bcf5af73a0e33cb6f184",
+          "fingerprint": "6f189ac1a64be0b9bbcd2b9acedcf7cc1bbadf42f3765d1d194a05f276bc2288",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
+            {
+              "comment": null,
+              "definition": "CREATE INDEX ix_outbox_message_pending ON security_master.outbox_message USING btree (processed_at, visible_after) WHERE (processed_at IS NULL)",
+              "expression": null,
+              "fingerprint": "ee62fc7703d2c873356f6cdb0d7b6afabb52d9398d10c49ee2297c2d32f86d33",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "processed_at",
+                "visible_after"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ix_outbox_message_pending",
+              "options": [],
+              "owner": "meridian",
+              "predicate": "processed_at IS NULL",
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": false,
+              "valid": true
+            },
             {
               "comment": null,
               "definition": "CREATE INDEX ix_outbox_unprocessed ON security_master.outbox_message USING btree (processed_at, visible_after) WHERE (processed_at IS NULL)",

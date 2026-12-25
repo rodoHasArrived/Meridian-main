@@ -852,6 +852,12 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
   `PaymentCommandRules` shares payment initiation, human-origin, rejection-reason and currency
   remediation validation, plus pending-payment selection; atomic review and evidence writes remain
   backend-owned.
+  A payment states its direction and external bank account together or states neither; both are
+  fixed at initiation and are part of the bank-evidence identity when present. Such a payment cannot
+  have more than two decimal places, because the bank transfer is sent in whole cents.
+  `ExternalLiabilityService` retains dated observations of money owed to lenders outside the broker
+  in the append-only `IPrivateCapitalRecordStore` partition. It posts no journal; see
+  [External Liability Observation](../../docs/domain/external-liability-observation.md).
 
 `ConfiguredLedgerAccountResolver` can be composed without accounting configuration, but refuses
 account resolution when its host has no authoritative configuration service.

@@ -7,6 +7,7 @@ namespace Meridian.FinancialOperations.Banking;
 internal static class PaymentCommandRules
 {
     private const int MaximumRemediationReasonLength = 1_000;
+    private const int MaximumExternalBankAccountIdLength = 200;
 
     internal static PendingPaymentDto CreatePending(Guid entityId, InitiatePaymentRequest request)
     {
@@ -17,6 +18,7 @@ internal static class PaymentCommandRules
 
         var currency = PaymentBankEvidenceFactory.NormalizeRequiredCurrency(request.Currency, "Payment");
         var binding = PaymentBookOfRecordBinding.Resolve(request);
+        var externalBankAccountId = NormalizeTransferTerms(request);
         return new PendingPaymentDto(
             PendingPaymentId: Guid.NewGuid(),
             EntityId: entityId,
@@ -33,7 +35,36 @@ internal static class PaymentCommandRules
             TenantId: binding.TenantId,
             CompanyId: binding.CompanyId,
             LedgerBookId: binding.LedgerBookId,
-            InitiatedBy: string.IsNullOrWhiteSpace(request.BoundInitiatedBy) ? null : request.BoundInitiatedBy.Trim());
+            InitiatedBy: string.IsNullOrWhiteSpace(request.BoundInitiatedBy) ? null : request.BoundInitiatedBy.Trim(),
+            Direction: request.Direction,
+            ExternalBankAccountId: externalBankAccountId);
+    }
+
+    /// <summary>
+    /// Direction and external account are one decision: an approver who sees only one of them has
+    /// not seen where the money goes. A payment that will not be sent as a transfer states neither.
+    /// </summary>
+    private static string? NormalizeTransferTerms(InitiatePaymentRequest request)
+    {
+        var accountId = string.IsNullOrWhiteSpace(request.ExternalBankAccountId)
+            ? null
+            : request.ExternalBankAccountId.Trim();
+        if (request.Direction is { } direction && !Enum.IsDefined(direction))
+            throw new BankingException("Payment direction must be Debit or Credit.");
+        if ((request.Direction is null) != (accountId is null))
+        {
+            throw new BankingException(
+                "Payment direction and external bank account must be supplied together, so the approval covers both.");
+        }
+        if (accountId?.Length > MaximumExternalBankAccountIdLength)
+        {
+            throw new BankingException(
+                $"External bank account id cannot exceed {MaximumExternalBankAccountIdLength} characters.");
+        }
+        // A bank transfer is sent in whole cents; a finer amount would be sent as another amount than approved.
+        if (accountId is not null && decimal.Round(request.Amount, 2) != request.Amount)
+            throw new BankingException("Payment amount cannot have more than two decimal places when it is sent as a bank transfer.");
+        return accountId;
     }
 
     internal static void EnsureHumanOrigin(OperationsActionOriginDto origin, string action)

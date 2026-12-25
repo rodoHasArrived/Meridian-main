@@ -376,6 +376,33 @@ public sealed class RetainedInternalReconciliationPopulationProviderTests
             "the balance at or before the statement period end is used, never one recorded after the period closes");
     }
 
+    [Theory]
+    [InlineData(30, 31)]
+    [InlineData(24, 25)]
+    [InlineData(31, 31)]
+    public async Task GetPopulationsAsync_NewerReadTheBankDatedEarlier_IsThePeriodEndBalance(int firstRead, int secondRead)
+    {
+        var accounts = Substitute.For<IAccountQueryService>();
+        accounts.GetAccountAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(Account("FUND-1", "run-1"));
+        var newer = Balance(new DateOnly(2026, 5, secondRead), 80m);
+        accounts.GetBalanceTimelineAsync(Arg.Any<Guid>(), Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
+            .Returns(new List<AccountBalanceSnapshotDto>
+            {
+                Balance(new DateOnly(2026, 5, firstRead), 100m),
+                newer with
+                {
+                    RecordedAt = newer.RecordedAt.AddDays(1),
+                    ProviderBalanceAt = new DateTimeOffset(2026, 5, firstRead - 1, 21, 0, 0, TimeSpan.Zero)
+                }
+            });
+
+        var result = await new RetainedInternalReconciliationPopulationProvider(accounts)
+            .GetPopulationsAsync(Context(AccountId.ToString("D")));
+
+        var cash = result.CashBalances.Should().ContainSingle().Subject;
+        (cash.Balance, cash.AsOfDate).Should().Be((80m, new DateOnly(2026, 5, secondRead)));
+    }
+
     [Fact]
     public async Task GetPopulationsAsync_ReturnsLatestBalancePerCurrency()
     {
