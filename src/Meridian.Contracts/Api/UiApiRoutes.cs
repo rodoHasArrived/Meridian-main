@@ -891,6 +891,9 @@ public static class UiApiRoutes
     public const string PortfolioScenarioRecordById = "/api/portfolio/scenario/records/{recordId}";
     public const string PortfolioScenarioRecordSince = "/api/portfolio/scenario/records/{recordId}/since";
     public const string PortfolioPeriodReplay = "/api/portfolio/period-replay";
+    public const string PortfolioReplayRecords = "/api/portfolio/period-replay/records";
+    public const string PortfolioReplayRecordById = "/api/portfolio/period-replay/records/{recordId}";
+    public const string PortfolioReplayRecordSince = "/api/portfolio/period-replay/records/{recordId}/since";
     public const string PortfolioWatchConditions = "/api/portfolio/watch-conditions";
     public const string PortfolioWatchConditionById = "/api/portfolio/watch-conditions/{conditionId}";
     public const string PortfolioWatchConditionRestore = "/api/portfolio/watch-conditions/{conditionId}/restore";
