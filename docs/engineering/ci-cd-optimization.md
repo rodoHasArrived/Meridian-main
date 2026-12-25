@@ -451,6 +451,49 @@ that includes distinct subjects, refs and commits. This is not a durable FIFO qu
 who need every request executed must wait for completion before submitting the next.
 Production certification and release serialization retain their existing policies.
 
+### Browser static checks before the tests, and a split recovery suite — December 24, 2026 (cicd-optimization-026, -027)
+
+**Measured problem.** From December 24 05:40Z the hosted 20-job ceiling was full for most of the
+day. Fully green pull request runs (n=106) waited a median of 37 to 40 minutes for each lane, and
+35% of Meridian CI runner time (about 4,500 of 12,700 minutes) went to runs that a newer push
+cancelled. Many of those had already failed, so a late failure costs a second full run.
+
+- *Late static failures (-026).* `verify-browser` ran the dashboard governance scan, the `tsc` in
+  `npm run build` and Vite after about eleven minutes of tests. In that day, 14 of its 17 failed
+  jobs stopped there, a median of 14 minutes into the lane, all on governance findings the scan
+  itself reports in about five seconds. The .NET lane used to report them within two minutes, until -023 removed its duplicate copy.
+- *One slow module (-027).* The script test suite took 373 s with four processes.
+  `test_production_recovery` alone took 364 s in one of them, although the whole suite is 1,265
+  module-seconds, or 316 s for each process (run 51703072322).
+
+**Change (-026).** The bundle build, lint and strict typecheck run before the tests. On the hosted
+lane they also run at the same time: between `begin_overlap` and `finish_overlap`, `run_step` in
+`scripts/ci.sh` starts each command in the background, then replays its output in order and records
+its own duration and exit code. All three finish and report before the lane fails, and a step that
+dies without recording a result counts as failed. Locally the same steps run one at a time, which
+keeps local memory use as it was. The three contract generators, which each of these npm scripts
+runs first, no longer rewrite a file that is already current, so one step cannot read a file
+another is writing. `buildctl ci-failures` reads each overlapped step's own exit code. No check, test, step name or verdict was removed. When a static
+check fails, that run no longer reports test results; lint and the strict typecheck already
+behaved this way.
+
+**Change (-027).** `run-script-tests.py` runs `test_production_recovery` as two processes, each
+with its own interpreter and pwsh cache. The parent discovers the full list and gives each test to
+exactly one part; each part first checks that the module still contains the full list. A failing
+or missing part fails the lane.
+
+**Measured locally** (four vCPUs, slower than the hosted runner). Lint, strict typecheck and build
+took 42, 92 and 95 s one after another and 105 s together, with memory peaking at 6.8 GB of the
+16 GB a hosted runner has. All 37 recovery tests passed when run separately, four at a time.
+
+**Expected effect (estimate).** A governance failure is reported about twelve minutes sooner and
+frees the runner for that time. A green browser job is about 70 s shorter (28 + 56 + 59 s hosted,
+to about the longest of the three), and the script test step about 45 s shorter. Neither lane is
+usually the last to finish, so the merge gate itself gains little except through shorter queues.
+**Measure** 30 successful runs: from the start of "Build dashboard bundle" to "Run dashboard
+tests" under 90 s, and "Run repo script test suite" under 340 s. **Rollback:** remove
+`MERIDIAN_CI_OVERLAP_STATIC` to serialize the checks, or empty `SPLIT_MODULES`.
+
 ### Disposable PostgreSQL durability off, and the nightly secret-scan false positive — December 25, 2026
 
 **Problem: the shared PostgreSQL server stalls.** Service-backed tests give each test a clone of a

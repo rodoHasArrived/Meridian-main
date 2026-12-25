@@ -225,6 +225,9 @@ jobs:
       # Reuse cached tarballs; npm still fetches missing packages and enforces the lockfile.
       npm_config_prefer_offline: "true"
       MERIDIAN_CI_BROWSER_SHARD: 1/1
+      # Run the bundle build, lint and strict typecheck at the same time, before the tests.
+      # Together they peaked at 6.8 GB; the hosted runner has 16. All three must still pass.
+      MERIDIAN_CI_OVERLAP_STATIC: "1"
 
     steps:
       - name: Check out repository
@@ -414,8 +417,8 @@ jobs:
         id: workflows
         if: ${{ !cancelled() }}
         env:
-          # The suite is ~800 module-seconds led by one ~250 s module. Two processes took about
-          # seven minutes; four approach that floor on the four-core hosted runner.
+          # The suite is ~1,270 module-seconds. Its longest module runs as two processes
+          # (run-script-tests.py SPLIT_MODULES), so four workers share the work evenly.
           MERIDIAN_CI_SCRIPT_TEST_WORKERS: "4"
         run: bash scripts/ci.sh --lane verify-workflows
 
