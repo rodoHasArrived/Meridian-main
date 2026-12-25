@@ -233,10 +233,16 @@ query, export, retention, quota and tier services on day files only, so a day fi
 newest rows by up to about an hour; JSONL remains the real-time copy. Historical bars are backfill
 batches rather than a streaming flush, so they append to their day file directly, where the v2 bar
 schema's legacy-file handling applies.
+Only a damaged or incompatible Parquet file is quarantined as `.corrupt-*`. A file that cannot be read
+at the moment (locked, access denied, device error) stays in place; the write fails and is retried.
 
 `CompositeSink` in `FailOnAnyFailure` mode
 retains per-child acknowledgements for the same in-process event admission, preventing retries
 from re-appending to successful children; this is not cross-process replay deduplication.
+With a backlog directory, a failed child flush counts towards that child's circuit breaker, and only a
+successful flush clears it: an accepted append says nothing about a buffering sink that cannot store.
+Once the circuit opens, the child's unflushed events are recorded in its backlog and the healthy
+children keep committing. Composites without a backlog keep reporting every failed flush.
 `CatalogSyncSink` carries whole-file counts and ranges across flush windows and restarts, with
 directory indexes persisted when a file first enters the catalog.
 
