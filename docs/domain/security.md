@@ -43,7 +43,7 @@ quote units. Golden-copy selection uses both economic and knowledge cutoffs with
 hierarchy version. An untyped legacy quote or an assumed class-level par value is insufficient
 valuation evidence.
 
-A price can also state its `quoteCurrency` (Security Master migration 082). `GBX` is pence and is kept
+A price can also state its `quoteCurrency` (Security Master migration 084). `GBX` is pence and is kept
 as pence, never as `GBP`. When a price is valued, a stated currency that differs from the security's is
 refused with `PriceCurrencyMismatch`. The one exact conversion is pence on a GBP security, at 100 GBX to
 1 GBP, so 250 GBX values at 2.50 and the result says `MinorUnitConverted`. A currency-per-unit price
@@ -388,7 +388,7 @@ rule. A staged draft is never counted or shown as a created security.
 `PUT /api/security-master/{id}/cashflow-source` stores the signed-in person as `recordedBy` beside
 `clientConfirmedBy`, the confirmer the request names. The two can differ, and neither is inferred from the
 other. Every accepted assignment is also a row in the append-only `security_cashflow_source_history` table
-(migration 081); assignments older than it have no recorder. A provider or calculated source does not
+(migration 083); assignments older than it have no recorder. A provider or calculated source does not
 replace a client-provided one: the request answers `409` and changes nothing unless it sets `force`.
 
 ## Ledger accounts are read by SecurityId
