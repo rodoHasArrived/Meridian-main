@@ -178,6 +178,51 @@ public sealed class AlertRunbookRegistry
 
         Register(new AlertRunbookEntry
         {
+            AlertName = "MeridianPipelineConsumerFailing",
+            Severity = "critical",
+            IncidentPriority = "P1",
+            Summary = "Pipeline persistence failing and retrying",
+            RunbookUrl = "docs/operators/operator-runbook.md#pipeline-consumer-failing",
+            SloId = "SLO-ING-002",
+            ProbableCauses = new[]
+            {
+                "Data root full or read-only",
+                "Storage sink failing",
+                "Write-ahead log or dedup ledger unavailable"
+            },
+            ImmediateActions = new[]
+            {
+                "Read the 'Pipeline consumer iteration failed' and 'Pipeline checkpoint failed' lines in <data-root>/_logs",
+                "Check free space and permissions on the data root",
+                "Check mdc_sink_write_failures_total"
+            }
+        });
+
+        Register(new AlertRunbookEntry
+        {
+            AlertName = "MeridianPipelineStalled",
+            Severity = "critical",
+            IncidentPriority = "P1",
+            Summary = "Pipeline has queued events but finishes none",
+            RunbookUrl = "docs/operators/operator-runbook.md#pipeline-stalled",
+            SloId = "SLO-ING-002",
+            ProbableCauses = new[]
+            {
+                "A disk operation that never returns",
+                "A hung storage sink",
+                "Persistence failing on every retry"
+            },
+            ImmediateActions = new[]
+            {
+                "Check disk latency and free space on the data root",
+                "Check mdc_sink_write_failures_total and the last EventPipeline lines in <data-root>/_logs",
+                "Restart the host if the disk is healthy; WAL recovery replays unacknowledged events"
+            },
+            RollbackCriteria = "After restart mdc_pipeline_events_consumed_total increases and mdc_pipeline_queue_depth drains"
+        });
+
+        Register(new AlertRunbookEntry
+        {
             AlertName = "MeridianNoEventsPublished",
             Severity = "warning",
             IncidentPriority = "P2",

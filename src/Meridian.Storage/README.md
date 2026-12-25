@@ -239,10 +239,13 @@ at the moment (locked, access denied, device error) stays in place; the write fa
 `CompositeSink` in `FailOnAnyFailure` mode
 retains per-child acknowledgements for the same in-process event admission, preventing retries
 from re-appending to successful children; this is not cross-process replay deduplication.
-With a backlog directory, a failed child flush counts towards that child's circuit breaker, and only a
-successful flush clears it: an accepted append says nothing about a buffering sink that cannot store.
+With a backlog directory, a failed child flush counts towards that child's circuit breaker while
+another child stores the events; a fault shared by every child opens no circuit. Only a successful
+flush clears the count: an accepted append says nothing about a buffering sink that cannot store.
 Once the circuit opens, the child's unflushed events are recorded in its backlog and the healthy
-children keep committing. Composites without a backlog keep reporting every failed flush.
+children keep committing. A child that implements `IReclaimableStorageSink` (Parquet) gives those
+events up as they are recorded, so writing its buffers at shutdown cannot store them a second time.
+Other children keep them, and a restart may deliver them again. Composites without a backlog keep reporting every failed flush.
 `CatalogSyncSink` carries whole-file counts and ranges across flush windows and restarts, with
 directory indexes persisted when a file first enters the catalog.
 
@@ -1269,7 +1272,12 @@ Ledger migration `036` adds a separate ledger-event audit chain. Journal posting
 lot acquisition/disposal and reversals), period creation, close, and reopen retain an audit in the
 same transaction. Verification scans the chain and its retained journal/leg, period, and close-event
 facts before further writes; an audit failure rolls back the mutation. A locked head serializes
-appenders, and Serializable callers retain the existing whole-transaction retry requirement.
+appenders. `AppendAsync` and `AppendAssetPostingAsync` own their Serializable transaction. They wait in
+one queue per schema before it starts (a session advisory lock, for at most five seconds), because a
+posting that waits at the head has already fixed its snapshot and would be refused. They first wait for
+the barriers of their own book, so a book held up by a dividend entitlement does not hold up the others. They repeat all of it, at most eight attempts with a short random delay, when a concurrent posting makes PostgreSQL
+roll it back (`40001` or `40P01`); the last conflict still reaches the caller. Callers that pass their
+own transaction retain the existing whole-transaction retry requirement.
 Each append scans all prior events and covered facts: N new writes recheck at least N(N-1)/2
 prior events, in addition to existing history. This requires volume validation before production
 acceptance. The hashed genesis inventory identifies pre-upgrade facts without claiming their old

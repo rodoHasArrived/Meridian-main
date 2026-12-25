@@ -158,6 +158,7 @@ write_ci_summary() {
     --steps-tsv "$ci_steps_tsv"
     --output "$ci_summary_md"
     --dotnet-summary-json "${MERIDIAN_CI_ARTIFACT_ROOT}/test-results/dotnet/ci-dotnet-test-summary.json"
+    --failed-step-report "${ci_summary_dir}/failed-step.md"
   )
   for log_path in "${MERIDIAN_CI_ARTIFACT_ROOT}/build-logs/"*.log; do
     if [[ -f "$log_path" ]]; then
@@ -172,21 +173,45 @@ write_ci_summary() {
 }
 trap write_ci_summary EXIT
 
+# In GitHub Actions a failed step otherwise leaves only "Process completed with exit code 1" on
+# the checks page. The running step's output is also kept (outside the uploaded artifacts) so
+# that, when it fails, report-failed-step.py can annotate its finding and add it to the lane
+# summary. Local runs keep their output unchanged.
+ci_step_log=""
+if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+  ci_step_log="${RUNNER_TEMP:-/tmp}/meridian-ci-${selected_lane}-step.log"
+fi
+ci_failed_step_report="${ci_summary_dir}/failed-step.md"
+rm -f "$ci_failed_step_report"
+
 run_step() {
   local name="$1"
   shift
-  local start
+  local start status
   start=$(date +%s)
   echo "::group::${name}"
   set +e
-  "$@"
-  local status=$?
+  if [[ -n "$ci_step_log" ]]; then
+    "$@" 2>&1 | tee "$ci_step_log"
+    status=${PIPESTATUS[0]}
+  else
+    "$@"
+    status=$?
+  fi
   set -e
   local end
   end=$(date +%s)
   local duration=$((end - start))
   printf '%s\t%s\t%s\n' "$name" "$status" "$duration" >> "$ci_steps_tsv"
   echo "::endgroup::"
+  if [[ -n "$ci_step_log" ]]; then
+    if [[ "$status" -ne 0 ]]; then
+      "$python_cmd" build/scripts/ci/report-failed-step.py --annotate \
+        --lane "$selected_lane" --step "$name" --exit-code "$status" \
+        --log "$ci_step_log" --report "$ci_failed_step_report" || true
+    fi
+    rm -f "$ci_step_log"
+  fi
   return "$status"
 }
 

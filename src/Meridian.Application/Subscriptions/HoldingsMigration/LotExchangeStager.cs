@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Meridian.Contracts.Integrity;
+using Meridian.FinancialOperations.FileExchange;
 
 namespace Meridian.Application.Subscriptions.HoldingsMigration;
 
@@ -109,7 +110,7 @@ public static class LotExchangeStager
         var unmapped = new List<string>();
 
         var table = ExchangeTableReader.Read(content, profile.Delimiter,
-            new ExchangeCellConventions(profile.DateFormat, profile.DecimalConvention)
+            new ExchangeCellConventions(profile.DateFormat, profile.DecimalConvention == HoldingsDecimalConvention.Comma)
                 .WithWholeNumberColumns(profile.Columns, LotExchangeSchema.SchemaVersionField),
             HoldingsSnapshotStager.MaxRows, "Lot files");
         ExchangeTableReader.AddNotes(table, diagnostics);

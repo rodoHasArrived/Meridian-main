@@ -29,6 +29,62 @@ public sealed class CashDividendEntitlementConcurrencyTests
     public Task CallerOwnedPeriodDerivedAppend_RefusesBookRebindingWhileWaiting()
         => CheckBookBarrierAsync(explicitBook: false, callerOwned: true, rebindPeriod: true);
 
+    [LedgerDatabaseFact]
+    public async Task PostingHeldUpByItsOwnBook_DoesNotHoldUpAnotherBook()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var ct = timeout.Token;
+        await using var database = await LedgerPostgresTestDatabase.CreateAsync(ct);
+        var (heldBook, heldPeriod) = await CreateAsync("held");
+        var (_, freePeriod) = await CreateAsync("free");
+        var application = "held-up-posting-" + Guid.NewGuid().ToString("N");
+        var heldStore = new PostgresLedgerJournalStore(new LedgerJournalStoreOptions
+        {
+            ConnectionString = new NpgsqlConnectionStringBuilder(database.Options.ConnectionString)
+            { ApplicationName = application, Pooling = false }.ConnectionString,
+            SchemaName = database.Options.SchemaName
+        }, postingAuthorities: LedgerPostgresTestDatabase.SyntheticFinancialPostingAuthorities);
+
+        await using var connection = new NpgsqlConnection(database.Options.ConnectionString);
+        await connection.OpenAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+        await CashDividendEntitlementLock.AcquireAsync(connection, transaction, heldBook, true, ct);
+        var held = heldStore.AppendAsync(Write(heldPeriod), ct);
+        Assert.Equal("advisory", await WaitForOrdinaryLockAsync(database.Options.ConnectionString, application, held, ct));
+
+        // Less than the queue's longest wait, so it cannot pass by giving up its place.
+        await database.JournalStore.AppendAsync(Write(freePeriod), ct)
+            .WaitAsync(LedgerPostingQueue.LongestWait - TimeSpan.FromSeconds(1), ct);
+        Assert.False(held.IsCompleted);
+
+        await transaction.CommitAsync(ct);
+        await held;
+        Assert.Single(await database.JournalStore.GetByPeriodAsync(heldPeriod, ct));
+        Assert.Single(await database.JournalStore.GetByPeriodAsync(freePeriod, ct));
+
+        async Task<(Guid BookId, Guid PeriodId)> CreateAsync(string name)
+        {
+            var at = new DateTimeOffset(2026, 5, 15, 0, 0, 0, TimeSpan.Zero);
+            var book = new LedgerBookRecord(Guid.NewGuid(), $"posting-queue-{name}", Guid.NewGuid(),
+                FundStructureNodeKindDto.Entity, $"Synthetic {name} book", "USD", at, at);
+            await database.JournalStore.SaveLedgerBookAsync(book, ct);
+            var period = await database.JournalStore.SavePeriodAsync(new(Guid.NewGuid(), book.LedgerBookId, 2026, 5,
+                $"Posting queue {name} May", new(2026, 5, 1), new(2026, 5, 31), "Open", at, null, 0), 0, ct: ct);
+            return (book.LedgerBookId, period.PeriodId);
+        }
+
+        static LedgerJournalEntryWrite Write(Guid periodId)
+        {
+            var at = new DateTimeOffset(2026, 5, 15, 0, 0, 0, TimeSpan.Zero);
+            var id = Guid.NewGuid();
+            return new(new(id, at, "Posting queue",
+            [
+                new(Guid.NewGuid(), id, at, LedgerAccounts.Cash, 100m, 0m, "Posting queue"),
+                new(Guid.NewGuid(), id, at, LedgerAccounts.CapitalAccount, 0m, 100m, "Posting queue")
+            ]), Guid.NewGuid(), periodId);
+        }
+    }
+
     private static async Task CheckBookBarrierAsync(bool explicitBook, bool callerOwned, bool rebindPeriod = false)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));

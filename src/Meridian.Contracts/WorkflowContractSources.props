@@ -1,0 +1,212 @@
+<Project>
+  <!-- Files in this folder that Meridian.Contracts.Workflows compiles instead of Meridian.Contracts.
+       Only accounting, reporting, application and UI projects use them, so changing one no longer
+       recompiles Domain, Core, Storage, Ledger, the F# libraries and the provider adapters.
+
+       A new file belongs to Meridian.Contracts unless it is listed here. List it when it uses a listed
+       type; remove an entry when Meridian.Contracts or a lower project starts to use it. The compiler
+       reports either mistake as a type that cannot be found. -->
+  <ItemGroup Label="Accounting">
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Accounting/Lots/BondIncomeAcquisitionOwnership.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Accounting/Lots/LotQuantityBasisRules.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Accounting/Lots/OpenLotBackfillDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Accounting/Lots/ShortCorrection.cs" />
+  </ItemGroup>
+  <ItemGroup Label="AccountingSystem">
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)AccountingSystem/TrialBalanceFileExchangeDtos.cs" />
+  </ItemGroup>
+  <ItemGroup Label="Api">
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Api/BackfillApiModels.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Api/ClientModels.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Api/DataIngestionContracts.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Api/ErrorResponse.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Api/ExecutionApiModels.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Api/FinancialSyncMonitorModels.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Api/InstrumentCapabilityAvailability.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Api/LeanApiModels.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Api/OptionsModels.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Api/ProviderCredentialOwnershipApiModels.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Api/ProviderInstrumentCapabilityMatrix.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Api/ProviderReadinessModels.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Api/ProviderSetupApiModels.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Api/StatusEndpointModels.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Api/StorageHealthResponse.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Api/TimeSeriesAlignmentContracts.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Api/UiApiClient.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Api/UiApiRoutes.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Api/UiDashboardModels.cs" />
+  </ItemGroup>
+  <ItemGroup Label="AssetOperations">
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)AssetOperations/AssetPositionBondValuationDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)AssetOperations/AssetPositionMarketValuationDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)AssetOperations/BookReceiptDtos.cs" />
+  </ItemGroup>
+  <ItemGroup Label="DirectLending">
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)DirectLending/DirectLendingCommandResults.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)DirectLending/DirectLendingOptions.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)DirectLending/FacilityPreview.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)DirectLending/LoanObligationAgendaDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)DirectLending/LoanObligationFulfillmentDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)DirectLending/LoanPaymentPreviewDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)DirectLending/PublishedIndexFixingContracts.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)DirectLending/ReconciliationExceptionResolution.cs" />
+  </ItemGroup>
+  <ItemGroup Label="FixedIncome">
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)FixedIncome/BondMigrationApiRequests.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)FixedIncome/BondProviderIntakeDtos.cs" />
+  </ItemGroup>
+  <ItemGroup Label="FundStructure">
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)FundStructure/AccountManagementOptions.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)FundStructure/BondHoldingImportRequest.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)FundStructure/EntityLifecycleRevisionIntegrity.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)FundStructure/EntityMasterLinkDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)FundStructure/EntityTimelineDto.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)FundStructure/FundStructureContractsJsonContext.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)FundStructure/FundStructureSetupWorkflowDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)FundStructure/IntercompanyAccountingArrangementDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)FundStructure/IntercompanyAccountingArrangementRevisionResolver.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)FundStructure/IntercompanyAccrualDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)FundStructure/IntercompanyAgreementJournalLineDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)FundStructure/IntercompanyFeeAccrualDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)FundStructure/IntercompanyRateFixingDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)FundStructure/IntercompanyStructuredTermsJsonContext.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)FundStructure/SleeveTargetRebalancePlanner.cs" />
+  </ItemGroup>
+  <ItemGroup Label="Ledger">
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/AccountingAuditChain.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/AccountingAuditPendingMarker.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/AccountingConfigurationRevisionDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/AccountingConfigurationRevisions.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/AccountingPolicyComparisonDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/AccountingPolicyResolutionDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/AuditChainIntegrity.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/BookFxSettlementDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/CanonicalAmortizationPreparationDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/CapitalPostingWorkpaperDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/ConsolidationDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/ConsolidationFxValidation.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/ConsolidationTransitionDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/FiscalYearClosePlanDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/FixedAssetDepreciationDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/FundFeeScheduleDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/IConsolidationBookPolicyValidator.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/IntercompanyAccrualEvidenceDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/IntercompanyAccrualScheduleDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/IntercompanyAgreementOverviewDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/IntercompanyAgreementWorkQueueDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/IntercompanyAmendmentDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/IntercompanyBalanceConfirmationDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/IntercompanyConfirmationClosePolicyDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/IntercompanyFeeAccrualEvidenceDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/IntercompanyProposalDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/IntercompanySettlementDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/JournalFileImportDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/JournalFileImportRegistryDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/LedgerAccountingArrangementDimensions.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/LedgerBasisReconciliationDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/LedgerBookIdentityRevisionDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/LedgerDimensionTags.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/LedgerDisposalTaxDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/LedgerEconomicEventCoverageDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/LegacyIntercompanyAttributionDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/PostedBalanceExplanationDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/PostedPeriodComparisonDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/PrivateCapitalActivityRoutes.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/PrivateCapitalBankObservationDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/PrivateCapitalUnitRegisterDtos.cs" />
+  </ItemGroup>
+  <ItemGroup Label="Reconciliation">
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Reconciliation/BrokerStatementCashDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Reconciliation/IReconciliationApiService.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Reconciliation/StatementImportContracts.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Reconciliation/StatementToleranceProfileDtos.cs" />
+  </ItemGroup>
+  <ItemGroup Label="Reporting">
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Reporting/ReportingGovernanceApiDtos.cs" />
+  </ItemGroup>
+  <ItemGroup Label="SecurityMaster">
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)SecurityMaster/CashDividendReconciliationSupport.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)SecurityMaster/CorporateActionCashDividendAttestationValidation.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)SecurityMaster/CorporateActionCashDividendCaseFactsDto.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)SecurityMaster/CorporateActionCashDividendWorkspaceDto.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)SecurityMaster/CorporateActionEventTypeNormalization.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)SecurityMaster/CorporateActionLotPlanContracts.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)SecurityMaster/IDataVendorEntitlementService.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)SecurityMaster/IHistoricalSymbolTimelineResolver.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)SecurityMaster/IRecordedIdentifierBatchReader.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)SecurityMaster/ISecurityCoverageSymbolSource.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)SecurityMaster/ISecurityMasterDataQualityService.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)SecurityMaster/ISecurityMasterReportingQueryService.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)SecurityMaster/ISecurityMasterService.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)SecurityMaster/IStructuredCashFlowProvider.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)SecurityMaster/PreferredDividendDimensions.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)SecurityMaster/SecurityAssetTermFormModel.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)SecurityMaster/SecurityCashFlowRowValidation.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)SecurityMaster/SecurityFactorDrift.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)SecurityMaster/SecurityInstrumentTerms.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)SecurityMaster/SecurityMasterClassificationDrift.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)SecurityMaster/SecurityMasterConflictFieldCategories.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)SecurityMaster/SecurityMasterConflictRouting.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)SecurityMaster/SecurityMasterDataQuality.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)SecurityMaster/SecurityMasterEnumReads.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)SecurityMaster/SecurityMasterExchangeModels.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)SecurityMaster/SecurityMasterLedgerSymbol.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)SecurityMaster/SecurityMasterOptions.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)SecurityMaster/SecurityMasterProfilePromotion.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)SecurityMaster/SecurityMasterStructuredCreditReclassification.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)SecurityMaster/SecurityTermsProjectionReadDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)SecurityMaster/StructuredCashFlowTermsFactorObservations.cs" />
+  </ItemGroup>
+  <ItemGroup Label="Workstation">
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Workstation/AccountBalanceHistoryDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Workstation/AuditTrailExplorerDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Workstation/AutomatedJournalScheduleDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Workstation/BankBalanceReviewDto.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Workstation/BrokerAccountChangeDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Workstation/CashTransferTraceDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Workstation/CrossScreenCountsDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Workstation/DataOperationsAssuranceDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Workstation/FeatureCapabilityDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Workstation/FinancialOperationsCommandCenterDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Workstation/FinancingCostDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Workstation/FirstRunDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Workstation/FundNavTrendDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Workstation/IClosePublicationReadinessGuard.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Workstation/IOperatorInboxService.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Workstation/IReportingRunNotifier.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Workstation/InvestigationDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Workstation/InvestmentAccountingTransactionLabDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Workstation/KpiDefinitionDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Workstation/LedgerReconciliationContractCompatibility.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Workstation/LocalFirstWorkspaceDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Workstation/OnboardingDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Workstation/OnboardingShadowDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Workstation/OperationsApprovalCollaborationDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Workstation/OperatorPreferencesDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Workstation/OperatorScopePreferenceDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Workstation/OperatorSurfaceVisitDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Workstation/OperatorWorklistDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Workstation/PilotReadinessArtifactDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Workstation/PreparerAttestationProofExportDto.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Workstation/ReconciliationMonetaryTotal.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Workstation/RecurringJournalDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Workstation/ResearchBriefingDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Workstation/RiskHeadroomDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Workstation/SecurityCashFlowReceiptDiff.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Workstation/SecurityCorrectionWindowDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Workstation/SecurityInterestComparison.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Workstation/SecurityMasterReviewQueueDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Workstation/SecurityRateRepairDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Workstation/ServiceObjectiveDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Workstation/SetupAssistantDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Workstation/StrategyBriefingDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Workstation/StrategyRunContractCompatibility.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Workstation/ThreeWayFeeCorrectionIdentity.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Workstation/TreasuryEvidence.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Workstation/WorkflowSummaryDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Workstation/WorkstationRecordSearchDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Workstation/WorkstationScopeOptionsDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Workstation/WorkstationTableViewDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Workstation/WorkstationWorkspaceCatalog.cs" />
+  </ItemGroup>
+</Project>
