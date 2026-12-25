@@ -160,6 +160,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
             PumpGatewayExecutionReportsAsync, _accountingHandoff, _executionReportHub,
             _executionFailureState, operatorControls, ResolveWorkingReductionQuantity);
 
+        ConfigureIntentNetting(orderIntentHistory, recoveryStore);
         RestoreBrokerageOrders();
         RehydrateParkedOrderReservations();
 
@@ -697,8 +698,14 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                             !string.Equals(current.Reason, approved.Reason, StringComparison.Ordinal)))
                         throw new BrokerageRequestNotSentException("Account permission evidence changed after operator approval.");
                 }
+                // An eligible strategy order may wait here, inside its authority lease, for the
+                // account netting window; it returns once its gateway call (combined or its own)
+                // has started. A refusal while held proves nothing was sent.
+                var netted = TryCreateNettingMember(orderState, safeRequest, prepared, usesFaceValuePercentageOfPar) is { } member
+                    ? await _intentNetting!.EnlistAsync(member, ct).ConfigureAwait(false)
+                    : null;
                 dispatchAttempted = true;
-                submission = _gateway.SubmitOrderAsync(safeRequest with { ClientOrderId = orderId }, ct);
+                submission = netted ?? _gateway.SubmitOrderAsync(safeRequest with { ClientOrderId = orderId }, ct);
             }
             var report = await submission.ConfigureAwait(false);
             if (_orders.TryGetValue(orderId, out var accountState))
@@ -1036,7 +1043,14 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
     /// returning. Dependency injection can therefore dispose the accounting publisher and
     /// failure store only after no OMS task can use them.
     /// </summary>
-    public ValueTask DisposeAsync() => _lifecycle.DisposeAsync();
+    public ValueTask DisposeAsync() =>
+        _intentNetting is null ? _lifecycle.DisposeAsync() : DisposeAfterIntentNettingAsync();
+
+    private async ValueTask DisposeAfterIntentNettingAsync()
+    {
+        await ShutdownIntentNettingAsync().ConfigureAwait(false);
+        await _lifecycle.DisposeAsync().ConfigureAwait(false);
+    }
 
     /// <summary>
     /// Provides a read-only view of fill and partial-fill execution reports for consumption
@@ -1118,6 +1132,8 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
         // mapping before the kill switch relies on it.
         _brokerIdentities.ForgetActiveId(orderId);
         _adoptedFillGaps.TryRemove(orderId, out _);
+        // Nor is a previous incarnation's membership of a combined netting order.
+        _intentNetting?.ForgetMember(orderId);
 
         return true;
     }

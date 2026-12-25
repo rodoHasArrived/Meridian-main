@@ -58,6 +58,8 @@ namespace Meridian.Execution.Serialization;
 [JsonSerializable(typeof(CancelAllIncident))]
 [JsonSerializable(typeof(CancelAllOrderOutcome))]
 [JsonSerializable(typeof(TradeExecutedEvent))]
+[JsonSerializable(typeof(Meridian.Execution.OrderManagement.IntentNettingDisposition))]
+[JsonSerializable(typeof(List<Meridian.Execution.OrderManagement.IntentNettingDisposition>))]
 [JsonSerializable(typeof(PaperFinancingCharge))]
 [JsonSerializable(typeof(PaperFinancingWalPayload))]
 [JsonSerializable(typeof(PaperFinancingPostingSnapshot))]

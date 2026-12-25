@@ -16,6 +16,9 @@ public sealed partial class OrderManagementSystem
     {
         using var operation = EnterOperation();
 
+        if (RefuseNettedModification(orderId) is { } nettedRefusal)
+            return nettedRefusal;
+
         if (_portfolioState is PaperTradingPortfolio { UsesCanonicalAccounting: true })
             return new OrderResult
             {

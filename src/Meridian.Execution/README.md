@@ -596,6 +596,63 @@ Open owner decisions are in the blueprint's Open Questions:
 - whether every operator order must name an account;
 - whether untyped *paper* orders should also be refused.
 
+### Account netting window (opt-in, same-side only)
+
+`OrderManagementSystemOptions.IntentNetting` (`Enabled`, default `false`; `Window`, clamped to
+250 ms – 2 s; optional `MaxCombinedQuantity`; bound from `Execution:OrderManagement:IntentNetting` in
+the hosted workstation) holds Day market orders in whole units from typed
+strategy runs on one fund account, per symbol and side, for one window. When orders from two or
+more runs share a window they reach the gateway as one combined order (client id `mnet-<window>`).
+Otherwise each routes on its own. With netting off, routing is unchanged.
+
+- Every order is still admitted in full as its own order before it is held: authority, the run's
+  capital budget, operator controls, risk and its reservation. It is registered under its own id
+  and run, and it is held inside its own authority lease. The combined order is checked again as
+  one order (structure, gateway sizing, the brokerage notional limit, `MaxCombinedQuantity`, an
+  observation-only pass of the risk validator, and the dispatch market checks). The risk pass
+  reserves nothing and never trips the breaker. It applies the per-order rules (notional ceiling
+  and escalation band, fat-finger size) to the combined size. Exposure rules see the members'
+  working reservations as well as the combined order, so the pass is conservative. A validator
+  without an observation-only pass refuses the combination. If any of these checks refuses the
+  combined order or escalates it, its orders route one by one, each already admitted.
+- When a window closes, the operator controls are consulted again for every order, as at dispatch.
+  An order the controls no longer admit is refused unsent (`NETTING_OPERATOR_CONTROLS_REFUSED`).
+  Because the order is registered by then, a close-only reduction is measured with its own
+  quantity, so this check can refuse more than the original one but never admits more.
+- The combined order is never tracked as an order of its own. Each of its reports is turned into a
+  report per originating order (`NettedOrderGroup`). Quantity is split in proportion to the
+  requested quantities, including partial fills. Each order's share never decreases and never
+  exceeds its request, and it equals the request once the combined order fills. Each report
+  carries that order's own cumulative average price. Fees are split by the quantity each order
+  received in the report. Fills therefore post to each run's own order.
+- Limit and other non-market orders, untyped orders, orders without a fund account, and orders in
+  different accounts are never held. Opposite sides are never crossed. Each side routes on its own,
+  and no quantity moves between runs at an internal price.
+- Under the kill switch (circuit breaker open) nothing is held: orders route at once and get a
+  `Bypassed` disposition. A cancel-all or kill-switch sweep refuses every held order unsent
+  (`NETTING_REFUSED_BY_SWEEP`) rather than routing it, because none of them has reached the gateway.
+  Cancelling a held order withdraws it from its window unsent (`NETTING_CANCELLED_WHILE_HELD`), and
+  the cancellation succeeds without a gateway call. One run cannot cancel or amend its share of a
+  combined order (`NETTED_MEMBER_ACTION_UNSUPPORTED`). The sweep cancels the combined order for
+  every run in it. Members of one sweep share one cancellation request, and a refused or failed
+  request is sent again by the next sweep. A fill that raced the cancellation is booked once, on
+  every member, with its fee share.
+- Reusing a terminal client order id clears its membership of the old combined order. A late report
+  for a combined order retired from the bounded index (`mnet-` prefix or a retained broker id) is
+  dropped rather than adopted as an untracked fill.
+- The window is journaled in the OMS's operational case history (`order-intent-netting`). Each held
+  order is retained before its window can close, and the window's routing plan is retained before
+  anything reaches the gateway. At start, orders held in a window with no plan were never sent. They
+  are recorded as refused with `NETTING_WINDOW_INTERRUPTED` and are not replayed. Stopping the OMS
+  refuses held orders unsent (`NETTING_WINDOW_SHUTDOWN`) and waits (bounded) for windows already
+  routing. `GetIntentNettingDispositionsAsync` returns every retained disposition. One OMS must own
+  a case-history store: a second instance starting on the same store treats the first one's open
+  windows as interrupted. A refused interrupted order keeps its execution-journal `Dispatch` row
+  without an outcome, so retrying the same intent asks for reconciliation.
+- Netting stays off when there is no case-history store, on a brokerage gateway or with a broker
+  recovery store (broker order recovery reconciles each order by its own client id, which the
+  broker never saw), and under canonical accounting (which serializes each submission end to end).
+
 ## Important workflows
 
 `LiveMarketDataCache` replaces both sides of a quote together and guards the latest state by

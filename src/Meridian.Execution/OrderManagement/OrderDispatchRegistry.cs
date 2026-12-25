@@ -17,6 +17,22 @@ internal sealed class OrderDispatchRegistry(TimeSpan settleTimeout, ILogger logg
     internal bool IsUnsettled(string orderId) =>
         _inFlight.TryGetValue(orderId, out var pending) && !pending.Task.IsCompleted;
 
+    /// <summary>Awaits one in-flight submission's settlement, bounded by the settle timeout.</summary>
+    internal async Task WaitForSettledAsync(string orderId)
+    {
+        if (!_inFlight.TryGetValue(orderId, out var pending))
+            return;
+        try
+        {
+            await pending.Task.WaitAsync(settleTimeout).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            logger.LogWarning("Stopped waiting for submission {OrderId} to settle after {SettleTimeout}",
+                Meridian.Execution.Logging.LogSanitizer.Sanitize(orderId), settleTimeout);
+        }
+    }
+
     /// <summary>
     /// Awaits only dispatches present when this call starts. Later submissions cannot extend
     /// the deadline or starve a sweep. An admitted halt is independent of caller cancellation.

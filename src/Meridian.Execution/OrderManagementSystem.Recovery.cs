@@ -76,6 +76,16 @@ public sealed partial class OrderManagementSystem
         await _brokerageRecoveryReportGate.WaitAsync(completeAcceptedReport ? CancellationToken.None : ct).ConfigureAwait(false);
         try
         {
+            // A combined netting order is not tracked itself: each originating order receives its
+            // allocated share through the ordinary funnel instead.
+            if (FanOutNettedReport(report) is { } memberReports)
+            {
+                foreach (var memberReport in memberReports)
+                    await ProcessGatewayReportCoreAsync(memberReport, ct, authorizedQuantity: null, cancellationAcknowledgement)
+                        .ConfigureAwait(false);
+                return;
+            }
+
             await ProcessGatewayReportCoreAsync(report, ct, authorizedQuantity, cancellationAcknowledgement).ConfigureAwait(false);
         }
         finally
