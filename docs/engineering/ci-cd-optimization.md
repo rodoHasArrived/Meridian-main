@@ -451,6 +451,62 @@ that includes distinct subjects, refs and commits. This is not a durable FIFO qu
 who need every request executed must wait for completion before submitting the next.
 Production certification and release serialization retain their existing policies.
 
+### Duplicate type-check, integration split and browser batches — December 24, 2026 (cicd-optimization-008, -023, -024, -025)
+
+Hosted jobs ran against a ceiling of 20 at once for most of December 24. In fully green pull
+request runs since December 22 (n=289), each lane waited a median of seven to eight minutes for a
+runner. While that holds, runner time saved anywhere shortens every queue.
+
+**Duplicate type-check (-023).** `ensure-workstation-assets.py` prepares the bundle that .NET
+embeds. It ran the dashboard's full `npm run build`, whose governance scan and `tsc` took 46 to 81
+of its 51 to 91 seconds in six hosted runs; Vite took about two. It now runs `build:bundle`, which
+is the same preparation and the same `vite build` without those two checks. Both builds produced
+224 byte-identical files. The checks themselves stay in `npm run build`, which `verify-browser`
+runs for every change and `quality-gate` requires, beside the strict typecheck. A contract test
+holds the two scripts together. Demo Smoke, the nightly coverage run and Targeted Test use the
+same script. Installers and publishing call `npm run build` and are unchanged.
+
+**Integration split reverted (-024).** The December 24 experiment gave `Meridian.Tests.Storage` its
+own process, to be reverted unless hosted runs were at least 20 s faster with no process slower than
+the old remainder. From `integration-gate` logs of successful runs, December 23 to 24:
+
+| Median seconds | Before (69 runs) | With the split (70 runs) |
+| --- | --- | --- |
+| Test step | 517 | 567 |
+| remainder | 516 | 515 |
+| tax-lot-journal | 404 | 533 |
+| storage | — | 515 |
+
+The step was slower at every decile, and 6.5% slower relative to the same runs' .NET lane. The
+runner has four vCPUs; a fourth process slowed the others and the remainder gained nothing. The
+suite again runs as `tax-lot-journal` and `remainder`, whose filters are exact complements. Do not
+add processes here again without first cutting per-process start-up.
+
+**Overlapping browser batches (-025), measured but not adopted.** The dashboard's test files run in
+batches of eight, one Vitest process at a time with two workers. `DASHBOARD_VITEST_PARALLEL_BATCHES`
+lets that many batches run at once; the default is 1 everywhere, including hosted CI. On a four-vCPU
+container, one sixteenth of the roster (645 tests) left about 40% of the CPU idle at the default.
+
+| Setting | Wall seconds | CPU busy |
+| --- | --- | --- |
+| Default | 46.5, 50.6, 47.1 | 61% |
+| Four workers in one batch | 40.2, 39.3 | 78% |
+| Two batches at once | 30.2, 32.5 | 91% |
+
+Every figure is one run over the same files with the same 645 tests passing. The last row ran them
+as two concurrent shards. **Next step for the owner:** dispatch **CI Concurrency Benchmark** with
+`subject=vitest-overlap`. If it meets the [promotion criteria](#benchmark-promotion-criteria), set
+the variable to `2` on the browser lane in a separate reviewed change.
+
+**Missing lane results (-008).** `quality-gate` read an empty docs or workflow result as the shared
+job's result, so a renamed step id could have passed unnoticed. An empty result is now `missing` and
+fails. No hosted false pass was found.
+
+**Expected effect (estimate).** About 65 s less in each .NET lane and Demo Smoke run, and 30 to 50 s
+less in each integration job. **Measure** 30 successful runs of each: the lane's "Prepare
+workstation assets" step (target under 15 s) and the integration test step (target the earlier
+517 s or less). **Rollback:** each change is its own commit.
+
 ### Complete pull request secret scans on a blobless checkout — December 24, 2026 (cicd-optimization-017, -019, -020)
 
 **Defect (-020).** `Secret Scan` could pass without reading the commits it reported on. For a pull
@@ -1095,48 +1151,6 @@ with no new integration failure attributable to concurrency or database isolatio
 change if a companion suite fails only when run concurrently, if PostgreSQL connection limits
 are reached, or if the Meridian processes slow by more than the companion lane saves.
 
-### Storage tests in their own integration process — December 24, 2026 (experiment, slow-tests follow-up)
-
-**Measured problem.** In Meridian CI run 51503806742 (main 92094f44) the integration test step
-took 371 s, and `meridian-integrations-remainder` was its critical path at 370 s. The companion
-lane took 346 s and `tax-lot-journal` 299 s. Remainder ran 1,831 tests (450 test-seconds) after
-about 69 s of start-up, at a steady concurrency of about 1.9, the shared
-`tests/xunit.runner.json` cap of two threads. `Meridian.Tests.Storage` (without the tax-lot class)
-was 204 of those 450 test-seconds.
-
-**Change.** `integration_evidence.MERIDIAN_PROCESSES` declares a third process, `storage`
-(`FullyQualifiedName~Meridian.Tests.Storage.` without the tax-lot class), against its own
-database, `meridian_storage`. The remainder now excludes the whole Storage namespace. The three
-terms partition the suite, because the tax-lot class lies inside the namespace.
-`meridian_process()` mirrors the filters, and the receipt routes every result through it, using the
-name before any theory arguments. The action creates and captures the new database and requires
-the new TRX prefix. The contract tests keep these lists equal to `integration_evidence.DATABASES`.
-
-**Local evidence (one four-vCPU container, PostgreSQL 16, warm templates; not hosted evidence).**
-A serial `integration-env run --external --suite meridian` ran 198 + 463 + 1,371 results with
-none failed and none misrouted. The 13 skips were the Testcontainers-only Banking tests, because
-there is no Docker daemon. The set matched the CI remainder plus tax-lot set, apart from three
-tests added since and two whose display names embed the checkout path. Running
-`run-service-backed-integrations.py` end to end, old contract then new:
-
-| Process | Old | New |
-| --- | --- | --- |
-| remainder | 462 s | 422 s |
-| storage | — | 326 s |
-| tax-lot-journal | 294 s | 343 s |
-| companion lane | 485 s | 546 s |
-| step wall | 485 s | 546 s |
-
-Locally the split was slower. The new process repeats about a minute of coverage instrumentation,
-and four test processes compete for four vCPUs, so the other lanes lost more than the remainder
-gained. On this machine the companion lane, not remainder, was already the floor.
-
-**Acceptance and rollback.** Accept only if hosted `integration-gate` runs show the integration
-test step at least 20 s faster than the 371 s baseline, with no lane slower than the old
-remainder. Otherwise revert. CI already runs near the runner's four vCPUs, so more promising
-next steps keep the process count. One is to cut per-process start-up, which is mostly coverage
-instrumentation. Another is to move test time between the existing lanes.
-
 ### Nightly commit secret scan within its timeout — December 6, 2026 (cicd-optimization-005, ci-health-014)
 
 **Measured problem.** Every nightly CI run from 2026-11-23 to 2026-12-06 was red because of
@@ -1296,8 +1310,9 @@ test durations and hang/OOM evidence. Evaluate with `--paired-benchmark`; adopti
 at least 15% median paired improvement and no coverage or reliability regression. Promotion
 is a separate reviewed change, never an automatic reaction to timing noise.
 
-Dispatch **CI Concurrency Benchmark** at a fixed commit with `subject=dotnet`, `browser`, or
-`both`. Five pairs alternate execution order on the same hosted runner within each pair.
+Dispatch **CI Concurrency Benchmark** at a fixed commit with `subject=dotnet`, `browser`,
+`vitest-overlap` (one or two browser batches at once) or `both` (`dotnet` and `browser`). Five
+pairs alternate execution order on the same hosted runner within each pair.
 Decision artifacts include discovered-test digests, counts and test-only wall time. Failed or
 incomplete samples reject promotion. Vitest retains two workers and process recycling.
 

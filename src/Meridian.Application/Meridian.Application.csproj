@@ -35,6 +35,7 @@
     <ProjectReference Include="..\Meridian.Core\Meridian.Core.csproj" />
     <ProjectReference Include="..\Meridian.Domain\Meridian.Domain.csproj" />
     <ProjectReference Include="..\Meridian.Contracts\Meridian.Contracts.csproj" />
+    <ProjectReference Include="..\Meridian.Contracts.Workflows\Meridian.Contracts.Workflows.csproj" />
     <ProjectReference Include="..\Meridian.Workflow\Meridian.Workflow.csproj" />
     <ProjectReference Include="..\Meridian.DataIntegration\Meridian.DataIntegration.csproj" />
     <ProjectReference Include="..\Meridian.Entities\Meridian.Entities.csproj" />
