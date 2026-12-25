@@ -31,12 +31,12 @@ classDiagram
         +decimal CashBalance
         +string Currency
         +string? ExternalReference
+        +DateTimeOffset? FetchedAt
         +bool IsBackfill
         +decimal? PendingSettlement
+        +DateTimeOffset? ProviderBalanceAt
         +decimal? RealizedPnl
         +string? RecordedBy
-        +decimal? SecuritiesMarketValue
-        +string Source
     }
     class Meridian_Contracts_FundStructure_RecordAccountSyncHistoryRequest["RecordAccountSyncHistoryRequest"] {
         +Guid AccountId

@@ -8,6 +8,7 @@ namespace Meridian.Backtesting.StrategyBuilder;
 /// </summary>
 /// <param name="Symbols">Instrument symbols as stored in market data; null when the record does not
 /// name them all, so it may have read any stored symbol.</param>
+/// <param name="From">First day whose prices were read, including any warm-up before the studied window.</param>
 public sealed record StrategyBuilderRetainedEvidenceScope(
     string EvidenceId,
     string DefinitionId,
@@ -67,7 +68,7 @@ public sealed partial class StrategyBuilderEvidenceStore
 
                 records.Add(new StrategyBuilderRetainedEvidenceScope(
                     record.EvidenceId, definitionId, record.Kind, record.RecordedAt, SymbolsOf(record),
-                    record.Assumptions.From, record.Assumptions.To));
+                    EarliestDayRead(record), record.Assumptions.To));
             }
             catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException or NotSupportedException)
             {
@@ -95,5 +96,17 @@ public sealed partial class StrategyBuilderEvidenceStore
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)
             .ToArray();
+    }
+
+    /// <summary>
+    /// The first day whose stored prices the research read. A run may replay earlier history to its rules
+    /// before the window opens, and a recorded walk-forward study always replays one training period more
+    /// (the default of <see cref="StrategyBuilderWalkForwardRequest.EffectiveWarmupDays"/>).
+    /// </summary>
+    private static DateOnly EarliestDayRead(StrategyBuilderEvidenceRecord record)
+    {
+        var start = record.Assumptions.WarmupFrom is { } warmup && warmup < record.Assumptions.From ? warmup : record.Assumptions.From;
+        var replayed = Math.Clamp(record.WalkForward?.TrainingDays ?? 0, 0, start.DayNumber);
+        return start.AddDays(-replayed);
     }
 }

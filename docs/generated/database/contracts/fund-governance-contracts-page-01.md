@@ -14,12 +14,12 @@ classDiagram
         +decimal CashBalance
         +string Currency
         +string? ExternalReference
+        +DateTimeOffset? FetchedAt
         +Guid? FundId
         +decimal? PendingSettlement
+        +DateTimeOffset? ProviderBalanceAt
         +decimal? RealizedPnl
         +DateTimeOffset RecordedAt
-        +decimal? SecuritiesMarketValue
-        +Guid SnapshotId
     }
     class Meridian_Contracts_FundStructure_AccountDetailsDto["AccountDetailsDto"] {
     }

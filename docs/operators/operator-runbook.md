@@ -253,6 +253,49 @@ write; a validator or dedup-ledger failure.
 **Resolved when:** after restart `mdc_pipeline_consumers_faulted` is 0 and
 `mdc_pipeline_queue_depth` drains.
 
+## Pipeline Consumer Failing
+
+Alert: `MeridianPipelineConsumerFailing` — severity critical, priority P1, objective
+[SLO-ING-002](./service-level-objectives.md#slo-ing-002).
+
+A persistence step is failing and the pipeline keeps retrying the same events. The consumer has not
+faulted, so [Pipeline consumer faulted](#pipeline-consumer-faulted) stays silent, but newer events wait
+behind the failing ones. When only the flush to the data files fails, events are still written to the
+write-ahead log until 80,000 wait for a flush; then the channel fills.
+
+**Probable causes:** the data root is full or read-only; the storage sink fails; the write-ahead log
+or dedup ledger is unavailable.
+
+**Immediate actions**
+
+1. Read the `Pipeline consumer iteration failed` and `Pipeline checkpoint failed` lines in
+   `<data-root>/_logs`.
+2. Check free space (`mdc_disk_free_bytes`) and permissions on the data root.
+3. Check `mdc_sink_write_failures_total`.
+
+**Resolved when:** `mdc_pipeline_consumer_failures_total` stops increasing. The pipeline resumes by
+itself; no restart is needed.
+
+## Pipeline Stalled
+
+Alert: `MeridianPipelineStalled` — severity critical, priority P1, objective
+[SLO-ING-002](./service-level-objectives.md#slo-ing-002).
+
+Events have been queued for five minutes and none has finished. The pipeline is waiting on something
+that neither fails nor returns. If that is a flush to the data files, this alert comes late: the pipeline
+keeps writing events to the write-ahead log until 80,000 wait for the flush.
+
+**Probable causes:** a disk operation that never returns; a hung storage sink; persistence failing on
+every retry (see [Pipeline consumer failing](#pipeline-consumer-failing)).
+
+**Immediate actions**
+
+1. Check disk latency and free space on the data root.
+2. Check `mdc_sink_write_failures_total` and the last `EventPipeline` lines in `<data-root>/_logs`.
+3. If the disk is healthy, restart the host. WAL recovery replays unacknowledged events.
+
+**Resolved when:** `mdc_pipeline_events_consumed_total` increases and `mdc_pipeline_queue_depth` drains.
+
 ## No Events
 
 Alert: `MeridianNoEventsPublished` — severity warning, priority P2, objective
@@ -770,6 +813,36 @@ For problems that did not arrive as an alert:
 | Provider credentials rejected | [Provider Credentials and Access](./provider-credentials.md) |
 | Backfill gaps remain after recovery | [Provider Backfill Operations](./provider-backfill-operations.md) |
 | Need to review what a cancel-all or kill-switch sweep did | [Cancel-all incident review](#cancel-all-incident-review) |
+
+## Rolling back a host with retained broker orders
+
+The broker recovery state is `broker-orders.json` plus the `broker-orders.json.journal-<number>` file it
+names. Both are in `<data-root>/workstation/execution/<hash>/`, where `<hash>` is the SHA-256
+of the gateway ID; the snapshot's `gatewayId` field shows which gateway it belongs to. The snapshot is
+version 3. A build that reads only versions 1 and 2 refuses it and does not start with that gateway. The
+refusal is deliberate: the older build cannot read the journal, which may hold orders the snapshot does
+not.
+
+**There is no supported way to convert the state back to version 2.** Do not work around the refusal:
+
+- **Do not change the version number in the file.** The older build would start without every order that
+  is only in the journal.
+- **Do not move, rename or delete the file.** The older build would start with no retained orders.
+- **Do not restore an older copy of the snapshot.** It is missing everything recorded since.
+
+In each case an order the broker already accepted can be unknown to the host, and its client order ID
+could be used again.
+
+**Immediate actions**
+
+1. Go back to the newer build. It reads its own state and versions 1 and 2.
+2. If the newer build cannot run, keep broker order submission stopped and copy the snapshot and every
+   journal file together, from a stopped host.
+3. Escalate. Resume on an older build only after every open and recent order has been checked at the
+   broker, and record who accepted the loss of the retained identities.
+
+**Before upgrading,** stop the host and copy the recovery directory. That copy is safe to restore only if no
+broker order was submitted, filled or changed after the upgrade.
 
 ## Cancel-all incident review
 
