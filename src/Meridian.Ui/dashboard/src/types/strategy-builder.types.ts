@@ -8,6 +8,7 @@ import type {
   StrategyBuilderDiscoveryInput,
   StrategyBuilderDiscoveryReportedEvidence
 } from "@/types/strategy-builder-fundamentals.types";
+import type { StrategyExpressionSemantics } from "@/types/strategy-builder-semantics.types";
 
 export type StrategyOrderType = "Market" | "Limit";
 export type StrategyLegSide = "Buy" | "Sell";
@@ -114,6 +115,8 @@ export interface StrategyDefinition {
   data: StrategyDataPolicy;
   maxOpenTrades: number;
   allowShort: boolean;
+  /** Absent on a definition saved before the version existed, which is `builder-v1`. */
+  expressionSemantics?: StrategyExpressionSemantics;
 }
 
 export type StrategyDiagnosticSeverity = "Warning" | "Error";
@@ -451,7 +454,9 @@ export type StrategyBuilderJournalAction =
   | "Exit"
   | "Rebalance"
   | "Halt"
-  | "Resume";
+  | "Resume"
+  /** aligned-v2 only: a halt, exit or rebalance gate had no value, so it did not act. */
+  | "Unavailable";
 
 export interface StrategyBuilderJournalEvent {
   rule: string | null;

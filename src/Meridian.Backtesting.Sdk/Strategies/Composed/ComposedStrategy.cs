@@ -26,7 +26,15 @@ public enum ComposedStrategyAction
     Halt,
 
     /// <summary>A timed halt ended.</summary>
-    Resume
+    Resume,
+
+    /// <summary>
+    /// Under <c>aligned-v2</c> only: a halt, exit or rebalance gate had no value (a missing input,
+    /// or a missing left side of <c>||</c>), so it did not act. Journaled on the first day of each
+    /// unavailable stretch, the way the Strategy Designer reports an unavailable gate as a
+    /// deferral rather than as false. <c>builder-v1</c> runs never record it.
+    /// </summary>
+    Unavailable
 }
 
 /// <summary>One decision recorded in the journal.</summary>
@@ -93,6 +101,7 @@ public sealed partial class ComposedStrategy : BacktestStrategyBase, IBacktestOr
     private int? _haltedUntilDay;
     private bool _haltedForGood;
     private string? _haltReason;
+    private readonly bool[] _haltUnavailable;
 
     /// <summary>Compiles <paramref name="definition"/> into a runnable strategy.</summary>
     /// <param name="definition">What to run.</param>
@@ -120,6 +129,7 @@ public sealed partial class ComposedStrategy : BacktestStrategyBase, IBacktestOr
             _symbolIndex[_instruments[i].Symbol] = i;
         _rules = [.. _compiled.Rules.Select(rule => new TradeRuleState(rule))];
         _rebalances = [.. _compiled.Rebalances.Select(rebalance => new RebalanceState(rebalance))];
+        _haltUnavailable = new bool[_compiled.Halts.Length];
         _context = new StrategyEvaluationContext(_instruments, _compiled.Series.Length);
         _coverage = [.. _instruments.Select(_ => new InstrumentCoverage())];
     }
@@ -379,10 +389,17 @@ public sealed partial class ComposedStrategy : BacktestStrategyBase, IBacktestOr
         if (IsHalted)
             return;
 
-        foreach (var halt in _compiled.Halts)
+        for (var i = 0; i < _compiled.Halts.Length; i++)
         {
-            if (!halt.When.IsTrue(_context))
+            var halt = _compiled.Halts[i];
+            if (!GateFires(halt.When, ref _haltUnavailable[i], out var unavailable))
+            {
+                if (unavailable)
+                    events.Add(new ComposedStrategyEvent(null, ComposedStrategyAction.Unavailable, $"halt:{halt.Reason}"));
                 continue;
+            }
+
+            Array.Clear(_haltUnavailable);
 
             _haltReason = halt.Reason;
             if (halt.ResumeAfterDays == 0)
@@ -418,14 +435,31 @@ public sealed partial class ComposedStrategy : BacktestStrategyBase, IBacktestOr
             {
                 _context.HoldingDays = _context.TradingDay - trade.EntryTradingDay;
                 _context.TradeReturn = TradeReturn(trade);
-                var reason = rule.Exits.FirstOrDefault(exit => exit.When.IsTrue(_context)).Reason;
+                string? reason = null;
+                string? unavailable = null;
+                for (var i = 0; i < rule.Exits.Length; i++)
+                {
+                    if (GateFires(rule.Exits[i].When, ref state.ExitUnavailable[i], out var newlyUnavailable))
+                    {
+                        reason = rule.Exits[i].Reason;
+                        break;
+                    }
+                    if (newlyUnavailable)
+                        unavailable ??= rule.Exits[i].Reason;
+                }
+
                 if (reason is null)
-                    return null;
+                {
+                    return unavailable is null
+                        ? null
+                        : new ComposedStrategyEvent(rule.Name, ComposedStrategyAction.Unavailable, $"exit:{unavailable}");
+                }
 
                 Unwind(state, ctx, reason);
                 return new ComposedStrategyEvent(rule.Name, ComposedStrategyAction.Exit, reason);
             }
 
+            Array.Clear(state.ExitUnavailable);
             if (!rule.Entry.IsTrue(_context))
                 return null;
 
@@ -455,6 +489,30 @@ public sealed partial class ComposedStrategy : BacktestStrategyBase, IBacktestOr
             _context.TradeReturn = null;
             _context.DaysSinceExit = null;
         }
+    }
+
+    /// <summary>
+    /// Reads a halt, exit or rebalance gate; only true acts. Under <c>builder-v1</c> this is
+    /// exactly <see cref="StrategyExpression.IsTrue"/>. Under <c>aligned-v2</c> a gate with no
+    /// value is a deferral, not a quiet false: <paramref name="newlyUnavailable"/> is set on the
+    /// first day of each unavailable stretch so the caller journals it, as the Strategy Designer
+    /// reports an unavailable gate.
+    /// </summary>
+    private bool GateFires(StrategyExpression when, ref bool wasUnavailable, out bool newlyUnavailable)
+    {
+        newlyUnavailable = false;
+        if (_compiled.Semantics != StrategyExpressionSemantics.AlignedV2)
+            return when.IsTrue(_context);
+
+        if (when.EvaluateCondition(_context) is not { } value)
+        {
+            newlyUnavailable = !wasUnavailable;
+            wasUnavailable = true;
+            return false;
+        }
+
+        wasUnavailable = false;
+        return value;
     }
 
     private static ComposedStrategyEvent Blocked(CompiledTradeRule rule, string reason) =>
@@ -804,8 +862,8 @@ public sealed partial class ComposedStrategy : BacktestStrategyBase, IBacktestOr
             return null;
         if (state.LastDay is { } last && _context.TradingDay - last < rebalance.EveryDays)
             return null;
-        if (!rebalance.When.IsTrue(_context))
-            return null;
+        if (!GateFires(rebalance.When, ref state.WhenUnavailable, out var unavailable))
+            return unavailable ? new ComposedStrategyEvent(rebalance.Name, ComposedStrategyAction.Unavailable, "when") : null;
 
         var portfolioValue = _context.PortfolioValue;
         var planned = new List<(int Instrument, long Quantity, decimal Value)>();
@@ -902,12 +960,18 @@ public sealed partial class ComposedStrategy : BacktestStrategyBase, IBacktestOr
         public CompiledTradeRule Rule { get; } = rule;
         public OpenTrade? Open { get; set; }
         public int? LastExitDay { get; set; }
+
+        /// <summary>Per exit, whether it was unavailable when last read during the open trade.</summary>
+        public readonly bool[] ExitUnavailable = new bool[rule.Exits.Length];
     }
 
     private sealed class RebalanceState(CompiledRebalance rebalance)
     {
         public CompiledRebalance Rebalance { get; } = rebalance;
         public int? LastDay { get; set; }
+
+        /// <summary>Whether the gate was unavailable when last read.</summary>
+        public bool WhenUnavailable;
     }
 
     private sealed class OpenTrade(string rule, int entryTradingDay, DateOnly entryDate)

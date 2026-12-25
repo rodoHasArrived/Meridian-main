@@ -10,13 +10,19 @@ namespace Meridian.Tests.Strategies;
 /// Evaluates one shared corpus with both strategy expression engines on identical inputs:
 /// <see cref="DesignerExpression"/> (Strategy Designer documents, live/paper route; decimal,
 /// statically typed number/boolean, faults fail closed) and <see cref="StrategyExpression"/>
-/// (Strategy Builder definitions, backtest route; double, zero-is-false, missing propagates).
+/// (Strategy Builder definitions, backtest route) under each of its semantics versions:
+/// <c>builder-v1</c> (double, zero-is-false, three-valued logic) and <c>aligned-v2</c> (the
+/// Designer's rules for every construct the two grammars share).
 /// </summary>
 /// <remarks>
 /// <para>
-/// Every case must either agree, or appear in <see cref="IntentionalDifferences"/> with both
-/// engines' pinned results and the reason. An entry that starts agreeing fails too, so the table
-/// shrinks as the engines converge instead of going stale.
+/// Every case must either agree, or appear in the version's difference table with both engines'
+/// pinned results and the reason: <see cref="BuilderV1Differences"/> for <c>builder-v1</c>, and
+/// <see cref="AlignedV2Differences"/> for <c>aligned-v2</c>, which may only hold builder-only
+/// grammar. An entry that starts agreeing fails too, so the tables shrink as the engines converge
+/// instead of going stale. <see cref="BuilderV1_IsByteForByteUnchanged"/> pins every
+/// <c>builder-v1</c> result and diagnostic exactly, so adding <c>aligned-v2</c> cannot move a
+/// research result computed before it existed.
 /// </para>
 /// <para>
 /// Results are normalised to <c>Number</c>, <c>True</c>/<c>False</c>, <c>Unavailable</c> (an
@@ -98,13 +104,20 @@ public sealed class ExpressionSemanticsParityTests
 
     public sealed record IntentionalDifference(string Id, Outcome Designer, Outcome Builder, string Why);
 
+    /// <summary>A case that still differs under <c>aligned-v2</c>; only builder-only grammar may.</summary>
+    /// <param name="Construct">The construct the builder warns is not portable to the Designer.</param>
+    public sealed record BuilderOnlyGrammar(string Id, Outcome Builder, string Construct);
+
     private static ParityCase Agree(string id, string source, Outcome expected, Role role = Role.Value) =>
         new(id, source, role, expected);
 
     private static ParityCase Differ(string id, string source, Role role = Role.Value) =>
         new(id, source, role, null);
 
-    /// <summary>The shared corpus. <c>Expected</c> is the agreed result; null marks an intentional difference.</summary>
+    /// <summary>
+    /// The shared corpus. <c>Expected</c> is the result every engine and version agrees on; null
+    /// marks a <c>builder-v1</c> difference.
+    /// </summary>
     public static readonly IReadOnlyList<ParityCase> Corpus =
     [
         // Comparisons
@@ -230,10 +243,11 @@ public sealed class ExpressionSemanticsParityTests
     ];
 
     /// <summary>
-    /// Known, documented divergences between the designer (live) and builder (backtest) engines.
-    /// Each drives convergence work; remove an entry when the engines agree on it.
+    /// Known, documented divergences between the designer (live) and the <c>builder-v1</c>
+    /// (backtest) engine. They are kept, not fixed, so <c>builder-v1</c> results never move;
+    /// <c>aligned-v2</c> is where they converge.
     /// </summary>
-    public static readonly IReadOnlyList<IntentionalDifference> IntentionalDifferences =
+    public static readonly IReadOnlyList<IntentionalDifference> BuilderV1Differences =
     [
         new("div0-left-of-true-or", Outcome.Unavailable, Outcome.True,
             "Designer short-circuits left-to-right, so a fault on the left fails closed; builder uses three-valued logic, so a known true on either side decides '||'."),
@@ -297,6 +311,149 @@ public sealed class ExpressionSemanticsParityTests
             "Builder intrinsic if() has no designer equivalent."),
     ];
 
+    /// <summary>
+    /// The only cases that still differ under <c>aligned-v2</c>: builder-only grammar the
+    /// designer refuses, kept as builder extensions with decimal semantics and flagged as not
+    /// portable. The designer side of each is <see cref="Outcome.Rejected"/>.
+    /// </summary>
+    public static readonly IReadOnlyList<BuilderOnlyGrammar> AlignedV2Differences =
+    [
+        new("syntax-exponent-literal", Outcome.True, "exponent literal '1e-8'"),
+        new("syntax-exponent-threshold", Outcome.True, "exponent literal '1e-8'"),
+        new("syntax-true-literal", Outcome.True, "'true'"),
+        new("syntax-true-in-and", Outcome.True, "'true'"),
+        new("syntax-function-call", Outcome.Of(1), "function abs()"),
+        new("syntax-coalesce", Outcome.Of(0), "coalesce()"),
+        new("syntax-is-null", Outcome.True, "is_null()"),
+        new("syntax-if", Outcome.Of(1), "if()"),
+    ];
+
+    /// <summary>
+    /// Every <c>builder-v1</c> result on the corpus as it was before <c>aligned-v2</c> existed:
+    /// the exact double (round-trip format), or the outcome kind.
+    /// </summary>
+    private static readonly IReadOnlyDictionary<string, string> BuilderV1Snapshot = new Dictionary<string, string>
+    {
+        ["cmp-gt"] = "0",
+        ["cmp-ge"] = "1",
+        ["cmp-lt"] = "1",
+        ["cmp-le"] = "0",
+        ["cmp-eq"] = "1",
+        ["cmp-ne"] = "0",
+        ["cmp-eq-trailing-zeros"] = "1",
+        ["cmp-eq-negative-literal"] = "1",
+        ["cmp-negated-field"] = "1",
+        ["cmp-boolean-eq"] = "0",
+        ["cmp-boolean-ne"] = "1",
+        ["cmp-chained"] = "Rejected",
+        ["arith-mul-before-add"] = "26",
+        ["arith-parentheses"] = "66",
+        ["arith-sub-left-assoc"] = "15",
+        ["arith-div-left-assoc"] = "1",
+        ["arith-two-products"] = "26",
+        ["arith-unary-minus"] = "10",
+        ["arith-double-negation"] = "20",
+        ["arith-mul-negative-literal"] = "-6",
+        ["arith-sub-negative-literal"] = "2",
+        ["arith-leading-dot-literal"] = "10",
+        ["arith-trailing-dot-literal"] = "6",
+        ["arith-exact-division"] = "3.5",
+        ["arith-repeating-division"] = "0.3333333333333333",
+        ["arith-fractional-field"] = "1",
+        ["arith-times-zero"] = "0",
+        ["arith-negated-group"] = "5",
+        ["arith-nested-parentheses"] = "20",
+        ["arith-before-comparison"] = "1",
+        ["arith-difference-equals-field"] = "1",
+        ["bool-and-before-or"] = "1",
+        ["bool-and-binds-tighter"] = "0",
+        ["bool-not-group"] = "0",
+        ["bool-not-then-or"] = "1",
+        ["bool-double-not"] = "1",
+        ["bool-not-ne"] = "1",
+        ["div0-literal"] = "Unavailable",
+        ["div0-field"] = "Unavailable",
+        ["div0-zero-over-zero"] = "Unavailable",
+        ["div0-in-comparison"] = "Unavailable",
+        ["div0-right-of-decided-or"] = "1",
+        ["div0-right-of-decided-and"] = "0",
+        ["div0-left-of-true-or"] = "1",
+        ["div0-left-of-false-and"] = "0",
+        ["missing-compare"] = "Unavailable",
+        ["missing-arith"] = "Unavailable",
+        ["missing-negate"] = "Unavailable",
+        ["missing-not"] = "Unavailable",
+        ["missing-self-equality"] = "Unavailable",
+        ["missing-right-of-decided-or"] = "1",
+        ["missing-right-of-decided-and"] = "0",
+        ["missing-right-of-undecided-and"] = "Unavailable",
+        ["missing-right-of-undecided-or"] = "Unavailable",
+        ["missing-left-of-true-or"] = "1",
+        ["missing-left-of-false-and"] = "0",
+        ["nan-compare"] = "Unavailable",
+        ["nan-times-zero"] = "Unavailable",
+        ["nan-self-inequality"] = "Unavailable",
+        ["nan-right-of-decided-or"] = "1",
+        ["gate-condition"] = "True",
+        ["gate-false-condition"] = "False",
+        ["gate-number-nonzero"] = "True",
+        ["gate-number-zero"] = "False",
+        ["gate-missing"] = "False",
+        ["gate-division-by-zero"] = "False",
+        ["coerce-number-in-and"] = "1",
+        ["coerce-not-number"] = "0",
+        ["coerce-not-number-then-compare"] = "0",
+        ["coerce-boolean-plus-number"] = "3",
+        ["coerce-boolean-equals-one"] = "1",
+        ["coerce-negate-boolean"] = "-1",
+        ["coerce-number-times-boolean"] = "20",
+        ["edge-tenth-plus-fifth"] = "0.30000000000000004",
+        ["edge-tenth-plus-fifth-equality"] = "0",
+        ["edge-third-times-three-equality"] = "1",
+        ["edge-tiny-positive"] = "1",
+        ["edge-tiny-literal-positive"] = "1",
+        ["edge-tiny-scaled"] = "1",
+        ["edge-near-threshold"] = "1",
+        ["edge-near-difference-equality"] = "0",
+        ["edge-below-near"] = "1",
+        ["edge-overflow-product"] = "1.5845632502852868E+29",
+        ["edge-overflow-sum-compare"] = "1",
+        ["edge-literal-beyond-decimal"] = "1",
+        ["syntax-exponent-literal"] = "1",
+        ["syntax-exponent-threshold"] = "1",
+        ["syntax-true-literal"] = "1",
+        ["syntax-true-in-and"] = "1",
+        ["syntax-lowercase-field"] = "1",
+        ["syntax-function-call"] = "1",
+        ["syntax-coalesce"] = "0",
+        ["syntax-is-null"] = "1",
+        ["syntax-if"] = "1",
+        ["syntax-single-equals"] = "Rejected",
+        ["syntax-dangling-operator"] = "Rejected",
+        ["syntax-missing-close-paren"] = "Rejected",
+        ["syntax-blank"] = "Rejected",
+        ["syntax-juxtaposed-fields"] = "Rejected",
+        ["syntax-suffixed-literal"] = "Rejected",
+        ["syntax-unknown-field"] = "Rejected",
+        ["syntax-ternary"] = "Rejected",
+        ["syntax-string-literal"] = "Rejected",
+    };
+
+    /// <summary>Every <c>builder-v1</c> diagnostic on the corpus before <c>aligned-v2</c>; every other case has none.</summary>
+    private static readonly IReadOnlyDictionary<string, string> BuilderV1DiagnosticSnapshot = new Dictionary<string, string>
+    {
+        ["cmp-chained"] = "Error: Unexpected '>' at position 11 in \"PRICE > 1 > 0\".",
+        ["syntax-single-equals"] = "Error: Unexpected '=' at position 7 in \"PRICE = 5\".",
+        ["syntax-dangling-operator"] = "Error: The expression ends unexpectedly at position 8 in \"PRICE +\".",
+        ["syntax-missing-close-paren"] = "Error: Expected ')' at position 11 in \"(PRICE + 1\".",
+        ["syntax-blank"] = "Error: The expression is empty.",
+        ["syntax-juxtaposed-fields"] = "Error: Unexpected 'P' at position 7 in \"PRICE PRICE\".",
+        ["syntax-suffixed-literal"] = "Error: Unexpected 'd' at position 3 in \"45d > PRICE\".",
+        ["syntax-unknown-field"] = "Error: Unknown name 'UNKNOWN_FIELD' at position 15 in \"UNKNOWN_FIELD > 1\".",
+        ["syntax-ternary"] = "Error: Unexpected '?' at position 7 in \"PRICE ? 1 : 2\".",
+        ["syntax-string-literal"] = "Error: Unexpected '\"' at position 1 in \"\"PRICE\" > 1\".",
+    };
+
     public static TheoryData<string> CaseIds()
     {
         var data = new TheoryData<string>();
@@ -312,17 +469,22 @@ public sealed class ExpressionSemanticsParityTests
         Corpus.Count(static item => !IsNanCase(item)).Should().BeGreaterThanOrEqualTo(60,
             "NaN cases only exercise the designer's missing-value path, so they do not count as cross-engine cases");
         Corpus.Select(static item => item.Id).Should().OnlyHaveUniqueItems();
-        IntentionalDifferences.Select(static item => item.Id).Should().OnlyHaveUniqueItems();
-        IntentionalDifferences.Should().OnlyContain(static item => item.Why.Length > 20);
+        BuilderV1Differences.Select(static item => item.Id).Should().OnlyHaveUniqueItems();
+        BuilderV1Differences.Should().OnlyContain(static item => item.Why.Length > 20);
 
         var corpusDifferences = Corpus.Where(static item => item.Expected is null).Select(static item => item.Id);
-        IntentionalDifferences.Select(static item => item.Id).Should().BeEquivalentTo(corpusDifferences,
+        BuilderV1Differences.Select(static item => item.Id).Should().BeEquivalentTo(corpusDifferences,
             "every case marked as differing needs a documented entry, and every entry needs a corpus case");
+
+        AlignedV2Differences.Select(static item => item.Id).Should().OnlyHaveUniqueItems()
+            .And.OnlyContain(id => id.StartsWith("syntax-", StringComparison.Ordinal), "only builder-only grammar may differ under aligned-v2");
+        AlignedV2Differences.Select(static item => item.Id).Should().BeSubsetOf(corpusDifferences);
+        BuilderV1Snapshot.Keys.Should().BeEquivalentTo(Corpus.Select(static item => item.Id), "every case is pinned for builder-v1");
     }
 
     [Theory]
     [MemberData(nameof(CaseIds))]
-    public void BothEnginesAgree_OrTheDifferenceIsIntentional(string id)
+    public void BuilderV1_BothEnginesAgree_OrTheDifferenceIsIntentional(string id)
     {
         var parityCase = Corpus.Single(item => item.Id == id);
         var designer = EvaluateDesigner(parityCase.Source, parityCase.Role);
@@ -337,13 +499,145 @@ public sealed class ExpressionSemanticsParityTests
             return;
         }
 
-        var difference = IntentionalDifferences.Single(item => item.Id == id);
+        var difference = BuilderV1Differences.Single(item => item.Id == id);
         Matches(difference.Designer, designer).Should().BeTrue(
             $"designer evaluated '{parityCase.Source}' to {designer}; the documented designer result is {difference.Designer}");
         Matches(difference.Builder, builder).Should().BeTrue(
             $"builder evaluated '{parityCase.Source}' to {builder}; the documented builder result is {difference.Builder}");
         Matches(designer, builder).Should().BeFalse(
-            $"'{parityCase.Source}' now agrees ({designer}); remove '{id}' from IntentionalDifferences");
+            $"'{parityCase.Source}' now agrees ({designer}); remove '{id}' from BuilderV1Differences");
+    }
+
+    [Theory]
+    [MemberData(nameof(CaseIds))]
+    public void BuilderV1_IsByteForByteUnchanged(string id)
+    {
+        var parityCase = Corpus.Single(item => item.Id == id);
+        var (outcome, diagnostics) = CompileAndEvaluateBuilder(parityCase.Source, parityCase.Role, StrategyExpressionSemantics.BuilderV1);
+
+        Pin(outcome).Should().Be(BuilderV1Snapshot[id], $"builder-v1 must evaluate '{parityCase.Source}' exactly as before aligned-v2 existed");
+        string.Join(" | ", diagnostics.Select(static item => $"{item.Severity}: {item.Message}"))
+            .Should().Be(BuilderV1DiagnosticSnapshot.GetValueOrDefault(id, ""), "builder-v1 diagnostics are unchanged too");
+    }
+
+    [Theory]
+    [MemberData(nameof(CaseIds))]
+    public void AlignedV2_AgreesWithTheDesignerOnEverySharedConstruct(string id)
+    {
+        var parityCase = Corpus.Single(item => item.Id == id);
+        var designer = EvaluateDesigner(parityCase.Source, parityCase.Role);
+        var (builder, diagnostics) = CompileAndEvaluateBuilder(parityCase.Source, parityCase.Role, StrategyExpressionSemantics.AlignedV2);
+        var portability = diagnostics.Where(static item => item.Message.StartsWith("Not portable", StringComparison.Ordinal)).ToArray();
+
+        if (AlignedV2Differences.SingleOrDefault(item => item.Id == id) is { } builderOnly)
+        {
+            designer.Should().Be(Outcome.Rejected, "the designer grammar has no such construct");
+            Matches(builderOnly.Builder, builder).Should().BeTrue(
+                $"aligned-v2 evaluated '{parityCase.Source}' to {builder}; the documented result is {builderOnly.Builder}");
+            portability.Should().ContainSingle().Which.Message.Should().Contain(builderOnly.Construct,
+                "validation names the construct that will not carry over to the Designer");
+            return;
+        }
+
+        Matches(designer, builder).Should().BeTrue(
+            $"aligned-v2 evaluated '{parityCase.Source}' to {builder} but the designer to {designer}; shared constructs must agree");
+        builder.Kind.Should().Be(designer.Kind,
+            $"aligned-v2 types '{parityCase.Source}' as the designer does: a condition is not the number 1 or 0, and a number is not a condition");
+        if (parityCase.Expected is { } expected)
+            Matches(expected, builder).Should().BeTrue($"aligned-v2 evaluated '{parityCase.Source}' to {builder}, expected {expected}");
+        portability.Should().BeEmpty("a construct both grammars share is portable");
+    }
+
+    [Theory]
+    [InlineData("PRICE", "used as a condition")]
+    [InlineData("PRICE && MOMENTUM_63D < 0", "'&&' needs true/false conditions")]
+    [InlineData("!PRICE", "'!' needs true/false conditions")]
+    [InlineData("(PRICE > 1) + 2", "'+' needs a number")]
+    [InlineData("(PRICE > 1) == 1", "compares a number with a true/false condition")]
+    [InlineData("-(PRICE > 1)", "Unary '-' needs a number")]
+    [InlineData("if(PRICE, 1, 2) > 0", "condition of 'if' needs true/false conditions")]
+    [InlineData("coalesce(MISSING, PRICE > 1) > 0", "'coalesce' needs a value and a fallback of the same kind")]
+    [InlineData("100000000000000000000000000000 > 1", "outside the range aligned-v2 decimal arithmetic can hold")]
+    [InlineData("PRICE > 1e-30", "too small for aligned-v2 decimal arithmetic, which would read it as 0")]
+    [InlineData("PRICE > 0.00000000000000000000000000000001", "too small for aligned-v2 decimal arithmetic")]
+    public void AlignedV2_RefusesMixingNumbersAndConditions_WithAClearMessage(string source, string expected)
+    {
+        var (outcome, diagnostics) = CompileAndEvaluateBuilder(source, Role.Condition, StrategyExpressionSemantics.AlignedV2);
+
+        outcome.Should().Be(Outcome.Rejected);
+        diagnostics.Should().ContainSingle(static item => item.Severity == StrategyDiagnosticSeverity.Error)
+            .Which.Message.Should().Contain(expected);
+    }
+
+    [Theory]
+    [InlineData("PRICE > 1e-28", true)]
+    [InlineData("PRICE > 0e-30", true)]
+    [InlineData("0.0000000000000000000000000001 > 0", true)]
+    public void AlignedV2_AcceptsTheSmallestLiteralsDecimalHolds_AndAnExactZero(string source, bool expected)
+    {
+        var (outcome, diagnostics) = CompileAndEvaluateBuilder(source, Role.Condition, StrategyExpressionSemantics.AlignedV2);
+
+        diagnostics.Should().NotContain(static item => item.Severity == StrategyDiagnosticSeverity.Error);
+        outcome.Should().Be(Outcome.Of(expected));
+    }
+
+    public static TheoryData<string, bool> LimitCases() => new()
+    {
+        { new string('(', 32) + "PRICE" + new string(')', 32) + " > 0", true },
+        { new string('(', 33) + "PRICE" + new string(')', 33) + " > 0", false },
+        { string.Concat(Enumerable.Repeat("!", 32)) + "(PRICE > 0)", false },
+        { string.Concat(Enumerable.Repeat("!", 31)) + "(PRICE > 0)", true },
+        { string.Concat(Enumerable.Repeat("- ", 32)) + "PRICE > 0", true },
+        { string.Concat(Enumerable.Repeat("- ", 33)) + "PRICE > 0", false },
+        // 9 + 13 * 314 = 4091 characters, padded to exactly 4096 and to 4097.
+        { "PRICE > 0" + string.Concat(Enumerable.Repeat(" && PRICE > 0", 314)) + new string(' ', 5), true },
+        { "PRICE > 0" + string.Concat(Enumerable.Repeat(" && PRICE > 0", 314)) + new string(' ', 6), false }
+    };
+
+    [Theory]
+    [MemberData(nameof(LimitCases))]
+    public void AlignedV2_AppliesTheDesignersSourceAndNestingLimits(string source, bool accepted)
+    {
+        source.Length.Should().BeLessThan(4200, "the cases sit either side of the 4096-character limit or well under it");
+
+        (EvaluateDesigner(source, Role.Condition) != Outcome.Rejected).Should().Be(accepted, "the case is placed against the designer's own limits");
+        (CompileAndEvaluateBuilder(source, Role.Condition, StrategyExpressionSemantics.AlignedV2).Outcome != Outcome.Rejected)
+            .Should().Be(accepted, "aligned-v2 accepts exactly what the designer does");
+        CompileAndEvaluateBuilder(source, Role.Condition, StrategyExpressionSemantics.BuilderV1).Outcome
+            .Should().NotBe(Outcome.Rejected, "builder-v1 has no such limits and keeps accepting what it always did");
+    }
+
+    [Fact]
+    public void AlignedV2_WarnsOnlyAboutAnOrWhoseLeftSideCanBeMissing()
+    {
+        var expression = Compile("MISSING > 1 || PRICE > 0", StrategyExpressionSemantics.AlignedV2);
+        expression.MissingLeftOfOr.Should().Equal("MISSING > 1");
+        Compile("(PRICE > 0 && MISSING > 1) || (1 > 2 || PRICE > 0)", StrategyExpressionSemantics.AlignedV2)
+            .MissingLeftOfOr.Should().Equal("(PRICE > 0 && MISSING > 1)");
+        Compile("coalesce(MISSING > 1, false) || PRICE > 0", StrategyExpressionSemantics.AlignedV2).MissingLeftOfOr.Should().BeEmpty();
+        Compile("is_null(MISSING) || PRICE > 0", StrategyExpressionSemantics.AlignedV2).MissingLeftOfOr.Should().BeEmpty();
+        Compile("MISSING > 1 && PRICE > 0", StrategyExpressionSemantics.AlignedV2).MissingLeftOfOr.Should().BeEmpty();
+        Compile("MISSING || PRICE", StrategyExpressionSemantics.BuilderV1).MissingLeftOfOr.Should().BeEmpty("builder-v1 decides || on either side");
+    }
+
+    [Fact]
+    public void AlignedV2_UsedAsANumber_RefusesACondition()
+    {
+        var (outcome, diagnostics) = CompileAndEvaluateBuilder("PRICE > 1", Role.Value, StrategyExpressionSemantics.AlignedV2, StrategyExpressionKind.Number);
+
+        outcome.Should().Be(Outcome.Rejected);
+        diagnostics.Should().ContainSingle().Which.Message.Should().Contain("used as a number").And.Contain("if(condition, 1, 0)");
+    }
+
+    [Fact]
+    public void AlignedV2_ListsEveryBuilderOnlyConstructOnce()
+    {
+        var (outcome, diagnostics) = CompileAndEvaluateBuilder(
+            "if(is_null(MISSING), abs(MOMENTUM_63D), 2) * 1e0 > 0 && true && abs(PRICE) > 0", Role.Condition, StrategyExpressionSemantics.AlignedV2);
+
+        outcome.Should().Be(Outcome.True);
+        diagnostics.Should().ContainSingle().Which.Message.Should().Contain(
+            "uses is_null(), function abs(), if(), exponent literal '1e0', 'true'.");
     }
 
     public static TheoryData<string> NanCaseIds()
@@ -363,6 +657,9 @@ public sealed class ExpressionSemanticsParityTests
 
         EvaluateBuilder(parityCase.Source, parityCase.Role).Should().Be(EvaluateBuilder(asMissing, parityCase.Role),
             $"the builder should treat NaN in '{parityCase.Source}' exactly as a missing value");
+        CompileAndEvaluateBuilder(parityCase.Source, parityCase.Role, StrategyExpressionSemantics.AlignedV2).Outcome
+            .Should().Be(CompileAndEvaluateBuilder(asMissing, parityCase.Role, StrategyExpressionSemantics.AlignedV2).Outcome,
+                $"aligned-v2 should treat NaN in '{parityCase.Source}' exactly as a missing value");
         EvaluateDesigner(parityCase.Source, parityCase.Role).Should().Be(EvaluateDesigner(asMissing, parityCase.Role),
             "the designer cannot hold NaN, so its NAN field is the missing-value path");
     }
@@ -405,28 +702,36 @@ public sealed class ExpressionSemanticsParityTests
         }
     }
 
-    private static Outcome EvaluateBuilder(string source, Role role)
+    private static StrategyExpression Compile(string source, StrategyExpressionSemantics semantics)
     {
-        var series = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        for (var i = 0; i < FieldNames.Length; i++)
-            series[FieldNames[i]] = i;
-
-        var scope = new ExpressionScope
-        {
-            Extensions = StrategyExtensions.CreateDefault(),
-            Parameters = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase),
-            Instruments = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase),
-            InstrumentConstants = [],
-            References = [],
-            Series = series,
-            DeclaredLater = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
-            EvaluatedReferenceConstants = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
-            UsedParameters = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
-        };
         var diagnostics = new List<StrategyDefinitionDiagnostic>();
-        var expression = StrategyExpression.TryCompile(source, scope, "parity", diagnostics);
+        var expression = StrategyExpression.TryCompile(source, Scope(semantics), "parity", diagnostics);
+        expression.Should().NotBeNull(string.Join(" | ", diagnostics.Select(static item => item.Message)));
+        return expression!;
+    }
+
+    /// <summary>The builder-v1 evaluation, exactly as the corpus has always been run.</summary>
+    private static Outcome EvaluateBuilder(string source, Role role) =>
+        CompileAndEvaluateBuilder(source, role, StrategyExpressionSemantics.BuilderV1).Outcome;
+
+    /// <remarks>
+    /// Under <c>builder-v1</c> a gate is read with <c>IsTrue</c> (missing is false), as the
+    /// strategy reads it. Under <c>aligned-v2</c> it is compiled as a condition and read
+    /// three-valued, so a missing gate reports Unavailable as the designer's fault does; the
+    /// strategy still acts only on true.
+    /// </remarks>
+    private static (Outcome Outcome, IReadOnlyList<StrategyDefinitionDiagnostic> Diagnostics) CompileAndEvaluateBuilder(
+        string source, Role role, StrategyExpressionSemantics semantics, StrategyExpressionKind? required = null)
+    {
+        var aligned = semantics == StrategyExpressionSemantics.AlignedV2;
+        var scope = Scope(semantics);
+        var diagnostics = new List<StrategyDefinitionDiagnostic>();
+        var expression = aligned
+            ? StrategyExpression.TryCompile(source, scope, "parity", diagnostics,
+                required ?? (role == Role.Condition ? StrategyExpressionKind.Condition : null))
+            : StrategyExpression.TryCompile(source, scope, "parity", diagnostics);
         if (expression is null)
-            return Outcome.Rejected;
+            return (Outcome.Rejected, diagnostics);
 
         var context = new StrategyEvaluationContext([], FieldNames.Length);
         for (var i = 0; i < FieldNames.Length; i++)
@@ -439,11 +744,47 @@ public sealed class ExpressionSemanticsParityTests
             };
         }
 
-        if (role == Role.Condition)
-            return Outcome.Of(expression.IsTrue(context));
+        if (!aligned)
+        {
+            if (role == Role.Condition)
+                return (Outcome.Of(expression.IsTrue(context)), diagnostics);
+            return (expression.Evaluate(context) is { } number ? Outcome.Of(number) : Outcome.Unavailable, diagnostics);
+        }
 
-        return expression.Evaluate(context) is { } number ? Outcome.Of(number) : Outcome.Unavailable;
+        if (expression.ResultKind == StrategyExpressionKind.Condition)
+            return (expression.EvaluateCondition(context) is { } condition ? Outcome.Of(condition) : Outcome.Unavailable, diagnostics);
+        return (expression.Evaluate(context) is { } value ? Outcome.Of(value) : Outcome.Unavailable, diagnostics);
     }
+
+    private static ExpressionScope Scope(StrategyExpressionSemantics semantics)
+    {
+        var series = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < FieldNames.Length; i++)
+            series[FieldNames[i]] = i;
+
+        return new ExpressionScope
+        {
+            Extensions = StrategyExtensions.CreateDefault(),
+            Parameters = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase),
+            Instruments = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase),
+            InstrumentConstants = [],
+            References = [],
+            Series = series,
+            DeclaredLater = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+            EvaluatedReferenceConstants = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+            UsedParameters = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+            Semantics = semantics,
+        };
+    }
+
+    /// <summary>An outcome in the snapshot's exact form.</summary>
+    private static string Pin(Outcome outcome) => outcome.Kind switch
+    {
+        OutcomeKind.Number => outcome.Number.ToString("R", CultureInfo.InvariantCulture),
+        OutcomeKind.True => "True",
+        OutcomeKind.False => "False",
+        var kind => kind.ToString()
+    };
 
     /// <summary>
     /// Whether <paramref name="actual"/> satisfies <paramref name="expected"/>. A number satisfies a

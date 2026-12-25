@@ -19,6 +19,7 @@ internal sealed class CompiledStrategyDefinition
     private readonly StrategyExtensions _extensions;
     private readonly Dictionary<string, int> _instrumentIndex = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, int> _seriesIndex = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, StrategyExpressionKind> _seriesKinds = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, double> _parameters = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _usedParameters = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _undeclaredSeries = new(StringComparer.OrdinalIgnoreCase);
@@ -26,6 +27,7 @@ internal sealed class CompiledStrategyDefinition
     private readonly StrategyReferenceData _referenceData;
     private IReadOnlyList<IReadOnlyDictionary<string, double>> _constants = [];
     private IReadOnlyList<StrategyInstrumentReference> _references = [];
+    private StrategyExpressionSemantics _semantics;
 
     private CompiledStrategyDefinition(StrategyDefinition definition, StrategyExtensions extensions, StrategyReferenceData referenceData)
     {
@@ -37,6 +39,9 @@ internal sealed class CompiledStrategyDefinition
     public IReadOnlyList<StrategyDefinitionDiagnostic> Diagnostics => _diagnostics;
 
     internal HashSet<string> EvaluatedReferenceConstants { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The expression rules the definition was compiled under.</summary>
+    public StrategyExpressionSemantics Semantics => _semantics;
 
     public bool HasErrors => _diagnostics.Any(diagnostic => diagnostic.Severity == StrategyDiagnosticSeverity.Error);
 
@@ -78,6 +83,11 @@ internal sealed class CompiledStrategyDefinition
         Check(_definition.MaxOpenTrades >= 1, "maxOpenTrades", "MaxOpenTrades must be at least 1.");
         Check(_definition.Data.MaxStaleDays >= 0, "data.maxStaleDays", "MaxStaleDays cannot be negative.");
         Check(_definition.Instruments.Count > 0, "instruments", "The strategy needs at least one instrument.");
+        if (StrategyExpressionSemanticsVersion.TryParse(_definition.ExpressionSemantics, out var semantics))
+            _semantics = semantics;
+        else
+            Error("expressionSemantics",
+                $"Unknown expression semantics '{_definition.ExpressionSemantics}'; use '{StrategyExpressionSemanticsVersion.BuilderV1}' or '{StrategyExpressionSemanticsVersion.AlignedV2}'.");
     }
 
     private void CompileInstruments()
@@ -187,6 +197,8 @@ internal sealed class CompiledStrategyDefinition
             // it is not reported as a second, misleading "unknown name".
             _undeclaredSeries.Remove(series.Name);
             _seriesIndex[series.Name] = compiled.Count;
+            if (expression?.ResultKind == StrategyExpressionKind.Condition)
+                _seriesKinds[series.Name] = StrategyExpressionKind.Condition;
             compiled.Add(new CompiledSeries(series.Name, expression, [.. scope.StatefulCalls], series.EconomicInput));
         }
 
@@ -231,15 +243,15 @@ internal sealed class CompiledStrategyDefinition
             CheckOrderStyle(rule.EntryOrder, $"{path}.entryOrder");
             CheckOrderStyle(rule.ExitOrder, $"{path}.exitOrder");
 
-            var entry = StrategyExpression.TryCompile(rule.Entry, Scope(false, false), $"{path}.entry", _diagnostics);
-            var notional = StrategyExpression.TryCompile(rule.Notional, Scope(false, false), $"{path}.notional", _diagnostics);
+            var entry = StrategyExpression.TryCompile(rule.Entry, Scope(false, false), $"{path}.entry", _diagnostics, StrategyExpressionKind.Condition);
+            var notional = StrategyExpression.TryCompile(rule.Notional, Scope(false, false), $"{path}.notional", _diagnostics, StrategyExpressionKind.Number);
 
             var filters = new List<(string, StrategyExpression)>();
             for (var i = 0; i < rule.Filters.Count; i++)
             {
                 var filter = rule.Filters[i];
                 Check(!string.IsNullOrWhiteSpace(filter.Reason), $"{path}.filters[{i}].reason", "Every filter needs a reason.");
-                if (StrategyExpression.TryCompile(filter.Require, Scope(false, false), $"{path}.filters[{i}].require", _diagnostics) is { } require)
+                if (StrategyExpression.TryCompile(filter.Require, Scope(false, false), $"{path}.filters[{i}].require", _diagnostics, StrategyExpressionKind.Condition) is { } require)
                     filters.Add((filter.Reason, require));
             }
 
@@ -249,8 +261,11 @@ internal sealed class CompiledStrategyDefinition
             {
                 var exit = rule.Exits[i];
                 Check(!string.IsNullOrWhiteSpace(exit.Reason), $"{path}.exits[{i}].reason", "Every exit needs a reason.");
-                if (StrategyExpression.TryCompile(exit.When, Scope(false, true), $"{path}.exits[{i}].when", _diagnostics) is { } when)
+                if (StrategyExpression.TryCompile(exit.When, Scope(false, true), $"{path}.exits[{i}].when", _diagnostics, StrategyExpressionKind.Condition) is { } when)
+                {
+                    WarnMissingLeftOfOr(when, $"{path}.exits[{i}].when", "exit");
                     exits.Add((exit.Reason, when));
+                }
             }
 
             Check(rule.Legs.Count > 0, $"{path}.legs", $"Rule '{rule.Name}' needs at least one leg.");
@@ -297,13 +312,16 @@ internal sealed class CompiledStrategyDefinition
             Check(rebalance.Targets.Count > 0, $"{path}.targets", $"Rebalance '{rebalance.Name}' needs at least one target.");
             CheckOrderStyle(rebalance.Order, $"{path}.order");
 
-            var when = StrategyExpression.TryCompile(rebalance.When, Scope(false, false), $"{path}.when", _diagnostics);
+            // The default gate, "true" (every eligible day), is what the builder writes when the
+            // author wrote nothing, so it is not reported as builder-only grammar.
+            var when = StrategyExpression.TryCompile(rebalance.When, Scope(false, false), $"{path}.when", _diagnostics, StrategyExpressionKind.Condition,
+                reportPortability: !string.Equals(rebalance.When?.Trim(), "true", StringComparison.OrdinalIgnoreCase));
             var targets = new List<(int, StrategyExpression)>();
             for (var i = 0; i < rebalance.Targets.Count; i++)
             {
                 var target = rebalance.Targets[i];
                 var instrument = InstrumentOf(target.Instrument, $"{path}.targets[{i}].instrument");
-                var weight = StrategyExpression.TryCompile(target.Weight, Scope(false, false), $"{path}.targets[{i}].weight", _diagnostics);
+                var weight = StrategyExpression.TryCompile(target.Weight, Scope(false, false), $"{path}.targets[{i}].weight", _diagnostics, StrategyExpressionKind.Number);
                 if (instrument is { } index && weight is not null
                     && Check(targets.All(existing => existing.Item1 != index), $"{path}.targets[{i}].instrument",
                         $"Rebalance '{rebalance.Name}' targets instrument '{target.Instrument}' more than once."))
@@ -328,7 +346,9 @@ internal sealed class CompiledStrategyDefinition
             var path = $"halts[{i}]";
             var ok = Check(!string.IsNullOrWhiteSpace(halt.Reason), $"{path}.reason", "Every halt needs a reason.");
             ok &= Check(halt.ResumeAfterDays >= 0, $"{path}.resumeAfterDays", "ResumeAfterDays cannot be negative.");
-            var when = StrategyExpression.TryCompile(halt.When, Scope(false, false), $"{path}.when", _diagnostics);
+            var when = StrategyExpression.TryCompile(halt.When, Scope(false, false), $"{path}.when", _diagnostics, StrategyExpressionKind.Condition);
+            if (when is not null)
+                WarnMissingLeftOfOr(when, $"{path}.when", "halt");
             if (ok && when is not null)
                 halts.Add(new CompiledHalt(halt.Reason, when, halt.ResumeAfterDays, halt.CloseOpenTrades));
         }
@@ -378,7 +398,9 @@ internal sealed class CompiledStrategyDefinition
         UsedParameters = _usedParameters,
         EvaluatedReferenceConstants = EvaluatedReferenceConstants,
         AllowStateful = stateful,
-        AllowTradeVariables = tradeVariables
+        AllowTradeVariables = tradeVariables,
+        Semantics = _semantics,
+        SeriesKinds = _seriesKinds
     };
 
     /// <summary>Reserves <paramref name="name"/>, reporting at <paramref name="path"/> why it cannot be used.</summary>
@@ -417,6 +439,21 @@ internal sealed class CompiledStrategyDefinition
 
     private void Warn(string path, string message) =>
         _diagnostics.Add(new StrategyDefinitionDiagnostic(StrategyDiagnosticSeverity.Warning, path, message));
+
+    /// <summary>
+    /// Under <c>aligned-v2</c> a risk-reducing gate (a halt or an exit) whose <c>||</c> has a left
+    /// side that can be missing does not fire on a day that side is missing, even when the right
+    /// side is true; <c>builder-v1</c> would have fired. The strategy journals that day as
+    /// <see cref="ComposedStrategyAction.Unavailable"/>; this tells the author before the run.
+    /// </summary>
+    private void WarnMissingLeftOfOr(StrategyExpression when, string path, string gate)
+    {
+        foreach (var left in when.MissingLeftOfOr.Distinct(StringComparer.Ordinal))
+        {
+            Warn(path,
+                $"Under aligned-v2, '||' is read left to right: on a day '{left}' is missing, this {gate} is unavailable and does not fire, even if the right side of '||' is true (builder-v1 would have fired). The run journals such days as Unavailable. To fire on the right side alone, write coalesce({left}, false) || ..., or put an operand that is always available first.");
+        }
+    }
 }
 
 internal sealed record CompiledSeries(string Name, StrategyExpression? Expression, StrategyExpression.StatefulCall[] Stateful,

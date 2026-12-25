@@ -84,6 +84,9 @@ const exampleDefinition: StrategyDefinition = {
   allowShort: false
 };
 
+/** The example as the editor holds it: written before versions existed, so builder-v1. */
+const loadedExample: StrategyDefinition = { ...exampleDefinition, expressionSemantics: "builder-v1" };
+
 const catalog: StrategyBuilderCatalog = {
   functions: [
     { name: "abs", category: "Math", signature: "abs(x)", description: "Absolute value.", parameters: [], seriesOnly: false },
@@ -299,7 +302,7 @@ describe("StrategyBuilderScreen", () => {
 
     await waitFor(() => expect(runStrategyBuilderBacktest).toHaveBeenCalledTimes(1));
     expect(vi.mocked(runStrategyBuilderBacktest).mock.calls[0][0]).toEqual({
-      definition: exampleDefinition, from: "2024-01-02", to: "2024-01-04", initialCash: 100000, maxParticipationRate: 0.1,
+      definition: loadedExample, from: "2024-01-02", to: "2024-01-04", initialCash: 100000, maxParticipationRate: 0.1,
       slippageBasisPoints: 5, commissionPerShare: 0.005, commissionMinimum: 1, corporateActions: "SecurityMaster",
       useStoredDividends: true, includeDailySeries: true
     });
@@ -621,6 +624,39 @@ describe("StrategyBuilderScreen", () => {
     expect(screen.getByText("No unsaved changes")).toBeInTheDocument();
   });
 
+  it("shows the expression semantics version and upgrades a builder-v1 definition into a new revision", async () => {
+    const user = userEvent.setup();
+    vi.mocked(getStrategyBuilderDefinition).mockResolvedValue({
+      definitionId: "pair-rotation", revision: "rev-1", updatedAt: savedSummary.updatedAt, updatedBy: "operator", definition: exampleDefinition
+    });
+    vi.mocked(saveStrategyBuilderDefinition).mockImplementation(async (request) => ({
+      saved: { definitionId: "pair-rotation", revision: "rev-2", updatedAt: savedSummary.updatedAt, updatedBy: "operator", definition: request.definition },
+      validation: runnable
+    }));
+    renderScreen();
+    expect(await screen.findByTestId("strategy-builder-expression-semantics")).toHaveTextContent("aligned-v2");
+    expect(screen.queryByRole("button", { name: "Upgrade to aligned-v2" })).not.toBeInTheDocument();
+
+    await user.click(await screen.findByRole("button", { name: "Open Pair rotation" }));
+    expect(await screen.findByText('Opened "Pair rotation".')).toBeInTheDocument();
+    expect(screen.getByTestId("strategy-builder-expression-semantics")).toHaveTextContent("builder-v1");
+    expect(screen.getByText("No unsaved changes")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Upgrade to aligned-v2" }));
+    expect(screen.getByTestId("strategy-builder-expression-semantics")).toHaveTextContent("aligned-v2");
+    expect(screen.queryByRole("button", { name: "Upgrade to aligned-v2" })).not.toBeInTheDocument();
+    expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
+    await waitFor(() => expect(validateStrategyBuilderDefinition).toHaveBeenLastCalledWith(
+      expect.objectContaining({ expressionSemantics: "aligned-v2" }), expect.anything()));
+
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(saveStrategyBuilderDefinition).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(saveStrategyBuilderDefinition).mock.calls[0][0]).toMatchObject({
+      definitionId: "pair-rotation", expectedRevision: "rev-1", definition: { ...exampleDefinition, expressionSemantics: "aligned-v2" }
+    });
+    expect(await screen.findByText("No unsaved changes")).toBeInTheDocument();
+  });
+
   it("saves a new definition under a chosen identifier, then saves changes against the returned revision", async () => {
     const user = userEvent.setup();
     vi.mocked(saveStrategyBuilderDefinition).mockImplementation(async (request) => ({
@@ -644,7 +680,9 @@ describe("StrategyBuilderScreen", () => {
     await user.click(screen.getByRole("button", { name: "Save new definition" }));
 
     expect(await screen.findByText('Saved as "my-pair".')).toBeInTheDocument();
-    expect(vi.mocked(saveStrategyBuilderDefinition).mock.calls[0][0]).toEqual({ definition: exampleDefinition, definitionId: "my-pair" });
+    // An example written before versions existed is saved as builder-v1, not reinterpreted.
+    expect(vi.mocked(saveStrategyBuilderDefinition).mock.calls[0][0])
+      .toEqual({ definition: loadedExample, definitionId: "my-pair" });
     expect(screen.getByText("No unsaved changes")).toBeInTheDocument();
 
     await user.type(screen.getByLabelText("Version", { selector: "#sb-version" }), "1");
@@ -694,7 +732,7 @@ describe("StrategyBuilderScreen", () => {
 
     await user.click(screen.getByRole("button", { name: "Edit as JSON" }));
     const text = screen.getByLabelText("Definition JSON") as HTMLTextAreaElement;
-    expect(JSON.parse(text.value)).toEqual(exampleDefinition);
+    expect(JSON.parse(text.value)).toEqual(loadedExample);
     const apply = screen.getByRole("button", { name: "Apply JSON" });
     expect(apply).toBeDisabled();
 
