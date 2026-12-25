@@ -77,16 +77,16 @@ Three sections: timing baseline (one entry per run), recommendations (by finding
 
 #### 2026-12-24 run 3 status updates (newest)
 
-Draft [#4849](https://github.com/rodoHasArrived/Meridian-main/pull/4849), d42bd35e7d, holds 026 and 027. Governance review required. (The docs file uses 021 for another item.)
+Draft [#4849](https://github.com/rodoHasArrived/Meridian-main/pull/4849), 157e1720b4, holds 026. Governance review required. (The docs file uses 021 for another item.)
 
 - **cicd-optimization-026** New, implemented in the draft. verify-browser reported governance, build tsc and
   Vite after the tests: 14 of its 17 failures in 24 h, median 848s into the lane, for a 5s scan. #4818 had
   removed the .NET lane's earlier copy. Now before the tests and overlapped with lint and strict typecheck
   (local 229s serial, 105s together, peak 6.8 GB). Expected (estimate): failure ~12 min sooner, green job ~70s
-  shorter. Measure 30: "Build dashboard bundle" start to "Run dashboard tests" start under 90s.
-- **cicd-optimization-027** New, implemented in the draft. test_production_recovery (364s) floored a 373s step
-  whose work is 316s per worker. Split in two by test id. Expected ~45s. Measure 30: step under 340s.
-  The next floor is total work, not one module: each recovery-script start compiles C# (Add-Type).
+  shorter. First hosted run (51736852436): 90s against a 163s median (n=29). Measure 30: median under 110s.
+- **cicd-optimization-027** Rejected after trial. Splitting test_production_recovery into two processes saved 26s and 0s
+  in two paired local suite runs, not the estimated 45s: CPU-bound. Baseline step median is 340s (n=44); the
+  373s first sampled was a slow run. Next lever: each recovery-script start compiles C# (Add-Type).
 - **cicd-optimization-028** New, owner decision. 77 lanes (968 min in 24 h) started after another lane of the
   same run had failed; 19 of them failed too. Stopping them saves runners but hides a second failure from
   25% of those lanes until the next push. Not recommended while queues are long.
@@ -231,16 +231,17 @@ New findings therefore start at 011. Search both places before numbering.
 
 ### 2026-12-24 run 3 · week 4 · time to failure and script-test balance (manual firing)
 
-Draft [#4849](https://github.com/rodoHasArrived/Meridian-main/pull/4849): 026, 027. Examined meridian-ci (all lanes, failures by step), codeql, pipeline-benchmark,
+Draft [#4849](https://github.com/rodoHasArrived/Meridian-main/pull/4849): 026 (027 tried and dropped). Examined meridian-ci (all lanes, failures by step), codeql, pipeline-benchmark,
 maintained generation, docs automation. Compared the entries below; ci-health, slow-tests, flaky-fix,
 generated-repair read; dev-pace.md absent. Validation: verify-workflows lane exit 0
 (3,686 tests, script step 223s locally), browser lane 1/16 exit 0, a deliberate type error failed it in 106s with
 both findings annotated and no tests started; regen converged. Not run: full browser roster, .NET, docs lane,
-PostgreSQL. Hosted checks were queued when this was written.
+PostgreSQL. Hosted: all lanes and both gates passed on
+d42bd35e7d; 027 was then reverted. Lesson: take a baseline from many runs, and A/B a split before publishing.
 An independent automated review found two defects before publication (non-atomic contract writes under overlap;
 `ci-failures` misreading overlapped failures); both fixed. Rejected: dropping the non-strict tsc (not provably
 redundant), ubuntu-slim, more than two parts, changing the recovery script. PowerShell 7.6.1 from its GitHub
-release runs the recovery tests here. Next run: measure 023, 024, 026, 027, 012 (Dec 28), 014.
+release runs the recovery tests here. Next run: measure 023, 024, 026, 012 (Dec 28), 014.
 
 ### 2026-12-24 run 2 · week 4 · lane step costs and hosted capacity (manual firing)
 
