@@ -865,6 +865,15 @@
       "sha256": "922a255215ea4bf2c764b8accb48edeba7bd13cfa796defed44195325a81e175"
     },
     {
+      "filename": "014_loan_event_position_sequence.sql",
+      "immutable": true,
+      "migration_set_id": "direct-lending",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/DirectLending/Migrations/014_loan_event_position_sequence.sql",
+      "schema": "security_master",
+      "sha256": "12622222213e6f52c5c1eb2474dac4e915f9df2bc0d97722d559aa9d19144996"
+    },
+    {
       "filename": "001_asset_operations.sql",
       "immutable": true,
       "migration_set_id": "asset-operations",
