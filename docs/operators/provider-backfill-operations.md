@@ -74,8 +74,8 @@ limit require inspection on the host. Reading a receipt consumes no provider quo
 The workstation queue is retained on the single host that owns the data root. Pending jobs survive
 a restart. Jobs interrupted during execution are marked failed. Open the job under **Workstation
 backfill receipts** and choose **Show missing dates** to compare it with stored coverage. If dates are
-missing, **Submit only these dates** queues them once, with the normal quota checks. If coverage cannot
-be read, nothing is offered. Provider request counts cover observed adapter attempts.
+missing, **Submit only these dates** queues them once, with the normal quota checks. It does not
+download stored dates again. If coverage cannot be read, nothing is offered. Provider request counts cover observed adapter attempts.
 Receipts show unavailable counts when an adapter cannot expose its individual requests.
 
 The preview also shows free space on the data volume and warns below 2 GB, the same level the host's

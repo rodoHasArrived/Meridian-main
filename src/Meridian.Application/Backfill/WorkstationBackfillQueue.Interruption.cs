@@ -86,7 +86,10 @@ public sealed partial class WorkstationBackfillQueue
         };
         var code = Sha256Digest.ComputeUtf8(id + string.Concat(ranges.Select(range => $"|{range.Symbol}:{range.From:yyyy-MM-dd}:{range.To:yyyy-MM-dd}")));
         return (new(id, BackfillInterruptionState.RangesMissing,
-            "The host stopped before these dates were stored. Dates when the market was closed may be included.", ranges, code), request);
+            "The host stopped before these dates were stored. Dates when the market was closed may be included." +
+            (submission.Request.ResumeFromCheckpoint ? "" :
+                " This job was also set to download stored dates again. That may not have happened, and submitting these dates will not do it; preview a new backfill if you still need it."),
+            ranges, code), request);
     }
 
     // One interrupted job has one possible resubmission, so a repeated click cannot queue the work twice.

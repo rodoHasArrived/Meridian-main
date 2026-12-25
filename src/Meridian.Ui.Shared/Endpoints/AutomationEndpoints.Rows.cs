@@ -78,7 +78,7 @@ public static partial class AutomationEndpoints
         var last = history.MaxBy(run => run.RanAt);
         var midnight = new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero);
         var due = StrategyBuilderDiscoveryMonitorService.IsDue(saved, now, StrategyBuilderDiscoveryMonitorService.MonitorDate(now))
-            ? Later(midnight, saved.Monitor!.EnabledAt)
+            ? Later(FirstOpenDay(history), saved.Monitor!.EnabledAt)
             : midnight.AddDays(1);
         var (state, detail) = AutomationBoard.FromDueTime(due, now, AutomationScheduleRows.HourlyGrace);
         if (state is State.OnSchedule or State.Due && last?.Error is { } error)
@@ -88,6 +88,18 @@ public static partial class AutomationEndpoints
             last is null ? AutomationScheduleRows.NoRun(null) : last.Error is not null ? "Failed"
                 : $"{last.Shortlisted.ToString(CultureInfo.InvariantCulture)} shortlisted{(last.Complete ? "" : ", some candidates could not be read")}",
             AutomationBoard.Upcoming(due, now), detail);
+    }
+
+    /// <summary>
+    /// The day after the last one the monitor tried or a complete run covered, by the same test as
+    /// <see cref="StrategyBuilderDiscoveryMonitorService.IsDue"/>. A run as of one day covers the day after it.
+    /// </summary>
+    private static DateTimeOffset FirstOpenDay(IReadOnlyList<StrategyBuilderDiscoveryRunHistoryEntry> history)
+    {
+        var settled = history.Where(run => run.Trigger == StrategyBuilderDiscoveryRunTrigger.Scheduled).Select(run => DateOnly.FromDateTime(run.RanAt.UtcDateTime))
+            .Concat(history.Where(run => run.Error is null && run.Complete).Select(run => run.AsOf.AddDays(1)))
+            .DefaultIfEmpty().Max();
+        return new(settled.AddDays(1), TimeOnly.MinValue, TimeSpan.Zero);
     }
 
     internal static AutomationScheduleDto From(ProviderLedgerDailyReconciliationTarget target, ProviderLedgerDailyReconciliationOptions options,
@@ -106,7 +118,8 @@ public static partial class AutomationEndpoints
                 _ => (State.Unknown, "The comparison did not record how it ended.")
             }
             : outcome.CompletedAtUtc >= due ? (State.Unknown, "A person has run a comparison since the daily one was due. Only the latest is kept.")
-            : AutomationBoard.FromDueTime(due, now, TimeSpan.FromHours(1));
+            // Nothing since the day before either: yesterday's run is the one that was missed.
+            : AutomationBoard.FromDueTime(outcome.CompletedAtUtc < due.AddDays(-1) ? due.AddDays(-1) : due, now, TimeSpan.FromHours(1));
         return new(target.AccountId.ToString("D"), $"Account {target.AccountId:D}", AutomationKindDto.ProviderLedgerReconciliation, state,
             outcome?.State is OperationTerminalState.Succeeded or OperationTerminalState.CompletedWithWarnings ? outcome.CompletedAtUtc : null,
             outcome?.State switch

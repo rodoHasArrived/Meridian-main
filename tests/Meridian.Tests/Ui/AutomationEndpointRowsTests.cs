@@ -68,6 +68,42 @@ public sealed class AutomationEndpointRowsTests
     }
 
     [Fact]
+    public void DiscoveryScreen_StaysMissedWhenANewDayStartsDuringAnOutage()
+    {
+        // Ten past midnight; the last scheduled run was four days earlier.
+        var now = new DateTimeOffset(2026, 12, 24, 0, 10, 0, TimeSpan.Zero);
+        var saved = new StrategyBuilderDiscoverySavedScreen("d1", "Trend", now.AddDays(-9), "operator", new(),
+            Monitor: new("t", "c", "operator", now.AddDays(-9)), History: [Run(new(2026, 12, 20, 0, 5, 0, TimeSpan.Zero))]);
+        var row = AutomationEndpoints.From(saved, now);
+        row.State.Should().Be(State.Missed);
+        row.Detail.Should().Contain("2026-12-21");
+
+        AutomationEndpoints.From(saved with { History = [Run(now.AddDays(-1))] }, now).State.Should().Be(State.Due, "yesterday ran and today has only just begun");
+        AutomationEndpoints.From(saved with { Monitor = saved.Monitor! with { EnabledAt = now.AddHours(-1) } }, now).State
+            .Should().Be(State.Due, "it was switched on an hour ago");
+
+        static StrategyBuilderDiscoveryRunHistoryEntry Run(DateTimeOffset at) =>
+            new(at, StrategyBuilderDiscoveryMonitorService.MonitorDate(at), StrategyBuilderDiscoveryRunTrigger.Scheduled, "hash", 3, true, true, [], [], []);
+    }
+
+    [Fact]
+    public void BrokerComparison_StaysMissedInTheHourAfterANewDailyTime()
+    {
+        // The daily time is 10:00 UTC and it is 10:30.
+        var now = new DateTimeOffset(2026, 12, 24, 10, 30, 0, TimeSpan.Zero);
+        var options = new ProviderLedgerDailyReconciliationOptions { UtcHour = 10 };
+        var target = new ProviderLedgerDailyReconciliationTarget("t", "c", "fund", Guid.NewGuid());
+        AutomationScheduleDto LastRan(int daysAgo) => AutomationEndpoints.From(target, options,
+            Latest(ProviderLedgerDailyReconciliationWorker.OperationId(target, new DateOnly(2026, 12, 24).AddDays(-daysAgo)),
+                OperationTerminalState.Succeeded, now.AddDays(-daysAgo).AddMinutes(-20)), now);
+
+        var missed = LastRan(3);
+        missed.State.Should().Be(State.Missed);
+        missed.NextRunUtc.Should().Be(new DateTimeOffset(2026, 12, 25, 10, 0, 0, TimeSpan.Zero));
+        LastRan(1).State.Should().Be(State.Due, "yesterday ran and today's is within its hour");
+    }
+
+    [Fact]
     public void BrokerComparison_SeparatesTheDailyRunFromAnotherPersonsRunAndFromNoEvidence()
     {
         // The daily time is 10:00 UTC, two hours ago.

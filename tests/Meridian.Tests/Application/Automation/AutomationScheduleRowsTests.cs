@@ -151,6 +151,46 @@ public sealed class AutomationScheduleRowsTests : IDisposable
         blocked.Detail.Should().Be("The period is locked.");
     }
 
+    [Fact]
+    public async Task RecurringJournal_DraftedBeforeItsPeriodClosedStaysASuccess_ButALostDraftIsBlocked()
+    {
+        var store = new FileRecurringJournalStore(_directory);
+        await store.InitializeAsync();
+        await using var session = await store.OpenSessionAsync();
+        var scope = RecurringJournalStoreTests.Scope;
+        var schedule = RecurringJournalStoreTests.Schedule();
+        await session.RegisterTemplateAsync(RecurringJournalStoreTests.Template(), "controller", 0, schedule.CreatedAtUtc);
+        await session.RegisterScheduleAsync(schedule, scope, [RecurringJournalStoreTests.Evidence()], "controller", 0, schedule.CreatedAtUtc);
+        var drafted = schedule.EffectiveAtUtcFor(0).AddMinutes(1);
+        var claim = await session.ClaimAsync(schedule.ScheduleId, schedule.EffectiveDateFor(0), 1, 1, drafted);
+        await session.SetOutcomeAsync(claim.OccurrenceKey, RecurringOccurrenceState.Drafted, null, "p1", null, null, drafted);
+        AutomationScheduleDto Row(DateTimeOffset now) => AutomationScheduleRows.From(session, scope.TenantId, scope.CompanyId, now).Single();
+
+        // A fault with no closed period is a live problem, though the draft itself still counts.
+        await session.SetOutcomeAsync(claim.OccurrenceKey, RecurringOccurrenceState.Blocked, "The retained draft is missing.", "p1", null, null, drafted.AddDays(1));
+        var lost = Row(drafted.AddDays(1));
+        lost.State.Should().Be(State.Blocked);
+        lost.Detail.Should().Be("The retained draft is missing.");
+        lost.LastSuccessUtc.Should().Be(drafted);
+
+        var closed = drafted.AddDays(10);
+        await session.SetOutcomeAsync(claim.OccurrenceKey, RecurringOccurrenceState.Blocked, "Period is Closed; lock owner: controller.", "p1", "controller", "/reopen", closed);
+        var row = Row(closed);
+        row.State.Should().Be(State.OnSchedule);
+        row.Detail.Should().BeNull();
+        row.LastSuccessUtc.Should().Be(drafted);
+        row.LastResult.Should().Be($"Draft made, {claim.EffectiveDate:yyyy-MM-dd}; that period is now closed");
+
+        // The closed month must not hide that the next one never ran.
+        Row(schedule.EffectiveAtUtcFor(1).AddHours(1)).State.Should().Be(State.Missed);
+
+        // A changed definition needs correcting, but does not erase the draft that was made.
+        await session.RegisterScheduleAsync(RecurringJournalStoreTests.Schedule(50m), scope, [RecurringJournalStoreTests.Evidence()], "controller", 1, closed);
+        var changed = Row(closed);
+        changed.State.Should().Be(State.Blocked);
+        changed.LastSuccessUtc.Should().Be(drafted);
+    }
+
     [Theory]
     // Judged as of Wednesday, tried this morning: next due Friday 00:00.
     [InlineData("2026-12-23", "2026-12-24T01:00:00Z", State.OnSchedule, "2026-12-25T00:00:00Z")]

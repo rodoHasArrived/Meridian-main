@@ -48,6 +48,19 @@ public sealed class OperationsVisibilityEndpointTests : IDisposable
     }
 
     [Fact]
+    public async Task Board_JournalSourcesUseThePermissionsOfTheirOwnLists()
+    {
+        await using var app = await StartAsync(UserPermission.ManageDirectLending);
+        var board = await app.GetTestClient().GetFromJsonAsync<AutomationBoardDto>(Board, Json);
+
+        var sources = board!.Sources.ToDictionary(source => source.Id);
+        // Permitted, though this host does not run them.
+        sources["monthly-journals"].State.Should().Be(AutomationSourceStateDto.Unavailable);
+        sources["valuations"].State.Should().Be(AutomationSourceStateDto.Unavailable);
+        sources["recurring-journals"].State.Should().Be(AutomationSourceStateDto.NotPermitted);
+    }
+
+    [Fact]
     public async Task Board_NamesSourcesThisHostDoesNotRun()
     {
         await using var app = await StartAsync(UserPermission.AdminMaintenance | UserPermission.ViewReporting | UserPermission.ViewHistoricalData);

@@ -35,12 +35,14 @@ public static partial class AutomationEndpoints
     private static readonly UserPermission[] StatementReaders =
         [UserPermission.ViewDirectLending, UserPermission.ViewSecurityMaster, UserPermission.ManageDirectLending, UserPermission.ModifySecurityMaster, UserPermission.AdminMaintenance];
     private static readonly UserPermission[] LedgerReaders = [UserPermission.AdminMaintenance, UserPermission.ViewLedgerReports, UserPermission.ManageLedgerReports];
+    // These two lists also accept the older fund-accounting grant; the recurring journal list does not.
+    private static readonly UserPermission[] JournalAutomationReaders = [.. LedgerReaders, UserPermission.ManageDirectLending];
     private static readonly UserPermission[] BondReaders = [UserPermission.ViewSecurityMaster, UserPermission.ModifySecurityMaster];
     private static readonly UserPermission[] StrategyReaders = [UserPermission.ViewStrategies, UserPermission.ManageStrategies];
 
     private static readonly UserPermission[] AnyReader = [.. new[]
     {
-        BackfillReaders, ReportReaders, StatementReaders, LedgerReaders, BondReaders, StrategyReaders,
+        BackfillReaders, ReportReaders, StatementReaders, JournalAutomationReaders, BondReaders, StrategyReaders,
         [UserPermission.ViewDiagnostics, UserPermission.ViewTrades]
     }.SelectMany(permissions => permissions).Distinct()];
 
@@ -94,9 +96,9 @@ public static partial class AutomationEndpoints
                 await using var session = await store.OpenSessionAsync(ct).ConfigureAwait(false);
                 return AutomationScheduleRows.From(session, tenant, company, now);
             }),
-            Source<IAutomatedJournalScheduleStore>("monthly-journals", "Monthly fee and dividend journals", MinuteRule, LedgerReaders, async (store, ct) =>
+            Source<IAutomatedJournalScheduleStore>("monthly-journals", "Monthly fee and dividend journals", MinuteRule, JournalAutomationReaders, async (store, ct) =>
                 [.. (await store.ListAsync(ct).ConfigureAwait(false)).Where(item => Owned(item.TenantId, item.CompanyId)).Select(item => From(item, now))]),
-            Source<IDailyValuationPortfolioSource>("valuations", "Daily valuations", MinuteRule, LedgerReaders, async (store, ct) =>
+            Source<IDailyValuationPortfolioSource>("valuations", "Daily valuations", MinuteRule, JournalAutomationReaders, async (store, ct) =>
                 [.. (await store.ListAsync(ct).ConfigureAwait(false)).Where(item => Owned(item.TenantId, item.CompanyId)).Select(item => From(item, now))]),
             Source<IBondOpportunityMonitorStore>("bond-studies", "Bond study rechecks", HourlyRule, BondReaders, async (store, ct) =>
             {

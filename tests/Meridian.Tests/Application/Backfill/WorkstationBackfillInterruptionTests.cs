@@ -46,6 +46,14 @@ public sealed class WorkstationBackfillInterruptionTests : IDisposable
         var recovery = (await queue.GetInterruptionAsync(id, Tenant))!;
         recovery.State.Should().Be(BackfillInterruptionState.RangesMissing);
         recovery.Ranges.Should().Equal(new BackfillUncoveredRange("SPY", From.AddDays(2), To));
+        recovery.Message.Should().Contain("download stored dates again", "the original asked for that and this resubmission does not do it");
+        var original = history.GetExecution(id)!;
+        history.RecordWorkstationExecution(original with
+        {
+            WorkstationSubmission = original.WorkstationSubmission! with { Request = original.WorkstationSubmission.Request with { ResumeFromCheckpoint = true } }
+        });
+        (await queue.GetInterruptionAsync(id, Tenant))!.Message.Should().NotContain("download stored dates again");
+        history.RecordWorkstationExecution(original);
         history.GetWorkstationQueue().Should().BeEmpty("reading must submit nothing");
 
         var submitted = (await queue.ResubmitInterruptedAsync(id, Tenant, recovery.ConfirmationCode!))!;

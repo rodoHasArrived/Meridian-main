@@ -116,7 +116,9 @@ public static class AutomationScheduleRows
                 waiting ??= at;
         }
 
-        var blocked = occurrences.Where(item => item.State is RecurringOccurrenceState.Blocked or RecurringOccurrenceState.DefinitionChanged)
+        // A changed definition stays an open problem even after a draft: the runner refuses the run until it is corrected.
+        var blocked = occurrences.Where(item => item.State == RecurringOccurrenceState.DefinitionChanged ||
+                item.State == RecurringOccurrenceState.Blocked && !ClosedAfterDraft(item))
             .OrderByDescending(item => item.EffectiveDate).ToArray();
         var (state, detail) = blocked is [var newest, ..] ? (State.Blocked, newest.Reason ?? $"The run for {newest.EffectiveDate:yyyy-MM-dd} is blocked.")
             : waiting is null && next is null ? (State.Ended, null)
@@ -124,18 +126,30 @@ public static class AutomationScheduleRows
             : AutomationBoard.FromDueTime(waiting is { } due && due < definition.RegisteredAtUtc ? definition.RegisteredAtUtc : waiting ?? next, now, MinuteGrace);
         return new(definition.ScheduleId, string.IsNullOrWhiteSpace(definition.Schedule.Description) ? definition.ScheduleId : definition.Schedule.Description,
             KindOf(definition.ScheduleId, template.Calculation?.Kind), state,
-            occurrences.Where(item => item.State is RecurringOccurrenceState.Drafted or RecurringOccurrenceState.NoDraftRequired)
-                .Select(item => (DateTimeOffset?)item.UpdatedAtUtc).Max(),
+            occurrences.Max(SucceededAt),
             last?.State switch
             {
                 null => NoRun(null),
                 RecurringOccurrenceState.Drafted => $"Draft ready for review, {last.EffectiveDate:yyyy-MM-dd}",
                 RecurringOccurrenceState.NoDraftRequired => $"Nothing to post, {last.EffectiveDate:yyyy-MM-dd}",
+                RecurringOccurrenceState.Blocked when ClosedAfterDraft(last) => $"Draft made, {last.EffectiveDate:yyyy-MM-dd}; that period is now closed",
                 RecurringOccurrenceState.Blocked => $"Blocked, {last.EffectiveDate:yyyy-MM-dd}",
                 RecurringOccurrenceState.DefinitionChanged => $"Stopped because the schedule changed, {last.EffectiveDate:yyyy-MM-dd}",
                 _ => $"Started, {last.EffectiveDate:yyyy-MM-dd}"
             }, next, detail);
     }
+
+    /// <summary>
+    /// The runner marks every drafted run Blocked, with a lock owner, once its period closes. That is the normal end
+    /// of a month. A drafted run blocked without a lock owner has a real fault, such as a draft that went missing.
+    /// </summary>
+    private static bool ClosedAfterDraft(RecurringOccurrenceRecord item) =>
+        item.State == RecurringOccurrenceState.Blocked && item.LockOwner is not null && RecurringJournalSettlement.WasDrafted(item);
+
+    /// <summary>When the run made its draft or found nothing to post; a later block does not undo that.</summary>
+    private static DateTimeOffset? SucceededAt(RecurringOccurrenceRecord item) => item.State == RecurringOccurrenceState.NoDraftRequired
+        ? item.UpdatedAtUtc
+        : item.History.Where(step => step.State == RecurringOccurrenceState.Drafted).Min(step => (DateTimeOffset?)step.RecordedAtUtc);
 
     private static AutomationKindDto KindOf(string scheduleId, string? calculation) => calculation?.ToLowerInvariant() switch
     {
