@@ -12,10 +12,13 @@ namespace Meridian.Contracts.SecurityMaster;
 /// journal recorded on a corporate-action case can be earlier. Null when journals were not searched.
 /// </param>
 /// <param name="SearchedBookCount">Books of the caller's company, readable by the caller, that were searched.</param>
-/// <param name="LotCount">All lots found; <paramref name="Lots"/> holds the first rows only.</param>
+/// <param name="Lots">The first rows. A lot has one row for each holding date on which it was open.</param>
+/// <param name="LotCount">Different lots found, however many dates each was held on.</param>
+/// <param name="LotRowCount">All lot rows found, including those left out of <paramref name="Lots"/>.</param>
 /// <param name="JournalCount">All journals found; <paramref name="Journals"/> holds the first rows only.</param>
 /// <param name="IsReadComplete">
-/// Every read this preview attempted succeeded. It is not proof that the list covers every effect:
+/// Every read this preview attempted succeeded and found no lot that might be this security but does not
+/// say so. It is not proof that the list covers every effect:
 /// manual and imported entries record no corporate action.
 /// </param>
 public sealed record CorporateActionImpactPreviewDto(
@@ -30,6 +33,7 @@ public sealed record CorporateActionImpactPreviewDto(
     int SearchedBookCount,
     IReadOnlyList<CorporateActionImpactLotDto> Lots,
     int LotCount,
+    int LotRowCount,
     IReadOnlyList<CorporateActionImpactJournalDto> Journals,
     int JournalCount,
     bool IsReadComplete,
@@ -37,8 +41,8 @@ public sealed record CorporateActionImpactPreviewDto(
     DateTimeOffset GeneratedAtUtc);
 
 /// <param name="Side">The book position's side: Long, Short, Asset or Liability.</param>
-/// <param name="QuantityBasis">Units or Face; null when the lot could not be projected.</param>
-/// <param name="CostBasis">Open functional cost; null when it cannot be established, never zero.</param>
+/// <param name="QuantityBasis">Units or Face; null when the lot retains neither.</param>
+/// <param name="CostBasis">Open functional cost at the end of <paramref name="HoldingDate"/>, before any later change. Null when it cannot be established, never zero and never today's cost.</param>
 public sealed record CorporateActionImpactLotDto(
     Guid LedgerBookId,
     string BookName,
@@ -99,6 +103,8 @@ public static class CorporateActionImpactIssueCodes
     public const string BooksUnavailable = "BooksUnavailable";
     public const string BooksWithheld = "BooksWithheld";
     public const string LotBooksUnavailable = "LotBooksUnavailable";
+    public const string UnidentifiedLots = "UnidentifiedLots";
+    public const string UnidentifiedLotsUnreadable = "UnidentifiedLotsUnreadable";
     public const string BookLotsUnreadable = "BookLotsUnreadable";
     public const string NoBookPosition = "NoBookPosition";
     public const string LotCostUnavailable = "LotCostUnavailable";

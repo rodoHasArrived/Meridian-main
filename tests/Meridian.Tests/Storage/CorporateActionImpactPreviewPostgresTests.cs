@@ -65,7 +65,8 @@ public sealed class CorporateActionImpactPreviewPostgresTests
         var securities = Substitute.For<ISecurityMasterQueryService>();
         securities.GetCorporateActionsAsync(security, Arg.Any<CancellationToken>()).Returns([accepted]);
         securities.GetByIdAsync(security, Arg.Any<CancellationToken>()).Returns(new SecurityDetailDto(
-            security, "Equity", SecurityStatusDto.Active, "Acme", "USD", default, default, [], [], 1, now, null));
+            security, "Equity", SecurityStatusDto.Active, "Acme", "USD", default, default,
+            [new(SecurityIdentifierKind.Ticker, "ACME", true, now.AddYears(-5))], [], 1, now, null));
         var positions = Substitute.For<IInstrumentPositionProjectionStore>();
         positions.GetAsOfAsync(default, default, default, default).ReturnsForAnyArgs(call => new InstrumentPositionProjectionSnapshot(security, [],
             [new BookPositionDto(positionId, security, Guid.NewGuid(), new AccountingBookContextDto(call.ArgAt<Guid>(1), "fund", Guid.NewGuid(),
@@ -88,6 +89,22 @@ public sealed class CorporateActionImpactPreviewPostgresTests
             journal.PeriodStatus.Should().Be("Open");
             preview.IsReadComplete.Should().BeTrue();
         }
+
+        // A legacy lot with no security identity is reported to its owner only.
+        await database.JournalStore.SaveTaxLotAsync(new(Guid.NewGuid(), alpha.LedgerBookId, new("Investments", LedgerAccountType.Asset, Symbol: "ACME"),
+            "LEGACY", new(2026, 1, 5), 10m, 10m, 20m, "USD", now, now));
+        foreach (var (tenant, company, reported) in new[] { ("tenant-alpha", "company-alpha", true), ("tenant-beta", "company-beta", false) })
+        {
+            using var authority = FundScopeTenantAuthority.Enter(tenant, "read-only preview");
+            var preview = (await service.GetAsync(proposal.ProposalId, tenant, company))!;
+            preview.Issues.Any(static issue => issue.Code == CorporateActionImpactIssueCodes.UnidentifiedLots).Should().Be(reported);
+            preview.IsReadComplete.Should().Be(!reported);
+        }
+
+        // Nothing bought after the last date, and nothing closed before the first one, is reported.
+        (await strict.ListUnidentifiedTaxLotGroupsAsync([alpha.LedgerBookId], exDate, new(2026, 1, 4))).Should().BeEmpty();
+        (await strict.ListUnidentifiedTaxLotGroupsAsync([alpha.LedgerBookId], exDate, exDate)).Should().Equal(
+            new LedgerUnidentifiedLotGroup(alpha.LedgerBookId, "ACME", null));
 
         CorporateActionDto Dividend(decimal amount) => new(Guid.NewGuid(), security, CorporateActionEventTypes.Dividend, exDate, null, amount, "USD",
             null, null, null, null, null, null, null);

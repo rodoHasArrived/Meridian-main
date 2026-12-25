@@ -1,3 +1,4 @@
+using Meridian.Contracts.Accounting.Lots;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Tenancy;
 using Meridian.Ledger;
@@ -13,7 +14,7 @@ public delegate Task<IReadOnlySet<Guid>> CorporateActionImpactBookAuthorizer(
 
 /// <summary>
 /// Lists the lots and posted journals a source proposal could affect, before anyone accepts it.
-/// Lots come from the retained lot history on the day before each ex-date. Journals are a superset:
+/// Lots come from the retained lot history on the day before each ex-date, with the cost each had then. Journals are a superset:
 /// every journal in the caller's books that touches the security since the earliest ex-date, each
 /// marked by whether it records the corporate action. No store holds a complete list of the journals
 /// an action caused, so the preview never claims one, never calculates a money effect and never writes.
@@ -58,11 +59,13 @@ public sealed class CorporateActionImpactPreviewService(
             : null;
 
         var books = await ListReadableBooksAsync(tenantId, companyId, read, ct).ConfigureAwait(false);
+        var tickers = books.Count == 0 ? null : await ReadTickersAsync(proposal.SecurityId, read, ct).ConfigureAwait(false);
+        await ReadUnidentifiedLotsAsync(proposal.SecurityId, books, tickers, holdingDates, read, ct).ConfigureAwait(false);
         await ReadLotsAsync(proposal.SecurityId, books, holdingDates, read, ct).ConfigureAwait(false);
         if (journalsFrom is { } from)
         {
             var chainIds = chain.Select(static action => action.CorpActId).ToHashSet();
-            await ReadJournalsAsync(proposal.SecurityId, tenantId, companyId, chainIds, books, from, read, ct).ConfigureAwait(false);
+            await ReadJournalsAsync(proposal.SecurityId, tenantId, companyId, chainIds, tickers, books, from, read, ct).ConfigureAwait(false);
         }
 
         return Build(proposal, isCorrection, superseded, holdingDates, journalsFrom, books.Count, read);
@@ -74,7 +77,7 @@ public sealed class CorporateActionImpactPreviewService(
         => new(
             proposal.ProposalId, proposal.Version, proposal.SecurityId, isCorrection, proposal.ProposedAction, superseded,
             holdingDates, journalsFrom, bookCount,
-            read.Lots.Take(MaximumRows).ToArray(), read.Lots.Count,
+            read.Lots.Take(MaximumRows).ToArray(), read.Lots.DistinctBy(static lot => lot.TaxLotRecordId).Count(), read.Lots.Count,
             read.Journals, read.JournalCount, read.IsComplete, read.Issues, _timeProvider.GetUtcNow());
 
     // Mirrors acceptance: the nearest accepted ancestor is the predecessor, and a declared predecessor
@@ -172,6 +175,36 @@ public sealed class CorporateActionImpactPreviewService(
         }
     }
 
+    // A lot saved without a security identity is invisible to the security-scoped lot read. Its quantity
+    // and history cannot be trusted to this security, so the book is named and the lot is not listed.
+    private async Task ReadUnidentifiedLotsAsync(
+        Guid securityId, IReadOnlyList<LedgerBookRecord> books, IReadOnlyList<SecurityIdentifierDto>? tickers,
+        IReadOnlyList<DateOnly> holdingDates, Read read, CancellationToken ct)
+    {
+        if (books.Count == 0)
+            return;
+        try
+        {
+            var groups = await ledger.ListUnidentifiedTaxLotGroupsAsync(
+                books.Select(static book => book.LedgerBookId).ToArray(), holdingDates[0], holdingDates[^1], ct).ConfigureAwait(false);
+            // A lot can carry the ticker in force when it was bought, so every ticker the security ever had counts.
+            var everUsed = tickers?.Select(static ticker => ticker.Value.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            bool MayBeThisSecurity(LedgerUnidentifiedLotGroup group) => group.AccountSecurityId is { } accountSecurity
+                ? accountSecurity == securityId
+                : group.Symbol is null || everUsed is null || everUsed.Contains(group.Symbol.Trim());
+            var affected = groups.Where(MayBeThisSecurity).Select(static group => group.LedgerBookId).ToHashSet();
+            foreach (var book in books.Where(book => affected.Contains(book.LedgerBookId)))
+                read.Fail(CorporateActionImpactIssueCodes.UnidentifiedLots,
+                    $"{book.DisplayName}: some lots are not linked to any security and may be this one. They are not listed.", book.LedgerBookId);
+        }
+        catch (Exception ex) when (IsReadFailure(ex))
+        {
+            logger.LogWarning(ex, "Corporate-action impact preview could not look for lots without a security identity.");
+            read.Fail(CorporateActionImpactIssueCodes.UnidentifiedLotsUnreadable,
+                "Lots that are not linked to any security could not be checked. Some may be this security.");
+        }
+    }
+
     private async Task ReadLotsAsync(
         Guid securityId, IReadOnlyList<LedgerBookRecord> books, IReadOnlyList<DateOnly> holdingDates, Read read, CancellationToken ct)
     {
@@ -198,7 +231,7 @@ public sealed class CorporateActionImpactPreviewService(
                 read.Lots.AddRange(lots);
                 if (costUnknown)
                     read.Note(CorporateActionImpactIssueCodes.LotCostUnavailable,
-                        $"{book.DisplayName}: some lots have no usable cost record. Their cost is shown as unknown.", book.LedgerBookId);
+                        $"{book.DisplayName}: the cost of some lots on the date shown could not be established. It is shown as unknown.", book.LedgerBookId);
             }
             catch (Exception ex) when (IsReadFailure(ex))
             {
@@ -227,17 +260,20 @@ public sealed class CorporateActionImpactPreviewService(
                 held.AddRange(open.Where(static lot => lot.OpenQuantity > 0m).Select(lot => (lot, position.PositionSide)));
             }
 
+            var states = await ReadStatesAsOfAsync(book, held.Select(static item => item.Record), date, ct).ConfigureAwait(false);
             foreach (var (record, side) in held.OrderBy(static item => item.Record.AcquiredDate)
                 .ThenBy(static item => item.Record.LotId, StringComparer.Ordinal))
             {
-                var lot = TryProject(record);
-                costUnknown |= lot is null;
+                var state = states.GetValueOrDefault(record.TaxLotRecordId);
+                var cost = state?.OpenQuantity == record.OpenQuantity ? TryProject(state)?.OpenFunctionalCostBasis : null;
+                costUnknown |= cost is null;
+                var isFace = record.HasFaceValueTerms || record.Acquisition?.QuantityBasis == LotQuantityBasis.Face;
                 lots.Add(new CorporateActionImpactLotDto(
                     book.LedgerBookId, book.DisplayName, record.TaxLotRecordId, record.LotId, date, side,
-                    lot?.OpenQuantity ?? record.OpenQuantity,
-                    lot?.Acquisition.QuantityBasis.ToString(),
-                    lot?.OpenFunctionalCostBasis,
-                    lot?.Acquisition.FunctionalCurrency ?? record.Currency));
+                    isFace ? record.OpenQuantity * LedgerTaxLotFaceValueTerms.LedgerLotParBasis : record.OpenQuantity,
+                    isFace ? nameof(LotQuantityBasis.Face) : record.Acquisition?.QuantityBasis.ToString(),
+                    cost,
+                    record.Acquisition?.FunctionalCurrency ?? record.Currency));
             }
         }
 
@@ -254,13 +290,38 @@ public sealed class CorporateActionImpactPreviewService(
         return (lots, costUnknown);
     }
 
-    private static Meridian.Contracts.Accounting.Lots.OpenLotDto? TryProject(LedgerTaxLotRecord record)
+    // The lot read restates quantity but keeps today's cost. A lot no posting ever changed still has the
+    // cost it was bought at; every other lot needs its retained state on the date.
+    private async Task<IReadOnlyDictionary<Guid, LedgerTaxLotRecord>> ReadStatesAsOfAsync(
+        LedgerBookRecord book, IEnumerable<LedgerTaxLotRecord> held, DateOnly date, CancellationToken ct)
+    {
+        var states = held.DistinctBy(static lot => lot.TaxLotRecordId).ToDictionary(static lot => lot.TaxLotRecordId);
+        var changed = states.Values.Where(static lot => lot.OriginatingMutationBatchId is not null
+            || lot.LastMutationBatchId is not null || lot.BasisAdjustment is not null).Select(static lot => lot.TaxLotRecordId).ToArray();
+        if (changed.Length == 0)
+            return states;
+        foreach (var id in changed)
+            states.Remove(id);
+        try
+        {
+            foreach (var state in await ledger.ListTaxLotStatesAsOfAsync(book.LedgerBookId, changed, date, ct).ConfigureAwait(false))
+                states[state.TaxLotRecordId] = state;
+        }
+        catch (Exception ex) when (IsReadFailure(ex))
+        {
+            logger.LogWarning(ex, "Corporate-action impact preview could not read past lot cost in book {LedgerBookId}.", book.LedgerBookId);
+        }
+
+        return states;
+    }
+
+    private static OpenLotDto? TryProject(LedgerTaxLotRecord record)
     {
         try
         {
             return record.ToOpenLot();
         }
-        catch (Exception ex) when (ex is LedgerValidationException or InvalidOperationException)
+        catch (Exception ex) when (ex is LedgerValidationException or InvalidOperationException or ArgumentException)
         {
             return null;
         }
@@ -268,12 +329,16 @@ public sealed class CorporateActionImpactPreviewService(
 
     private async Task ReadJournalsAsync(
         Guid securityId, string tenantId, string companyId, IReadOnlySet<Guid> chainIds,
-        IReadOnlyList<LedgerBookRecord> books, DateOnly from, Read read, CancellationToken ct)
+        IReadOnlyList<SecurityIdentifierDto>? identifiers, IReadOnlyList<LedgerBookRecord> books, DateOnly from, Read read, CancellationToken ct)
     {
         if (books.Count == 0)
             return;
 
-        var tickers = await ReadTickersAsync(securityId, from, read, ct).ConfigureAwait(false);
+        // Tickers in force at any time since the first date searched, so a later rename does not hide older entries.
+        var tickers = (identifiers ?? [])
+            .Where(ticker => ticker.ValidTo is not { } until || DateOnly.FromDateTime(until.UtcDateTime) >= from)
+            .Select(static ticker => ticker.Value.Trim())
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var caseJournalIds = await ReadCaseJournalIdsAsync(securityId, tenantId, companyId, chainIds, read, ct).ConfigureAwait(false);
 
         // Every book of the company is searched, not only those holding a lot: a journal can exist without one.
@@ -319,8 +384,8 @@ public sealed class CorporateActionImpactPreviewService(
         }
     }
 
-    // Tickers in force at any time since the first date searched, so a later rename does not hide older entries.
-    private async Task<IReadOnlySet<string>> ReadTickersAsync(Guid securityId, DateOnly from, Read read, CancellationToken ct)
+    // Every ticker the security has had, or null when they could not be read.
+    private async Task<IReadOnlyList<SecurityIdentifierDto>?> ReadTickersAsync(Guid securityId, Read read, CancellationToken ct)
     {
         try
         {
@@ -328,11 +393,9 @@ public sealed class CorporateActionImpactPreviewService(
             if (detail is not null)
             {
                 return detail.Identifiers
-                    .Where(identifier => identifier.Kind == SecurityIdentifierKind.Ticker
-                        && !string.IsNullOrWhiteSpace(identifier.Value)
-                        && (identifier.ValidTo is not { } until || DateOnly.FromDateTime(until.UtcDateTime) >= from))
-                    .Select(static identifier => identifier.Value.Trim())
-                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    .Where(static identifier => identifier.Kind == SecurityIdentifierKind.Ticker
+                        && !string.IsNullOrWhiteSpace(identifier.Value))
+                    .ToArray();
             }
         }
         catch (Exception ex) when (IsReadFailure(ex))
@@ -341,8 +404,8 @@ public sealed class CorporateActionImpactPreviewService(
         }
 
         read.Fail(CorporateActionImpactIssueCodes.TickersUnavailable,
-            "The security's tickers could not be read. Journals that record only a ticker are not listed.");
-        return new HashSet<string>();
+            "The security's tickers could not be read. Lots and journals that record only a ticker cannot be matched.");
+        return null;
     }
 
     private async Task<IReadOnlySet<Guid>> ReadCaseJournalIdsAsync(

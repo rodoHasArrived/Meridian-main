@@ -35,7 +35,7 @@ function correction(overrides: Partial<CorporateActionImpactPreview> = {}): Corp
     supersededAction: dividend(0.24), holdingDates: ["2026-11-11"], journalsFrom: "2026-11-12", searchedBookCount: 1,
     lots: [{ ledgerBookId: "book-1", bookName: "Fund book", taxLotRecordId: "lot-1", lotId: "LOT-1", holdingDate: "2026-11-11", side: "Long",
       openQuantity: 100, quantityBasis: "Units", costBasis: null, currency: "USD" }],
-    lotCount: 1,
+    lotCount: 1, lotRowCount: 1,
     journals: [journal(), journal({ journalEntryId: "je-2", description: "Manual fix", link: "NoRecordedLink", linkReason: "SecurityOnLine", periodLabel: null, periodStatus: null })],
     journalCount: 2, isReadComplete: true, issues: [], generatedAtUtc: "2026-11-25T12:00:00Z", ...overrides
   };
@@ -67,9 +67,41 @@ describe("CorporateActionImpactSection", () => {
     expect((await axe(container)).violations).toEqual([]);
   });
 
+  it("shows a change the two summary lines do not", async () => {
+    const replaced = { ...dividend(0.24), payDate: "2026-11-26", payload: { note: "a", rate: 1 } };
+    load.mockResolvedValueOnce(correction({ supersededAction: replaced, proposedAction: { ...replaced, payDate: "2026-12-03", recordDate: "2026-11-13", payload: { rate: 1, note: "a" } } }));
+    const view = render(section());
+    const changes = (await screen.findByText("Changed terms")).parentElement!;
+    expect(within(changes).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      "Record date: not given to 2026-11-13", "Pay date: 2026-11-26 to 2026-12-03"
+    ]);
+    view.unmount();
+
+    load.mockResolvedValueOnce(correction({ supersededAction: replaced, proposedAction: { ...replaced, payload: { rate: 2 } } }));
+    const detail = render(section());
+    expect(await screen.findByText(/detailed terms also differ/)).toBeInTheDocument();
+    detail.unmount();
+
+    load.mockResolvedValueOnce(correction({ supersededAction: replaced, proposedAction: replaced }));
+    render(section());
+    expect(await screen.findByText("No difference in the recorded terms.")).toBeInTheDocument();
+  });
+
+  it("counts a lot held on both dates once", async () => {
+    const lot = correction().lots[0];
+    load.mockResolvedValue(correction({ holdingDates: ["2026-11-11", "2026-11-16"], lots: [lot, { ...lot, holdingDate: "2026-11-16" }], lotRowCount: 3 }));
+    render(section());
+
+    expect(await screen.findByRole("heading", { name: "Lots held before the ex-date (1)" })).toBeInTheDocument();
+    expect(screen.getByText("Showing the first 2 of 3 rows.")).toBeInTheDocument();
+    expect(screen.getByText("A lot held on both dates has a row for each.")).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Cost on that date" })).toBeInTheDocument();
+    expect(screen.getByText(/A lot saved with no security is never listed/)).toBeInTheDocument();
+  });
+
   it("names what could not be read and never reports no impact", async () => {
     load.mockResolvedValue(correction({
-      lots: [], lotCount: 0, journals: [], journalCount: 0, isReadComplete: false,
+      lots: [], lotCount: 0, lotRowCount: 0, journals: [], journalCount: 0, isReadComplete: false,
       issues: [{ code: "BookLotsUnreadable", message: "Broken book: lots could not be read.", ledgerBookId: "book-2" }]
     }));
     const { container } = render(section());
@@ -81,7 +113,7 @@ describe("CorporateActionImpactSection", () => {
   });
 
   it("says unknown, not none, when no book was searched or the replaced action is unresolved", async () => {
-    load.mockResolvedValueOnce(correction({ searchedBookCount: 0, lots: [], lotCount: 0, journals: [], journalCount: 0, isReadComplete: false }));
+    load.mockResolvedValueOnce(correction({ searchedBookCount: 0, lots: [], lotCount: 0, lotRowCount: 0, journals: [], journalCount: 0, isReadComplete: false }));
     const view = render(section());
     expect(await screen.findByText("No books were searched, so affected lots and journals are unknown.")).toBeInTheDocument();
     view.unmount();

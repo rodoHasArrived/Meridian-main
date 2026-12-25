@@ -156,6 +156,8 @@ public sealed class CorporateActionImpactPreviewServiceTests
         preview.JournalsFrom.Should().Be(ExDate);
         preview.Lots.Select(static lot => (lot.LotId, lot.HoldingDate)).Should().Equal(
             ("OLD", ExDate.AddDays(-1)), ("OLD", ExDate.AddDays(4)), ("BETWEEN", ExDate.AddDays(4)));
+        preview.LotCount.Should().Be(2, "one lot was held on both dates");
+        preview.LotRowCount.Should().Be(3);
     }
 
     [Fact]
@@ -177,6 +179,51 @@ public sealed class CorporateActionImpactPreviewServiceTests
 
         preview.Lots.Should().ContainSingle().Which.CostBasis.Should().BeNull();
         preview.Issues.Should().ContainSingle().Which.Code.Should().Be(CorporateActionImpactIssueCodes.LotCostUnavailable);
+    }
+
+    [Theory]
+    [InlineData(100, 100, 1_000)]
+    // A sale after the date, then a cost change: the current record cannot describe the 100 units held.
+    [InlineData(40, 100, 1_000)]
+    [InlineData(100, null, null)]
+    // A state for a different quantity proves nothing about this lot on this date.
+    [InlineData(100, 60, null)]
+    public async Task CostChangedAfterTheHoldingDate_ShowsTheCostOnThatDate_OrUnknown(int adjustedQuantity, int? retainedQuantity, int? expected)
+    {
+        var fixture = new Fixture();
+        var id = fixture.AddLot(fixture.Book, "RETURNED", acquired: new(2026, 1, 5));
+        fixture.AdjustCostAfterwards(id, adjustedQuantity, 900m, retainedQuantity);
+
+        var preview = await fixture.PreviewAsync();
+
+        var lot = preview.Lots.Should().ContainSingle().Subject;
+        lot.OpenQuantity.Should().Be(100m);
+        lot.QuantityBasis.Should().Be("Units");
+        lot.CostBasis.Should().Be(expected);
+        preview.Issues.Select(static issue => issue.Code).Should().Equal(
+            expected is null ? [CorporateActionImpactIssueCodes.LotCostUnavailable] : Array.Empty<string>());
+    }
+
+    [Theory]
+    [InlineData("acme", true)]
+    [InlineData("LONGGONE", true)]
+    [InlineData(null, true)]
+    [InlineData("OTHER", false)]
+    public async Task LotWithNoSecurityIdentity_MarksTheAnswerIncomplete_WhenItMayBeThisSecurity(string? symbol, bool reported)
+    {
+        foreach (var correction in new[] { true, false })
+        {
+            var fixture = new Fixture(correction: correction);
+            fixture.Unidentified.Add(new(fixture.Book.LedgerBookId, symbol, null));
+            fixture.Unidentified.Add(new(fixture.Book.LedgerBookId, "ACME", Other));
+
+            var preview = await fixture.PreviewAsync();
+
+            preview.Lots.Should().BeEmpty();
+            preview.IsReadComplete.Should().Be(!reported);
+            preview.Issues.Select(static issue => issue.Code).Should().Equal(
+                reported ? [CorporateActionImpactIssueCodes.UnidentifiedLots] : Array.Empty<string>());
+        }
     }
 
     [Theory]
@@ -366,6 +413,8 @@ public sealed class CorporateActionImpactPreviewServiceTests
         public LedgerBookRecord Book { get; }
         public List<CorporateActionDto> Actions { get; } = [];
         public HashSet<Guid> Holding { get; } = [];
+        public List<LedgerUnidentifiedLotGroup> Unidentified { get; } = [];
+        public List<LedgerTaxLotRecord> States { get; } = [];
         public HashSet<Guid> Denied { get; } = [];
         public HashSet<Guid> UnreadableLots { get; } = [];
         public HashSet<Guid> UnreadableJournals { get; } = [];
@@ -400,6 +449,10 @@ public sealed class CorporateActionImpactPreviewServiceTests
 
             Ledger.ListLedgerBooksAsync(ct: Arg.Any<CancellationToken>()).ReturnsForAnyArgs(_ => _books);
             Ledger.ListLedgerBookIdsHoldingSecurityAsync(Acme, Arg.Any<CancellationToken>()).Returns(_ => Holding.ToArray());
+            Ledger.ListUnidentifiedTaxLotGroupsAsync(Arg.Any<IReadOnlyList<Guid>>(), ExDate.AddDays(-1), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>())
+                .Returns(_ => Unidentified);
+            Ledger.ListTaxLotStatesAsOfAsync(Arg.Any<Guid>(), Arg.Any<IReadOnlyList<Guid>>(), ExDate.AddDays(-1), Arg.Any<CancellationToken>())
+                .Returns(_ => States);
             Ledger.ListOpenTaxLotsByAssetScopeAsync(Arg.Any<Guid>(), Acme, Arg.Any<Guid>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>())
                 .Returns(call =>
                 {
@@ -452,6 +505,21 @@ public sealed class CorporateActionImpactPreviewServiceTests
                 lotId, acquired, 100m, 100m, 10m, "USD", _now, _now, Version: 2, SecurityId: Acme, BookPositionId: Guid.NewGuid(),
                 Acquisition: withCost ? new OpenLotAcquisitionDto(LotQuantityBasis.Units, "USD", "USD", 1m, 1_000m, 1_000m, acquired, null, [evidence]) : null), side));
             return id;
+        }
+
+        /// <summary>A later posting changed the cost; the read still returns the quantity held on the date.</summary>
+        public void AdjustCostAfterwards(Guid lotId, decimal adjustedQuantity, decimal cost, int? retainedQuantity)
+        {
+            var index = _lots.FindIndex(item => item.Lot.TaxLotRecordId == lotId);
+            var original = _lots[index].Lot;
+            if (retainedQuantity is { } quantity)
+                States.Add(original with { OpenQuantity = quantity });
+            var batch = Guid.NewGuid();
+            _lots[index] = (original with
+            {
+                LastMutationBatchId = batch,
+                BasisAdjustment = new(batch, OpenLotBasisAdjustmentReasons.CapitalReturn, adjustedQuantity, cost, cost),
+            }, _lots[index].Side);
         }
 
         public Guid AddJournal(LedgerBookRecord book, string? key = null, DateOnly? date = null, Guid? parent = null, Guid? id = null,

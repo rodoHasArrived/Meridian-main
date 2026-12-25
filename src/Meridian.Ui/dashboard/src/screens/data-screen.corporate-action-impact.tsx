@@ -31,9 +31,9 @@ const lotColumns: DenseDataTableColumn<CorporateActionImpactLot>[] = [
   { id: "book", label: "Book", render: (lot) => lot.bookName },
   { id: "lot", label: "Lot", rowHeader: true, className: "font-mono", render: (lot) => lot.lotId },
   { id: "side", label: "Side", render: (lot) => lot.side },
+  { id: "held", label: "Held on", render: (lot) => <LocalDateText value={lot.holdingDate} /> },
   { id: "quantity", label: "Open quantity", numeric: true, render: (lot) => `${formatQuantity(lot.openQuantity, { maxDecimals: 12 })}${lot.quantityBasis === "Face" ? " face" : ""}` },
-  { id: "cost", label: "Cost", numeric: true, render: (lot) => formatCurrencyAmount(lot.costBasis, lot.currency, { showCode: true, fallback: UNKNOWN }) },
-  { id: "held", label: "Held on", render: (lot) => <LocalDateText value={lot.holdingDate} /> }
+  { id: "cost", label: "Cost on that date", numeric: true, render: (lot) => formatCurrencyAmount(lot.costBasis, lot.currency, { showCode: true, fallback: UNKNOWN }) }
 ];
 
 const journalColumns: DenseDataTableColumn<CorporateActionImpactJournal>[] = [
@@ -75,7 +75,51 @@ function describeTerms(action: CorporateAction): string {
   if (action.dividendPerShare !== null) return `${action.dividendPerShare} ${action.currency ?? "(currency unknown)"}`;
   const ratio = action.splitRatio ?? action.exchangeRatio ?? action.distributionRatio ?? action.rightsPerShare;
   if (ratio !== null) return `ratio ${ratio}`;
-  return "other terms not shown";
+  return "no amount or ratio given";
+}
+
+const TERMS: readonly { key: keyof CorporateAction; label: string; isDate?: boolean }[] = [
+  { key: "eventType", label: "Event" },
+  { key: "exDate", label: "Ex-date", isDate: true },
+  { key: "recordDate", label: "Record date", isDate: true },
+  { key: "payDate", label: "Pay date", isDate: true },
+  { key: "dividendPerShare", label: "Amount per share" },
+  { key: "currency", label: "Currency" },
+  { key: "splitRatio", label: "Split ratio" },
+  { key: "distributionRatio", label: "Distribution ratio" },
+  { key: "exchangeRatio", label: "Exchange ratio" },
+  { key: "rightsPerShare", label: "Rights per share" },
+  { key: "subscriptionPricePerShare", label: "Subscription price" },
+  { key: "redemptionPricePercentOfPar", label: "Redemption price, % of par" },
+  { key: "newSecurityId", label: "New security ID" },
+  { key: "acquirerSecurityId", label: "Acquirer security ID" },
+  { key: "lifecycleState", label: "Status" }
+];
+
+/** Serializes with sorted keys, so the same terms sent in another order are not a change. */
+function termsKey(value: unknown): string {
+  return JSON.stringify(value ?? null, (_key, item: unknown) => item !== null && typeof item === "object" && !Array.isArray(item)
+    ? Object.fromEntries(Object.entries(item).sort(([left], [right]) => left < right ? -1 : 1))
+    : item);
+}
+
+function TermValue({ value, isDate }: { value: unknown; isDate?: boolean }) {
+  if (value === null || value === undefined) return <>not given</>;
+  return isDate ? <LocalDateText value={String(value)} /> : <>{String(value)}</>;
+}
+
+function ChangedTerms({ before, after }: { before: CorporateAction; after: CorporateAction }) {
+  const changed = TERMS.filter(({ key }) => (before[key] ?? null) !== (after[key] ?? null));
+  const otherChanged = termsKey(before.payload) !== termsKey(after.payload) || before.payloadSchemaVersion !== after.payloadSchemaVersion;
+  if (changed.length === 0 && !otherChanged) return <>No difference in the recorded terms.</>;
+  return (
+    <ul className="space-y-0.5">
+      {changed.map(({ key, label, isDate }) => (
+        <li key={key}>{label}: <TermValue value={before[key]} isDate={isDate} /> to <TermValue value={after[key]} isDate={isDate} /></li>
+      ))}
+      {otherChanged ? <li>The event&apos;s detailed terms also differ. They are not shown here.</li> : null}
+    </ul>
+  );
 }
 
 function ActionSummary({ action }: { action: CorporateAction }) {
@@ -112,7 +156,8 @@ function Findings({ preview }: { preview: CorporateActionImpactPreview }) {
         ) : (
           <p className="text-sm">No lots were found in your books{partly} on <DateList dates={preview.holdingDates} />.</p>
         )}
-        <RowLimit shown={preview.lots.length} total={preview.lotCount} what="lots" />
+        <RowLimit shown={preview.lots.length} total={preview.lotRowCount} what="rows" />
+        {preview.lotRowCount > preview.lotCount ? <p className="text-xs text-muted-foreground">A lot held on both dates has a row for each.</p> : null}
       </div>
       {preview.isCorrection && preview.journalsFrom ? (
         <div className="space-y-2">
@@ -141,6 +186,10 @@ function PreviewBody({ preview }: { preview: CorporateActionImpactPreview }) {
         <dl className="grid gap-2 text-xs sm:grid-cols-2">
           <div><dt className="text-muted-foreground">Replaces</dt><dd className="font-medium"><ActionSummary action={preview.supersededAction} /></dd></div>
           <div><dt className="text-muted-foreground">Proposed</dt><dd className="font-medium"><ActionSummary action={preview.proposedAction} /></dd></div>
+          <div className="sm:col-span-2">
+            <dt className="text-muted-foreground">Changed terms</dt>
+            <dd className="font-medium"><ChangedTerms before={preview.supersededAction} after={preview.proposedAction} /></dd>
+          </div>
         </dl>
       ) : null}
       {preview.issues.length > 0 ? (
@@ -155,7 +204,7 @@ function PreviewBody({ preview }: { preview: CorporateActionImpactPreview }) {
         ? <p className="text-sm">Affected lots and journals are unknown.</p>
         : <Findings preview={preview} />}
       <p className="text-xs leading-5 text-muted-foreground">
-        Accepting changes no lot and no journal. Only books your company owns and you can read are included.
+        Accepting changes no lot and no journal. Only books your company owns and you can read are included. A lot saved with no security is never listed; if its ticker matches or is missing, its book is named above.
         {preview.isCorrection ? " Meridian cannot prove this list is complete: manual and imported entries do not record the corporate action, and entries with no security on any line cannot be found. A journal posted by a corporate-action case is listed whatever its date." : null}
       </p>
     </>

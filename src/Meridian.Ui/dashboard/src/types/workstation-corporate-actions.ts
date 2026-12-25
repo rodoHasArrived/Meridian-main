@@ -160,7 +160,9 @@ export interface CorporateActionImpactPreview {
   journalsFrom: string | null;
   searchedBookCount: number;
   lots: CorporateActionImpactLot[];
+  /** Different lots; a lot held on two dates has two rows. */
   lotCount: number;
+  lotRowCount: number;
   journals: CorporateActionImpactJournal[];
   journalCount: number;
   isReadComplete: boolean;
