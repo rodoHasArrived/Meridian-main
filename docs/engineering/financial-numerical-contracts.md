@@ -32,6 +32,7 @@ Consumers on this contract:
 | `CapitalCallPlanBuilder` | Per-investor capital-call notices. The last open investor takes the residual. A call amount finer than the currency's minor unit is rejected. |
 | `CorporateActionDividendEventProducer` | Declared dividend and withholding-tax drafts |
 | `AccountingConfigurationService` posting-rule dry run | `PercentageOfSourceAmount` formula lines and weighted allocation slices. The last slice takes the residual. |
+| `DailyPortfolioPricingProjector` | Cost basis, market value and the fair-value adjustment of a daily valuation, in the book's base currency |
 | `SecurityMasterAccountingEventService` | Expected fixed-coupon accrual and coupon cash, which reconciliation compares against custodian cash |
 | `AccountCashForecastEngine` | Projected and FX-converted forecast cash, the exactness check on observed cash and balances, and the receipt-stress magnitude and reserve checks |
 | `ShortLotJournalProjector` and `ShortCarryProjector` | Short cover cost, borrow fees and payments in lieu |
@@ -46,6 +47,10 @@ currency, including yen. This is deliberate (owner decision, 2026-12-25): roundi
 repeats the same error daily. A 1,000,000 yen loan at 1.63% would accrue 16,425 yen a year instead of
 16,300. A payment in whole yen can therefore leave less than one yen of interest outstanding. Loans support
 USD, EUR, GBP, JPY and Other, so the `numeric(24,2)` columns hold every amount.
+
+Daily valuations rounded to 2 decimals in every currency until December 2026. Drafts and journals saved
+then are not rewritten. A yen holding can therefore still carry a fraction of a yen, and its next
+valuation adjustment clears it. That one adjustment can itself have a fraction.
 
 A weight resolved from a percentage formula is a ratio, not money. It keeps the historical
 2-decimal rounding.
