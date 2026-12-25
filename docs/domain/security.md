@@ -73,6 +73,16 @@ fixings, a historical source requirement, and every Security Master create, impo
 amendment, where a `GBp` listing is recorded as `GBX`. Amounts are kept as the provider sent them. A dividend in pence does not match a
 GBP accounting scope, so it is reported instead of accrued.
 
+Files and statements state one currency for several amounts in a row (price, cost, value, cash). When
+that currency is a minor unit, nothing proves which amounts are in it, so the row is refused with the
+reason and never converted. This covers holdings, account-activity and lot files, onboarding opening
+balances, trial-balance and journal files, bank feeds, every statement connector, and the bank lines, balance
+snapshots and margin snapshots recorded on an account. In a provider integration mapping only
+`security.currency` of security reference data keeps pence, as `GBX`. Broker portfolio
+adapters keep the unit as a label (`GBX`, or the stated `ZAr`), and a portfolio stated in a minor unit
+is not captured. A command that reaches the security domain still stating `GBp` or `ZAr` is refused with
+`currency_minor_unit`. Stored events are not checked, so they replay to the currency they always had.
+
 A dividend belongs to the holder when the ex-date begins to trade on the listing market. Automated accrual
 reads the latest position snapshot before that instant: 04:00 New York for US listings, 07:00 local time for
 the other supported markets (`ListingMarketDay`). An evening sync in New York therefore counts although its

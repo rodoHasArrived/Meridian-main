@@ -33,7 +33,8 @@ internal static class StatementRecordMapper
         int rowNumber,
         ICollection<StatementParseIssue> issues,
         ISet<string> reportedUnknownActivityCodes,
-        bool requireInvariantNumbers = false)
+        bool requireInvariantNumbers = false,
+        bool retainedReplay = false)
     {
         var account = GetValue(values, StatementCanonicalField.Account);
         if (string.IsNullOrWhiteSpace(account))
@@ -144,7 +145,13 @@ internal static class StatementRecordMapper
             }
         }
 
-        var currency = GetValue(values, StatementCanonicalField.Currency)?.Trim().ToUpperInvariant();
+        if (!StatementCurrencyReading.TryMajor(
+                GetValue(values, StatementCanonicalField.Currency), retainedReplay, out var currency, out var currencyRefusal))
+        {
+            issues.Add(StatementParseIssue.Error("ROW_INVALID_CURRENCY", currencyRefusal!, rowNumber, "Currency"));
+            return null;
+        }
+
         if (string.Equals(profile.ProfileId, StatementMappingProfileRegistry.CanonicalCsvV1ProfileId, StringComparison.OrdinalIgnoreCase)
             && !CurrencyCodeCatalog.IsRecognized(currency))
         {

@@ -713,6 +713,10 @@ public static partial class FundAccountEndpoints
             {
                 return StatusPolicyConflict(ex);
             }
+            catch (ArgumentException ex)
+            {
+                return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
+            }
         })
         .WithName("RecordAccountBalanceSnapshot").RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageDirectLending)
         .Produces<AccountBalanceSnapshotDto>(StatusCodes.Status201Created)

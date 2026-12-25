@@ -20,10 +20,13 @@ public sealed class BankStatementCurrencyEvidenceTests : IDisposable
     [InlineData("camt", "invalid-amount")]
     [InlineData("camt", "unknown-code")]
     [InlineData("camt", "unrecognized-account")]
+    [InlineData("camt", "pence-amount")]
     [InlineData("bai2", "missing")]
     [InlineData("bai2", "invalid")]
     [InlineData("bai2", "unknown-code")]
     [InlineData("bai2", "previous-group")]
+    [InlineData("bai2", "pence")]
+    [InlineData("bai2", "pence-code")]
     public async Task MonthEndBankStatement_UnknownCurrencyCannotCreateAmountsOrRetainedEvidence(string format, string defect)
     {
         var (source, connector, account) = Fixture(format);
@@ -34,6 +37,7 @@ public sealed class BankStatementCurrencyEvidenceTests : IDisposable
                 "missing" => source.Replace("<Ccy>EUR</Ccy>", "").Replace(" Ccy=\"EUR\"", ""),
                 "blank-amount" => source.Replace("Ccy=\"EUR\"", "Ccy=\" \""),
                 "unknown-code" => source.Replace("Ccy=\"EUR\"", "Ccy=\"ZZZ\""),
+                "pence-amount" => source.Replace("Ccy=\"EUR\"", "Ccy=\"GBp\""),
                 "unrecognized-account" => source.Replace("<Ccy>EUR</Ccy>", "<Ccy>ZZZ</Ccy>").Replace(" Ccy=\"EUR\"", ""),
                 _ => source.Replace("Ccy=\"EUR\"", "Ccy=\"???\"")
             };
@@ -44,6 +48,8 @@ public sealed class BankStatementCurrencyEvidenceTests : IDisposable
             {
                 "invalid" => ",???,",
                 "unknown-code" => ",ZZZ,",
+                "pence" => ",GBp,",
+                "pence-code" => ",GBX,",
                 _ => ",,"
             });
             if (defect == "previous-group")
@@ -64,6 +70,19 @@ public sealed class BankStatementCurrencyEvidenceTests : IDisposable
         refusal.Message.Should().Contain("CURRENCY");
         Directory.Exists(Path.Combine(_root, "reconciliation", "statement-connector-imports")).Should().BeFalse();
         (await workflow.ListImportsAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task CamtStatement_PenceAccountCurrency_IsRefusedAsInvalidMetadata()
+    {
+        var (source, connector, _) = Fixture("camt");
+        var document = new StatementSourceDocument("pence-account", Encoding.UTF8.GetBytes(
+            source.Replace("<Ccy>EUR</Ccy>", "<Ccy>GBp</Ccy>").Replace(" Ccy=\"EUR\"", "")));
+
+        var parsed = await connector.ParseAsync(document);
+
+        parsed.Records.Should().BeEmpty();
+        parsed.HasErrors.Should().BeTrue();
     }
 
     [Theory]

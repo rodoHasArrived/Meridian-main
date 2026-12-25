@@ -534,6 +534,22 @@ need their own recognized currency; an event mirrored by a canonical row may rel
 proven currency. Canonical CSV and bank connectors apply the same catalog;
 BAI2 validates before converting minor units, including zero-decimal UYI and four-decimal CLF/UYW.
 Recognized units with no defined ISO minor-unit scale are refused for BAI2 integer amounts.
+Pence and other minor units (`GBp`, `GBX`, `ZAr`) are refused before the catalog check, in every
+connector and in opening-balance, trial-balance and journal files: one code covers several amounts in a
+row, so which of them are in pence cannot be proved. Nothing is converted.
+A statement file retained before this rule still resolves to its run, receipt or bank batch when the same
+bytes are sent again in the same scope. `StatementSourceDocument.RetainedReplay` selects that earlier
+reading, and it is used only after the retained result is found. No new run is created from it, and
+no bank publication unless the retained run already names its receipt. A comparison that never finished
+is not resumed from it, and the result warns that the amounts may be 100 times too large.
+A bank batch retained before publication receipts existed is returned as it is, without staging a delivery that
+would compete with it for the date.
+A staged or retryable bank delivery is checked against its retained bytes before its first receipt. If a
+currency field states a minor unit of the account currency, it ends as `Conflict` with the failure code
+`MinorCurrencyUnit`. A delivery that already has a receipt keeps it.
+The statement-run matcher keeps a minor unit in the internal book apart from the major currency. Only
+those runs get a new comparison-policy fingerprint; a run retained under matcher v4, v5 or v6 replays
+under its own rules and keeps its result.
 Historical currencies remain available for statement evidence. Service-level diagnostics omit a
 source row when the connector has not retained that identity.
 
@@ -796,7 +812,8 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
   produced them. Clearing is not inferred across revisions.
   Each revision is a named `StatementMatcherRevision`, and its number is its fingerprint token. A new rule
   set adds a name and moves `Current`, so runs retained by the previous one, with or without resolved
-  securities, are still recognised.
+  securities, are still recognised. v8 keeps a stated minor unit such as `GBp`, which v7 and earlier
+  upper-cased to pounds. Only a run that states one is fingerprinted as v8; every other run keeps its v7 fingerprint.
   Converted amounts retain the original amount, rate, quote date, method, and rate-table revision.
   When a stated market value has no FX rate to the base currency, evidence says "Market value not
   compared" with the currency pair and date (`marketValueNotCompared`). If the book states a value it
@@ -820,6 +837,9 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
   after matching, and keeps the shared label beside it (`comparedAs`). A run whose Security Master could not be read
   stops with `StatementSecurityMasterUnavailableException` before its match artifact is saved; creating it again resumes it
   under its first description, and `ResumeAsync` finishes it by run id. An incomplete run is never returned as a duplicate.
+  One whose source states a minor unit such as `GBp` is refused instead of finished, because its retained amounts were
+  read as pounds. Only a bank delivery that already has a receipt still returns it.
+- `Reconciliation/InternalReconciliationBook.cs` - the internal-book seam (`IInternalReconciliationBookSource`) supplying the positions, cash balances, and ledger transactions a statement run is reconciled against; the default `EmptyInternalReconciliationBookSource` yields honest unmatched breaks until a real source is registered.
 - `Reconciliation/StatementToleranceAbsorption.cs` - sums what a run accepted inside tolerance (count,
   total and largest money difference), separately per comparison currency, and picks the review break:
   `TOLERANCE_AGGREGATE_EXCEEDED` when the profile's `AbsorbedVarianceCap` is exceeded, or

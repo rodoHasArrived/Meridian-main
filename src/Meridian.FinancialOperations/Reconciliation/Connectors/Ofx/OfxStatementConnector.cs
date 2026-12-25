@@ -170,7 +170,8 @@ public sealed class OfxStatementConnector(
             }
 
             var record = StatementRecordMapper.MapRecord(
-                mappedValues, profile, activityCodeMap, index + 1, issues, reportedUnknownCodes, requireInvariantNumbers: true);
+                mappedValues, profile, activityCodeMap, index + 1, issues, reportedUnknownCodes, requireInvariantNumbers: true,
+                retainedReplay: document.RetainedReplay);
             if (record is not null)
             {
                 // Charged on the append, on what the entry actually produced. MapRecord returns null for

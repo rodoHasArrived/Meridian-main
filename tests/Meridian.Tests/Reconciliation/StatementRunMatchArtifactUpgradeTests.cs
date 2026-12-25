@@ -223,6 +223,126 @@ public sealed class StatementRunMatchArtifactUpgradeTests : IDisposable
             .Should().Be(new StatementMatchingPreviewDto(1, 0, false), "today's rules have no book value to compare");
     }
 
+    [Theory]
+    [InlineData(6)]
+    [InlineData(7)]
+    public async Task Workflow_PenceBookRetainedByAnEarlierMatcher_ReplaysToTheSameResult(int number)
+    {
+        var revision = (StatementMatcherRevision)number;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        // The retained run read a 250 GBp book balance as GBP and matched it. A new run would not.
+        var close = new DateOnly(2026, 5, 28);
+        var rates = new TableReconciliationFxRateProvider([new("GBP", "USD", 1.25m, new DateOnly(2026, 5, 27))], source: "r1");
+        var book = new InternalReconciliationPopulations([],
+            [new InternalCashBalance("cash", "EXT-1", "GBp", 250m, "internal:cash", close)], []);
+        var path = Path.Combine(_root, "matcher-pence.csv");
+        Directory.CreateDirectory(_root);
+        await File.WriteAllLinesAsync(path, [Header, "EXT-1,,0,0,250,cash,2026-05-28,,GBP,,"], timeout.Token);
+        var request = Request(path) with { StatementPeriodEnd = close };
+        var act = async () => await CreateWorkflow(new ThrowOnceFaultInjector(StatementRunWorkflowFaultPoint.MatchArtifactVerified),
+            new FixedPopulations(book), rates).CreateAsync(request, timeout.Token);
+        await act.Should().ThrowAsync<InvalidOperationException>();
+        var statement = (await new JsonCanonicalStatementStore(_root, new AtomicFileWriterAdapter()).ListImportsAsync(timeout.Token)).Single();
+        var rows = (await new JsonCanonicalStatementStore(_root, new AtomicFileWriterAdapter())
+            .GetImportAsync(statement.ImportId, timeout.Token))!.Rows;
+        var current = (await new FileStatementRunMatchArtifactStore(_root, new AtomicFileWriterAdapter())
+            .GetAsync(statement.ImportId, timeout.Token))!;
+        current.MatchCount.Should().Be(0, "today's rules keep pence and pounds apart");
+        var earlier = StatementRunMatcher.Match(statement, rows, book, StatementToleranceProfile.Default, rates, "USD",
+            statement.ImportedAtUtc, revision);
+        earlier.MatchCount.Should().Be(1);
+        var fingerprint = StatementRunComparisonEvidence.PolicyFingerprint(StatementToleranceProfile.Default,
+            current.SourceComparisonMappingFingerprint, matcher: revision);
+        fingerprint.Should().NotBe(current.SourceComparisonPolicyFingerprint, "the two results must not be compared as one policy");
+        var retained = current with
+        {
+            Breaks = [],
+            Cases = [],
+            MatchCount = 1,
+            MatchGroups = earlier.MatchGroups,
+            CaseMatchEvidence = new Dictionary<string, Meridian.Contracts.Reconciliation.RetainedStatementMatchEvidence>(),
+            MatchGroupAllocations = earlier.GroupAllocations,
+            SourceComparisonPolicyFingerprint = fingerprint,
+            ExecutedTolerancePolicy = current.ExecutedTolerancePolicy! with { ComparisonPolicyFingerprint = fingerprint }
+        };
+        await WriteRetainedArtifactAsync(statement.ImportId, retained, timeout.Token);
+
+        var recovered = await CreateWorkflow(populations: new FixedPopulations(book), rates: rates).CreateAsync(request, timeout.Token);
+
+        recovered.MatchArtifactSha256.Should().Be(StatementDurabilityHashing.Hash(
+            retained, StatementRunRecoveryJsonContext.Default.StatementRunMatchArtifact));
+        recovered.Breaks.Should().BeEmpty();
+        (await CreateWorkflow(populations: new FixedPopulations(book), rates: rates).PreviewMatchingAsync(recovered, timeout.Token))!
+            .MatchCount.Should().Be(0, "a fresh comparison shows the difference instead of rewriting the retained run");
+    }
+
+    [Theory]
+    [InlineData("ops-user")]
+    [InlineData("second-operator")]
+    public async Task Workflow_PenceRunStoppedBeforeItsComparison_IsNotFinishedAsPounds(string retriedBy)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var path = Path.Combine(_root, "stopped-pence.csv");
+        Directory.CreateDirectory(_root);
+        await File.WriteAllLinesAsync(path, [Header, "EXT-1,,0,0,250,cash,2026-05-28,,GBp,,"], timeout.Token);
+        var stopping = CreateWorkflow(new ThrowOnceFaultInjector(StatementRunWorkflowFaultPoint.ImportedCheckpointRetained),
+            importer: new EarlierImporter(new JsonCanonicalStatementStore(_root, new AtomicFileWriterAdapter()), _root));
+        await stopping.Invoking(item => item.CreateAsync(Request(path), timeout.Token)).Should().ThrowAsync<InvalidOperationException>();
+        var runId = (await stopping.ListImportsAsync(timeout.Token)).Should().ContainSingle().Subject.ImportId;
+
+        var retry = () => CreateWorkflow().CreateAsync(Request(path) with { ImportedBy = retriedBy }, timeout.Token);
+
+        (await retry.Should().ThrowAsync<InvalidDataException>()).WithMessage("*minor unit such as pence*was not finished*");
+        (await new FileStatementRunMatchArtifactStore(_root, new AtomicFileWriterAdapter()).GetAsync(runId, timeout.Token))
+            .Should().BeNull("250 pence must not be compared as 250 pounds");
+    }
+
+    /// <summary>Imports a file as it was read before minor units were refused: GBp became GBP.</summary>
+    private sealed class EarlierImporter(ICanonicalStatementStore store, string root) : IBrokerStatementService
+    {
+        public Task<BrokerStatementValidationResult> ValidateAsync(BrokerStatementImportRequest request, CancellationToken ct = default)
+            => Task.FromResult(new BrokerStatementValidationResult(true, [], 1));
+
+        public async Task<BrokerStatementImportResult> ImportAsync(BrokerStatementImportRequest request, CancellationToken ct = default)
+        {
+            var source = await File.ReadAllBytesAsync(request.SourcePath, ct);
+            var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(source));
+            var key = StatementDuplicateKey.CreateCompatibleKeys(request.FundAccountId, request.StatementPeriodStart,
+                request.StatementPeriodEnd, hash, hash)[0];
+            var folded = Path.Combine(root, "folded.csv");
+            await File.WriteAllTextAsync(folded, (await File.ReadAllTextAsync(request.SourcePath, ct)).Replace("GBp", "GBP"), ct);
+            var read = await new CsvBrokerStatementService(new JsonCanonicalStatementStore(Path.Combine(root, "folded"),
+                new AtomicFileWriterAdapter())).ImportAsync(request with { SourcePath = folded, SourceFileHash = string.Empty, CanonicalArtifactHash = string.Empty }, ct);
+            var import = read.Import with
+            {
+                ImportId = key,
+                DuplicateKey = key,
+                SourcePath = request.SourcePath,
+                SourceChecksum = hash,
+                SourceFileHash = hash,
+                CanonicalArtifactHash = hash
+            };
+            var rows = read.Rows.Select(row => row with { ImportId = key }).ToArray();
+            (await store.TrySaveImportWithSourceAsync(import, rows, source, source, ct)).Should().BeTrue();
+            return new BrokerStatementImportResult(import, rows);
+        }
+    }
+
+    [Fact]
+    public void PolicyFingerprint_RunWithoutMinorUnits_KeepsTheRetainedV7Value()
+    {
+        var retained = Meridian.Contracts.Integrity.Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(new
+        {
+            MatcherRevision = "statement-run-matcher-v7",
+            Tolerance = StatementToleranceProfile.Default,
+            ExecutedMappingFingerprint = "mapping"
+        }));
+
+        StatementRunComparisonEvidence.PolicyFingerprint(StatementToleranceProfile.Default, "mapping").Should().Be(retained);
+        StatementRunComparisonEvidence.PolicyFingerprint(StatementToleranceProfile.Default, "mapping", minorCurrency: true)
+            .Should().NotBe(retained);
+    }
+
     [Fact]
     public async Task Workflow_ArtifactRetainedByMatcherV6_ReplaysUnderItsOwnFingerprint()
     {
@@ -285,6 +405,8 @@ public sealed class StatementRunMatchArtifactUpgradeTests : IDisposable
 
         Run(StatementMatcherRevision.Current).MatchCount.Should().Be(1);
         Run(StatementMatcherRevision.Current).Breaks.Should().BeEmpty();
+        Run(StatementMatcherRevision.V7).MatchCount.Should().Be(1, "a run retained as v7 replays with business-day windows");
+        Run(StatementMatcherRevision.V7).Breaks.Should().BeEmpty();
         Run(StatementMatcherRevision.V6).MatchCount.Should().Be(0, "v6 replays with calendar-day windows");
         Run(StatementMatcherRevision.V6).Breaks.Should().NotBeEmpty();
     }
@@ -411,14 +533,15 @@ public sealed class StatementRunMatchArtifactUpgradeTests : IDisposable
     }
 
     private StatementRunWorkflowService CreateWorkflow(IStatementRunWorkflowFaultInjector? faultInjector = null,
-        IInternalReconciliationPopulationProvider? populations = null, IReconciliationFxRateProvider? rates = null)
+        IInternalReconciliationPopulationProvider? populations = null, IReconciliationFxRateProvider? rates = null,
+        IBrokerStatementService? importer = null)
     {
         var imports = new JsonCanonicalStatementStore(_root, new AtomicFileWriterAdapter());
         return new StatementRunWorkflowService(
             imports,
             new JsonReconciliationCaseStore(_root, new AtomicFileWriterAdapter()),
             new JsonReconciliationBreakStore(_root, new AtomicFileWriterAdapter()),
-            new CsvBrokerStatementService(imports),
+            importer ?? new CsvBrokerStatementService(imports),
             new StatementReconciliationContextAdapter(new StatementReconciliationService()),
             populations ?? EmptyInternalReconciliationPopulationProvider.Instance,
             rates ?? IdentityReconciliationFxRateProvider.Instance,

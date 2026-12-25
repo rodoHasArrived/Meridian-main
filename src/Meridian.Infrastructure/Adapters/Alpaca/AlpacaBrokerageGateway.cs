@@ -1558,7 +1558,7 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
         var usesAccountCurrency = string.IsNullOrWhiteSpace(activity.Currency)
             && category == BrokerageActivityCategory.Trade
             && subtype == BrokerageActivitySubtype.TradeFill
-            && string.Equals(verifiedAccountCurrency?.Trim(), "USD", StringComparison.OrdinalIgnoreCase);
+            && ProviderCurrencyCodes.Canonicalize(verifiedAccountCurrency) == "USD";
 
         return new BrokerageActivityEventDto(
             EventId: BuildActivityId(activity),
@@ -1566,7 +1566,7 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
             Category: category,
             Subtype: subtype,
             EffectiveAt: ParseActivityTimestamp(activity),
-            Currency: usesAccountCurrency ? verifiedAccountCurrency!.Trim().ToUpperInvariant() : activity.Currency ?? string.Empty,
+            Currency: usesAccountCurrency ? "USD" : activity.Currency ?? string.Empty,
             NetAmount: ParseDecimal(activity.NetAmount),
             Symbol: activity.Symbol,
             Quantity: ParseSignedActivityQuantity(activity),

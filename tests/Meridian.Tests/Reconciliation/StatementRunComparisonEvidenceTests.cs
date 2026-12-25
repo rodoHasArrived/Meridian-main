@@ -45,13 +45,15 @@ public sealed class StatementRunComparisonEvidenceTests
     public void A_retained_run_is_recognised_as_its_own_revision_with_or_without_security_identity(int number, bool identified)
     {
         // Resolved identifiers add a suffix to the fingerprint. Without it every such run read as v4.
+        // The book states pence, because v7 and v8 are the same rules for a run that states no minor unit.
         var revision = (StatementMatcherRevision)number;
         IReadOnlyList<StatementSecurityResolution>? resolutions = identified
             ? [new("AAPL", new DateOnly(2026, 9, 1), "NotFound", null, null, [])] : null;
-        var retained = StatementSecurityIdentity.Retain(StatementRunComparisonEvidence.Retain(Artifact, [Cash], Populations,
+        var pence = Populations with { CashBalances = [.. Populations.CashBalances.Select(balance => balance with { Currency = "GBp" })] };
+        var retained = StatementSecurityIdentity.Retain(StatementRunComparisonEvidence.Retain(Artifact, [Cash], pence,
             StatementToleranceProfile.Default, new string('a', 64), matcher: revision), resolutions);
 
-        StatementRunComparisonEvidence.EarlierRevisionOf(retained, StatementToleranceProfile.Default, Populations).Should().Be(revision);
+        StatementRunComparisonEvidence.EarlierRevisionOf(retained, StatementToleranceProfile.Default, pence).Should().Be(revision);
     }
 
     [Theory]
@@ -87,6 +89,25 @@ public sealed class StatementRunComparisonEvidenceTests
 
         StatementRunComparisonEvidence.EarlierRevisionOf(retained, StatementToleranceProfile.Default, Populations)
             .Should().Be(matcher);
+    }
+
+    [Theory]
+    [InlineData(6, true)]
+    [InlineData(6, false)]
+    [InlineData(7, true)]
+    [InlineData(7, false)]
+    public void A_pence_run_retained_under_earlier_rules_is_recognised_with_or_without_the_security_master(int number, bool usedSecurityMaster)
+    {
+        var pence = Populations with { CashBalances = [.. Populations.CashBalances.Select(balance => balance with { Currency = "GBp" })] };
+        StatementSecurityResolution[]? resolutions = usedSecurityMaster ? [] : null;
+        StatementRunMatchArtifact RetainedUnder(StatementMatcherRevision matcher) => StatementSecurityIdentity.Retain(
+            StatementRunComparisonEvidence.Retain(Artifact, [Cash], pence, StatementToleranceProfile.Default, new string('a', 64),
+                matcher: matcher), resolutions);
+        var earlier = RetainedUnder((StatementMatcherRevision)number);
+
+        earlier.SourceComparisonPolicyFingerprint.Should().NotBe(RetainedUnder(StatementMatcherRevision.Current).SourceComparisonPolicyFingerprint);
+        StatementRunComparisonEvidence.EarlierRevisionOf(earlier, StatementToleranceProfile.Default, pence)
+            .Should().Be((StatementMatcherRevision)number);
     }
 
     [Fact]

@@ -26,10 +26,12 @@ internal enum StatementMatcherRevision
     V6 = 6,
     /// <summary>
     /// Measures those windows in business days, and applies the profile's candidate window and its limit on
-    /// differences accepted inside tolerance.
+    /// differences accepted inside tolerance. Upper-cased GBp to GBP, as every earlier revision did.
     /// </summary>
     V7 = 7,
-    Current = V7
+    /// <summary>Keeps the minor unit a source states. A run that states none is read exactly as V7 read it.</summary>
+    V8 = 8,
+    Current = V8
 }
 
 /// <summary>Retains the executed policy and population availability, never the later current policy.</summary>
@@ -39,10 +41,13 @@ internal static class StatementRunComparisonEvidence
 
     internal static string PolicyFingerprint(StatementToleranceProfile tolerance, string? mapping,
         bool legacy = false, bool? bankFeed = null,
-        StatementMatcherRevision matcher = StatementMatcherRevision.Current)
+        StatementMatcherRevision matcher = StatementMatcherRevision.Current, bool minorCurrency = false)
     {
+        // V8 differs from V7 only for a run that states a minor unit. Every other run keeps the V7
+        // fingerprint, so clearing still carries over from the runs already retained.
+        var rules = matcher == StatementMatcherRevision.V8 && !minorCurrency ? StatementMatcherRevision.V7 : matcher;
         var revision = legacy ? PreviousMatcherRevision
-            : string.Create(CultureInfo.InvariantCulture, $"statement-run-matcher-v{(int)matcher}");
+            : string.Create(CultureInfo.InvariantCulture, $"statement-run-matcher-v{(int)rules}");
         if (bankFeed.HasValue)
             revision += bankFeed.Value ? "+booked-bank-v1" : "+statement-bank-v1";
         // Earlier revisions fingerprinted the profile before it carried a candidate window or a limit on
@@ -58,14 +63,16 @@ internal static class StatementRunComparisonEvidence
 
     /// <summary>
     /// The rules an artifact was retained under, found by its fingerprint among every named revision.
-    /// Anything unrecognised is verified as the oldest one, v4.
+    /// Anything unrecognised is verified as the oldest one, v4. A run that states no minor unit has the
+    /// same fingerprint and result under v7 and v8, and is named v7.
     /// </summary>
     internal static StatementMatcherRevision EarlierRevisionOf(StatementRunMatchArtifact retained,
         StatementToleranceProfile tolerance, InternalReconciliationPopulations populations)
         => Enum.GetValues<StatementMatcherRevision>().Distinct().OrderDescending().FirstOrDefault(
             revision => retained.SourceComparisonPolicyFingerprint == StatementSecurityIdentity.PolicyFingerprint(
                 PolicyFingerprint(tolerance, retained.SourceComparisonMappingFingerprint,
-                    bankFeed: populations.BankActivity?.FeedConnected, matcher: revision), retained.SecurityResolutions),
+                    bankFeed: populations.BankActivity?.FeedConnected, matcher: revision, minorCurrency: true),
+                retained.SecurityResolutions),
             StatementMatcherRevision.V4);
 
     // This is a fingerprint of the executed population, independent of query ordering and
@@ -200,7 +207,7 @@ internal static class StatementRunComparisonEvidence
             complete = complete && bank.Current && artifact.CaseMatchEvidence?.Values.All(match =>
                 match.BankActivity is null or { Status: "Confirmed" or "StatementOnly" or "LedgerOnly" }) == true;
         var policyFingerprint = PolicyFingerprint(tolerance, executedMappingFingerprint, bankFeed: bank?.FeedConnected,
-            matcher: matcher);
+            matcher: matcher, minorCurrency: StatementRunMatcher.StatesMinorUnit(rows, populations));
         return artifact with
         {
             BankEvidenceDigest = BankDigest(populations),

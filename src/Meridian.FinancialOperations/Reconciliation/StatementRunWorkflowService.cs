@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
+using Meridian.Contracts.Integrations;
 using Meridian.Contracts.Integrity;
 using StatementMatchingPreviewDto = Meridian.Contracts.Workstation.StatementMatchingPreviewDto;
 using Meridian.Domain.Reconciliation;
@@ -109,6 +110,7 @@ public sealed partial class StatementRunWorkflowService(
         var requestFingerprint = ComputeRequestFingerprint(normalizedRequest);
         var inputFingerprint = ComputeInputFingerprint(normalizedRequest);
         var expectedImportId = normalizedRequest.DuplicateKey;
+        await RefuseStoppedMinorUnitRunAsync(normalizedRequest, cancellationToken).ConfigureAwait(false);
         if (await IsStoppedUnderAnotherDescriptionAsync(normalizedRequest, cancellationToken).ConfigureAwait(false))
             return await ResumeAsync(expectedImportId, cancellationToken).ConfigureAwait(false);
         var gate = RunGates.GetOrAdd(expectedImportId, static _ => new SemaphoreSlim(1, 1));
@@ -174,6 +176,24 @@ public sealed partial class StatementRunWorkflowService(
         {
             gate.Release();
         }
+    }
+
+    internal const string StoppedMinorUnitRun = "An earlier import of this statement stopped before it was compared. It states a minor unit such as pence and its amounts were read as major units, so it was not finished. Ask the sender for a statement in the account currency.";
+
+    /// <summary>
+    /// A run that stopped before it was compared, and was retained before minor units were refused, holds
+    /// pence read as pounds. Finishing it would be a new comparison with amounts 100 times too large.
+    /// </summary>
+    private async Task RefuseStoppedMinorUnitRunAsync(StatementRunRequest request, CancellationToken ct)
+    {
+        if (!await IsIncompleteAsync(request.DuplicateKey, ct).ConfigureAwait(false)
+            || await _matchArtifactStore.GetAsync(request.DuplicateKey, ct).ConfigureAwait(false) is not null
+            || await importStore.GetImportAsync(request.DuplicateKey, ct).ConfigureAwait(false) is not { } stopped)
+            return;
+        var source = await File.ReadAllBytesAsync(request.EffectiveParsePath, ct).ConfigureAwait(false);
+        if (stopped.Rows.Select(static row => row.Currency).Distinct(StringComparer.Ordinal)
+            .Any(currency => !string.IsNullOrWhiteSpace(currency) && StatementSourceCurrency.StatesMinorUnit(source, currency)))
+            throw new InvalidDataException(StoppedMinorUnitRun);
     }
 
     /// <summary>

@@ -826,6 +826,32 @@ public sealed class FundAccountEndpointAuthorizationTests
         reconciliation.TotalChecks.Should().Be(0, "rejected intake must not retain a statement batch header");
     }
 
+    [Fact]
+    public async Task PenceAmounts_AreRefusedByTheBankStatementAndBalanceRoutes()
+    {
+        var accountId = Guid.NewGuid();
+        var date = new DateOnly(2026, 6, 16);
+        await using var app = await CreateAppAsync(
+            [BuildAccount(accountId, Guid.NewGuid(), "PENCE-INTAKE")],
+            [(AccessScopeKindDto.Account, accountId)]);
+        var client = app.GetTestClient();
+        var statement = BuildBankStatement(accountId, date);
+
+        var bank = await client.PostAsJsonAsync($"/api/fund-accounts/{accountId:D}/bank-statements",
+            statement with { Lines = [statement.Lines[0] with { Amount = 250m, Currency = "GBp" }] });
+        var balance = await client.PostAsJsonAsync($"/api/fund-accounts/{accountId:D}/balance-snapshots",
+            new RecordAccountBalanceSnapshotRequest(accountId, date, "GBp", 250m, "endpoint-test"));
+
+        foreach (var response in new[] { bank, balance })
+        {
+            response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            (await response.Content.ReadAsStringAsync()).Should().Contain("pence sterling");
+        }
+        var query = app.Services.GetRequiredService<IAccountQueryService>();
+        (await query.GetBankStatementLinesAsync(accountId)).Should().BeEmpty();
+        (await query.GetLatestBalanceSnapshotAsync(accountId)).Should().BeNull();
+    }
+
     [Theory]
     [InlineData("null-lines")]
     [InlineData("null-line")]

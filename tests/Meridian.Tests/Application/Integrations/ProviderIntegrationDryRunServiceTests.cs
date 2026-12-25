@@ -112,6 +112,40 @@ public sealed class ProviderIntegrationDryRunServiceTests : IDisposable
             .Should().Be("9128285M8");
     }
 
+    [Theory]
+    [InlineData("GBp", 0)]
+    [InlineData("GBP", 1)]
+    public async Task RunManualCsvDryRunAsync_PenceValueIsQuarantinedNotStagedAsPounds(string currency, int accepted)
+    {
+        var store = new FileProviderIntegrationManifestStore(testRoot);
+        var baseline = CreateManifest();
+        var cusip = baseline.FieldMappings.Single(mapping => mapping.TargetField == "security.cusip");
+        var manifest = baseline with
+        {
+            FieldMappings =
+            [
+                .. baseline.FieldMappings,
+                cusip with { SourcePath = "value", TargetField = "marketValue.amount", Required = false,
+                    Transform = new TransformRuleDto("decimal", new Dictionary<string, string>()) },
+                cusip with { SourcePath = "currency", TargetField = "marketValue.currency", Required = false,
+                    Transform = new TransformRuleDto("uppercase", new Dictionary<string, string>()) }
+            ]
+        };
+        var connection = CreateConnection(manifest);
+        await store.SaveManifestAsync(manifest);
+        await store.SaveConnectionAsync(connection);
+
+        var result = await new ProviderIntegrationDryRunService(store).RunManualCsvDryRunAsync(CreateRequest(manifest, connection,
+            $"""
+            account_id,cusip,quantity,as_of,source_id,value,currency
+            A-100,9128285M8,1,06/16/2026,POS-1,250,{currency}
+            """));
+
+        (result.RecordsAccepted, result.RecordsQuarantined).Should().Be((accepted, 1 - accepted));
+        (await store.ListStagingRecordsAsync(result.SyncRunId)).Should().HaveCount(accepted);
+        result.Issues.Any(issue => issue.Code == "currency.minor-unit").Should().Be(accepted == 0);
+    }
+
     [Fact]
     public async Task RunManualCsvDryRunAsync_QuarantinesRowsMissingRequiredCanonicalFields()
     {

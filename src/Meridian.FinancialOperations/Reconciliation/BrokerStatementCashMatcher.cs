@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Reconciliation;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Core.ReferenceData;
 using Meridian.Domain.Reconciliation;
 using Meridian.Execution.Sdk;
@@ -245,7 +246,7 @@ public static class BrokerStatementCashMatcher
     }
 
     private static string? Identity(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
-    private static string Currency(string? value) => value?.Trim().ToUpperInvariant() ?? "";
+    private static string Currency(string? value) => ProviderCurrencyCodes.Canonicalize(value) ?? "";
     private static bool IsGeneric(string type) => type.ToUpperInvariant() is "TRADE" or "TRANSACTION";
     private static bool GenericStatement(Leg leg) => leg.SourceRow.HasValue && IsGeneric(leg.ActivityType);
 

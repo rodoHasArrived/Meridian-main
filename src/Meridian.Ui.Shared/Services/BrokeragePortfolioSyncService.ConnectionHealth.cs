@@ -54,7 +54,7 @@ public sealed partial class BrokeragePortfolioSyncService
         HttpRequestException { StatusCode: HttpStatusCode.TooManyRequests } => AccountSyncFailureKindDto.RateLimited,
         HttpRequestException { StatusCode: null or >= HttpStatusCode.InternalServerError } => AccountSyncFailureKindDto.ProviderUnavailable,
         TimeoutException or OperationCanceledException => AccountSyncFailureKindDto.Timeout,
-        InvalidDataException => AccountSyncFailureKindDto.ValidationFailed,
+        InvalidDataException or MinorUnitPortfolioException => AccountSyncFailureKindDto.ValidationFailed,
         _ => ClassifyFailureKind(exception.Message, [])
     };
 }

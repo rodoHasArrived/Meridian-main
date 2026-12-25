@@ -1,3 +1,4 @@
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Execution.Sdk;
 using ExecutionOrderSide = Meridian.Execution.Sdk.OrderSide;
 
@@ -16,7 +17,7 @@ public static class TradeStationPayloadMappers
             AccountId: Required(payload.AccountId, nameof(payload.AccountId)),
             DisplayName: string.IsNullOrWhiteSpace(payload.DisplayName) ? payload.AccountId : payload.DisplayName,
             Status: string.IsNullOrWhiteSpace(payload.Status) ? "unknown" : payload.Status.Trim().ToLowerInvariant(),
-            Currency: string.IsNullOrWhiteSpace(payload.Currency) ? "USD" : payload.Currency.Trim().ToUpperInvariant(),
+            Currency: ProviderCurrencyCodes.Canonicalize(payload.Currency) ?? "USD",
             RetrievedAt: retrievedAt,
             Metadata: payload.Metadata);
     }
@@ -34,7 +35,7 @@ public static class TradeStationPayloadMappers
             AssetClass: string.IsNullOrWhiteSpace(payload.AssetClass) ? "equity" : payload.AssetClass.Trim().ToLowerInvariant(),
             Description: payload.Description,
             PositionId: payload.PositionId,
-            Currency: string.IsNullOrWhiteSpace(payload.Currency) ? "USD" : payload.Currency.Trim().ToUpperInvariant(),
+            Currency: ProviderCurrencyCodes.Canonicalize(payload.Currency) ?? "USD",
             Metadata: payload.Metadata);
     }
 

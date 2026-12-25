@@ -9,9 +9,11 @@ using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
 using Meridian.Domain.Reconciliation;
 using Meridian.Execution.Sdk;
+using Meridian.Contracts.Integrations;
 using Meridian.FinancialOperations.Reconciliation;
 using Meridian.FinancialOperations.Reconciliation.Connectors;
 using Meridian.FinancialOperations.Reconciliation.Connectors.Alpaca;
+using Meridian.FinancialOperations.Reconciliation.Connectors.Bai2;
 using Meridian.FinancialOperations.Reconciliation.Connectors.Camt;
 using Meridian.FinancialOperations.Reconciliation.Connectors.IbFlex;
 using Meridian.FinancialOperations.Reconciliation.Connectors.Ofx;
@@ -326,6 +328,7 @@ public sealed partial class StatementImportServiceTests : IDisposable
             new CsvStatementConnector(_catalog),
             new OfxStatementConnector(_catalog),
             new IbFlexStatementConnector(_catalog),
+            new Bai2StatementConnector(),
             new AlpacaActivityStatementConnector(_catalog, [], []),
             _fetchingConnector
         ]);
@@ -439,6 +442,232 @@ public sealed partial class StatementImportServiceTests : IDisposable
         await Assert.ThrowsAsync<InvalidDataException>(() => _service.CommitAsync(CommitRequest(document)));
         (await _workflow.ListImportsAsync()).Should().BeEmpty();
         Directory.Exists(Path.Combine(_root, "reconciliation", "statement-connector-imports")).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("position")]
+    [InlineData("balance")]
+    [InlineData("cash")]
+    public async Task AlpacaSnapshot_PenceAmount_IsRefusedInsteadOfReadAsPounds(string source)
+    {
+        var snapshot = JsonNode.Parse(StatementConnectorTestData.ReadFixture("alpaca-combined-snapshot.json"))!;
+        var target = source switch
+        {
+            "position" => snapshot["portfolio"]!["positions"]![0]!,
+            "balance" => snapshot["portfolio"]!["balance"]!,
+            _ => snapshot["activity"]!["cashTransactions"]![0]!
+        };
+        target["currency"] = "GBp";
+        var document = new StatementSourceDocument("pence-alpaca.json", Encoding.UTF8.GetBytes(snapshot.ToJsonString()));
+
+        var validation = await _service.ValidateAsync(document, null);
+
+        validation.IsValid.Should().BeFalse();
+        validation.Errors.Should().Contain(error => error.Contains("ROW_INVALID_CURRENCY") && error.Contains("pence sterling"));
+        await Assert.ThrowsAsync<InvalidDataException>(() => _service.CommitAsync(
+            CommitRequest(document, externalAccountId: "PA3ALPACA01")));
+        (await _workflow.ListImportsAsync()).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("GBp")]
+    [InlineData("GBX")]
+    [InlineData("ZAr")]
+    public async Task CsvStatement_MinorUnitRow_IsRefusedBeforeRetention(string currency)
+    {
+        var document = new StatementSourceDocument("pence.csv", Encoding.UTF8.GetBytes(
+            "account,symbol,quantity,price,cashAmount,activityType,tradeDate,currency\n"
+            + $"FUND-A,LSEG,1,250,-250,trade,2026-06-02,{currency}\n"));
+
+        var validation = await _service.ValidateAsync(document, null);
+
+        validation.IsValid.Should().BeFalse();
+        validation.Errors.Should().Contain(error => error.Contains("ROW_INVALID_CURRENCY") && error.Contains(currency));
+        await Assert.ThrowsAsync<InvalidDataException>(() => _service.CommitAsync(CommitRequest(document)));
+        (await _workflow.ListImportsAsync()).Should().BeEmpty();
+    }
+
+    // The run ids were produced by the code before minor units were refused. Each covers the fund, the
+    // period, the source hash and the canonical hash, so a changed earlier reading fails here.
+    [Theory]
+    [InlineData("csv", "DA97D1DB07D5A5CEDC1F0C5ABDB2CA2ECBCAA2C17B20599D52E74F8D12128DA8")]
+    [InlineData("ib-flex", "13435AA341A279D9532A732FE06B38501B4BFDC2ECE7B768DE29272664FFFFC2")]
+    [InlineData("alpaca", "17F8ED9FAE52265BA7925036DF468F6D682E901C12A2D512F33111C056C17D95")]
+    [InlineData("camt.053", "757503A06C692C1F0FB8F3B802635047CAD9F2D81EF2A8A66D716D0FA638DB90")]
+    [InlineData("bai2", "542773F569135F2E459C10FE7F52413E8D3989E568C62FF526DD5DD9FCCC2FB6")]
+    public async Task PenceSourceRetainedBeforeTheRefusal_StillReplaysToItsRun(string format, string runId)
+    {
+        var document = PenceDocument(format);
+        var request = CommitRequest(document, externalAccountId: format == "alpaca" ? "PA3ALPACA01" : "FUND-A");
+        var retained = await EarlierService().CommitAsync(request);
+        retained.Duplicate.Should().BeFalse();
+        retained.RunId.Should().Be(runId);
+        var canonicalPath = Path.Combine(_root, retained.RetainedCanonicalPath);
+        var canonical = await File.ReadAllBytesAsync(canonicalPath);
+
+        var replay = await _service.CommitAsync(request);
+
+        replay.Duplicate.Should().BeTrue();
+        (replay.RunId, replay.RecordCount, replay.BreakCount, replay.CaseCount).Should().Be(
+            (retained.RunId, retained.RecordCount, retained.BreakCount, retained.CaseCount));
+        replay.BreakIds.Should().Equal(retained.BreakIds);
+        replay.NextAction.Should().Contain("100 times too large");
+        (await File.ReadAllBytesAsync(canonicalPath)).Should().Equal(canonical);
+
+        // The retained run answers only for its own bytes and scope.
+        await Assert.ThrowsAsync<InvalidDataException>(() => _service.CommitAsync(request with { FundAccountId = "FUND-B" }));
+        await Assert.ThrowsAsync<InvalidDataException>(() => _service.CommitAsync(request with { PeriodStart = new DateOnly(2026, 5, 31) }));
+        await Assert.ThrowsAsync<InvalidDataException>(() => _service.CommitAsync(request with
+        {
+            Document = document with { Content = document.Content.ToArray().Append((byte)'\n').ToArray() }
+        }));
+        (await _workflow.ListImportsAsync()).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task PenceRunRetainedWithoutABankReceipt_ReplaysWithoutPublishingItsLines()
+    {
+        var request = CommitRequest(PenceDocument("bai2"));
+        var retained = await EarlierService().CommitAsync(request);
+        var sink = Substitute.For<IStatementPublicationSink>();
+        var service = new StatementImportService(_registry, _catalog, _workflow, _root, publications: sink);
+
+        var replay = await service.CommitAsync(request);
+
+        (replay.RunId, replay.Duplicate, replay.StatementPublication).Should().Be((retained.RunId, true, null));
+        sink.ReceivedCalls().Should().BeEmpty("250 pence must not enter the bank store as 250 pounds");
+    }
+
+    [Fact]
+    public async Task PenceRunWhoseComparisonNeverFinished_IsNotResumedAsPounds()
+    {
+        var request = CommitRequest(PenceDocument("bai2"));
+        var retained = await EarlierService().CommitAsync(request);
+        var receipt = Guid.NewGuid();
+        var import = (await _workflow.ListImportsAsync()).Single() with { ExpectedBankStatementReceiptId = receipt };
+        var run = (await _workflow.GetAsync(retained.RunId))! with { MatchArtifactSha256 = null };
+        var workflow = Substitute.For<IStatementRunWorkflowService>();
+        workflow.ListImportsAsync(Arg.Any<CancellationToken>()).Returns([import]);
+        workflow.GetAsync(retained.RunId, Arg.Any<CancellationToken>()).Returns(run);
+        var sink = Substitute.For<IStatementPublicationSink>();
+        sink.RetainAsync(default!, default!, default!, default!, default).ReturnsForAnyArgs(new StatementPublicationRun(
+            Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 6, 30), 1, "GBP", "Reconciliation", "bai2", 1, "digest",
+            StatementPublicationStatus.Published, 2, new FinancialImportCounts(1, 1), DateTimeOffset.UnixEpoch, ReceiptId: receipt));
+        var service = new StatementImportService(_registry, _catalog, workflow, _root, publications: sink);
+
+        var replay = await service.CommitAsync(request);
+
+        (replay.RunId, replay.Duplicate, replay.StatementPublication?.ReceiptId).Should().Be((retained.RunId, true, receipt));
+        await workflow.DidNotReceiveWithAnyArgs().CreateAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task PenceRunStoppedByAnOutageBeforeTheRefusal_IsNotFinishedAsPounds()
+    {
+        var outage = true;
+        var (service, workflow) = ServiceWithSecurityMaster(() => outage);
+        var request = CommitRequest(PenceDocument("csv"));
+        await EarlierService(workflow).Invoking(item => item.CommitAsync(request))
+            .Should().ThrowAsync<StatementSecurityMasterUnavailableException>();
+        outage = false;
+
+        (await service.Invoking(item => item.CommitAsync(request)).Should().ThrowAsync<InvalidDataException>(
+            "a scheduled fetch counts a duplicate as an imported period")).WithMessage("*minor unit such as pence*was not finished*");
+        var run = (await workflow.GetAsync((await workflow.ListImportsAsync()).Single().ImportId))!;
+        run.IsIncomplete.Should().BeTrue("250 pence must not be compared as 250 pounds");
+        run.MatchArtifactSha256.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task PenceCamtScope_IsAcceptedOnlyForItsRetainedRun()
+    {
+        var request = CommitRequest(PenceDocument("camt.053"));
+        await Assert.ThrowsAsync<InvalidDataException>(() => _service.ValidateRetentionScopeAsync(request));
+
+        await EarlierService().CommitAsync(request);
+
+        await _service.ValidateRetentionScopeAsync(request);
+        await Assert.ThrowsAsync<InvalidDataException>(
+            () => _service.ValidateRetentionScopeAsync(request with { FundAccountId = "FUND-B" }));
+    }
+
+    [Fact]
+    public async Task PenceReviewRetainedBeforeTheRefusal_ReplaysItsReceipt_ButAnUncommittedReviewIsRefused()
+    {
+        var request = CommitRequest(PenceDocument("csv")) with { TenantId = "tenant", CompanyId = "company" };
+        var earlier = EarlierService();
+        var review = await earlier.PreviewReviewAsync(request);
+        var reviewed = request with { ReviewId = review.ReviewId };
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => _service.CommitAsync(reviewed));
+        (await _workflow.ListImportsAsync()).Should().BeEmpty("a preview is not a retained import");
+
+        var retained = await earlier.CommitAsync(reviewed);
+        var replay = await _service.CommitAsync(reviewed);
+        replay.Duplicate.Should().BeTrue();
+        replay.RunId.Should().Be(retained.RunId);
+        replay.RowOutcomes.Should().BeEquivalentTo(retained.RowOutcomes);
+    }
+
+    [Fact]
+    public async Task PenceSource_CallerCannotAskForTheEarlierReading()
+    {
+        var request = CommitRequest(PenceDocument("csv") with { RetainedReplay = true });
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => _service.CommitAsync(request));
+        (await _service.PreviewAsync(request.Document, null)).Status.Should().Be("NeedsAttention");
+        (await _service.ValidateAsync(request.Document, null)).IsValid.Should().BeFalse();
+        (await _workflow.ListImportsAsync()).Should().BeEmpty();
+    }
+
+    /// <summary>The import service as it read currencies before minor units were refused.</summary>
+    private StatementImportService EarlierService(IStatementRunWorkflowService? workflow = null) => new(new StatementConnectorRegistry(
+    [
+        new EarlierReading(new Camt053StatementConnector()),
+        new EarlierReading(new CsvStatementConnector(_catalog)),
+        new EarlierReading(new IbFlexStatementConnector(_catalog)),
+        new EarlierReading(new AlpacaActivityStatementConnector(_catalog, [], [])),
+        new EarlierReading(new Bai2StatementConnector())
+    ]), _catalog, workflow ?? _workflow, _root);
+
+    private sealed class EarlierReading(IStatementConnector current) : IStatementConnector
+    {
+        public StatementConnectorDescriptor Descriptor => current.Descriptor;
+
+        public bool CanHandle(StatementSourceDocument document) => current.CanHandle(document);
+
+        public async Task<StatementParseResult> ParseAsync(StatementSourceDocument document, CancellationToken ct = default)
+        {
+            var parse = await current.ParseAsync(document with { RetainedReplay = true }, ct);
+            // Activity evidence keeps the raw code, which the earlier gate compared without its case.
+            return parse with
+            {
+                ActivityEvents = parse.ActivityEvents?.Select(item => item with { Currency = item.Currency?.ToUpperInvariant() }).ToArray()
+            };
+        }
+    }
+
+    private static StatementSourceDocument PenceDocument(string format)
+    {
+        var (name, content) = format switch
+        {
+            "csv" => ("pence.csv", "account,symbol,quantity,price,cashAmount,activityType,tradeDate,currency\n"
+                + "FUND-A,LSEG,1,250,-250,trade,2026-06-02,GBp\n"),
+            "ib-flex" => ("pence.xml", "<FlexQueryResponse><FlexStatements><FlexStatement accountId=\"FUND-A\"><CashTransactions>"
+                + "<CashTransaction accountId=\"FUND-A\" amount=\"250\" type=\"Dividends\" dateTime=\"20260610\" currency=\"GBp\" transactionID=\"DIV-1\" />"
+                + "</CashTransactions></FlexStatement></FlexStatements></FlexQueryResponse>"),
+            "camt.053" => ("pence-camt.xml", "<Document xmlns=\"urn:iso:std:iso:20022:tech:xsd:camt.053.001.02\"><BkToCstmrStmt><Stmt><Id>S1</Id>"
+                + "<Acct><Id><Othr><Id>FUND-A</Id></Othr></Id></Acct><Bal><Tp><CdOrPrtry><Cd>CLBD</Cd></CdOrPrtry></Tp>"
+                + "<Amt Ccy=\"GBp\">250</Amt><CdtDbtInd>CRDT</CdtDbtInd><Dt><Dt>2026-06-30</Dt></Dt></Bal></Stmt></BkToCstmrStmt></Document>"),
+            "bai2" => ("pence.bai", "01,BANKONE,FUNDCO,260630,0800,FILE1,80,1,2/\n02,FUNDCO,BANKONE,1,260630,0800,GBp,2/\n"
+                + "03,FUND-A,GBp,015,25000,,/\n49,25000,2/\n98,25000,1,4/\n99,25000,1,6/\n"),
+            _ => ("pence.json", string.Empty)
+        };
+        if (format != "alpaca")
+            return new StatementSourceDocument(name, Encoding.UTF8.GetBytes(content));
+        var snapshot = JsonNode.Parse(StatementConnectorTestData.ReadFixture("alpaca-combined-snapshot.json"))!;
+        snapshot["portfolio"]!["positions"]![0]!["currency"] = "GBp";
+        return new StatementSourceDocument(name, Encoding.UTF8.GetBytes(snapshot.ToJsonString()));
     }
 
     private static StatementSourceDocument RichAlpacaDocument(
@@ -741,6 +970,8 @@ public sealed partial class StatementImportServiceTests : IDisposable
     [InlineData("ZZZ", "USD")]
     [InlineData("XXX", "USD")]
     [InlineData("XTS", "USD")]
+    [InlineData("GBp", "USD")]
+    [InlineData("", "USd")]
     public async Task MonthEndAlpacaSnapshot_RichFillsWithoutCurrencyEvidenceRefuseBeforeRetention(
         string sourceCurrency, string? accountCurrency)
     {
@@ -842,6 +1073,8 @@ public sealed partial class StatementImportServiceTests : IDisposable
     [InlineData("")]
     [InlineData(" ")]
     [InlineData("ZZZ")]
+    [InlineData("GBp")]
+    [InlineData("ZAr")]
     public async Task MonthEndFlexActivity_UnknownCurrencyFailsBeforeRetention(string? currency)
     {
         var attribute = currency is null ? string.Empty : $" currency=\"{currency}\"";
@@ -874,6 +1107,9 @@ public sealed partial class StatementImportServiceTests : IDisposable
 
     [Theory]
     [InlineData("account", "ZZZ")]
+    [InlineData("account", "GBp")]
+    [InlineData("lot", "GBp")]
+    [InlineData("borrow", "GBp")]
     [InlineData("account", null)]
     [InlineData("account", " ")]
     [InlineData("lot", "ZZZ")]

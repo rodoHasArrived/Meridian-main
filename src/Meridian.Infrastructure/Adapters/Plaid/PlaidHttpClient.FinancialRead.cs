@@ -27,7 +27,7 @@ public sealed partial class PlaidHttpClient
                     { Amount: null } => "missing-amount",
                     { Pending: null } => "missing-posting-status",
                     { Name: null } => "missing-description",
-                    _ when row.UnofficialCurrencyCode is not null || !CurrencyCodeCatalog.IsRecognized(row.IsoCurrencyCode) => "unsupported-currency",
+                    _ when StatedCurrency(row.IsoCurrencyCode, row.UnofficialCurrencyCode) is null => "unsupported-currency",
                     _ when !ValidDate(row.Date) || (row.AuthorizedDate is not null && !ValidDate(row.AuthorizedDate)) => "invalid-date",
                     _ => "unrepresentable-amount"
                 };

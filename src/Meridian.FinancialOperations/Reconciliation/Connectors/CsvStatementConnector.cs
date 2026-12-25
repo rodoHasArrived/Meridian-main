@@ -264,7 +264,8 @@ public sealed class CsvStatementConnector(
                 }
 
                 var record = StatementRecordMapper.MapRecord(
-                    mappedValues, profile, activityCodeMap, rowNumber, issues, reportedUnknownCodes);
+                    mappedValues, profile, activityCodeMap, rowNumber, issues, reportedUnknownCodes,
+                    retainedReplay: document.RetainedReplay);
                 if (record is not null)
                     record = WithReceiptMetadata(record, detectedColumns, values, rowNumber, issues);
                 if (record is not null)

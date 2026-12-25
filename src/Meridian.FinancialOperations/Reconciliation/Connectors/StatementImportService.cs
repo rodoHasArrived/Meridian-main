@@ -137,6 +137,7 @@ public sealed partial class StatementImportService(
         string? connectorId,
         CancellationToken ct = default)
     {
+        document = document with { RetainedReplay = false };
         if (document.Content.Length > _ingressLimits.MaxDocumentBytes)
         {
             return BuildPreview(
@@ -234,10 +235,15 @@ public sealed partial class StatementImportService(
         }
 
         EnsureParsedAccountAuthority(request.Document, parse: null, request.ExternalAccountId);
-        var scopedDocument = request.Document with { ExternalAccountId = request.ExternalAccountId };
-        var parse = RequireCurrencyEvidence(await connector.ParseAsync(scopedDocument, ct).ConfigureAwait(false));
+        var scopedDocument = request.Document with { ExternalAccountId = request.ExternalAccountId, RetainedReplay = false };
+        var parse = await ParseGatedAsync(connector, scopedDocument, ct).ConfigureAwait(false);
         if (parse.HasErrors)
-            throw new InvalidDataException(string.Join(" ", parse.Issues.Select(Describe)));
+        {
+            var refusal = new InvalidDataException(string.Join(" ", parse.Issues.Select(Describe)));
+            parse = await ParseGatedAsync(connector, scopedDocument with { RetainedReplay = true }, ct).ConfigureAwait(false);
+            if (parse.HasErrors || await FindRetainedSourceAsync(request, parse, ct).ConfigureAwait(false) is null)
+                throw refusal;
+        }
         if (parse.Records.Count == 0 || parse.TotalRetainedRows > _ingressLimits.MaxRecords)
             throw new InvalidDataException("Statement retention requires a bounded, non-empty selection.");
         EnsureParsedAccountAuthority(scopedDocument, parse, request.ExternalAccountId);
@@ -261,7 +267,7 @@ public sealed partial class StatementImportService(
         }
 
         var capturedSourceBytes = request.Document.Content.ToArray();
-        var capturedDocument = request.Document with { Content = capturedSourceBytes };
+        var capturedDocument = request.Document with { Content = capturedSourceBytes, RetainedReplay = false };
         var sourceKind = NormalizeSourceKind(request.SourceKind);
 
         var (connector, resolutionIssue) = ResolveConnector(capturedDocument, request.ConnectorId);
@@ -283,12 +289,18 @@ public sealed partial class StatementImportService(
         }
 
         parse = RequireCurrencyEvidence(parse);
+        InvalidDataException? refusal = null;
         if (parse.HasErrors)
         {
             var errors = parse.Issues
                 .Where(static issue => issue.Severity == StatementParseIssue.ErrorSeverity)
                 .Select(Describe);
-            throw new InvalidDataException($"Statement cannot be imported: {string.Join(" ", errors)}");
+            refusal = new InvalidDataException($"Statement cannot be imported: {string.Join(" ", errors)}");
+            // A source retained before minor units were refused still resolves to its run. The match with
+            // that run is proved below, before anything is written.
+            parse = await ParseGatedAsync(connector, capturedDocument with { RetainedReplay = true }, ct).ConfigureAwait(false);
+            if (parse.HasErrors || parse.TotalRetainedRows > _ingressLimits.MaxRecords)
+                throw refusal;
         }
 
         if (parse.Records.Count == 0)
@@ -302,6 +314,13 @@ public sealed partial class StatementImportService(
             request.ExternalAccountId);
 
         EnsureSelectedStatementPeriod(request, parse);
+        var replayed = refusal is null ? null
+            : await FindRetainedSourceAsync(request, parse, ct).ConfigureAwait(false) ?? throw refusal;
+        // Nothing was compared, so this is not a duplicate: a scheduled fetch must not count the period as
+        // imported. A bank delivery still returns the receipt it already has.
+        if (replayed is { ExpectedBankStatementReceiptId: null }
+            && await workflow.IsIncompleteAsync(replayed.ImportId, ct).ConfigureAwait(false))
+            throw new InvalidDataException(StatementRunWorkflowService.StoppedMinorUnitRun);
         if (parse.BankStatement is not null && string.IsNullOrWhiteSpace(request.ReviewId))
             throw new InvalidDataException("Preview the bank mapping and account before importing.");
         var reviewedSource = parse;
@@ -403,8 +422,9 @@ public sealed partial class StatementImportService(
             await RetainSelectedEvidenceAsync(canonicalEvidencePath, canonicalEvidenceBytes, ct).ConfigureAwait(false);
 
         // The bank store owns its own transaction. Replaying this step after an interruption
-        // returns the same receipt before the reconciliation workflow resumes.
-        var publication = publications is null ? null : await publications.RetainAsync(
+        // returns the same receipt before the reconciliation workflow resumes. A replayed minor-unit
+        // source returns the receipt its run already names, and never publishes for the first time.
+        var publication = publications is null || replayed is { ExpectedBankStatementReceiptId: null } ? null : await publications.RetainAsync(
             request with { Document = capturedDocument }, reviewedSource, excluded, [], ct).ConfigureAwait(false);
         var runRequest = new StatementRunCreateRequest(
             Broker: sourceKind,
@@ -465,8 +485,9 @@ public sealed partial class StatementImportService(
         // Master could not be read, compared nothing yet, so it is finished and never called a duplicate.
         // It is identified by its content and resumes from what it retained: a refetched document can
         // differ in its raw bytes, and a retry can describe the statement differently. Bank deliveries
-        // resume in DuplicateResultAsync, through their published receipt.
-        var resumesStoppedRun = retainedRunId is not null && publication?.ReceiptId is null
+        // resume in DuplicateResultAsync, through their published receipt. A source that states a minor unit
+        // is never finished, because its retained amounts were read as major units.
+        var resumesStoppedRun = replayed is null && retainedRunId is not null && publication?.ReceiptId is null
             && await workflow.IsIncompleteAsync(retainedRunId, ct).ConfigureAwait(false);
         if (retainedRunId is not null && !resumesStoppedRun)
             return await DuplicateResultAsync(retainedRunId).ConfigureAwait(false);
@@ -552,11 +573,12 @@ public sealed partial class StatementImportService(
                     $"Statement import '{existingRunId}' was reported as a duplicate, but its retained reconciliation authority could not be loaded.");
             // A crash after retaining the canonical rows can leave a published receipt
             // without a completed comparison. Resume through the original checkpoint and
-            // request fingerprint. A completed run always reuses its immutable evidence.
-            if (publication?.ReceiptId is not null && retained.MatchArtifactSha256 is null &&
+            // request fingerprint. A completed run always reuses its immutable evidence. A source that
+            // states a minor unit is not resumed: the comparison would be new, with amounts read as major units.
+            if (replayed is null && publication?.ReceiptId is not null && retained.MatchArtifactSha256 is null &&
                 string.Equals(existingRunId, matchRequest.DuplicateKey, StringComparison.OrdinalIgnoreCase))
                 retained = await workflow.CreateAsync(matchRequest, ct).ConfigureAwait(false);
-            else if (retained.IsIncomplete)
+            else if (replayed is null && retained.IsIncomplete)
                 retained = await workflow.ResumeAsync(existingRunId, ct).ConfigureAwait(false);
             var retainedBreakIds = retained.Breaks
                 .Select(static item => item.BreakId)
@@ -578,7 +600,11 @@ public sealed partial class StatementImportService(
                 RetainedSourcePath: relativeRaw,
                 RetainedCanonicalPath: relativeCanonical,
                 Status: "Duplicate",
-                NextAction: "This statement was already imported for the fund account and period; review the existing reconciliation run.")
+                NextAction: replayed is null
+                    ? "This statement was already imported for the fund account and period; review the existing reconciliation run."
+                    : retained.IsIncomplete
+                    ? StatementRunWorkflowService.StoppedMinorUnitRun
+                    : "This statement was already imported, but it states a minor unit such as pence and its amounts were read as major units, so they may be 100 times too large. Correct the existing reconciliation run before relying on it.")
             {
                 BreakIds = retainedBreakIds,
                 CaseIds = retainedCaseLinks
@@ -601,6 +627,7 @@ public sealed partial class StatementImportService(
     {
         ArgumentNullException.ThrowIfNull(document);
 
+        document = document with { RetainedReplay = false };
         if (document.Content.Length > _ingressLimits.MaxDocumentBytes)
         {
             return new StatementImportValidationResult(
@@ -664,7 +691,40 @@ public sealed partial class StatementImportService(
         return document with { ExternalAccountId = request.ExternalAccountId };
     }
 
-    private static StatementParseResult RequireCurrencyEvidence(StatementParseResult parse)
+    private static async Task<StatementParseResult> ParseGatedAsync(
+        IStatementConnector connector, StatementSourceDocument document, CancellationToken ct)
+        => RequireCurrencyEvidence(await connector.ParseAsync(document, ct).ConfigureAwait(false), document.RetainedReplay);
+
+    /// <summary>
+    /// The run retained for these exact source bytes, in this scope, with the canonical rows
+    /// <paramref name="parse"/> renders, or null. A run retained before the raw hash was kept beside the canonical
+    /// hash cannot prove its source bytes, so it does not count.
+    /// </summary>
+    private async Task<CanonicalStatementImport?> FindRetainedSourceAsync(
+        StatementImportCommitRequest request, StatementParseResult parse, CancellationToken ct)
+    {
+        try
+        {
+            parse = await ApplyReviewedDispositionsAsync(request, parse, ct).ConfigureAwait(false);
+        }
+        catch (InvalidOperationException)
+        {
+            // The review was not made with this reading, so it proves nothing. The caller reports the refusal.
+            return null;
+        }
+        var rawHash = ComputeSha256Hex(request.Document.Content.ToArray());
+        var canonicalHash = ComputeSha256Hex(Encoding.UTF8.GetBytes(
+            RenderCanonicalArtifact(parse.Records, parse.SelectedStatement?.Selector)));
+        var fundAccountId = request.FundAccountId.Trim();
+        var runId = (request.AccountingScope is null
+            ? StatementDuplicateKey.CreateCompatibleKeys(fundAccountId, request.PeriodStart, request.PeriodEnd, rawHash, canonicalHash)
+            : StatementDuplicateKey.CreateCompatibleKeys(fundAccountId, request.PeriodStart, request.PeriodEnd, rawHash, canonicalHash,
+                request.AccountingScope))[0];
+        return (await workflow.ListImportsAsync(ct).ConfigureAwait(false))
+            .FirstOrDefault(import => string.Equals(import.ImportId, runId, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static StatementParseResult RequireCurrencyEvidence(StatementParseResult parse, bool retainedReplay = false)
     {
         // Supplemental evidence is persisted alongside canonical rows. Its denomination
         // must meet the same gate even when a separate, valid row makes the upload non-empty.
@@ -675,6 +735,13 @@ public sealed partial class StatementImportService(
             .Concat(UnprovenActivityCurrencies(parse));
         foreach (var currency in currencies)
         {
+            if (!StatementCurrencyReading.TryMajor(currency, retainedReplay, out _, out var refusal))
+            {
+                return parse with
+                {
+                    Issues = [.. parse.Issues, StatementParseIssue.Error("ROW_INVALID_CURRENCY", refusal!, field: "Currency")]
+                };
+            }
             if (!CurrencyCodeCatalog.TryNormalizeRecognized(currency, out _))
             {
                 return parse with

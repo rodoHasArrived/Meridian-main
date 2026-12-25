@@ -189,6 +189,10 @@ public sealed class InMemoryFundAccountServiceContractTests : FundAccountService
     public Task IngestCustodianStatementAsync_InvalidLineLineageRejectsEntireBatch() => IngestCustodianStatementAsync_InvalidLineLineageRejectsEntireBatch_Core();
 
     [Fact]
+    public Task PenceStatedAsAnAccountAmount_IsRefusedAndNothingIsRetained() =>
+        PenceStatedAsAnAccountAmount_IsRefusedAndNothingIsRetained_Core();
+
+    [Fact]
     public Task IngestBankStatementAsync_InvalidLineLineageRejectsEntireBatch() => IngestBankStatementAsync_InvalidLineLineageRejectsEntireBatch_Core();
 
     [Fact]
