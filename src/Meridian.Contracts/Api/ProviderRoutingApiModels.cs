@@ -10,14 +10,16 @@ namespace Meridian.Contracts.Api;
 public sealed record ProviderConnectionAccountDto(string ExternalAccountId, string? DisplayName = null, bool Enabled = true);
 
 /// <summary>
-/// Request to create or update a provider connection.
+/// Request to create or update a provider connection. Leaving out <paramref name="ConnectionType"/> or
+/// <paramref name="ConnectionMode"/> keeps the retained value on an update. A new connection is then
+/// DataVendor and ReadOnly.
 /// </summary>
 public sealed record CreateProviderConnectionRequest(
     string? ConnectionId,
     string ProviderFamilyId,
     string DisplayName,
-    string ConnectionType = "DataVendor",
-    string ConnectionMode = "ReadOnly",
+    string? ConnectionType = null,
+    string? ConnectionMode = null,
     bool Enabled = true,
     string? CredentialReference = null,
     string? InstitutionId = null,
@@ -458,6 +460,55 @@ public sealed record ProviderConnectionCapabilityEntitlementDto(
 /// <summary>Request to state, correct or clear the institution label on one owned connection.</summary>
 /// <param name="InstitutionId">The institution as the operator names it. Null or blank clears the label.</param>
 public sealed record SetProviderConnectionInstitutionRequest(string? InstitutionId);
+
+/// <summary>Request to save which of a login's accounts one owned connection lists.</summary>
+/// <param name="Accounts">The whole list to keep, including the connection's own account.</param>
+/// <param name="ExpectedAccounts">The list the operator was shown. The save is refused when it has changed since.</param>
+public sealed record SetProviderConnectionAccountsRequest(
+    ProviderConnectionAccountDto[]? Accounts, ProviderConnectionAccountDto[]? ExpectedAccounts);
+
+/// <summary>What asking one connection's own login for its accounts established.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ProviderConnectionAccountDiscoveryStatus>))]
+public enum ProviderConnectionAccountDiscoveryStatus
+{
+    /// <summary>The institution was not asked, because this host may not or cannot read this connection.</summary>
+    NotReadable = 0,
+    Found,
+    NoAccounts,
+
+    /// <summary>The login does not reach the connection's own account, so none of its accounts are shown.</summary>
+    DifferentLogin,
+    InvalidResponse,
+    Unavailable
+}
+
+/// <summary>The accounts one connection's login reaches, beside those the connection lists. Read-only.</summary>
+/// <param name="Detail">One sentence for the operator: what was read, or why nothing was.</param>
+/// <param name="Accounts">
+/// Every listed account and, when the read succeeded, every other account the login reaches.
+/// </param>
+public sealed record ProviderConnectionAccountDiscoveryDto(
+    string ConnectionId,
+    ProviderConnectionAccountDiscoveryStatus Status,
+    string Detail,
+    DateTimeOffset CheckedAt,
+    IReadOnlyList<ProviderConnectionDiscoveredAccountDto> Accounts);
+
+/// <param name="DisplayName">The retained label, or the institution's own name for an account not listed yet.</param>
+/// <param name="IsConnectionAccount">The account the connection was created for. It cannot leave the list.</param>
+/// <param name="Listed">Whether the connection lists the account.</param>
+/// <param name="Enabled">Whether account sync is on for it. False for an account that is not listed.</param>
+/// <param name="Reported">Whether the login reported it just now. Null when nothing was read.</param>
+/// <param name="ReportedStatus">The account status in the institution's own words. Null when not reported.</param>
+public sealed record ProviderConnectionDiscoveredAccountDto(
+    string ExternalAccountId,
+    string? DisplayName,
+    bool IsConnectionAccount,
+    bool Listed,
+    bool Enabled,
+    bool? Reported,
+    string? ReportedStatus,
+    string? Currency);
 
 /// <summary>Request to link a manifest connection to a routed connection, or to remove the link.</summary>
 /// <param name="RoutingConnectionId">The routed connection. Null or blank removes the link.</param>

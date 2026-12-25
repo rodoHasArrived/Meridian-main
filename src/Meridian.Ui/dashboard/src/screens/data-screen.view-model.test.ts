@@ -45,6 +45,7 @@ import {
   resolveSelectedExport,
   useDataViewModel,
   validateBackfillForm,
+  PROVIDER_KIND_CATALOG,
   validateProviderSetupForm,
   DATA_PROVIDER_DETAIL_PANEL_ID
 } from "@/screens/data-screen.view-model";
@@ -2015,18 +2016,18 @@ describe("data-screen view model", () => {
     ]);
 
     expect(buildProviderSetupSuccessActions({
-      kind: "custom",
+      kind: "synthetic",
       displayName: "",
       apiKey: "",
       apiSecret: "",
-      endpoint: "https://providers.example.test",
+      endpoint: "",
       capabilities: []
     })).toEqual([
       {
         id: "security-master",
         label: "Review Security Master",
         href: "/accounting/security-master",
-        ariaLabel: "Review Security Master coverage after configuring Custom data connection",
+        ariaLabel: "Review Security Master coverage after configuring Synthetic sample data",
         variant: "default"
       }
     ]);
@@ -2187,26 +2188,18 @@ describe("data-screen view model", () => {
     });
   });
 
-  it("validates endpoint provider URLs before submit", () => {
-    expect(validateProviderSetupForm({
-      kind: "interactivebrokers",
-      displayName: "IBKR",
-      apiKey: "",
-      apiSecret: "",
-      endpoint: "not-a-url",
-      capabilities: ["streaming"]
-    })).toBe("Enter a valid http or https service URL for Interactive Brokers.");
-
-    expect(validateProviderSetupForm({
-      kind: "interactivebrokers",
-      displayName: "IBKR",
-      apiKey: "",
-      apiSecret: "",
-      endpoint: "https://localhost:7497",
-      capabilities: ["streaming"]
-    })).toBeNull();
+  it("offers only provider kinds the host can finish setting up", () => {
+    // Mirrors the handlers in ProviderSetupHandlers.cs that are credential-only or name a data-source kind.
+    const supportedByHost = ["alpaca", "plaid", "polygon", "synthetic", "yahoo"];
+    expect(PROVIDER_KIND_CATALOG.map((provider) => provider.kind).sort()).toEqual(supportedByHost);
+    expect(PROVIDER_KIND_CATALOG.find((provider) => provider.kind === "synthetic")?.label).toBe("Synthetic sample data");
   });
 
+  it.each(["custom", "interactivebrokers", "databento"])("refuses to submit the unsupported kind %s", (kind) => {
+    expect(validateProviderSetupForm({
+      kind, displayName: "Vendor", apiKey: "key", apiSecret: "secret", endpoint: "https://localhost:7497", capabilities: ["streaming"]
+    })).toBe("This form cannot set up that provider type. Choose one from the list.");
+  });
 
   it("maps export row status into semantic tones and next actions", () => {
     const exportSection = buildExportSection([

@@ -9,16 +9,16 @@ This catalog is extracted from a disposable PostgreSQL database after every regi
 | [`asset_operations`](modules/asset_operations.md) | `asset-operations` | 19 | 3 | 7 | 0 | `b1cd0c2a6865` |
 | [`banking`](modules/banking.md) | `banking` | 3 | 0 | 0 | 0 | `b030cf9cc8e4` |
 | [`entity_master`](modules/entity_master.md) | `entity-master` | 4 | 0 | 0 | 0 | `3716fe5bb86d` |
-| [`fund_accounts`](modules/fund_accounts.md) | `fund-accounts` | 39 | 0 | 0 | 0 | `cbaaca715308` |
-| [`fund_structure`](modules/fund_structure.md) | `fund-structure` | 24 | 6 | 20 | 0 | `42bff6fe8eb3` |
+| [`fund_accounts`](modules/fund_accounts.md) | `fund-accounts` | 39 | 0 | 0 | 0 | `30c70336b3c8` |
+| [`fund_structure`](modules/fund_structure.md) | `fund-structure` | 26 | 7 | 24 | 0 | `e11e644053ee` |
 | [`identity_access`](modules/identity_access.md) | `identity-access` | 2 | 0 | 0 | 0 | `bef1840f1d59` |
-| [`ledger`](modules/ledger.md) | `ledger` | 78 | 44 | 91 | 0 | `a7bd91765973` |
+| [`ledger`](modules/ledger.md) | `ledger` | 79 | 45 | 93 | 0 | `b616c34870d9` |
 | [`money_market`](modules/money_market.md) | `money-market` | 4 | 0 | 0 | 0 | `4c336b5362a4` |
 | [`operator_triage`](modules/operator_triage.md) | `operator-triage` | 2 | 0 | 0 | 0 | `48b74e6e5f43` |
 | [`public`](modules/public.md) | - | 0 | 0 | 0 | 0 | `d50d95b1e1f1` |
 | [`reconciliation_casework`](modules/reconciliation_casework.md) | `reconciliation-casework` | 9 | 1 | 1 | 0 | `1908ec9309aa` |
 | [`reporting`](modules/reporting.md) | `reporting` | 20 | 18 | 21 | 0 | `33a0abf15576` |
-| [`security_master`](modules/security_master.md) | `security-master`, `direct-lending` | 150 | 20 | 48 | 0 | `6a9ae9a6c661` |
+| [`security_master`](modules/security_master.md) | `security-master`, `direct-lending` | 150 | 20 | 48 | 0 | `05a332737cf5` |
 
 ## Default topology
 

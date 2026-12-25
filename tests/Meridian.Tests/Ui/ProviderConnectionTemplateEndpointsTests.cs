@@ -33,7 +33,7 @@ public sealed class ProviderConnectionTemplateEndpointsTests : IDisposable
         await using var app = await CreateAppAsync();
         using var http = app.GetTestClient();
         var options = await http.GetFromJsonAsync<ProviderConnectionTemplateOption[]>(Templates);
-        options!.Select(option => option.Template.Name).Should().Equal("Paper brokerage", "Historical equities", "Options chain",
+        options!.Select(option => option.Template.Name).Should().Equal("Paper brokerage", "Live brokerage read only", "Historical equities", "Options chain",
             "Reference data", "Research-only backfill");
         var template = options!.Single(option => option.Template.Name == "Historical equities");
         template.ReviewRows.Should().Contain(row => row.Field == "Required capabilities" && row.Value == "Historical Bars");

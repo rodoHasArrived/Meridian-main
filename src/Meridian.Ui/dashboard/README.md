@@ -155,6 +155,11 @@ The browser provides read-only investigation views alongside existing records an
   applied chain filters. The returned chain remains a snapshot, not point-in-time backtest data.
   Live Quotes provides a separate displayed-depth illustration for an illustrative order size;
   book coverage and staleness remain explicit and no order is submitted by the illustration.
+- Live Quotes takes the selected symbol's quote, trades and order book from one frame of the quote
+  stream. It polls every two seconds when a frame carries no detail for that symbol, and when no frame
+  has arrived for five seconds: heartbeats alone do not vouch for a price. Pop-out
+  panes receive quotes alone and keep polling. `live-quotes-screen.market.ts` builds each market panel
+  separately, and `reuseUnchanged` keeps unchanged data identical so memoized panels are not redrawn.
 - Loan Book renders server-supplied principal by contractual maturity quarter and currency, with facility
   drilldown. This display aggregation is not an amortization or cash-repayment forecast. Bond
   analytics visualizes supplied exercise yields, notice dates and per-100 projected payments;
@@ -1489,6 +1494,9 @@ payloads are unchanged; the narrowing is client-side. Current screens (`FUND_SCO
   on both endpoints. The server subtracts all net cash activity, including unclassified cash.
   Late postings can change this figure. It does not certify investment return or settlement.
   See [brokerage sync](../../../docs/operators/brokerage-account-sync.md#review-the-selected-account).
+  **Link a broker account** lists every broker and fund account the operator manages, whatever the
+  scope, and sends the link once. **Sync now** syncs the retained link of the selected account.
+  See [link and sync in the browser](../../../docs/operators/brokerage-account-sync.md#link-and-sync-in-the-browser).
 - Accounting > Close calendar (`/accounting/close-calendar`): the close-workflow queue and its counts.
 - Accounting > Close (`/accounting/close`): the workflow list and
   its count, keyed by each workflow's fund account. The selected workflow, its detail and its close

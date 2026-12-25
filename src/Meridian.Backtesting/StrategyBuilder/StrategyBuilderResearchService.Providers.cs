@@ -36,7 +36,8 @@ public sealed partial class StrategyBuilderResearchService
 
         // The unrestricted run is what an ordinary backtest returns, and its source mix is the
         // only record of which sources the stored bars came from.
-        var asStored = await backtests.RunAsync(backtest, ct).ConfigureAwait(false);
+        var studyInputs = StrategyBuilderBacktestService.ShareStoredBars(backtest);
+        var asStored = await backtests.RunAsync(backtest, studyInputs, ct).ConfigureAwait(false);
         if (asStored.Summary is null)
             return new StrategyBuilderProviderSensitivityResponse(validation, tolerance, Error: Failure(asStored));
 
@@ -90,7 +91,7 @@ public sealed partial class StrategyBuilderResearchService
                     return;
                 }
 
-                var response = await backtests.RunAsync(backtest with { BarSources = [source] }, token).ConfigureAwait(false);
+                var response = await backtests.RunAsync(backtest with { BarSources = [source] }, studyInputs, token).ConfigureAwait(false);
                 if (response.Summary is null)
                 {
                     runs[index] = new StrategyBuilderProviderRun(

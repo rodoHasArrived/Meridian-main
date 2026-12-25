@@ -16,10 +16,64 @@ public sealed partial class AutomatedPostingGrantTests
 {
     [LedgerDatabaseFact]
     [Trait("Category", "Integration")]
-    public async Task SyntheticFillWorkflow_PostsAtomicLotsFeesAndFIFOWithRestartAndRevocationRecovery()
+    public Task SyntheticFillWorkflow_PostsAtomicLotsFeesAndFIFOWithRestartAndRevocationRecovery()
+        => RunSyntheticFillWorkflowAsync(Timestamp, new(2026, 5, 1));
+
+    [LedgerDatabaseFact]
+    [Trait("Category", "Integration")]
+    public Task SyntheticFillWorkflow_PostsAYearEndEveningFillInTheClosingMonth()
+        => RunSyntheticFillWorkflowAsync(YearEndEveningFill, new(2026, 12, 1), verify: async (database, scope, period) =>
+        {
+            var store = database.JournalStore;
+            var bookId = period.LedgerBookId!.Value;
+            foreach (var fill in (await store.GetByPeriodAsync(period.PeriodId)).Where(record => record.Entry.Metadata.FillId is not null))
+                JournalAccountingDate.For(fill.Entry).Should().Be(new DateOnly(2026, 12, 31), "the retained journal keeps what placed it");
+            var soft = await store.SavePeriodAsync(period with { Status = "SoftClosed" }, period.Version);
+            await store.AppendAsync(BuildSyntheticClosingEntry(scope, soft.Version, await store.GetByPeriodAsync(period.PeriodId)));
+            var occurred = await store.ReadTrialBalanceAsOfAsync(bookId, YearEndEveningFill);
+            await store.SaveHardClosedPeriodAsync(soft with { Status = "HardClosed", ClosedAt = YearEndEveningFill }, soft.Version,
+                new PeriodCloseEventRecord(Guid.NewGuid(), period.PeriodId, "SoftClosed", "HardClosed", "controller", "Month closed", YearEndEveningFill));
+
+            // The close holds the fills because they belong to December.
+            var close = await store.GetCloseSnapshotAsync(period.PeriodId);
+            close!.VerifyIntegrity().Entries.Count(record => record.Entry.Metadata.FillId is not null).Should().Be(5);
+
+            // A balance is asked for at an instant: at midnight UTC the fills had not happened yet, and from
+            // then on they count once, exactly as without the checkpoint the close wrote.
+            var restarted = database.RestartJournalStore();
+            CashBalance(await restarted.ReadTrialBalanceAsOfAsync(bookId, DecemberEnd)).Should().Be(100_000m);
+            (await restarted.ReadTrialBalanceAsOfAsync(bookId, YearEndEveningFill)).Should().BeEquivalentTo(occurred);
+            CashBalance(occurred).Should().Be(94_397.75m);
+        });
+
+    [LedgerDatabaseFact]
+    [Trait("Category", "Integration")]
+    public Task SyntheticFillWorkflow_PostsAMonthEndWeekendFillInTheNextMonthAfterTheOldOneIsHardClosed()
+        => RunSyntheticFillWorkflowAsync(MonthEndWeekendFill, new(2027, 2, 1), hardClosedOpeningMonth: new(2027, 1, 1),
+            verify: async (database, _, period) =>
+            {
+                var store = database.RestartJournalStore();
+                var periods = await store.ListPeriodsAsync(ledgerBookId: period.LedgerBookId);
+                var january = periods.Single(item => item.EndDate == new DateOnly(2027, 1, 31));
+                (await store.GetCloseSnapshotAsync(january.PeriodId))!.VerifyIntegrity().Entries.Should().ContainSingle(
+                    "the fills belong to February");
+
+                // The fills happened on 30 January, before January's checkpoint instant, though they were posted after it.
+                CashBalance(await store.ReadTrialBalanceAsOfAsync(period.LedgerBookId!.Value, MonthEndWeekendFill.AddTicks(-10))).Should().Be(100_000m);
+                CashBalance(await store.ReadTrialBalanceAsOfAsync(period.LedgerBookId!.Value, MonthEndWeekendFill.AddDays(2))).Should().Be(94_397.75m);
+            });
+
+    private static readonly DateTimeOffset DecemberEnd = new(2026, 12, 31, 23, 59, 59, TimeSpan.Zero);
+
+    private static decimal CashBalance(IReadOnlyDictionary<LedgerAccount, decimal> balances)
+        => balances.Single(pair => pair.Key.Name == "Cash").Value;
+
+    private static async Task RunSyntheticFillWorkflowAsync(DateTimeOffset at, DateOnly periodStart,
+        DateOnly? hardClosedOpeningMonth = null,
+        Func<LedgerPostgresTestDatabase, AutomatedPostingGrantReferenceDto, LedgerAccountingPeriod, Task>? verify = null)
     {
         await using var database = await LedgerPostgresTestDatabase.CreateAsync();
-        var scope = await CreateScopeAsync(database);
+        var scope = await CreateScopeAsync(database, periodStart: periodStart);
         var securityId = Guid.NewGuid();
         var positionId = Guid.NewGuid();
         var authority = await database.SeedLotReferenceAuthorityAsync(scope.Reference.LedgerBookId, securityId, positionId,
@@ -39,20 +93,34 @@ public sealed partial class AutomatedPostingGrantTests
         // and the lot reads use that same account, with the ticker kept as its display symbol.
         var carrying = new LedgerAccount("Securities", LedgerAccountType.Asset, "AAPL", AccountId, securityId);
         await database.JournalStore.SaveTaxLotPolicyAsync(new LedgerAccountTaxLotPolicyRecord(Guid.NewGuid(),
-            scope.Reference.LedgerBookId, carrying, LedgerTaxLotReliefMethod.Fifo, "fifo-v1", new(2026, 5, 1), Timestamp, Timestamp));
+            scope.Reference.LedgerBookId, carrying, LedgerTaxLotReliefMethod.Fifo, "fifo-v1", periodStart, Timestamp, Timestamp));
         var config = Substitute.For<IAccountingConfigurationService>();
         config.GetWorkspaceAsync(Arg.Any<string>(), scope.Reference.LedgerBookId, Arg.Any<CancellationToken>(), TenantId, null)
             .Returns(workspace);
         var policies = new AccountingPolicyService();
         var policySnapshot = await policies.CreatePolicyAsync(new CreateAccountingPolicyRequest(AccountingBasisKindDto.Primary,
-            scope.Reference.PolicyId, scope.Reference.PolicyVersion, "Synthetic fill policy", new(2026, 5, 1),
+            scope.Reference.PolicyId, scope.Reference.PolicyVersion, "Synthetic fill policy", periodStart,
             RulePack: new AccountingPolicyRulePackDto("synthetic", "v1",
             [
                 new("execution.trade-fill", AccountingTreatmentKindDto.General, SourceEventType: "execution.trade-fill", RequiresApproval: false, AllowsAutoPosting: true),
                 new("execution.trade-commission", AccountingTreatmentKindDto.Expense, SourceEventType: "execution.trade-commission", RequiresApproval: false, AllowsAutoPosting: true),
                 new("execution.trade-fee", AccountingTreatmentKindDto.Expense, SourceEventType: "execution.trade-fee", RequiresApproval: false, AllowsAutoPosting: true)
             ])));
-        await database.JournalStore.AppendAsync(BuildSyntheticFillOpening(scope.Reference, scope.Period.Version));
+        if (hardClosedOpeningMonth is { } openingMonth)
+        {
+            var month = await database.JournalStore.SavePeriodAsync(new LedgerAccountingPeriod(Guid.NewGuid(),
+                scope.Reference.LedgerBookId, openingMonth.Year, openingMonth.Month, "Synthetic prior month", openingMonth,
+                openingMonth.AddMonths(1).AddDays(-1), "Open", Timestamp, null, 0), 0);
+            await database.JournalStore.AppendAsync(BuildSyntheticFillOpening(
+                scope.Reference with { PeriodId = month.PeriodId }, month.Version, openingMonth));
+            month = await database.JournalStore.SavePeriodAsync(month with { Status = "SoftClosed" }, month.Version);
+            await database.JournalStore.SaveHardClosedPeriodAsync(month with { Status = "HardClosed", ClosedAt = at }, month.Version,
+                new PeriodCloseEventRecord(Guid.NewGuid(), month.PeriodId, "SoftClosed", "HardClosed", "controller", "Month closed", at));
+        }
+        else
+        {
+            await database.JournalStore.AppendAsync(BuildSyntheticFillOpening(scope.Reference, scope.Period.Version, periodStart));
+        }
         var grant = await database.JournalStore.ActivateWithPolicyAsync(Activation(scope.Reference), policySnapshot,
             "synthetic-operator", TenantId);
         var securities = Substitute.For<ISecurityMasterQueryService>();
@@ -83,7 +151,7 @@ public sealed partial class AutomatedPostingGrantTests
         AutomatedTradeFillAccountingService Create() => new(options, root, database.JournalStore, database.JournalStore,
             target, new ConfiguredLedgerAccountResolver(config), new AccountingAutomaticPostingPolicyValidator(new AccountingPolicyService()), securities, positions);
         var buy = new TradeExecutedEvent(Guid.NewGuid(), "synthetic-buy", "AAPL", OrderSide.Buy,
-            100m, 100m, 1m, 0m, 0m, Timestamp, AccountId)
+            100m, 100m, 1m, 0m, 0m, at, AccountId)
         { SourceMode = "Synthetic", SettlementCurrency = "USD", Fees = [new("fee-1", "Exchange", 0.25m, "USD")] };
         try
         {
@@ -111,21 +179,50 @@ public sealed partial class AutomatedPostingGrantTests
             await database.JournalStore.RevokeAsync(grant.Reference.GrantId, grant.Reference.Version, "operator", TenantId);
             var replay = await Create().PostAsync(buy, context, securityId);
             replay.Select(journal => journal.JournalEntryId).Should().Equal(first.Select(journal => journal.JournalEntryId));
-            var entries = await database.JournalStore.GetByPeriodAsync(context.PeriodId);
+            var entries = await database.JournalStore.QueryAsync(new LedgerJournalEntryQuery(LedgerBookId: context.LedgerBookId));
             entries.Should().HaveCount(6);
+            entries.Where(record => record.Entry.Metadata.FillId is not null).Should().HaveCount(5)
+                .And.OnlyContain(record => record.PeriodId == context.PeriodId);
             entries.Sum(record => record.Entry.Lines.Where(line => line.Account.Name == "Cash").Sum(line => line.Debit - line.Credit))
                 .Should().Be(94397.75m);
             entries.Should().OnlyContain(record => record.Entry.IsBalanced);
             var forbidden = () => Create().PostAsync(buy with { FillId = Guid.NewGuid() }, context, securityId);
             await forbidden.Should().ThrowAsync<InvalidOperationException>().WithMessage("*inactive, changed, or missing*");
+            if (verify is not null)
+                await verify(database, scope.Reference, (await database.JournalStore.GetPeriodAsync(context.PeriodId))!);
         }
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
-    private static LedgerJournalEntryWrite BuildSyntheticFillOpening(AutomatedPostingGrantReferenceDto scope, long periodVersion)
+
+    /// <summary>Transfers the month's income to retained earnings so the month can be hard-closed.</summary>
+    private static LedgerJournalEntryWrite BuildSyntheticClosingEntry(AutomatedPostingGrantReferenceDto scope, long periodVersion,
+        IReadOnlyList<LedgerJournalEntryRecord> month)
+    {
+        var write = BuildSyntheticFillOpening(scope, periodVersion, new(2026, 12, 31));
+        var id = write.Entry.JournalEntryId;
+        var at = write.Entry.Timestamp;
+        var description = write.Entry.Description;
+        LedgerEntry Line(LedgerAccount account, decimal net, LedgerLineDimensionSet? dimensions) => new(Guid.NewGuid(), id, at, account,
+            Math.Max(net, 0m), Math.Max(-net, 0m), description, dimensions,
+            new LedgerEntryCurrency("USD", "USD", Math.Max(net, 0m), Math.Max(-net, 0m), 1m));
+        var income = month.SelectMany(record => record.Entry.Lines)
+            .Where(line => line.Account.AccountType is LedgerAccountType.Revenue or LedgerAccountType.Expense)
+            .Select(line => Line(line.Account, line.Credit - line.Debit, line.Dimensions)).ToList();
+        income.Add(Line(new LedgerAccount("Capital", LedgerAccountType.Equity, FinancialAccountId: scope.FinancialAccountId),
+            income.Sum(line => line.Credit - line.Debit), null));
+        return write with
+        {
+            Entry = new JournalEntry(id, at, description, income, write.Entry.Metadata with { ActivityType = "closing" }),
+            PostingKind = LedgerPostingKindDto.ClosingEntry
+        };
+    }
+
+    private static LedgerJournalEntryWrite BuildSyntheticFillOpening(AutomatedPostingGrantReferenceDto scope, long periodVersion,
+        DateOnly date)
     {
         var id = Guid.NewGuid();
         var commandId = Guid.NewGuid();
-        var at = new DateTimeOffset(2026, 5, 1, 0, 0, 0, TimeSpan.Zero);
+        var at = new DateTimeOffset(date.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
         const string description = "Reviewed synthetic opening cash";
         var entry = new JournalEntry(id, at, description,
         [

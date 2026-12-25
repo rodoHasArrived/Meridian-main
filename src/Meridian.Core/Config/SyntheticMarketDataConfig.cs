@@ -18,7 +18,14 @@ public sealed record SyntheticMarketDataConfig(
     DateOnly? DefaultHistoryStart = null,
     DateOnly? DefaultHistoryEnd = null,
     SyntheticScenarioConfig? Scenario = null
-);
+)
+{
+    /// <summary>Identity of the built-in historical provider that generates prices.</summary>
+    public const string ProviderId = "synthetic";
+
+    /// <summary>Lower numbers are tried first, so generated prices come after every real source.</summary>
+    public const int LastResortPriority = 99;
+}
 
 public sealed record SyntheticScenarioConfig(
     bool Enabled = false,

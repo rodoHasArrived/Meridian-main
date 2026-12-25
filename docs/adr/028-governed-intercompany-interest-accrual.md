@@ -113,14 +113,31 @@ Recorded as `DEC-IC-FLOAT-001`. Rule v1 is unchanged; v2 adds floating-rate simp
 - **Staleness.** Before an accrual draft is submitted, approved or posted, every pinned fixing is read
   again; a value re-approved after drafting stops the draft until it is recomputed.
 
+### Extension (2026-12-24): rule `intercompany-accrual-v4`, index floors and caps
+
+Recorded as `DEC-IC-FLOAT-002`. Rules v1 and v2 are unchanged; v4 bounds the index of a floating loan.
+
+- **Declared bounds.** A floating loan's structured terms may add `IndexFloor` and `IndexCap`, exact
+  annual decimal fractions between -1 and 1, with the floor no higher than the cap. Both are
+  null-omitted, so retained revisions keep their exact review hashes. A fixed-rate loan cannot
+  declare either.
+- **Calculation.** Each floating slice's annual rate is the approved fixing held at or above the
+  floor and at or below the cap, plus `SpreadBps / 10,000`. The bound applies to the index, not to
+  the all-in rate, which is the usual benchmark-floor convention. Everything else is v2's rule.
+- **Rule identity.** A window with any floating day under a bounded version computes under v4; a
+  floating window without a bound stays v2, and an all-fixed window stays v1. Each v4 pin retains
+  the published fixing and the floor and cap applied. The evidence guard refuses a slice whose rate
+  differs from `bounded(fixing) + spread`, a bound on v2 evidence, and v4 evidence with no bound.
+- **Staleness.** Unchanged: the published fixing is re-read before review and posting.
+
 ### Not decided here
 
 - **Fees.** A fixed management fee has no declared amount period in terms schema v1, and a
   percentage fee has no measured calculation base. Both stay uncalculated until the terms declare
   what would otherwise be guessed.
-- **Compounding, in-arrears or averaged rates, floors and caps.** Compounding needs retained
-  capitalization history; in-arrears and averaged conventions, floors and caps need their own
-  declared terms and rule version.
+- **Compounding, in-arrears or averaged rates.** Compounding needs retained capitalization
+  history; in-arrears and averaged conventions need their own declared terms and rule version.
+  Floors and caps on the index are covered by v4 above.
 - **Scheduling.** Nothing runs on a timer. An operator requests each accrual.
 
 ## Implementation Links

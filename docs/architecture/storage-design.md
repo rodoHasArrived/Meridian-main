@@ -160,9 +160,59 @@ Storage profiles are optional presets that map to existing storage options witho
 
 Profiles are applied by `StorageProfilePresets.ApplyProfile` and only adjust the options shown above unless the caller explicitly overrides them. The default profile when none is specified is **Research**.
 
+A profile's compression applies only when the configuration leaves `Compress` unset. `"Compress": false`
+turns compression off under every profile.
+
+Compressed market data is written as plain `.jsonl` while its partition period is open. Appending to a
+gzip file safely means replacing the whole file, which made each small batch cost as much as the file was
+large. The live host gzips a file once its period has closed and it has been quiet for an hour, verifies
+the archive against the source, and only then deletes the source. A pass runs five minutes after startup
+and then hourly. Later events for a closed period are appended to its archive. A file whose path carries
+no date (`DatePartition: None`) stays plain, because nothing says when it stops growing. Files are
+compressed with gzip for every profile, so an open day needs its uncompressed size on disk.
+
+The pass covers only files the live sink wrote, listed in `_wal/{workload}/sink-files.json`, and never
+historical bars. Backfill writers append to plain files, and a day held both as an archive and as a
+different plain file cannot be read. An archive keeps its source's modified time, so compressing does not
+change its age for retention.
+
+`MaxTotalBytes` counts sizes on disk. Open days are now larger, so a budget sized for compressed data is
+reached sooner and the oldest eligible files are deleted earlier. Leave room for at least two uncompressed
+days when setting it.
+
+Several writers may append to one plain file, for example the live sink and a backfill. Each append holds
+the file's `.append-lock` and starts at the file's current end.
+
+The live sink keeps the current file open. Replays, backtests and alignment reads normally lease a file
+exclusively and refuse a writer they do not know. A file the live sink holds is instead read as it stood
+when opened, up to its last complete line. A backtest therefore runs beside live collection, and one whose
+range includes today sees the events stored so far.
+
+Going back to a version that gzips live files needs a conversion step first; see
+[Migration Rollback](../operators/failover-and-recovery.md#return-to-a-version-that-gzips-live-market-data).
+
 ## Event pipeline
 
 Events emitted by each provider travel through a deterministic event pipeline that handles canonicalization, metadata tagging, and sink fan-out. The pipeline wires `MarketEvent` envelopes through the `EventPipelinePolicy`, `WriteAheadLog`, and the `CompositeSink` so storage tiers (JSONL, Parquet, catalog, and export services) all see the same canonicalized data.
+
+### Checkpoints
+
+A batch is durable once its write-ahead log records are flushed, before any of it reaches storage. The
+pipeline then hands the batch to the sink and, once a second or every 20,000 events, makes the whole
+window durable in this order: flush the data files, commit the event identities, commit the log. Nothing
+is acknowledged in the log before the data and identities it covers are on disk.
+
+A crash inside a window leaves events that are in the log and may or may not be in a data file. Recovery
+asks the sink, which reads each affected file from its length at the last checkpoint
+(`_wal/{workload}/sink-checkpoint.json`), and appends only the events that are missing. That file only
+shortens the read: without it recovery reads the affected files from the start and reaches the same
+result. Nothing is ever truncated to a recorded length, because another writer, such as a backfill, may
+have appended to the same file.
+
+`Pipeline:CheckpointIntervalMilliseconds` sets the interval; `0` restores a flush and commit for every
+batch. Checkpoints need a sink that can answer the recovery question, which is the JSONL sink alone. A
+composite sink, for example with Parquet enabled, keeps flushing every batch. While a sink is failing,
+the consumer stops at 80,000 uncommitted events and producers see the full queue.
 
 ## Storage services
 
@@ -495,12 +545,8 @@ enum DataClassification
 The host JSONL writer and the guarded `RetentionEnforcement` maintenance task use
 `MarketDataRetentionSweep`. The writer checks configured age and then capacity every 15 seconds,
 waiting for a sweep to finish before starting another. The schedule covers age. The preview
-reports age decisions separately from the configured writer budget. No configuration period or byte limit changes. Only recognized `.jsonl`,
-`.jsonl.gz` and Parquet day (`.parquet`) partitions beneath the data root are in scope. A Parquet
-day file is identified by checking its `{symbol}_{type}[_vN]_{yyyyMMdd}` name against the JSONL
-partition the layout would write in the same directory, and covers that one day. The Parquet sink
-holds the file's writer lock shared while it rewrites a day file, and the sweep takes it
-exclusively before deleting, as for JSONL. Hourly `.parquet-part` files stay out of scope. Both paths exclude known financial
+reports age decisions separately from the configured writer budget. No configuration period or byte limit changes. Only recognized `.jsonl` and
+`.jsonl.gz` partitions beneath the data root are in scope. Both paths exclude known financial
 directories, system folders, and links. The discovery scan can omit inaccessible directories.
 A mixed historical layout can require manual review. Treat an unknown extension as outside
 the measured population, including legacy `.jsonl.gzip`.
@@ -550,7 +596,7 @@ Only `Eligible` files are deleted. Unknown is never read as absent.
   An unreadable manifest or active seal with a different naming convention or date partition
   blocks disposal. Matching IDs from partial scans remain visible. A missing register with no
   other evidence of its prior existence is indistinguishable from first use.
-- **Capacity.** `MaxTotalBytes` measures JSONL and Parquet day-file lengths plus checksum sidecars. Held files count
+- **Capacity.** `MaxTotalBytes` measures file lengths plus checksum sidecars. Held files count
   toward the limit. The writer considers the oldest eligible, unlocked files first and plans
   one batch. A busy file, changed plan or blocked dependency can leave storage over budget.
   The preview's `capacity` reports observed, protected and excess bytes plus the minimum excess

@@ -1,3 +1,5 @@
+import type { StrategyRunMonitoringFinding } from "./strategy-run-monitoring";
+
 // Read models for the strategy intervention preview (Trading) and the research comparison (Strategy).
 
 /** "observed" holds rows, "observed-empty" is a measured zero, "unavailable" is unknown and never zero. */
@@ -399,7 +401,9 @@ export type StrategyRunReviewQueueState =
   | "review-superseded"
   | "awaiting-review"
   | "review-stale"
-  | "observing";
+  | "observing"
+  | "running-attention"
+  | "running-review-due";
 
 export type StrategyRunReviewFollowUpStatus = "none" | "research-since" | "deployed-since";
 
@@ -440,6 +444,9 @@ export interface StrategyRunReviewQueueItem {
   descendantLiveRunIds: string[];
   earlierUnreviewedRunCount: number;
   followUp: StrategyRunReviewFollowUp | null;
+  /** For a run with no recorded end, the monitoring findings that ask for attention. */
+  runningFindings?: StrategyRunMonitoringFinding[] | null;
+  conditionSince?: string | null;
 }
 
 /** How every paper and live run visible to the caller was read. The other counts add up to deployedRuns. */
@@ -453,6 +460,10 @@ export interface StrategyRunReviewQueueCounts {
   observing: number;
   reviewedCurrent: number;
   earlierUnreviewed: number;
+  /** Open runs whose monitoring reading asks for attention. Absent from hosts that do not read it. */
+  runningAttention?: number;
+  /** Unreviewed runs open longer than the age limit asked for. */
+  runningReviewDue?: number;
 }
 
 /** The paper and live runs that need a reviewer, most pressing first. Reading it changes nothing. */
