@@ -338,6 +338,58 @@ public sealed class StatementReconciliationIntakeAuthorityTests : IDisposable
     }
 
     [Theory]
+    [InlineData("closed closed open", 2, "2026-08-31")]
+    [InlineData("closed gap open", 1, null)]
+    [InlineData("closed closed closed", 3, null)]
+    [InlineData("open open open", 0, "2026-06-30")]
+    public async Task FindNextOpenPeriodAsync_PassesClosedPeriodsButNeverAGap(string calendar, int passed, string? openEnd)
+    {
+        var may = new StatementAccountingScope(FundProfileId.ToString("D"), LedgerBookId, Guid.NewGuid(), new DateOnly(2026, 5, 31));
+        var periods = calendar.Split(' ')
+            .Select((state, month) => (State: state, Start: PeriodStart.AddMonths(month)))
+            .Where(static entry => entry.State != "gap")
+            .Select(static entry => Period(Guid.NewGuid(), LedgerBookId,
+                entry.State == "open" ? LedgerPeriodStatusDto.Open : LedgerPeriodStatusDto.HardClosed) with
+            {
+                StartDate = entry.Start,
+                EndDate = entry.Start.AddMonths(1).AddDays(-1)
+            })
+            .ToArray();
+        var harness = CreateHarness([Book(LedgerBookId)], periods);
+
+        var search = await harness.Authority.FindNextOpenPeriodAsync(may);
+
+        search.ClosedPeriodEnds.Should().Equal(periods.Take(passed).Select(static period => period.EndDate));
+        search.Open?.Scope.AsOfDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture).Should().Be(openEnd);
+        search.Open.Should().Be(openEnd is null ? null : new StatementAccountingPeriod(periods[passed].StartDate,
+            may with { AccountingPeriodId = periods[passed].PeriodId, AsOfDate = periods[passed].EndDate }));
+        search.AmbiguousStart.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(LedgerPeriodStatusDto.Open, LedgerPeriodStatusDto.HardClosed)]
+    [InlineData(LedgerPeriodStatusDto.HardClosed, LedgerPeriodStatusDto.Open)]
+    [InlineData(LedgerPeriodStatusDto.Open, LedgerPeriodStatusDto.Open)]
+    [InlineData(LedgerPeriodStatusDto.HardClosed, LedgerPeriodStatusDto.SoftClosed)]
+    public async Task FindNextOpenPeriodAsync_StopsWhereAMonthAndAQuarterStartTogether(LedgerPeriodStatusDto month, LedgerPeriodStatusDto quarter)
+    {
+        var may = new StatementAccountingScope(FundProfileId.ToString("D"), LedgerBookId, Guid.NewGuid(), new DateOnly(2026, 5, 31));
+        var july = new DateOnly(2026, 7, 1);
+        var harness = CreateHarness([Book(LedgerBookId)],
+        [
+            Period(Guid.NewGuid(), LedgerBookId, LedgerPeriodStatusDto.HardClosed) with { StartDate = new DateOnly(2026, 6, 1), EndDate = new DateOnly(2026, 6, 30) },
+            Period(Guid.NewGuid(), LedgerBookId, month) with { StartDate = july, EndDate = new DateOnly(2026, 7, 31) },
+            Period(Guid.NewGuid(), LedgerBookId, quarter) with { StartDate = july, EndDate = new DateOnly(2026, 9, 30) }
+        ]);
+
+        var search = await harness.Authority.FindNextOpenPeriodAsync(may);
+
+        search.Open.Should().BeNull("either period could be the next one, whether it is open or closed");
+        search.AmbiguousStart.Should().Be(july);
+        search.ClosedPeriodEnds.Should().Equal(new DateOnly(2026, 6, 30));
+    }
+
+    [Theory]
     [InlineData(StatementRunRecoveryStatus.Running)]
     [InlineData(StatementRunRecoveryStatus.Failed)]
     public async Task Unfinished_recovery_keeps_publication_retryable_until_completed(StatementRunRecoveryStatus status)
@@ -464,6 +516,21 @@ public sealed class StatementReconciliationIntakeAuthorityTests : IDisposable
             secondPrior.Lineage.Regrouping.Group.Evidence.Match.LedgerAllocations.Should().HaveCount(2);
             secondPrior.Status.Should().Be(ReconciliationBreakQueueStatus.Open);
         }
+    }
+
+    [Fact]
+    public void Run_level_tolerance_total_break_is_left_out_of_lineage_instead_of_stopping_it()
+    {
+        // The aggregate break has no statement row behind it. Lineage used to stop for the whole run on
+        // a break without a row subject, so one such break kept every other break from clearing.
+        var aggregate = new ReconciliationBreakRecord("aggregate", StatementRunId, StatementRunId,
+            $"{StatementRunId}:{StatementToleranceAbsorption.AggregateCategory}", StatementToleranceAbsorption.AggregateExceededBreakCode,
+            StatementToleranceAbsorption.AggregateCategory, 2m, 1m, true, ObservedAt, "Open");
+
+        StatementReconciliationIntakeAuthority.IsRunLevelBreak(aggregate).Should().BeTrue();
+        StatementReconciliationIntakeAuthority.IsRunLevelBreak(aggregate with
+        { BreakCode = StatementToleranceAbsorption.AggregateNotComparableBreakCode }).Should().BeTrue();
+        StatementReconciliationIntakeAuthority.IsRunLevelBreak(aggregate with { BreakCode = "TRANSACTION_UNMATCHED" }).Should().BeFalse();
     }
 
     [Fact]

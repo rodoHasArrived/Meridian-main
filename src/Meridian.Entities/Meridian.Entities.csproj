@@ -10,5 +10,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Meridian.Contracts\Meridian.Contracts.csproj" />
+    <ProjectReference Include="..\Meridian.Contracts.Workflows\Meridian.Contracts.Workflows.csproj" />
   </ItemGroup>
 </Project>
