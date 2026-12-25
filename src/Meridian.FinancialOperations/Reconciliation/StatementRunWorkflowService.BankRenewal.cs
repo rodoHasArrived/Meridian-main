@@ -75,7 +75,8 @@ public sealed partial class StatementRunWorkflowService
                     Sha256Digest.FixedEquals(verified.BankEvidenceDigest, StatementRunComparisonEvidence.BankDigest(populations)))
                     return null;
             }
-            var policy = await ResolveToleranceProfileAsync(import.ToleranceProfileId, ct).ConfigureAwait(false);
+            var policy = await ResolveToleranceProfileAsync(import.ToleranceProfileId,
+                PeriodEnd(import.StatementPeriodEnd, import.StatementDate), ct).ConfigureAwait(false);
             var comparison = bound with
             {
                 ImportId = runId,

@@ -1210,6 +1210,8 @@ public static class UiApiRoutes
     public const string ReconciliationToleranceProfileById = "/api/reconciliation/tolerance-profiles/{profileId}";
     public const string ReconciliationToleranceProfileVersion = "/api/reconciliation/tolerance-profiles/{profileId}/versions/{version:int}";
     public const string ReconciliationToleranceProfilePreview = "/api/reconciliation/tolerance-profiles/{profileId}/preview";
+    public const string ReconciliationToleranceProfileApprove = "/api/reconciliation/tolerance-profiles/{profileId}/pending/approve";
+    public const string ReconciliationToleranceProfileWithdraw = "/api/reconciliation/tolerance-profiles/{profileId}/pending/withdraw";
     public const string ReconciliationMarginControl = "/api/workstation/reconciliation/margin-control";
     public const string ReconciliationMarginCertifications = "/api/workstation/reconciliation/margin-control/certifications";
     public const string ReconciliationFinancingCosts = "/api/workstation/reconciliation/financing-costs";
