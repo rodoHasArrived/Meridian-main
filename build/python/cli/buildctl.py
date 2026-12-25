@@ -1975,7 +1975,8 @@ def cmd_regen(args: argparse.Namespace) -> int:
     if unmerged.stdout:
         print("Resolve source/prose conflicts with the generated merge recovery procedure before regeneration.", file=sys.stderr)
         return 2
-    command = [sys.executable, "build/scripts/run-maintained-generation.py"]
+    # Someone may be editing this checkout while generators run, above all from the post-merge hook.
+    command = [sys.executable, "build/scripts/run-maintained-generation.py", "--keep-unexpected"]
     if args.docs_only:
         command.append("--docs-only")
     result = _run_passthrough(command)

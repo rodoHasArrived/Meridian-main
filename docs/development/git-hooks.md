@@ -234,7 +234,8 @@ The installer also enables `.githooks/post-merge`. After a successful merge, inc
 fast-forward, it runs `python build/python/cli/buildctl.py regen --fix`. Install Python docs
 requirements and both root/dashboard npm dependencies first. It regenerates local CI outputs
 and reviewed snapshots without staging or committing anything. A failed hook prints the rerun
-command; it cannot undo a merge that has already completed. Resolve source conflicts before
+command; it cannot undo a merge that has already completed. If you edit files while it runs, it
+stops and keeps your edits; rerun `regen --fix` when you are done. Resolve source conflicts before
 running regeneration manually. Hooks apply to this clone, not GitHub's merge service.
 
 See [generated output ownership](../engineering/generated-output-delivery.md) for which files
