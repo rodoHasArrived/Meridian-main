@@ -102,7 +102,7 @@ public sealed partial class StatementLedgerReconciliationPostgresTests
         public StatementAccountingScope Scope => new(FundId.ToString("D"), Book.LedgerBookId, Period.PeriodId, PeriodEnd);
 
         public static async Task<ScenarioDatabase> CreateAsync(CancellationToken ct,
-            BankStatementScenario? scenario = null, bool bankEvidence = false)
+            BankStatementScenario? scenario = null, bool bankEvidence = false, bool entityBook = false)
         {
             var server = await PostgresTestServer.CreateAsync("MERIDIAN_REPORTING_CONNECTION_STRING", ct: ct);
             var database = new ScenarioDatabase(server, scenario ?? Bai2Scenario);
@@ -113,7 +113,7 @@ public sealed partial class StatementLedgerReconciliationPostgresTests
                 await new ReportingMigrationRunner(database.ReportingOptions).EnsureMigratedAsync(ct);
                 if (bankEvidence)
                     database.BankStore = CreateBankStore(database.AccountOptions);
-                await database.SeedScopeAsync(ct);
+                await database.SeedScopeAsync(entityBook, ct);
                 return database;
             }
             catch
@@ -123,7 +123,7 @@ public sealed partial class StatementLedgerReconciliationPostgresTests
             }
         }
 
-        private async Task SeedScopeAsync(CancellationToken ct)
+        private async Task SeedScopeAsync(bool entityBook, CancellationToken ct)
         {
             var accounts = new PostgresFundAccountService(BankStore ?? new PostgresFundAccountStore(AccountOptions));
             await accounts.CreateAccountAsync(new CreateAccountRequest(AccountId, AccountTypeDto.Bank,
@@ -134,7 +134,7 @@ public sealed partial class StatementLedgerReconciliationPostgresTests
                 .BindAsync(FundId.ToString("D"), TenantId, CompanyId, ct);
             var books = new PostgresLedgerBookService(new PostgresLedgerJournalStore(LedgerOptions));
             Book = await books.CreateBookAsync(new CreateLedgerBookRequest(FundId.ToString("D"),
-                FundId, FundStructureNodeKindDto.Fund, "Primary bank book", Scenario.Currency), ct);
+                entityBook ? EntityId : FundId, entityBook ? FundStructureNodeKindDto.Entity : FundStructureNodeKindDto.Fund, "Primary bank book", Scenario.Currency), ct);
             Period = await books.CreatePeriodAsync(new CreateLedgerPeriodRequest(Book.LedgerBookId,
                 2026, 5, "May 2026", PeriodStart, PeriodEnd)
             { CreatedBy = "controller" }, ct);

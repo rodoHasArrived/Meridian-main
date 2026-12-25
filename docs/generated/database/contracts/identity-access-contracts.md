@@ -5,7 +5,6 @@
 This is an explicit module association, not a claim that a DTO is identical to a table.
 
 Mapped physical schemas: `identity_access`.
-Catalogued objects: 53.
 
 ```mermaid
 classDiagram

@@ -3,7 +3,10 @@ using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Integrations;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Tenancy;
+using Meridian.Contracts.Workstation;
+using Meridian.PortfolioRecords.FundAccounts;
 using Meridian.Storage.FundAccounts;
+using Meridian.Ui.Shared.Services;
 using Npgsql;
 
 namespace Meridian.Benchmarks;
@@ -16,6 +19,7 @@ internal sealed class BankStatementStorageWorkload : IAsyncDisposable
 {
     private const string Tenant = "benchmark-tenant";
     private static readonly DateOnly FirstDate = new(2020, 1, 1);
+    private static readonly Guid FundId = new("5b1a6f0e-0000-4000-8000-000000000001");
 
     private readonly FundAccountStoreOptions _options;
     private readonly Random _random = new(20261224);
@@ -41,7 +45,7 @@ internal sealed class BankStatementStorageWorkload : IAsyncDisposable
     {
         await new FundAccountMigrationRunner(_options).EnsureMigratedAsync();
         using var tenant = FundScopeTenantAuthority.Enter(Tenant, "benchmark");
-        var account = new AccountSummaryDto(NextId(), AccountTypeDto.Bank, NextId(), null, null, null,
+        var account = new AccountSummaryDto(NextId(), AccountTypeDto.Bank, NextId(), FundId, null, null,
             "BENCH-BANK", "Synthetic bank account", "USD", "Synthetic Bank", true,
             new DateTimeOffset(2019, 1, 1, 0, 0, 0, TimeSpan.Zero), null, null, null, null, null);
         await Store.UpsertAccountAsync(account);
@@ -77,6 +81,57 @@ internal sealed class BankStatementStorageWorkload : IAsyncDisposable
         var date = _latest.StatementDate;
         var activity = await Store.ReadBankActivityAsync(_scope, _latest.SourceDigest, date, date, _latest.ReceiptId, CancellationToken.None);
         return activity is { Current: true } ? activity : throw new InvalidOperationException("The latest statement must be current.");
+    }
+
+    /// <summary>The account reconciliation run a broker sync or an operator starts for the latest statement date.</summary>
+    public async Task<AccountReconciliationRunDto> ReconcileLatestAsync()
+    {
+        using var tenant = FundScopeTenantAuthority.Enter(Tenant, "benchmark");
+        var run = await new PostgresFundAccountService(Store).ReconcileAccountAsync(
+            new ReconcileAccountRequest(_scope.AccountId, _latest.StatementDate, "benchmark"));
+        return run.TotalChecks > 0 ? run : throw new InvalidOperationException("The latest closing balance must be checked.");
+    }
+
+    /// <summary>The fund's bank view: latest close, latest movement and how many lines are retained.</summary>
+    public async Task<IReadOnlyList<BankAccountSnapshot>> ReadFundBankViewAsync()
+    {
+        using var tenant = FundScopeTenantAuthority.Enter(Tenant, "benchmark");
+        var view = await FundOperationsWorkspaceReadService.ReadFundBankSnapshotsAsync(new PostgresFundAccountService(Store), FundId);
+        return view is [{ CurrentBalance: not null }] ? view : throw new InvalidOperationException("The view must show one closing balance.");
+    }
+
+    /// <summary>The balance review of one account, two statements before the newest, as its endpoint builds it.</summary>
+    public async Task<BankBalanceReviewDto> ReviewBalanceAsync()
+    {
+        using var tenant = FundScopeTenantAuthority.Enter(Tenant, "benchmark");
+        var service = new PostgresFundAccountService(Store);
+        var account = await service.GetAccountAsync(_scope.AccountId) ?? throw new InvalidOperationException("The account is missing.");
+        var date = _latest.StatementDate.AddDays(-2);
+        var evidence = await service.GetBankStatementEvidenceAsync(_scope.AccountId,
+            new BankStatementEvidenceScope.Review(null, date, account.BaseCurrency));
+        return BankBalanceEvidence.Build(account, null, evidence.Lines, date);
+    }
+
+    /// <summary>The bank side of a transfer trace over the last 35 days.</summary>
+    public async Task<BankBookingSelection> SelectBookedAsync()
+    {
+        using var tenant = FundScopeTenantAuthority.Enter(Tenant, "benchmark");
+        var (from, through) = (_latest.StatementDate.AddDays(-35), _latest.StatementDate);
+        var evidence = await new PostgresFundAccountService(Store).GetBankStatementEvidenceAsync(_scope.AccountId,
+            new BankStatementEvidenceScope.Booked(from, through));
+        return BankStatementClosingBalanceAuthority.SelectBookedLines(evidence.Lines, from, through, out _)
+            ?? throw new InvalidOperationException("The statements must not conflict.");
+    }
+
+    /// <summary>The bank side of a cash-flow view over the last 30 days.</summary>
+    public async Task<IReadOnlyList<BankStatementLineDto>> SelectValuedAsync()
+    {
+        using var tenant = FundScopeTenantAuthority.Enter(Tenant, "benchmark");
+        var (from, through) = (_latest.StatementDate.AddDays(-30), _latest.StatementDate);
+        var evidence = await new PostgresFundAccountService(Store).GetBankStatementEvidenceAsync(_scope.AccountId,
+            new BankStatementEvidenceScope.Valued(from, through, through));
+        return BankStatementClosingBalanceAuthority.SelectAuthoritativeLines(evidence.Lines, "USD", from, through)
+            ?? throw new InvalidOperationException("The statements must not conflict.");
     }
 
     public (BankStatementBatchDto Batch, BankStatementLineDto[] Lines) NextStatement(DateOnly date, int lineCount)

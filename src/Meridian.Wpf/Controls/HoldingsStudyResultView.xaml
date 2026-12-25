@@ -1,0 +1,60 @@
+<UserControl x:Class="Meridian.Wpf.Controls.HoldingsStudyResultView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:behaviors="clr-namespace:Meridian.Wpf.Behaviors"
+             xmlns:scottplot="clr-namespace:ScottPlot.WPF;assembly=ScottPlot.WPF"
+             xmlns:workstation="clr-namespace:Meridian.Wpf.Workstation.Controls"
+             AutomationProperties.Name="Study result">
+    <!-- DataContext: Meridian.Wpf.ViewModels.HoldingsStudyDisplay -->
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibilityConverter" />
+    </UserControl.Resources>
+    <StackPanel>
+        <TextBlock Text="{Binding View.Summary, StringFormat='Hypothetical. {0}'}" TextWrapping="Wrap" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite" />
+        <TextBlock Text="{Binding View.Coverage}" Style="{StaticResource CardDescriptionStyle}" TextWrapping="Wrap" Margin="0,4,0,0"
+                   Visibility="{Binding HasCoverage, Converter={StaticResource BoolToVisibilityConverter}}" />
+        <TextBlock Text="{Binding View.ProposalProblem, StringFormat='The trades were not included. {0}'}" Foreground="{StaticResource WarningColorBrush}"
+                   TextWrapping="Wrap" Margin="0,8,0,0" Visibility="{Binding HasProposalProblem, Converter={StaticResource BoolToVisibilityConverter}}" />
+        <TextBlock Text="Check these before relying on the figures" FontWeight="SemiBold" Margin="0,8,0,0" Visibility="{Binding HasChecks, Converter={StaticResource BoolToVisibilityConverter}}" />
+        <ItemsControl ItemsSource="{Binding View.Checks}" Margin="0,8,0,0" Visibility="{Binding HasChecks, Converter={StaticResource BoolToVisibilityConverter}}">
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <TextBlock Text="{Binding StringFormat='• {0}'}" Foreground="{StaticResource WarningColorBrush}" TextWrapping="Wrap" />
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <TextBlock Text="{Binding View.PathTitle}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,12,0,0"
+                   Visibility="{Binding HasPath, Converter={StaticResource BoolToVisibilityConverter}}" />
+        <scottplot:WpfPlot Height="240" Margin="0,4,0,0" behaviors:PlotRenderBehavior.Request="{Binding Path}"
+                           Visibility="{Binding HasPath, Converter={StaticResource BoolToVisibilityConverter}}"
+                           AutomationProperties.Name="{Binding View.PathTitle}"
+                           AutomationProperties.HelpText="The end, the lowest point and the largest fall are in the table that follows." />
+        <ItemsControl ItemsSource="{Binding Tables}" Focusable="False">
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <StackPanel Margin="0,12,0,0">
+                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,4" />
+                        <workstation:DenseDataGridControl Table="{Binding Table}" MaxHeight="340"
+                                                          GridAutomationId="{Binding GridId}" EmptyAutomationId="{Binding EmptyId}"
+                                                          AutomationProperties.Name="{Binding Title}" />
+                        <TextBlock Text="{Binding Note}" Style="{StaticResource CardDescriptionStyle}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                   Visibility="{Binding HasNote, Converter={StaticResource BoolToVisibilityConverter}}" />
+                    </StackPanel>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Expander Header="How this is worked out, and what it leaves out" Margin="0,12,0,0"
+                  Visibility="{Binding HasNotes, Converter={StaticResource BoolToVisibilityConverter}}">
+            <StackPanel>
+                <ItemsControl ItemsSource="{Binding View.Notes}" Margin="0,8,0,0" Visibility="{Binding HasNotes, Converter={StaticResource BoolToVisibilityConverter}}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding StringFormat='• {0}'}" Style="{StaticResource CardDescriptionStyle}" TextWrapping="Wrap" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Text="{Binding View.Provenance}" Style="{StaticResource CardDescriptionStyle}" TextWrapping="Wrap" Margin="0,8,0,0" />
+            </StackPanel>
+        </Expander>
+    </StackPanel>
+</UserControl>

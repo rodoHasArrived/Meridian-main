@@ -1,8 +1,10 @@
 using System.Collections.Concurrent;
+using System.IO.Compression;
 using Meridian.Infrastructure.Contracts;
 using Meridian.Storage.Interfaces;
 using Meridian.Storage.Policies;
 using Microsoft.Extensions.Logging;
+using ZstdSharp;
 
 namespace Meridian.Storage.Services;
 
@@ -21,6 +23,7 @@ public sealed class DataQualityScoringService : IDataQualityScoringService
     private readonly ILogger<DataQualityScoringService> _logger;
     private readonly JsonlStoragePolicy _pathParser;
     private readonly ConcurrentDictionary<string, QualityAssessment> _assessments = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, (long Length, DateTime WrittenUtc, ContentScores Scores)> _contentScores = new(StringComparer.Ordinal);
 
     private static readonly string[] DataExtensions = { ".jsonl", ".jsonl.gz", ".jsonl.zst", ".parquet" };
 
@@ -54,21 +57,17 @@ public sealed class DataQualityScoringService : IDataQualityScoringService
 
         var dimensions = new Dictionary<string, double>();
 
-        // Completeness score - based on file size and event count
-        var completenessScore = await ComputeCompletenessScoreAsync(filePath, ct);
-        dimensions["completeness"] = completenessScore;
-
-        // Sequence integrity - check for gaps and out-of-order
-        var sequenceScore = await ComputeSequenceScoreAsync(filePath, ct);
-        dimensions["sequence_integrity"] = sequenceScore;
+        // What the file holds changes only when the file does; its age and source are scored every time.
+        var content = await GetContentScoresAsync(fileInfo, ct).ConfigureAwait(false);
+        dimensions["completeness"] = content.Completeness;
+        dimensions["sequence_integrity"] = content.Sequence;
 
         // Freshness score - how recent is the data
         var freshnessScore = ComputeFreshnessScore(fileInfo);
         dimensions["freshness"] = freshnessScore;
 
         // Format quality - file structure, no corruption
-        var formatScore = await ComputeFormatScoreAsync(filePath, ct);
-        dimensions["format_quality"] = formatScore;
+        dimensions["format_quality"] = content.Format;
 
         // Source reliability - from source registry if available
         var reliabilityScore = ComputeSourceReliabilityScore(source);
@@ -177,6 +176,10 @@ public sealed class DataQualityScoringService : IDataQualityScoringService
             .Where(f => DataExtensions.Any(ext => f.EndsWith(ext, StringComparison.OrdinalIgnoreCase)))
             .ToList();
 
+        // Forget files that retention or compression removed.
+        foreach (var removed in _contentScores.Keys.Except(allFiles, StringComparer.Ordinal))
+            _contentScores.TryRemove(removed, out _);
+
         foreach (var file in allFiles)
         {
             ct.ThrowIfCancellationRequested();
@@ -233,120 +236,129 @@ public sealed class DataQualityScoringService : IDataQualityScoringService
             Severity: assessment.CompositeScore < 0.5 ? InsightSeverity.Warning : InsightSeverity.Info);
     }
 
-    private async Task<double> ComputeCompletenessScoreAsync(string filePath, CancellationToken ct)
+    /// <summary>Scores that depend only on what a file holds.</summary>
+    private readonly record struct ContentScores(double Completeness, double Sequence, double Format)
     {
+        public static ContentScores Empty => new(0.0, 1.0, 0.0);
+        public static ContentScores Unreadable => new(0.0, 0.5, 0.0);
+    }
+
+    private const int ContentSampleLines = 10_000;
+    private const int FormatSampleLines = 1_000;
+
+    private async Task<ContentScores> GetContentScoresAsync(FileInfo file, CancellationToken ct)
+    {
+        if (_contentScores.TryGetValue(file.FullName, out var known) &&
+            known.Length == file.Length && known.WrittenUtc == file.LastWriteTimeUtc)
+            return known.Scores;
+
+        ContentScores scores;
         try
         {
-            var fileInfo = new FileInfo(filePath);
-            if (fileInfo.Length == 0)
-                return 0.0;
-
-            long lineCount = 0;
-            long emptyLines = 0;
-
-            await foreach (var line in File.ReadLinesAsync(filePath, ct))
-            {
-                lineCount++;
-                if (string.IsNullOrWhiteSpace(line))
-                    emptyLines++;
-                if (lineCount >= 10000)
-                    break; // Sample first 10K lines
-            }
-
-            if (lineCount == 0)
-                return 0.0;
-            return Math.Clamp(1.0 - ((double)emptyLines / lineCount), 0.0, 1.0);
+            scores = await ReadContentScoresAsync(file, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            // An unread file has no completeness score; do not report it as empty.
+            // An unread file has no score; do not report it as empty or malformed.
             throw;
         }
-        catch
+        catch (Exception ex)
         {
-            return 0.0;
+            // A read that failed is tried again next time.
+            _logger.LogWarning(ex, "Failed to read {FilePath} for quality scoring", file.FullName);
+            return ContentScores.Unreadable;
+        }
+
+        // Keep the scores only if the file did not change while it was read.
+        var after = new FileInfo(file.FullName);
+        if (after.Exists && after.Length == file.Length && after.LastWriteTimeUtc == file.LastWriteTimeUtc)
+            _contentScores[file.FullName] = (file.Length, file.LastWriteTimeUtc, scores);
+        return scores;
+    }
+
+    /// <summary>Reads the start of the file once and takes every content score from it.</summary>
+    private static async Task<ContentScores> ReadContentScoresAsync(FileInfo file, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (file.Length == 0)
+            return ContentScores.Empty;
+        if (file.Name.EndsWith(".parquet", StringComparison.OrdinalIgnoreCase))
+            return new ContentScores(1.0, 1.0, 1.0); // Not line-oriented; a written Parquet file is well-formed
+
+        await using var stored = new FileStream(
+            file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 64 * 1024, FileOptions.Asynchronous);
+        await using var decompressed = OpenDecompressed(file.Name, stored);
+        using var reader = new StreamReader(decompressed ?? stored);
+
+        long lines = 0, blankLines = 0, records = 0, malformed = 0, sequenceErrors = 0, lastSequence = -1;
+        while (records < ContentSampleLines && await reader.ReadLineAsync(ct).ConfigureAwait(false) is { } line)
+        {
+            var blank = string.IsNullOrWhiteSpace(line);
+            if (lines < ContentSampleLines)
+            {
+                lines++;
+                if (blank)
+                    blankLines++;
+            }
+
+            if (blank)
+                continue;
+            records++;
+            if (records <= FormatSampleLines && !IsJson(line))
+                malformed++;
+            if (TryReadSequence(line, out var sequence))
+            {
+                // Going back and leaving a gap both count once.
+                if (lastSequence >= 0 && (sequence < lastSequence || sequence > lastSequence + 1))
+                    sequenceErrors++;
+                lastSequence = sequence;
+            }
+        }
+
+        if (lines == 0)
+            return ContentScores.Empty;
+        var sampled = Math.Min(records, FormatSampleLines);
+        return new ContentScores(
+            Math.Clamp(1.0 - ((double)blankLines / lines), 0.0, 1.0),
+            records == 0 ? 1.0 : Math.Clamp(1.0 - ((double)sequenceErrors / records * 10), 0.0, 1.0),
+            sampled == 0 ? 0.0 : (double)(sampled - malformed) / sampled);
+    }
+
+    private static Stream? OpenDecompressed(string name, Stream stored) => Path.GetExtension(name).ToLowerInvariant() switch
+    {
+        ".gz" => new GZipStream(stored, CompressionMode.Decompress),
+        ".zst" => new DecompressionStream(stored),
+        _ => null
+    };
+
+    private static bool IsJson(string line)
+    {
+        try
+        {
+            using var parsed = System.Text.Json.JsonDocument.Parse(line);
+            return true;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return false;
         }
     }
 
-    private async Task<double> ComputeSequenceScoreAsync(string filePath, CancellationToken ct)
+    private static bool TryReadSequence(string line, out long sequence)
     {
-        try
-        {
-            long lastSequence = -1;
-            long gaps = 0;
-            long outOfOrder = 0;
-            long total = 0;
+        const string Property = "\"sequence\":";
+        sequence = 0;
+        var start = line.IndexOf(Property, StringComparison.OrdinalIgnoreCase);
+        if (start < 0)
+            return false;
 
-            await foreach (var line in File.ReadLinesAsync(filePath, ct))
-            {
-                if (string.IsNullOrWhiteSpace(line))
-                    continue;
-                total++;
-
-                // Try to extract sequence from JSON
-                try
-                {
-                    var seqStart = line.IndexOf("\"Sequence\":", StringComparison.OrdinalIgnoreCase);
-                    if (seqStart < 0)
-                        seqStart = line.IndexOf("\"sequence\":", StringComparison.OrdinalIgnoreCase);
-                    if (seqStart >= 0)
-                    {
-                        var numStart = seqStart + 11;
-                        while (numStart < line.Length && !char.IsDigit(line[numStart]) && line[numStart] != '-')
-                            numStart++;
-
-                        var numEnd = numStart;
-                        while (numEnd < line.Length && (char.IsDigit(line[numEnd]) || line[numEnd] == '-'))
-                            numEnd++;
-
-                        if (long.TryParse(line.AsSpan(numStart, numEnd - numStart), out var seq))
-                        {
-                            if (lastSequence >= 0)
-                            {
-                                if (seq < lastSequence)
-                                    outOfOrder++;
-                                else if (seq > lastSequence + 1)
-                                    gaps++;
-                            }
-                            lastSequence = seq;
-                        }
-                    }
-                }
-                catch (FormatException ex)
-                {
-                    _logger.LogWarning(
-                        ex,
-                        "Skipping unparseable line while computing sequence integrity for file {FilePath}. Line: {Line}",
-                        filePath,
-                        line);
-                }
-                catch (System.Text.Json.JsonException ex)
-                {
-                    _logger.LogWarning(
-                        ex,
-                        "Skipping malformed JSON line while computing sequence integrity for file {FilePath}. Line: {Line}",
-                        filePath,
-                        line);
-                }
-
-                if (total >= 10000)
-                    break;
-            }
-
-            if (total == 0)
-                return 1.0;
-            var errorRate = (double)(gaps + outOfOrder) / total;
-            return Math.Clamp(1.0 - (errorRate * 10), 0.0, 1.0);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            // An unread file has no sequence score.
-            throw;
-        }
-        catch
-        {
-            return 0.5; // Unknown quality
-        }
+        start += Property.Length;
+        while (start < line.Length && !char.IsDigit(line[start]) && line[start] != '-')
+            start++;
+        var end = start;
+        while (end < line.Length && (char.IsDigit(line[end]) || line[end] == '-'))
+            end++;
+        return long.TryParse(line.AsSpan(start, end - start), out sequence);
     }
 
     private static double ComputeFreshnessScore(FileInfo fileInfo)
@@ -365,48 +377,6 @@ public sealed class DataQualityScoringService : IDataQualityScoringService
         if (age.TotalDays < 365)
             return 0.6;
         return 0.5;
-    }
-
-    private async Task<double> ComputeFormatScoreAsync(string filePath, CancellationToken ct)
-    {
-        try
-        {
-            if (filePath.EndsWith(".parquet", StringComparison.OrdinalIgnoreCase))
-                return 1.0; // Parquet is always well-formed
-
-            int validLines = 0;
-            int invalidLines = 0;
-
-            await foreach (var line in File.ReadLinesAsync(filePath, ct))
-            {
-                if (string.IsNullOrWhiteSpace(line))
-                    continue;
-                try
-                {
-                    using var parsed = System.Text.Json.JsonDocument.Parse(line);
-                    validLines++;
-                }
-                catch
-                {
-                    invalidLines++;
-                }
-
-                if (validLines + invalidLines >= 1000)
-                    break;
-            }
-
-            var total = validLines + invalidLines;
-            return total > 0 ? (double)validLines / total : 0.0;
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            // An unread file has no format score; do not report it as malformed.
-            throw;
-        }
-        catch
-        {
-            return 0.0;
-        }
     }
 
     private double ComputeSourceReliabilityScore(string source)

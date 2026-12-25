@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Meridian.Application.FixedIncome;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.FixedIncome;
 using Meridian.Identity.Auth;
@@ -64,6 +65,19 @@ public static class BondWorkflowEndpoints
             }).ConfigureAwait(false))
             .RequireAnyPermission(UserPermission.ModifySecurityMaster)
             .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy).WithName("ImportBondMarketObservations");
+        read.MapPost(UiApiRoutes.ReferenceDataBondMarketObservationsCsv, async Task<IResult> (HttpContext context) =>
+            await ExecuteAsync(async () =>
+            {
+                if (!EndpointAuthorization.TryResolveActor(context, out var actor))
+                    return EndpointHelpers.Forbidden();
+                var request = await BodyAsync<BondMarketCsvImportRequest>(context).ConfigureAwait(false);
+                var tenant = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+                // Row problems are in the result, not an error status: a refused file is an answer, and nothing was stored.
+                return Results.Json(await context.RequestServices.GetRequiredService<BondMarketCsvImportService>()
+                    .ImportAsync(tenant.TenantId!, actor, request, context.RequestAborted).ConfigureAwait(false), Json);
+            }).ConfigureAwait(false))
+            .RequireAnyPermission(UserPermission.ModifySecurityMaster)
+            .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy).WithName("ImportBondMarketObservationsCsv");
         read.MapGet(UiApiRoutes.ReferenceDataBondConnectionReadiness, async (HttpContext context, string? accountId, Guid? securityId) =>
             await ExecuteAsync(async () => Results.Json(await context.RequestServices
                 .GetRequiredService<BondWorkflowConnectionReadinessService>().GetAsync(

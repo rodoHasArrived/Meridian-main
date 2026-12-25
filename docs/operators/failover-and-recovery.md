@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-14
+**Reviewed:** 2026-12-24
 
 This page is the canonical operator guide for Meridian recovery posture and failover response.
 
@@ -77,8 +77,8 @@ preflight above) writes no receipt. Every mode also needs a commit identity: wit
 
 Restore and drill target checks (the last four rows below) run first, before any backup, archive
 verification, PostgreSQL call or file-system change; a refused run leaves only its failed receipt.
-The other checks run when their step starts, so a fresh drill can still publish a backup and apply
-retention before a later step fails. Verify the source and both targets before starting a drill.
+The other checks run when their step starts, so a fresh drill can still publish a backup before a
+later step fails. Verify the source and both targets before starting a drill.
 
 | Refusal | Why |
 | --- | --- |
@@ -114,7 +114,10 @@ pwsh ./build/scripts/recovery/invoke-production-recovery.ps1 `
 The script does not quiesce anything itself: it dumps the database and zips the data root as they
 are when it runs. Stopping or draining writers first is the operator's step above.
 
-Retention runs only after the new backup is published. It deletes every `backup-*` directory
+In Backup mode, retention runs once the new backup is published. A fresh drill, including the nightly
+check, runs it only after that backup has been restored and verified, and marks the backup with
+`restore-verified.json`. In every mode, the backup most recently marked this way is kept however old it
+is, so failing checks never delete the last backup known to restore. It deletes every `backup-*` directory
 under `BackupRoot` whose last-write time is older than `-RetentionDays` (default 35), so do not
 keep backups you need for longer in the same `BackupRoot`.
 
@@ -123,6 +126,13 @@ copy a staging directory whose name starts with `.backup-`. The optional recover
 is retained in the manifest; archive hashing does not infer the latest recoverable committed work.
 Omitting the assertion or its evidence still permits an archive backup but leaves recovery objectives
 unproven.
+
+Each backup also stores an encrypted fingerprint of the database, read from the same PostgreSQL
+snapshot as the dump: a row count and content hash for every table, sequence positions, and the
+definition of every constraint, index, trigger, rule, function, view, enum, domain and row policy. The script opens one
+`psql` session for this and holds the snapshot until the dump and fingerprint are complete. It needs
+a direct connection: a transaction-pooling proxy cannot hold a snapshot. `-SkipDatabaseFingerprint`
+takes a backup without one, but restores of that backup cannot prove the database is complete.
 
 ## Clean Restore
 
@@ -144,8 +154,28 @@ before every restore or drill.
 > Before 2026-12-14 an omitted target silently fell back to the source in this way.
 
 The target database must already exist; the script does not create it. After `pg_restore`, the
-script's only database check is `SELECT 1`. The business checks after the example below are the
-operator's job. The data root is extracted (and any non-empty prior root quarantined) before
+script recomputes the backup's database fingerprint on the target and compares the two. A missing or
+changed item of any kind listed under [Backup](#backup) fails the restore, and the error names the
+first 20, with row counts where they differ. The receipt's `databaseVerification` records the outcome:
+
+| `status` | Meaning |
+| --- | --- |
+| `verified` | Every item in the fingerprint is present and matches. |
+| `failed` | Something is missing or different; see `error`. Do not start a host on this database. |
+| `not-recorded` | The backup has no fingerprint (taken before 2026-12-24, or with `-SkipDatabaseFingerprint`), so nothing was compared. |
+| `not-run` | The run was a backup, or stopped before this check. |
+
+Objects that exist only in the target fail a drill, because a drill target must be clean. A real
+restore only warns and counts them in `unexpectedObjects`. When the target runs another PostgreSQL
+major version, schema definitions are checked for presence only (`definitionsCompared: false`).
+Roles, ownership, grants and server settings are not part of the backup, so nothing compares them.
+Materialized view contents and extended statistics are not compared either. PostgreSQL rewrites brackets
+and casts in some definitions when it restores them, so a change to only those is not detected.
+
+Supply `-MeridianPath` (the installed `Meridian` executable or `Meridian.dll`) to also verify the
+[ledger audit chain](../reference/cli-reference.md#reference-data-statements-ledger-and-runbooks) on
+the restored database; the receipt records it as `ledgerAudit`. The business checks after the example
+below remain the operator's job. The data root is extracted (and any non-empty prior root quarantined) before
 `pg_restore` runs, and there is no automatic rollback: if `pg_restore` fails, the target data root
 holds the restored files while the database may be partly restored. Retry into a fresh target
 rather than reusing it. Verifying an archive decrypts the dump and the data-root ZIP into a
@@ -176,6 +206,93 @@ databases needs one backup per database, and this script does not coordinate the
 After restore, start the host against the recovery database/root and verify `/startupz`, audit-chain
 integrity, ledger totals, open reconciliation cases, report-pack hashes, strategy/promotion lineage,
 and the operator inbox before approving traffic.
+
+## Nightly Restore Check
+
+`build/scripts/recovery/invoke-nightly-restore-check.ps1` proves every night that the newest backup can
+actually be restored. Each run takes a backup, restores it into a throwaway database and directory,
+compares the copy with its source as described above, checks the ledger audit chain when
+`-MeridianPath` is given, and then removes the copy.
+
+The host can stay running. The database dump is consistent, but the data root is copied while files
+are open (`-AllowLiveDataRoot`), so its files may not agree with each other or with the database; the
+receipt records `dataRootCapturedLive: true`. Linked folders are followed, and a link
+whose target is unavailable fails the backup. An empty mount point cannot be told from an empty folder. Schedule it for a quiet hour: on Windows, a host
+operation that needs a file exclusively can fail while that file is being copied. For a backup you
+intend to recover from as one consistent unit, still use the quiesced [Backup](#backup) procedure.
+
+```powershell
+pwsh ./build/scripts/recovery/invoke-nightly-restore-check.ps1 `
+  -BackupRoot 'E:\MeridianBackups' `
+  -WorkRoot 'D:\MeridianRecovery\nightly' `
+  -MeridianPath 'C:\path\to\Meridian.exe'
+```
+
+The connection string, data root and encryption key come from `MERIDIAN_LEDGER_CONNECTION_STRING`,
+`MDC_DATA_ROOT` and `MDC_RECOVERY_ENCRYPTION_KEY_BASE64` unless passed. The PostgreSQL login needs
+`CREATEDB`. `WorkRoot` needs room for a full copy of the data root and the database server needs room
+for a second copy of the database. While the check runs, that copy is not encrypted, so keep both on
+protected disks. To keep the load off the live server, pass `-RestoreServerConnectionString`. The
+throwaway database is named `meridian_restore_check_<UTC stamp>`; the script only ever drops names of
+that form. The next run also removes copies, staging and decryption directories more than a day old that an
+interrupted run left behind.
+
+Schedule it on Windows with an account that can read those three values:
+
+```powershell
+$script = 'C:\path\to\Meridian\build\scripts\recovery\invoke-nightly-restore-check.ps1'
+$action = New-ScheduledTaskAction -Execute 'pwsh.exe' -Argument "-NoProfile -File `"$script`" -BackupRoot E:\MeridianBackups -WorkRoot D:\MeridianRecovery\nightly -SourceCommit <installed commit>"
+$trigger = New-ScheduledTaskTrigger -Daily -At 2am
+$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 6)
+Register-ScheduledTask -TaskName 'Meridian nightly restore check' -Action $action -Trigger $trigger -Settings $settings
+```
+
+On Linux, run the same `pwsh` command from cron. `-SourceCommit` is needed only when the script does
+not run from a git checkout.
+
+Every run rewrites `<BackupRoot>/restore-check-status.json` and exits non-zero on failure:
+
+| Field | Meaning |
+| --- | --- |
+| `status`, `error` | `passed`, or `failed` with every reason. |
+| `lastPassedAtUtc` | The last time a backup was proven restorable. Older than about a day means the check is failing or not running. |
+| `consecutiveFailures` | Failed runs since the last pass. |
+| `databaseVerification`, `ledgerAudit` | Results from the run's receipt. `ledgerAudit` is `not-run` without `-MeridianPath`, so a pass then says nothing about ledger tampering. |
+| `comparedWithSource` | Always `database`. Restored data files are covered by the archive's checksums, not compared with the live folder. |
+| `continuousArchiving` | `verified`, `failed`, or `not-required` without `-RequireContinuousArchiving`. |
+| `receiptPath` | The run's full recovery receipt. |
+
+Meridian does not alert on this file yet. Until it does, watch `lastPassedAtUtc` or the task's last
+result yourself. A passing check proves the backup is complete and restorable. It does not prove a
+recovery objective, which still needs the reconciliation and operator acceptance described next.
+
+## Continuous Archiving Before Go-Live
+
+A nightly backup alone can lose a day of work. Before Meridian handles live money, PostgreSQL must
+also archive its write-ahead log (WAL) continuously to storage on another machine. Losing the server
+then loses at most about five minutes of committed database work. This is release blocker `PRD-021`
+and is **not yet set up**. It is met when all of these hold on the production host:
+
+1. `archive_mode` is `on`, `archive_timeout` is between 1 and 300 seconds, and `archive_command` (or
+   `archive_library`) copies each segment off-host, never overwrites an existing segment, and returns
+   success only after the copy is durable.
+2. Regular physical base backups (`pg_basebackup` or an equivalent tool) are kept with the WAL that
+   follows them. The logical dumps made by the recovery script cannot be rolled forward with WAL.
+   Both contain readable financial data, so encrypt them like the other backups.
+3. The nightly check runs with `-RequireContinuousArchiving` and passes. It fails when archiving is
+   off, when `archive_timeout` is too long, or when PostgreSQL does not archive a segment finished
+   during the check within `-MaximumArchiveTimeoutSeconds` (default 300). The login needs permission
+   to run `pg_switch_wal()`. It reads PostgreSQL's own report; it cannot tell whether the destination
+   is really off-host.
+4. One point-in-time recovery into a clean server, to a chosen minute between two base backups, has
+   been drilled and its evidence retained.
+
+Point-in-time recovery covers only the database. The data root is still restored from the most recent
+recovery-unit backup, so after a point-in-time recovery reconcile the two before approving traffic: the
+database can be newer than the files. A managed PostgreSQL service with point-in-time recovery meets
+items 1 and 2 when its documented recovery point is five minutes or less; ADR-019's supported
+topology uses a local server. See PostgreSQL's
+[Continuous Archiving and Point-in-Time Recovery](https://www.postgresql.org/docs/current/continuous-archiving.html).
 
 ## Recovery Drill And Objectives
 

@@ -217,9 +217,13 @@ every merge against every parent (`-m`) did not finish inside the job's timeout
 (cicd-optimization-005); the commit-scanner events get 60 minutes.
 
 `verify-browser` sets `MERIDIAN_CI_BROWSER_SHARD=1/1`, runs install, UI contract generation,
-lint, the strict typecheck, the test files (`run-vitest-stable.mjs`), the production bundle and
-its validation, then `merge-vitest-shards.mjs --expected-shards 1`, which rejects the run unless
-every dashboard test file in the checkout ran exactly once with no failure. It publishes
+then the production bundle (`npm run build`, which includes the governance scan and a typecheck),
+lint and the strict typecheck together, then the test files (`run-vitest-stable.mjs`), the bundle
+validation and `merge-vitest-shards.mjs --expected-shards 1`, which rejects the run unless
+every dashboard test file in the checkout ran exactly once with no failure. If any of the three
+static checks fails, all three still report and the tests do not start.
+`MERIDIAN_CI_OVERLAP_STATIC=1` makes the three overlap; local runs do them one at a time, build
+first. It publishes
 `meridian-ci-browser-<run>-<attempt>`, with results once under `test-results/browser/` and only the
 lane's own summary under `browser-shards/`. `vitest-files.mjs` is the single definition of the
 test-file roster for both the runner and the verdict. No change classification may skip it.

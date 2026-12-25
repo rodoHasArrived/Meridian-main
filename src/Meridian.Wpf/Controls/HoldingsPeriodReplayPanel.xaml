@@ -1,0 +1,123 @@
+<UserControl x:Class="Meridian.Wpf.Controls.HoldingsPeriodReplayPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:Meridian.Wpf.Controls"
+             AutomationProperties.Name="Replay a past period">
+    <!-- DataContext: Meridian.Wpf.ViewModels.HoldingsPeriodReplayViewModel -->
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibilityConverter" />
+    </UserControl.Resources>
+    <Border Style="{StaticResource CardStyle}" AutomationProperties.AutomationId="HoldingsReplayPanel">
+        <StackPanel>
+            <TextBlock Text="Replay a past period" Style="{StaticResource CardHeaderStyle}" Margin="0,0,0,4" />
+            <TextBlock Text="See what your current holdings, options included, would do if a past period happened again: how low they would go, where they would end, and which stretch of stored history would have cost them the most. Nothing is ordered, and a result is saved only if you keep it."
+                       Style="{StaticResource CardDescriptionStyle}" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding ScopeText}" Style="{StaticResource CardDescriptionStyle}" TextWrapping="Wrap" Margin="0,4,0,12"
+                       AutomationProperties.AutomationId="HoldingsReplayScope" />
+            <WrapPanel>
+                <StackPanel Width="230" Margin="0,0,16,12">
+                    <TextBlock x:Name="HoldingsReplayPeriodLabel" Text="Period" Style="{StaticResource FormLabelStyle}" />
+                    <ComboBox ItemsSource="{Binding PeriodChoices}" SelectedValuePath="Value" DisplayMemberPath="Label"
+                              SelectedValue="{Binding Period, Mode=TwoWay}" Style="{StaticResource FormComboBoxStyle}"
+                              AutomationProperties.LabeledBy="{Binding ElementName=HoldingsReplayPeriodLabel}" AutomationProperties.AutomationId="HoldingsReplayPeriod" />
+                </StackPanel>
+                <StackPanel Width="230" Margin="0,0,16,12" Visibility="{Binding IsSearching, Converter={StaticResource BoolToVisibilityConverter}}">
+                    <TextBlock x:Name="HoldingsReplayStretchLabel" Text="Length of the stretch" Style="{StaticResource FormLabelStyle}" />
+                    <ComboBox ItemsSource="{Binding StretchChoices}" SelectedValuePath="Value" DisplayMemberPath="Label"
+                              SelectedValue="{Binding Stretch, Mode=TwoWay}" Style="{StaticResource FormComboBoxStyle}"
+                              AutomationProperties.LabeledBy="{Binding ElementName=HoldingsReplayStretchLabel}" AutomationProperties.AutomationId="HoldingsReplayStretch" />
+                </StackPanel>
+                <StackPanel Width="230" Margin="0,0,16,12" Visibility="{Binding IsSearching, Converter={StaticResource BoolToVisibilityConverter}}">
+                    <TextBlock x:Name="HoldingsReplaySearchLabel" Text="Past days to look through" Style="{StaticResource FormLabelStyle}" />
+                    <ComboBox ItemsSource="{Binding SearchChoices}" SelectedValuePath="Value" DisplayMemberPath="Label"
+                              SelectedValue="{Binding Search, Mode=TwoWay}" Style="{StaticResource FormComboBoxStyle}"
+                              AutomationProperties.LabeledBy="{Binding ElementName=HoldingsReplaySearchLabel}" AutomationProperties.AutomationId="HoldingsReplaySearch" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Visibility="{Binding HasDates, Converter={StaticResource BoolToVisibilityConverter}}">
+                <StackPanel Width="230" Margin="0,0,16,12">
+                    <TextBlock x:Name="HoldingsReplayFromLabel" Text="First date (year-month-day)" Style="{StaticResource FormLabelStyle}" TextWrapping="Wrap" />
+                    <TextBox Text="{Binding From, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormTextBoxStyle}"
+                             AutomationProperties.LabeledBy="{Binding ElementName=HoldingsReplayFromLabel}" AutomationProperties.AutomationId="HoldingsReplayFrom" />
+                </StackPanel>
+                <StackPanel Width="230" Margin="0,0,16,12">
+                    <TextBlock x:Name="HoldingsReplayToLabel" Text="Last date (year-month-day)" Style="{StaticResource FormLabelStyle}" TextWrapping="Wrap" />
+                    <TextBox Text="{Binding To, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormTextBoxStyle}"
+                             AutomationProperties.LabeledBy="{Binding ElementName=HoldingsReplayToLabel}" AutomationProperties.AutomationId="HoldingsReplayTo" />
+                </StackPanel>
+                </StackPanel>
+                <StackPanel Width="230" Margin="0,0,16,12">
+                    <TextBlock x:Name="HoldingsReplayPriceBasisLabel" Text="Closing prices" Style="{StaticResource FormLabelStyle}" />
+                    <ComboBox ItemsSource="{Binding PriceBasisChoices}" SelectedValuePath="Value" DisplayMemberPath="Label"
+                              SelectedValue="{Binding PriceBasis, Mode=TwoWay}" Style="{StaticResource FormComboBoxStyle}"
+                              AutomationProperties.LabeledBy="{Binding ElementName=HoldingsReplayPriceBasisLabel}" AutomationProperties.AutomationId="HoldingsReplayPriceBasis" />
+                </StackPanel>
+                <StackPanel Width="230" Margin="0,0,16,12" Visibility="{Binding HasSourceChoice, Converter={StaticResource BoolToVisibilityConverter}}">
+                    <TextBlock x:Name="HoldingsReplaySourceLabel" Text="Provider, where several are stored" Style="{StaticResource FormLabelStyle}" />
+                    <ComboBox ItemsSource="{Binding Sources}" SelectedItem="{Binding BarSource, Mode=TwoWay}" Style="{StaticResource FormComboBoxStyle}"
+                              AutomationProperties.LabeledBy="{Binding ElementName=HoldingsReplaySourceLabel}" AutomationProperties.AutomationId="HoldingsReplaySource" />
+                </StackPanel>
+                <StackPanel Width="230" Margin="0,0,16,12">
+                    <TextBlock x:Name="HoldingsReplayVolatilityLabel" Text="Option volatility change (points)" Style="{StaticResource FormLabelStyle}" TextWrapping="Wrap" />
+                    <TextBox Text="{Binding Volatility, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormTextBoxStyle}"
+                             AutomationProperties.LabeledBy="{Binding ElementName=HoldingsReplayVolatilityLabel}" AutomationProperties.AutomationId="HoldingsReplayVolatility" />
+                </StackPanel>
+                <StackPanel Width="230" Margin="0,0,16,12">
+                    <TextBlock x:Name="HoldingsReplayOptionRateLabel" Text="Interest rate for options now (%)" Style="{StaticResource FormLabelStyle}" TextWrapping="Wrap" />
+                    <TextBox Text="{Binding OptionRate, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormTextBoxStyle}"
+                             AutomationProperties.LabeledBy="{Binding ElementName=HoldingsReplayOptionRateLabel}" AutomationProperties.AutomationId="HoldingsReplayOptionRate" />
+                </StackPanel>
+                <StackPanel Width="230" Margin="0,0,16,12">
+                    <TextBlock x:Name="HoldingsReplayDividendYieldLabel" Text="Dividend yield for options (%)" Style="{StaticResource FormLabelStyle}" TextWrapping="Wrap" />
+                    <TextBox Text="{Binding DividendYield, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormTextBoxStyle}"
+                             AutomationProperties.LabeledBy="{Binding ElementName=HoldingsReplayDividendYieldLabel}" AutomationProperties.AutomationId="HoldingsReplayDividendYield" />
+                </StackPanel>
+                <StackPanel Width="560" Margin="0,0,16,12">
+                    <TextBlock x:Name="HoldingsReplayStandInsLabel" Text="Stand-ins for missing history (optional): symbol, then the one it moves like. Example: ABNB QQQ, SPX SPY" Style="{StaticResource FormLabelStyle}" TextWrapping="Wrap" />
+                    <TextBox Text="{Binding StandIns, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormTextBoxStyle}"
+                             AutomationProperties.LabeledBy="{Binding ElementName=HoldingsReplayStandInsLabel}" AutomationProperties.AutomationId="HoldingsReplayStandIns" />
+                </StackPanel>
+                <StackPanel Width="560" Margin="0,0,16,12">
+                    <TextBlock x:Name="HoldingsReplayTradesLabel" Text="Trades to try (optional): symbol and quantity, minus to sell. Example: AAPL -50, SPY270618P00500000 2" Style="{StaticResource FormLabelStyle}" TextWrapping="Wrap" />
+                    <TextBox Text="{Binding Trades, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormTextBoxStyle}"
+                             AutomationProperties.LabeledBy="{Binding ElementName=HoldingsReplayTradesLabel}" AutomationProperties.AutomationId="HoldingsReplayTrades" />
+                </StackPanel>
+            </WrapPanel>
+            <TextBlock Text="These dates are the S&amp;P 500's closing high and the low that followed. Your holdings may have turned on other days."
+                       Style="{StaticResource CardDescriptionStyle}" TextWrapping="Wrap" Margin="0,0,0,12" Visibility="{Binding IsKnownPeriod, Converter={StaticResource BoolToVisibilityConverter}}" />
+            <Button Content="{Binding RunButtonText}" Command="{Binding RunCommand}" Style="{StaticResource PrimaryButtonStyle}"
+                    HorizontalAlignment="Left" AutomationProperties.AutomationId="HoldingsReplayRunButton" />
+            <TextBlock Text="The figures below are from the previous inputs." Style="{StaticResource CardDescriptionStyle}" Margin="0,8,0,0"
+                       Visibility="{Binding IsEdited, Converter={StaticResource BoolToVisibilityConverter}}" AutomationProperties.LiveSetting="Polite" />
+            <ItemsControl ItemsSource="{Binding Problems}" Margin="0,8,0,0" Visibility="{Binding HasProblems, Converter={StaticResource BoolToVisibilityConverter}}"
+                          AutomationProperties.AutomationId="HoldingsReplayProblems" AutomationProperties.LiveSetting="Assertive">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding StringFormat='• {0}'}" Foreground="{StaticResource ErrorColorBrush}" TextWrapping="Wrap" />
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Text="{Binding Error}" Foreground="{StaticResource ErrorColorBrush}" TextWrapping="Wrap" Margin="0,8,0,0"
+                       Visibility="{Binding HasError, Converter={StaticResource BoolToVisibilityConverter}}"
+                       AutomationProperties.LiveSetting="Assertive" AutomationProperties.AutomationId="HoldingsReplayError" />
+            <StackPanel Margin="0,16,0,0" Visibility="{Binding HasResult, Converter={StaticResource BoolToVisibilityConverter}}" AutomationProperties.AutomationId="HoldingsReplayResult">
+                <ItemsControl ItemsSource="{Binding OtherStretches}" Margin="0,0,0,8" Focusable="False" Visibility="{Binding HasOtherStretches, Converter={StaticResource BoolToVisibilityConverter}}"
+                              AutomationProperties.AutomationId="HoldingsReplayOtherStretches">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Button Content="{Binding Label}" CommandParameter="{Binding}" Margin="0,0,8,8" Style="{StaticResource SecondaryButtonStyle}"
+                                    Command="{Binding DataContext.ReplayStretchCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <controls:HoldingsStudyResultView DataContext="{Binding Result}" />
+            </StackPanel>
+            <Separator Margin="0,16" />
+            <controls:KeptHoldingsStudiesPanel DataContext="{Binding Kept}" />
+        </StackPanel>
+    </Border>
+</UserControl>

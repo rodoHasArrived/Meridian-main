@@ -1,0 +1,86 @@
+<UserControl x:Class="Meridian.Wpf.Controls.HoldingsScenarioPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:Meridian.Wpf.Controls"
+             AutomationProperties.Name="What if the market moves">
+    <!-- DataContext: Meridian.Wpf.ViewModels.HoldingsScenarioViewModel -->
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibilityConverter" />
+    </UserControl.Resources>
+    <Border Style="{StaticResource CardStyle}" AutomationProperties.AutomationId="HoldingsScenarioPanel">
+        <StackPanel>
+            <TextBlock Text="What if the market moves" Style="{StaticResource CardHeaderStyle}" Margin="0,0,0,4" />
+            <TextBlock Text="See what your current holdings, options included, would gain or lose if prices, volatility or interest rates changed, what fall would reach a loss you choose, and how a trade or hedge would change it. Nothing is ordered, and a result is saved only if you keep it."
+                       Style="{StaticResource CardDescriptionStyle}" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding ScopeText}" Style="{StaticResource CardDescriptionStyle}" TextWrapping="Wrap" Margin="0,4,0,12"
+                       AutomationProperties.AutomationId="HoldingsScenarioScope" />
+            <WrapPanel>
+                <StackPanel Width="230" Margin="0,0,16,12">
+                    <TextBlock x:Name="HoldingsScenarioPriceLabel" Text="Price change (%)" Style="{StaticResource FormLabelStyle}" TextWrapping="Wrap" />
+                    <TextBox Text="{Binding Price, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormTextBoxStyle}"
+                             AutomationProperties.LabeledBy="{Binding ElementName=HoldingsScenarioPriceLabel}" AutomationProperties.AutomationId="HoldingsScenarioPrice" />
+                </StackPanel>
+                <StackPanel Width="230" Margin="0,0,16,12">
+                    <TextBlock x:Name="HoldingsScenarioVolatilityLabel" Text="Option volatility change (points)" Style="{StaticResource FormLabelStyle}" TextWrapping="Wrap" />
+                    <TextBox Text="{Binding Volatility, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormTextBoxStyle}"
+                             AutomationProperties.LabeledBy="{Binding ElementName=HoldingsScenarioVolatilityLabel}" AutomationProperties.AutomationId="HoldingsScenarioVolatility" />
+                </StackPanel>
+                <StackPanel Width="230" Margin="0,0,16,12">
+                    <TextBlock x:Name="HoldingsScenarioDaysLabel" Text="Days that pass" Style="{StaticResource FormLabelStyle}" TextWrapping="Wrap" />
+                    <TextBox Text="{Binding Days, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormTextBoxStyle}"
+                             AutomationProperties.LabeledBy="{Binding ElementName=HoldingsScenarioDaysLabel}" AutomationProperties.AutomationId="HoldingsScenarioDays" />
+                </StackPanel>
+                <StackPanel Width="230" Margin="0,0,16,12">
+                    <TextBlock x:Name="HoldingsScenarioRateLabel" Text="Interest rate change (basis points)" Style="{StaticResource FormLabelStyle}" TextWrapping="Wrap" />
+                    <TextBox Text="{Binding Rate, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormTextBoxStyle}"
+                             AutomationProperties.LabeledBy="{Binding ElementName=HoldingsScenarioRateLabel}" AutomationProperties.AutomationId="HoldingsScenarioRate" />
+                </StackPanel>
+                <StackPanel Width="230" Margin="0,0,16,12">
+                    <TextBlock x:Name="HoldingsScenarioOptionRateLabel" Text="Interest rate for options now (%)" Style="{StaticResource FormLabelStyle}" TextWrapping="Wrap" />
+                    <TextBox Text="{Binding OptionRate, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormTextBoxStyle}"
+                             AutomationProperties.LabeledBy="{Binding ElementName=HoldingsScenarioOptionRateLabel}" AutomationProperties.AutomationId="HoldingsScenarioOptionRate" />
+                </StackPanel>
+                <StackPanel Width="230" Margin="0,0,16,12">
+                    <TextBlock x:Name="HoldingsScenarioDividendYieldLabel" Text="Dividend yield for options (%)" Style="{StaticResource FormLabelStyle}" TextWrapping="Wrap" />
+                    <TextBox Text="{Binding DividendYield, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormTextBoxStyle}"
+                             AutomationProperties.LabeledBy="{Binding ElementName=HoldingsScenarioDividendYieldLabel}" AutomationProperties.AutomationId="HoldingsScenarioDividendYield" />
+                </StackPanel>
+                <StackPanel Width="270" Margin="0,0,16,12">
+                    <TextBlock x:Name="HoldingsScenarioLossLimitLabel" Text="Loss to look for, % of portfolio (optional)" Style="{StaticResource FormLabelStyle}" TextWrapping="Wrap" />
+                    <TextBox Text="{Binding LossLimit, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormTextBoxStyle}"
+                             AutomationProperties.LabeledBy="{Binding ElementName=HoldingsScenarioLossLimitLabel}" AutomationProperties.AutomationId="HoldingsScenarioLossLimit" />
+                </StackPanel>
+                <StackPanel Width="560" Margin="0,0,16,12">
+                    <TextBlock x:Name="HoldingsScenarioSymbolsLabel" Text="Symbols that move differently (optional): symbol and % change. Example: AAPL -40, MSFT -10" Style="{StaticResource FormLabelStyle}" TextWrapping="Wrap" />
+                    <TextBox Text="{Binding Symbols, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormTextBoxStyle}"
+                             AutomationProperties.LabeledBy="{Binding ElementName=HoldingsScenarioSymbolsLabel}" AutomationProperties.AutomationId="HoldingsScenarioSymbols" />
+                </StackPanel>
+                <StackPanel Width="560" Margin="0,0,16,12">
+                    <TextBlock x:Name="HoldingsScenarioTradesLabel" Text="Trades to try (optional): symbol and quantity, minus to sell. Example: AAPL -50, SPY270618P00500000 2" Style="{StaticResource FormLabelStyle}" TextWrapping="Wrap" />
+                    <TextBox Text="{Binding Trades, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormTextBoxStyle}"
+                             AutomationProperties.LabeledBy="{Binding ElementName=HoldingsScenarioTradesLabel}" AutomationProperties.AutomationId="HoldingsScenarioTrades" />
+                </StackPanel>
+            </WrapPanel>
+            <Button Content="{Binding RunButtonText}" Command="{Binding RunCommand}" Style="{StaticResource PrimaryButtonStyle}"
+                    HorizontalAlignment="Left" AutomationProperties.AutomationId="HoldingsScenarioRunButton" />
+            <TextBlock Text="The figures below are from the previous inputs." Style="{StaticResource CardDescriptionStyle}" Margin="0,8,0,0"
+                       Visibility="{Binding IsEdited, Converter={StaticResource BoolToVisibilityConverter}}" AutomationProperties.LiveSetting="Polite" />
+            <ItemsControl ItemsSource="{Binding Problems}" Margin="0,8,0,0" Visibility="{Binding HasProblems, Converter={StaticResource BoolToVisibilityConverter}}"
+                          AutomationProperties.AutomationId="HoldingsScenarioProblems" AutomationProperties.LiveSetting="Assertive">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding StringFormat='• {0}'}" Foreground="{StaticResource ErrorColorBrush}" TextWrapping="Wrap" />
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Text="{Binding Error}" Foreground="{StaticResource ErrorColorBrush}" TextWrapping="Wrap" Margin="0,8,0,0"
+                       Visibility="{Binding HasError, Converter={StaticResource BoolToVisibilityConverter}}"
+                       AutomationProperties.LiveSetting="Assertive" AutomationProperties.AutomationId="HoldingsScenarioError" />
+            <StackPanel Margin="0,16,0,0" Visibility="{Binding HasResult, Converter={StaticResource BoolToVisibilityConverter}}" AutomationProperties.AutomationId="HoldingsScenarioResult">
+                <controls:HoldingsStudyResultView DataContext="{Binding Result}" />
+            </StackPanel>
+            <Separator Margin="0,16" />
+            <controls:KeptHoldingsStudiesPanel DataContext="{Binding Kept}" />
+        </StackPanel>
+    </Border>
+</UserControl>

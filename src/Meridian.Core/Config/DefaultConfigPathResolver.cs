@@ -22,6 +22,10 @@ public static class DefaultConfigPathResolver
             ?? Path.Combine(directory, DefaultConfigFileName);
     }
 
+    /// <summary>Every folder the search looks in, whether or not it exists.</summary>
+    internal static IEnumerable<string> EnumerateSearchedFolders(string startDirectory)
+        => EnumerateCandidates(startDirectory).Select(candidate => Path.GetDirectoryName(candidate)!);
+
     /// <summary>
     /// Lists, in search order, every path the default search looks at when it starts in
     /// <paramref name="startDirectory"/>: <c>config/appsettings.json</c> and then

@@ -2,6 +2,7 @@ namespace Meridian.FSharp.DirectLending.Aggregates
 
 open System
 open Meridian.Contracts.DirectLending
+open Meridian.Contracts.Ledger
 open Meridian.FSharp.DirectLendingInterop
 
 module internal ServicingAggregate =
@@ -88,6 +89,12 @@ module internal ServicingAggregate =
 
         MixedPaymentResolutionDto(breakdown, "Manual", "manual-v1", remaining)
 
+    /// Rounds a one-off amount the borrower pays to the loan currency's own unit, so whole yen for JPY.
+    /// Daily accruals keep 2 decimals in every currency: rounding each day to whole yen would repeat
+    /// the same error every day of the loan.
+    let private roundPayable (terms: DirectLendingTermsDto) (amount: decimal) =
+        LedgerCurrencyRounding.RoundCurrency(amount, terms.BaseCurrency.ToString())
+
     /// PRD-115: routes the cash left after allocation (UnappliedAmount on entry) by the loan's
     /// excess rule. Mirrored exactly by DirectLendingServiceSupport.RouteExcess in C#.
     let private routeExcess (servicing: LoanServicingStateDto) (terms: DirectLendingTermsDto) (allocated: MixedPaymentResolutionDto) =
@@ -118,7 +125,7 @@ module internal ServicingAggregate =
                 let rate = decimalOrDefault terms.PrepaymentPenaltyRate 0m
                 let penalty =
                     if rate > 0m && toPrincipal > 0m then
-                        Math.Round(toPrincipal * rate, 2, MidpointRounding.AwayFromZero)
+                        roundPayable terms (toPrincipal * rate)
                     else
                         0m
                 routed held toPrincipal 0m penalty (if held > 0m then ExcessPaymentRuleNotes.ExceedsOutstandingPrincipal else null)
@@ -782,7 +789,7 @@ module internal ServicingAggregate =
 
         let penaltyAmount =
             if penaltyRate > 0m then
-                Math.Round(outstandingPrincipal * penaltyRate, 2, MidpointRounding.AwayFromZero)
+                roundPayable terms (outstandingPrincipal * penaltyRate)
             else
                 0m
 

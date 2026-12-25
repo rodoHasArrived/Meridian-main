@@ -2225,7 +2225,6 @@
     }
   ],
   "findings": [],
-  "fingerprint": "fd46e77baef7df00cc72275cefdbf2b3cae10e6cbf9c01cfd53fc03487d717f1",
   "format": "meridian.migration-manifest.v1",
   "migration_sets": [
     {
@@ -2531,13 +2530,6 @@
       "track_ordinals": false
     }
   ],
-  "summary": {
-    "errors": 0,
-    "files": 247,
-    "migration_sets": 13,
-    "waivers": 74,
-    "warnings": 0
-  },
   "waivers": [
     {
       "category": "destructive_changes",

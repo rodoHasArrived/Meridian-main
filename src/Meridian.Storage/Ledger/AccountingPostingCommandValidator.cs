@@ -252,7 +252,8 @@ public static class AccountingPostingCommandValidator
             || command.ActionOrigin != OperationsActionOriginDto.HumanOperator
             || command.ApprovalState != AccountingPostingApprovalStateDto.Approved
             || string.IsNullOrWhiteSpace(correction.SourceRunId) || string.IsNullOrWhiteSpace(correction.SourceEvidenceHash)
-            || command.EffectiveDate != DateOnly.FromDateTime(correction.FeePostedAtUtc.UtcDateTime))
+            || command.EffectiveDate != (correction.LaterPeriodPostingDate ?? DateOnly.FromDateTime(correction.FeePostedAtUtc.UtcDateTime))
+            || correction.LaterPeriodPostingDate <= DateOnly.FromDateTime(correction.FeePostedAtUtc.UtcDateTime))
             throw new LedgerValidationException("Reconciliation fee correction must retain its approved economic identity and source scope.");
         var accountId = correction.FinancialAccountId.ToString("D");
         var cash = write.Entry.Lines.Where(line => line.Account.AccountType == LedgerAccountType.Asset

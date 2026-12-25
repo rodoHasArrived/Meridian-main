@@ -327,7 +327,7 @@ public sealed class StrategyRunReviewQueueService(
         }
 
         var nextStep = act
-            ? "Read what the run has done so far. Decide whether it should keep running; read the pause or stop preview before either command. Nothing was stopped."
+            ? "Read what the run has done so far. Decide whether it should keep running; read the pause or stop preview before either command. The finding says whether the run was paused."
             : unanswered.Any(static finding => finding.Since is null)
                 ? "Read what the run has done so far and put right why it is not running or not seen. A review does not clear that."
                 : "Read what the run has done so far beside its research and record a review.";

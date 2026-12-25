@@ -99,8 +99,13 @@ class CiWorkflowContractTests(unittest.TestCase):
         self.assertIn('--isolation-key "$MERIDIAN_CI_ISOLATION_KEY"', script)
         self.assertIn("build/scripts/ensure-workstation-assets.py", script)
         browser = script.split("verify_browser() {", 1)[1].split("verify_docs() {", 1)[0]
-        self.assertLess(browser.index("Run dashboard tests"), browser.index("Build dashboard bundle"))
-        self.assertLess(browser.index("Build dashboard bundle"), browser.index("Validate workstation bundle"))
+        # The static checks fail in about a minute and the tests take about eleven, so they go first.
+        # The finished tree is validated last, after everything that could have touched it.
+        order = [browser.index(marker) for marker in (
+            "begin_overlap", '"Build dashboard bundle"', '"Lint dashboard source"',
+            '"Enforce strictNullChecks on dashboard source"', "finish_overlap", '"Run dashboard tests"',
+            '"Validate workstation bundle"')]
+        self.assertEqual(order, sorted(order))
 
 
 if __name__ == "__main__":
