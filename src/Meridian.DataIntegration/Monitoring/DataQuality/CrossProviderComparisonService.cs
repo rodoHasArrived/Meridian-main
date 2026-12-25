@@ -146,6 +146,16 @@ public sealed class CrossProviderComparisonService : IDisposable
     }
 
     /// <summary>
+    /// The last price each provider reported, where it is within the comparison window of
+    /// <paramref name="at"/>. A provider that has been quiet for longer is left out.
+    /// </summary>
+    /// <param name="eventType"><c>Trade</c> or <c>Quote</c>.</param>
+    public IReadOnlyList<ProviderLatestPrice> GetLatestPrices(string symbol, string eventType, DateTimeOffset at)
+        => _providerData.TryGetValue(GetKey(symbol, eventType), out var tracker)
+            ? tracker.GetLatestPrices(at, TimeSpan.FromSeconds(_config.ComparisonWindowSeconds))
+            : [];
+
+    /// <summary>
     /// Gets all providers tracking a symbol.
     /// </summary>
     public IReadOnlyList<string> GetProvidersForSymbol(string symbol, string eventType = "Trade")
@@ -219,7 +229,7 @@ public sealed class CrossProviderComparisonService : IDisposable
 
     private void CheckForDiscrepancies(ProviderDataTracker tracker, DateTimeOffset timestamp, string triggerProvider)
     {
-        var recentData = tracker.GetRecentDataByProvider(TimeSpan.FromSeconds(_config.ComparisonWindowSeconds));
+        var recentData = tracker.GetLatestDataByProvider(TimeSpan.FromSeconds(_config.ComparisonWindowSeconds));
         if (recentData.Count < 2)
             return;
 
@@ -231,16 +241,10 @@ public sealed class CrossProviderComparisonService : IDisposable
         {
             for (int j = i + 1; j < providers.Count; j++)
             {
-                var p1Data = recentData[providers[i]];
-                var p2Data = recentData[providers[j]];
-
-                if (p1Data.Count == 0 || p2Data.Count == 0)
+                if (recentData[providers[i]] is not { } latestP1 || recentData[providers[j]] is not { } latestP2)
                     continue;
 
                 tracker.RecordComparison(timestamp);
-
-                var latestP1 = p1Data[^1];
-                var latestP2 = p2Data[^1];
 
                 // Check price discrepancy
                 if (latestP1.Price > 0 && latestP2.Price > 0)
@@ -269,8 +273,7 @@ public sealed class CrossProviderComparisonService : IDisposable
                             RelativeDifferencePercent = priceDiffPercent
                         };
 
-                        tracker.RecordDiscrepancy(discrepancy);
-                        RaiseDiscrepancyEvent(discrepancy);
+                        Publish(tracker, discrepancy);
                     }
                 }
 
@@ -303,8 +306,7 @@ public sealed class CrossProviderComparisonService : IDisposable
                             RelativeDifferencePercent = volumeDiffPercent
                         };
 
-                        tracker.RecordDiscrepancy(discrepancy);
-                        RaiseDiscrepancyEvent(discrepancy);
+                        Publish(tracker, discrepancy);
                     }
                 }
             }
@@ -313,7 +315,7 @@ public sealed class CrossProviderComparisonService : IDisposable
 
     private void CheckForQuoteDiscrepancies(ProviderDataTracker tracker, DateTimeOffset timestamp, string triggerProvider)
     {
-        var recentQuotes = tracker.GetRecentQuotesByProvider(TimeSpan.FromSeconds(_config.ComparisonWindowSeconds));
+        var recentQuotes = tracker.GetLatestQuotesByProvider(TimeSpan.FromSeconds(_config.ComparisonWindowSeconds));
         if (recentQuotes.Count < 2)
             return;
 
@@ -325,16 +327,10 @@ public sealed class CrossProviderComparisonService : IDisposable
         {
             for (int j = i + 1; j < providers.Count; j++)
             {
-                var q1List = recentQuotes[providers[i]];
-                var q2List = recentQuotes[providers[j]];
-
-                if (q1List.Count == 0 || q2List.Count == 0)
+                if (recentQuotes[providers[i]] is not { } q1 || recentQuotes[providers[j]] is not { } q2)
                     continue;
 
                 tracker.RecordComparison(timestamp);
-
-                var q1 = q1List[^1];
-                var q2 = q2List[^1];
 
                 // Check bid price discrepancy
                 if (q1.BidPrice > 0 && q2.BidPrice > 0)
@@ -363,8 +359,7 @@ public sealed class CrossProviderComparisonService : IDisposable
                             RelativeDifferencePercent = bidDiffPercent
                         };
 
-                        tracker.RecordDiscrepancy(discrepancy);
-                        RaiseDiscrepancyEvent(discrepancy);
+                        Publish(tracker, discrepancy);
                     }
                 }
 
@@ -394,12 +389,18 @@ public sealed class CrossProviderComparisonService : IDisposable
                             RelativeDifferencePercent = askDiffPercent
                         };
 
-                        tracker.RecordDiscrepancy(discrepancy);
-                        RaiseDiscrepancyEvent(discrepancy);
+                        Publish(tracker, discrepancy);
                     }
                 }
             }
         }
+    }
+
+    private void Publish(ProviderDataTracker tracker, ProviderDiscrepancy discrepancy)
+    {
+        discrepancy = discrepancy with { Symbol = tracker.Symbol };
+        tracker.RecordDiscrepancy(discrepancy);
+        RaiseDiscrepancyEvent(discrepancy);
     }
 
     private void RaiseDiscrepancyEvent(ProviderDiscrepancy discrepancy)
@@ -483,13 +484,17 @@ public sealed class CrossProviderComparisonService : IDisposable
     /// </summary>
     private sealed class ProviderDataTracker
     {
+        private const int MaxPointsPerProvider = 10_000;
+
         private readonly object _lock = new();
         private readonly string _symbol;
         private readonly string _eventType;
-        private readonly Dictionary<string, List<ProviderDataPoint>> _dataByProvider = new();
-        private readonly Dictionary<string, List<QuoteDataPoint>> _quotesByProvider = new();
+        private readonly Dictionary<string, BoundedHistory<ProviderDataPoint>> _dataByProvider = new();
+        private readonly Dictionary<string, BoundedHistory<QuoteDataPoint>> _quotesByProvider = new();
         private readonly List<ProviderDiscrepancy> _discrepancies = new();
         private readonly Dictionary<DateOnly, int> _comparisonsByUtcDate = new();
+        // Read while a strategy places an order, so it does not share the observation lock.
+        private readonly ConcurrentDictionary<(string Provider, string Field), ProviderLatestPrice> _latest = new();
 
         public ProviderDataTracker(string symbol, string eventType)
         {
@@ -503,40 +508,32 @@ public sealed class CrossProviderComparisonService : IDisposable
 
         public void RecordEvent(string provider, DateTimeOffset timestamp, decimal price, decimal volume, long? sequence)
         {
+            RecordLatest(provider, "Price", timestamp, price);
             lock (_lock)
             {
                 if (!_dataByProvider.TryGetValue(provider, out var list))
                 {
-                    list = new List<ProviderDataPoint>();
+                    list = new BoundedHistory<ProviderDataPoint>(MaxPointsPerProvider);
                     _dataByProvider[provider] = list;
                 }
 
-                list.Add(new ProviderDataPoint(timestamp, price, volume, sequence));
-
-                // Keep only recent data
-                while (list.Count > 10000)
-                {
-                    list.RemoveAt(0);
-                }
+                list.Add(new ProviderDataPoint(timestamp, price, volume, sequence), timestamp);
             }
         }
 
         public void RecordQuote(string provider, DateTimeOffset timestamp, decimal bidPrice, decimal askPrice, decimal bidSize, decimal askSize)
         {
+            RecordLatest(provider, "BidPrice", timestamp, bidPrice);
+            RecordLatest(provider, "AskPrice", timestamp, askPrice);
             lock (_lock)
             {
                 if (!_quotesByProvider.TryGetValue(provider, out var list))
                 {
-                    list = new List<QuoteDataPoint>();
+                    list = new BoundedHistory<QuoteDataPoint>(MaxPointsPerProvider);
                     _quotesByProvider[provider] = list;
                 }
 
-                list.Add(new QuoteDataPoint(timestamp, bidPrice, askPrice, bidSize, askSize));
-
-                while (list.Count > 10000)
-                {
-                    list.RemoveAt(0);
-                }
+                list.Add(new QuoteDataPoint(timestamp, bidPrice, askPrice, bidSize, askSize), timestamp);
             }
         }
 
@@ -551,6 +548,12 @@ public sealed class CrossProviderComparisonService : IDisposable
                 }
             }
         }
+
+        public IReadOnlyList<ProviderLatestPrice> GetLatestPrices(DateTimeOffset at, TimeSpan window)
+            => _latest.Values.Where(price => (price.At - at).Duration() <= window).ToArray();
+
+        private void RecordLatest(string provider, string field, DateTimeOffset at, decimal price)
+            => _latest[(provider, field)] = new(provider, field, at, price);
 
         public void RecordComparison(DateTimeOffset timestamp)
         {
@@ -577,28 +580,49 @@ public sealed class CrossProviderComparisonService : IDisposable
             }
         }
 
-        public Dictionary<string, List<ProviderDataPoint>> GetRecentDataByProvider(TimeSpan window)
+        /// <summary>
+        /// Each provider's last recorded trade inside the window, or null when it has none. Runs for every
+        /// observed event, so it returns nothing at all when there is no second provider to compare with.
+        /// </summary>
+        public Dictionary<string, ProviderDataPoint?> GetLatestDataByProvider(TimeSpan window)
         {
-            var cutoff = DateTimeOffset.UtcNow - window;
             lock (_lock)
-            {
-                return _dataByProvider.ToDictionary(
-                    kvp => kvp.Key,
-                    kvp => kvp.Value.Where(p => p.Timestamp >= cutoff).ToList()
-                );
-            }
+                return LatestByProvider(_dataByProvider, static point => point.Timestamp, window);
         }
 
-        public Dictionary<string, List<QuoteDataPoint>> GetRecentQuotesByProvider(TimeSpan window)
+        /// <summary>As <see cref="GetLatestDataByProvider"/>, for quotes.</summary>
+        public Dictionary<string, QuoteDataPoint?> GetLatestQuotesByProvider(TimeSpan window)
         {
-            var cutoff = DateTimeOffset.UtcNow - window;
             lock (_lock)
+                return LatestByProvider(_quotesByProvider, static point => point.Timestamp, window);
+        }
+
+        private static Dictionary<string, T?> LatestByProvider<T>(
+            Dictionary<string, BoundedHistory<T>> source, Func<T, DateTimeOffset> timestampOf, TimeSpan window) where T : struct
+        {
+            if (source.Count < 2)
+                return [];
+
+            var cutoff = DateTimeOffset.UtcNow - window;
+            var latest = new Dictionary<string, T?>(source.Count);
+            foreach (var (provider, history) in source)
             {
-                return _quotesByProvider.ToDictionary(
-                    kvp => kvp.Key,
-                    kvp => kvp.Value.Where(p => p.Timestamp >= cutoff).ToList()
-                );
+                T? found = null;
+                // Points are stored in arrival order, which is close to time order: the last one is
+                // normally inside the window, and a provider that went quiet is found stale at once.
+                if (history.NewestTimestamp >= cutoff)
+                {
+                    for (var i = history.Count - 1; i >= 0 && found is null; i--)
+                    {
+                        if (timestampOf(history[i]) >= cutoff)
+                            found = history[i];
+                    }
+                }
+
+                latest[provider] = found;
             }
+
+            return latest;
         }
 
         public IReadOnlyList<ProviderDataSummary> GetProviderSummaries(DateOnly date)
@@ -716,6 +740,10 @@ public sealed class CrossProviderComparisonService : IDisposable
         decimal AskSize
     );
 }
+
+/// <summary>The last price one provider reported.</summary>
+/// <param name="Field">Price, BidPrice or AskPrice.</param>
+public sealed record ProviderLatestPrice(string Provider, string Field, DateTimeOffset At, decimal Price);
 
 /// <summary>
 /// Configuration for cross-provider comparison.

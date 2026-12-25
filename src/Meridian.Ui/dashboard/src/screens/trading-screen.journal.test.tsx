@@ -179,4 +179,22 @@ describe("ExecutionJournalPanel", () => {
     expect(screen.queryByRole("note", { name: "Provider disagreement at dispatch" })).not.toBeInTheDocument();
     expect(screen.getByText(/Provider disagreement at this replacement: alpaca and polygon disagreed on the bid by 80 bps/)).toBeVisible();
   });
+
+  it.each([
+    [{ status: "disputed" as const, dispute: { field: "Price", sourceValue: "100", otherProvider: "POLYGON", otherValue: "102", differencePercent: 1.960784, tolerancePercent: 0.5 } },
+      /price disputed: 100, but POLYGON reported 102, 1.960784% apart against a 0.5% tolerance/],
+    [{ status: "within-tolerance" as const }, /within tolerance of the other providers compared/],
+    [{ status: "not-compared" as const }, /not compared with another provider/],
+  ])("says whether another provider disputed the decision's price: $status", async (agreement, expected) => {
+    vi.mocked(getJournal).mockResolvedValue([{
+      ...fill,
+      strategyDecision: {
+        decisionId: "sd1-abc", runId: "run-1", activationId: "a", sequence: 3, trigger: "trade", triggeredAt: recordedAt,
+        data: { source: "ALPACA", contentSha256: "d".repeat(64), agreement },
+      },
+    }]);
+    render(<ExecutionJournalPanel accountId={accountId} />);
+    fireEvent.click(within(await screen.findByRole("row", { name: /reused SPY/i })).getByRole("button"));
+    expect(screen.getByText(expected)).toBeVisible();
+  });
 });

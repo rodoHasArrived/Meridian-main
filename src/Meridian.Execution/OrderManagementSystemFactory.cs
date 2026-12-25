@@ -99,7 +99,8 @@ public static class OrderManagementSystemFactory
             liveStrategyAuthorization: services.GetService<ILiveStrategyOrderAuthorization>(),
             accountPermissions: services.GetService<IOrderAccountPermissionSource>(),
             // Optional and display-only: annotates dispatch evidence when providers disagree.
-            providerDisagreements: services.GetService<Meridian.Contracts.DataQuality.IProviderDisagreementSource>())
+            providerDisagreements: services.GetService<Meridian.Contracts.DataQuality.IProviderDisagreementSource>(),
+            orderConnections: services.GetService<IOrderConnectionAuthority>())
         {
             BindNativePaperSessions = hosted && gateway is PaperTradingGateway
                 && portfolioState is PaperTradingPortfolio { UsesCanonicalAccounting: false }

@@ -35,6 +35,9 @@ public sealed partial class LiveStrategyExecutionContext : IOrderSizingExplanati
     /// <summary>The run whose decisions this context records; none are recorded while it is null.</summary>
     internal string? DecisionRunId { get; set; }
 
+    /// <summary>Compares the event's provider with the others; null on a host that does not.</summary>
+    internal IStrategyDecisionAgreementSource? DecisionAgreement { get; init; }
+
     /// <summary>Marks the strategy call about to be made for a market event.</summary>
     internal void BeginMarketEventDecision(LiveMarketEvent evt) => BeginDecision(evt.Payload switch
     {
@@ -104,13 +107,39 @@ public sealed partial class LiveStrategyExecutionContext : IOrderSizingExplanati
             TriggerSymbol = call.Symbol,
             Data = call.Event is { } evt
                 ? new StrategyDecisionData(
-                    MarketDataSources.IsMissing(evt.Source) ||
-                        string.Equals(evt.Source, MarketDataSources.Unknown, StringComparison.OrdinalIgnoreCase) ? null : evt.Source,
+                    NamedSource(evt),
                     // A quote whose provider sent no sequence carries Meridian's own per-process counter.
                     evt.Sequence > 0 && evt.Payload is not BboQuotePayload { IsProviderSequence: false } ? evt.Sequence : null,
                     HashObservation(evt.Payload))
+                {
+                    Agreement = ReadAgreement(call.Trigger, evt)
+                }
                 : null
         };
+    }
+
+    private static string? NamedSource(LiveMarketEvent evt) =>
+        MarketDataSources.IsMissing(evt.Source) ||
+            string.Equals(evt.Source, MarketDataSources.Unknown, StringComparison.OrdinalIgnoreCase) ? null : evt.Source;
+
+    private StrategyDecisionAgreement? ReadAgreement(string trigger, LiveMarketEvent evt)
+    {
+        if (DecisionAgreement is not { } agreement)
+            return null;
+
+        // Only trades and quotes are compared between providers, and only when they name their source.
+        if (trigger is not (StrategyDecisionTriggers.Trade or StrategyDecisionTriggers.Quote) || NamedSource(evt) is not { } source)
+            return new StrategyDecisionAgreement(StrategyDecisionAgreementStatuses.NotCompared);
+
+        try
+        {
+            return agreement.Read(evt.Symbol, source, evt.Timestamp, evt.Payload);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // Evidence about the order must never stop the order; absent reads as "not recorded".
+            return null;
+        }
     }
 
     /// <summary>

@@ -55,6 +55,9 @@ public enum OtcContractStatus
 /// A master agreement (ISDA, GMRA, GMSLA) between one of the fund's legal entities and a
 /// counterparty. Every bilateral contract hangs off one through its netting set, so close-out
 /// netting and collateral terms are facts about the relationship, not copied onto each trade.
+/// <see cref="Counterparty"/> and <see cref="CounterpartyLei"/> stay as display and evidence fields;
+/// <see cref="CounterpartyEntityId"/> is the counterparty's entity-master identity (ADR-033), recorded
+/// only from the LEI on the latest write and null when the agreement has no LEI or predates the link.
 /// </summary>
 public sealed record OtcMasterAgreementDto(
     Guid AgreementId,
@@ -68,7 +71,8 @@ public sealed record OtcMasterAgreementDto(
     string? Notes,
     long Version,
     string UpdatedBy,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    Guid? CounterpartyEntityId = null);
 
 /// <summary>A collateral type a credit support annex accepts, with the haircut applied to its value.</summary>
 public sealed record OtcEligibleCollateralDto(string Description, string? AssetClass, decimal HaircutPercent);
@@ -141,7 +145,11 @@ public sealed record OtcNettingSetViewDto(
     OtcCollateralAgreementDto? CollateralAgreement,
     IReadOnlyList<OtcContractDto> Contracts);
 
-/// <summary>Creates (<see cref="AgreementId"/> null) or amends a master agreement.</summary>
+/// <summary>
+/// Creates (<see cref="AgreementId"/> null) or amends a master agreement. <see cref="CounterpartyEntityId"/>
+/// is set by the entity-master counterparty linker from the LEI, never from the counterparty name; a request
+/// without an LEI carries no link.
+/// </summary>
 public sealed record UpsertOtcMasterAgreementRequest(
     Guid? AgreementId,
     string Counterparty,
@@ -152,7 +160,8 @@ public sealed record UpsertOtcMasterAgreementRequest(
     DateOnly AgreementDate,
     string? GoverningLaw = null,
     string? Notes = null,
-    string? UpdatedBy = null);
+    string? UpdatedBy = null,
+    Guid? CounterpartyEntityId = null);
 
 /// <summary>Creates (<see cref="CollateralAgreementId"/> null) or amends a collateral agreement under a master agreement.</summary>
 public sealed record UpsertOtcCollateralAgreementRequest(
@@ -204,6 +213,10 @@ public interface IOtcContractStore
     Task<OtcMasterAgreementDto?> GetMasterAgreementAsync(Guid agreementId, CancellationToken ct = default);
     Task<IReadOnlyList<OtcMasterAgreementDto>> ListMasterAgreementsAsync(string? counterparty = null, CancellationToken ct = default);
 
+    /// <summary>The ids of the netting sets under one master agreement, in id order. Compatibility stores fail closed.</summary>
+    Task<IReadOnlyList<Guid>> ListNettingSetIdsAsync(Guid masterAgreementId, CancellationToken ct = default)
+        => throw new NotSupportedException("This OTC store does not list netting sets by master agreement.");
+
     Task<OtcCollateralAgreementDto> UpsertCollateralAgreementAsync(UpsertOtcCollateralAgreementRequest request, CancellationToken ct = default);
     Task<OtcCollateralAgreementDto?> GetCollateralAgreementAsync(Guid collateralAgreementId, CancellationToken ct = default);
 
@@ -238,10 +251,14 @@ public static class OtcContractRules
         var lei = NormalizeOptional(request.CounterpartyLei);
         if (lei is not null && lei.Length != 20)
             throw new ArgumentException("A Legal Entity Identifier is 20 characters.", nameof(request));
+        if (request.CounterpartyEntityId == Guid.Empty)
+            throw new ArgumentException("A counterparty entity link cannot be the empty id.", nameof(request));
         return request with
         {
             Counterparty = counterparty,
             CounterpartyLei = lei?.ToUpperInvariant(),
+            // ADR-033: the entity link follows the LEI only. Without an LEI there is no link.
+            CounterpartyEntityId = lei is null ? null : request.CounterpartyEntityId,
             OurEntity = ourEntity,
             GoverningLaw = NormalizeOptional(request.GoverningLaw),
             Notes = NormalizeOptional(request.Notes),

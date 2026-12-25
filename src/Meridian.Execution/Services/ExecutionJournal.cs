@@ -89,6 +89,12 @@ public sealed partial class ExecutionJournal : IAsyncDisposable
     private readonly WriteAheadLog _wal;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly List<ExecutionJournalEntry> _entries = [];
+
+    // The same entries by the keys an order submission asks for, so admitting an order does not read
+    // the whole journal while holding the gate. Maintained by Retain only.
+    private readonly Dictionary<string, Dictionary<string, List<ExecutionJournalEntry>>> _byOrder = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string Scope, Guid AccountId), PaperBookState> _paperBooks = [];
+    private readonly HashSet<(string Scope, Guid AccountId)> _openings = [];
     private readonly Dictionary<string, string> _hashes = new(StringComparer.Ordinal);
     private bool _initialized;
     public Func<Guid, string, JournalOpeningEvidence?>? OpeningEvidenceSource { private get; init; }
@@ -120,14 +126,12 @@ public sealed partial class ExecutionJournal : IAsyncDisposable
                 && entry.Scope.StartsWith("local-paper:", StringComparison.Ordinal)
                 && PaperBookIdentitySource?.Invoke() is { } bookId)
             {
-                var history = _entries.Where(item => item.Scope == entry.Scope && item.AccountId == bookAccount).ToArray();
-                if (history.LastOrDefault(item => item.Kind == "PaperBook")?.PaperBookId != bookId)
+                var book = _paperBooks.GetValueOrDefault((entry.Scope, bookAccount));
+                if (book?.CurrentBookId != bookId)
                 {
                     // A fresh simulator does not restore lots from the retained execution log.
                     // Keep prior evidence visible but never match those lots against the new book.
-                    if (!history.Any(item => item.Kind == "EconomicCoverageGap" && item.PaperBookId == bookId)
-                        && history.Any(item => item.Report?.FilledQuantity > 0m || item.State?.FilledQuantity > 0m
-                            || item.ActivityFill?.Quantity > 0m))
+                    if (book is { HasFills: true } && !book.CoverageGaps.Contains(bookId))
                         await AppendRetainedLockedAsync(new(1, $"paper-book-gap:{bookAccount:D}:{bookId:D}", entry.Scope,
                             bookAccount, "", "EconomicCoverageGap", entry.RecordedAt,
                             Detail: "Local paper book restarted without restoring prior positions; FIFO continuity is unavailable.",
@@ -137,7 +141,7 @@ public sealed partial class ExecutionJournal : IAsyncDisposable
                 }
             }
             if (entry.Kind is "Dispatch" or "OpeningCheckpoint" && entry.AccountId is { } account
-                && !_entries.Any(item => item.Scope == entry.Scope && item.AccountId == account && item.Opening is not null))
+                && !_openings.Contains((entry.Scope, account)))
             {
                 var opening = OpeningEvidenceSource?.Invoke(account, entry.Scope)
                     ?? new JournalOpeningEvidence(false, false, entry.RecordedAt, "Opening position evidence unavailable before first dispatch.");
@@ -160,8 +164,39 @@ public sealed partial class ExecutionJournal : IAsyncDisposable
     private async Task AppendRetainedLockedAsync(ExecutionJournalEntry entry, CancellationToken ct)
     {
         await _wal.AppendAsync(Serialize(entry), "ExecutionJournalV1", ct).ConfigureAwait(false);
-        _entries.Add(entry);
+        Retain(entry);
         _hashes.Add(Key(entry), ContentHash(entry));
+    }
+
+    private sealed class PaperBookState
+    {
+        public Guid? CurrentBookId { get; set; }
+        public bool HasFills { get; set; }
+        public HashSet<Guid?> CoverageGaps { get; } = [];
+    }
+
+    private void Retain(ExecutionJournalEntry entry)
+    {
+        _entries.Add(entry);
+        if (!_byOrder.TryGetValue(entry.Scope, out var orders))
+            _byOrder[entry.Scope] = orders = new(StringComparer.OrdinalIgnoreCase);
+        if (!orders.TryGetValue(entry.OrderId ?? "", out var attempts))
+            orders[entry.OrderId ?? ""] = attempts = [];
+        attempts.Add(entry);
+
+        if (entry.AccountId is not { } accountId)
+            return;
+        var account = (entry.Scope, accountId);
+        if (entry.Opening is not null)
+            _openings.Add(account);
+        if (!_paperBooks.TryGetValue(account, out var book))
+            _paperBooks[account] = book = new();
+        if (entry.Kind == "PaperBook")
+            book.CurrentBookId = entry.PaperBookId;
+        if (entry.Kind == "EconomicCoverageGap")
+            book.CoverageGaps.Add(entry.PaperBookId);
+        if (entry.Report?.FilledQuantity > 0m || entry.State?.FilledQuantity > 0m || entry.ActivityFill?.Quantity > 0m)
+            book.HasFills = true;
     }
 
     internal async Task<IReadOnlyList<ExecutionJournalEntry>?> ClaimPaperSubmissionAsync(
@@ -171,8 +206,7 @@ public sealed partial class ExecutionJournal : IAsyncDisposable
         try
         {
             await InitializeLockedAsync(ct).ConfigureAwait(false);
-            var retained = _entries.Where(entry => entry.Scope == intent.Scope &&
-                string.Equals(entry.OrderId, intent.OrderId, StringComparison.OrdinalIgnoreCase)).ToArray();
+            var retained = _byOrder.GetValueOrDefault(intent.Scope)?.GetValueOrDefault(intent.OrderId)?.ToArray() ?? [];
             if (intent.Authority?.Origin == OrderCommandOrigin.OperatorTicket && retained.Length > 0)
                 return retained;
             var originalTicket = retained.FirstOrDefault(entry => entry.Kind == "Intent" &&
@@ -203,6 +237,30 @@ public sealed partial class ExecutionJournal : IAsyncDisposable
         {
             await InitializeLockedAsync(ct).ConfigureAwait(false);
             return _entries.Where(entry => accountId is null || entry.AccountId == accountId).ToArray();
+        }
+        finally { _gate.Release(); }
+    }
+
+    /// <summary>
+    /// The entries appended since <paramref name="position"/>, and the position to pass next time. Entries
+    /// never change once retained, so a periodic reader can look at each one once. Start at 0.
+    /// </summary>
+    public async Task<(IReadOnlyList<ExecutionJournalEntry> Entries, int Position)> ReadSinceAsync(
+        int position, Guid? accountId = null, CancellationToken ct = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(position);
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await InitializeLockedAsync(ct).ConfigureAwait(false);
+            var added = new List<ExecutionJournalEntry>();
+            for (var index = position; index < _entries.Count; index++)
+            {
+                if (accountId is null || _entries[index].AccountId == accountId)
+                    added.Add(_entries[index]);
+            }
+
+            return (added, _entries.Count);
         }
         finally { _gate.Release(); }
     }
@@ -480,7 +538,11 @@ public sealed partial class ExecutionJournal : IAsyncDisposable
             entries.Add(entry);
         }
         _entries.Clear();
-        _entries.AddRange(entries);
+        _byOrder.Clear();
+        _paperBooks.Clear();
+        _openings.Clear();
+        foreach (var entry in entries)
+            Retain(entry);
         _hashes.Clear();
         foreach (var pair in hashes)
             _hashes.Add(pair.Key, pair.Value);

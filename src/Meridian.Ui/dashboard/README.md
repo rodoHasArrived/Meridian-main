@@ -155,6 +155,11 @@ The browser provides read-only investigation views alongside existing records an
   applied chain filters. The returned chain remains a snapshot, not point-in-time backtest data.
   Live Quotes provides a separate displayed-depth illustration for an illustrative order size;
   book coverage and staleness remain explicit and no order is submitted by the illustration.
+- Live Quotes takes the selected symbol's quote, trades and order book from one frame of the quote
+  stream. It polls every two seconds when a frame carries no detail for that symbol, and when no frame
+  has arrived for five seconds: heartbeats alone do not vouch for a price. Pop-out
+  panes receive quotes alone and keep polling. `live-quotes-screen.market.ts` builds each market panel
+  separately, and `reuseUnchanged` keeps unchanged data identical so memoized panels are not redrawn.
 - Loan Book renders server-supplied principal by contractual maturity quarter and currency, with facility
   drilldown. This display aggregation is not an amortization or cash-repayment forecast. Bond
   analytics visualizes supplied exercise yields, notice dates and per-100 projected payments;
@@ -1055,9 +1060,15 @@ and the loss study share `hooks/use-addressed-study.ts`, which runs, cancels and
 address. The browser parses text and does no pricing. See the
 [operator guide](../../../docs/operators/holdings-scenario.md).
 
-Portfolio → **What could these holdings lose?** (`portfolio-risk-studies.tsx`) shows one of three studies at
-a time: the loss study, the period replay and the scenario. The `riskStudy` query key, or a link to a
+Portfolio → **What could these holdings lose?** (`portfolio-risk-studies.tsx`) shows one of four studies at
+a time: the loss study, the period replay, the scenario and trades side by side. The `riskStudy` query key, or a link to a
 study's section, says which. Hidden studies keep their inputs and send no request.
+
+Under the scenario, `portfolio-kept-scenarios.tsx` keeps a result and lists, reopens, compares and deletes kept ones
+(`/api/portfolio/scenario/records`). It clears when the account changes. `portfolio-choices.tsx` posts to
+`POST /api/portfolio/scenario/choices`; its rows live as one JSON value in the `choicesInputs` query key,
+and an address that cannot be read whole is ignored. See the
+[operator guide](../../../docs/operators/holdings-choices.md).
 
 The period replay (`portfolio-period-replay.tsx`) posts to `POST /api/portfolio/period-replay`. Inputs live
 in the `replay*` query keys. The loss study's worst days link to it, and it links to the scenario with

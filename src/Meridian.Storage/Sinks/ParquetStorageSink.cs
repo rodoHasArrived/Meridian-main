@@ -1,4 +1,6 @@
+using System.Buffers.Binary;
 using System.Collections.Concurrent;
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using System.Threading;
 using Meridian.Core.Logging;
@@ -39,7 +41,7 @@ namespace Meridian.Storage.Sinks;
 /// </summary>
 [StorageSink("parquet", "Apache Parquet Storage",
     Description = "Writes market events to columnar Parquet files for high-performance analytics.")]
-public sealed partial class ParquetStorageSink : IStorageSink
+public sealed partial class ParquetStorageSink : IReclaimableStorageSink
 {
     private readonly ILogger _log = LoggingSetup.ForContext<ParquetStorageSink>();
     private readonly StorageOptions _options;
@@ -161,13 +163,56 @@ public sealed partial class ParquetStorageSink : IStorageSink
         // Flush if buffer is full
         if (buffer.ShouldFlush(_parquetOptions.BufferSize))
         {
-            await FlushSingleBufferAsync(bufferKey, buffer, ct).ConfigureAwait(false);
+            try
+            {
+                await FlushSingleBufferAsync(bufferKey, buffer, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                // The event is buffered, so this append was accepted. Failing it would make the
+                // caller deliver the event again and store it twice, as in JsonlStorageSink. The
+                // next FlushAsync retries the batch and reports a failure that persists.
+                _log.Warning(ex, "Size-triggered Parquet flush for {BufferKey} failed; the batch stays buffered for the next flush", bufferKey);
+            }
         }
     }
 
     public async Task FlushAsync(CancellationToken ct = default)
     {
         await FlushAllBuffersAsync(ct);
+    }
+
+    /// <inheritdoc />
+    public async Task ReclaimUnflushedAsync(
+        Func<MarketEvent, CancellationToken, Task> takeOver, CancellationToken ct = default)
+    {
+        // The gate keeps the periodic flush from storing an event while it changes hands.
+        await _flushGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            foreach (var (bufferKey, buffer) in _buffers)
+            {
+                var events = buffer.DrainAll();
+                var taken = 0;
+                try
+                {
+                    for (; taken < events.Count; taken++)
+                        await takeOver(events[taken], ct).ConfigureAwait(false);
+                }
+                catch
+                {
+                    buffer.RestoreToFront(events.Skip(taken).ToArray());
+                    throw;
+                }
+
+                if (buffer.TryRetireWhenEmpty())
+                    _buffers.TryRemove(new KeyValuePair<string, MarketEventBuffer>(bufferKey, buffer));
+            }
+        }
+        finally
+        {
+            _flushGate.Release();
+        }
     }
 
     private async Task RunPeriodicFlushLoopAsync(CancellationToken ct)
@@ -208,21 +253,42 @@ public sealed partial class ParquetStorageSink : IStorageSink
         await _flushGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            foreach (var kvp in _buffers)
-            {
-                if (kvp.Value.Count > 0)
-                {
-                    await FlushBufferCoreAsync(kvp.Key, kvp.Value, ct).ConfigureAwait(false);
-                }
-            }
-
-            // Every buffered row is now durable in a part file; merge parts whose hour has closed.
-            await CompactPartsAsync(includeOpenParts: false, ct).ConfigureAwait(false);
+            await WriteBuffersAndCompactAsync(includeOpenParts: false, ct).ConfigureAwait(false);
         }
         finally
         {
             _flushGate.Release();
         }
+    }
+
+    // One file that cannot be written must not hold back the others. Its rows return to their
+    // buffer, every other row is stored and closed parts are still merged, and the flush then fails
+    // so that nothing treats the returned rows as stored. The caller holds _flushGate.
+    private async Task WriteBuffersAndCompactAsync(bool includeOpenParts, CancellationToken ct)
+    {
+        List<Exception>? failures = null;
+        foreach (var kvp in _buffers)
+        {
+            if (kvp.Value.Count > 0)
+            {
+                try
+                {
+                    await FlushBufferCoreAsync(kvp.Key, kvp.Value, ct).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    (failures ??= []).Add(ex);
+                }
+            }
+        }
+
+        // Parts hold only durable rows, so merging them does not depend on the buffers above.
+        await CompactPartsAsync(includeOpenParts, ct).ConfigureAwait(false);
+
+        if (failures is [var only])
+            ExceptionDispatchInfo.Throw(only);
+        if (failures is not null)
+            throw new AggregateException("Several Parquet buffers could not be written.", failures);
     }
 
     private async Task FlushSingleBufferAsync(string bufferKey, MarketEventBuffer buffer, CancellationToken ct)
@@ -642,22 +708,18 @@ public sealed partial class ParquetStorageSink : IStorageSink
     {
         try
         {
-            await using (var stream = new FileStream(
-                path,
-                FileMode.Open,
-                FileAccess.Read,
-                FileShare.Read,
-                bufferSize: 65536,
-                FileOptions.Asynchronous))
-            {
-                await using var reader = await ParquetReader.CreateAsync(stream, cancellationToken: ct).ConfigureAwait(false);
-                if (reader.Schema.Equals(schema))
-                    return true;
-            }
+            var retained = await ReadParquetFileAsync(
+                path, static (reader, _) => Task.FromResult(reader.Schema), ct).ConfigureAwait(false);
+            if (retained.Equals(schema))
+                return true;
 
             _log.Warning("Existing Parquet file {Path} has an incompatible schema; quarantining it before writing a fresh file", path);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (ParquetFileUnavailableException)
         {
             throw;
         }
@@ -669,6 +731,78 @@ public sealed partial class ParquetStorageSink : IStorageSink
         QuarantineExistingFile(path);
         return false;
     }
+
+    /// <summary>
+    /// Reads a Parquet file, telling a damaged file from one the host cannot read right now. The
+    /// Parquet reader reports both as <see cref="IOException"/>, and quarantining a healthy file
+    /// removes its rows from every query. After such a failure the bytes are read into memory and
+    /// parsed there, where no device can fail: a second failure is about the content.
+    /// </summary>
+    /// <exception cref="ParquetFileUnavailableException">
+    /// The bytes could not be read, or there was no memory to examine them.
+    /// </exception>
+    internal static async Task<T> ReadParquetFileAsync<T>(
+        string path, Func<ParquetReader, CancellationToken, Task<T>> read, CancellationToken ct)
+    {
+        try
+        {
+            try
+            {
+                await using var stream = OpenRead();
+                return await ParseAsync(stream).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OutOfMemoryException)
+            {
+                using var bytes = new MemoryStream();
+                try
+                {
+                    await using var stream = OpenRead();
+                    if (stream.Length > Array.MaxLength)
+                        throw new ParquetFileUnavailableException(path, ex);
+                    bytes.Capacity = (int)stream.Length;
+                    await stream.CopyToAsync(bytes, ct).ConfigureAwait(false);
+                }
+                catch (Exception unreadable) when (unreadable is (IOException or UnauthorizedAccessException) and not ParquetFileUnavailableException)
+                {
+                    throw new ParquetFileUnavailableException(path, unreadable);
+                }
+
+                EnsureFooterFits(path, bytes);
+                bytes.Position = 0;
+                return await ParseAsync(bytes).ConfigureAwait(false);
+            }
+        }
+        catch (OutOfMemoryException ex)
+        {
+            throw new ParquetFileUnavailableException(path, ex);
+        }
+
+        FileStream OpenRead() => new(
+            path, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 65536, FileOptions.Asynchronous);
+
+        async Task<T> ParseAsync(Stream stream)
+        {
+            await using var reader = await ParquetReader.CreateAsync(stream, cancellationToken: ct).ConfigureAwait(false);
+            return await read(reader, ct).ConfigureAwait(false);
+        }
+    }
+
+    // A file ends with its footer length and "PAR1". A length larger than the file makes the parser
+    // allocate or seek by it, which looks like a full memory or a failing device.
+    private static void EnsureFooterFits(string path, MemoryStream bytes)
+    {
+        const int frameBytes = 12; // "PAR1", the footer length and "PAR1"
+        var content = bytes.GetBuffer().AsSpan(0, (int)bytes.Length);
+        if (content.Length < frameBytes || !content[^4..].SequenceEqual("PAR1"u8) ||
+            BinaryPrimitives.ReadUInt32LittleEndian(content[^8..^4]) > content.Length - frameBytes)
+        {
+            throw new InvalidDataException($"Parquet file '{path}' has a damaged footer.");
+        }
+    }
+
+    /// <summary>A Parquet file that exists but whose bytes the host cannot read. Its content is not in doubt.</summary>
+    internal sealed class ParquetFileUnavailableException(string path, Exception inner)
+        : IOException($"Parquet file '{path}' cannot be read right now; it is left in place.", inner);
 
     private void QuarantineExistingFile(string path)
     {
@@ -743,16 +877,8 @@ public sealed partial class ParquetStorageSink : IStorageSink
             await _flushGate.WaitAsync().ConfigureAwait(false);
             try
             {
-                foreach (var kvp in _buffers)
-                {
-                    if (kvp.Value.Count > 0)
-                    {
-                        await FlushBufferCoreAsync(kvp.Key, kvp.Value, CancellationToken.None).ConfigureAwait(false);
-                    }
-                }
-
                 // Shutdown leaves only day files: merge the still-open hour's parts too.
-                await CompactPartsAsync(includeOpenParts: true, CancellationToken.None).ConfigureAwait(false);
+                await WriteBuffersAndCompactAsync(includeOpenParts: true, CancellationToken.None).ConfigureAwait(false);
             }
             finally
             {

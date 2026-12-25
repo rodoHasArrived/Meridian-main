@@ -410,8 +410,8 @@ public static class DataQualityEndpoints
         app.MapGet(UiApiRoutes.QualityComparisonStatistics, () =>
             guard.HandleSync(() => Json(qualityService.CrossProvider.GetStatistics()))).RequireAnyPermission(UserPermission.ViewHistoricalData, UserPermission.ViewDiagnostics, UserPermission.ManageStorage);
 
-        app.MapGet(UiApiRoutes.QualitySourceAgreement, (string symbol, string? date, string? eventType, string? utcHour) =>
-            guard.HandleSync(() =>
+        app.MapGet(UiApiRoutes.QualitySourceAgreement, async (string symbol, string? date, string? eventType, string? utcHour, CancellationToken ct) =>
+            await guard.HandleAsync(async () =>
             {
                 if (string.IsNullOrWhiteSpace(symbol))
                 {
@@ -437,9 +437,11 @@ public static class DataQualityEndpoints
                     comparison,
                     qualityService.CrossProvider.Config,
                     qualityService.CrossProvider.ResolvePolicy(trimmedSymbol),
-                    detailHour);
+                    detailHour,
+                    qualityService.DiscrepancyHistory is { } history
+                        ? await history.ReadAsync(trimmedSymbol, targetDate, normalizedEventType, ct) : null);
                 return Results.Json(response, QualityApiJsonContext.Default.SourceAgreementResponse);
-            })).RequireAnyPermission(UserPermission.ViewHistoricalData, UserPermission.ViewDiagnostics, UserPermission.ManageStorage);
+            }, ct)).RequireAnyPermission(UserPermission.ViewHistoricalData, UserPermission.ViewDiagnostics, UserPermission.ManageStorage);
 
         // ==================== REPORTS ====================
 

@@ -137,8 +137,16 @@ by name. It retains nothing, and no risk control reads it. See the
 volatility, rates and time for `POST /api/portfolio/scenario`. It decides what may be priced and names
 what may not; `HoldingScenarios` in `Meridian.FSharp` does the arithmetic. Each option starts from the
 volatility that returns its own mark, so the baseline is the value the portfolio page shows. A share's
-mark also prices the options on it. It retains nothing, and no risk control reads it. See the
+mark also prices the options on it. No risk control reads it. See the
 [operator guide](../../docs/operators/holdings-scenario.md).
+
+Every evaluation reads through `ScenarioInputs`, which remembers each mark and reference it returned.
+`HoldingsScenarioRecordService` keeps a result with that `HoldingsScenarioBaseline` in
+`risk/holdings-scenarios/<account or whole-book>/`, write once, through the store margin stress runs use
+(`WriteOnceJsonStore` in `Meridian.Storage`). `HoldingsScenarioService.Since.cs` reruns a kept baseline and
+explains the difference from today's book. `HoldingsScenarioService.Choices.cs` puts several sets of trades
+through the same conditions, on either. To change the arithmetic, raise `ModelVersion`: kept results are
+never recalculated in place, and the comparison reports when today's model disagrees with one.
 
 ## Holdings period replay
 

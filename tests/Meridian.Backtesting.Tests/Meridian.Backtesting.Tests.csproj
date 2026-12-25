@@ -26,6 +26,7 @@
   <ItemGroup>
     <Compile Include="..\Shared\CorporateActions\*.cs" Link="Shared\CorporateActions\%(Filename)%(Extension)" />
     <Compile Include="..\Shared\SyntheticFinance\*.cs" Link="Shared\SyntheticFinance\%(Filename)%(Extension)" />
+    <None Include="..\fixtures\holdings-scenario\*.json" CopyToOutputDirectory="PreserveNewest" Link="fixtures\holdings-scenario\%(Filename)%(Extension)" />
     <None Include="..\fixtures\corporate-actions\golden\**\*.json" CopyToOutputDirectory="PreserveNewest" Link="fixtures\corporate-actions\golden\%(RecursiveDir)%(Filename)%(Extension)" />
     <None Include="..\fixtures\strategy-builder\sweep-experiments\**\*.json" CopyToOutputDirectory="PreserveNewest" Link="fixtures\strategy-builder\sweep-experiments\%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>

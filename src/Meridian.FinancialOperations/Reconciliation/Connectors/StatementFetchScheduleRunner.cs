@@ -1,3 +1,4 @@
+using System.Globalization;
 using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
 using Meridian.Domain.Reconciliation;
@@ -49,6 +50,21 @@ public sealed record StatementFetchIngestionCommand(
 /// </summary>
 public interface IStatementFetchIngestionAuthority
 {
+    /// <summary>
+    /// The first open ledger period after <paramref name="command"/>'s, for the same authorized account
+    /// and book, and the closed ones passed on the way. Each starts the day after the one before it ends.
+    /// Names no open period when there is none, or the authority cannot look one up.
+    /// </summary>
+    Task<StatementPeriodSearch> FindNextPeriodAsync(StatementFetchAuthorizationCommand command, CancellationToken ct = default)
+        => Task.FromResult(new StatementPeriodSearch(null, []));
+
+    /// <summary>
+    /// Whether <paramref name="command"/>'s own ledger period no longer accepts statements because it is
+    /// closed. False when it is open, or the authority cannot tell.
+    /// </summary>
+    Task<bool> IsPeriodClosedAsync(StatementFetchAuthorizationCommand command, CancellationToken ct = default)
+        => Task.FromResult(false);
+
     Task<StatementAccountingScope> AuthorizeAsync(
         StatementFetchAuthorizationCommand command,
         CancellationToken ct = default);
@@ -79,12 +95,61 @@ public sealed class StatementFetchScheduleRunner(
         foreach (var schedule in schedules.Where(schedule => schedule.IsDue(nowUtc)))
         {
             ct.ThrowIfCancellationRequested();
-            await RunScheduleCoreAsync(schedule, nowUtc, ct).ConfigureAwait(false);
+            var (current, waiting) = await RollForwardAsync(schedule, nowUtc, ct).ConfigureAwait(false);
+            if (current is null)
+                continue;
+            await RunScheduleCoreAsync(current, nowUtc, ct, waiting: waiting).ConfigureAwait(false);
             ran++;
         }
 
         return ran;
     }
+
+    // Moves an opted-in schedule to the next open ledger period, past any that are already closed. Until
+    // one exists, or when it cannot be read, the schedule keeps its current period; the run then
+    // reauthorizes whichever it has. Null means nothing runs: the operator deleted or changed the schedule
+    // since it was listed, or its period is closed and it is recorded as waiting for an open one. Waiting
+    // says why a schedule that still runs could not move, when an operator has to resolve it.
+    private async Task<(StatementFetchSchedule? Schedule, string? Waiting)> RollForwardAsync(StatementFetchSchedule schedule, DateTimeOffset nowUtc, CancellationToken ct)
+    {
+        var ended = schedule.RollForward && schedule.PeriodEnd < DateOnly.FromDateTime(nowUtc.UtcDateTime);
+        if (!ended || ingestionAuthority is null)
+            return (schedule, null);
+        try
+        {
+            EnsureAuthoritativeScope(schedule);
+            using var tenantAuthority = FundScopeTenantAuthority.Enter(schedule.TenantId!, "statement-fetch-scheduler");
+            var command = AuthorizationFor(schedule);
+            // A closed period accepts no statement, so waiting for it to settle would never end.
+            var closed = await ingestionAuthority.IsPeriodClosedAsync(command, ct).ConfigureAwait(false);
+            if (!closed && !schedule.ReadyToRollForward)
+                return (schedule, null);
+
+            var next = await ingestionAuthority.FindNextPeriodAsync(command, ct).ConfigureAwait(false);
+            IReadOnlyList<DateOnly> unfetched = schedule.ReadyToRollForward ? next.ClosedPeriodEnds : [command.PeriodEnd, .. next.ClosedPeriodEnds];
+            if (next.Open is not null)
+                return (await scheduleStore.AdvancePeriodAsync(schedule.ScheduleId, command.AccountingScope, next.Open, unfetched, ct).ConfigureAwait(false), null);
+            var ambiguous = next.AmbiguousStart is { } start ? $"more than one ledger period starts on {Day(start)}" : null;
+            if (!closed)
+                return (schedule, ambiguous is null ? null : $"Waiting: {ambiguous}, so the schedule stays on the period ending {Day(command.PeriodEnd)}.");
+
+            await scheduleStore.RecordFailureAsync(schedule.ScheduleId, command.AccountingScope, nowUtc,
+                $"Waiting: the period ending {Day(command.PeriodEnd)} is closed and {ambiguous ?? "no open period follows it"}. {StatementFetchSchedule.DescribeUnfetched(unfetched)}".TrimEnd(), ct).ConfigureAwait(false);
+            return (null, null);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger?.LogWarning("Statement fetch schedule {ScheduleId} could not move to its next period; failure type {FailureType}",
+                schedule.ScheduleId, ex.GetType().Name);
+            return (schedule, null);
+        }
+    }
+
+    internal static string Day(DateOnly date) => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    private static StatementFetchAuthorizationCommand AuthorizationFor(StatementFetchSchedule schedule)
+        => new(schedule.TenantId!, schedule.CompanyId!, schedule.FundAccountId, schedule.ExternalAccountId,
+            schedule.SourceInstitution, schedule.PeriodStart!.Value, schedule.PeriodEnd!.Value, schedule.AccountingScope!);
 
     /// <summary>Runs one schedule immediately (operator "Run now"), due or not.</summary>
     public async Task<StatementImportCommitResultDto?> RunScheduleAsync(
@@ -97,27 +162,34 @@ public sealed class StatementFetchScheduleRunner(
             string.Equals(candidate.ScheduleId, scheduleId?.Trim(), StringComparison.OrdinalIgnoreCase));
         return schedule is null
             ? null
-            : await RunScheduleCoreAsync(schedule, nowUtc, ct).ConfigureAwait(false);
+            : (await RunScheduleCoreAsync(schedule, nowUtc, ct).ConfigureAwait(false)).Result;
     }
 
     /// <summary>
     /// Runs the exact tenant-scoped schedule already authorized by an endpoint or other caller.
     /// </summary>
-    public Task<StatementImportCommitResultDto?> RunScheduleAsync(
+    public async Task<StatementImportCommitResultDto?> RunScheduleAsync(
         StatementFetchSchedule schedule,
         DateTimeOffset nowUtc,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(schedule);
-        return RunScheduleCoreAsync(schedule, nowUtc, ct);
+        return (await RunScheduleCoreAsync(schedule, nowUtc, ct).ConfigureAwait(false)).Result;
     }
 
-    public Task<StatementImportCommitResultDto?> BackfillAsync(StatementFetchSchedule schedule, CancellationToken ct)
+    /// <summary>
+    /// Fetches the coverage period <paramref name="schedule"/> is scoped to. A refused backfill has no
+    /// result and says why in words an operator can act on; the exception itself is only logged by type.
+    /// </summary>
+    public Task<(StatementImportCommitResultDto? Result, string? Refusal)> BackfillAsync(StatementFetchSchedule schedule, CancellationToken ct)
         => RunScheduleCoreAsync(schedule, DateTimeOffset.UtcNow, ct, backfill: true);
 
-    private async Task<StatementImportCommitResultDto?> RunScheduleCoreAsync(
-        StatementFetchSchedule schedule, DateTimeOffset nowUtc, CancellationToken ct, bool backfill = false)
+    private async Task<(StatementImportCommitResultDto? Result, string? Refusal)> RunScheduleCoreAsync(
+        StatementFetchSchedule schedule, DateTimeOffset nowUtc, CancellationToken ct, bool backfill = false, string? waiting = null)
     {
+        string Outcome(string status) => waiting is null ? status : $"{status.TrimEnd('.')}. {waiting}";
+        // Names the step in progress, so a failure can be explained without repeating its exception.
+        var refusal = "The account, ledger book or period could not be authorized for a statement import. Check the account link and the ledger period.";
         try
         {
             EnsureAuthoritativeScope(schedule);
@@ -138,18 +210,11 @@ public sealed class StatementFetchScheduleRunner(
                     "Statement reconciliation report ingestion authority is not registered.");
             }
 
+            if (backfill && await ingestionAuthority.IsPeriodClosedAsync(AuthorizationFor(schedule), ct).ConfigureAwait(false))
+                refusal = $"The period ending {Day(schedule.PeriodEnd!.Value)} is closed and accepts no new statement. Reopen it through accounting close, then backfill it.";
+
             var authorizedScope = await ingestionAuthority
-                .AuthorizeAsync(
-                    new StatementFetchAuthorizationCommand(
-                        schedule.TenantId!,
-                        schedule.CompanyId!,
-                        schedule.FundAccountId,
-                        schedule.ExternalAccountId,
-                        schedule.SourceInstitution,
-                        schedule.PeriodStart!.Value,
-                        schedule.PeriodEnd!.Value,
-                        schedule.AccountingScope!),
-                    ct)
+                .AuthorizeAsync(AuthorizationFor(schedule), ct)
                 .ConfigureAwait(false);
             if (!AccountingScopesEqual(authorizedScope, schedule.AccountingScope!))
             {
@@ -157,6 +222,7 @@ public sealed class StatementFetchScheduleRunner(
                     "Statement fetch schedule account authority changed before provider access.");
             }
 
+            refusal = "The provider did not return a usable statement for this period. Check the provider connection and try again.";
             var periodStartUtc = new DateTimeOffset(
                 schedule.PeriodStart!.Value,
                 TimeOnly.MinValue,
@@ -176,6 +242,7 @@ public sealed class StatementFetchScheduleRunner(
                     ct)
                 .ConfigureAwait(false);
 
+            refusal = "The provider's statement was fetched, but its import did not finish. Refresh the coverage, and check whether this activity was already imported for the account.";
             var result = await ingestionAuthority.IngestAsync(
                     new StatementFetchIngestionCommand(
                         document,
@@ -197,8 +264,8 @@ public sealed class StatementFetchScheduleRunner(
             var status = result.Duplicate
                 ? "Duplicate: statement already imported for this period."
                 : $"Imported run {result.RunId}: {result.RecordCount} record(s), {result.CaseCount} case(s).";
-            await scheduleStore.RecordRunAsync(schedule.ScheduleId, nowUtc, status, ct).ConfigureAwait(false);
-            return result;
+            await scheduleStore.RecordRunAsync(schedule.ScheduleId, schedule.AccountingScope, nowUtc, Outcome(status), ct).ConfigureAwait(false);
+            return (result, null);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -213,11 +280,12 @@ public sealed class StatementFetchScheduleRunner(
                 ex.GetType().Name);
             await scheduleStore.RecordFailureAsync(
                     schedule.ScheduleId,
+                    schedule.AccountingScope,
                     nowUtc,
-                    $"Failed: {ex.GetType().Name}",
+                    Outcome($"Failed: {ex.GetType().Name}"),
                     ct)
                 .ConfigureAwait(false);
-            return null;
+            return (null, refusal);
         }
     }
 
