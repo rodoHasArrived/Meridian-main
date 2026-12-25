@@ -53,7 +53,8 @@ public sealed partial class LedgerReportingAuthoritativeSourceTests
         first.Checkpoint.CheckpointHash.Should().Be(second.Checkpoint.CheckpointHash);
 
         fixture.JournalStore.LastQuery.Should().NotBeNull();
-        fixture.JournalStore.LastQuery!.OccurredTo.Should().Be(CutoffUtc);
+        fixture.JournalStore.LastQuery!.OccurredTo.Should().Be(CutoffUtc.AddDays(1),
+            "the store filters by time, and an evening fill of the as-of trade date occurs on the next UTC day");
         fixture.JournalStore.LastQuery.LedgerBookId.Should().Be(fixture.Book.LedgerBookId);
         fixture.JournalStore.LastQuery.PeriodId.Should().BeNull(
             "period activity is derived from the same retained historical population as opening balances");
@@ -737,7 +738,7 @@ public sealed partial class LedgerReportingAuthoritativeSourceTests
     }
 
     private static Fixture CreateFixture(string periodStatus = "HardClosed", bool successors = false,
-        AccountingBasisKindDto accountingBasis = AccountingBasisKindDto.Gaap)
+        AccountingBasisKindDto accountingBasis = AccountingBasisKindDto.Gaap, DateTimeOffset? at = null)
     {
         var tenantId = successors ? "tenant-alpha" : "tenant-reporting";
         var companyId = successors ? "company-alpha" : "company-reporting";
@@ -746,8 +747,8 @@ public sealed partial class LedgerReportingAuthoritativeSourceTests
         var fundNodeId = Guid.NewGuid();
         var bookId = Guid.NewGuid();
         var periodId = Guid.NewGuid();
-        var now = successors ? new DateTimeOffset(2026, 8, 25, 20, 0, 0, TimeSpan.Zero)
-            : new DateTimeOffset(2026, 7, 15, 20, 0, 0, TimeSpan.Zero);
+        var now = at ?? (successors ? new DateTimeOffset(2026, 8, 25, 20, 0, 0, TimeSpan.Zero)
+            : new DateTimeOffset(2026, 7, 15, 20, 0, 0, TimeSpan.Zero));
         var asOf = DateOnly.FromDateTime(now.UtcDateTime);
         var book = new LedgerBookRecord(
             bookId,
@@ -762,11 +763,11 @@ public sealed partial class LedgerReportingAuthoritativeSourceTests
         var period = new LedgerAccountingPeriod(
             periodId,
             bookId,
-            2026,
+            asOf.Year,
             asOf.Month,
-            $"2026-{asOf.Month:00}",
-            new DateOnly(2026, asOf.Month, 1),
-            new DateOnly(2026, asOf.Month, 31),
+            $"{asOf:yyyy-MM}",
+            new DateOnly(asOf.Year, asOf.Month, 1),
+            new DateOnly(asOf.Year, asOf.Month, DateTime.DaysInMonth(asOf.Year, asOf.Month)),
             periodStatus,
             now,
             now,

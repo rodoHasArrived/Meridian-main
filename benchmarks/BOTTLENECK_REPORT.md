@@ -1418,3 +1418,26 @@ Result digests were identical. Evidence, limits and the ranked opportunity list:
 
 **Still open, not changed here.** Folders that also hold ticks are read by every run, and hosted
 preflight still lists the data root for every run.
+
+---
+
+## Bank and Custodian Statement Storage (2026-12-24)
+
+**Scope:** `PostgresFundAccountStore`: storing statement lines, and the closes read behind bank reconciliation
+and balance reassessment.
+
+| Finding | Cause | Fix |
+|---|---|---|
+| Reading bank activity took 3.5 s at 600 statements and grew with the square of the history | No usable index finds a statement's lines | Plain index on `batch_id` |
+| Storing 5,000 lines took 3 s | One command per line | One command per 1,000 lines, same transaction and conflict rules |
+
+| Workload | Before | After |
+|---|---:|---:|
+| Read bank activity, 600 statements of 100 lines | 3,465 ms | 62 ms |
+| Store a 5,000-line bank statement | 3,302 ms, 65.9 MB | 227 ms, 1.4 MB |
+| Store a 5,000-line custodian statement | 3,033 ms, 56.8 MB | 228 ms, 29.4 MB |
+
+Stored rows were identical. Evidence, limits and the ranked opportunity list:
+[results/bank-statement-storage-2026-12-24](results/bank-statement-storage-2026-12-24/README.md).
+
+**Still open, not changed here.** An account reconciliation run still loads every bank line of the account.

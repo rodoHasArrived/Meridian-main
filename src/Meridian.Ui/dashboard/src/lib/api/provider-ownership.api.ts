@@ -8,6 +8,9 @@ import type {
   BrokerReportedAccountState,
   BindProviderRuntimeCredentialRequest,
   CreateOwnedProviderConnectionRequest,
+  ProviderAccountLookupRequest,
+  ProviderAccountLookupResult,
+  ProviderConnectionAccountDiscovery,
   ProviderCredentialMigrationReceipt,
   ProviderCredentialMigrationRequest,
   ProviderConnectionCapabilityReport,
@@ -15,6 +18,7 @@ import type {
   ProviderInstitutionRelationship,
   ManifestConnectionLink,
   SetManifestConnectionLinkRequest,
+  SetProviderConnectionAccountsRequest,
   SetProviderConnectionInstitutionRequest,
   ProviderCredentialStoreStatus,
   ProviderRuntimeCredentialApplicationStatus,
@@ -116,6 +120,23 @@ export function getProviderInstitutionRelationships(options: ApiRequestOptions =
 export function setProviderConnectionInstitution(connectionId: string, request: SetProviderConnectionInstitutionRequest, options: ApiRequestOptions = {}) {
   return apiPutJson<ProviderRoutingConnection>(
     connectionRoute(UI_API_ROUTES.ProviderRoutingConnectionInstitution, connectionId), request, strict(options));
+}
+
+/** Asks the provider, with this connection's own login, which accounts it reaches. Saves no account. */
+export function discoverProviderConnectionAccounts(connectionId: string, options: ApiRequestOptions = {}) {
+  return apiPostJson<ProviderConnectionAccountDiscovery>(
+    connectionRoute(UI_API_ROUTES.ProviderRoutingConnectionAccountDiscovery, connectionId), {}, strict(options));
+}
+
+/** Saves which of the login's accounts one owned connection lists, and whether each one syncs. Nothing else changes. */
+export function setProviderConnectionAccounts(connectionId: string, request: SetProviderConnectionAccountsRequest, options: ApiRequestOptions = {}) {
+  return apiPutJson<ProviderRoutingConnection>(
+    connectionRoute(UI_API_ROUTES.ProviderRoutingConnectionAccounts, connectionId), request, strict(options));
+}
+
+/** Which account the submitted credentials belong to. Read-only; the server does not save the credentials. */
+export function lookUpProviderAccount(request: ProviderAccountLookupRequest, options: ApiRequestOptions = {}) {
+  return apiPostJson<ProviderAccountLookupResult>(UI_API_ROUTES.ProviderRoutingAccountLookup, request, strict(options));
 }
 
 /** Links a manifest connection to a routed connection, or removes the link. It changes no import state, credential or route. */
