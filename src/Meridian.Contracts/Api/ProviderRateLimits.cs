@@ -25,7 +25,8 @@ public sealed record ProviderConnectionHealthSnapshotDto(
     [property: JsonPropertyName("connectionState")] string ConnectionState,
     [property: JsonPropertyName("diagnosticsAvailable")] bool DiagnosticsAvailable,
     [property: JsonPropertyName("lastFailureKind")] string? LastFailureKind,
-    [property: JsonPropertyName("reconnectAttempts")] int? ReconnectAttempts = null);
+    [property: JsonPropertyName("reconnectAttempts")] int? ReconnectAttempts = null,
+    [property: JsonPropertyName("isReconnecting")] bool? IsReconnecting = null);
 
 /// <summary>
 /// Provider rate-limit configuration plus an optional live runtime snapshot.

@@ -93,7 +93,8 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
         int port = 7497,
         int clientId = 1,
         bool enableAutoReconnect = true,
-        bool enableHeartbeat = true)
+        bool enableHeartbeat = true,
+        int maxReconnectAttempts = ProviderConnectionSupervisor.UnlimitedReconnectAttempts)
     {
         _router = router ?? throw new ArgumentNullException(nameof(router));
         _signal = new EReaderMonitorSignal();
@@ -112,10 +113,12 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
 
         _connectionSupervisor = new ProviderConnectionSupervisor(
             providerName: "Interactive Brokers",
-            maxReconnectAttempts: 10,
+            // TWS and Gateway restart daily and can stay down for hours, so the default has no limit.
+            maxReconnectAttempts: maxReconnectAttempts,
             retryBaseDelay: TimeSpan.FromSeconds(1),
             maxRetryDelay: TimeSpan.FromMinutes(2),
-            logger: _log);
+            logger: _log,
+            attemptsBeforeFailed: 10);
         _connectionSupervisor.StateChanged += OnConnectionSupervisorStateChanged;
     }
 
@@ -1253,7 +1256,10 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
 
     public void error(int id, long errorTime, int errorCode, string errorMsg, string advancedOrderRejectJson)
     {
-        RecordMessageReceived();
+        // The vendor client also reports a refused connect here. That is not a message from TWS, and
+        // counting it would make a dead feed look fresh on every reconnect attempt.
+        if (IsTransportConnected)
+            RecordMessageReceived();
 
         // Handle pacing violations
         if (IsPacingViolation(errorCode, errorMsg))

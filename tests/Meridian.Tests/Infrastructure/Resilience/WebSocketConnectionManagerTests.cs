@@ -69,6 +69,7 @@ public class WebSocketConnectionManagerTests
 
         (await received.Reader.ReadAsync(timeout.Token)).Should().Be("{\"s\":\"€\"}");
         (await received.Reader.ReadAsync(timeout.Token)).Should().Be("{\"n\":1}");
+        manager.GetDiagnosticsSnapshot().OversizedMessages.Should().Be(1, "one message of two frames was discarded");
         await serving;
     }
 
@@ -418,7 +419,7 @@ public class WebSocketConnectionManagerTests
         {
             new System.Text.Json.JsonException("malformed provider response"),
             ProviderFailureKind.MalformedProviderResponse,
-            false
+            true
         };
     }
 

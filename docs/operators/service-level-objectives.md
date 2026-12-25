@@ -298,7 +298,18 @@ threshold rather than on equality with `Open`. Per-symbol breaker counts are exp
 workstation or backfill modes, and not with `--simulate-feed`), and only failed depth-integrity
 resubscriptions drive it. A transport disconnect or provider outage that never produces a depth
 integrity event leaves the gauge at 0, so a quiet `MeridianProviderDisconnected` is not evidence
-that every provider is connected; use the connection-health and provider-status surfaces as well.
+that every provider is connected.
+
+**Transport outages.** `MeridianFeedDown` covers those. It fires when a started provider's connection
+has been down for two minutes: `mdc_provider_connection_expected` 1 and `mdc_provider_connection_up` 0,
+one series per provider. A provider that is configured but never started, a failover standby and a
+disabled provider have `expected` 0. See [Feed down](./operator-runbook.md#feed-down). It is an alert, not
+an objective of its own, so the in-app check of this objective does not read it.
+
+**Feed lag.** `mdc_provider_receive_latency_seconds` (histogram, by provider) is the time from the
+exchange timestamp to receipt, for one in 16 live trades and quotes. No target is set for it yet: it
+includes the clock difference between the exchange and this host, and delayed entitlements are slow by
+design. Use it to compare a provider with its own history.
 
 ## Reconciliation Plane
 

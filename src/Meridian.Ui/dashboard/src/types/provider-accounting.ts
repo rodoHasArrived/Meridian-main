@@ -80,6 +80,7 @@ export interface ProviderConnectionHealthSnapshot {
   diagnosticsAvailable: boolean;
   lastFailureKind: string | null;
   reconnectAttempts?: number | null;
+  isReconnecting?: boolean | null;
 }
 
 export interface ProviderConnectionHealthResponse {

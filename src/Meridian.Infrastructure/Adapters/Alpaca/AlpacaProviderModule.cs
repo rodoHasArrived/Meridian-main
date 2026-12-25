@@ -114,7 +114,9 @@ public sealed class AlpacaProviderModule : ConfigurableProviderModuleBase, IProv
                 var tradeCollector = sp.GetRequiredService<TradeDataCollector>();
                 var quoteCollector = sp.GetRequiredService<QuoteCollector>();
                 return new AlpacaMarketDataClient(tradeCollector, quoteCollector, streamingOptions,
-                    ProviderValidationProfile.Resolve(sp.GetService<AppConfig>()?.Backfill, "alpaca"));
+                    ProviderValidationProfile.Resolve(sp.GetService<AppConfig>()?.Backfill, "alpaca"),
+                    sp.GetService<AppConfig>()?.DataSources?.MaxReconnectAttempts
+                        ?? Resilience.ProviderConnectionSupervisor.UnlimitedReconnectAttempts);
             });
 
             services.AddSingleton<IMarketDataClient>(sp =>

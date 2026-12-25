@@ -20,7 +20,7 @@ namespace Meridian.Infrastructure.Adapters.Failover;
 /// </remarks>
 [ImplementsAdr("ADR-001", "Runtime streaming provider failover orchestration")]
 [ImplementsAdr("ADR-004", "All async methods support CancellationToken")]
-public sealed class StreamingFailoverService : IDisposable
+public sealed partial class StreamingFailoverService : IDisposable
 {
     private readonly ILogger _log = LoggingSetup.ForContext<StreamingFailoverService>();
     private readonly ConcurrentDictionary<string, ProviderHealthState> _providerHealth = new(StringComparer.OrdinalIgnoreCase);
@@ -34,6 +34,7 @@ public sealed class StreamingFailoverService : IDisposable
     private readonly object _failoverGate = new();
     private readonly CancellationTokenSource _shutdownCts = new();
     private readonly ConcurrentDictionary<string, byte> _disabledProviders = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, byte> _returningPrimaries = new(StringComparer.Ordinal);
     private Timer? _evaluationTimer;
     private int _evaluationIntervalSeconds;
     private volatile bool _isDisposed;
@@ -47,6 +48,9 @@ public sealed class StreamingFailoverService : IDisposable
     /// Raised when a provider recovers and becomes the active provider again.
     /// </summary>
     public event Action<FailoverRecoveredEvent>? OnFailoverRecovered;
+
+    /// <summary>Raised with the normalized provider ID when a provider is excluded from failover.</summary>
+    internal event Action<string>? ProviderExcluded;
 
     public StreamingFailoverService(IConnectionHealthMonitor healthMonitor)
     {
@@ -121,7 +125,7 @@ public sealed class StreamingFailoverService : IDisposable
 
         _evaluationIntervalSeconds = Math.Max(config.HealthCheckIntervalSeconds, 1);
         var interval = TimeSpan.FromSeconds(_evaluationIntervalSeconds);
-        _evaluationTimer = new Timer(EvaluateHealth, null, interval, interval);
+        _evaluationTimer = new Timer(OnEvaluationTimer, null, interval, interval);
 
         _log.Information("Streaming failover started with {RuleCount} rules, evaluation interval {Interval}s",
             rules.Length, config.HealthCheckIntervalSeconds);
@@ -391,6 +395,7 @@ public sealed class StreamingFailoverService : IDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(failedProviderId);
         ct.ThrowIfCancellationRequested();
 
+        var tried = new HashSet<string>(StringComparer.Ordinal);
         var failedProviderKey = ProviderIdentity.NormalizeId(failedProviderId);
         if (_providerHealth.TryGetValue(failedProviderKey, out var failedHealth))
         {
@@ -428,9 +433,15 @@ public sealed class StreamingFailoverService : IDisposable
                     var nextProvider = FindNextHealthyProvider(
                         ruleState.Rule,
                         failedProviderKey,
-                        includePrimary: false);
+                        includePrimary: false,
+                        exclude: tried);
                     if (nextProvider is null)
+                    {
+                        RequestFailoverWhenCandidateReturns(ruleState.Rule, failedProviderKey);
                         return false;
+                    }
+
+                    tried.Add(nextProvider);
 
                     transition = CreateTransitionLocked(
                         ruleState,
@@ -584,6 +595,8 @@ public sealed class StreamingFailoverService : IDisposable
         {
             _log.Information("Streaming provider {ProviderId} {State} for failover", key,
                 enabled ? "re-included" : "excluded");
+            if (!enabled)
+                ProviderExcluded?.Invoke(key);
         }
 
         return changed;
@@ -645,6 +658,57 @@ public sealed class StreamingFailoverService : IDisposable
     public IReadOnlyList<ProviderHealthSnapshot> GetProviderHealthSnapshots()
     {
         return _providerHealth.Values.Select(p => p.GetSnapshot()).ToList();
+    }
+
+    private void OnEvaluationTimer(object? state)
+    {
+        ObserveReturnedPrimaries();
+        EvaluateHealth(state);
+    }
+
+    /// <summary>
+    /// Counts one success per evaluation for a failed-over primary whose kept connection is up, so
+    /// the rule's recovery threshold means that many consecutive evaluations with the feed back.
+    /// Without this nothing ever records a success for a provider that is not active.
+    /// </summary>
+    internal void ObserveReturnedPrimaries()
+    {
+        if (_isDisposed)
+            return;
+
+        string[] primaries;
+        lock (_failoverGate)
+        {
+            primaries = _ruleStates.Values
+                .Where(static state => state.IsInFailoverState && !state.HasPendingTransition)
+                .Select(static state => ProviderIdentity.NormalizeId(state.Rule.PrimaryProviderId))
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+        }
+
+        foreach (var primaryId in primaries)
+        {
+            if (!_providerHealth.TryGetValue(primaryId, out var health))
+                continue;
+            if (ProbeTransport(primaryId) == StreamingTransportLiveness.StandbyConnected)
+            {
+                _returningPrimaries[primaryId] = 0;
+                health.RecordSuccess();
+            }
+            else if (_returningPrimaries.TryRemove(primaryId, out _))
+            {
+                // It came back and dropped again; the evidence has to start over.
+                health.ResetSuccessStreak();
+            }
+        }
+    }
+
+    /// <summary>Whether <paramref name="providerId"/> is the primary of the given rule.</summary>
+    internal bool IsPrimaryProvider(string ruleId, string providerId)
+    {
+        lock (_failoverGate)
+            return _ruleStates.TryGetValue(ruleId, out var state) &&
+                ProviderIdentity.EqualsId(state.Rule.PrimaryProviderId, providerId);
     }
 
     private void EvaluateHealth(object? state)
@@ -717,8 +781,9 @@ public sealed class StreamingFailoverService : IDisposable
                         cancellationToken: CancellationToken.None,
                         reevaluateOnRejection: true);
                 }
-                else
+                else if (ruleState.ReportExhausted())
                 {
+                    // Checked on every evaluation, so it is only logged when it starts.
                     _log.Error("All providers exhausted for rule {RuleId}; no healthy backup available", rule.Id);
                 }
             }
@@ -895,6 +960,7 @@ public sealed class StreamingFailoverService : IDisposable
                     }
                 }
 
+                ruleState.ClearExhausted();
                 ruleState.SwitchTo(transition.ToProviderId);
                 ruleState.MarkFailoverState(!transition.IsRecovery);
 
@@ -931,7 +997,8 @@ public sealed class StreamingFailoverService : IDisposable
     private string? FindNextHealthyProvider(
         FailoverRuleConfig rule,
         string currentActiveId,
-        bool includePrimary)
+        bool includePrimary,
+        IReadOnlySet<string>? exclude = null)
     {
         var currentActiveKey = ProviderIdentity.NormalizeId(currentActiveId);
 
@@ -941,13 +1008,13 @@ public sealed class StreamingFailoverService : IDisposable
             .Select(ProviderIdentity.NormalizeId)
             .Where(id => !string.Equals(id, currentActiveKey, StringComparison.Ordinal))
             .Where(id => includePrimary || !ProviderIdentity.EqualsId(id, rule.PrimaryProviderId))
-            .Where(id => !_disabledProviders.ContainsKey(id));
+            .Where(id => !_disabledProviders.ContainsKey(id) && exclude?.Contains(id) != true);
 
         foreach (var providerId in allProviders)
         {
             if (_providerHealth.TryGetValue(providerId, out var health))
             {
-                if (health.ConsecutiveFailures < rule.FailoverThreshold &&
+                if (IsUsableCandidate(health, rule) &&
                     IsLatencyWithinRule(health, rule))
                 {
                     return providerId;
@@ -979,6 +1046,7 @@ public sealed class StreamingFailoverService : IDisposable
                 _healthMonitor.RecordHeartbeat(evt.ConnectionId);
                 return;
             case StreamingTransportLiveness.NotCurrent:
+            case StreamingTransportLiveness.StandbyConnected:
                 return;
         }
 
@@ -999,6 +1067,7 @@ public sealed class StreamingFailoverService : IDisposable
                 _healthMonitor.RecordHeartbeat(evt.ConnectionId);
                 return;
             case StreamingTransportLiveness.NotCurrent:
+            case StreamingTransportLiveness.StandbyConnected:
                 // A standby (or superseded) provider has no transport to go quiet; its silence
                 // must not consume the failure budget it needs to be a viable failover target.
                 return;
@@ -1134,11 +1203,17 @@ internal enum StreamingTransportLiveness
     /// <summary>The provider is not the runtime's current connection (standby or superseded).</summary>
     NotCurrent = 1,
 
+    /// <summary>
+    /// The provider is not the current connection, but it was kept retrying after a failover and its
+    /// transport is connected again.
+    /// </summary>
+    StandbyConnected = 2,
+
     /// <summary>The provider is the current connection and its transport is not connected.</summary>
-    Down = 2,
+    Down = 3,
 
     /// <summary>The provider is the current connection and its transport is connected.</summary>
-    Live = 3
+    Live = 4
 }
 
 /// <summary>
@@ -1203,6 +1278,18 @@ internal sealed class ProviderHealthState
         }
     }
 
+    public void RaiseFailuresTo(int threshold)
+    {
+        lock (_gate)
+            ConsecutiveFailures = Math.Max(ConsecutiveFailures, threshold);
+    }
+
+    public void ClearFailures()
+    {
+        lock (_gate)
+            ConsecutiveFailures = 0;
+    }
+
     public void ResetSuccessStreak()
     {
         lock (_gate)
@@ -1258,6 +1345,12 @@ internal sealed class FailoverRuleState
     public int FailoverCount { get; private set; }
     public Guid? PendingTransitionId { get; private set; }
     public bool HasPendingTransition => PendingTransitionId.HasValue;
+    private bool _exhausted;
+
+    /// <summary>True the first time no provider is left to fail over to.</summary>
+    public bool ReportExhausted() => !_exhausted && (_exhausted = true);
+
+    public void ClearExhausted() => _exhausted = false;
 
     public FailoverRuleState(FailoverRuleConfig rule, string? initialActiveProviderId = null)
     {

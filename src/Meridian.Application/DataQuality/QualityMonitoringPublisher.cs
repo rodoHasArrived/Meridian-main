@@ -193,6 +193,7 @@ public sealed class QualityMonitoringPublisher : IMarketEventPublisher, IAsyncDi
             && ++_latencyCandidates % LatencySampleStride == 0)
         {
             _latency.RecordLatency(evt.Source, latencyMs, evt.EffectiveSymbol);
+            Meridian.Application.Monitoring.ProviderFeedMetrics.Default.ObserveReceiveLatency(evt.Source, latencyMs);
         }
     }
 

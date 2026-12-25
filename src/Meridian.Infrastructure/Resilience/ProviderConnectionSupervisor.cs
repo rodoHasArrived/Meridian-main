@@ -10,8 +10,14 @@ namespace Meridian.Infrastructure.Resilience;
 /// The transaction is not considered connected until every caller-supplied initialization
 /// step (for example authentication and subscription replay) has completed successfully.
 /// </summary>
-public sealed class ProviderConnectionSupervisor : IAsyncDisposable
+public sealed partial class ProviderConnectionSupervisor : IAsyncDisposable
 {
+    /// <summary>Reconnect until the connection succeeds, is stopped, or fails in a way a retry cannot fix.</summary>
+    public const int UnlimitedReconnectAttempts = -1;
+
+    /// <summary>Failed attempts after which an unlimited reconnect reports <c>Failed</c> by default.</summary>
+    public const int DefaultAttemptsBeforeFailed = 10;
+
     private static readonly TimeSpan DefaultDisposeTimeout = TimeSpan.FromSeconds(10);
     private readonly object _sync = new();
     private readonly object _disposeSync = new();
@@ -19,6 +25,7 @@ public sealed class ProviderConnectionSupervisor : IAsyncDisposable
     private readonly SemaphoreSlim _disconnectGate = new(1, 1);
     private readonly string _providerName;
     private readonly int _maxReconnectAttempts;
+    private readonly int _attemptsBeforeFailed;
     private readonly TimeSpan _retryBaseDelay;
     private readonly TimeSpan _maxRetryDelay;
     private readonly Func<TimeSpan, CancellationToken, Task> _delayAsync;
@@ -50,19 +57,30 @@ public sealed class ProviderConnectionSupervisor : IAsyncDisposable
     /// <summary>
     /// Creates a supervisor for a provider connection.
     /// </summary>
+    /// <param name="providerName">Provider name used in logs.</param>
+    /// <param name="maxReconnectAttempts">Attempts before reconnecting stops for good: zero never
+    /// reconnects, <see cref="UnlimitedReconnectAttempts"/> never stops.</param>
+    /// <param name="retryBaseDelay">Delay before the first attempt; it doubles per attempt.</param>
+    /// <param name="maxRetryDelay">Upper bound of the delay, before jitter.</param>
+    /// <param name="logger">Optional logger.</param>
+    /// <param name="attemptsBeforeFailed">With unlimited attempts, the number of failed attempts after
+    /// which the connection is reported as <c>Failed</c> (which triggers failover) while it keeps
+    /// retrying. A finite limit reports <c>Failed</c> when the limit is used up.</param>
     public ProviderConnectionSupervisor(
         string providerName,
         int maxReconnectAttempts,
         TimeSpan retryBaseDelay,
         TimeSpan maxRetryDelay,
-        ILogger? logger = null)
+        ILogger? logger = null,
+        int attemptsBeforeFailed = DefaultAttemptsBeforeFailed)
         : this(
             providerName,
             maxReconnectAttempts,
             retryBaseDelay,
             maxRetryDelay,
             static (delay, cancellationToken) => Task.Delay(delay, cancellationToken),
-            logger)
+            logger,
+            attemptsBeforeFailed)
     {
     }
 
@@ -72,12 +90,14 @@ public sealed class ProviderConnectionSupervisor : IAsyncDisposable
         TimeSpan retryBaseDelay,
         TimeSpan maxRetryDelay,
         Func<TimeSpan, CancellationToken, Task> delayAsync,
-        ILogger? logger = null)
+        ILogger? logger = null,
+        int attemptsBeforeFailed = DefaultAttemptsBeforeFailed)
     {
         if (string.IsNullOrWhiteSpace(providerName))
             throw new ArgumentException("Provider name is required.", nameof(providerName));
-        if (maxReconnectAttempts < 0)
+        if (maxReconnectAttempts < UnlimitedReconnectAttempts)
             throw new ArgumentOutOfRangeException(nameof(maxReconnectAttempts));
+        ArgumentOutOfRangeException.ThrowIfLessThan(attemptsBeforeFailed, 1);
         if (retryBaseDelay < TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(retryBaseDelay));
         if (maxRetryDelay < TimeSpan.Zero)
@@ -85,6 +105,7 @@ public sealed class ProviderConnectionSupervisor : IAsyncDisposable
 
         _providerName = providerName;
         _maxReconnectAttempts = maxReconnectAttempts;
+        _attemptsBeforeFailed = attemptsBeforeFailed;
         _retryBaseDelay = retryBaseDelay;
         _maxRetryDelay = maxRetryDelay;
         _delayAsync = delayAsync ?? throw new ArgumentNullException(nameof(delayAsync));
@@ -138,7 +159,8 @@ public sealed class ProviderConnectionSupervisor : IAsyncDisposable
 
     /// <summary>
     /// Runs the complete initial connection transaction. Connected is published only
-    /// after the transaction returns successfully.
+    /// after the transaction returns successfully. While a reconnect is running, this starts a new
+    /// attempt at once and returns or throws that attempt's result; the reconnect goes on.
     /// </summary>
     public Task ConnectAsync(
         Func<CancellationToken, Task> connectTransaction,
@@ -151,6 +173,9 @@ public sealed class ProviderConnectionSupervisor : IAsyncDisposable
         CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(connectTransaction);
+
+        if (await TryJoinReconnectAttemptAsync(ct).ConfigureAwait(false))
+            return;
 
         await _operationGate.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -236,8 +261,10 @@ public sealed class ProviderConnectionSupervisor : IAsyncDisposable
     }
 
     /// <summary>
-    /// Runs one bounded, single-flight reconnect cycle. Each attempt includes the full
+    /// Runs one single-flight reconnect cycle. Each attempt includes the full
     /// caller-supplied transaction, so authentication or replay failures consume an attempt.
+    /// The cycle ends when an attempt succeeds, the caller or a disconnect cancels it, a failure
+    /// cannot be fixed by retrying, or a finite attempt limit is used up.
     /// Concurrent callers join the same tracked operation.
     /// </summary>
     public Task<bool> ReconnectAsync(
@@ -432,7 +459,8 @@ public sealed class ProviderConnectionSupervisor : IAsyncDisposable
         {
             if (_disposed || _stopping || !_initializationActive ||
                 expectedAttemptId != _connectionAttemptId ||
-                _lifecycleState is not (ProviderConnectionLifecycleState.Connecting or ProviderConnectionLifecycleState.Reconnecting))
+                (_lifecycleState is not (ProviderConnectionLifecycleState.Connecting or ProviderConnectionLifecycleState.Reconnecting) &&
+                 !(_isReconnecting && _lifecycleState == ProviderConnectionLifecycleState.Failed)))
                 return false;
 
             _initializationFailure ??= error;
@@ -538,161 +566,6 @@ public sealed class ProviderConnectionSupervisor : IAsyncDisposable
                 return _lifetimeCts?.Token
                     ?? throw new InvalidOperationException($"{_providerName} connection lifetime is not active.");
             }
-        }
-    }
-
-    private async Task<bool> RunReconnectAsync(
-        Func<CancellationToken, Task> reconnectTransaction,
-        CancellationTokenSource reconnectCts,
-        CancellationToken callerToken,
-        Func<Task>? cleanupRejectedInitialization)
-    {
-        // Ensure the task is assigned under the supervisor lock before work can complete.
-        await Task.Yield();
-
-        var operationLockTaken = false;
-        try
-        {
-            await _operationGate.WaitAsync(reconnectCts.Token).ConfigureAwait(false);
-            operationLockTaken = true;
-
-            for (var attempt = 1; attempt <= _maxReconnectAttempts; attempt++)
-            {
-                reconnectCts.Token.ThrowIfCancellationRequested();
-
-                ProviderConnectionSupervisorSnapshot snapshot;
-                lock (_sync)
-                {
-                    _reconnectAttempts = attempt;
-                    _lastReconnectAttemptAt = DateTimeOffset.UtcNow;
-                    snapshot = CreateSnapshotLocked(DateTimeOffset.UtcNow);
-                }
-
-                Publish(snapshot);
-
-                var delay = CalculateReconnectDelay(attempt);
-                _log.Information(
-                    "{Provider} reconnection attempt {Attempt}/{Max} in {Delay}ms",
-                    _providerName,
-                    attempt,
-                    _maxReconnectAttempts,
-                    delay.TotalMilliseconds);
-
-                await _delayAsync(delay, reconnectCts.Token).ConfigureAwait(false);
-
-                lock (_sync)
-                    BeginInitializationLocked();
-                var transactionCompleted = false;
-                try
-                {
-                    await reconnectTransaction(reconnectCts.Token).ConfigureAwait(false);
-                    transactionCompleted = true;
-                    reconnectCts.Token.ThrowIfCancellationRequested();
-
-                    lock (_sync)
-                    {
-                        if (_stopping)
-                            return false;
-
-                        ThrowIfInitializationFailedLocked();
-                        _initializationActive = false;
-
-                        _lastConnectedAt = DateTimeOffset.UtcNow;
-                        _lastError = null;
-                        _lastFailureKind = null;
-                        _reconnectEnabled = true;
-                        _lifecycleState = ProviderConnectionLifecycleState.Connected;
-                        snapshot = CreateSnapshotLocked(DateTimeOffset.UtcNow);
-                    }
-
-                    Publish(snapshot);
-                    _log.Information(
-                        "{Provider} complete connection transaction succeeded after {Attempts} reconnect attempts",
-                        _providerName,
-                        attempt);
-                    return true;
-                }
-                catch (OperationCanceledException) when (reconnectCts.IsCancellationRequested)
-                {
-                    var initializationFailure = EndInitialization();
-                    if (initializationFailure != null && transactionCompleted)
-                        await CleanupRejectedInitializationAsync(cleanupRejectedInitialization).ConfigureAwait(false);
-                    throw;
-                }
-                catch (Exception ex)
-                {
-                    var initializationFailure = EndInitialization();
-                    if (initializationFailure != null && transactionCompleted)
-                        await CleanupRejectedInitializationAsync(cleanupRejectedInitialization).ConfigureAwait(false);
-                    reconnectCts.Token.ThrowIfCancellationRequested();
-                    var failure = initializationFailure ?? ex;
-                    var failureKind = ProviderFailureClassifier.Classify(failure);
-                    var retryable = ProviderFailureClassifier.IsRetryable(failureKind);
-
-                    lock (_sync)
-                    {
-                        _lastError = failure.Message;
-                        _lastFailureKind = failureKind;
-                        snapshot = CreateSnapshotLocked(DateTimeOffset.UtcNow);
-                    }
-
-                    Publish(snapshot);
-
-                    if (!retryable)
-                    {
-                        _log.Error(
-                            failure,
-                            "{Provider} reconnection stopped after non-retryable {FailureKind} failure on attempt {Attempt}",
-                            _providerName,
-                            failureKind,
-                            attempt);
-                        MarkReconnectFailed();
-                        return false;
-                    }
-
-                    _log.Warning(
-                        failure,
-                        "{Provider} complete reconnection transaction {Attempt}/{Max} failed with {FailureKind}",
-                        _providerName,
-                        attempt,
-                        _maxReconnectAttempts,
-                        failureKind);
-                }
-            }
-
-            _log.Error(
-                "{Provider} failed to complete a connection transaction after {Attempts} reconnect attempts",
-                _providerName,
-                _maxReconnectAttempts);
-            MarkReconnectFailed();
-            return false;
-        }
-        catch (OperationCanceledException) when (!callerToken.IsCancellationRequested)
-        {
-            // The connection lifetime was cancelled by explicit disconnect.
-            return false;
-        }
-        catch (OperationCanceledException ex)
-        {
-            RecordReconnectCancellation(ex);
-            throw;
-        }
-        finally
-        {
-            if (operationLockTaken)
-                _operationGate.Release();
-
-            reconnectCts.Dispose();
-
-            ProviderConnectionSupervisorSnapshot snapshot;
-            lock (_sync)
-            {
-                _isReconnecting = false;
-                _reconnectTask = null;
-                snapshot = CreateSnapshotLocked(DateTimeOffset.UtcNow);
-            }
-
-            Publish(snapshot);
         }
     }
 

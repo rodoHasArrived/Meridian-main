@@ -90,7 +90,10 @@ public abstract class WebSocketProviderBase :
         _connectionManager = new WebSocketConnectionManager(
             providerName,
             config ?? WebSocketConnectionConfig.Default,
-            Log);
+            Log)
+        {
+            ExpectsData = () => Subscriptions.Count > 0
+        };
 
         _connectionManager.ConnectionLost += OnConnectionLostAsync;
     }
@@ -259,6 +262,13 @@ public abstract class WebSocketProviderBase :
     /// </summary>
     protected void RecordActivity()
         => _connectionManager.RecordPongReceived();
+
+    /// <summary>
+    /// Counts a received message the provider could not parse, for the parse-failure metric. Call it
+    /// where a parse error is caught; an error left to propagate is counted by the receive loop.
+    /// </summary>
+    protected void RecordParseFailure()
+        => _connectionManager.RecordParseFailure();
 
     private async Task InitializeConnectionAsync(CancellationToken ct)
     {

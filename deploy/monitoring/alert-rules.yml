@@ -216,6 +216,25 @@ groups:
 
   - name: mdc_providers
     rules:
+      # A streaming connection that was started and not stopped is not established. `expected` is 0
+      # for a failover standby, a disabled provider and a provider that was configured but never
+      # started, so none of those alert. Reconnecting runs without an end, so the alert stays up for
+      # the whole outage and clears by itself when the provider is back. Both series carry the same
+      # labels and are read from the clients on the scrape.
+      - alert: MeridianFeedDown
+        expr: mdc_provider_connection_expected == 1 and mdc_provider_connection_up == 0
+        for: 2m
+        labels:
+          severity: warning
+          incident_priority: P2
+        annotations:
+          summary: "Feed {{ $labels.provider }} is down"
+          description: "The {{ $labels.provider }} streaming connection has been down for 2 minutes. Meridian keeps reconnecting unless the credentials or configuration were rejected."
+          runbook_url: "docs/operators/operator-runbook.md#feed-down"
+          probable_causes: "Provider outage, network or proxy failure, TWS or Gateway not running, credentials rejected, connection limit reached"
+          immediate_mitigation: "1. Read lastFailureKind and isReconnecting on /api/providers/status. 2. If isReconnecting is false, fix the credentials or configuration and restart. 3. Otherwise check the provider status page and network path. 4. Fail over if a backup is configured and has not taken over."
+          rollback_criteria: "mdc_provider_connection_up is 1 for the provider and the gap has been backfilled"
+
       # Global provider circuit breaker not closed (0=Closed, 1=Open, 2=HalfOpen).
       # `>= 1` rather than `== 1`: half-open still means the provider is unusable and
       # resubscription is only probing, and SLO-PC-001 treats every value at or above its

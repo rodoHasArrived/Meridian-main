@@ -110,6 +110,29 @@ describe("provider accounting view model", () => {
     }
   });
 
+  it("says that a failed feed is still being retried, and when it is not", () => {
+    const posture = (isReconnecting: boolean) => {
+      const health = buildProviderConnectionHealthFixture(false);
+      health.providers[0] = {
+        ...health.providers[0],
+        isEnabled: true,
+        connectionState: "failed",
+        reconnectAttempts: 24,
+        isReconnecting,
+        lastFailureKind: null
+      };
+      return buildProviderAccountingPanelState(
+        buildProviderAccountingCatalogFixture(),
+        buildProviderRateLimitsFixture(),
+        now,
+        health
+      ).rateLimits[0].connectionPosture;
+    };
+
+    expect(posture(true)).toBe("Failed — feed is down after 24 attempts; still retrying.");
+    expect(posture(false)).toBe("Failed — runtime connection could not recover.");
+  });
+
   it("counts discovery failures when no module registration attempt failed", () => {
     const catalog = buildProviderAccountingCatalogFixture();
     const panel = buildProviderAccountingPanelState(

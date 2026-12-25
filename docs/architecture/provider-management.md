@@ -281,6 +281,11 @@ Orchestrates automatic failover between streaming providers. Monitors provider h
 5. Auto-recovery occurs when the primary provider's consecutive successes reach
    `RecoveryThreshold` and its recent latency window is within `MaxLatencyMs`, when configured.
 
+A provider that refused a hand-off is tried again after one minute; the wait doubles with each refusal, up
+to five minutes. It is tried at once when the active provider's connection has been restored in between,
+because both may have been down for the same reason. While the active provider is down and no backup
+accepts, every evaluation looks for one again.
+
 **Failover triggers:**
 
 - Consecutive operation failures exceeding the threshold
@@ -302,6 +307,9 @@ A composite `IMarketDataClient` that wraps multiple provider clients and delegat
 - Returns existing per-symbol subscription IDs for duplicate requests so the active provider is not subscribed twice for the same stream
 - On failover: connects new provider, re-subscribes all active symbols, then disconnects the old provider
 - On connect failure: iterates backup providers until one succeeds
+- Reports reconnection gaps for the feed as a whole: the reconnects of the active provider, and the time
+  from the loss of one provider until another took over. A primary that reconnects while a backup is active
+  missed nothing, so its own gap is ignored
 - Thread-safe switching via `SemaphoreSlim`
 - Reports capabilities of the currently active underlying provider
 
@@ -335,6 +343,18 @@ The snapshot includes:
 - Last connected, disconnected, and message timestamps
 - Current connection age and idle duration
 - Last error message
+- Counts of unparseable and oversized messages
+
+Reconnection has no attempt limit by default. `DataSources.MaxReconnectAttempts` sets one for every
+streaming provider (a positive value is a hard limit, 0 never reconnects, -1 is no limit). After `ReconnectAttemptsBeforeFailed` failed
+attempts the state becomes `Failed`, which triggers streaming failover, while `IsReconnecting` stays true
+and the retries continue at the capped delay. Only rejected credentials or a rejected configuration end
+them; a response that cannot be parsed does not. An explicit connect during the retries starts a new attempt
+at once, also in place of one that is running. NYSE sends its token in the WebSocket handshake: when that
+is refused it gets one fresh token before it stops.
+
+A WebSocket connection that receives nothing for one heartbeat interval plus the heartbeat timeout is
+treated as lost, but only while something is subscribed.
 
 The diagnostics record intentionally excludes endpoint URIs, headers, credentials, account IDs, and payload data. Provider-specific code should use this snapshot for operator status and diagnostic exports instead of logging connection internals directly.
 
