@@ -6,6 +6,9 @@ import { WorkspaceWorkbenchShell } from "@/components/meridian/workspace-workben
 import { Activity, Cable, CandlestickChart, ClipboardList, FastForward, FlaskConical, Layers, PauseCircle, PlayCircle, PlusCircle, RotateCcw, StopCircle, Trash2, Wallet, XCircle } from "lucide-react";
 import React, { type ReactNode } from "react";
 import { ServerOrderPreviewPanel } from "./trading-screen.server-preview";
+import { SizeSuggestionPanel } from "./trading-screen.size-suggestion";
+import { RefusedOrdersPanel, refusedOrderNote, type RefusedOrder } from "./trading-screen.refused-orders";
+import { buildOrderSubmitRequest } from "./trading-screen.order-ticket-state";
 import { BrokerOrderTermsPanel } from "./trading-screen.broker-order-terms";
 import { ExecutionJournalSection } from "./trading-screen.execution-quality";
 import { ConfirmActionDialog } from "./trading-screen.confirm-dialog";
@@ -487,9 +490,11 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
   });
   const selectedPositionRow = blotterVm.positionRows.find((row) => row.id === blotterVm.selectedPositionRowId) ?? null;
   const selectedOrderRow = blotterVm.orderRows.find((row) => row.id === blotterVm.selectedOrderRowId) ?? null;
-  const journeyOrderId = blotterVm.selectedExecutionKind === "fill"
+  // A refused order never reaches the open orders or fills, so it has its own selection.
+  const [refusedOrder, setRefusedOrder] = React.useState<RefusedOrder | null>(null);
+  const journeyOrderId = refusedOrder?.order.orderId ?? (blotterVm.selectedExecutionKind === "fill"
     ? blotterVm.fillRows.find((row) => row.id === blotterVm.selectedFillRowId)?.orderId
-    : selectedOrderRow?.orderId;
+    : selectedOrderRow?.orderId);
   const positionColumns = React.useMemo(() => tradingExportColumns(buildPositionColumns(confirmVm), {
     "mark-readiness": (row) => row.markFreshness.label,
     symbol: (row) => row.symbol, side: (row) => row.side, quantity: (row) => row.quantity,
@@ -773,10 +778,10 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
           {/* Orders and fills share one pane keyed to the row selected last. */}
           <TradingBlotterDetailPanel
             id={blotterVm.executionDetailId}
-            objectType={blotterVm.selectedExecutionKind === "fill" ? "Fill" : "Order"}
-            detail={blotterVm.selectedExecution}
-            emptyText={blotterVm.executionEmptyText}
-            action={blotterVm.selectedExecutionKind === "order" && selectedOrderRow ? (
+            objectType={!refusedOrder && blotterVm.selectedExecutionKind === "fill" ? "Fill" : "Order"}
+            detail={refusedOrder ? null : blotterVm.selectedExecution}
+            emptyText={refusedOrder ? refusedOrderNote(refusedOrder) : blotterVm.executionEmptyText}
+            action={!refusedOrder && blotterVm.selectedExecutionKind === "order" && selectedOrderRow ? (
               <Button
                 size="sm"
                 variant="destructive"
@@ -787,7 +792,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
               </Button>
             ) : null}
           />
-          {journeyOrderId && fundAccountId ? <OrderTimelinePanel accountId={fundAccountId} orderId={journeyOrderId} /> : null}
+          {journeyOrderId && fundAccountId ? <OrderTimelinePanel accountId={fundAccountId} orderId={journeyOrderId} attemptId={refusedOrder?.order.attemptId} /> : null}
           {journeyOrderId ? <ExecutionJourneyPanel key={`${fundAccountId}:${data.brokerage.account}:${journeyOrderId}`} orderId={journeyOrderId} fills={data.fills} /> : null}
         </div>
       )}>
@@ -844,6 +849,12 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
                   sessionIntent={orderTicket.sessionIntent} onSessionIntent={orderTicket.setSessionIntent}
                   onRefresh={orderTicket.refreshServerPreview}
                 />
+                <SizeSuggestionPanel preview={orderTicket.journalFeedback ? null : orderTicket.serverPreview}
+                  buildRequest={() => ({ ...buildOrderSubmitRequest(orderTicket.form, orderTicket.ticketAccountId), sessionIntent: orderTicket.sessionIntent })}
+                  onUse={(quantity) => {
+                    orderTicket.updateField("quantity", quantity);
+                    document.getElementById(orderTicket.controls.quantity.id)?.focus();
+                  }} />
               </>}
             />
           )}
@@ -876,7 +887,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
               getRowAriaControls={() => blotterVm.executionDetailId}
               getRowAriaExpanded={(order) => order.ariaExpanded}
               selectedRowId={blotterVm.selectedOrderRowId}
-              onRowSelect={(order) => blotterVm.selectOrder(order.id)}
+              onRowSelect={(order) => { setRefusedOrder(null); blotterVm.selectOrder(order.id); }}
               emptyText={blotterVm.orderEmptyText}
             />)}
             <p className="text-xs text-muted-foreground">{TRADING_QUOTE_PRICE_BASIS}</p>
@@ -915,11 +926,13 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
               getRowAriaControls={() => blotterVm.executionDetailId}
               getRowAriaExpanded={(fill) => fill.ariaExpanded}
               selectedRowId={blotterVm.selectedFillRowId}
-              onRowSelect={(fill) => blotterVm.selectFill(fill.id)}
+              onRowSelect={(fill) => { setRefusedOrder(null); blotterVm.selectFill(fill.id); }}
               emptyText={blotterVm.fillEmptyText}
             />)}
           </CardContent>
         </Card>
+        {showOrders && fundAccountId ? <RefusedOrdersPanel accountId={fundAccountId} selected={refusedOrder}
+          onSelect={setRefusedOrder} detailPanelId={blotterVm.executionDetailId} /> : null}
         </div>
 
         </WorkspaceWorkbenchShell>

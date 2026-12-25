@@ -176,7 +176,7 @@ public sealed class RiskRuleEvaluationEvidenceTests
         var validator = new CompositeRiskValidator(
             [
                 new StubRule("Notional", RiskValidationResult.ApprovedMeasured(10_000m, 25_000m, "order notional"), priority: 1),
-                new StubRule("Exposure", RiskValidationResult.Rejected("over the ceiling") with { Code = "GROSS_EXPOSURE_EXCEEDED", ObservedValue = 45_000m, LimitValue = 40_000m }, priority: 2),
+                new StubRule("Exposure", RiskValidationResult.Rejected("over the ceiling") with { Code = "GROSS_EXPOSURE_EXCEEDED", ObservedValue = 45_000m, LimitValue = 40_000m, Measure = "projected gross exposure" }, priority: 2),
                 new StubRule("Pricing", RiskValidationResult.Unmeasurable("no price"), priority: 3),
                 new StubRule("Advisory", RiskValidationResult.Rejected("soft limit"), priority: 4, severity: RiskRuleSeverity.Warning),
                 new StubRule("Band", RiskValidationResult.Escalated("above the governed band"), priority: 5, severity: RiskRuleSeverity.Escalate)
@@ -266,7 +266,7 @@ public sealed class RiskRuleEvaluationEvidenceTests
         var validator = new CompositeRiskValidator(
             [
                 new StubRule("OrderNotional", RiskValidationResult.ApprovedMeasured(1_000m, 25_000m, "order notional"), priority: 1),
-                new StubRule("GrossExposure", RiskValidationResult.Rejected("over the ceiling") with { Code = "GROSS_EXPOSURE_EXCEEDED", ObservedValue = 45_000m, LimitValue = 40_000m }, priority: 2)
+                new StubRule("GrossExposure", RiskValidationResult.Rejected("over the ceiling") with { Code = "GROSS_EXPOSURE_EXCEEDED", ObservedValue = 45_000m, LimitValue = 40_000m, Measure = "projected gross exposure" }, priority: 2)
             ],
             NullLogger<CompositeRiskValidator>.Instance);
         using var oms = Oms(validator, auditTrail);
@@ -277,7 +277,11 @@ public sealed class RiskRuleEvaluationEvidenceTests
         result.Success.Should().BeFalse();
         var entries = await auditTrail.GetRecentAsync(20);
         entries.Should().NotContain(entry => entry.Action == "OrderSubmitted");
-        entries.Should().Contain(entry => entry.Action == "OrderRejected");
+        var refusal = entries.Single(entry => entry.Action == "OrderRejected").Metadata!;
+        refusal["violation.0.rule"].Should().Be("GrossExposure");
+        refusal["violation.0.observed"].Should().Be("45000");
+        refusal["violation.0.limit"].Should().Be("40000");
+        refusal["violation.0.measure"].Should().Be("projected gross exposure", "a figure without its unit cannot be read");
         oms.GetOpenOrders().Should().BeEmpty();
         result.RiskDecision!.Evaluations.Should().Contain(entry => entry.RuleName == "OrderNotional" && entry.Outcome == RiskRuleOutcome.Passed,
             "the submitter of a refused order still sees which rules it cleared");

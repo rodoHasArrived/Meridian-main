@@ -37,6 +37,21 @@ public sealed record OrderImpact(
     DateTimeOffset? ObservedAt, string? Currency, string? Unit, string? ContractMultiplier,
     string? EstimatedNotional, string? UnavailableReason, string Revision);
 
+/// <summary>
+/// A size of a blocked ticket that passes the checks, or why none is offered. It reserves nothing and
+/// grants no authority; the ticket must be previewed again at the new size.
+/// </summary>
+/// <param name="Status">
+/// <c>Found</c>, <c>NoneFound</c> (no checked size passed) or <c>NotOffered</c> (the refusal is not about
+/// size, or something could not be established).
+/// </param>
+/// <param name="Quantity">The size, as an exact decimal; null unless <c>Found</c>.</param>
+/// <param name="IsLargest">True only when every larger size up to the requested one was checked and refused.</param>
+/// <param name="SizesChecked">How many previews were run.</param>
+/// <param name="Detail">The result in words.</param>
+public sealed record OrderSizeSuggestion(
+    string Status, string RequestedQuantity, string? Quantity, bool IsLargest, int SizesChecked, string Detail);
+
 public interface IOrderPreviewService
 {
     Task<OrderPreviewResult> PreviewAsync(OrderRequest request, CancellationToken ct = default);

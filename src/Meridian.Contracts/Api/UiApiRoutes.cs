@@ -853,6 +853,8 @@ public static class UiApiRoutes
     public const string ExecutionOrders = "/api/execution/orders";
     public const string ExecutionOrderById = "/api/execution/orders/{orderId}";
     public const string ExecutionOrderSubmit = "/api/execution/orders/submit";
+    /// <summary>A smaller size of a blocked ticket that passes the checks, if one is found. Reserves and sends nothing.</summary>
+    public const string ExecutionOrderPreviewSize = "/api/execution/orders/preview/size";
     public const string ExecutionOrderCancel = "/api/execution/orders/{orderId}/cancel";
     // Mapped on the execution group but absent from this catalogue until now, so a
     // route-constant search for the kill switch's cancel-all found nothing and every
@@ -865,6 +867,11 @@ public static class UiApiRoutes
     public const string ExecutionCapabilities = "/api/execution/capabilities";
     public const string ExecutionOrderTerms = "/api/execution/order-terms";
     public const string ExecutionAudit = "/api/execution/audit";
+    /// <summary>Adds the operator's reason to a kill switch or position close they already took. Changes nothing else.</summary>
+    public const string ExecutionActionReasons = "/api/execution/audit/action-reasons";
+
+    /// <summary>What a broker said, by phone or on its portal, about an order whose outcome is unknown. Resolves nothing.</summary>
+    public const string ExecutionBrokerNotes = "/api/execution/recovery/broker-notes";
     public const string ExecutionControls = "/api/execution/controls";
     public const string ExecutionControlsCircuitBreaker = "/api/execution/controls/circuit-breaker";
     public const string ExecutionControlsDefaultPositionLimit = "/api/execution/controls/position-limits/default";
