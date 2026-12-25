@@ -49,6 +49,7 @@ internal static class MarginLoanHistory
             [
                 "Each figure is the last report received that day, not a closing balance. Days are UTC dates.",
                 "A balance is recorded only when an account sync reads the broker. Days without a sync stay empty.",
+                "Loans are worked out from net cash, so cash held in another currency or cash from short sales can hide part of a loan.",
                 "Accounts are not added together, because one broker account can be linked to more than one fund account."
             ]);
 
@@ -89,7 +90,7 @@ internal static class MarginLoanHistory
         }
         else if (last.ShortMarketValue is null)
         {
-            notes.Add("Short positions were not reported. Cash from any short sales can hide part of a loan.");
+            notes.Add("The report gave no short market value. Cash from any short sales can hide part of a loan.");
         }
         else if (last.ShortMarketValue != 0m)
         {

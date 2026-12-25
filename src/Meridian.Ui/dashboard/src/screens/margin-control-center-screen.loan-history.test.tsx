@@ -4,10 +4,13 @@ import { axe } from "jest-axe";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api-errors";
+import { downloadCsv } from "@/lib/csv";
 import { GlobalRefreshProvider } from "@/lib/global-refresh";
-import { loanDayRows, MarginLoanHistoryPanel } from "@/screens/margin-control-center-screen.loan-history";
+import { accountNotes, loanDayRows, MarginLoanHistoryPanel } from "@/screens/margin-control-center-screen.loan-history";
 import { renderWithRouter } from "@/test/render";
 import type { MarginLoanAccountHistory, MarginLoanDay, MarginLoanHistory } from "@/types/margin-loan-history.types";
+
+vi.mock("@/lib/csv", async importOriginal => ({ ...await importOriginal<typeof import("@/lib/csv")>(), downloadCsv: vi.fn(() => true) }));
 
 const noRate = "No borrowing rate is shown. The broker's charge does not say which days it covers, and a rate needs a loan balance for each of those days.";
 const shortNote = "The account had short positions. Cash from short sales can hide part of a loan.";
@@ -62,7 +65,7 @@ describe("recorded loan balances", () => {
     expect(first).toHaveTextContent("50,000.10 USD");
     expect(first).toHaveTextContent("Dec 22, 2026, 21:05 UTC");
     expect(first).toHaveTextContent("2026-12-18");
-    expect(first).toHaveTextContent("Recorded on 4 of 6 days");
+    expect(first).toHaveTextContent("Reports on 4 of 6 days, loan figure on 3");
     expect(first).toHaveTextContent("1 day");
     const second = row(accounts, "ibkr · U200");
     expect(second).toHaveTextContent("No report");
@@ -71,6 +74,57 @@ describe("recorded loan balances", () => {
     expect(card).toHaveTextContent(noRate);
     expect(card.textContent).not.toMatch(/%|average|annual/i);
     expect(screen.queryByText(/No loan balance is recorded yet/)).not.toBeInTheDocument();
+  });
+
+  it("shows what limits the latest loan before any days are opened", async () => {
+    const zero = day("2026-12-22", "0", { notes: [shortNote] });
+    open(vi.fn().mockResolvedValue({ ...history, accounts: [{ ...alpaca, days: [zero] }, neverSynced] }));
+
+    const accounts = await table("Recorded loan balances by account");
+    expect(row(accounts, "alpaca · PA-1")).toHaveTextContent("0.00 USD");
+    expect(row(accounts, "alpaca · PA-1")).toHaveTextContent(shortNote);
+    expect(row(accounts, "ibkr · U200")).toHaveTextContent("No account report was recorded on these dates.");
+    expect(accountNotes(alpaca)).toBe(shortNote);
+    expect(accountNotes({ ...alpaca, historyReadable: false })).toContain("Part of the record could not be read");
+  });
+
+  it("does not count reports without a loan figure as recorded loans", async () => {
+    const days = [day("2026-12-21", null), day("2026-12-22", null)];
+    const noFigures = { ...alpaca, days, daysRecorded: 2, daysWithLoanFigure: 0, daysInWindow: 2, longestGapDays: 0 };
+    const allFigures = { ...neverSynced, days, daysRecorded: 2, daysWithLoanFigure: 2, daysInWindow: 2 };
+    open(vi.fn().mockResolvedValue({ ...history, accounts: [noFigures, allFigures] }));
+
+    const accounts = await table("Recorded loan balances by account");
+    expect(row(accounts, "alpaca · PA-1")).toHaveTextContent("Reports on 2 of 2 days, loan figure on 0");
+    expect(row(accounts, "ibkr · U200")).toHaveTextContent("Reports on 2 of 2 days");
+    expect(row(accounts, "ibkr · U200")).not.toHaveTextContent("loan figure on");
+  });
+
+  it("names the fund account when one broker account is linked to two", async () => {
+    const other = { ...alpaca, fundAccountId: "33333333-3333-4333-8333-333333333333", days: [day("2026-12-22", "7")] };
+    open(vi.fn().mockResolvedValue({ ...history, accounts: [alpaca, other, neverSynced] }));
+
+    const accounts = await table("Recorded loan balances by account");
+    const name = `alpaca · PA-1 · fund account ${other.fundAccountId}`;
+    expect(row(accounts, name)).toHaveTextContent("7.00 USD");
+    expect(row(accounts, `alpaca · PA-1 · fund account ${alpaca.fundAccountId}`)).toHaveTextContent("50,000.10 USD");
+    expect(row(accounts, "ibkr · U200")).not.toHaveTextContent("fund account");
+    await userEvent.click(screen.getByRole("button", { name: `Show days for ${name}` }));
+    expect(row(await table(`Recorded days for ${name}`), "2026-12-22")).toHaveTextContent("7.00 USD");
+  });
+
+  it("puts the notes, the coverage and the fund account in the export", async () => {
+    const other = { ...alpaca, fundAccountId: "33333333-3333-4333-8333-333333333333" };
+    open(vi.fn().mockResolvedValue({ ...history, accounts: [alpaca, other] }));
+    await table("Recorded loan balances by account");
+    await userEvent.click(screen.getAllByRole("button", { name: "Export CSV", hidden: true })[0]);
+
+    await waitFor(() => expect(downloadCsv).toHaveBeenCalledOnce());
+    const csv = vi.mocked(downloadCsv).mock.calls[0][1];
+    expect(csv.split("\n")[0]).toContain("Currency");
+    expect(csv).toContain(shortNote);
+    expect(csv).toContain("Reports on 4 of 6 days, loan figure on 3");
+    for (const account of [alpaca, other]) expect(csv).toContain(`alpaca · PA-1 · fund account ${account.fundAccountId}`);
   });
 
   it("lists each day and keeps zero, unreported and unrecorded apart", async () => {

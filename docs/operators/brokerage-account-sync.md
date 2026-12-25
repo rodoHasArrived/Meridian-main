@@ -252,8 +252,10 @@ risk rules apply their own checks and do not read this history.
 ### Read recorded loan balances
 
 Each sync that reads a new account report saves the loan figure in it. **Margin Control Center** shows
-the result as **Recorded loan balances**: the latest loan and its report time, the first recorded day,
-how many days were recorded and the longest gap. Choose **Show** to list an account's days.
+the result as **Recorded loan balances**: the latest loan with its notes and report time, the first
+recorded day, how many days have a report and the longest gap between reports. When some reports had no
+loan figure, it also says how many days had one. When one broker account is linked to two fund accounts,
+each row names its fund account. Choose **Show** to list an account's days.
 
 `GET /api/portfolio/margin-loan-history` (trade-view permission and a company scope) returns the same
 figures. Optional `from` and `to` are `yyyy-MM-dd`; the default is the last 92 days and the most is 366.
@@ -273,9 +275,11 @@ Read it with these rules:
   sync can fall on the next date.
 - **Only syncs add days.** This record starts no sync of its own. An account that is not synced has a gap.
 - **Short sales can hide a loan.** Alpaca and Interactive Brokers loans come from net cash, and cash
-  from short sales raises it. A day says so when short positions were reported, or when the report did
-  not give them. Interactive Brokers does not report short value in the sync, and gives no loan figure
-  when net cash is positive.
+  from short sales raises it. The account and the day say so when the report had a short market value,
+  or gave none. The Interactive Brokers account summary gives none, even when the sync reads short positions.
+- **Cash in another currency can hide a loan.** Interactive Brokers gives one net cash figure in the base
+  currency, so cash in one currency can hide a debt in another. When net cash is not negative, Meridian
+  shows no loan figure for it.
 - **Accounts are not added together.** One broker account can be linked to two fund accounts.
 - **A failed, repeated, older or future-dated report adds nothing.** Future-dated means more than five
   minutes ahead of its own sync.

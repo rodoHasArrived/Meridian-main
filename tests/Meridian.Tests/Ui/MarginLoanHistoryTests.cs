@@ -143,8 +143,17 @@ public sealed class MarginLoanHistoryTests : IDisposable
         var days = (await ReadAsync()).Days;
 
         days[0].Notes.Should().Equal("The account had short positions. Cash from short sales can hide part of a loan.");
-        days[1].Notes.Should().Equal("Short positions were not reported. Cash from any short sales can hide part of a loan.");
+        days[1].Notes.Should().Equal("The report gave no short market value. Cash from any short sales can hide part of a loan.");
         days[2].Notes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task TheGeneralNotesSayThatNetCashInOtherCurrenciesCanHideALoan()
+    {
+        var history = await _sync.GetMarginLoanHistoryAsync(All, Monday, Monday, _clock.Now);
+
+        history.Notes.Should().Contain(
+            "Loans are worked out from net cash, so cash held in another currency or cash from short sales can hide part of a loan.");
     }
 
     [Fact]

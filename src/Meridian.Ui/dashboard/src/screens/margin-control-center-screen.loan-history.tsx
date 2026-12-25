@@ -45,13 +45,30 @@ function Loan({ report }: { report: MarginLoanDay }) {
 }
 
 const reportTime = (report: MarginLoanDay) => formatTimestamp(report.reportedAt, { timeZone: "UTC" });
-const accountName = (account: MarginLoanAccountHistory) => `${account.providerId} · ${account.externalAccountId}`;
+const brokerAccount = (account: MarginLoanAccountHistory) => `${account.providerId} · ${account.externalAccountId}`;
 const latest = (account: MarginLoanAccountHistory) => account.days.at(-1) ?? null;
 const missingText = (account: MarginLoanAccountHistory) => account.historyReadable ? "No report" : "Unknown";
 
+/** One name per row. The fund account is added when two rows show the same broker account. */
+function accountNames(accounts: MarginLoanAccountHistory[]): Map<string, string> {
+  const rows = new Map<string, number>();
+  for (const account of accounts) rows.set(brokerAccount(account), (rows.get(brokerAccount(account)) ?? 0) + 1);
+  return new Map(accounts.map(account => [account.fundAccountId, (rows.get(brokerAccount(account)) ?? 0) > 1
+    ? `${brokerAccount(account)} · fund account ${account.fundAccountId}` : brokerAccount(account)]));
+}
+
+/** What limits the latest loan, so the row can be judged without opening its days. */
+export function accountNotes(account: MarginLoanAccountHistory): string {
+  const notes = [...(latest(account)?.notes ?? [])];
+  if (!account.historyReadable) notes.push("Part of the record could not be read, so a newer report may be missing.");
+  else if (account.days.length === 0) notes.push("No account report was recorded on these dates.");
+  return notes.join(" ");
+}
+
 function coverageText(account: MarginLoanAccountHistory): string {
   if (account.daysInWindow === 0) return missingText(account);
-  return `${account.historyReadable ? "Recorded" : "Readable"} on ${account.daysRecorded} of ${pluralizeCount(account.daysInWindow, "day")}`;
+  const loans = account.daysWithLoanFigure < account.daysRecorded ? `, loan figure on ${account.daysWithLoanFigure}` : "";
+  return `${account.historyReadable ? "Reports" : "Readable reports"} on ${account.daysRecorded} of ${pluralizeCount(account.daysInWindow, "day")}${loans}`;
 }
 
 function gapText(account: MarginLoanAccountHistory): string {
@@ -121,13 +138,15 @@ export function MarginLoanHistoryPanel({ api = {} }: MarginLoanHistoryPanelProps
   }, [load]);
 
   const accounts = data?.accounts ?? [];
+  const names = accountNames(accounts);
+  const accountName = (account: MarginLoanAccountHistory) => names.get(account.fundAccountId) ?? brokerAccount(account);
   const unreadable = accounts.filter(account => !account.historyReadable);
   const nothingRecorded = accounts.length > 0 && unreadable.length === 0
     && accounts.every(account => account.days.length === 0 && !account.earlierRecordsExist);
   const opened = accounts.find(account => account.fundAccountId === openId) ?? null;
 
   const accountColumns: TableWorkbenchColumn<MarginLoanAccountHistory>[] = [
-    { id: "account", label: "Account", rowHeader: true, exportValue: account => `${account.providerId} ${account.externalAccountId}`,
+    { id: "account", label: "Account", rowHeader: true, wrap: true, exportValue: accountName,
       render: account => <>{accountName(account)}</> },
     { id: "environment", label: "Environment", exportValue: account => account.environment, render: account => <>{account.environment}</> },
     { id: "loan", label: "Latest recorded loan", numeric: true, exportType: "decimal", exportValue: account => latest(account)?.loan ?? null,
@@ -136,7 +155,8 @@ export function MarginLoanHistoryPanel({ api = {} }: MarginLoanHistoryPanelProps
         const report = latest(account);
         return report ? <Loan report={report} /> : <>{missingText(account)}</>;
       } },
-    { id: "currency", label: "Currency", defaultHidden: true, exportValue: account => latest(account)?.currency ?? null,
+    { id: "notes", label: "Notes on the latest loan", wrap: true, exportValue: accountNotes, render: account => <>{accountNotes(account)}</> },
+    { id: "currency", label: "Currency", exportValue: account => latest(account)?.currency ?? null,
       render: account => <>{latest(account) ? latest(account)?.currency ?? "No currency" : missingText(account)}</> },
     { id: "reported", label: "Reported at", exportValue: account => latest(account)?.reportedAt ?? missingText(account),
       render: account => {
@@ -145,8 +165,8 @@ export function MarginLoanHistoryPanel({ api = {} }: MarginLoanHistoryPanelProps
       } },
     { id: "first", label: "First recorded day", exportValue: account => account.firstRecordedDate ?? missingText(account),
       render: account => <>{account.firstRecordedDate ?? missingText(account)}{account.earlierRecordsExist ? " (earlier records exist)" : ""}</> },
-    { id: "coverage", label: "Days recorded", exportValue: coverageText, render: account => <>{coverageText(account)}</> },
-    { id: "gap", label: "Longest gap", exportValue: gapText, render: account => <>{gapText(account)}</> },
+    { id: "coverage", label: "Days with a report", exportValue: coverageText, render: account => <>{coverageText(account)}</> },
+    { id: "gap", label: "Longest gap between reports", exportValue: gapText, render: account => <>{gapText(account)}</> },
     { id: "days", label: "Days", render: account => {
       const open = account.fundAccountId === openId;
       return account.daysInWindow === 0 ? <>None to show</>
