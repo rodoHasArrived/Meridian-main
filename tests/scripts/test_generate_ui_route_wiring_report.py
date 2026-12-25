@@ -159,6 +159,26 @@ class DashboardCallSiteTests(TemporarySourceTree):
         self.assertEqual("wired", states["/api/loans/{loanId:guid}/activate"])
         self.assertEqual("client-only", states["/api/loans/{loanId:guid}/history"])
 
+    def test_an_export_used_under_another_name_is_in_use_only_while_that_name_is(self) -> None:
+        client = {"lib/api/sync.api.ts": (
+            "export const syncEndpoints = {\n  runs: () => UI_API_ROUTES.SyncRuns\n};\n"
+            "export const getExposure = () => getJson(UI_API_ROUTES.Exposure);\n")}
+        renamed = 'import { syncEndpoints as endpoints } from "@/lib/api/sync.api";\n'
+        barrel = {"lib/api.ts": 'export { syncEndpoints as runEndpoints } from "./api/sync.api";\n'}
+        cases = (
+            ("wired", {"screens/sync.tsx": renamed + "getJson(endpoints.runs());\n"}),
+            ("client-only", {"screens/sync.tsx": renamed, "screens/other.tsx": "getJson(endpoints.other());\n"}),
+            ("wired", {**barrel, "screens/sync.tsx": 'import { runEndpoints } from "@/lib/api";\ngetJson(runEndpoints.runs());\n'}),
+            ("client-only", barrel),
+        )
+        for number, (expected, modules) in enumerate(cases):
+            with self.subTest(number):
+                for leftover in ("lib/api.ts", "screens/sync.tsx", "screens/other.tsx"):
+                    (self.dashboard / leftover).unlink(missing_ok=True)
+                states = self.states({**client, **modules})
+                self.assertEqual(expected, states["/api/financial-sync/runs"])
+                self.assertEqual("client-only", states["/api/portfolio/exposure"])
+
     def test_aliases_of_the_generated_route_map_are_call_sites(self) -> None:
         for alias in ('import { UI_API_ROUTES as routes } from "@/lib/ui-api-routes.generated";\n',
                       'const routes = UI_API_ROUTES;\n'):

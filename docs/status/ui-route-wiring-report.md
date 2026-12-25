@@ -31,12 +31,12 @@ remaining routes are counted as actionable gaps.
 | Metric | Count |
 | --- | ---: |
 | Mapped backend routes (path + verb) | 1991 |
-| Wired — referenced by dashboard code in use | 1080 |
-| Client-only — an unused client function builds it, no caller | 103 |
+| Wired — referenced by dashboard code in use | 1105 |
+| Client-only — an unused client function builds it, no caller | 78 |
 | Registry-only — declared in the endpoint registry, no caller | 92 |
 | Unwired — no dashboard reference at all | 716 |
-| Served by another client only (WPF, desktop services or MCP) | 213 |
-| Actionable (not wired, no other client, not excluded by design) | 652 |
+| Served by another client only (WPF, desktop services or MCP) | 198 |
+| Actionable (not wired, no other client, not excluded by design) | 642 |
 | Excluded by design (probes, webhooks, tombstones, desktop-only) | 46 |
 
 ## Actionable routes
@@ -508,17 +508,6 @@ remaining routes are counted as actionable gaps.
 | POST | `/api/banking/payments/{pendingPaymentId:guid}/currency-remediation` | unwired | — |
 | POST | `/api/banking/payments/{pendingPaymentId:guid}/reject` | registry-only | dashboard tests only |
 
-### `src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.ConsolidationFx.cs` (6)
-
-| Method | Route | State | Notes |
-| --- | --- | --- | --- |
-| GET | `/api/ledger/consolidation/fx/books/{bookId:guid}/configuration` | client-only | — |
-| POST | `/api/ledger/consolidation/fx/books/{bookId:guid}/configuration/approve` | unwired | — |
-| GET | `/api/ledger/consolidation/fx/books/{bookId:guid}/configuration/{revision:int}` | unwired | — |
-| GET | `/api/ledger/consolidation/fx/rate-sets` | client-only | — |
-| POST | `/api/ledger/consolidation/fx/rate-sets/approve` | unwired | dashboard tests only |
-| GET | `/api/ledger/consolidation/fx/rate-sets/{rateSetId:guid}/revisions/{revision:int}` | unwired | — |
-
 ### `src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.OpenLotBackfill.cs` (6)
 
 | Method | Route | State | Notes |
@@ -611,16 +600,6 @@ remaining routes are counted as actionable gaps.
 | POST | `/api/ledger/accounting-configuration/posting-rules/candidates/asset-accounting` | unwired | — |
 | POST | `/api/ledger/accounting-configuration/posting-rules/candidates/post` | unwired | — |
 | POST | `/api/ledger/accounting-configuration/posting-rules/projection-sets` | unwired | — |
-
-### `src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.EntityControls.cs` (5)
-
-| Method | Route | State | Notes |
-| --- | --- | --- | --- |
-| GET | `/api/fund-structure/entities/{entityId:guid}/lifecycle` | client-only | — |
-| GET | `/api/fund-structure/entities/{entityId:guid}/lifecycle/history` | unwired | — |
-| GET | `/api/ledger/books/{bookId:guid}/controls` | client-only | — |
-| POST | `/api/ledger/books/{bookId:guid}/controls/activate` | unwired | — |
-| POST | `/api/ledger/books/{bookId:guid}/controls/preflight` | unwired | — |
 
 ### `src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.PrivateCapital.cs` (5)
 
@@ -724,6 +703,15 @@ remaining routes are counted as actionable gaps.
 | GET | `/api/reference-data/futures/expiry-ladder` | registry-only | — |
 | GET | `/api/reference-data/futures/front-month` | registry-only | — |
 | GET | `/api/reference-data/futures/{securityId:guid}` | registry-only | — |
+
+### `src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.ConsolidationFx.cs` (4)
+
+| Method | Route | State | Notes |
+| --- | --- | --- | --- |
+| POST | `/api/ledger/consolidation/fx/books/{bookId:guid}/configuration/approve` | unwired | — |
+| GET | `/api/ledger/consolidation/fx/books/{bookId:guid}/configuration/{revision:int}` | unwired | — |
+| POST | `/api/ledger/consolidation/fx/rate-sets/approve` | unwired | dashboard tests only |
+| GET | `/api/ledger/consolidation/fx/rate-sets/{rateSetId:guid}/revisions/{revision:int}` | unwired | — |
 
 ### `src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.cs` (4)
 
@@ -868,14 +856,6 @@ remaining routes are counted as actionable gaps.
 | GET | `/api/providers/ib/limits` | unwired | — |
 | GET | `/api/providers/ib/status` | unwired | — |
 
-### `src/Meridian.Ui.Shared/Endpoints/IntercompanyAccrualScheduleEndpoints.cs` (3)
-
-| Method | Route | State | Notes |
-| --- | --- | --- | --- |
-| POST | `/api/ledger/intercompany/accrual-schedules/{scheduleId:guid}/decisions` | client-only | — |
-| GET | `/api/ledger/intercompany/accrual-schedules/{scheduleId:guid}/due` | client-only | — |
-| POST | `/api/ledger/intercompany/accrual-schedules/{scheduleId:guid}/run` | client-only | — |
-
 ### `src/Meridian.Ui.Shared/Endpoints/IntercompanyAmendmentEndpoints.cs` (3)
 
 | Method | Route | State | Notes |
@@ -899,6 +879,14 @@ remaining routes are counted as actionable gaps.
 | GET | `/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/asset-liability-dedication/{runId}` | unwired | — |
 | GET | `/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/asset-liability/{runId}` | unwired | — |
 | GET | `/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/asset-liability/{runId}/compare/{otherRunId}` | unwired | — |
+
+### `src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.EntityControls.cs` (3)
+
+| Method | Route | State | Notes |
+| --- | --- | --- | --- |
+| GET | `/api/fund-structure/entities/{entityId:guid}/lifecycle/history` | unwired | — |
+| POST | `/api/ledger/books/{bookId:guid}/controls/activate` | unwired | — |
+| POST | `/api/ledger/books/{bookId:guid}/controls/preflight` | unwired | — |
 
 ### `src/Meridian.Ui.Shared/Endpoints/MoneyMarketFundReferenceEndpoints.cs` (3)
 
@@ -1028,13 +1016,6 @@ remaining routes are counted as actionable gaps.
 | --- | --- | --- | --- |
 | POST | `/api/auth/bootstrap` | unwired | — |
 | GET | `/setup/account` | unwired | — |
-
-### `src/Meridian.Ui.Shared/Endpoints/IntercompanyOperationsEndpoints.cs` (2)
-
-| Method | Route | State | Notes |
-| --- | --- | --- | --- |
-| GET | `/api/ledger/intercompany/balance-schedule` | unwired | — |
-| GET | `/api/ledger/intercompany/proposals/{proposalId:guid}/counterpart-candidates` | client-only | — |
 
 ### `src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.AssetLiabilityImport.cs` (2)
 
@@ -1280,23 +1261,17 @@ remaining routes are counted as actionable gaps.
 | --- | --- | --- | --- |
 | GET | `/{id:guid}/overview` | unwired | — |
 
-### `src/Meridian.Ui.Shared/Endpoints/IntercompanyConfirmationClosePolicyEndpoints.cs` (1)
-
-| Method | Route | State | Notes |
-| --- | --- | --- | --- |
-| POST | `/api/ledger/intercompany/accrual-schedules/{policyId:guid}/decisions` | client-only | — |
-
 ### `src/Meridian.Ui.Shared/Endpoints/IntercompanyObligationEndpoints.cs` (1)
 
 | Method | Route | State | Notes |
 | --- | --- | --- | --- |
 | GET | `/api/fund-structure/intercompany-agreements/{id:guid}/schedule` | unwired | — |
 
-### `src/Meridian.Ui.Shared/Endpoints/IntercompanyRateFixingEndpoints.cs` (1)
+### `src/Meridian.Ui.Shared/Endpoints/IntercompanyOperationsEndpoints.cs` (1)
 
 | Method | Route | State | Notes |
 | --- | --- | --- | --- |
-| POST | `/api/ledger/intercompany/accrual-schedules/{fixingId:guid}/decisions` | client-only | — |
+| GET | `/api/ledger/intercompany/balance-schedule` | unwired | — |
 
 ### `src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.AccountingConfigurationRevisions.cs` (1)
 
@@ -1558,17 +1533,6 @@ Not called by the browser workstation, but reachable through another supported c
 | GET | `/api/ledger/accounting-policies/comparison` | unwired | MCP |
 | GET | `/api/ledger/accounting-policies/resolution` | unwired | MCP |
 | GET | `/api/ledger/books/{ledgerBookId:guid}/periods/{periodId:guid}/completeness` | unwired | MCP |
-| GET | `/api/ledger/intercompany-accounting-arrangements` | client-only | desktop services |
-| POST | `/api/ledger/intercompany-accounting-arrangements` | client-only | desktop services |
-| GET | `/api/ledger/intercompany/accrual-schedules` | client-only | desktop services |
-| POST | `/api/ledger/intercompany/accrual-schedules` | client-only | desktop services |
-| POST | `/api/ledger/intercompany/accruals/drafts` | client-only | desktop services |
-| POST | `/api/ledger/intercompany/accruals/preview` | client-only | desktop services |
-| GET | `/api/ledger/intercompany/breaks` | client-only | desktop services |
-| GET | `/api/ledger/intercompany/capabilities` | client-only | desktop services |
-| POST | `/api/ledger/intercompany/fees/drafts` | client-only | desktop services |
-| POST | `/api/ledger/intercompany/fees/preview` | client-only | desktop services |
-| GET | `/api/ledger/intercompany/proposals` | client-only | desktop services |
 | POST | `/api/ledger/periods/{periodId:guid}/close` | unwired | MCP |
 | GET | `/api/ledger/periods/{periodId:guid}/close-snapshot` | unwired | MCP |
 | GET | `/api/ledger/periods/{periodId:guid}/trial-balance-report` | unwired | MCP |
@@ -1609,11 +1573,7 @@ Not called by the browser workstation, but reachable through another supported c
 | POST | `/api/schedules/cron/validate` | unwired | desktop services |
 | GET | `/api/security-master/corporate-actions/cases` | unwired | WPF |
 | GET | `/api/security-master/ingest/status` | unwired | WPF |
-| GET | `/api/security-master/{securityId:guid}/operator-overrides` | client-only | WPF |
-| PATCH | `/api/security-master/{securityId:guid}/operator-overrides` | client-only | WPF |
 | POST | `/api/security-master/{securityId:guid}/operator-overrides/decision` | unwired | WPF |
-| POST | `/api/security-master/{securityId:guid}/workbench/historical-identifier-window` | client-only | WPF |
-| POST | `/api/security-master/{securityId:guid}/workbench/resolve-conflict` | client-only | WPF |
 | GET | `/api/storage/archive/stats` | unwired | desktop services |
 | GET | `/api/storage/breakdown` | unwired | desktop services |
 | GET | `/api/storage/catalog` | unwired | desktop services |

@@ -36,7 +36,7 @@ import json
 import os
 import re
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Iterable, Optional, Sequence
 
@@ -859,6 +859,7 @@ def is_test_module(file: Path) -> bool:
 MODULE_LINK_RE = re.compile(
     r"^(?:import|export)\s+(?:type\s+)?(?:\*(?:\s+as\s+\w+)?|[\w$]+|\{[^}]*\}|[\w$]+\s*,\s*\{[^}]*\})\s+from\s+[^;\n]+;?",
     re.M)
+RENAMED_SPECIFIER_RE = re.compile(r"(\w+)\s+as\s+(\w+)")
 EXPORTED_DECLARATION_RE = re.compile(r"^export (?:async )?(?:function|const) (\w+)", re.M)
 TOP_LEVEL_START_RE = re.compile(
     r"^(?:export |async |function |const |let |type |interface |class |enum |import |declare )", re.M)
@@ -868,18 +869,23 @@ def split_unused_exports(files: Sequence[tuple[Path, str]]) -> tuple[list[tuple[
     """Separate ``lib/`` exports that no other dashboard code names from the code that is in use.
 
     A client function nothing calls names its route without making it reachable. Importing or
-    re-exporting is not a use. Removing one export can leave the helper it called unused, so this
+    re-exporting is not a use; under ``X as y``, a use of ``y`` is a use of ``X``. Removing one export can leave the helper it called unused, so this
     repeats until nothing changes. The comparison is by name, so an export that shares its name
     with anything in use stays in use.
     """
     in_use = [(file, MODULE_LINK_RE.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), source))
               for file, source in files]
+    # (exported name, new name, module that renames it, or None when a re-export offers it to every module)
+    renames = [(original, renamed, None if link.group(0).startswith("export") else position)
+               for position, (_, source) in enumerate(files)
+               for link in MODULE_LINK_RE.finditer(source)
+               for original, renamed in RENAMED_SPECIFIER_RE.findall(link.group(0))]
     unused: list[tuple[Path, str]] = []
     while True:
-        names: dict[str, int] = defaultdict(int)
-        for _, source in in_use:
-            for word in re.findall(r"\w+", source):
-                names[word] += 1
+        words = [Counter(re.findall(r"\w+", source)) for _, source in in_use]
+        names = sum(words, Counter())
+        for original, renamed, position in renames:
+            names[original] += names[renamed] if position is None else words[position][renamed]
         found = False
         for position, (file, source) in enumerate(in_use):
             if "lib" not in file.parts:
