@@ -103,7 +103,7 @@ public sealed partial class PaperSessionPersistenceService
                 }
                 if (!session.IsActive)
                     throw new InvalidOperationException("A closed paper session cannot accept a new split.");
-                EnsureSplitReachesEveryEarlierFill(session, split);
+                EnsureSplitReachesEveryEarlierFill(session.FillHistory, split);
             }
 
             if (session.JournalCurrency is not null)
@@ -111,6 +111,9 @@ public sealed partial class PaperSessionPersistenceService
 
             if (_store is not null)
             {
+                // A failed attempt can leave a fill stored but not in the book; a restart would replay it.
+                var stored = await _store.LoadFillRecordsAsync(sessionId, ct).ConfigureAwait(false);
+                EnsureSplitReachesEveryEarlierFill(stored.Select(static item => item.Fill), split);
                 var status = await _store.TryAppendSplitAsync(sessionId, split, ct).ConfigureAwait(false);
                 if (status == PaperSessionSettlementAppendStatus.Conflict)
                     throw new InvalidDataException($"Split '{split.Key}' is already recorded with a different ratio.");

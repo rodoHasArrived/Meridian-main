@@ -388,7 +388,8 @@ stamped after the split is recorded; from then on such a late fill is refused wi
 `NotSupportedException` before it is stored, and a new split that would miss an already recorded late
 fill is refused the same way. A durable session likewise refuses a late futures fill that would change a
 posted settlement. The refused execution stays in the unresolved-fill audit evidence and needs a manual
-adjustment; the session keeps accepting other fills. `PaperStockSplitService` (registered by Ui.Shared, opt-in through
+adjustment; the session keeps accepting other fills. Without a durable journal, a fill that a failed
+attempt had already stored is not refused on retry: it is applied at its stored place, as a restart does. `PaperStockSplitService` (registered by Ui.Shared, opt-in through
 `PaperTrading:StockSplits:Enabled`) applies due Security Master splits to open paper equity
 positions; other action types are not applied. Focused coverage: `PaperStockSplitTests`.
 

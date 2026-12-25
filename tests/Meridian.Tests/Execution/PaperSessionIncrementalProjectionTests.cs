@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.Json;
 using FluentAssertions;
 using Meridian.Contracts.SecurityMaster;
@@ -322,6 +323,157 @@ public sealed class PaperSessionIncrementalProjectionTests : IDisposable
         }
 
         new[] { late, splits, settlements, charges }.Should().OnlyContain(count => count > 0, "the seed has to exercise every effect");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task JournalWriteFailure_KeepsThePublishedBook_AndTheRetryAndLaterFillsAreRight(bool lateBehindASplit)
+    {
+        await using var service = Open();
+        var session = await service.CreateSessionAsync(new("strategy", null, 5_000_000m));
+        var start = session.CreatedAt;
+        for (var i = 1; i <= 4; i++)
+            await service.RecordFillAsync(session.SessionId, Equity("SYM0", OrderSide.Buy, 10m, 50m, start.AddMinutes(i), $"o{i}"));
+        if (lateBehindASplit)
+            (await service.RecordSplitAsync(session.SessionId, Split("SYM0", 2m, start.AddMinutes(10)))).Should().BeTrue();
+        var ratio = lateBehindASplit ? 2m : 1m;
+        var batches = Directory.GetDirectories(_root, "journal-batches", SearchOption.AllDirectories).Single();
+        Directory.Move(batches, batches + "-aside");
+        await File.WriteAllTextAsync(batches, "in the way");
+        var fill = Equity("SYM0", OrderSide.Buy, 7m, 50m, start.AddMinutes(5), "o5");
+
+        await FluentActions.Awaiting(() => service.RecordFillAsync(session.SessionId, fill)).Should().ThrowAsync<Exception>();
+        Quantity(service, session.SessionId, "SYM0").Should().Be(40m * ratio, "the unposted fill is not published");
+        File.Delete(batches);
+        Directory.Move(batches + "-aside", batches);
+
+        await service.RecordFillAsync(session.SessionId, fill);
+        Quantity(service, session.SessionId, "SYM0").Should().Be(47m * ratio);
+        await service.RecordFillAsync(session.SessionId, Equity("SYM0", OrderSide.Sell, 3m, 50m, start.AddMinutes(20), "o6"));
+        Quantity(service, session.SessionId, "SYM0").Should().Be(47m * ratio - 3m);
+        await AssertMatchesReplayAsync(service, session.SessionId);
+    }
+
+    /// <summary>
+    /// Without a durable journal a fill can be stored although recording it failed, and other fills go on.
+    /// The retry has to put it where a restart puts it: at its stored place, before the fill that passed the split.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LateFillStoredByAFailedAttempt_IsAppliedAtItsStoredPlaceOnRetry(bool cancelled)
+    {
+        var (store, faults) = OpenWithoutJournal();
+        await using var service = new PaperSessionPersistenceService(NullLogger<PaperSessionPersistenceService>.Instance, store);
+        var session = await service.CreateSessionAsync(new("strategy", null, 5_000_000m));
+        var start = session.CreatedAt;
+        await service.RecordFillAsync(session.SessionId, Equity("SYM0", OrderSide.Buy, 100m, 50m, start.AddMinutes(1), "first"));
+        (await service.RecordSplitAsync(session.SessionId, Split("SYM0", 2m, start.AddMinutes(10)))).Should().BeTrue();
+        var late = Equity("SYM0", OrderSide.Buy, 100m, 50m, start.AddMinutes(5), "late");
+
+        using var caller = new CancellationTokenSource();
+        faults.AfterNextFillIsStored = cancelled ? caller.Cancel : static () => throw new IOException("Reported after the write.");
+        await FluentActions.Awaiting(() => service.RecordFillAsync(session.SessionId, late, caller.Token)).Should().ThrowAsync<Exception>();
+        await service.RecordFillAsync(session.SessionId, Equity("SYM1", OrderSide.Buy, 10m, 25m, start.AddMinutes(20), "passes"));
+        Held(service, session.SessionId, "SYM0").Should().Be(200m, "the failed fill is not in the book yet");
+
+        await service.RecordFillAsync(session.SessionId, late);
+        Held(service, session.SessionId, "SYM0").Should().Be(400m);
+        await service.RecordFillAsync(session.SessionId, late);
+        Held(service, session.SessionId, "SYM0").Should().Be(400m, "a second retry changes nothing");
+        service.GetSessionFillHistory(session.SessionId).Select(static fill => fill.OrderId).Should().Equal("first", "late", "passes");
+        await FluentActions.Awaiting(() => service.RecordFillAsync(session.SessionId, late with { OrderId = "never stored" }))
+            .Should().ThrowAsync<NotSupportedException>().WithMessage("*it was not recorded*");
+
+        await using var restarted = Open();
+        await restarted.InitialiseAsync();
+        Held(restarted, session.SessionId, "SYM0").Should().Be(400m);
+        Amounts(service).Should().Equal(Amounts(restarted));
+
+        // Without a durable journal every rebuild assigns new entry ids.
+        IEnumerable<string> Amounts(PaperSessionPersistenceService book) => book.GetLedger(session.SessionId)!.Journal.Select(static entry =>
+            $"{entry.Timestamp:O}|{entry.Description}|" + string.Join(';', entry.Lines.Select(static line => $"{line.Account},{line.Debit},{line.Credit}")));
+    }
+
+    [Fact]
+    public async Task LateFill_IsRefused_WhenTheFillThatPassedTheSplitIsOnlyStored()
+    {
+        var (store, faults) = OpenWithoutJournal();
+        await using var service = new PaperSessionPersistenceService(NullLogger<PaperSessionPersistenceService>.Instance, store);
+        var session = await service.CreateSessionAsync(new("strategy", null, 5_000_000m));
+        var start = session.CreatedAt;
+        await service.RecordFillAsync(session.SessionId, Equity("SYM0", OrderSide.Buy, 100m, 50m, start.AddMinutes(1), "first"));
+        (await service.RecordSplitAsync(session.SessionId, Split("SYM0", 2m, start.AddMinutes(10)))).Should().BeTrue();
+        faults.AfterNextFillIsStored = static () => throw new IOException("Reported after the write.");
+        var passes = Equity("SYM1", OrderSide.Buy, 10m, 25m, start.AddMinutes(20), "passes");
+        await FluentActions.Awaiting(() => service.RecordFillAsync(session.SessionId, passes)).Should().ThrowAsync<IOException>();
+
+        await FluentActions.Awaiting(() => service.RecordFillAsync(session.SessionId,
+                Equity("SYM0", OrderSide.Buy, 100m, 50m, start.AddMinutes(5), "late")))
+            .Should().ThrowAsync<NotSupportedException>("a restart would replay it behind the split");
+
+        await service.RecordFillAsync(session.SessionId, passes);
+        await using var restarted = Open();
+        await restarted.InitialiseAsync();
+        foreach (var book in new[] { service, restarted })
+        {
+            Held(book, session.SessionId, "SYM0").Should().Be(200m);
+            Held(book, session.SessionId, "SYM1").Should().Be(10m);
+        }
+    }
+
+    [Fact]
+    public async Task Split_ThatWouldMissALateFillThatIsOnlyStored_IsRefused()
+    {
+        var (store, faults) = OpenWithoutJournal();
+        await using var service = new PaperSessionPersistenceService(NullLogger<PaperSessionPersistenceService>.Instance, store);
+        var session = await service.CreateSessionAsync(new("strategy", null, 5_000_000m));
+        var start = session.CreatedAt;
+        await service.RecordFillAsync(session.SessionId, Equity("SYM1", OrderSide.Buy, 10m, 25m, start.AddMinutes(20), "other"));
+        faults.AfterNextFillIsStored = static () => throw new IOException("Reported after the write.");
+        var late = Equity("SYM0", OrderSide.Buy, 100m, 50m, start.AddMinutes(5), "late");
+        await FluentActions.Awaiting(() => service.RecordFillAsync(session.SessionId, late)).Should().ThrowAsync<IOException>();
+
+        await FluentActions.Awaiting(() => service.RecordSplitAsync(session.SessionId, Split("SYM0", 2m, start.AddMinutes(10))))
+            .Should().ThrowAsync<NotSupportedException>("a restart would replay the fill behind the split");
+
+        await service.RecordFillAsync(session.SessionId, late);
+        Held(service, session.SessionId, "SYM0").Should().Be(100m);
+        service.GetRecordedSplitKeys(session.SessionId).Should().BeEmpty();
+    }
+
+    private (IPaperSessionStore Store, StoreFaults Faults) OpenWithoutJournal()
+    {
+        var store = DispatchProxy.Create<IPaperSessionStore, StoreFaults>();
+        var faults = (StoreFaults)(object)store;
+        faults.Inner = new JsonlFilePaperSessionStore(_root, NullLogger<JsonlFilePaperSessionStore>.Instance);
+        return (store, faults);
+    }
+
+    /// <summary>The file store without journal support, so sessions have no durable journal, and with one fault to inject.</summary>
+    public class StoreFaults : DispatchProxy
+    {
+        public IPaperSessionStore Inner { get; set; } = null!;
+
+        /// <summary>Runs once, after the next fill is on disk and before the caller hears about it.</summary>
+        public Action? AfterNextFillIsStored { get; set; }
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) => targetMethod!.Name switch
+        {
+            "get_" + nameof(IPaperSessionStore.SupportsJournalBatches) => false,
+            nameof(IPaperSessionStore.TryAppendFillAsync) => AppendAsync((Task<PaperSessionFillAppendResult>)targetMethod.Invoke(Inner, args)!),
+            _ => targetMethod.Invoke(Inner, args)
+        };
+
+        private async Task<PaperSessionFillAppendResult> AppendAsync(Task<PaperSessionFillAppendResult> append)
+        {
+            var result = await append;
+            var fault = AfterNextFillIsStored;
+            AfterNextFillIsStored = null;
+            fault?.Invoke();
+            return result;
+        }
     }
 
     private async Task AssertMatchesReplayAsync(PaperSessionPersistenceService service, string sessionId)

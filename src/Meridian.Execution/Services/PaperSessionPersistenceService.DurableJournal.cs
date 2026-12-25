@@ -148,7 +148,7 @@ public sealed partial class PaperSessionPersistenceService
         EnsureDurableEffectCanProceed(session, batchId);
         // A retry of the pending fill is already stored, so it is too late to refuse it.
         if (session.PendingDurableEffect is null)
-            EnsureLateFillCanBeApplied(session, fill);
+            EnsureLateFillCanBeApplied(session, fill, session.FillHistory);
 
         // Retain the execution claim even when projection fails. Keep it pending until both the
         // journal append and acknowledgement complete so another effect cannot get ahead of it.
