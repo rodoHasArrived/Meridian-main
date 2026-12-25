@@ -79,21 +79,23 @@ Three sections: timing baseline (one entry per run), recommendations (by finding
 
 #### 2026-12-24 run 2 status updates (newest)
 
-Draft [#4818](https://github.com/rodoHasArrived/Meridian-main/pull/4818), fb90c49a7f, holds 008, 023, 024 and 025. Governance review required.
+[#4818](https://github.com/rodoHasArrived/Meridian-main/pull/4818) (fb90c49a7f, merged Dec 25 03:02Z as 7d7d2374db before any hosted check ran) holds 008, 023, 024, 025.
+"In the draft" below means implemented on main, awaiting measurement.
 
 - **cicd-optimization-023** New, implemented in the draft. ensure-workstation-assets.py ran governance and tsc
   only to embed the bundle: 46 to 81 of 51 to 91s in six hosted runs, repeated in verify-browser. Now
   `build:bundle`; 224 files byte-identical. Expected ~65s per .NET lane and Demo Smoke run (estimate).
-  Measure 30: "Prepare workstation assets" under 15s.
+  Measure 30: "Prepare workstation assets" under 15s. First hosted run: 9s (51704487590).
 - **cicd-optimization-024** New, implemented in the draft. Storage integration process (a6eb1b0085, merged Dec 24
   07:21Z) misses its own acceptance rule: test step median 517s (n=69, before) to 567s (n=70, with it),
   slower at every decile, 6.5% slower relative to the same runs' .NET lane. Reverted. slow-tests: do not re-add.
+  First hosted run after: passed, remainder 588s, tax-lot 429s. One run, not faster; measure 30.
 - **cicd-optimization-008** Implemented in the draft. Empty docs/workflow output is `missing` and fails. Executable
   gate test added.
 - **cicd-optimization-025** New, measured, needs the owner. Browser batches run serially with two workers; ~40% CPU
   idle. Two batches at once: 30 to 32s against 47 to 51s on 1/16 of the roster,
   same 645 tests (local, 4 vCPU).
-  Full roster with two at once, local: 10730 passed, 0 failed in 549s.
+  Full roster, one local pair: 549s against 822s (-33%), 10,730 passed in both, same identity digest.
   The draft adds the option (default 1) and benchmark subject `vitest-overlap`. Docs require five hosted
   pairs, and this task may not dispatch. Owner: dispatch CI Concurrency Benchmark, then set
   DASHBOARD_VITEST_PARALLEL_BATCHES=2. Worth ~3 to 4 min per browser job, ~230 jobs a day at Dec 24 volume.
@@ -227,7 +229,9 @@ Compared Dec 5 to 24 entries; ci-health, slow-tests, flaky-fix, generated-repair
 Validation: byte comparison of both bundles, 144 related script tests (140 passed; 4 need pwsh),
 13 node tests, actionlint, hygiene, regen converged. Rejected: preparing assets beside the restore in
 ci.sh (removing tsc gets most of it without job control). Not run: full local lanes, PostgreSQL suites.
-Hosted lanes were still queued at 01:55Z.
+Hosted run 51704487590: browser and integration passed. .NET failed on CompositeSinkOutageTests, a
+main defect fixed by #4785. Docs/workflows failed on this task's own test: TemporaryDirectory without
+ignore_cleanup_errors=True (fixed on main in 854e804044). Lesson: run the whole script suite before pushing.
 Main failures since Dec 22 (17 of 69 finished pushes) are mostly merge skew and flaky tests; for flaky-fix:
 CompositeSinkOutageTests.ParquetOutageAcrossCommitTruncationAndRestart (51672085551, two PRs),
 MarginStressRunStoreConcurrencyTests (three pushes), EventPipelineTracePropagationTests (51646536949).
