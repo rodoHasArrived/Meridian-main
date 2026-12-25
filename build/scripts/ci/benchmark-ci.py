@@ -13,6 +13,15 @@ import time
 import uuid
 
 
+# subject -> (baseline, candidate). The baseline is the hosted default in every case.
+SETTINGS = {
+    'dotnet': (2, 4),  # concurrent test processes
+    'browser': (8, 16),  # test files per Vitest batch
+    'vitest-overlap': (1, 2),  # Vitest batches running at once
+}
+BROWSER_VARIABLES = {'browser': 'DASHBOARD_VITEST_BATCH_SIZE', 'vitest-overlap': 'DASHBOARD_VITEST_PARALLEL_BATCHES'}
+
+
 def provenance(local):
     if local:
         commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
@@ -30,7 +39,7 @@ def provenance(local):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--subject', choices=('dotnet', 'browser'), required=True)
+    parser.add_argument('--subject', choices=tuple(SETTINGS), required=True)
     parser.add_argument('--pair', type=int, choices=range(1, 6), required=True)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--local', action='store_true',
@@ -40,7 +49,7 @@ def main(argv=None):
         identity = provenance(args.local)
     except (OSError, subprocess.CalledProcessError, ValueError) as exc:
         parser.error(str(exc))
-    variants = [('baseline', 2 if args.subject == 'dotnet' else 8), ('candidate', 4 if args.subject == 'dotnet' else 16)]
+    variants = list(zip(('baseline', 'candidate'), SETTINGS[args.subject]))
     # Alternate execution order so the candidate does not always benefit from warm caches.
     if args.pair % 2 == 0:
         variants.reverse()
@@ -56,7 +65,7 @@ def main(argv=None):
                        '--results-dir', str(directory), '--summary-output', str(directory / 'summary.md'),
                        '--json-output', str(directory / 'summary.json')]
         else:
-            env.update(DASHBOARD_VITEST_BATCH_SIZE=str(setting), MERIDIAN_BROWSER_RESULTS_DIR=str(directory))
+            env.update({BROWSER_VARIABLES[args.subject]: str(setting), 'MERIDIAN_BROWSER_RESULTS_DIR': str(directory)})
             command = ['npm', '--prefix', 'src/Meridian.Ui/dashboard', 'test']
         started_at = datetime.now(timezone.utc).isoformat()
         started = time.monotonic()
