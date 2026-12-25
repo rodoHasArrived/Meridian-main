@@ -7,6 +7,8 @@ export interface BankConnectionItem {
   linkedAt: string;
   /** When transactions last arrived in full; null when no sync has finished. */
   lastSyncedAt: string | null;
+  /** The latest transaction sync has not finished: it failed, was held, or is still running. */
+  transactionsSyncIncomplete: boolean;
   /** When the bank's consent ends, once the bank has stated it. Null means it was not stated. */
   consentExpiresAt: string | null;
 }

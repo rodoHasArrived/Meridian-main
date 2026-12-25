@@ -44,7 +44,13 @@ public enum PlaidTransferStatusDto
     /// transport error, 5xx, or cancellation after authorization). The transfer may or may not
     /// exist; it must be reconciled against Plaid transfer events and is never retried automatically.
     /// </summary>
-    Uncertain
+    Uncertain,
+
+    /// <summary>
+    /// An operator confirmed that Plaid never created the transfer. This is the only status that
+    /// releases a submitted payment. Retained as a number, so add new members after this one.
+    /// </summary>
+    ConfirmedNotCreated
 }
 
 public sealed record PlaidOptions(
@@ -92,6 +98,10 @@ public sealed record PlaidClientCredentials(
     string Secret,
     PlaidEnvironmentDto Environment);
 
+/// <param name="UpdateItemId">
+/// The linked item to renew. Plaid Link then opens in update mode for that item, which keeps its id,
+/// access token and accounts, instead of linking a new one. The server supplies the access token.
+/// </param>
 public sealed record PlaidLinkTokenRequest(
     // Optional client hint only: the endpoint always rewrites this with the authenticated
     // session actor (PlaidEndpoints.ResolveActor), so browsers may omit it entirely.
@@ -103,7 +113,8 @@ public sealed record PlaidLinkTokenRequest(
     string? Language = "en",
     IReadOnlyList<string>? CountryCodes = null,
     string? InstitutionId = null,
-    string? InstitutionName = null);
+    string? InstitutionName = null,
+    string? UpdateItemId = null);
 
 public sealed record PlaidLinkTokenResponse(
     string LinkToken,
@@ -173,6 +184,15 @@ public sealed record PlaidItemDto(
     public string? FinancialOwnerKey { get; init; }
 }
 
+/// <summary>
+/// The public token Plaid Link returned when it closed in update mode, if it was used. The server checks
+/// with Plaid that the sign-in was for the same item. The token is not retained.
+/// </summary>
+public sealed record PlaidRestoreAccessRequest(string? PublicToken = null);
+
+/// <summary>What Plaid says about one item's access. A null error means Plaid can reach the bank.</summary>
+public sealed record PlaidItemAccessState(string? ErrorCode, DateTimeOffset? ConsentExpiresAt);
+
 public sealed record PlaidAccountDto(
     string PlaidAccountId,
     string ItemId,
@@ -197,6 +217,11 @@ public sealed record PlaidBalanceDto(
 {
     /// <summary>Account type reported by Plaid on the balance response.</summary>
     public string? AccountType { get; init; }
+    /// <summary>
+    /// When the institution last updated the balance. Null means it did not say, so the balance's
+    /// age is unknown. <see cref="AsOf"/> is only when Meridian read it, and <see cref="IsFresh"/>
+    /// only says the read asked the institution instead of a cache.
+    /// </summary>
     public DateTimeOffset? ProviderUpdatedAt { get; init; }
 
     /// <summary>
@@ -357,7 +382,26 @@ public sealed record PlaidTransferResult(
     PlaidEnvironmentDto? Environment = null,
     string? IdempotencyKey = null,
     decimal? Amount = null,
-    string? Currency = null);
+    string? Currency = null,
+    /// <summary>
+    /// Plaid transfer type sent, or refused: <c>debit</c> pulls money from the external account,
+    /// <c>credit</c> pays into it. Null on records retained before the direction was recorded.
+    /// </summary>
+    string? Direction = null,
+    /// <summary>Plaid's own transfer status when last read; <c>Unknown</c> when Meridian does not recognise it.</summary>
+    PlaidTransferProviderStatusDto? ProviderStatus = null,
+    /// <summary>Plaid's status text, unmodified.</summary>
+    string? ProviderStatusText = null,
+    DateTimeOffset? ProviderStatusObservedAt = null,
+    string? FailureCode = null,
+    string? FailureReason = null,
+    /// <summary>The operator finding this record rests on, when Meridian could not confirm the outcome itself.</summary>
+    PlaidTransferResolutionDto? Resolution = null,
+    /// <summary>
+    /// SHA-256 digest of the Plaid client id the transfer was sent with, never the id itself. Another
+    /// Plaid client cannot say whether the transfer exists. Null on records retained before it was kept.
+    /// </summary>
+    string? ClientIdDigest = null);
 
 /// <summary>
 /// Values Meridian derives for a transfer authorization rather than taking from the operator:
@@ -374,6 +418,31 @@ public interface IPlaidClient
     Task<PlaidLinkTokenResponse> CreateLinkTokenAsync(
         PlaidClientCredentials credentials,
         PlaidLinkTokenRequest request,
+        CancellationToken ct = default);
+
+    /// <summary>
+    /// Creates a Link token that renews the item behind <paramref name="accessToken"/>. With
+    /// <paramref name="selectAccounts"/>, the user can share an account again after withdrawing it.
+    /// </summary>
+    Task<PlaidLinkTokenResponse> CreateUpdateLinkTokenAsync(
+        PlaidClientCredentials credentials,
+        string accessToken,
+        PlaidLinkTokenRequest request,
+        bool selectAccounts,
+        CancellationToken ct = default);
+
+    /// <summary>Reads the item's access state. Throws when the answer is about a different item.</summary>
+    Task<PlaidItemAccessState> GetItemAccessAsync(
+        PlaidClientCredentials credentials,
+        string accessToken,
+        string itemId,
+        CancellationToken ct = default);
+
+    /// <summary>The accounts the bank still shares for the item. Reads no balances.</summary>
+    Task<IReadOnlyList<string>> GetSharedAccountIdsAsync(
+        PlaidClientCredentials credentials,
+        string accessToken,
+        string itemId,
         CancellationToken ct = default);
 
     Task<PlaidInstitutionSearchResult> SearchInstitutionsAsync(
@@ -429,6 +498,23 @@ public interface IPlaidClient
         PlaidTransferRequest request,
         string authorizationId,
         CancellationToken ct = default);
+
+    /// <summary>Reads one transfer by id. A client that cannot read transfers refuses.</summary>
+    Task<PlaidTransferObservation> GetTransferAsync(
+        PlaidClientCredentials credentials,
+        string transferId,
+        CancellationToken ct = default)
+        => throw new NotSupportedException("This Plaid client cannot read transfers.");
+
+    /// <summary>
+    /// Reads the transfer created from one authorization, when its own id was never received. Throws
+    /// <see cref="PlaidTransferNotFoundException"/> only when Plaid says that it holds no such transfer.
+    /// </summary>
+    Task<PlaidTransferObservation> GetTransferByAuthorizationAsync(
+        PlaidClientCredentials credentials,
+        string authorizationId,
+        CancellationToken ct = default)
+        => throw new NotSupportedException("This Plaid client cannot read transfers.");
 }
 
 /// <summary>
@@ -460,8 +546,14 @@ public interface IPlaidConnectionRepository
 
     Task UpdateAccountsAsync(string itemId, IReadOnlyList<PlaidAccountDto> accounts, CancellationToken ct = default);
 
-    /// <summary>Retains the consent end the bank stated for the item. Relinking the item clears it.</summary>
+    /// <summary>Retains the consent end the bank stated for the item. Relinking or renewing the item replaces it.</summary>
     Task UpdateConsentExpiryAsync(string itemId, DateTimeOffset expiresAt, CancellationToken ct = default);
+
+    /// <summary>
+    /// Marks the item linked with the consent end Plaid now states, or none. Its accounts, owner, link
+    /// time and transaction checkpoint stay as they were.
+    /// </summary>
+    Task RestoreItemAccessAsync(string itemId, DateTimeOffset? consentExpiresAt, CancellationToken ct = default);
 
     Task UpdateTransactionsCursorAsync(string itemId, string? cursor, DateTimeOffset syncedAt, CancellationToken ct = default);
 
@@ -482,10 +574,25 @@ public interface IPlaidConnectionRepository
 
     /// <summary>
     /// Atomically records the write-ahead <see cref="PlaidTransferStatusDto.Authorized"/> record for a
-    /// payment, returning false (and writing nothing) when the payment already has an
-    /// Authorized, Created, or Uncertain record.
+    /// payment, returning false (and writing nothing) when the payment already reached Plaid and no
+    /// operator has confirmed that the transfer was never created.
     /// </summary>
     Task<bool> TryBeginTransferAsync(PlaidTransferResult authorized, CancellationToken ct = default);
+
+    /// <summary>
+    /// Appends the record <paramref name="next"/> derives from the payment's retained records, oldest
+    /// first, while no other worker can append. Returns null and writes nothing when it derives none.
+    /// </summary>
+    Task<PlaidTransferResult?> AppendTransferAsync(
+        Guid pendingPaymentId,
+        Func<IReadOnlyList<PlaidTransferResult>, PlaidTransferResult?> next,
+        CancellationToken ct = default);
+
+    /// <summary>Retains that Plaid announced transfer changes. Returns false for a repeated delivery.</summary>
+    Task<bool> TryAppendTransferWebhookAsync(PlaidWebhookEventDto webhook, CancellationToken ct = default);
+
+    /// <summary>When Plaid last announced transfer changes, for any transfer; null when it never has.</summary>
+    Task<DateTimeOffset?> GetLastTransferWebhookAtAsync(CancellationToken ct = default);
 }
 
 /// <summary>
@@ -509,13 +616,54 @@ public interface IPlaidIngestionService
 
     Task<PlaidSyncResult> SyncItemAsync(PlaidSyncRequest request, CancellationToken ct = default);
 
+    /// <summary>
+    /// Asks Plaid whether the item's access works again and, only if it does, retains that. Used after
+    /// Link closes in update mode, and when consent was renewed at the bank. <paramref name="publicToken"/>
+    /// proves a finished sign-in where the item's state alone cannot.
+    /// </summary>
+    Task<PlaidItemDto> RestoreItemAccessAsync(string itemId, string? publicToken = null, CancellationToken ct = default);
+
     Task<PlaidWebhookEventDto> RecordWebhookAsync(PlaidWebhookEventDto webhook, CancellationToken ct = default);
 }
 
 /// <summary>
-/// Creates sandbox Plaid transfers from explicit transfer requests.
+/// Creates sandbox Plaid transfers from explicit transfer requests and follows what became of them.
 /// </summary>
+/// <remarks>
+/// A payment that does not record the caller's own tenant and company is reported exactly like a missing
+/// payment, also when it records none. Leaving <c>caller</c> out therefore refuses every bound payment and
+/// is only right in a deployment without tenants.
+/// </remarks>
 public interface IPlaidTransferService
 {
-    Task<PlaidTransferResult> CreateSandboxTransferAsync(PlaidTransferRequest request, CancellationToken ct = default);
+    /// <summary>Throws <see cref="KeyNotFoundException"/> when the caller has no such payment.</summary>
+    Task<PlaidTransferResult> CreateSandboxTransferAsync(
+        PlaidTransferRequest request,
+        PlaidTransferCaller? caller = null,
+        CancellationToken ct = default);
+
+    /// <summary>The retained transfer state for a payment, or null when no transfer was attempted.</summary>
+    Task<PlaidTransferLifecycleDto?> GetTransferAsync(
+        Guid pendingPaymentId,
+        Guid entityId,
+        PlaidTransferCaller? caller = null,
+        CancellationToken ct = default);
+
+    /// <summary>Reads the transfer from Plaid and retains the status it reports. Never submits anything.</summary>
+    Task<PlaidTransferLifecycleDto?> RefreshTransferAsync(
+        Guid pendingPaymentId,
+        Guid entityId,
+        PlaidTransferCaller? caller = null,
+        CancellationToken ct = default);
+
+    /// <summary>
+    /// Retains an operator's finding about a transfer whose outcome Meridian could not confirm. Plaid is
+    /// asked first: a finding it contradicts is refused, and a payment is released only on its clear answer.
+    /// </summary>
+    Task<PlaidTransferLifecycleDto?> ResolveTransferAsync(
+        Guid pendingPaymentId,
+        Guid entityId,
+        PlaidTransferResolutionRequest request,
+        PlaidTransferCaller? caller = null,
+        CancellationToken ct = default);
 }

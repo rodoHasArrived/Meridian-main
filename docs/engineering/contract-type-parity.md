@@ -56,6 +56,11 @@ The remaining findings need the following distinctions before any contract chang
 All remaining entries stay exempt while those questions are unresolved; no blanket contract
 rewrite or new ignore list was introduced. Counts below are parser findings, not defects.
 
+Pairs whose C# record adds optional members as record-body `init` properties list those members under
+`ignore_members`, because the parser cannot see them. The statement tolerance profile pairs do this for
+`basisPointMarketValueTolerance`, `candidateDateWindowDays`, `absorbedVarianceCap`, `approvedBy`, `approvedAtUtc`, `effectiveFrom` and
+`pending` (reconciliation-007 to -010). Their positional members are still compared.
+
 | Original exemption | Before | After | Review evidence / next distinction |
 | --- | ---: | ---: | --- |
 | ActivateAccountingConfigurationRequest | 2 | 2 | Declaration (`tenantId`); optional `actionOrigin`. |

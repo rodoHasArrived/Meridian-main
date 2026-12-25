@@ -3,7 +3,6 @@ import { axe } from "jest-axe";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api-errors";
 import { financialSync, type FinancialConnection, type FinancialRun, type FinancialRunView } from "@/lib/api/financial-sync.api";
-import { MemoryRouter } from "react-router-dom";
 import { FinancialSyncPanel } from "./data-screen.financial-sync";
 
 const timestamp = "2026-01-08T19:00:00Z";
@@ -46,11 +45,12 @@ function fixture() {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("Bank activity sync", () => {
-  it("links lapsed bank access to the form that restores it", async () => {
+  it("renews lapsed bank access on the bank itself, not by linking another one", async () => {
     const { api } = fixture();
     api.connections.mockResolvedValue([{ ...connection, accessStatus: "Reconnect" }]);
-    render(<MemoryRouter><FinancialSyncPanel services={api} /></MemoryRouter>);
-    expect(await screen.findByRole("link", { name: "Restore bank access in provider setup" })).toHaveAttribute("href", "/data/providers?setup=bank");
+    render(<FinancialSyncPanel services={api} />);
+    expect(await screen.findByRole("button", { name: "Sign in to bank again: Synthetic Bank" })).toBeEnabled();
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
   });
 
   it("separates later comparisons from original controls and exposes both revisions", async () => {

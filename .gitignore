@@ -118,6 +118,7 @@ BenchmarkDotNet.Artifacts/
 
 appsettings.json
 *.runtime-revision.json
+*.host-started
 *.runtime-collector.*.lock
 appsettings.*.json
 !appsettings.sample.json

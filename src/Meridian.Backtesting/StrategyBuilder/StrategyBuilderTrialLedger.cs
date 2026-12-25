@@ -277,7 +277,7 @@ public sealed record StrategyBuilderTrialSummary(
     [
         "Counted: each distinct variant backtested or swept against this saved definition that produced a result. A variant is the rules and parameter values with the window, capital, costs and data selection used; running one again adds nothing.",
         "Edits to the definition are counted as further variants of the same idea, and the count is kept when the definition is deleted.",
-        "Not counted: runs made before the definition was saved, walk-forward training runs, cost and source comparisons, and anything tried outside Meridian. Declare those with the study.",
+        "Not counted: runs made before the definition was saved, walk-forward training runs, cost and source comparisons, variants of another saved definition, including one this was copied from or to, and anything tried outside Meridian. Declare those with the study.",
         "The count is a tally of what was tried. It is not evidence about any variant and grants no authority to trade."
     ];
 }

@@ -224,6 +224,72 @@ public sealed class StatementRunMatchArtifactUpgradeTests : IDisposable
     }
 
     [Fact]
+    public async Task Workflow_ArtifactRetainedByMatcherV6_ReplaysUnderItsOwnFingerprint()
+    {
+        // main's statement-run-matcher-v6 (#4704) predates business-day windows and the profile-wide
+        // settings. A run retained under it must verify and replay as v6, not be read as v7 or v4.
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var request = Request(await WriteStatementAsync("matcher-v6.csv", "EUR"));
+        var (runId, current) = await InterruptAfterMatchAsync(request, Rates("r1"), timeout.Token);
+        var fingerprint = StatementRunComparisonEvidence.PolicyFingerprint(StatementToleranceProfile.Default,
+            current.SourceComparisonMappingFingerprint, matcher: StatementMatcherRevision.V6);
+        fingerprint.Should().NotBe(current.SourceComparisonPolicyFingerprint, "v6 and v7 are distinct revisions");
+        var retained = current with
+        {
+            SourceComparisonPolicyFingerprint = fingerprint,
+            ExecutedTolerancePolicy = current.ExecutedTolerancePolicy! with { ComparisonPolicyFingerprint = fingerprint }
+        };
+        await WriteRetainedArtifactAsync(runId, retained, timeout.Token);
+        var populations = await ForeignPosition().GetPopulationsAsync(null!, timeout.Token);
+        StatementRunComparisonEvidence.EarlierRevisionOf(retained, StatementToleranceProfile.Default, populations)
+            .Should().Be(StatementMatcherRevision.V6);
+
+        var recovered = await CreateWorkflow(populations: ForeignPosition(), rates: Rates("r1")).CreateAsync(request, timeout.Token);
+
+        recovered.MatchArtifactSha256.Should().Be(StatementDurabilityHashing.Hash(
+            retained, StatementRunRecoveryJsonContext.Default.StatementRunMatchArtifact),
+            "the v6 evidence is adopted, never rewritten");
+        (await CreateWorkflow(populations: ForeignPosition(), rates: Rates("r1")).PreviewMatchingAsync(recovered, timeout.Token))
+            .Should().Be(new StatementMatchingPreviewDto(1, 0, true));
+    }
+
+    [Fact]
+    public void MatcherV6_MeasuresSettlementInCalendarDaysWhereV7CountsBusinessDays()
+    {
+        // Friday 29 May settles against Monday 1 June: one business day, three calendar days.
+        var profile = StatementToleranceProfile.Default with
+        {
+            TransactionRules = [new TransactionToleranceRule("one-day", 0.01m, TimeSpan.FromDays(1), 0m)]
+        };
+        var import = new CanonicalStatementImport("IMP-V6", "custodian", new DateOnly(2026, 5, 31),
+            new DateTimeOffset(2026, 5, 31, 12, 0, 0, TimeSpan.Zero), "statements/v6.csv", "checksum", 1, 1)
+        {
+            FundAccountId = "FUND-1",
+            ExternalAccountId = "EXT-1",
+            StatementPeriodStart = new DateOnly(2026, 5, 1),
+            StatementPeriodEnd = new DateOnly(2026, 5, 31)
+        };
+        CanonicalStatementRow[] rows =
+        [
+            new("IMP-V6", 1, "EXT-1", "SPY", 10m, 0m, -5_000m, "trade", new DateOnly(2026, 5, 28), "raw-1")
+            {
+                SettlementDate = new DateOnly(2026, 5, 29)
+            }
+        ];
+        var book = new InternalReconciliationPopulations([], [],
+            [new InternalLedgerTransaction("internal-txn:SPY", null, "EXT-1", "SPY", "USD", new DateOnly(2026, 5, 28),
+                new DateOnly(2026, 6, 1), "trade", 10m, -5_000m, "internal:journal:spy")]);
+
+        StatementRunMatchResult Run(StatementMatcherRevision revision) => StatementRunMatcher.Match(import, rows, book, profile,
+            IdentityReconciliationFxRateProvider.Instance, "USD", import.ImportedAtUtc, revision);
+
+        Run(StatementMatcherRevision.Current).MatchCount.Should().Be(1);
+        Run(StatementMatcherRevision.Current).Breaks.Should().BeEmpty();
+        Run(StatementMatcherRevision.V6).MatchCount.Should().Be(0, "v6 replays with calendar-day windows");
+        Run(StatementMatcherRevision.V6).Breaks.Should().NotBeEmpty();
+    }
+
+    [Fact]
     public async Task Workflow_RateTableEditedWithoutChangingTheUsedRate_ReplaysAndAgrees()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));

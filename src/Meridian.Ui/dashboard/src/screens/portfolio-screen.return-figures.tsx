@@ -17,12 +17,13 @@ const percent = (value: number | null | undefined) =>
 // Only a reported or pro-forma figure is a return. Anything else is withheld, whatever value came with it.
 const isShown = (figure: PerformanceReturnFigure) => figure.value != null && (figure.status === "Reported" || figure.status === "ProForma");
 
-/** Returns by method. Dividends, interest and fees count as part of the return; deposits and withdrawals do not. */
+/** Returns by method. Only cash paid in or out is left out. The server withholds a return when holdings were transferred in the period. */
 export function BrokerageReturnFigures({ figures }: { figures: PerformanceReturnFigure[] }) {
   return <section aria-label="Investment return" className="space-y-2">
     <h4 className="font-medium">Investment return</h4>
     {figures.length === 0 ? <p>Return withheld. The messages above say what is missing.</p> : <>
-      <p className="text-muted-foreground">Dividends, interest and fees count in the return. Deposits, withdrawals and transfers do not.</p>
+      <p className="text-muted-foreground">Dividends, interest, fees and withheld tax count in the return. Deposits, withdrawals and cash transfers do not.
+        A return is withheld when the broker shows holdings transferred in or out during the period.</p>
       <DenseDataTable<PerformanceReturnFigure> ariaLabel="Investment return by method" rows={figures} getRowId={figure => figure.convention}
         emptyText="No return is available." columns={[
           { id: "method", label: "Method", rowHeader: true, render: figure => method(figure).name },

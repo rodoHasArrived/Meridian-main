@@ -11,6 +11,7 @@ import {
 } from "./instrument-dossier.source-agreement.view-model";
 import { inputFilters, ObservationInputs } from "./source-agreement-inputs";
 import { hourLabel, SourceAgreementHours } from "./source-agreement-hours";
+import { SourceAgreementSaved } from "./source-agreement-saved";
 
 type LoadState = { kind: "idle" } | { kind: "loading" } | { kind: "ready"; response: SourceAgreementResponse } | { kind: "error"; message: string };
 
@@ -192,6 +193,7 @@ function AgreementRead({ symbol, utcDate, eventType, exceptionHour }: Scope) {
         ariaLabel="Differences recorded between providers" emptyText="No returned differences match the filters. Clear filters to see all returned rows."
         sourceDescription={`${scope} · ${detailScope} by trigger time · monitor lookback ${method.comparisonWindowSeconds}s · pair ${pair || "all"} · field ${field || "all"} · inputs ${criterion?.label ?? "all"} · ${alertsOnly ? "alerts only" : "all classifications"}`} completePopulation={!coverage} exportLabel="Export recorded differences" />
     </div> : null}
+    <SourceAgreementSaved response={response} />
     <details className="text-xs text-muted-foreground">
       <summary className="cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">How sources were compared</summary>
       <ul className="mt-2 list-disc space-y-1 pl-5">

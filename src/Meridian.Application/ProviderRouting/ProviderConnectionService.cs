@@ -138,8 +138,8 @@ public sealed class ProviderConnectionService
                 ConnectionId: connectionId,
                 ProviderFamilyId: request.ProviderFamilyId.Trim(),
                 DisplayName: request.DisplayName.Trim(),
-                ConnectionType: ProviderRoutingMapper.ParseEnum(request.ConnectionType, ProviderConnectionType.DataVendor),
-                ConnectionMode: ProviderRoutingMapper.ParseEnum(request.ConnectionMode, ProviderConnectionMode.ReadOnly),
+                ConnectionType: ProviderRoutingMapper.ParseEnum(request.ConnectionType, existing?.ConnectionType ?? ProviderConnectionType.DataVendor),
+                ConnectionMode: ProviderRoutingMapper.ParseEnum(request.ConnectionMode, existing?.ConnectionMode ?? ProviderConnectionMode.ReadOnly),
                 Enabled: request.Enabled,
                 CredentialReference: request.CredentialReference,
                 // Retained as stated, without surrounding or repeated whitespace; blank states nothing.

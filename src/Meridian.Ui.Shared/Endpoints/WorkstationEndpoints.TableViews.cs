@@ -198,14 +198,15 @@ public static partial class WorkstationEndpoints
             "trading-cancel-incident-orders",
             "account-balance-history",
             // Mirrors /api/execution/journal/* and /api/portfolio/cash-ladder/comparison.
-            "execution-journal", "execution-quality", "portfolio-cash-ladder-comparison",
+            "execution-journal", "trading-refused-orders", "execution-quality", "portfolio-cash-ladder-comparison",
             // Mirrors /api/portfolio/broker-financing-capacity.
             "broker-financing-currency-totals", "broker-financing-accounts",
             // Mirrors /api/portfolio/broker-account-changes.
             "broker-account-changes");
         // Mirrors /api/quality/source-agreement/{symbol} read by the dossier's Source agreement tab.
         Add([UserPermission.ViewHistoricalData, UserPermission.ViewDiagnostics, UserPermission.ManageStorage],
-            "instrument-dossier-source-providers", "instrument-dossier-source-disagreements");
+            "instrument-dossier-source-providers", "instrument-dossier-source-disagreements",
+            "source-agreement-saved");
         // Mirrors /api/fund-structure/nav-comparison.
         Add([UserPermission.ManageFundStructure, UserPermission.ManageDirectLending, UserPermission.AdminMaintenance],
             "portfolio-nav-comparison");

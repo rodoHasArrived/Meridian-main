@@ -27,7 +27,7 @@ describe("Accounting navigation", () => {
     ]);
 
     const routes = ACCOUNTING_NAVIGATION_ITEMS.map((item) => item.route);
-    expect(routes).toHaveLength(21);
+    expect(routes).toHaveLength(22);
     expect(new Set(routes).size).toBe(routes.length);
     expect(routes).not.toContain("/accounting/reporting");
     expect(routes).not.toContain("/reporting/evidence");

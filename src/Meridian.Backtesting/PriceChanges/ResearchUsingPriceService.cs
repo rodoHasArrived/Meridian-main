@@ -12,6 +12,7 @@ namespace Meridian.Backtesting.PriceChanges;
 /// One retained backtest or study whose recorded data scope covers a price. Whether the price
 /// changes its result is not known until it is run again.
 /// </summary>
+/// <param name="From">First day whose prices were read, including any warm-up before the studied window.</param>
 /// <param name="SymbolRecorded">False when the research did not record its symbols, so it may have read this one.</param>
 /// <param name="CanRunAgain">A retained Strategy Builder backtest can be run again for comparison; other studies cannot.</param>
 public sealed record ResearchUsingPrice(

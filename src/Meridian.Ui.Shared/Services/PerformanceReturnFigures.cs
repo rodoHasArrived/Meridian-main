@@ -14,7 +14,8 @@ public static class PerformanceReturnFigures
     public const string BrokerageSource = "brokerage-balance-snapshots";
 
     // Categories produced by BrokeragePortfolioSyncService.CategorizeCashTransaction. Dividends,
-    // interest, fees, option premium, and trade settlement are part of the return, not capital.
+    // interest, fees, option premium, trade settlement, capital gain distributions, return of capital,
+    // withholding tax and merger cash are part of the return, not capital.
     private static readonly HashSet<string> ExternalCategories =
         new(StringComparer.Ordinal) { "Deposit", "Withdrawal", "Transfer" };
 
@@ -45,14 +46,16 @@ public static class PerformanceReturnFigures
     /// <summary>
     /// Time-weighted and money-weighted figures for a brokerage account from its balance
     /// snapshots and categorized cash activity. Snapshot equity is end-of-day; deposits,
-    /// withdrawals, and transfers are the only external flows. Any cash transaction the
+    /// withdrawals, and cash transfers are the only external flows. A transfer of holdings has no
+    /// cash row, so <paramref name="holdingsTransferred"/>, when given, withholds every figure. Any cash transaction the
     /// categorizer could not classify makes every figure review-required, because an
     /// unrecognized deposit would otherwise be reported as performance.
     /// </summary>
     public static IReadOnlyList<PerformanceReturnFigureDto> MeasureBrokerage(
         IEnumerable<(DateOnly AsOf, decimal Equity, string Currency)> valuations,
         IEnumerable<BrokerageCashFlowEntryDto> cashEntries,
-        string currency)
+        string currency,
+        string? holdingsTransferred = null)
     {
         ArgumentNullException.ThrowIfNull(valuations);
         ArgumentNullException.ThrowIfNull(cashEntries);
@@ -72,6 +75,9 @@ public static class PerformanceReturnFigures
             .Select(static e => e.TransactionId)
             .ToArray();
 
+        var balanceDates = points.Select(static point => point.AsOf).ToHashSet();
+        var sameDay = flows.Count(flow => balanceDates.Contains(flow.Date));
+
         var figures = new[]
         {
             ReturnMeasurement.timeWeighted(currency, points, flows),
@@ -79,26 +85,34 @@ public static class PerformanceReturnFigures
         };
 
         return figures
-            .Select(figure => ApplyBrokerageCaveats(ToDto(figure, BrokerageSource), unclassified))
+            .Select(figure => ApplyBrokerageCaveats(ToDto(figure, BrokerageSource), unclassified, sameDay, holdingsTransferred))
             .ToArray();
     }
 
     private static PerformanceReturnFigureDto ApplyBrokerageCaveats(
         PerformanceReturnFigureDto figure,
-        IReadOnlyList<string> unclassifiedTransactionIds)
+        IReadOnlyList<string> unclassifiedTransactionIds,
+        int flowsOnBalanceDates,
+        string? holdingsTransferred)
     {
         var reasons = new List<string>(figure.Reasons)
         {
             "Measured from brokerage balance snapshots, not from Meridian's posted ledger.",
         };
 
-        if (unclassifiedTransactionIds.Count == 0)
+        if (flowsOnBalanceDates > 0)
+            reasons.Add($"{flowsOnBalanceDates} deposit, withdrawal or cash transfer row(s) share a date with a balance. Each is taken as already in that balance. If it was not, this return is wrong.");
+
+        if (unclassifiedTransactionIds.Count == 0 && holdingsTransferred is null)
         {
             return figure with { Reasons = reasons };
         }
 
-        reasons.Add(
-            $"Cash transaction(s) {string.Join(", ", unclassifiedTransactionIds)} could not be classified as external capital or income.");
+        if (holdingsTransferred is not null)
+            reasons.Add(holdingsTransferred);
+        if (unclassifiedTransactionIds.Count > 0)
+            reasons.Add(
+                $"Cash transaction(s) {string.Join(", ", unclassifiedTransactionIds)} could not be classified as external capital or income.");
         return figure with
         {
             Status = nameof(ReturnFigureStatus.ReviewRequired),
