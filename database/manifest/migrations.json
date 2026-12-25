@@ -1720,6 +1720,15 @@
       "sha256": "e0848187b44fe82895bfac1bb218ead26e555e9762ca87f2c740876959543056"
     },
     {
+      "filename": "V_ledger_099__disposal_proceeds_decimals.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_099__disposal_proceeds_decimals.sql",
+      "schema": "ledger",
+      "sha256": "fc9afcb73dac03e0bd4c4dfb126ab4e02b80e4165593c866e8656ce290cf31af"
+    },
+    {
       "filename": "001_fund_structure.sql",
       "immutable": true,
       "migration_set_id": "fund-structure",
@@ -2234,7 +2243,7 @@
     }
   ],
   "findings": [],
-  "fingerprint": "8fbd3bdd883ec3c6d678bfab5b40e8f03794599d6b7ba9b0876c1e06698706d4",
+  "fingerprint": "561da1b79bd1b31d02edd350e1340e05c0f7ad14a170d632d44dca9c56988ff8",
   "format": "meridian.migration-manifest.v1",
   "migration_sets": [
     {
@@ -2542,7 +2551,7 @@
   ],
   "summary": {
     "errors": 0,
-    "files": 248,
+    "files": 249,
     "migration_sets": 13,
     "waivers": 75,
     "warnings": 0
