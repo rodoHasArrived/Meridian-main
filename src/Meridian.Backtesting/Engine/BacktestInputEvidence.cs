@@ -13,7 +13,8 @@ namespace Meridian.Backtesting.Engine;
 
 /// <summary>Records replayed session dates and bar sources and verifies optional ingestion receipts.</summary>
 internal sealed class BacktestInputEvidence(
-    string dataRoot, HistoricalSessionScheduleResolver scheduleResolver, DateTimeOffset? receivedThrough = null)
+    string dataRoot, HistoricalSessionScheduleResolver scheduleResolver,
+    DateTimeOffset? receivedThrough = null, DateOnly? replayFrom = null)
 {
     private static readonly TimeZoneInfo UsEquitiesTimeZone = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
 
@@ -46,14 +47,19 @@ internal sealed class BacktestInputEvidence(
             $"{row.Value} stored records for {row.Key} were left out: they were received after the data cutoff, {receivedThrough:u}.")),
         .. _undated.Select(static row => FormattableString.Invariant(
             $"{row.Value} stored records for {row.Key} have no receipt time. They were read, but may have been stored after the data cutoff.")),
-        .. _otherVersions.OrderBy(static row => row.Key.Symbol, StringComparer.Ordinal).ThenBy(static row => row.Key.Latest)
-            .Select(static row => row.Key.Latest
-                ? FormattableString.Invariant($"{row.Value} stored bars for {row.Key.Symbol} were set aside: the source later reported other values, and the latest were used.")
-                : FormattableString.Invariant($"{row.Value} later versions of stored bars for {row.Key.Symbol} were set aside: adjusted or undeclared prices keep their original version, so that one series does not mix two price scales."))
+        .. _otherVersions.OrderBy(static row => row.Key.Symbol, StringComparer.Ordinal).ThenBy(static row => row.Key.Reason)
+            .Select(static row => row.Key.Reason switch
+            {
+                BarVersionSetAside.Superseded => FormattableString.Invariant($"{row.Value} stored bars for {row.Key.Symbol} were set aside: the source later reported other values, and the latest were used."),
+                BarVersionSetAside.SeriesReplaced => FormattableString.Invariant($"{row.Value} earlier versions of stored bars for {row.Key.Symbol} were set aside: the whole adjusted series was downloaded again, and the new values were used for every session."),
+                BarVersionSetAside.NotInSeries => FormattableString.Invariant($"{row.Value} stored bars for {row.Key.Symbol} were left out: the whole adjusted series was downloaded again, and the source did not return them."),
+                _ => FormattableString.Invariant($"{row.Value} later versions of stored bars for {row.Key.Symbol} were set aside: adjusted or undeclared prices keep their original version, so that one series does not mix two price scales.")
+            })
     ];
 
     private readonly List<string> _exclusions = [];
-    private readonly Dictionary<(string Symbol, bool Latest), long> _otherVersions = [];
+    private SeriesDownloads? _downloads;
+    private readonly Dictionary<(string Symbol, BarVersionSetAside Reason), long> _otherVersions = [];
     private readonly SortedDictionary<string, long> _afterCutoff = new(StringComparer.Ordinal);
     private readonly SortedDictionary<string, long> _undated = new(StringComparer.Ordinal);
     private DateTimeOffset _latestReceipt;
@@ -82,9 +88,10 @@ internal sealed class BacktestInputEvidence(
     {
         if (receivedThrough is { } cutoff)
             return cutoff.ToUniversalTime();
-        var readAt = _sharedReadAt < _capturedAt ? _sharedReadAt.Value : _capturedAt;
-        return _latestReceipt > readAt ? _latestReceipt : readAt;
+        return _latestReceipt > ReadAt ? _latestReceipt : ReadAt;
     }
+
+    private DateTimeOffset ReadAt => _sharedReadAt < _capturedAt ? _sharedReadAt.Value : _capturedAt;
 
     /// <summary>Leaves out what was received after the data cutoff, before any version of a bar is chosen.</summary>
     public async IAsyncEnumerable<MarketEvent> ReceivedByCutoffAsync(
@@ -137,11 +144,14 @@ internal sealed class BacktestInputEvidence(
     private async IAsyncEnumerable<MarketEvent> VerifyWindowAsync(IReadOnlyList<MarketEvent> window,
         [EnumeratorCancellation] CancellationToken ct)
     {
-        window = HistoricalBarVersions.Select(window, item =>
+        // A download that finished after the bars were read names values this run does not have.
+        _downloads ??= new SeriesDownloads(dataRoot, receivedThrough ?? ReadAt);
+        // Without a start date nothing shows that a download covers the whole replay.
+        window = await HistoricalBarVersions.SelectAsync(window, _downloads, replayFrom ?? DateOnly.MinValue, (item, reason) =>
         {
-            var key = (item.EffectiveSymbol.ToUpperInvariant(), ((HistoricalBar)item.Payload).PriceBasis == HistoricalPriceBasis.Raw);
+            var key = (item.EffectiveSymbol.ToUpperInvariant(), reason);
             _otherVersions[key] = _otherVersions.GetValueOrDefault(key) + 1;
-        });
+        }, ct).ConfigureAwait(false);
         var selected = new Dictionary<(string Source, string Feed, string Instrument, string Hash), MarketEvent>();
         var order = new List<(MarketEvent Item, (string Source, string Feed, string Instrument, string Hash)? Key)>();
         var streaming = window.Where(AggregateRevision.IsStreaming).ToArray();

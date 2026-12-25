@@ -416,6 +416,11 @@ coverage in the run disclosure.
 It skips a daily, weekly or monthly bar that repeats its source's last values, stores other values as a
 version with `ReceivedAtUtc`, and extends a compressed partition through `PublishedJsonlArchive`, the routine
 the live sink uses. `HistoricalBarVersions` holds the one rule for choosing a version on read.
+As-traded bars use the version received last. Adjusted bars keep the original until one download has fetched
+the whole series again: `SeriesDownloads` keeps what each refreshing download returned under
+`_status/series-downloads`, and a reader uses it for every session or for none. The download must cover the
+series from the reader's first day to the day it ran. A session it did not return is left out with a warning,
+because it is still on the old price scale.
 A backtest records the receipt time its data reached (`DataReceivedThroughUtc`). Running it again with that
 cutoff leaves out everything received later, so it reads the versions the first run read. Data without a
 receipt time is still read, with a warning. The cutoff does not cover Security Master records.

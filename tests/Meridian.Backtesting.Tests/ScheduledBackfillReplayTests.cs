@@ -161,6 +161,65 @@ public sealed class ScheduledBackfillReplayTests : IDisposable
             .Be((request with { DataReceivedThroughUtc = cutoff.ToUniversalTime() }).ToRealismDescriptor().ToCanonicalString());
     }
 
+    [Theory]
+    [InlineData(HistoricalPriceBasis.SplitAdjusted)]
+    [InlineData(HistoricalPriceBasis.Unknown)]
+    public async Task WholeAdjustedSeriesDownloadedAgain_ReplacesTheOriginal_AndARerunAtTheCutoffDoesNot(HistoricalPriceBasis basis)
+    {
+        // The source restates everything before the last five sessions, which it repeats unchanged.
+        var original = Bars().Select(bar => Restate(bar, basis, 1m)).ToArray();
+        HistoricalBar[] restated = [.. original.Take(Sessions - 5).Select(bar => Restate(bar, basis, 0.5m)), .. original.Skip(Sessions - 5)];
+        var root = Root("whole-series");
+        await WriteScheduledAsync(root, original);
+        var before = await RunAsync(root);
+        await WriteScheduledAsync(root, restated);
+        await RecordAsync(root, restated, First);
+        var expectedRoot = Root("whole-expected");
+        await WriteScheduledAsync(expectedRoot, restated);
+
+        var after = await RunAsync(root);
+
+        var expected = await RunAsync(expectedRoot);
+        after.Error.Should().Be(expected.Error);
+        after.Summary.Should().Be(expected.Summary);
+        after.Fills.Should().Equal(expected.Fills);
+        after.Warnings.Should().ContainSingle(warning => warning.StartsWith($"{Sessions - 5} earlier versions of stored bars for SPY", StringComparison.Ordinal));
+        var rerun = await RunAsync(root, before.DataReceivedThroughUtc);
+        rerun.Summary.Should().Be(before.Summary);
+        rerun.Fills.Should().Equal(before.Fills);
+    }
+
+    [Fact]
+    public async Task DownloadThatStartsInsideTheRun_KeepsTheOriginal()
+    {
+        var original = Bars().Select(bar => Restate(bar, HistoricalPriceBasis.SplitAdjusted, 1m)).ToArray();
+        var again = original.Skip(10).Select(bar => Restate(bar, HistoricalPriceBasis.SplitAdjusted, 0.5m)).ToArray();
+        var root = Root("late-start");
+        await WriteScheduledAsync(root, original);
+        var before = await RunAsync(root);
+        await WriteScheduledAsync(root, again);
+        await RecordAsync(root, again, again[0].SessionDate);
+
+        (await RunAsync(root)).Summary.Should().Be(before.Summary);
+    }
+
+    [Fact]
+    public async Task DamagedSeriesDownloadRecord_RefusesTheRun()
+    {
+        var bars = Bars().Select(bar => Restate(bar, HistoricalPriceBasis.SplitAdjusted, 1m)).ToArray();
+        var root = Root("damaged-record");
+        await WriteScheduledAsync(root, bars);
+        await RecordAsync(root, bars, First);
+        var file = Directory.EnumerateFiles(Path.Combine(root, "_status", "series-downloads"), "*.json", SearchOption.AllDirectories).Single();
+        await File.WriteAllTextAsync(file, "{");
+
+        (await RunAsync(root)).Error.Should().Contain("series download record");
+    }
+
+    private static Task RecordAsync(string root, IReadOnlyList<HistoricalBar> bars, DateOnly from) =>
+        new JsonlBackfillBarWriter(root).RecordDownloadAsync(
+            "job-1", from, DateOnly.FromDateTime(DateTime.UtcNow), bars, "stooq");
+
     private static HistoricalBar Restate(HistoricalBar bar, HistoricalPriceBasis basis, decimal scale) =>
         new(bar.Symbol, bar.SessionDate, bar.Open * scale, bar.High * scale, bar.Low * scale, bar.Close * scale,
             bar.Volume, bar.Source, bar.SequenceNumber, PriceBasis: basis);
