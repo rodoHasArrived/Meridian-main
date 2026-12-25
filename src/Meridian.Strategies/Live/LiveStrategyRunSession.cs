@@ -9,6 +9,7 @@ using Meridian.Execution.Live;
 using Meridian.Execution.Services;
 using Meridian.FSharp.Trading;
 using Meridian.Storage.Ledger;
+using Meridian.Strategies.Services;
 using Meridian.Strategies.Storage;
 using ExecutionSdk = Meridian.Execution.Sdk;
 using OrderType = Meridian.Backtesting.Sdk.OrderType;
@@ -75,6 +76,10 @@ internal sealed partial class LiveStrategyRunSession
     private decimal _runFinancingCharges;
     private bool _financingMeasured;
     private readonly string _clientOrderIdPrefix;
+    private readonly IStrategyDecisionTraceStore? _decisionTraceStore;
+    private readonly IStrategyDecisionTraceSource? _decisionTraceSource;
+    private StrategyDecisionTraceCapture? _decisionTraces;
+    private bool _reportedDecisionTraceFailure;
 
     private DateOnly? _currentDate;
     private volatile bool _completeRunOnExit = true;
@@ -101,6 +106,7 @@ internal sealed partial class LiveStrategyRunSession
         int fillReportQueueCapacity,
         PaperRunOrderContext? paperOrders = null,
         ILedgerJournalLogFactory? ledgerJournals = null,
+        IStrategyDecisionTraceStore? decisionTraces = null,
         bool mayHaveBeenActive = false,
         StrategyRunBudgetTracker? budget = null)
     {
@@ -135,6 +141,8 @@ internal sealed partial class LiveStrategyRunSession
         _initialCapital = _book?.InitialCapital ?? context.PortfolioValue;
         _metrics = new LiveRunMetricsTracker(_initialCapital, DateTimeOffset.UtcNow);
         _clientOrderIdPrefix = BuildClientOrderIdPrefix(run.RunId);
+        _decisionTraceStore = decisionTraces;
+        _decisionTraceSource = ResolveDecisionTraceSource(strategy);
         _fillReports = Channel.CreateBounded<ExecutionSdk.ExecutionReport>(new BoundedChannelOptions(fillReportQueueCapacity)
         {
             SingleReader = true,
@@ -314,6 +322,7 @@ internal sealed partial class LiveStrategyRunSession
         try
         {
             await OpenRunJournalAsync(ct).ConfigureAwait(false);
+            await OpenDecisionTracesAsync(ct).ConfigureAwait(false);
             if (_run.TerminalStatus == StrategyRunStatus.Paused)
             {
                 // The restored wrapper owns cleanup even before its first explicit resume;
@@ -381,6 +390,7 @@ internal sealed partial class LiveStrategyRunSession
             // the capital it finds then, and posted history could not be changed to match.
             _journal?.PostOpeningCapital(_initialCapital, DateTimeOffset.UtcNow);
             await FlushRunJournalAsync().ConfigureAwait(false);
+            await FlushDecisionTracesAsync().ConfigureAwait(false);
             // Retained before anything is processed, so an activation that never closes a day is
             // still known to have happened.
             CaptureObservation(LastSeenDate, captured: null, StrategyRunMonitoringTokens.ObservationOpened);
@@ -487,6 +497,8 @@ internal sealed partial class LiveStrategyRunSession
                             HandleExecutionReport(report);
                             await FlushRunJournalAsync().ConfigureAwait(false);
                         }
+
+                        await FlushDecisionTracesAsync().ConfigureAwait(false);
                     }
                 }
 
@@ -621,6 +633,7 @@ internal sealed partial class LiveStrategyRunSession
         }
 
         await RouteQueuedOrdersAsync(ct).ConfigureAwait(false);
+        await FlushDecisionTracesAsync().ConfigureAwait(false);
     }
 
     private LivePortfolioObservation CloseDay(DateOnly date)
@@ -1206,42 +1219,6 @@ internal sealed partial class LiveStrategyRunSession
     }
 
     /// <summary>
-    /// Drops bookkeeping for parked orders whose governed approval was declined. Only a
-    /// released escalation re-enters the report stream; a declined one is terminal and
-    /// silent, so without this the run would hold its order mapping for the whole session.
-    /// </summary>
-    private void RetireDeclinedEscalations()
-    {
-        if (_parkedClientOrderIds.Count == 0)
-        {
-            return;
-        }
-
-        foreach (var clientOrderId in _parkedClientOrderIds.ToArray())
-        {
-            if (!_orderManager.WasRiskApprovalDeclined(clientOrderId))
-            {
-                continue;
-            }
-
-            _logger.LogInformation(
-                "Run {RunId} order {ClientOrderId} was declined for governed risk approval; retiring its tracking.",
-                _run.RunId, clientOrderId);
-
-            if (_ordersByClientId.TryGetValue(clientOrderId, out var order))
-            {
-                _ordersRefused++;
-                NotifyOrderTerminated(order.OrderId, LiveOrderOutcome.ApprovalDeclined);
-                ForgetOrder(clientOrderId, order.OrderId);
-            }
-            else
-            {
-                _parkedClientOrderIds.Remove(clientOrderId);
-            }
-        }
-    }
-
-    /// <summary>
     /// Submits a strategy order under the run's typed authority: the run id and the run's retained
     /// fund account, which the OMS checks against the run's live promotion. A run without a fund
     /// account (paper only; live runs are refused one at launch) keeps the untyped path.
@@ -1288,7 +1265,8 @@ internal sealed partial class LiveStrategyRunSession
             ["correlationId"] = _run.RunId
         },
         DecisionReference = _context.TakeDecisionReference(order.OrderId),
-        StrategyDecision = _context.TakeDecision(order.OrderId)
+        StrategyDecision = _context.TakeDecision(order.OrderId),
+        SizingExplanation = _context.TakeSizingExplanation(order.OrderId)
     };
 
     private async Task<VerifiedOperationOutcome?> FinishAsync(Exception? faulted)
@@ -1392,6 +1370,10 @@ internal sealed partial class LiveStrategyRunSession
                 faulted = CombineFailures(faulted, ex);
             }
         }
+
+        // Day-end and finishing callbacks can still decide; whatever they recorded is retained
+        // before the run's terminal state is.
+        await FlushDecisionTracesAsync().ConfigureAwait(false);
 
         var strategyNeedsCleanup = _strategyStartAttempted && _strategy.Status != StrategyStatus.Stopped;
         bool retainUnstartedStopIntent;
@@ -1645,69 +1627,6 @@ internal sealed partial class LiveStrategyRunSession
     private static Exception? CombineFailures(Exception? first, Exception? second) =>
         first is null ? second : second is null || ReferenceEquals(first, second) ? first :
             new AggregateException("Live session execution or cleanup failed.", first, second);
-
-    /// <summary>
-    /// Cancels orders still awaiting governed approval as the run ends. The run is about to
-    /// be removed from the engine, so an approval granted after this point would route an
-    /// order for a strategy that is no longer running — and its fills would reach no
-    /// session at all. Cancelling withdraws the escalation, which is what makes the
-    /// approval unreachable rather than merely unattended.
-    /// </summary>
-    /// <returns>How many escalations remain actionable because withdrawal failed.</returns>
-    private async Task<int> WithdrawParkedOrdersAsync()
-    {
-        if (_parkedClientOrderIds.Count == 0)
-        {
-            return 0;
-        }
-
-        var unwithdrawn = 0;
-
-        foreach (var clientOrderId in _parkedClientOrderIds.ToArray())
-        {
-            try
-            {
-                // Ask before cancelling, not after. An escalation the desk already denied
-                // needs no withdrawal, and cancelling one drops its parked reservation on
-                // the way to a gateway cancel that fails for an order which never routed —
-                // after which the denial is no longer recognizable and an otherwise clean
-                // run is recorded Failed.
-                if (_orderManager.WasRiskApprovalDeclined(clientOrderId))
-                {
-                    _parkedClientOrderIds.Remove(clientOrderId);
-                    continue;
-                }
-
-                var cancelled = await _orderManager
-                    .CancelOrderAsync(clientOrderId, CancellationToken.None)
-                    .ConfigureAwait(false);
-                if (!cancelled.Success)
-                {
-                    unwithdrawn++;
-                    _logger.LogError(
-                        "Run {RunId} ended with order {ClientOrderId} parked, and its escalation could not be withdrawn: {Reason}",
-                        _run.RunId, clientOrderId, cancelled.ErrorMessage ?? "no reason given");
-                    continue;
-                }
-
-                _parkedClientOrderIds.Remove(clientOrderId);
-                _logger.LogInformation(
-                    "Run {RunId} ended; withdrew the governed escalation still holding order {ClientOrderId}.",
-                    _run.RunId, clientOrderId);
-            }
-            catch (Exception ex)
-            {
-                unwithdrawn++;
-                _logger.LogError(ex,
-                    "Run {RunId} could not withdraw parked order {ClientOrderId} during teardown.",
-                    _run.RunId, clientOrderId);
-            }
-        }
-
-        // Ids that failed to withdraw stay tracked: they are still actionable, and clearing
-        // them would lose the only record that they need resolving.
-        return unwithdrawn;
-    }
 
     private async Task<VerifiedOperationOutcome?> RecordTerminalRunStateAsync(
         Exception? faulted,

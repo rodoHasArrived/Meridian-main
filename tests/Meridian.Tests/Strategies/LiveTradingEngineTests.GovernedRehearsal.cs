@@ -36,8 +36,16 @@ namespace Meridian.Tests.Strategies;
 
 public sealed partial class LiveTradingEngineTests
 {
-    [Fact]
-    public async Task BuyAndHold_GovernedExecutionRehearsal()
+    // The first run trades the governed live path end to end. The second lets the grant expire
+    // before the entry: the order is refused and the run is paused through its lifecycle with the
+    // drift as the reason, rather than left running, and stays paused across a host restart. The
+    // last run races a revocation against orders submitted under the run's authority through the
+    // real OMS while a gateway call is in flight.
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task BuyAndHold_GovernedExecutionRehearsal(bool grantExpiresBeforeEntry, bool revokeRacesDispatch)
     {
         using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var ct = budget.Token;
@@ -180,6 +188,50 @@ public sealed partial class LiveTradingEngineTests
                 artifacts: artifacts, liveAuthorizations: authorization);
             var launch = await liveEngine.TryLaunchAsync(live, ct);
             launch.Launched.Should().BeTrue(launch.Reason);
+            if (grantExpiresBeforeEntry)
+            {
+                clock.UtcNow = grant.ExpiresAt.AddMinutes(1);
+                await SendRehearsalPriceAsync(liveFeed, liveCache, symbol, 100m, DateTimeOffset.UtcNow, 1, ct);
+                StrategyRunEntry? paused = null;
+                await WaitUntilAsync(() => (paused = runs.GetRunByIdAsync(live.RunId, ct).GetAwaiter().GetResult())?.TerminalStatus
+                    == Meridian.Contracts.Workstation.StrategyRunStatus.Paused);
+                paused!.EndedAt.Should().BeNull("the run is paused, not ended");
+                paused.Reason.Should().Contain("Live authority drift").And.Contain("expired");
+                broker.Requests.Should().BeEmpty("the expired grant refuses the entry before the broker");
+                liveEngine.PausedRunIds.Should().Contain(live.RunId);
+                (await liveEngine.ResumeRunAsync(live.RunId, ct)).Should().BeFalse("an expired grant cannot be resumed");
+
+                // The host restarts with the run paused: the retained pause and its reason survive,
+                // and the new host neither resumes nor activates it.
+                await liveEngine.DisposeAsync();
+                var restartedRuns = new StrategyRunStore(new FileOperationalCaseHistoryStore(root));
+                var retainedPause = (await restartedRuns.GetRunByIdAsync(live.RunId, ct))!;
+                retainedPause.TerminalStatus.Should().Be(Meridian.Contracts.Workstation.StrategyRunStatus.Paused);
+                retainedPause.EndedAt.Should().BeNull();
+                retainedPause.Reason.Should().Contain("Live authority drift").And.Contain("expired");
+                var restartedAuthorization = new StrategyLiveAuthorizationService(root, restartedRuns, history, artifacts, broker, clock,
+                    (fundAccount, _) => Task.FromResult(fundAccount == account));
+                await using var restartedEngine = new LiveTradingEngine(LiveStrategyCatalog.CreateDefault(), new RehearsalFeed(),
+                    liveCache, new Meridian.Execution.Adapters.OmsGovernedExecutionOrderGateway(broker), liveOms, liveBook, restartedRuns,
+                    new LiveTradingEngineOptions { AllowLiveRuns = true }, brokerageConfiguration: config,
+                    artifacts: artifacts, liveAuthorizations: restartedAuthorization);
+                var relaunch = await restartedEngine.TryLaunchAsync(retainedPause, ct);
+                relaunch.Launched.Should().BeFalse("the expired grant still refuses the run after the restart");
+                relaunch.Reason.Should().Contain("expired");
+                restartedEngine.ActiveRunIds.Should().NotContain(live.RunId);
+                (await restartedEngine.ResumeRunAsync(live.RunId, ct)).Should().BeFalse();
+                var afterRestart = (await restartedRuns.GetRunByIdAsync(live.RunId, ct))!;
+                afterRestart.TerminalStatus.Should().Be(Meridian.Contracts.Workstation.StrategyRunStatus.Paused, "the run stays paused");
+                afterRestart.EndedAt.Should().BeNull();
+                broker.Requests.Should().BeEmpty();
+                return;
+            }
+            if (revokeRacesDispatch)
+            {
+                await RaceRevocationAgainstDispatchAsync(broker, liveOms, authorization, live, artifactId, account, symbol, ct);
+                (await liveEngine.StopRunAsync(live.RunId, ct)).Should().BeTrue();
+                return;
+            }
             await SendRehearsalPriceAsync(liveFeed, liveCache, symbol, 100m, DateTimeOffset.UtcNow, 1, ct);
             var order = broker.Requests.Should().ContainSingle().Subject;
             var filled = BuildFill(order) with { BrokerAccountId = RehearsalBroker.ExternalAccount, FillPrice = 100m, Commission = 1m };
@@ -241,6 +293,66 @@ public sealed partial class LiveTradingEngineTests
             }, ct);
         }
         finally { Directory.Delete(root, recursive: true); }
+    }
+
+    /// <summary>
+    /// Orders submitted under the live run's own authority through the real OMS, racing a
+    /// revocation of its grant. The first order's gateway call blocks while it holds the run's
+    /// lease: the revocation must wait for it, and no gateway call may start once it returns.
+    /// </summary>
+    private static async Task RaceRevocationAgainstDispatchAsync(RehearsalBroker broker, OrderManagementSystem oms,
+        StrategyLiveAuthorizationService authorization, StrategyRunEntry live, string artifactId, Guid account, string symbol,
+        CancellationToken ct)
+    {
+        var revoked = 0;
+        var startedAfterRevocation = 0;
+        var started = 0;
+        using var firstAtBroker = new ManualResetEventSlim(false);
+        using var releaseBroker = new ManualResetEventSlim(false);
+        broker.OnSubmit = _ =>
+        {
+            if (Volatile.Read(ref revoked) != 0)
+                Interlocked.Increment(ref startedAfterRevocation);
+            if (Interlocked.Increment(ref started) == 1)
+            {
+                firstAtBroker.Set();
+                // Synchronous, so the OMS is still inside the gateway call and holds the run's lease.
+                releaseBroker.Wait(TimeSpan.FromSeconds(20));
+            }
+        };
+        var grant = new ExecutionSdk.ExecutionAccountGrant(account, "rehearsal-race",
+            ExecutionSdk.ExecutionAccountGrantSources.StrategyRun, DateTimeOffset.UtcNow);
+        Task<ExecutionSdk.OrderResult> Submit(int index) => Task.Run(() => oms.SubmitAsync(new ExecutionSdk.OrderSubmitCommand(
+            new ExecutionSdk.OrderRequest
+            {
+                Symbol = symbol,
+                Side = ExecutionSdk.OrderSide.Buy,
+                Type = ExecutionSdk.OrderType.Market,
+                TimeInForce = ExecutionSdk.TimeInForce.Day,
+                Quantity = 1m,
+                FundAccountId = account,
+                ClientOrderId = $"race-{index}"
+            },
+            ExecutionSdk.OrderSubmissionAuthority.ForStrategyRun("rehearsal-race", grant, live.RunId, artifactId)), ct), ct);
+
+        var first = Submit(0);
+        firstAtBroker.Wait(ct);
+        var revocation = authorization.RevokeForRunAsync(live, "synthetic-reviewer", "Revoked during dispatch", ct);
+        var racing = Enumerable.Range(1, 6).Select(Submit).ToArray();
+        await Task.Delay(150, ct);
+        revocation.IsCompleted.Should().BeFalse("the revocation waits for the gateway call that holds the run's lease");
+        releaseBroker.Set();
+        (await revocation).Should().NotBeNull();
+        Volatile.Write(ref revoked, 1);
+        var later = Enumerable.Range(7, 3).Select(Submit).ToArray();
+        await Task.WhenAll([first, .. racing, .. later]).WaitAsync(ct);
+        broker.OnSubmit = null;
+
+        startedAfterRevocation.Should().Be(0, "no gateway call starts after the revocation commits");
+        (await first).Success.Should().BeTrue((await first).ErrorMessage);
+        foreach (var refused in later)
+            (await refused).Success.Should().BeFalse("an order submitted after the revocation is refused");
+        broker.Requests.Should().HaveCount(Volatile.Read(ref started));
     }
 
     private static PromotionApprovalRequest RehearsalApproval(string runId, RunType mode, string? overrideId = null)
@@ -340,6 +452,8 @@ public sealed partial class LiveTradingEngineTests
         public const string ExternalAccount = "synthetic-equity-broker-account";
         private readonly ControllableExecutionGateway _inner = new(live: true);
         public IReadOnlyCollection<ExecutionSdk.OrderRequest> Requests => _inner.Requests;
+        /// <summary>Runs synchronously as a gateway call starts, before the request is recorded.</summary>
+        public Action<ExecutionSdk.OrderRequest>? OnSubmit { get; set; }
         public string GatewayId => _inner.GatewayId;
         public string BrokerDisplayName => "Synthetic broker";
         public bool IsConnected => true;
@@ -350,8 +464,11 @@ public sealed partial class LiveTradingEngineTests
         public ExecutionSdk.BrokerageCapabilities BrokerageCapabilities => ExecutionSdk.BrokerageCapabilities.UsEquity();
         public Task ConnectAsync(CancellationToken ct = default) => Task.CompletedTask;
         public Task DisconnectAsync(CancellationToken ct = default) => Task.CompletedTask;
-        public Task<ExecutionSdk.ExecutionReport> SubmitOrderAsync(ExecutionSdk.OrderRequest request, CancellationToken ct = default) =>
-            _inner.SubmitOrderAsync(request, ct);
+        public Task<ExecutionSdk.ExecutionReport> SubmitOrderAsync(ExecutionSdk.OrderRequest request, CancellationToken ct = default)
+        {
+            OnSubmit?.Invoke(request);
+            return _inner.SubmitOrderAsync(request, ct);
+        }
         public Task<ExecutionSdk.ExecutionReport> CancelOrderAsync(string orderId, CancellationToken ct = default) =>
             _inner.CancelOrderAsync(orderId, ct);
         public Task<ExecutionSdk.ExecutionReport> ModifyOrderAsync(string orderId, ExecutionSdk.OrderModification modification,

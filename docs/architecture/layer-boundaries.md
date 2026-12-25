@@ -220,7 +220,13 @@ See [Desktop & UI Layer Architecture](desktop-layers.md) for a detailed diagram 
 
 `Meridian.Storage.Accounting` is the composition adapter for business PostgreSQL stores. It may
 reference Storage, Ledger and Reporting; Storage cannot reference it. `Meridian.Risk` consumes
-Execution.Sdk authorities rather than the concrete Execution runtime. Reconciliation adapters are
-owned by DataIntegration, allowing FinancialOperations and Strategies to avoid a provider-adapter
+Execution.Sdk authorities rather than the concrete Execution runtime. `Meridian.Execution`
+references Risk to compose the enforced pre-trade rules (`PreTradeRisk/AddPreTradeRiskRules`);
+because Risk reaches only Execution.Sdk, that edge cannot cycle. Ui.Shared now only supplies
+the seams: the threshold source (`IPreTradeRiskLimits`), the position source
+(`IExposurePositionSource`), the broker exposure source (`IBrokerageExposureSource`, required
+whenever the gateway is a brokerage gateway; without it every order is blocked), and the daily
+loss inputs (`IDailyPnlSource`, `DailyLossLimitOptions`). Reconciliation adapters are owned by
+DataIntegration, allowing FinancialOperations and Strategies to avoid a provider-adapter
 dependency. [Review boundary extractions](review-boundary-extractions.md) records source/assembly
 compatibility and focused test ownership.

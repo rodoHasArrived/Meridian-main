@@ -89,6 +89,10 @@ public static class DesignerDocumentRevision
                 .Append('\u001e');
         }
 
+        // Authored costs and risk limits change what the design trades. Appended only when
+        // present, so a document without them keeps the hash promoted runs already recorded.
+        DesignerAuthoredInputs.AppendCanonical(builder, document);
+
         return Sha256Digest.ComputeUtf8(builder.ToString());
     }
 

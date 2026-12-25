@@ -22,30 +22,69 @@ namespace Meridian.Backtesting.Sdk.Strategies.Composed;
 /// missing. A missing condition never triggers an entry or an exit and never satisfies a
 /// filter.</para>
 /// <para>Conditions are numbers: zero is false and anything else is true.</para>
+/// <para><b>Semantics versions.</b> The rules above are <c>builder-v1</c>. A definition that
+/// declares <c>aligned-v2</c> (see <see cref="StrategyExpressionSemantics"/>) is compiled into a
+/// separate set of nodes that evaluate in decimal, type conditions and numbers apart, and read
+/// <c>&amp;&amp;</c> / <c>||</c> left to right as the Strategy Designer does; the
+/// <c>builder-v1</c> nodes are untouched by it.</para>
 /// </remarks>
 public sealed class StrategyExpression
 {
     private readonly Node _root;
 
-    private StrategyExpression(string text, Node root)
+    private StrategyExpression(string text, Node root, StrategyExpressionSemantics semantics, IReadOnlyList<string> missingLeftOfOr)
     {
         Text = text;
         _root = root;
+        Semantics = semantics;
+        MissingLeftOfOr = missingLeftOfOr;
     }
 
     /// <summary>The source text.</summary>
     public string Text { get; }
+
+    /// <summary>The rules this expression was compiled under.</summary>
+    internal StrategyExpressionSemantics Semantics { get; }
+
+    /// <summary>
+    /// What the expression produces. Only <c>aligned-v2</c> tells conditions from numbers; under
+    /// <c>builder-v1</c> every expression is a number.
+    /// </summary>
+    internal StrategyExpressionKind ResultKind => _root is AlignedNode aligned ? aligned.Kind : StrategyExpressionKind.Number;
+
+    /// <summary>
+    /// Under <c>aligned-v2</c>, the source of every left operand of <c>||</c> that can be missing.
+    /// When it is missing the whole <c>||</c> is unavailable even if its right side is true, where
+    /// <c>builder-v1</c> would have answered true. Empty under <c>builder-v1</c>.
+    /// </summary>
+    internal IReadOnlyList<string> MissingLeftOfOr { get; }
 
     internal double? Evaluate(StrategyEvaluationContext context) => _root.Evaluate(context);
 
     internal bool IsTrue(StrategyEvaluationContext context) => _root.Evaluate(context) is { } value && value != 0d;
 
     /// <summary>
+    /// The expression read as a condition: true, false, or null when it has no value. A strategy
+    /// acts only on true (<see cref="IsTrue"/>); null is the unavailable state the Strategy
+    /// Designer reports as a fault.
+    /// </summary>
+    internal bool? EvaluateCondition(StrategyEvaluationContext context) => _root.Evaluate(context) is { } value ? value != 0d : null;
+
+    /// <summary>
     /// Compiles <paramref name="text"/> in <paramref name="scope"/>. On failure it records one
     /// error at <paramref name="path"/> and returns <c>null</c>.
     /// </summary>
+    /// <param name="required">
+    /// What the expression is used as. Under <c>aligned-v2</c> a condition that is a number, or a
+    /// number that is a condition, is an error; <c>builder-v1</c> accepts either.
+    /// </param>
+    /// <param name="reportPortability">
+    /// Whether to warn about builder-only grammar; off for a value the builder filled in itself,
+    /// such as the default rebalance gate.
+    /// </param>
     internal static StrategyExpression? TryCompile(
-        string? text, ExpressionScope scope, string path, List<StrategyDefinitionDiagnostic> diagnostics)
+        string? text, ExpressionScope scope, string path, List<StrategyDefinitionDiagnostic> diagnostics,
+        StrategyExpressionKind? required = null, bool reportPortability = true)
     {
         if (string.IsNullOrWhiteSpace(text))
         {
@@ -53,11 +92,34 @@ public sealed class StrategyExpression
             return null;
         }
 
+        if (scope.Semantics == StrategyExpressionSemantics.AlignedV2 && text.Length > MaxAlignedSourceLength)
+        {
+            diagnostics.Add(new(StrategyDiagnosticSeverity.Error, path,
+                $"The expression is {text.Length} characters; under aligned-v2 semantics the limit is {MaxAlignedSourceLength}, as in the Strategy Designer."));
+            return null;
+        }
+
         try
         {
-            var expression = new StrategyExpression(text, new Parser(text, scope).ParseAll());
+            var parser = new Parser(text, scope);
+            var root = parser.ParseAll();
+            var expression = new StrategyExpression(text, root, scope.Semantics, [.. parser.MissingLeftOfOr]);
+            if (scope.Semantics == StrategyExpressionSemantics.AlignedV2 && required is { } kind && expression.ResultKind != kind)
+            {
+                diagnostics.Add(new(StrategyDiagnosticSeverity.Error, path, kind == StrategyExpressionKind.Condition
+                    ? $"This is used as a condition, so it must be true or false, but \"{text}\" is a number. Under aligned-v2 semantics a number is not a condition; compare it explicitly, for example \"({text}) != 0\"."
+                    : $"This is used as a number, but \"{text}\" is a true/false condition. Under aligned-v2 semantics a condition is not 1 or 0; use if(condition, 1, 0) to turn it into a number."));
+                return null;
+            }
+
             foreach (var note in scope.Notes.Distinct(StringComparer.Ordinal))
                 diagnostics.Add(new(StrategyDiagnosticSeverity.Warning, path, note));
+            if (reportPortability && parser.NotPortable.Count > 0)
+            {
+                diagnostics.Add(new(StrategyDiagnosticSeverity.Warning, path,
+                    $"Not portable to the Strategy Designer: uses {string.Join(", ", parser.NotPortable)}. These are Strategy Builder extensions; the Designer grammar has no exponent literals, true/false, or function calls. This note covers operators and literals only: instrument fields (Alias.field), series, parameters and trade variables are builder names the Designer does not resolve either."));
+            }
+
             return expression;
         }
         catch (FormatException ex)
@@ -215,8 +277,188 @@ public sealed class StrategyExpression
     }
 
     // ------------------------------------------------------------------ //
+    //  aligned-v2 nodes                                                    //
+    // ------------------------------------------------------------------ //
+
+    /// <summary>
+    /// An <c>aligned-v2</c> node: a statically typed value computed in decimal. A condition is 1
+    /// or 0; null is missing. Its <see cref="Node.Evaluate"/> converts to double only at the
+    /// boundary, for the strategy and for functions written over doubles.
+    /// </summary>
+    private abstract class AlignedNode : Node
+    {
+        public abstract StrategyExpressionKind Kind { get; }
+
+        public abstract decimal? Value(StrategyEvaluationContext context);
+
+        /// <summary>
+        /// Whether the value can ever be missing. Conservative: only a constant, <c>is_null</c>,
+        /// and what is built from them alone are known never to be missing.
+        /// </summary>
+        public abstract bool CanBeMissing { get; }
+
+        public sealed override double? Evaluate(StrategyEvaluationContext context) =>
+            Value(context) is { } value ? (double)value : null;
+
+        protected static decimal Truth(bool value) => value ? 1m : 0m;
+    }
+
+    private sealed class AlignedConstant(decimal value, StrategyExpressionKind kind, Action? onFirstUse = null) : AlignedNode
+    {
+        private Action? _onFirstUse = onFirstUse;
+
+        public decimal Constant { get; } = value;
+
+        public override StrategyExpressionKind Kind { get; } = kind;
+
+        public override bool CanBeMissing => false;
+
+        public Action? OnFirstUse => _onFirstUse;
+
+        public AlignedConstant Negated() => new(-Constant, Kind, _onFirstUse);
+
+        public override decimal? Value(StrategyEvaluationContext context)
+        {
+            if (_onFirstUse is { } observe)
+            {
+                observe();
+                _onFirstUse = null;
+            }
+            return Constant;
+        }
+    }
+
+    /// <summary>A value that arrives as a double (a field, a series, a function result), read into decimal.</summary>
+    private sealed class AlignedRead(Node inner, StrategyExpressionKind kind) : AlignedNode
+    {
+        public override StrategyExpressionKind Kind { get; } = kind;
+
+        public override bool CanBeMissing => true;
+
+        public override decimal? Value(StrategyEvaluationContext context) =>
+            inner.Evaluate(context) is { } value ? ToDecimal(value) : null;
+    }
+
+    private sealed class AlignedUnary(char op, AlignedNode operand) : AlignedNode
+    {
+        public override StrategyExpressionKind Kind => op == '-' ? StrategyExpressionKind.Number : StrategyExpressionKind.Condition;
+
+        public override bool CanBeMissing => operand.CanBeMissing;
+
+        public override decimal? Value(StrategyEvaluationContext context)
+        {
+            if (operand.Value(context) is not { } value)
+                return null;
+            return op == '-' ? -value : Truth(value == 0m);
+        }
+    }
+
+    /// <summary>
+    /// Left to right, as the Strategy Designer short-circuits: a missing left operand makes the
+    /// result missing even when the right one would have decided it.
+    /// </summary>
+    private sealed class AlignedLogical(bool isAnd, AlignedNode left, AlignedNode right) : AlignedNode
+    {
+        public override StrategyExpressionKind Kind => StrategyExpressionKind.Condition;
+
+        public override bool CanBeMissing => left.CanBeMissing || right.CanBeMissing;
+
+        public override decimal? Value(StrategyEvaluationContext context)
+        {
+            if (left.Value(context) is not { } a)
+                return null;
+            if (isAnd ? a == 0m : a != 0m)
+                return Truth(!isAnd);
+            return right.Value(context) is { } b ? Truth(b != 0m) : null;
+        }
+    }
+
+    private sealed class AlignedBinary(string op, AlignedNode left, AlignedNode right) : AlignedNode
+    {
+        public override StrategyExpressionKind Kind => op is "+" or "-" or "*" or "/"
+            ? StrategyExpressionKind.Number
+            : StrategyExpressionKind.Condition;
+
+        // Arithmetic can overflow or divide by zero; a comparison only fails when an operand does.
+        public override bool CanBeMissing => Kind == StrategyExpressionKind.Number || left.CanBeMissing || right.CanBeMissing;
+
+        public override decimal? Value(StrategyEvaluationContext context)
+        {
+            if (left.Value(context) is not { } x || right.Value(context) is not { } y)
+                return null;
+
+            try
+            {
+                return op switch
+                {
+                    "+" => x + y,
+                    "-" => x - y,
+                    "*" => x * y,
+                    "/" => y == 0m ? null : x / y,
+                    "<" => Truth(x < y),
+                    "<=" => Truth(x <= y),
+                    ">" => Truth(x > y),
+                    ">=" => Truth(x >= y),
+                    "==" => Truth(x == y),
+                    _ => Truth(x != y)
+                };
+            }
+            catch (OverflowException)
+            {
+                // Beyond decimal's range the value is missing, as the Designer fails closed.
+                return null;
+            }
+        }
+    }
+
+    private sealed class AlignedIntrinsic(string name, AlignedNode[] arguments, StrategyExpressionKind kind) : AlignedNode
+    {
+        public override StrategyExpressionKind Kind { get; } = kind;
+
+        public override bool CanBeMissing => name switch
+        {
+            "is_null" => false,
+            "coalesce" => arguments[0].CanBeMissing && arguments[1].CanBeMissing,
+            _ => arguments.Any(static argument => argument.CanBeMissing)
+        };
+
+        public override decimal? Value(StrategyEvaluationContext context) => name switch
+        {
+            "is_null" => Truth(arguments[0].Value(context) is null),
+            "coalesce" => arguments[0].Value(context) ?? arguments[1].Value(context),
+            _ => arguments[0].Value(context) is not { } condition
+                ? null
+                : (condition != 0m ? arguments[1] : arguments[2]).Value(context)
+        };
+    }
+
+    /// <summary>A double as decimal; null when it is not finite or is outside decimal's range.</summary>
+    private static decimal? ToDecimal(double value)
+    {
+        if (!double.IsFinite(value))
+            return null;
+        try
+        {
+            return (decimal)value;
+        }
+        catch (OverflowException)
+        {
+            return null;
+        }
+    }
+
+    // ------------------------------------------------------------------ //
     //  Parser                                                              //
     // ------------------------------------------------------------------ //
+
+    /// <summary>The Strategy Designer's source limit, applied under <c>aligned-v2</c>.</summary>
+    internal const int MaxAlignedSourceLength = 4096;
+
+    /// <summary>
+    /// The Strategy Designer's nesting limit, applied under <c>aligned-v2</c>: parentheses, unary
+    /// <c>-</c> and <c>!</c>, and (builder-only) function calls each nest one level.
+    /// </summary>
+    internal const int MaxAlignedDepth = 32;
 
     private static readonly Dictionary<string, int> Intrinsics = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -227,7 +469,15 @@ public sealed class StrategyExpression
 
     private sealed class Parser(string text, ExpressionScope scope)
     {
+        private readonly bool _aligned = scope.Semantics == StrategyExpressionSemantics.AlignedV2;
         private int _position;
+        private int _depth;
+
+        /// <summary>Builder-only constructs an <c>aligned-v2</c> expression used, in first-use order.</summary>
+        public List<string> NotPortable { get; } = [];
+
+        /// <summary>Under <c>aligned-v2</c>, the source of each left operand of <c>||</c> that can be missing.</summary>
+        public List<string> MissingLeftOfOr { get; } = [];
 
         public Node ParseAll()
         {
@@ -240,17 +490,38 @@ public sealed class StrategyExpression
 
         private Node ParseOr()
         {
+            SkipSpaces();
+            var start = _position;
             var left = ParseAnd();
-            while (TryTake("||"))
-                left = new Logical(isAnd: false, left, ParseAnd());
-            return left;
+            while (true)
+            {
+                var end = _position;
+                if (!TryTake("||"))
+                    return left;
+                var right = ParseAnd();
+                if (!_aligned)
+                {
+                    left = new Logical(isAnd: false, left, right);
+                    continue;
+                }
+
+                var a = Condition(left, "'||'");
+                if (a.CanBeMissing)
+                    MissingLeftOfOr.Add(text[start..end].Trim());
+                left = new AlignedLogical(isAnd: false, a, Condition(right, "'||'"));
+            }
         }
 
         private Node ParseAnd()
         {
             var left = ParseComparison();
             while (TryTake("&&"))
-                left = new Logical(isAnd: true, left, ParseComparison());
+            {
+                var right = ParseComparison();
+                left = _aligned
+                    ? new AlignedLogical(isAnd: true, Condition(left, "'&&'"), Condition(right, "'&&'"))
+                    : new Logical(isAnd: true, left, right);
+            }
             return left;
         }
 
@@ -260,7 +531,7 @@ public sealed class StrategyExpression
             foreach (var op in new[] { "<=", ">=", "==", "!=", "<", ">" })
             {
                 if (TryTake(op))
-                    return new Binary(op, left, ParseSum());
+                    return Combine(op, left, ParseSum());
             }
 
             return left;
@@ -272,9 +543,9 @@ public sealed class StrategyExpression
             while (true)
             {
                 if (TryTake("+"))
-                    left = new Binary("+", left, ParseProduct());
+                    left = Combine("+", left, ParseProduct());
                 else if (TryTake("-"))
-                    left = new Binary("-", left, ParseProduct());
+                    left = Combine("-", left, ParseProduct());
                 else
                     return left;
             }
@@ -286,19 +557,43 @@ public sealed class StrategyExpression
             while (true)
             {
                 if (TryTake("*"))
-                    left = new Binary("*", left, ParseUnary());
+                    left = Combine("*", left, ParseUnary());
                 else if (TryTake("/"))
-                    left = new Binary("/", left, ParseUnary());
+                    left = Combine("/", left, ParseUnary());
                 else
                     return left;
             }
+        }
+
+        private Node Combine(string op, Node left, Node right)
+        {
+            if (!_aligned)
+                return new Binary(op, left, right);
+
+            if (op is "==" or "!=")
+            {
+                var a = (AlignedNode)left;
+                var b = (AlignedNode)right;
+                if (a.Kind != b.Kind)
+                    throw Error($"'{op}' compares a number with a true/false condition; under aligned-v2 semantics both sides must be numbers or both conditions");
+                return new AlignedBinary(op, a, b);
+            }
+
+            return new AlignedBinary(op, Number(left, $"'{op}'"), Number(right, $"'{op}'"));
         }
 
         private Node ParseUnary()
         {
             if (TryTake("-"))
             {
+                Deepen();
                 var operand = ParseUnary();
+                _depth--;
+                if (_aligned)
+                {
+                    var number = Number(operand, "unary '-'");
+                    return number is AlignedConstant alignedConstant ? alignedConstant.Negated() : new AlignedUnary('-', number);
+                }
                 return operand is Constant constant ? constant.Negated() : new Unary('-', operand);
             }
 
@@ -306,7 +601,10 @@ public sealed class StrategyExpression
             if (_position < text.Length && text[_position] == '!' && !Peek("!="))
             {
                 _position++;
-                return new Unary('!', ParseUnary());
+                Deepen();
+                var operand = ParseUnary();
+                _depth--;
+                return _aligned ? new AlignedUnary('!', Condition(operand, "'!'")) : new Unary('!', operand);
             }
 
             return ParsePrimary();
@@ -322,13 +620,15 @@ public sealed class StrategyExpression
             if (c == '(')
             {
                 _position++;
+                Deepen();
                 var inner = ParseOr();
+                _depth--;
                 Expect(')');
                 return inner;
             }
 
             if (char.IsAsciiDigit(c) || c == '.')
-                return new Constant(ReadNumber());
+                return _aligned ? new AlignedConstant(ReadDecimal(), StrategyExpressionKind.Number) : new Constant(ReadNumber());
 
             if (char.IsAsciiLetter(c) || c == '_')
             {
@@ -345,6 +645,7 @@ public sealed class StrategyExpression
         private Node ParseCall(string name)
         {
             _position++; // (
+            Deepen();
             var arguments = new List<Node>();
             SkipSpaces();
             if (_position < text.Length && text[_position] == ')')
@@ -360,12 +661,15 @@ public sealed class StrategyExpression
                 while (TryTake(","));
                 Expect(')');
             }
+            _depth--;
 
             if (Intrinsics.TryGetValue(name, out var arity))
             {
                 if (arguments.Count != arity)
                     throw Error($"'{name}' takes {arity} argument(s), not {arguments.Count}");
-                return new Intrinsic(name.ToLowerInvariant(), [.. arguments]);
+                return _aligned
+                    ? AlignedIntrinsicCall(name.ToLowerInvariant(), arguments)
+                    : new Intrinsic(name.ToLowerInvariant(), [.. arguments]);
             }
 
             if (!scope.Extensions.TryGetFunction(name, out var function))
@@ -376,12 +680,47 @@ public sealed class StrategyExpression
             if (arguments.Count < required || arguments.Count > maximum)
                 throw Error($"'{function.Signature}' was given {arguments.Count} argument(s)");
 
-            return function switch
+            if (_aligned)
+            {
+                NoteNotPortable($"function {function.Name}()");
+                for (var i = 0; i < arguments.Count; i++)
+                {
+                    var parameter = function.Parameters[Math.Min(i, function.Parameters.Count - 1)];
+                    var what = $"the {parameter.Name} of '{function.Name}'";
+                    if (parameter.Condition)
+                        Condition(arguments[i], what);
+                    else
+                        Number(arguments[i], what);
+                }
+            }
+
+            Node call = function switch
             {
                 ScalarStrategyFunction scalar => new ScalarCall(scalar, [.. arguments]),
                 StatefulStrategyFunction stateful => BuildStateful(stateful, arguments),
                 _ => throw Error($"function '{name}' is of a kind this engine cannot call")
             };
+            return _aligned ? new AlignedRead(call, StrategyExpressionKind.Number) : call;
+        }
+
+        private AlignedIntrinsic AlignedIntrinsicCall(string name, List<Node> arguments)
+        {
+            NoteNotPortable($"{name}()");
+            var aligned = arguments.Cast<AlignedNode>().ToArray();
+            switch (name)
+            {
+                case "is_null":
+                    return new AlignedIntrinsic(name, aligned, StrategyExpressionKind.Condition);
+                case "coalesce":
+                    if (aligned[0].Kind != aligned[1].Kind)
+                        throw Error("'coalesce' needs a value and a fallback of the same kind, both numbers or both conditions");
+                    return new AlignedIntrinsic(name, aligned, aligned[0].Kind);
+                default:
+                    Condition(aligned[0], "the condition of 'if'");
+                    if (aligned[1].Kind != aligned[2].Kind)
+                        throw Error("the two choices of 'if' must be of the same kind, both numbers or both conditions");
+                    return new AlignedIntrinsic(name, aligned, aligned[1].Kind);
+            }
         }
 
         private StatefulCall BuildStateful(StatefulStrategyFunction function, List<Node> arguments)
@@ -399,14 +738,20 @@ public sealed class StrategyExpression
             {
                 if (i >= arguments.Count)
                     continue;
-                if (arguments[i] is not Constant constant)
+                switch (arguments[i])
                 {
-                    throw Error(
-                        $"the {function.Parameters[i].Name} of '{function.Name}' must be a number or a parameter, not a value that changes day to day");
+                    case Constant constant:
+                        constants[i - valueCount] = constant.Value;
+                        parameterUse += constant.OnFirstUse;
+                        break;
+                    case AlignedConstant alignedConstant:
+                        constants[i - valueCount] = (double)alignedConstant.Constant;
+                        parameterUse += alignedConstant.OnFirstUse;
+                        break;
+                    default:
+                        throw Error(
+                            $"the {function.Parameters[i].Name} of '{function.Name}' must be a number or a parameter, not a value that changes day to day");
                 }
-
-                constants[i - valueCount] = constant.Value;
-                parameterUse += constant.OnFirstUse;
             }
 
             IStatefulStrategyFunctionInstance instance;
@@ -434,19 +779,19 @@ public sealed class StrategyExpression
                 if (!scope.Instruments.TryGetValue(alias, out var index))
                     throw Error($"unknown instrument '{alias}' in '{name}'");
                 if (scope.InstrumentConstants[index].TryGetValue(fieldName, out var constant))
-                    return new Constant(constant);
+                    return MakeConstant(constant, name);
 
                 var reference = scope.References[index];
                 if (reference.Constants.TryGetValue(fieldName, out var recorded))
                 {
                     var reads = scope.EvaluatedReferenceConstants;
-                    return new Constant(recorded, () => reads.Add(name));
+                    return MakeConstant(recorded, name, () => reads.Add(name));
                 }
                 if (fieldName.StartsWith("days_to_", StringComparison.OrdinalIgnoreCase)
                     && reference.Dates.TryGetValue(fieldName["days_to_".Length..], out var date))
                 {
                     var dayNumber = date.DayNumber;
-                    return new Lookup(context => dayNumber - context.Date.DayNumber);
+                    return MakeRead(new Lookup(context => dayNumber - context.Date.DayNumber));
                 }
 
                 if (!scope.Extensions.TryGetField(fieldName, out var field))
@@ -458,33 +803,36 @@ public sealed class StrategyExpression
                     // a mistake in the definition: it reads as missing, and the author is told.
                     scope.Notes.Add(
                         $"'{name}' comes from reference data and nothing is on record for instrument '{alias}', so it is missing; record it in the Security Master or add '{fieldName}' to the instrument's constants.");
-                    return new Lookup(static _ => null);
+                    return MakeRead(new Lookup(static _ => null));
                 }
 
                 var read = field.Read;
-                return new Lookup(context => read(context.InstrumentArray[index], context));
+                return MakeRead(new Lookup(context => read(context.InstrumentArray[index], context)));
             }
 
             if (scope.Parameters.TryGetValue(name, out var parameter))
             {
                 scope.UsedParameters.Add(name);
-                return new Constant(parameter);
+                return MakeConstant(parameter, name);
             }
 
             if (scope.Series.TryGetValue(name, out var series))
-                return new Lookup(context => context.SeriesValues[series]);
+            {
+                var kind = scope.SeriesKinds is { } kinds && kinds.TryGetValue(name, out var declared) ? declared : StrategyExpressionKind.Number;
+                return MakeRead(new Lookup(context => context.SeriesValues[series]), kind);
+            }
 
             if (scope.Extensions.TryGetVariable(name, out var variable))
             {
                 if (variable.Scope == StrategyVariableScope.ExitConditions && !scope.AllowTradeVariables)
                     throw Error($"'{name}' is only available in exit conditions");
-                return new Lookup(variable.Read);
+                return MakeRead(new Lookup(variable.Read));
             }
 
             if (name.Equals("true", StringComparison.OrdinalIgnoreCase))
-                return new Constant(1d);
+                return MakeTruth(true, name);
             if (name.Equals("false", StringComparison.OrdinalIgnoreCase))
-                return new Constant(0d);
+                return MakeTruth(false, name);
 
             throw Error(
                 scope.DeclaredLater.Contains(name)
@@ -492,7 +840,88 @@ public sealed class StrategyExpression
                     : $"unknown name '{name}'");
         }
 
+        private Node MakeConstant(double value, string name, Action? onFirstUse = null)
+        {
+            if (!_aligned)
+                return new Constant(value, onFirstUse);
+            if (ToDecimal(value) is not { } exact)
+                throw Error($"'{name}' is {value.ToString(CultureInfo.InvariantCulture)}, outside the range aligned-v2 decimal arithmetic can hold");
+            if (exact == 0m && value != 0d)
+                throw Error($"'{name}' is {value.ToString(CultureInfo.InvariantCulture)}, too small for aligned-v2 decimal arithmetic, which would read it as 0");
+            return new AlignedConstant(exact, StrategyExpressionKind.Number, onFirstUse);
+        }
+
+        private Node MakeRead(Lookup lookup, StrategyExpressionKind kind = StrategyExpressionKind.Number) =>
+            _aligned ? new AlignedRead(lookup, kind) : lookup;
+
+        private Node MakeTruth(bool value, string name)
+        {
+            if (!_aligned)
+                return new Constant(value ? 1d : 0d);
+            NoteNotPortable($"'{name.ToLowerInvariant()}'");
+            return new AlignedConstant(value ? 1m : 0m, StrategyExpressionKind.Condition);
+        }
+
+        private AlignedNode Number(Node node, string what)
+        {
+            var aligned = (AlignedNode)node;
+            return aligned.Kind == StrategyExpressionKind.Number
+                ? aligned
+                : throw Error($"{what} needs a number, but was given a true/false condition; under aligned-v2 semantics a condition is not 1 or 0");
+        }
+
+        private AlignedNode Condition(Node node, string what)
+        {
+            var aligned = (AlignedNode)node;
+            return aligned.Kind == StrategyExpressionKind.Condition
+                ? aligned
+                : throw Error($"{what} needs true/false conditions, but was given a number; under aligned-v2 semantics a number is not a condition, so compare it explicitly, for example 'x != 0'");
+        }
+
+        /// <summary>Under <c>aligned-v2</c>, one more level of nesting, refused past the Designer's limit.</summary>
+        private void Deepen()
+        {
+            if (_aligned && _depth >= MaxAlignedDepth)
+                throw Error($"the expression nests deeper than {MaxAlignedDepth} levels, the aligned-v2 limit shared with the Strategy Designer");
+            _depth++;
+        }
+
+        private void NoteNotPortable(string construct)
+        {
+            if (!NotPortable.Contains(construct, StringComparer.Ordinal))
+                NotPortable.Add(construct);
+        }
+
         private double ReadNumber()
+        {
+            var token = ReadNumberToken();
+            if (!double.TryParse(token, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) || !double.IsFinite(value))
+                throw Error($"'{token}' is not a number");
+            return value;
+        }
+
+        /// <summary>
+        /// An <c>aligned-v2</c> literal, parsed straight into decimal so <c>0.1</c> is exactly a
+        /// tenth. A literal decimal cannot hold is refused, as the Designer refuses it, and so is a
+        /// non-zero literal below decimal's resolution, which decimal would silently read as 0.
+        /// </summary>
+        private decimal ReadDecimal()
+        {
+            var token = ReadNumberToken();
+            if (token.Contains('e', StringComparison.OrdinalIgnoreCase))
+                NoteNotPortable($"exponent literal '{token}'");
+            if (decimal.TryParse(token, NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
+            {
+                if (value == 0m && double.TryParse(token, NumberStyles.Float, CultureInfo.InvariantCulture, out var asDouble) && asDouble != 0d)
+                    throw Error($"'{token}' is too small for aligned-v2 decimal arithmetic, which would read it as 0");
+                return value;
+            }
+            throw Error(double.TryParse(token, NumberStyles.Float, CultureInfo.InvariantCulture, out _)
+                ? $"'{token}' is outside the range aligned-v2 decimal arithmetic can hold"
+                : $"'{token}' is not a number");
+        }
+
+        private string ReadNumberToken()
         {
             var start = _position;
             while (_position < text.Length && (char.IsAsciiDigit(text[_position]) || text[_position] == '.'))
@@ -506,10 +935,7 @@ public sealed class StrategyExpression
                     _position++;
             }
 
-            var token = text[start.._position];
-            if (!double.TryParse(token, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) || !double.IsFinite(value))
-                throw Error($"'{token}' is not a number");
-            return value;
+            return text[start.._position];
         }
 
         private string ReadIdentifier()
@@ -568,9 +994,28 @@ internal sealed class ExpressionScope
     public required HashSet<string> EvaluatedReferenceConstants { get; init; }
     public required HashSet<string> UsedParameters { get; init; }
     public bool AllowStateful { get; init; }
+
+    /// <summary>The rules the expression is compiled under; <c>builder-v1</c> when not set.</summary>
+    public StrategyExpressionSemantics Semantics { get; init; }
+
+    /// <summary>
+    /// Under <c>aligned-v2</c>, which declared series are conditions; a series not listed is a
+    /// number.
+    /// </summary>
+    public IReadOnlyDictionary<string, StrategyExpressionKind>? SeriesKinds { get; init; }
     public bool AllowTradeVariables { get; init; }
     public List<StrategyExpression.StatefulCall> StatefulCalls { get; } = [];
 
     /// <summary>Things worth telling the author about an expression that nevertheless compiled.</summary>
     public List<string> Notes { get; } = [];
+}
+
+/// <summary>What an <c>aligned-v2</c> expression produces.</summary>
+internal enum StrategyExpressionKind
+{
+    /// <summary>A decimal number.</summary>
+    Number,
+
+    /// <summary>True or false, held as 1 or 0.</summary>
+    Condition
 }

@@ -34,8 +34,9 @@ public sealed record InvestmentThesisResult(
 /// strategy versions put forward to test it, and reads the stated criteria on their retained runs.
 /// </summary>
 /// <remarks>
-/// A thesis is a research record. Recording or concluding one approves nothing: promotion,
-/// live authorization and order admission do not read it. Every figure comes from a run retained
+/// A thesis is a research record. Recording or concluding one approves nothing: the promotion
+/// review shows the theses a run was researched under, but no promotion gate, live authorization
+/// or order admission decides on them. Every figure comes from a run retained
 /// in the caller's tenant and company; a figure that is not retained is unavailable, never zero.
 /// </remarks>
 public sealed partial class InvestmentThesisService(
@@ -131,7 +132,8 @@ public sealed partial class InvestmentThesisService(
                 state.Current.Rationale,
                 state.Current.InvalidatedBy,
                 state.Conclusions.LastOrDefault()?.Conclusion,
-                RelationDetail(best.Relation)));
+                RelationDetail(best.Relation),
+                state.Current.ExpectedSign));
         }
 
         var notes = new List<string>();
@@ -161,7 +163,8 @@ public sealed partial class InvestmentThesisService(
         var now = _time.GetUtcNow();
         var revision = BuildRevision(
             1, request.Title, request.Rationale, request.ExpectedReturnSource, request.Universe, request.Horizon,
-            request.Benchmark, request.InvalidatedBy, request.Criteria, actor, now, revisionReason: null, errors);
+            request.Benchmark, request.InvalidatedBy, request.Criteria, actor, now, revisionReason: null, errors,
+            request.ExpectedSign);
 
         // The candidate is checked before anything is written, so a thesis is not left half recorded.
         StrategyRunEntry? candidateRun = null;
@@ -223,7 +226,8 @@ public sealed partial class InvestmentThesisService(
         var now = _time.GetUtcNow();
         var revision = BuildRevision(
             request.ExpectedRevision + 1, request.Title, request.Rationale, request.ExpectedReturnSource, request.Universe,
-            request.Horizon, request.Benchmark, request.InvalidatedBy, request.Criteria, actor, now, reason, errors);
+            request.Horizon, request.Benchmark, request.InvalidatedBy, request.Criteria, actor, now, reason, errors,
+            request.ExpectedSign);
         if (errors.Count > 0 || revision is null)
             return InvestmentThesisResult.Invalid(errors);
 
@@ -859,7 +863,8 @@ public sealed partial class InvestmentThesisService(
         string actor,
         DateTimeOffset now,
         string? revisionReason,
-        List<string> errors)
+        List<string> errors,
+        string? expectedSign = null)
     {
         var before = errors.Count;
         var cleanTitle = Clean(title, MaxTitleLength, "The title", errors);
@@ -876,12 +881,16 @@ public sealed partial class InvestmentThesisService(
         var cleanBenchmark = Clean(benchmark, MaxFieldLength, "The benchmark", errors);
         var cleanInvalidatedBy = Clean(invalidatedBy, MaxFieldLength, "What would count against the thesis", errors);
         var builtCriteria = BuildCriteria(criteria, errors);
+        // The sign is optional; when given it must be one the thesis can be read against.
+        var cleanSign = string.IsNullOrWhiteSpace(expectedSign) ? null : expectedSign.Trim().ToLowerInvariant();
+        if (cleanSign is not null && !Tokens.ExpectedSigns.Contains(cleanSign, StringComparer.Ordinal))
+            errors.Add($"The expected sign must be one of: {string.Join(", ", Tokens.ExpectedSigns)}.");
         if (errors.Count > before)
             return null;
 
         return new InvestmentThesisRevisionDto(
             revisionNumber, cleanTitle!, cleanRationale!, cleanSource, cleanUniverse, cleanHorizon, cleanBenchmark,
-            cleanInvalidatedBy, builtCriteria, actor, now, revisionReason);
+            cleanInvalidatedBy, builtCriteria, actor, now, revisionReason, cleanSign);
     }
 
     private static IReadOnlyList<InvestmentThesisCriterionDto> BuildCriteria(

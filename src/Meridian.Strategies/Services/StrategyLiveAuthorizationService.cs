@@ -22,6 +22,17 @@ public sealed class StrategyLiveAuthorizationService(
     Func<Guid, CancellationToken, Task<bool>> accountIsCurrent) : ILiveStrategyOrderAuthorization
 {
     private readonly string _directory = Path.GetFullPath(Path.Combine(dataRoot, "strategies", "authorization-revocations"));
+    private Action<string, string>? _authorityDrift;
+
+    /// <summary>
+    /// Supplies what to do with a live run whose authority has drifted: its grant expired, or the
+    /// artifact it runs is no longer the one the grant authorized. Called with the run id and the
+    /// reason while the order is refused, under the run's authority lock, so the handler must only
+    /// schedule its work (the engine schedules a lifecycle pause) and never wait on it. Until one is
+    /// attached, a drifted run is left running with every order refused, as before.
+    /// </summary>
+    public void AttachAuthorityDriftHandler(Action<string, string> handler) =>
+        Volatile.Write(ref _authorityDrift, handler ?? throw new ArgumentNullException(nameof(handler)));
 
     public async Task<(StrategyLiveAuthorization? Grant, string? Failure)> PrepareGrantAsync(
         StrategyRunEntry source, StrategyLiveAuthorizationRequest? request, CancellationToken ct)
@@ -70,18 +81,31 @@ public sealed class StrategyLiveAuthorizationService(
             var status = await EvaluateAsync(run, promotion, ct).ConfigureAwait(false);
             var grant = promotion?.LiveAuthorization;
             if (grant is null || status.State != "Active")
+            {
+                if (grant is not null && DescribeDrift(run, promotion!, grant, status) is { } drift)
+                    SignalDrift(runId, drift);
                 return new(status.Reason, authorityLock);
+            }
             if (run!.TerminalStatus == Meridian.Contracts.Workstation.StrategyRunStatus.Paused ||
-                run.FundAccountId != fundAccountId ||
-                !string.Equals(run.StrategyArtifactId, strategyArtifactId, StringComparison.Ordinal))
+                run.FundAccountId != fundAccountId)
                 return new("The order differs from the active run's retained account or strategy artifact.", authorityLock);
+            if (!string.Equals(run.StrategyArtifactId, strategyArtifactId, StringComparison.Ordinal))
+            {
+                // The session is executing an artifact other than the one the grant authorized.
+                SignalDrift(runId,
+                    $"The run is executing strategy artifact {strategyArtifactId ?? "(none)"}, not the authorized artifact {promotion!.StrategyArtifactId}.");
+                return new("The order differs from the active run's retained account or strategy artifact.", authorityLock);
+            }
             if (!grant.AllowedSymbols.Contains(symbol, StringComparer.OrdinalIgnoreCase))
                 return new("The symbol is outside the live strategy authorization.", authorityLock);
             var usdNotional = measureUsdNotional();
             if (usdNotional is not > 0m || usdNotional > grant.MaxOrderNotional)
                 return new("The order exceeds the live strategy authorization's per-order notional ceiling.", authorityLock);
             if (clock.GetUtcNow() >= grant.ExpiresAt)
+            {
+                SignalDrift(runId, ExpiredDrift(grant));
                 return new("The live strategy authorization has expired.", authorityLock);
+            }
 
             return new(null, authorityLock);
         }
@@ -96,6 +120,23 @@ public sealed class StrategyLiveAuthorizationService(
     {
         var run = promotion.TargetRunId is { } id ? await runs.GetRunByIdAsync(id, ct).ConfigureAwait(false) : null;
         return await EvaluateAsync(run, promotion, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Revokes the live authorization granted to <paramref name="run"/> (or to the approved run it
+    /// recovers), with <paramref name="reason"/> retained on the revocation. Returns null when no
+    /// live authorization was granted to it; an earlier revocation is returned unchanged.
+    /// </summary>
+    public async Task<StrategyLiveAuthorizationRevocation?> RevokeForRunAsync(
+        StrategyRunEntry run, string actor, string reason, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+        foreach (var runId in new[] { run.RunId, run.CorrelationId }.Where(id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.Ordinal))
+        {
+            if (await FindPromotionAsync(runId!, ct).ConfigureAwait(false) is { LiveAuthorization: not null } promotion)
+                return await RevokeAsync(promotion, actor, reason, ct).ConfigureAwait(false);
+        }
+        return null;
     }
 
     internal async Task<StrategyLiveAuthorizationRevocation> RevokeAsync(
@@ -148,6 +189,42 @@ public sealed class StrategyLiveAuthorizationService(
         return clock.GetUtcNow() >= grant.ExpiresAt
             ? new("Expired", "The live strategy authorization has expired.")
             : new("Active", null);
+    }
+
+    /// <summary>
+    /// Why a refused live run's authority has drifted rather than merely being refused: its grant
+    /// expired, or it no longer runs the authorized artifact. Null for every other refusal, and for
+    /// a run that is no longer open or is already paused.
+    /// </summary>
+    private static string? DescribeDrift(
+        StrategyRunEntry? run, StrategyPromotionRecord promotion, StrategyLiveAuthorization grant, StrategyLiveAuthorizationStatus status)
+    {
+        if (run is not { RunType: RunType.Live, EndedAt: null } ||
+            run.TerminalStatus == Meridian.Contracts.Workstation.StrategyRunStatus.Paused)
+            return null;
+        if (status.State == "Expired")
+            return ExpiredDrift(grant);
+        return status.State == "Blocked" && !string.Equals(run.StrategyArtifactId, promotion.StrategyArtifactId, StringComparison.Ordinal)
+            ? $"The run's strategy artifact {run.StrategyArtifactId ?? "(none)"} is not the authorized artifact {promotion.StrategyArtifactId}."
+            : null;
+    }
+
+    private static string ExpiredDrift(StrategyLiveAuthorization grant) =>
+        string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"The live strategy authorization expired at {grant.ExpiresAt:u}.");
+
+    private void SignalDrift(string runId, string reason)
+    {
+        if (Volatile.Read(ref _authorityDrift) is not { } handler)
+            return;
+        try
+        {
+            handler(runId, reason);
+        }
+        catch (Exception)
+        {
+            // The order is refused either way; a failed pause request must not change that.
+        }
     }
 
     /// <summary>

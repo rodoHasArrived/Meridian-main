@@ -14,6 +14,7 @@ using Meridian.Storage.Lifecycle;
 using Meridian.Storage.Policies;
 using Meridian.Storage.Sinks;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Serilog;
 using Meridian.Contracts.Monitoring;
 using Meridian.Core.Monitoring;
@@ -71,6 +72,11 @@ internal sealed class PipelineFeatureRegistration : IServiceFeatureRegistration
             CrossProviderPolicyApplier.Attach(configStore.ConfigPath, service.CrossProvider);
             return service;
         });
+
+        // Display-only dispute query for the order path, read from the saved provider differences'
+        // in-memory window. Execution consumes the Contracts seam.
+        services.TryAddSingleton<Meridian.Contracts.DataQuality.IProviderDisagreementSource>(sp =>
+            new ProviderDisagreementMonitor(sp.GetRequiredService<DataQualityMonitoringService>()));
         services.AddSingleton<ICompositeDataQualityReadService>(sp =>
             new CompositeDataQualityReadService(
                 sp.GetRequiredService<DataQualityMonitoringService>(),

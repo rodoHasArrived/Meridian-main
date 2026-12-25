@@ -303,7 +303,9 @@ every time; an approved live promotion found for a run is remembered, because pr
 append-only, so the promotion file is not re-read for every order. The active live grant also
 binds the exact executable artifact, account, expiry, and exposure limits. Dispatch checks the
 grant and its withdrawal state. Scoped Designer paper review retains the saved version and
-backtest input hashes with a dedicated paper session.
+backtest input hashes with a dedicated paper session. A live grant sets no per-run capital budget
+or loss limit: per-run limits, including the run loss limit, are follow-up work for the run budget
+(`StrategyRunBudget`, PR #4808).
 
 An approval may also set a `StrategyRunBudget` for the new paper or live run. It is retained on the
 promotion and on the run, and is part of the run's input hash, so a changed budget is refused at launch.
@@ -333,6 +335,23 @@ foreign or conflicting identities defer execution. Earlier runs and null-artifac
 retain their original representation. Simulated Designer evidence remains refused by ordinary
 promotion, and paper fills do not gain canonical posting authority. Focused proof:
 `ScopedDesignerArtifactTests` and `DesignerPaperRehearsalTests`.
+
+A Designer document may author its own `CostAssumptions` (a cost and fill settings record) and
+`RiskLimits` (max position notional, max gross exposure, max daily loss, in USD). Absent, nothing
+changes: the backtest uses the chosen or host default preset, and the revision hash, strategy
+version and artifact id are byte-for-byte the earlier ones. Present, the backtest prices fills with
+the authored costs instead of a preset (naming a preset as well is refused), the limits refuse
+entries in the backtest and in paper (exits are always allowed), and both are bound into the
+revision hash, the artifact's realism and risk-limit inputs, and the version diff. Paper fills are
+priced by the host paper cost model, so authored costs are reported as not applicable in paper.
+A host without the scoped Designer store backtests through QuantScript, which can apply neither, so
+it refuses a backtest of a design that authors costs or limits instead of running it on defaults.
+Limits are checked when an entry is placed, at the decision price; they do not cap a position that
+grows in value after entry. The daily-loss anchor is held in memory by the running strategy: a
+strategy rebuilt mid-session (host restart, resume sweep) re-anchors at its first observed equity,
+so a loss taken earlier in that session is not counted against the limit.
+`DesignerAuthoredInputs` owns validation and canonical forms. Focused proof:
+`DesignerAuthoredInputsTests` and `StrategyVersionDiffTests`.
 
 ### Shared SMA reference and retained comparison
 
@@ -562,6 +581,57 @@ checklist-blocked, missing-evidence, invalid-evidence, and execution-control-blo
 attempts are written to the durable execution audit trail with source run, target mode, required
 override kind, checklist count, evidence reference count, and control rejection evidence so
 operations review can trace human approval gates even when no live run is created.
+A live approval also waits out a solo-operator cooling-off (`PromotionCoolingOffOptions`, section
+`Strategies:Promotion:CoolingOff`, `LivePeriod` default one day in hosts, `0` disables, negative or
+over 90 days refused at startup). Artifacts are content-addressed and carry no timestamp, so the
+revision is first seen at the start of the earliest retained run of the same strategy artifact; until
+`LivePeriod` has passed since then, the evaluation carries a `PROMOTION_COOLING_OFF` approval blocker
+with the time remaining, the readiness preview blocks the `PROMOTION_COOLING_OFF` gate, and the
+approval is refused with `BlockerCode = PROMOTION_COOLING_OFF` and a blocked audit entry. Paper
+promotions and retained approved decisions are not affected; a direct construction without options
+applies no wait. The evaluation also lists the investment theses the run was researched under
+(`Theses`, with each thesis's trial counts and optional expected sign); no gate reads them.
+Every approval records an `ExpectedBehaviourEnvelope` on the promotion record
+(`PromotionService.ReviewEvidence.cs`): per-trade net return percentiles (FIFO lots, basis points),
+hit rate, mean holding period, daily return percentiles, mean daily turnover, commission cost and the
+research slippage assumption, with sample sizes. "Daily P&L" is recorded as day-on-day equity
+returns in basis points, not currency amounts, so a paper or live run of another size is comparable.
+It is read on the test windows of the research run's retained walk-forward report when every window's
+test run still resolves with its input hash and retained detail, and otherwise on the research
+backtest itself, flagged in-sample (for a paper run, the nearest backtest it descends from with the
+same artifact). When the research retained only summary figures (`retainedDetail=summary` with
+trimmed fills or snapshots, or a summary-only import) the envelope's basis is `detail-not-retained`
+and it holds no figures. A failure to build it records none and never refuses the approval. `StrategyRunReadService.GetExpectedBehaviourAsync` (route
+`/api/workstation/runs/{runId}/expected-behaviour`) reads a promoted run against the envelope of the
+promotion that created it; a measure with fewer than 20 observations on either side is
+`insufficient-sample`, and placement is descriptive, not a significance test. Nothing is placed
+against a `detail-not-retained` envelope (`envelope-detail-not-retained`), from the whole-account
+figures of an account-bound paper session (`figures-withheld`, the same decision every other read
+model applies), or from a realized run that kept only summary figures (`realized-detail-not-retained`).
+A `compared` read also returns `RealizedPath`: the run's day-end equity from its first positive-equity
+snapshot (cumulative P&L and basis points of that equity), thinned evenly to at most 500 points that
+keep the first and last day. It is attached only to the live read and is not retained.
+The browser Strategy run detail draws it against the envelope's daily percentiles compounded in log
+returns and spread by the square root of elapsed days (an illustrative cone, labelled as not a test;
+both lines are equity changes, so cash moved in or out shows in them) and lists every measure against the
+envelope percentiles with sample sizes. Follow-up: attach this envelope comparison, read at retirement,
+to the per-strategy-version retirement record (PR #4808) so a retired version keeps how it compared.
+`PromotionEvaluationResult` writes `SourceMode`/`TargetMode` by name, as the approval readiness does;
+readers still accept the ordinal older hosts wrote. Promotion
+approval is not yet a segregation-of-duties `SensitiveAction` in
+`src/Meridian.Audit/Compliance/ComplianceServices.cs`: adding it would require a second approver and
+block solo operation, so the cooling-off stands in for it.
+
+`PromotionEvaluationResult.CrossEngineReproduction` is a reproduction badge read from the latest
+`StrategyRunCrossEngineReproduction` retained for the run in `strategies/cross-engine/reproductions.jsonl`
+(`JsonlCrossEngineReproductionStore`): `Reproduces` (the reconciliation agreed within its tolerances
+under the same declared assumptions), `Differs` (named differences, unexplained ones first, or an engine
+run that did not complete) or `NotChecked` (nothing retained, or the store could not be read). It is
+evidence only: no eligibility, blocker, readiness gate or decision reads it. A record links a
+`CrossEngineReconciliation` to a run id through `CrossEngineReproductionRecords.Create`/`RetainAsync`
+in `Meridian.Backtesting.Interop`, which copy the price and cash tolerances `CrossEngineReconciler.Reconcile`
+recorded on the reconciliation rather than taking them from the caller; nothing in the host writes one yet, because the interop check runs
+synthetic scenarios rather than a strategy run, so every run reads `NotChecked` until a producer exists.
 Reconciliation also projects Security Master accounting inputs for Operations Continuity: fixed
 coupon accruals, expected journal previews, and factor-schedule principal paydowns are generated
 from resolved Security Master economic definitions before ledger/reconciliation gate posture is

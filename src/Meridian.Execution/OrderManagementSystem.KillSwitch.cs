@@ -83,6 +83,11 @@ public sealed partial class OrderManagementSystem
         ct.ThrowIfCancellationRequested();
         var sweepToken = CancellationToken.None;
 
+        // Nothing waits behind netting while the book is swept: every held order routes on its
+        // own now, so the settle wait below sees it acknowledged and the sweep can cancel it.
+        if (_intentNetting is { } netting)
+            await netting.FlushAsync().ConfigureAwait(false);
+
         // Before the book is read, let the submissions already past the operator-control gate
         // reach their acknowledgement. A breaker trip and a submission race: PlaceOrderAsync
         // consults the controls, then validates, reserves, and dispatches, and an order that

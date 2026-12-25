@@ -6,6 +6,12 @@ namespace Meridian.Contracts.Workstation;
 /// Workstation-facing strategy design document persisted by the Strategy Builder.
 /// The opaque server revision is required when updating or running a scoped draft.
 /// </summary>
+/// <remarks>
+/// <see cref="CostAssumptions"/> and <see cref="RiskLimits"/> are optional authored inputs. Absent,
+/// the design keeps its earlier behaviour exactly: backtests use the chosen (or host default) cost
+/// and fill preset and no authored limit applies, and every retained identity is unchanged. Present,
+/// they are part of what the design trades, so they change its revision and artifact identity.
+/// </remarks>
 public sealed record StrategyDesignDocument(
     string DocumentId,
     string Name,
@@ -18,7 +24,27 @@ public sealed record StrategyDesignDocument(
     IReadOnlyDictionary<string, string>? Metadata,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
-    string? Revision = null);
+    string? Revision = null,
+    CostAndFillSettingsDto? CostAssumptions = null,
+    StrategyDesignRiskLimits? RiskLimits = null);
+
+/// <summary>
+/// Risk limits a Strategy Designer document authors for its own run, in USD. A null limit does not
+/// apply. Limits refuse orders that open exposure; exits are always allowed.
+/// </summary>
+/// <param name="MaxPositionNotional">Largest notional one entry order may open.</param>
+/// <param name="MaxGrossExposure">
+/// Ceiling on the run's own gross exposure: its held positions at the latest price plus working
+/// entries plus the new entry.
+/// </param>
+/// <param name="MaxDailyLoss">
+/// Largest fall in the run's equity since the previous session's last observation before new
+/// entries stop for the rest of the session.
+/// </param>
+public sealed record StrategyDesignRiskLimits(
+    decimal? MaxPositionNotional = null,
+    decimal? MaxGrossExposure = null,
+    decimal? MaxDailyLoss = null);
 
 /// <summary>
 /// A visual, formula, code, governance, or template cell inside a strategy design.

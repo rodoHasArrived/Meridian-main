@@ -6,6 +6,7 @@ import { TimeText } from "@/components/ui/time-text";
 import { executionEventLabel, formatEnumLabel } from "@/lib/display-labels";
 import { formatDateTime, formatTimestamp, VALUE_STATE_LABELS } from "@/lib/format";
 import { auditOutcomeTone } from "@/screens/trading-screen.audit-trail.view-model";
+import { StrategyRunDecisionTimelinePanel } from "@/screens/strategy-screen.decision-timeline";
 import type { AuditTrailExplorerResult, AuditTrailTimelineEntry } from "@/types/execution-audit.types";
 
 const LANE_HEIGHT = 72;
@@ -35,11 +36,47 @@ function eventColor(entry: AuditTrailTimelineEntry): string {
       : "var(--chart-axis, #606870)";
 }
 
+function decisionTimelineKeyFor(runId: string, orderId: string | null): string {
+  return orderId ? `order:${runId}:${orderId}` : `run:${runId}`;
+}
+
+/**
+ * Opens the decision timeline behind the selected event: for an order event, the decision that
+ * placed that order (matched by its client order id); for any event of a run, the whole run.
+ */
+function SelectedEventDecisionTimeline({ runId, orderId, openKey, onToggle }: {
+  runId: string;
+  orderId: string | null;
+  openKey: string | null;
+  onToggle: (key: string) => void;
+}) {
+  const orderKey = orderId ? decisionTimelineKeyFor(runId, orderId) : null;
+  const runKey = decisionTimelineKeyFor(runId, null);
+  return (
+    <div className="mt-3 space-y-2">
+      <div className="flex flex-wrap gap-2">
+        {orderKey ? <Button type="button" variant="outline" size="sm" aria-expanded={openKey === orderKey} onClick={() => onToggle(orderKey)}>
+          {openKey === orderKey ? "Hide" : "Show"} decision behind order {orderId}
+        </Button> : null}
+        <Button type="button" variant="outline" size="sm" aria-expanded={openKey === runKey} onClick={() => onToggle(runKey)}>
+          {openKey === runKey ? "Hide" : "Show"} decision timeline for run {runId}
+        </Button>
+      </div>
+      {orderKey && openKey === orderKey
+        ? <StrategyRunDecisionTimelinePanel key={`audit-decisions:${orderKey}`} runId={runId} clientOrderId={orderId} />
+        : null}
+      {openKey === runKey ? <StrategyRunDecisionTimelinePanel key={`audit-decisions:${runKey}`} runId={runId} /> : null}
+    </div>
+  );
+}
+
 /** This is a view of returned records, not an inferred execution state machine. */
 export function ExecutionAuditTrace({ result }: { result: AuditTrailExplorerResult }) {
   const inspectorId = useId();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [correlationFilter, setCorrelationFilter] = useState("");
+  // Which decision timeline is open: a whole run, or the decision behind one order of it.
+  const [decisionTimelineKey, setDecisionTimelineKey] = useState<string | null>(null);
   const chronological = useMemo(() => result.entries.map((entry, index) => ({ entry, index }))
     .sort((left, right) => eventTime(left.entry) - eventTime(right.entry) || left.index - right.index)
     .map(({ entry }) => entry), [result.entries]);
@@ -144,6 +181,8 @@ export function ExecutionAuditTrace({ result }: { result: AuditTrailExplorerResu
               </Button>)}
             </div> : <p className="mt-2 text-xs text-muted-foreground">No correlated or explicitly related event is present in the returned records.</p>}
             {missingObjects.length ? <p className="mt-2 break-all text-xs text-warning">Referenced objects without a returned event: {missingObjects.join(", ")}. They may be outside the filter or result limit; their state is unknown.</p> : null}
+            {selected.runId ? <SelectedEventDecisionTimeline runId={selected.runId} orderId={selected.orderId?.trim() || null}
+              openKey={decisionTimelineKey} onToggle={(key) => setDecisionTimelineKey((current) => current === key ? null : key)} /> : null}
           </section> : null}
         </>
       ) : <p className="mt-3 text-sm text-muted-foreground">No recorded events to visualize.</p>}

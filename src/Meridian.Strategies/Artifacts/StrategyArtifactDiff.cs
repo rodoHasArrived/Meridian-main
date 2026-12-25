@@ -58,10 +58,12 @@ public static class StrategyArtifactDiff
         var costs = new List<StrategyVersionChange>();
         AddMap(costs, StrategyVersionChangeCategory.CostAssumptions, string.Empty,
             ParseRealism(baseArtifact.ExecutionRealism), ParseRealism(target.ExecutionRealism));
+        CompareAuthoredCosts(baseArtifact, target, costs);
 
         var hasRiskInputs = baseArtifact.RiskLimits is { Count: > 0 } || target.RiskLimits is { Count: > 0 } ||
             HasRiskCells(baseArtifact.DesignerDocument) || HasRiskCells(target.DesignerDocument);
-        var hasCostInputs = baseArtifact.ExecutionRealism is not null || target.ExecutionRealism is not null;
+        var hasCostInputs = baseArtifact.ExecutionRealism is not null || target.ExecutionRealism is not null ||
+            HasAuthoredCosts(baseArtifact.DesignerDocument) || HasAuthoredCosts(target.DesignerDocument);
 
         return
         [
@@ -75,6 +77,53 @@ public static class StrategyArtifactDiff
             Section(StrategyVersionChangeCategory.DataDependency, data)
         ];
     }
+
+    /// <summary>
+    /// Explains authored Designer costs. Where the costs came from is always reported when it
+    /// changes. Where neither version retained an execution realism, every authored setting that
+    /// differs is itemized from the documents. Where both versions author costs, each differing
+    /// setting is itemized unless the retained realism already lists that same field as changed,
+    /// so a realism that does not reflect the authored costs (one recorded by a route that did not
+    /// apply them) still leaves every id difference explained.
+    /// </summary>
+    private static void CompareAuthoredCosts(StrategyArtifact baseArtifact, StrategyArtifact target, List<StrategyVersionChange> costs)
+    {
+        var before = baseArtifact.DesignerDocument;
+        var after = target.DesignerDocument;
+        if (before is null && after is null)
+            return;
+
+        var realismChanged = costs.Select(static change => change.Subject).ToHashSet(StringComparer.Ordinal);
+
+        if (HasAuthoredCosts(before) != HasAuthoredCosts(after))
+        {
+            costs.Add(new(StrategyVersionChangeCategory.CostAssumptions, "Cost assumption source", StrategyVersionDiffTokens.Changed,
+                CostSource(before), CostSource(after)));
+        }
+
+        var noRealism = baseArtifact.ExecutionRealism is null && target.ExecutionRealism is null;
+        if (!noRealism && !(HasAuthoredCosts(before) && HasAuthoredCosts(after)))
+            return;
+
+        var authored = new List<StrategyVersionChange>();
+        AddMap(authored, StrategyVersionChangeCategory.CostAssumptions, string.Empty,
+            AuthoredCosts(before), AuthoredCosts(after));
+        foreach (var change in authored)
+        {
+            if (noRealism || !realismChanged.Contains(change.Subject))
+                costs.Add(change with { Subject = "Authored " + change.Subject });
+        }
+    }
+
+    private static bool HasAuthoredCosts(StrategyDesignDocument? document) =>
+        document is not null && DesignerAuthoredInputs.HasCostAssumptions(document);
+
+    private static string CostSource(StrategyDesignDocument? document) =>
+        HasAuthoredCosts(document) ? "Authored in the design" : "Cost and fill preset";
+
+    private static IReadOnlyDictionary<string, string>? AuthoredCosts(StrategyDesignDocument? document) =>
+        document is null ? null
+            : DesignerAuthoredInputs.DescribeCosts(document).ToDictionary(static pair => pair.Key, static pair => pair.Value, StringComparer.Ordinal);
 
     private static StrategyVersionDiffSection Section(
         StrategyVersionChangeCategory category,

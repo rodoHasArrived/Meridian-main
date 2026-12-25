@@ -1031,6 +1031,44 @@ public sealed class StrategyLifecycleManagerTests
     }
 
     // ------------------------------------------------------------------ //
+    // Run-scoped pause                                                    //
+    // ------------------------------------------------------------------ //
+
+    [Fact]
+    public async Task PauseRunAsync_PausesOnlyTheHeldRunningRun_AndRetainsTheReason()
+    {
+        var repository = new InMemoryStrategyRepository();
+        var manager = new StrategyLifecycleManager(repository, NullLogger<StrategyLifecycleManager>.Instance);
+        var strategy = new StubLiveStrategy("strategy-1", StrategyStatus.Registered);
+        manager.Register(strategy);
+        await manager.StartAsync("strategy-1", new StubExecutionContext(), RunType.Paper);
+        var runId = repository.RecordedRuns[^1].RunId;
+
+        (await manager.PauseRunAsync("strategy-1", "another-run", "Live authority drift: expired")).Should().BeNull();
+        strategy.PauseCallCount.Should().Be(0, "another run of the strategy is never paused");
+        (await manager.PauseRunAsync("unknown-strategy", runId, "Live authority drift: expired")).Should().BeNull();
+
+        var outcome = await manager.PauseRunAsync("strategy-1", runId, "Live authority drift: expired");
+
+        outcome!.State.Should().Be(OperationTerminalState.Succeeded);
+        strategy.Status.Should().Be(StrategyStatus.Paused);
+        repository.RecordedRuns.TakeLast(2).Should().SatisfyRespectively(
+            requested =>
+            {
+                requested.LastLifecycleEvent.Should().Be(StrategyRunLifecycleEventType.PauseRequested);
+                requested.Reason.Should().Be("Live authority drift: expired");
+            },
+            paused =>
+            {
+                paused.LastLifecycleEvent.Should().Be(StrategyRunLifecycleEventType.Paused);
+                paused.TerminalStatus.Should().Be(StrategyRunStatus.Paused);
+                paused.Reason.Should().Be("Live authority drift: expired");
+            });
+        (await manager.PauseRunAsync("strategy-1", runId, "again")).Should().BeNull("a paused run is not running");
+        strategy.PauseCallCount.Should().Be(1);
+    }
+
+    // ------------------------------------------------------------------ //
     // Helpers                                                               //
     // ------------------------------------------------------------------ //
 

@@ -1,6 +1,8 @@
 import { DecisionStudies } from "./trading-screen.decision-studies";
 import { PageHeading } from "@/components/ui/page-heading";
 import { PromotionDisclosureList } from "@/screens/strategy-screen.promotion-review-form";
+import { PromotionGovernanceEvidence } from "@/screens/strategy-screen.promotion-governance-panel";
+import { isLivePromotionTarget } from "@/screens/trading-screen.promotion-evidence";
 import { useOnGlobalRefresh } from "@/lib/global-refresh";
 import { WorkspaceWorkbenchShell } from "@/components/meridian/workspace-workbench-shell";
 import { Activity, Cable, CandlestickChart, ClipboardList, FastForward, FlaskConical, Layers, PauseCircle, PlayCircle, PlusCircle, RotateCcw, StopCircle, Trash2, Wallet, XCircle } from "lucide-react";
@@ -13,6 +15,7 @@ import { cancelAllDisabledReason } from "./trading-screen.cancel-preview";
 import { PaperReconciliationPanel } from "./trading-screen.paper-reconciliation";
 import { PaperSessionTcaPanel } from "./trading-screen.paper-session-tca";
 import { WalkForwardEvidencePanel } from "./trading-screen.walk-forward-evidence-panel";
+import { CrossEngineReproductionPanel } from "./trading-screen.cross-engine-reproduction-panel";
 import { MarkFreshnessCell } from "@/components/meridian/mark-freshness-cell";
 import { RecordIdentitySpine, useRecordWorkspaceContext } from "@/components/meridian/record-identity-spine";
 import { Link, useLocation } from "react-router-dom";
@@ -1538,7 +1541,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
           <SheetHeader>
             <SheetTitle id="promotion-gate-title">
               <FlaskConical className="h-4 w-4 text-primary" />
-              {promotionGate.evaluation?.targetMode?.toLowerCase() === "live"
+              {isLivePromotionTarget(promotionGate.evaluation)
                 ? "Paper → Live promotion gate" : "Backtest → Paper promotion gate"}
             </SheetTitle>
             <SheetDescription id="promotion-gate-description">Requires eligibility check before confirmation and audit refresh.</SheetDescription>
@@ -1659,7 +1662,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
                 <span id={promotionGate.fields.evidenceReferences.helpId ?? undefined} className="text-xs text-muted-foreground">{promotionGate.fields.evidenceReferences.helpText}</span>
               ) : null}
             </label>
-            {promotionGate.evaluation?.targetMode?.toLowerCase() === "live" && (
+            {promotionGate.evaluation && isLivePromotionTarget(promotionGate.evaluation) && (
               <fieldset className="grid gap-3 rounded-lg border border-border/60 p-3 text-xs sm:grid-cols-3" disabled={promotionGate.busy}>
                 <legend className="px-1 font-semibold">Live authorization</legend>
                 <p className="break-all text-muted-foreground sm:col-span-3">
@@ -1767,11 +1770,13 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
                   onAcknowledge={promotionGate.acknowledgeDisclosure}
                   disabledReason={promotionGate.busy ? "Wait for the running promotion command." : null}
                 />
+                <CrossEngineReproductionPanel evaluation={promotionGate.evaluation} />
                 <WalkForwardEvidencePanel
                   evaluation={promotionGate.evaluation}
                   reevaluate={promotionGate.evaluateGateChecks}
                   disabled={promotionGate.busy}
                 />
+                {promotionGate.evaluation ? <PromotionGovernanceEvidence evaluation={promotionGate.evaluation} /> : null}
                 <div className="rounded-lg border border-border/60 p-3 text-xs">
                   <p className="font-semibold">Approval checklist</p>
                   <ul className="mt-2 space-y-2">

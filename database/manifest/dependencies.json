@@ -1900,6 +1900,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.PositionLotSelectionMethodMapping"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Api.PrometheusMetricsDto"
     },
     {
@@ -6353,6 +6359,24 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.CryptoCurrency.CryptoReferenceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.DataQuality.IProviderDisagreementSource"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.DataQuality.ProviderDisagreementEvidence"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.DataQuality.ProviderDisagreementLookup"
     },
     {
       "kind": "contract-set-member",
@@ -30568,6 +30592,42 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyDecisionConditionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyDecisionTimelineDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyDecisionTimelineItemDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyDecisionTimelineStages"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyDecisionTimelineStepDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyDecisionTimelineStepStatuses"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StrategyDeploymentDraftApprovalDto"
     },
     {
@@ -30677,6 +30737,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StrategyDesignPreviewRow"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyDesignRiskLimits"
     },
     {
       "kind": "contract-set-member",
@@ -52265,6 +52331,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Credentials.EnvironmentSecretProvider",
       "target": "contract:Meridian.Contracts.Credentials.ISecretProvider"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.DataQuality.ProviderDisagreementLookup",
+      "target": "contract:Meridian.Contracts.DataQuality.ProviderDisagreementEvidence"
     },
     {
       "kind": "contract-reference",
@@ -77727,6 +77799,30 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyDecisionTimelineDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyDecisionTimelineItemDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyDecisionTimelineDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunMode"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyDecisionTimelineItemDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyDecisionConditionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyDecisionTimelineItemDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyDecisionTimelineStepDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StrategyDeploymentDraftDto",
       "target": "contract:Meridian.Contracts.Workstation.StrategyDeploymentDraftApprovalDto"
     },
@@ -77770,7 +77866,19 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StrategyDesignDocument",
+      "target": "contract:Meridian.Contracts.Workstation.CostAndFillSettingsDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyDesignDocument",
       "target": "contract:Meridian.Contracts.Workstation.StrategyDesignCell"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyDesignDocument",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyDesignRiskLimits"
     },
     {
       "kind": "contract-reference",
@@ -94844,6 +94952,12 @@
       "label": "Meridian.Contracts.Api.PositionLotSelectionMethod"
     },
     {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Api.PositionLotSelectionMethodMapping",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.PositionLotSelectionMethodMapping"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.Api.PrometheusMetricsDto",
       "kind": "contract-type",
@@ -99300,6 +99414,24 @@
       "id": "contract:Meridian.Contracts.CryptoCurrency.CryptoReferenceDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.CryptoCurrency.CryptoReferenceDto"
+    },
+    {
+      "classification": "service_contract",
+      "id": "contract:Meridian.Contracts.DataQuality.IProviderDisagreementSource",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.DataQuality.IProviderDisagreementSource"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.DataQuality.ProviderDisagreementEvidence",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.DataQuality.ProviderDisagreementEvidence"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.DataQuality.ProviderDisagreementLookup",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.DataQuality.ProviderDisagreementLookup"
     },
     {
       "classification": "dto",
@@ -123513,6 +123645,42 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyDecisionConditionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyDecisionConditionDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyDecisionTimelineDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyDecisionTimelineDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyDecisionTimelineItemDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyDecisionTimelineItemDto"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyDecisionTimelineStages",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyDecisionTimelineStages"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyDecisionTimelineStepDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyDecisionTimelineStepDto"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyDecisionTimelineStepStatuses",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyDecisionTimelineStepStatuses"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.StrategyDeploymentDraftApprovalDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.StrategyDeploymentDraftApprovalDto"
@@ -123624,6 +123792,12 @@
       "id": "contract:Meridian.Contracts.Workstation.StrategyDesignPreviewRow",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.StrategyDesignPreviewRow"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyDesignRiskLimits",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyDesignRiskLimits"
     },
     {
       "classification": "request",

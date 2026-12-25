@@ -57,6 +57,31 @@ public sealed class ExecutionJournalDecisionShortfallTests
     }
 
     [Fact]
+    public async Task JournalOrder_KeepsItsSizingExplanationAcrossAReload_AndLeavesOthersWithout()
+    {
+        var root = Root();
+        var sizing = new OrderSizingExplanation(OrderSizingRules.PercentAum, 19.76m, OrderSizingRounding.Floor, 19m)
+        {
+            SizingValue = 0.02m,
+            Price = 101.2m,
+            PriceSource = "designer-window-last",
+            Equity = 100_000m,
+            CapsApplied = [new("max-shares", "synthetic-cap", 20m, 19m) { Limit = 19m }]
+        };
+        await using (var journal = new ExecutionJournal(root))
+        {
+            await journal.AppendAsync(new(1, "dispatch:sized", Scope, Account, "sized", "Dispatch", At,
+                Request: new() { ClientOrderId = "sized", FundAccountId = Account, Symbol = "SPY", Side = OrderSide.Buy, Type = OrderType.Market, Quantity = 19m, SizingExplanation = sizing }));
+            await DispatchAsync(journal, "ticket", OrderSide.Buy, 1m, reference: null, decision: null);
+        }
+
+        await using var reopened = new ExecutionJournal(root);
+        var orders = await reopened.OrdersAsync(Account);
+        orders.Single(order => order.OrderId == "sized").SizingExplanation.Should().BeEquivalentTo(sizing);
+        orders.Single(order => order.OrderId == "ticket").SizingExplanation.Should().BeNull();
+    }
+
+    [Fact]
     public async Task JournalOrder_KeepsItsStrategyDecisionAcrossAReload_AndLeavesOthersUnattributed()
     {
         var root = Root();

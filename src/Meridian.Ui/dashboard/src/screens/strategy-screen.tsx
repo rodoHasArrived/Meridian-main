@@ -6,10 +6,14 @@ import { CompareToggle } from "@/components/charts/SelectionCompare";
 import { Sparkline } from "@/components/charts/Sparkline";
 import { RunReviewSourceList, useRunComparisonNavigation, useRunReviewNavigation } from "./strategy-screen.review-sources";
 import { PromotionReviewBlockers, PromotionReviewForm } from "./strategy-screen.promotion-review-form";
+import { CrossEngineReproductionPanel } from "./trading-screen.cross-engine-reproduction-panel";
 import { StrategyRunParityPanel } from "./strategy-screen.parity";
 import { StrategyRunResearchComparisonPanel } from "./strategy-screen.research-comparison";
 import { StrategyRunMonitoringPanel } from "./strategy-screen.run-monitoring";
 import { StrategyRunReviewPanel } from "./strategy-screen.run-review";
+import { StrategyRunDecisionTimelinePanel } from "./strategy-screen.decision-timeline";
+import { StrategyRunExpectedBehaviourPanel } from "./strategy-screen.expected-behaviour";
+import { PromotionGovernanceEvidence } from "./strategy-screen.promotion-governance-panel";
 import { StrategyRunReviewQueuePanel } from "./strategy-screen.review-queue";
 import { StrategyRunDeploymentDraftPanel } from "./strategy-screen.deployment-draft";
 import { StrategyRunThesisPanel } from "./strategy-screen.thesis";
@@ -713,6 +717,8 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
                   )}
                 </div>
               )}
+              {vm.promotionPanel.evaluation ? <CrossEngineReproductionPanel evaluation={vm.promotionEval} /> : null}
+              {vm.promotionEval && vm.promoteState !== "done" ? <PromotionGovernanceEvidence evaluation={vm.promotionEval} /> : null}
               <PromotionReviewBlockers blockers={vm.promotionPanel.reviewBlockers} />
               {vm.promotionPanel.approval && (
                 <div className="space-y-2">
@@ -1176,7 +1182,9 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
             {vm.selectedRunDetail.modeBadgeVariant !== "research" ? <StrategyRunMonitoringPanel runId={vm.selectedRunDetail.runId} /> : null}
             {vm.selectedRunDetail.modeBadgeVariant !== "research" ? <StrategyRunResearchComparisonPanel runId={vm.selectedRunDetail.runId} /> : null}
             {vm.selectedRunDetail.modeBadgeVariant !== "research" ? <StrategyRunReviewPanel key={vm.selectedRunDetail.runId} runId={vm.selectedRunDetail.runId} /> : null}
+            {vm.selectedRunDetail.modeBadgeVariant !== "research" ? <StrategyRunExpectedBehaviourPanel runId={vm.selectedRunDetail.runId} /> : null}
             <StrategyRunThesisPanel runId={vm.selectedRunDetail.runId} isBacktest={vm.selectedRunDetail.modeBadgeVariant === "research"} />
+            <StrategyRunDecisionTimelinePanel key={`decisions:${vm.selectedRunDetail.runId}`} runId={vm.selectedRunDetail.runId} />
             <StrategyRunDeploymentDraftPanel runId={vm.selectedRunDetail.runId} mode={vm.selectedRunDetail.modeBadgeVariant} />
 
             {vm.selectedRunDetail.modeBadgeVariant === "research" || vm.selectedRunDetail.replayProvenance?.dataQualityWarnings != null ? (

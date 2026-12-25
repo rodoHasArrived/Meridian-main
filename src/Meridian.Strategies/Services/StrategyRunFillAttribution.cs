@@ -98,7 +98,7 @@ public static class StrategyRunFillAttribution
         var observedOnly = new List<FilledOrder>();
         foreach (var key in expected.Select(Key).Union(actual.Select(Key)))
             Pair([.. expected.Where(order => Key(order) == key)], [.. actual.Where(order => Key(order) == key)],
-                pairs, backtestOnly, observedOnly);
+                static order => order.At, pairs, backtestOnly, observedOnly);
 
         var delays = pairs.Select(pair => (pair.Observed.At - pair.Backtest.At).TotalSeconds).Order().ToArray();
         var priceEffect = pairs.Sum(PriceEffect);
@@ -136,13 +136,13 @@ public static class StrategyRunFillAttribution
         new(StrategyRunFillComparisonStatus.Unassessed, detail, backtestRunId);
 
     // Walks both sides in time order, so one missed fill leaves later fills correctly paired.
-    private static void Pair(FilledOrder[] expected, FilledOrder[] actual,
-        List<(FilledOrder, FilledOrder)> pairs, List<FilledOrder> backtestOnly, List<FilledOrder> observedOnly)
+    internal static void Pair<T>(T[] expected, T[] actual, Func<T, DateTimeOffset> at,
+        List<(T, T)> pairs, List<T> backtestOnly, List<T> observedOnly)
     {
         int left = 0, right = 0;
         while (left < expected.Length && right < actual.Length)
         {
-            var gap = actual[right].At - expected[left].At;
+            var gap = at(actual[right]) - at(expected[left]);
             if (gap.Duration() <= PairingWindow)
                 pairs.Add((expected[left++], actual[right++]));
             else if (gap > TimeSpan.Zero)

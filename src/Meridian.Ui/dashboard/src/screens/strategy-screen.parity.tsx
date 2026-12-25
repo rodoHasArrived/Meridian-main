@@ -4,6 +4,8 @@ import { apiGetJson } from "@/lib/api";
 import type { WorkstationFinancialValueDto } from "@/types";
 import { runMoney } from "@/lib/strategy-performance";
 import { formatDecimal, VALUE_STATE_LABELS } from "@/lib/format";
+import { StrategyRunParityCostWaterfall } from "./strategy-screen.parity-waterfall";
+import type { ParityBandedVerdict, ParityGapAttribution } from "./strategy-screen.parity-waterfall.view-model";
 
 interface ParityReport {
   runId: string; baselineRunId?: string | null; status: string; inputMode: string;
@@ -14,6 +16,10 @@ interface ParityReport {
   cost?: ParityCostComparison | null;
   /** Present when the parent run has the same strategy and parameters. */
   fills?: ParityFillComparison | null;
+  /** Cash gap to the parent backtest by cause, over each booking's own economics; absent for older hosts. */
+  gap?: ParityGapAttribution | null;
+  /** That gap against the configured tolerance bands, beside the strict status. */
+  banded?: ParityBandedVerdict | null;
 }
 /** Filled orders of both runs, paired by symbol and side over the dates both cover. */
 interface ParityFillComparison {
@@ -111,6 +117,7 @@ export function StrategyRunParityPanel({ accountId, runId }: { accountId?: strin
           </Fragment>)}
         </dl>
       </div> : null}
+      <StrategyRunParityCostWaterfall gap={report.gap} banded={report.banded} />
       <ul>{report.checks.map((check) => <li key={check.code}><strong>{check.status}: </strong>{check.message}</li>)}</ul>
       <Link className="underline" to={report.journalRoute}>Inspect run orders, fills and alert evidence</Link>
     </> : <p role="status">Loading retained comparison evidence…</p>}

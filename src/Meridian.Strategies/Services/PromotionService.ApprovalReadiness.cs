@@ -106,6 +106,13 @@ public sealed partial class PromotionService
                 grant.Grant is null ? grant.Failure ?? "Live authorization could not be established." : null));
         }
 
+        if (await ReadCoolingOffAsync(run, targetRunType, ct).ConfigureAwait(false) is { } coolingOff)
+        {
+            gates.Add(Gate(
+                PromotionReadinessGateCodes.CoolingOff, "Cooling-off",
+                coolingOff.IsActive ? coolingOff.Describe() : null));
+        }
+
         var evaluation = await EvaluateCoreAsync(run.RunId, criteria: null, scope, ct).ConfigureAwait(false);
         var policyReasons = evaluation.IsEligible
             ? []
@@ -231,6 +238,7 @@ public sealed partial class PromotionService
             Blocked(PromotionReadinessGateCodes.RunBudget),
             Blocked(PromotionReadinessGateCodes.PriorDecision),
             Blocked(PromotionReadinessGateCodes.LiveAuthorization),
+            Blocked(PromotionReadinessGateCodes.CoolingOff),
             Blocked(PromotionReadinessGateCodes.PromotionPolicy),
             Blocked(PromotionReadinessGateCodes.DataProvenance),
             missingChecklist.Length > 0
@@ -267,6 +275,9 @@ public static class PromotionReadinessGateCodes
     public const string DataProvenance = "DATA_PROVENANCE";
     public const string ExecutionControls = "EXECUTION_CONTROLS";
     public const string ReviewDetail = "REVIEW_DETAIL";
+
+    /// <summary>A live approval waits until the strategy revision has stood unchanged for the configured period.</summary>
+    public const string CoolingOff = Promotions.PromotionCoolingOff.BlockerCode;
 }
 
 /// <summary>Serialized by name so the readiness route answers "Passed" or "Blocked".</summary>

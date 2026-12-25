@@ -18,6 +18,7 @@ using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Live.Designer;
 using Meridian.Strategies.Models;
 using Meridian.Strategies.Services;
+using Meridian.Ui.Shared.Endpoints;
 using Meridian.Ui.Shared.Evidence;
 
 namespace Meridian.Ui.Shared.Services;
@@ -33,7 +34,8 @@ public sealed class DesignerBacktestService(
     ISecurityIdentityQueryService? securities,
     ISecurityCorporateActionsQueryService? corporateActions,
     StrategyArtifactRegistry artifacts,
-    CostAndFillPresetStore? costPresets = null)
+    CostAndFillPresetStore? costPresets = null,
+    IStrategyDecisionTraceStore? decisionTraces = null)
 {
     private const string DailyEquityDataset = "provider-bars/equities/daily";
     private const int MaxReplayDays = 366;
@@ -103,9 +105,10 @@ public sealed class DesignerBacktestService(
         if (manifests.Count == 0)
             throw new DesignerBacktestBlockedException("Select at least one retained Evidence Vault manifest.");
 
-        // Costs come from the chosen (or default) host preset, so Designer runs no longer differ
-        // silently from other launch routes. The fill model stays Designer's bar-midpoint replay.
-        var (costSettings, costPreset) = await ResolveCostPresetAsync(costPresetId, ct).ConfigureAwait(false);
+        // Costs come from the design itself when it authors them, otherwise from the chosen (or
+        // default) host preset, so Designer runs no longer differ silently from other launch
+        // routes. The fill model stays Designer's bar-midpoint replay.
+        var (costSettings, costPreset) = await ResolveCostsAsync(document, costPresetId, ct).ConfigureAwait(false);
 
         var symbol = document.Universe.Single();
         // Capture reads the configured host dataset before the running reference exists.
@@ -141,7 +144,12 @@ public sealed class DesignerBacktestService(
             ["manifestHashes"] = JsonSerializer.Serialize(manifests.OrderBy(static pair => pair.Key, StringComparer.Ordinal)),
             ["engineVersion"] = typeof(BacktestEngine).Module.ModuleVersionId.ToString("D")
         };
-        if (costPreset is not null)
+        if (DesignerAuthoredInputs.HasCostAssumptions(document))
+        {
+            // Recorded only for authored costs, so runs without them keep their input hash.
+            parameters[DesignerAuthoredInputs.CostSourceParameterKey] = DesignerAuthoredInputs.AuthoredCostSource;
+        }
+        else if (costPreset is not null)
         {
             parameters[CostAndFillPresetParameterKeys.PresetId] = costPreset.PresetId;
             parameters[CostAndFillPresetParameterKeys.PresetName] = costPreset.Name;
@@ -183,22 +191,86 @@ public sealed class DesignerBacktestService(
                 throw new InvalidDataException("The native replay did not consume the exact retained dataset.");
 
             ct.ThrowIfCancellationRequested();
+            // Retained before the run is recorded complete: a completed Designer run whose trace
+            // could not be written fails closed with the replay, rather than claiming decisions
+            // it cannot explain.
+            await RetainDecisionTracesAsync(entry.RunId, strategy!, CancellationToken.None).ConfigureAwait(false);
             var completed = entry.Complete(result with { Request = result.Request with { DataRoot = snapshot.RetainedPath } });
             await runs.RecordRunAsync(completed, CancellationToken.None).ConfigureAwait(false);
             return completed;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
+            await TryRetainDecisionTracesAsync(entry.RunId, strategy!).ConfigureAwait(false);
             await runs.RecordRunAsync(entry.Cancel(reason: "Designer replay was cancelled."), CancellationToken.None)
                 .ConfigureAwait(false);
             throw;
         }
         catch (Exception ex) when (ex is InvalidDataException or InvalidOperationException or IOException)
         {
+            await TryRetainDecisionTracesAsync(entry.RunId, strategy!).ConfigureAwait(false);
             await runs.RecordRunAsync(entry.Fail(reason: "The native replay did not complete."), CancellationToken.None)
                 .ConfigureAwait(false);
             throw new DesignerBacktestBlockedException("The native replay could not complete. Check the retained run and input data.", ex);
         }
+    }
+
+    /// <summary>
+    /// Retains the decisions the replay recorded under the run. The replay never reaches an OMS,
+    /// so its order ids are the simulator's and carry no client order or intent id.
+    /// </summary>
+    /// <remarks>
+    /// A failure other than storage (a record that cannot be serialized, a trace source that
+    /// throws) is reported as <see cref="InvalidDataException"/>, so the caller's fail-closed path
+    /// records the run as failed instead of leaving it running.
+    /// </remarks>
+    private async Task RetainDecisionTracesAsync(string runId, IBacktestStrategy strategy, CancellationToken ct)
+    {
+        if (decisionTraces is null)
+            return;
+
+        try
+        {
+            await StrategyDecisionTraceCapture.RetainCompletedAsync(decisionTraces, runId, strategy, ct: ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not (OperationCanceledException or IOException or InvalidDataException))
+        {
+            throw new InvalidDataException("The replay's decision trace could not be retained.", ex);
+        }
+    }
+
+    /// <summary>
+    /// A replay that stopped early still keeps the decisions it took. Best effort: the run is
+    /// already being recorded as cancelled or failed, and that record must not be lost to a
+    /// second failure.
+    /// </summary>
+    private async Task TryRetainDecisionTracesAsync(string runId, IBacktestStrategy strategy)
+    {
+        try
+        {
+            await RetainDecisionTracesAsync(runId, strategy, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // Deliberately swallowed, whatever the failure; see the summary.
+        }
+    }
+
+    private async Task<(CostAndFillSettings Settings, CostAndFillPresetReferenceDto? Reference)> ResolveCostsAsync(
+        StrategyDesignDocument document, string? costPresetId, CancellationToken ct)
+    {
+        if (DesignerAuthoredInputs.ResolveCostSettings(document) is { } authored)
+        {
+            // Two sources of truth for one run would leave the operator unsure which one priced it.
+            if (!string.IsNullOrWhiteSpace(costPresetId))
+                throw new DesignerBacktestBlockedException(
+                    "This design authors its own cost assumptions. Clear the cost and fill preset, or remove the design's costs to use a preset.");
+            if (CostAndFillPresetEndpoints.BrokerFeeScheduleProblem(document.CostAssumptions) is { } problem)
+                throw new DesignerBacktestBlockedException(problem.Error);
+            return (authored, null);
+        }
+
+        return await ResolveCostPresetAsync(costPresetId, ct).ConfigureAwait(false);
     }
 
     private async Task<(CostAndFillSettings Settings, CostAndFillPresetReferenceDto? Reference)> ResolveCostPresetAsync(

@@ -1238,6 +1238,30 @@ describe("TradingScreen", () => {
     expect(refreshed.getByText("Attached to this run")).toBeVisible();
   });
 
+  it("reads a live target sent as an ordinal: live title, live authorization and the cooling-off wait", async () => {
+    const user = userEvent.setup();
+    // Older hosts wrote RunType as its ordinal (Paper = 1, Live = 2); the gate must not throw on it.
+    vi.mocked(api.evaluatePromotion).mockResolvedValueOnce({
+      runId: "paper-7", strategyId: "strat-1", strategyName: "S1", sourceMode: 1, targetMode: 2,
+      isEligible: true, sharpeRatio: 1.4, maxDrawdownPercent: 0.06, totalReturn: 0.12,
+      reason: "Eligible", found: true, ready: true, strategyArtifactId: "sa1-abc",
+      coolingOff: {
+        period: "1.00:00:00", revisionFirstSeenAt: "2026-12-24T08:00:00Z", endsAt: "2026-12-25T08:00:00Z",
+        remaining: "05:00:00", strategyArtifactId: "sa1-abc", isActive: true
+      },
+      theses: []
+    } as unknown as Awaited<ReturnType<typeof api.evaluatePromotion>>);
+
+    await renderTradingScreen();
+    const gate = await openPromotionGate(user);
+    fireEvent.change(within(gate).getByLabelText("Run id"), { target: { value: "paper-7" } });
+    await user.click(within(gate).getByRole("button", { name: /evaluate gate checks/i }));
+
+    expect(await within(gate).findByRole("status", { name: "Cooling-off" })).toHaveTextContent("Cooling off until");
+    expect(screen.getByRole("dialog", { name: /paper → live promotion gate/i })).toBe(gate);
+    expect(within(gate).getByRole("group", { name: "Live authorization" })).toBeInTheDocument();
+  });
+
   it("requires a reason to revoke a live grant and displays its retained outcome", async () => {
     const user = userEvent.setup();
     vi.mocked(api.getPromotionHistory).mockResolvedValueOnce([{
@@ -1263,6 +1287,7 @@ describe("TradingScreen", () => {
 
     await renderTradingScreen();
     const promotion = within(await openPromotionGate(user));
+    expect(await promotion.findByText(/USD 1200 per order · expires/)).toBeVisible();
     await user.click(await promotion.findByText("Revoke live authorization"));
     const confirm = promotion.getByRole("button", { name: "Confirm revocation" });
     expect(confirm).toBeDisabled();

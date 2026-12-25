@@ -60,6 +60,8 @@ namespace Meridian.Execution.Serialization;
 [JsonSerializable(typeof(CancelAllIncident))]
 [JsonSerializable(typeof(CancelAllOrderOutcome))]
 [JsonSerializable(typeof(TradeExecutedEvent))]
+[JsonSerializable(typeof(Meridian.Execution.OrderManagement.IntentNettingDisposition))]
+[JsonSerializable(typeof(List<Meridian.Execution.OrderManagement.IntentNettingDisposition>))]
 [JsonSerializable(typeof(PaperFinancingCharge))]
 [JsonSerializable(typeof(PaperFinancingWalPayload))]
 [JsonSerializable(typeof(PaperFinancingPostingSnapshot))]
@@ -84,7 +86,9 @@ namespace Meridian.Execution.Serialization;
 // Governed-approval queue persistence
 [JsonSerializable(typeof(RiskEscalationSnapshot))]
 [JsonSerializable(typeof(OrderRequest))]
+[JsonSerializable(typeof(OrderSizingExplanation))]
 [JsonSerializable(typeof(ExecutionJournalEntry))]
+[JsonSerializable(typeof(Meridian.Contracts.DataQuality.ProviderDisagreementEvidence))]
 [JsonSerializable(typeof(OrderPreviewResult))]
 [JsonSerializable(typeof(ExecutionAlertSettings))]
 [JsonSerializable(typeof(ExecutionNotification))]

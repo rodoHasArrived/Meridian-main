@@ -158,7 +158,7 @@ internal static class BuiltInStrategyVocabulary
             [Value, level], _ => new CrossInstance(above: false)));
         extensions.Register(new StatefulStrategyFunction(
             "days_since", "Event", "Trading days since the condition last held (0 on a day it holds); missing until it first holds.",
-            [new("condition", "Condition, evaluated each trading day.")], _ => new DaysSinceInstance()));
+            [new("condition", "Condition, evaluated each trading day.", Condition: true)], _ => new DaysSinceInstance()));
     }
 
     // ------------------------------------------------------------------ //

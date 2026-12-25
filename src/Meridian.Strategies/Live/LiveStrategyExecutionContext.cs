@@ -326,6 +326,7 @@ public sealed partial class LiveStrategyExecutionContext : IBacktestContext, IEx
                 _pendingOrders.RemoveAt(queuedIndex);
                 _decisionReferences.Remove(orderId);
                 _orderDecisions.Remove(orderId);
+                _orderSizing.Remove(orderId);
 
                 // This cancellation is already terminal and produces no execution report, so a
                 // strategy tracking the order would never hear about it. Recorded here so the run

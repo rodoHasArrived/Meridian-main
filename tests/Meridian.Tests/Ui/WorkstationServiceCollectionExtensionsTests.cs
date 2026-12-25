@@ -20,6 +20,7 @@ using Meridian.Storage.Ledger;
 using Meridian.Storage.Reporting;
 using Meridian.Ui.Shared.Services;
 using Meridian.Ui.Shared.Endpoints;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
@@ -653,6 +654,134 @@ public sealed class WorkstationServiceCollectionExtensionsTests
             if (Directory.Exists(snapshotRoot))
                 Directory.Delete(snapshotRoot, recursive: true);
         }
+    }
+
+    /// <summary>
+    /// The daily loss limit has to reach the validator the OMS invokes, with the limit bound from
+    /// host configuration. Proven through an outcome only a wired rule can produce: the first order
+    /// of the day anchors the book and is admitted, and once the book has lost more than the
+    /// configured limit the next opening order is refused by the daily loss rule.
+    /// </summary>
+    [Fact]
+    public async Task AddWorkstationSharedServices_ComposesTheDailyLossLimitFromHostConfiguration()
+    {
+        using var environment = new Meridian.Tests.Application.Composition.EnvironmentVariableScope(
+            "ASPNETCORE_ENVIRONMENT",
+            "Test");
+        var services = CreateMinimalWorkstationServices();
+        var snapshotRoot = Path.Combine(Path.GetTempPath(), "Meridian.Tests", Guid.NewGuid().ToString("N"));
+        services.AddSingleton(new RiskRuleRuntimeOptions(Path.Combine(snapshotRoot, "risk-rules.json")));
+        var equity = 100_000m;
+        var portfolio = Substitute.For<Meridian.Execution.Models.IPortfolioState>();
+        portfolio.PortfolioValue.Returns(_ => equity);
+        portfolio.RealisedPnl.Returns(0m);
+        portfolio.UnrealisedPnl.Returns(0m);
+        portfolio.Positions.Returns(new Dictionary<string, Meridian.Execution.Sdk.IPosition>(StringComparer.OrdinalIgnoreCase));
+        services.AddSingleton(portfolio);
+        var configuration = new Microsoft.Extensions.Configuration.ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                [$"{Meridian.Risk.Rules.DailyLossLimitOptions.SectionName}:MaxDailyLoss"] = "1000"
+            })
+            .Build();
+
+        services.AddWorkstationSharedServices(configuration);
+
+        try
+        {
+            await using var provider = services.BuildServiceProvider();
+            provider.GetRequiredService<Meridian.Risk.Rules.DailyLossLimitOptions>().MaxDailyLoss.Should().Be(1_000m);
+            var validator = provider.GetRequiredService<Meridian.Execution.IRiskValidator>();
+            var order = new Meridian.Execution.Sdk.OrderRequest
+            {
+                Symbol = "AAPL",
+                Side = Meridian.Execution.Sdk.OrderSide.Buy,
+                Type = Meridian.Execution.Sdk.OrderType.Market,
+                Quantity = 10m
+            };
+
+            (await validator.ValidateOrderAsync(order)).IsApproved.Should().BeTrue("the day's first order anchors the book");
+            provider.GetRequiredService<RiskRuleRuntimeService>().GetInactiveControls()
+                .Should().NotContain(static control => control.RuleName == "DailyLossLimit", "the limit is set");
+
+            equity = 98_500m;
+            var refused = await validator.ValidateOrderAsync(order);
+
+            refused.IsApproved.Should().BeFalse("a configured daily loss limit must reach the enforced validator");
+            refused.Violations.Should().ContainSingle()
+                .Which.Code.Should().Be(Meridian.Risk.Rules.DailyLossLimitRule.LimitReachedCode);
+
+            // The risk-rule surface reports what the enforced rule measured.
+            var runtime = provider.GetRequiredService<RiskRuleRuntimeService>();
+            var status = (await runtime.GetAllStatusesAsync()).Should()
+                .ContainSingle(static rule => rule.RuleName == "DailyLossLimit").Subject;
+            status.State.Should().Be("Constrained");
+            status.IsBreached.Should().BeTrue();
+            status.Threshold.Should().Be("1000");
+            runtime.GetConfig("dailyLossLimit")!.MaxDailyLoss.Should().Be(1_000m);
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(snapshotRoot, recursive: true);
+            }
+            catch (IOException)
+            {
+                // A leftover temp directory must not fail the test run.
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("-250")]
+    public async Task AddWorkstationSharedServices_RefusesADailyLossLimitNoLossCanReach(string configured)
+    {
+        using var environment = new Meridian.Tests.Application.Composition.EnvironmentVariableScope(
+            "ASPNETCORE_ENVIRONMENT",
+            "Test");
+        var services = CreateMinimalWorkstationServices();
+        var configuration = new Microsoft.Extensions.Configuration.ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                [$"{Meridian.Risk.Rules.DailyLossLimitOptions.SectionName}:MaxDailyLoss"] = configured
+            })
+            .Build();
+
+        services.AddWorkstationSharedServices(configuration);
+        await using var provider = services.BuildServiceProvider();
+
+        provider.Invoking(p => p.GetRequiredService<Meridian.Risk.Rules.DailyLossLimitOptions>())
+            .Should().Throw<InvalidOperationException>()
+            .WithMessage("*MaxDailyLoss*");
+    }
+
+    [Fact]
+    public async Task AddWorkstationSharedServices_LeavesTheDailyLossLimitUnsetByDefault()
+    {
+        using var environment = new Meridian.Tests.Application.Composition.EnvironmentVariableScope(
+            "ASPNETCORE_ENVIRONMENT",
+            "Test");
+        var services = CreateMinimalWorkstationServices();
+
+        services.AddWorkstationSharedServices(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build());
+        await using var provider = services.BuildServiceProvider();
+
+        provider.GetRequiredService<Meridian.Risk.Rules.DailyLossLimitOptions>().MaxDailyLoss.Should().BeNull(
+            "an existing host must keep its behavior until it configures a limit");
+        provider.GetRequiredService<RiskRuleRuntimeService>().GetInactiveControls().Should().ContainSingle(
+                static control => control.RuleName == "DailyLossLimit",
+                "an unset limit approves every order, so readiness has to say so")
+            .Which.RequiredForLive.Should().BeFalse("live routing is not gated on the daily loss limit");
+        (await provider.GetRequiredService<RiskRuleRuntimeService>().GetAllStatusesAsync())
+            .Should().NotContain(static rule => rule.RuleName == "DailyLossLimit",
+                "an unset limit is reported as inactive, not as a rule whose readiness needs review");
+        provider.GetRequiredService<RiskRuleRuntimeService>().GetConfig("DailyLossLimit")!.MaxDailyLoss.Should().BeNull();
+        services.Should().ContainSingle(
+            static descriptor => descriptor.ServiceType == typeof(Microsoft.Extensions.Hosting.IHostedService)
+                && descriptor.ImplementationType == typeof(DailyPnlAnchorSampler),
+            "the day is sampled from its start once a limit is set");
     }
 
     /// <summary>

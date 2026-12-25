@@ -2269,6 +2269,7 @@ export function buildPromotionHistoryDetail(
       { label: "Max drawdown", value: formatRatioAsPercent(record.qualifyingMaxDrawdownPercent, 1) },
       { label: "Total return", value: formatRatioAsPercent(record.qualifyingTotalReturn, 1) },
       { label: "Approved by", value: approvedBy },
+      ...buildLiveAuthorizationFields(record),
       ...(record.checklistReviews ?? []).map((review) => ({
         label: humanizePromotionItem(review.item),
         value: [review.note, review.evidenceReference].filter(Boolean).join(" · ") || "Confirmed without evidence"
@@ -2281,6 +2282,18 @@ export function buildPromotionHistoryDetail(
       { label: "Audit ref", value: auditReference }
     ]
   };
+}
+
+/** The live grant a promotion recorded: its symbols, per-order ceiling, expiry and current state. */
+export function buildLiveAuthorizationFields(record: PromotionRecord): Array<{ label: string; value: string }> {
+  const grant = record.liveAuthorization;
+  if (!grant) return [];
+  return [
+    {
+      label: "Live authorization",
+      value: `${grant.allowedSymbols.join(", ")} · ${grant.currency} ${formatNumber(grant.maxOrderNotional)} per order · expires ${formatText(grant.expiresAt)}${record.liveAuthorizationStatus?.state ? ` · ${record.liveAuthorizationStatus.state}` : ""}`
+    }
+  ];
 }
 
 function resolveSelectedPromotionHistoryId(

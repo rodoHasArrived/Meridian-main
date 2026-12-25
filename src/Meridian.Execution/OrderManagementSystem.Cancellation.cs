@@ -63,6 +63,12 @@ public sealed partial class OrderManagementSystem
         if (!MatchesObservedOrder(observedOrder, state))
             return CancellationObservationChanged(orderId);
 
+        var netted = ResolveNettedCancellation(orderId, state,
+            sweep: cancelAllIncidentId is not null || authority?.Origin == OrderCommandOrigin.KillSwitch,
+            authority, cancelAllIncidentId);
+        if (netted is { Answer: { } nettingAnswer })
+            return await nettingAnswer().ConfigureAwait(false);
+
         gatewayOrderId ??= _gateway is IExplicitOrderCancellationGateway
             && _brokerIdentities.TryGetActiveId(orderId, out var knownBrokerId) ? knownBrokerId : null;
         var cancellationIdentifier = string.IsNullOrWhiteSpace(gatewayOrderId)
@@ -78,7 +84,9 @@ public sealed partial class OrderManagementSystem
             // retained successor can also be working and must be included in the cancellation.
             unresolvedCandidate = await ReconcileRetainedReplacementReferenceAsync(orderId, ct).ConfigureAwait(false)
                 ?? await CancelRetainedReplacementCandidateAsync(state, gatewayOrderId, ct).ConfigureAwait(false);
-            report = await _gateway.CancelByIdentifierAsync(cancellationIdentifier, ct).ConfigureAwait(false);
+            report = netted is { Cancel: { } cancelCombined }
+                ? await cancelCombined().ConfigureAwait(false)
+                : await _gateway.CancelByIdentifierAsync(cancellationIdentifier, ct).ConfigureAwait(false);
         }
         catch (Exception)
         {

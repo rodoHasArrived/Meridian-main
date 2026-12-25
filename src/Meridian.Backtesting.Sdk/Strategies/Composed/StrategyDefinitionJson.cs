@@ -42,10 +42,17 @@ public static class StrategyDefinitionJson
         return JsonSerializer.Serialize(catalog, StrategyDefinitionJsonContext.Default.StrategyBuilderCatalog);
     }
 
-    /// <summary>Writes a definition as indented JSON.</summary>
+    /// <summary>
+    /// Writes a definition as indented JSON. The expression semantics version is written in its
+    /// canonical form (absent for <c>builder-v1</c>), so the text, and every revision and
+    /// research identity hashed from it, depends on the semantics rather than on how it was spelt.
+    /// </summary>
     public static string Serialize(StrategyDefinition definition)
     {
         ArgumentNullException.ThrowIfNull(definition);
+        var semantics = StrategyExpressionSemanticsVersion.Canonical(definition.ExpressionSemantics);
+        if (!string.Equals(semantics, definition.ExpressionSemantics, StringComparison.Ordinal))
+            definition = definition with { ExpressionSemantics = semantics };
         return JsonSerializer.Serialize(definition, StrategyDefinitionJsonContext.Default.StrategyDefinition);
     }
 }

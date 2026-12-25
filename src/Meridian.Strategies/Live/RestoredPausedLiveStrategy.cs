@@ -16,6 +16,9 @@ internal sealed class RestoredPausedLiveStrategy(
     private volatile Exception? _startFailure;
     private bool _initialized;
 
+    /// <summary>The strategy restored behind the pause, for hosts that read its capabilities.</summary>
+    internal ILiveStrategy Inner => strategy;
+
     public string StrategyId => strategy.StrategyId;
     public string Name => strategy.Name;
     public string? FaultReason => _startFailure?.Message ?? strategy.FaultReason;

@@ -62,6 +62,7 @@ const result: AuditTrailExplorerResult = {
 
 afterEach(() => {
   vi.resetAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("ExecutionAuditTrailPanel", () => {
@@ -78,6 +79,63 @@ describe("ExecutionAuditTrailPanel", () => {
     expect(screen.getByText("Related execution events", { selector: "summary" })).toBeInTheDocument();
     expect(screen.queryByText(/Returned-event lane view/)).not.toBeInTheDocument();
     expect(searchExecutionAuditTrail).toHaveBeenCalledWith({ searchText: undefined, limit: 50 }, { signal: expect.any(AbortSignal) });
+  });
+
+  it("opens the decision behind an order row of a run below the table", async () => {
+    searchExecutionAuditTrail.mockResolvedValue({
+      ...result,
+      entries: [{ ...result.entries[0]!, orderId: "mlt-run-7-order1" }, result.entries[1]!]
+    });
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      runId: "run-7", mode: "Paper", traceRetained: true, totalDecisions: 0, offset: 0, limit: 25, decisions: [],
+      truncated: false, truncationNote: null, unreadableLines: 0, coverageNote: "Retained evidence only."
+    }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const user = userEvent.setup();
+    render(<ExecutionAuditTrailPanel />);
+
+    const table = await screen.findByLabelText("Execution audit trail entries");
+    const link = await within(table).findByRole("button", { name: "Show decision behind order mlt-run-7-order1 in run run-7" });
+    expect(within(table).getAllByRole("button", { name: /decision behind order/ })).toHaveLength(1);
+    await user.click(link);
+
+    expect(await screen.findByRole("heading", { name: "Decision behind order mlt-run-7-order1" })).toBeInTheDocument();
+    expect(fetchMock.mock.calls.map((call) => String(call[0])))
+      .toContainEqual(expect.stringContaining("/api/workstation/runs/run-7/decision-timeline?clientOrderId=mlt-run-7-order1"));
+    await user.click(within(table).getByRole("button", { name: "Hide decision behind order mlt-run-7-order1 in run run-7" }));
+    expect(screen.queryByRole("heading", { name: "Decision behind order mlt-run-7-order1" })).not.toBeInTheDocument();
+  });
+
+  it("closes the decision panel when a new search no longer lists its order, and from inside the panel", async () => {
+    const withOrder = {
+      ...result,
+      entries: [{ ...result.entries[0]!, orderId: "mlt-run-7-order1" }, result.entries[1]!]
+    };
+    searchExecutionAuditTrail.mockResolvedValue(withOrder);
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(() => Promise.resolve(new Response(JSON.stringify({
+      runId: "run-7", mode: "Paper", traceRetained: true, totalDecisions: 0, offset: 0, limit: 25, decisions: [],
+      truncated: false, truncationNote: null, unreadableLines: 0, coverageNote: "Retained evidence only."
+    }), { status: 200, headers: { "Content-Type": "application/json" } }))));
+    const user = userEvent.setup();
+    render(<ExecutionAuditTrailPanel />);
+
+    const table = await screen.findByLabelText("Execution audit trail entries");
+    await user.click(await within(table).findByRole("button", { name: "Show decision behind order mlt-run-7-order1 in run run-7" }));
+    expect(await screen.findByRole("heading", { name: "Decision behind order mlt-run-7-order1" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Close decision behind order mlt-run-7-order1" }));
+    expect(screen.queryByRole("heading", { name: "Decision behind order mlt-run-7-order1" })).not.toBeInTheDocument();
+
+    await user.click(within(table).getByRole("button", { name: "Show decision behind order mlt-run-7-order1 in run run-7" }));
+    expect(await screen.findByRole("heading", { name: "Decision behind order mlt-run-7-order1" })).toBeInTheDocument();
+    searchExecutionAuditTrail.mockResolvedValue({ ...result, entries: [result.entries[1]!] });
+    await user.type(screen.getByLabelText("Audit trail search text"), "MSFT");
+    await user.click(screen.getByRole("button", { name: "Search" }));
+
+    await waitFor(() => expect(searchExecutionAuditTrail).toHaveBeenLastCalledWith(
+      { searchText: "MSFT", limit: 50 }, { signal: expect.any(AbortSignal) }));
+    await waitFor(() =>
+      expect(screen.queryByRole("heading", { name: "Decision behind order mlt-run-7-order1" })).not.toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: /Close decision behind order/ })).not.toBeInTheDocument();
   });
 
   it("re-queries the server with the submitted filter", async () => {

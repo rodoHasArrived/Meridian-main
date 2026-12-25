@@ -38,6 +38,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
     private readonly IRiskValidator? _riskValidator;
     private readonly ExecutionJournal? _journal;
     private readonly IOrderMarketReferenceSource? _marketReferences;
+    private readonly Meridian.Contracts.DataQuality.IProviderDisagreementSource? _providerDisagreements;
     private readonly IOrderInstrumentCoverageSource? _instrumentCoverage;
     private readonly ExecutionOperatorControlService? _operatorControls;
     private readonly ExecutionAuditTrailService? _auditTrail;
@@ -100,6 +101,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
         IOperationalCaseHistoryStore? orderIntentHistory = null,
         ILiveStrategyOrderAuthorization? liveStrategyAuthorization = null,
         IOrderAccountPermissionSource? accountPermissions = null,
+        Meridian.Contracts.DataQuality.IProviderDisagreementSource? providerDisagreements = null,
         IOrderConnectionAuthority? orderConnections = null)
     {
         _gateway = gateway ?? throw new ArgumentNullException(nameof(gateway));
@@ -108,6 +110,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
         _riskValidator = riskValidator;
         _journal = journal;
         _marketReferences = marketReferences;
+        _providerDisagreements = providerDisagreements;
         _instrumentCoverage = instrumentCoverage;
         _operatorControls = operatorControls;
 
@@ -159,6 +162,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
             PumpGatewayExecutionReportsAsync, _accountingHandoff, _executionReportHub,
             _executionFailureState, operatorControls, ResolveWorkingReductionQuantity);
 
+        ConfigureIntentNetting(orderIntentHistory, recoveryStore);
         RestoreBrokerageOrders();
         RehydrateParkedOrderReservations();
 
@@ -664,6 +668,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
         }
 
         using var retentionLease = TrackBrokerageSubmissionForRetention(orderId);
+        Meridian.Contracts.DataQuality.ProviderDisagreementLookup? providerDispute = null;
         try
         {
             ct.ThrowIfCancellationRequested();
@@ -671,7 +676,11 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
             // process exit must never make an already accepted client id available again.
             if (_gateway is IBrokerageGateway || _recoveryJournal.HasStore)
                 RetainBrokerageDispatch(orderState);
-            await RecordJournalIntentAsync(safeRequest, "Dispatch", journalAttemptId, ct, RetainedAuthority(prepared)).ConfigureAwait(false);
+            // Display-first: provider disagreement is annotated on the dispatch evidence and never
+            // consulted by admission or routing below.
+            providerDispute = CaptureProviderDispute(safeRequest.Symbol);
+            await RecordJournalIntentAsync(safeRequest, "Dispatch", journalAttemptId, ct, RetainedAuthority(prepared),
+                providerDispute).ConfigureAwait(false);
             var recoveryVersion = _recoveryJournal.CaptureVersion(orderId);
             if (await _admissionPolicy.EvaluateDispatchMarketChecksAsync(safeRequest, ct).ConfigureAwait(false) is { } marketRefusal)
                 throw new BrokerageRequestNotSentException(marketRefusal.Reason ?? "Current market conditions do not allow dispatch.");
@@ -696,9 +705,15 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                 }
                 // Last, so a connection turned off at any earlier point still stops this order.
                 if (_admissionPolicy.EvaluateOrderConnection() is { } connectionRefusal)
-                    throw new BrokerageRequestNotSentException(connectionRefusal.Reason ?? "The broker connection does not allow new orders.");
+                    throw new BrokerageRequestNotSentException(connectionRefusal.Reason ?? OrderConnectionRefusedReason);
+                // An eligible strategy order may wait here, inside its authority lease, for the
+                // account netting window; it returns once its gateway call (combined or its own)
+                // has started. A refusal while held proves nothing was sent.
+                var netted = TryCreateNettingMember(orderState, safeRequest, prepared, usesFaceValuePercentageOfPar) is { } member
+                    ? await _intentNetting!.EnlistAsync(member, ct).ConfigureAwait(false)
+                    : null;
                 dispatchAttempted = true;
-                submission = _gateway.SubmitOrderAsync(safeRequest with { ClientOrderId = orderId }, ct);
+                submission = netted ?? _gateway.SubmitOrderAsync(safeRequest with { ClientOrderId = orderId }, ct);
             }
             var report = await submission.ConfigureAwait(false);
             if (_orders.TryGetValue(orderId, out var accountState))
@@ -802,11 +817,11 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                             ? null
                             : "ManualOverrideApplied",
                         Scope: BuildOrderAuditScope(safeRequest, runId),
-                        Metadata: BuildOrderSubmittedAuditMetadata(
+                        Metadata: WithProviderDispute(BuildOrderSubmittedAuditMetadata(
                             operatorControlDecision,
                             liveOrderReadinessDecision,
                             RetainedAuthority(prepared),
-                            riskDecision)), CancellationToken.None).ConfigureAwait(false);
+                            riskDecision), providerDispute?.Evidence)), CancellationToken.None).ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {
@@ -955,7 +970,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                     // Stamped only when the outcome is uncertain, because only then did the slot
                     // stay consumed. Marking a pre-dispatch failure would tell the status
                     // projection to count capacity the throttle had already released.
-                    Reason: outcomeUncertain ? AmbiguousSubmissionReason : null,
+                    Reason: outcomeUncertain ? AmbiguousSubmissionReason : (ex as BrokerageRequestNotSentException)?.ReasonCode,
                     Scope: BuildOrderAuditScope(safeRequest, runId)),
                     // CancellationToken.None: a cancelled caller must not erase the record of
                     // capacity the throttle is still holding on their behalf.
@@ -970,7 +985,13 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                 OrderState = rejectedState,
                 RequiresOrderReconciliation = outcomeUncertain,
                 RiskWarnings = riskWarnings,
-                RiskDecision = riskDecision?.ToSummary()
+                RiskDecision = riskDecision?.ToSummary(),
+                // A coded refusal before the gateway call (for example an intent-netting refusal)
+                // keeps its code for the ticket, as a preflight refusal does.
+                AuthorityDecision = !dispatchAttempted && ex is BrokerageRequestNotSentException { ReasonCode: { } notSentCode }
+                    ? new AuthorityDecisionSummary(prepared.Authority.Origin, IsAuthorized: false, notSentCode, ex.Message,
+                        Checkpoint: "dispatch", ReadinessSnapshotVersion: null, PromotionAuditReference: null)
+                    : null
             };
         }
     }
@@ -991,6 +1012,9 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
     /// to count this entry when it falls back to reconstructing usage from audit history.
     /// </summary>
     public const string AmbiguousSubmissionReason = "AmbiguousSubmission";
+
+    /// <summary>Refusal text when the order-connection check refuses without a reason of its own.</summary>
+    private const string OrderConnectionRefusedReason = "The broker connection does not allow new orders.";
 
     /// <inheritdoc />
     public IReadOnlyList<OrderState> GetOpenOrders()
@@ -1045,7 +1069,14 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
     /// returning. Dependency injection can therefore dispose the accounting publisher and
     /// failure store only after no OMS task can use them.
     /// </summary>
-    public ValueTask DisposeAsync() => _lifecycle.DisposeAsync();
+    public ValueTask DisposeAsync() =>
+        _intentNetting is null ? _lifecycle.DisposeAsync() : DisposeAfterIntentNettingAsync();
+
+    private async ValueTask DisposeAfterIntentNettingAsync()
+    {
+        await ShutdownIntentNettingAsync().ConfigureAwait(false);
+        await _lifecycle.DisposeAsync().ConfigureAwait(false);
+    }
 
     /// <summary>
     /// Provides a read-only view of fill and partial-fill execution reports for consumption
@@ -1127,6 +1158,8 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
         // mapping before the kill switch relies on it.
         _brokerIdentities.ForgetActiveId(orderId);
         _adoptedFillGaps.TryRemove(orderId, out _);
+        // Nor is a previous incarnation's membership of a combined netting order.
+        _intentNetting?.ForgetMember(orderId);
 
         return true;
     }

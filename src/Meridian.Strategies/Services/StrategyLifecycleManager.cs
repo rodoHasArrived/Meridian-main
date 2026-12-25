@@ -449,9 +449,63 @@ public sealed class StrategyLifecycleManager : IAsyncDisposable
                 sessionToken => PauseCoreAsync(strategyId, sessionToken)));
     }
 
+    /// <summary>
+    /// Pauses <paramref name="strategyId"/> only while <paramref name="runId"/> is the run it holds
+    /// and is running, retaining <paramref name="reason"/> on the pause. Returns null and pauses
+    /// nothing when the strategy is not registered, holds another run, or is not running, so a
+    /// caller acting on one run never pauses a different run of the same strategy. The check and
+    /// the pause run under the same per-strategy command gate as every other lifecycle command.
+    /// </summary>
+    public Task<VerifiedOperationOutcome?> PauseRunAsync(
+        string strategyId,
+        string runId,
+        string reason,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(strategyId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(runId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+        return ExecuteSerializedAsync<VerifiedOperationOutcome?>(
+            strategyId,
+            ct,
+            token => WithSessionControlAsync<VerifiedOperationOutcome?>(strategyId, token, async sessionToken =>
+            {
+                ILiveStrategy? strategy;
+                lock (_lock)
+                {
+                    strategy = _registered.TryGetValue(strategyId, out var registered) ? registered.Strategy : null;
+                }
+
+                if (strategy is null || strategy.Status != StrategyStatus.Running)
+                {
+                    return null;
+                }
+
+                var (_, currentRun) = await GetRegisteredEntryWithHistoryAsync(strategyId, sessionToken)
+                    .ConfigureAwait(false);
+                string? sessionRunId;
+                lock (_lock)
+                {
+                    sessionRunId = _sessions.TryGetValue(strategyId, out var session) ? session.RunId : null;
+                }
+
+                if (!string.Equals(currentRun?.RunId, runId, StringComparison.Ordinal) ||
+                    (sessionRunId is not null && !string.Equals(sessionRunId, runId, StringComparison.Ordinal)))
+                {
+                    _logger.LogWarning(
+                        "Run-scoped pause of strategy {StrategyId} refused: run {RunId} is not the run it holds ({CurrentRunId})",
+                        strategyId, runId, currentRun?.RunId);
+                    return null;
+                }
+
+                return await PauseCoreAsync(strategyId, sessionToken, reason.Trim()).ConfigureAwait(false);
+            }));
+    }
+
     private async Task<VerifiedOperationOutcome> PauseCoreAsync(
         string strategyId,
-        CancellationToken ct)
+        CancellationToken ct,
+        string? reason = null)
     {
         var (strategy, currentRun) = await GetRegisteredEntryWithHistoryAsync(strategyId, ct)
             .ConfigureAwait(false);
@@ -470,7 +524,7 @@ public sealed class StrategyLifecycleManager : IAsyncDisposable
 
         var requested = currentRun.LastLifecycleEvent == StrategyRunLifecycleEventType.PauseRequested
             ? currentRun
-            : currentRun.PauseRequested(LifecycleActorId);
+            : currentRun.PauseRequested(LifecycleActorId, reason);
         if (currentRun.LastLifecycleEvent != StrategyRunLifecycleEventType.PauseRequested)
         {
             await _repository.RecordLifecycleEventAsync(
@@ -511,7 +565,7 @@ public sealed class StrategyLifecycleManager : IAsyncDisposable
         }
 
         var paused = StrategyLifecycleFactMapping.Attach(
-            requested.Paused(LifecycleActorId, "Strategy paused externally."),
+            requested.Paused(LifecycleActorId, reason ?? "Strategy paused externally."),
             StrategyRunLifecycleEventType.Paused, pauseTransition) with
         {
             TerminalStatus = StrategyRunStatus.Paused

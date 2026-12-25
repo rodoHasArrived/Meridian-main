@@ -33,8 +33,22 @@ export interface ServerOrderPreview {
   reference?: { price: number; observedAt: string; source: string } | null;
   checks: Array<{ code: string; status: string; message: string }>;
 }
+/**
+ * Mirrors `ProviderDisagreementEvidence` (Meridian.Contracts.DataQuality): live providers disagreed on
+ * this symbol's price beyond tolerance shortly before dispatch. Display-only; it never blocked the order.
+ */
+export interface ProviderDispute {
+  symbol: string; field: string; provider1: string; provider2: string;
+  magnitudeBasisPoints: number; tolerancePercent: number; assetClass?: string | null;
+  observedAt: string; asOf: string; windowSeconds: number; disagreementCount: number;
+  /** Host receipt time of the selected disagreement, on the same clock as `asOf`; absent on older evidence. */
+  recordedAt?: string | null;
+}
 export interface JournalEvent {
   eventId: string; kind: string; recordedAt: string; detail?: string;
+  providerDispute?: ProviderDispute | null;
+  /** On Dispatch and ReplaceIntent: whether a disagreement source was consulted and answered at that send. */
+  providerDisputeMonitored?: boolean | null;
   report?: { gatewayOrderId?: string; replacesOrderId?: string; filledQuantity: number; fillPrice?: number; commission?: number; fees?: number; timestamp: string };
   activityFill?: { fillId: string; quantity: number; price: number; commission?: number; filledAt: string };
 }
@@ -46,6 +60,14 @@ export interface JournalOrder {
   /** The reason the operator gave when submitting; null when none was given. */
   rationale?: string | null;
   strategyDecision?: JournalStrategyDecision | null;
+  /** Provider disagreement recorded when this attempt was dispatched; absent when none was retained. */
+  providerDispute?: ProviderDispute | null;
+  /**
+   * True when a disagreement source was consulted and answered at dispatch, false when none was configured
+   * or the lookup failed; absent on older journals and undispatched orders. Only when true does a missing
+   * dispute mean "no dispute retained", and even then it is not proof that providers agreed.
+   */
+  providerDisputeMonitored?: boolean | null;
 }
 /** One call of a strategy. Orders with the same decisionId were placed in the same call. */
 export interface JournalStrategyDecision {

@@ -9,6 +9,7 @@ import {
   strategyBuilderSavedScanEndpoint,
   strategyBuilderSavedScanRunEndpoint,
   strategyBuilderScanSymbolsEndpoint,
+  strategyBuilderSweepExperimentsEndpoint,
   strategyBuilderThesisEndpoint,
   strategyBuilderTrialsEndpoint
 } from "@/lib/workstation-endpoints.strategy-builder";
@@ -23,6 +24,8 @@ import {
   getStrategyBuilderResearch,
   getStrategyBuilderSavedScans,
   getStrategyBuilderScanSymbols,
+  getStrategyBuilderSweepExperiment,
+  getStrategyBuilderSweepExperiments,
   getStrategyBuilderTrials,
   importStrategyBuilderDividends,
   runStrategyBuilderPairStatistics,
@@ -544,6 +547,39 @@ describe("retained research", () => {
       "/api/workstation/strategy/builder/definitions/weekly-dip/research/trials"
     ]);
     expect(strategyBuilderTrialsEndpoint("a/b", "sweep")).toContain("a%2Fb");
+  });
+
+  it("builds the kept-sweep routes from the generated templates and escapes both identifiers", () => {
+    expect(STRATEGY_BUILDER_API_ENDPOINTS.sweepExperiments).toBe("/api/workstation/strategy/builder/definitions/{definitionId}/research/sweeps");
+    expect(strategyBuilderSweepExperimentsEndpoint("weekly-dip")).toBe("/api/workstation/strategy/builder/definitions/weekly-dip/research/sweeps");
+    expect(strategyBuilderSweepExperimentsEndpoint("weekly dip", "20261224090000000-ab12cd34"))
+      .toBe("/api/workstation/strategy/builder/definitions/weekly%20dip/research/sweeps/20261224090000000-ab12cd34");
+    expect(strategyBuilderSweepExperimentsEndpoint("a/b", "../c")).toBe("/api/workstation/strategy/builder/definitions/a%2Fb/research/sweeps/..%2Fc");
+    expect(() => strategyBuilderSweepExperimentsEndpoint("weekly-dip", " ")).toThrow(/experimentId is required/);
+    expect(() => strategyBuilderSweepExperimentsEndpoint(" ")).toThrow(/definitionId is required/);
+  });
+
+  it("reads the kept sweeps of a definition and one of them with GET", async () => {
+    const list = { definitionId: "weekly-dip", experiments: [], unreadable: 1 };
+    const fetchMock = respond(200, list);
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(getStrategyBuilderSweepExperiments("weekly-dip")).resolves.toEqual(list);
+    await getStrategyBuilderSweepExperiment("weekly-dip", "20261224090000000-ab12cd34");
+
+    const calls = fetchMock.mock.calls as unknown as [RequestInfo | URL, RequestInit | undefined][];
+    expect(calls.map(([url]) => String(url))).toEqual([
+      "/api/workstation/strategy/builder/definitions/weekly-dip/research/sweeps",
+      "/api/workstation/strategy/builder/definitions/weekly-dip/research/sweeps/20261224090000000-ab12cd34"
+    ]);
+    expect(calls.every(([, init]) => (init?.method ?? "GET") === "GET")).toBe(true);
+  });
+
+  it("rejects with the 404 when a definition has no kept sweeps in the scope", async () => {
+    vi.stubGlobal("fetch", respond(404, { error: "The strategy definition was not found." }));
+
+    await expect(getStrategyBuilderSweepExperiments("never-saved")).rejects.toMatchObject({ status: 404 });
+    await expect(getStrategyBuilderSweepExperiment("weekly-dip", "20261224090000000-ab12cd34")).rejects.toBeInstanceOf(ApiError);
   });
 
   it("runs the research uncounted when the saved definition is gone, instead of refusing it", async () => {

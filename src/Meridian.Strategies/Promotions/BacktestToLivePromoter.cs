@@ -157,4 +157,12 @@ public sealed record StrategyPromotionRecord(
     /// <summary>Ids of <see cref="Disclosures"/> the approver acknowledged; null when none was asked for.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string[]? AcknowledgedDisclosures { get; init; }
+
+    /// <summary>
+    /// How the strategy behaved in the research it was promoted on, recorded at approval so the
+    /// promoted run can be read against it. Null on earlier records and when no retained result
+    /// could be read. Descriptive only: no gate reads it.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ExpectedBehaviourEnvelope? ExpectedBehaviour { get; init; }
 }

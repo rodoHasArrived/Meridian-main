@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using Meridian.Contracts.Workstation;
 using Meridian.Execution.Models;
+using Meridian.Execution.PreTradeRisk;
 using Meridian.Execution.Services;
 
 namespace Meridian.Strategies.Services;
@@ -22,7 +23,11 @@ public sealed record AggregatedPosition(
     decimal ShortQuantity,
     decimal WeightedAverageCost,
     decimal TotalUnrealisedPnl,
-    IReadOnlyList<RunPositionContribution> Contributions);
+    IReadOnlyList<RunPositionContribution> Contributions) : IExposurePosition
+{
+    /// <summary>The pre-trade exposure snapshot reads the same contributions.</summary>
+    IReadOnlyList<IExposurePositionContribution> IExposurePosition.Contributions => Contributions;
+}
 
 /// <summary>Contribution of one strategy run to an aggregated position.</summary>
 /// <param name="RunId">Strategy run identifier.</param>
@@ -48,6 +53,7 @@ public sealed record RunPositionContribution(
     decimal UnrealisedPnl,
     decimal ContractMultiplier = 1m,
     Meridian.Execution.Sdk.PositionPriceQuotation MarkQuotation = Meridian.Execution.Sdk.PositionPriceQuotation.PerUnit)
+    : IExposurePositionContribution
 {
     /// <summary>Currency of the retained cost basis, when the source supplies it.</summary>
     [JsonIgnore]

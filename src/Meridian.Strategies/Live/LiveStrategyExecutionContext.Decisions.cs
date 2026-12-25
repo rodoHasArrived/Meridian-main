@@ -9,8 +9,21 @@ using Meridian.Execution.Sdk;
 
 namespace Meridian.Strategies.Live;
 
-public sealed partial class LiveStrategyExecutionContext
+/// <summary>
+/// Lets a strategy that sizes its own orders record how it sized one. Implemented by the live
+/// execution context only; a backtest context does not retain it.
+/// </summary>
+internal interface IOrderSizingExplanationSink
 {
+    /// <summary>Retains <paramref name="explanation"/> for <paramref name="orderId"/>, if that order is still queued.</summary>
+    void RecordSizingExplanation(Guid orderId, OrderSizingExplanation explanation);
+}
+
+public sealed partial class LiveStrategyExecutionContext : IOrderSizingExplanationSink
+{
+    // Guarded by _orderLock, like the decisions: evidence for orders still queued for submission.
+    private readonly Dictionary<Guid, OrderSizingExplanation> _orderSizing = [];
+
     // All guarded by _orderLock. The decision itself is built only when a call places an order,
     // so a market event that places none costs no hashing.
     private readonly Dictionary<Guid, StrategyDecision> _orderDecisions = [];
@@ -61,6 +74,27 @@ public sealed partial class LiveStrategyExecutionContext
         lock (_orderLock)
         {
             return _orderDecisions.Remove(orderId, out var decision) ? decision : null;
+        }
+    }
+
+    /// <inheritdoc/>
+    void IOrderSizingExplanationSink.RecordSizingExplanation(Guid orderId, OrderSizingExplanation explanation)
+    {
+        ArgumentNullException.ThrowIfNull(explanation);
+        lock (_orderLock)
+        {
+            // An order already drained for submission, or never queued, retains nothing.
+            if (_pendingOrders.Exists(order => order.OrderId == orderId))
+                _orderSizing[orderId] = explanation;
+        }
+    }
+
+    /// <summary>Returns, once, how the strategy sized <paramref name="orderId"/>, or null when it did not say.</summary>
+    internal OrderSizingExplanation? TakeSizingExplanation(Guid orderId)
+    {
+        lock (_orderLock)
+        {
+            return _orderSizing.Remove(orderId, out var explanation) ? explanation : null;
         }
     }
 

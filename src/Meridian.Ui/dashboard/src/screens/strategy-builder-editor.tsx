@@ -3,9 +3,17 @@
 import { useState, type ReactNode } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { InstrumentReferenceCard, InstrumentSymbolField } from "@/screens/strategy-builder-instruments";
-import { BALANCE_LEGS_HINT, SECURITY_MASTER_UNAVAILABLE_DETAIL, SECURITY_MASTER_UNAVAILABLE_TITLE } from "@/screens/strategy-builder-screen.copy";
+import {
+  BALANCE_LEGS_HINT,
+  EXPRESSION_SEMANTICS_ALIGNED_DETAIL,
+  EXPRESSION_SEMANTICS_LEGACY_DETAIL,
+  EXPRESSION_SEMANTICS_UPGRADE_HINT,
+  SECURITY_MASTER_UNAVAILABLE_DETAIL,
+  SECURITY_MASTER_UNAVAILABLE_TITLE
+} from "@/screens/strategy-builder-screen.copy";
 import { pluralizeCount } from "@/lib/format";
 import {
   CheckboxField,
@@ -34,13 +42,15 @@ import {
   createRebalanceTarget,
   createRule,
   createSeries,
+  expressionSemanticsOf,
   fieldDomId,
   LEG_SIDES,
   moveDefinitionItem,
   ORDER_TYPES,
   removeDefinitionItem,
   type BuilderSectionId,
-  type SectionDiagnosticCount
+  type SectionDiagnosticCount,
+  upgradeExpressionSemantics
 } from "@/screens/strategy-builder-screen.view-model";
 
 const ORDER_TYPE_OPTIONS = ORDER_TYPES.map((value) => ({ value, label: value }));
@@ -106,6 +116,36 @@ function OrderFields({ path, title, context }: { path: string; title: string; co
   );
 }
 
+/**
+ * The expression semantics version, read-only. A builder-v1 definition can be upgraded; the
+ * upgrade is an edit like any other, so the next save writes it as a new revision.
+ */
+function ExpressionSemanticsField() {
+  const { definition, editStructure } = useBuilderEditor();
+  const semantics = expressionSemanticsOf(definition);
+  const legacy = semantics === "builder-v1";
+  const detailId = `${fieldDomId("expressionSemantics")}-detail`;
+  return (
+    <div className="min-w-0 space-y-2 rounded-[var(--radius-card)] border border-border/70 p-3" id={fieldDomId("expressionSemantics")}
+      role="group" aria-label="Expression semantics" aria-describedby={detailId}>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs font-semibold text-muted-foreground">Expression semantics</span>
+        <Badge variant={legacy ? "warning" : "success"} data-testid="strategy-builder-expression-semantics">{semantics}</Badge>
+        {legacy ? (
+          <Button type="button" size="sm" variant="outline" onClick={() => editStructure(upgradeExpressionSemantics)}>
+            Upgrade to aligned-v2
+          </Button>
+        ) : null}
+      </div>
+      <p id={detailId} className="text-xs text-muted-foreground">
+        {legacy ? EXPRESSION_SEMANTICS_LEGACY_DETAIL : EXPRESSION_SEMANTICS_ALIGNED_DETAIL}
+      </p>
+      {legacy ? <p className="text-xs text-muted-foreground">{EXPRESSION_SEMANTICS_UPGRADE_HINT}</p> : null}
+      <FieldDiagnostics path="expressionSemantics" />
+    </div>
+  );
+}
+
 function BasicsSection({ counts }: SectionProps) {
   return (
     <Section id="basics" counts={counts} description="What the strategy is called and the limits that apply to the whole definition.">
@@ -114,6 +154,7 @@ function BasicsSection({ counts }: SectionProps) {
         <TextField path="version" label="Version" />
       </div>
       <TextField path="description" label="Description" />
+      <ExpressionSemanticsField />
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <NumberField path="maxOpenTrades" label="Max open trades" integer min={0} hint="How many rule trades may be open at once." />
         <div className="self-end pb-2">

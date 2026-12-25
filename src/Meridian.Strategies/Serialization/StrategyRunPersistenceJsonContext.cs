@@ -16,6 +16,7 @@ namespace Meridian.Strategies.Serialization;
     UseStringEnumConverter = true)]
 [JsonSerializable(typeof(StrategyRunEntry))]
 [JsonSerializable(typeof(BacktestResult))]
+[JsonSerializable(typeof(BenchmarkRelativeMetrics))]
 [JsonSerializable(typeof(ExecutionRealismDescriptor))]
 [JsonSerializable(typeof(TradeCashFlow))]
 [JsonSerializable(typeof(MarginInterestCashFlow))]

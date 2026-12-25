@@ -75,6 +75,34 @@ public sealed partial class ExecutionWriteEndpointsTests
     }
 
     [Fact]
+    public async Task PromotionEvaluate_WritesModesAsNames()
+    {
+        await using var app = await CreateAppAsync(
+            services => RegisterPromotionServices(services), UserPermission.ViewStrategies, currentUser: "ops-reader");
+
+        var response = await app.GetTestClient().GetAsync("/api/promotion/evaluate/run-backtest-01");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var root = document.RootElement;
+        root.GetProperty("sourceMode").ValueKind.Should().Be(JsonValueKind.String,
+            "the browser compares the promotion modes as text and an ordinal broke its cooling-off and live-gate checks");
+        root.GetProperty("sourceMode").GetString().Should().Be("Backtest");
+        root.GetProperty("targetMode").GetString().Should().Be("Paper");
+    }
+
+    [Fact]
+    public void PromotionEvaluationResult_StillReadsTheOrdinalModesOlderHostsWrote()
+    {
+        var result = JsonSerializer.Deserialize<PromotionEvaluationResult>(
+            """{"runId":"run-1","sourceMode":1,"targetMode":2,"isEligible":false,"sharpeRatio":0,"maxDrawdownPercent":0,"totalReturn":0,"reason":"x"}""",
+            new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+
+        result!.SourceMode.Should().Be(RunType.Paper);
+        result.TargetMode.Should().Be(RunType.Live);
+    }
+
+    [Fact]
     public async Task PromotionReadiness_WithoutStrategyReadPermission_IsForbidden()
     {
         await using var app = await CreateAppAsync(

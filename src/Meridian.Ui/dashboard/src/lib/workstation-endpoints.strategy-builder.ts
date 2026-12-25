@@ -33,6 +33,8 @@ export const STRATEGY_BUILDER_API_ENDPOINTS = {
   trials: UI_API_ROUTES.WorkstationStrategyBuilderTrials,
   trialBacktest: UI_API_ROUTES.WorkstationStrategyBuilderTrialBacktest,
   trialSweep: UI_API_ROUTES.WorkstationStrategyBuilderTrialSweep,
+  sweepExperiments: UI_API_ROUTES.WorkstationStrategyBuilderSweepExperiments,
+  sweepExperimentById: UI_API_ROUTES.WorkstationStrategyBuilderSweepExperimentById,
   discoveryScreen: UI_API_ROUTES.WorkstationStrategyBuilderDiscoveryScreen,
   discoveryCompare: UI_API_ROUTES.WorkstationStrategyBuilderDiscoveryCompare,
   discoverySourceStability: UI_API_ROUTES.WorkstationStrategyBuilderDiscoverySourceStability,
@@ -82,6 +84,13 @@ export function strategyBuilderTrialsEndpoint(definitionId: string, action?: "ba
     ? STRATEGY_BUILDER_API_ENDPOINTS.trialBacktest
     : action === "sweep" ? STRATEGY_BUILDER_API_ENDPOINTS.trialSweep : STRATEGY_BUILDER_API_ENDPOINTS.trials;
   return template.replace("{definitionId}", pathSegment(definitionId, "definitionId"));
+}
+
+/** The sweeps kept for a saved definition, or one of them with every cell. */
+export function strategyBuilderSweepExperimentsEndpoint(definitionId: string, experimentId?: string): string {
+  const template = experimentId === undefined ? STRATEGY_BUILDER_API_ENDPOINTS.sweepExperiments : STRATEGY_BUILDER_API_ENDPOINTS.sweepExperimentById;
+  const path = template.replace("{definitionId}", pathSegment(definitionId, "definitionId"));
+  return experimentId === undefined ? path : path.replace("{experimentId}", pathSegment(experimentId, "experimentId"));
 }
 
 /** The imported dividend history of one symbol. */

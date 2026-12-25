@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using Meridian.Backtesting.Engine;
 using Meridian.Backtesting.Sdk;
+using Meridian.Strategies.Services;
 
 namespace Meridian.Backtesting;
 
@@ -33,6 +34,13 @@ public sealed class BatchBacktestRun
 
     /// <summary>Error message if the run failed, null otherwise.</summary>
     public string? ErrorMessage { get; init; }
+
+    /// <summary>
+    /// The decisions the run's strategy recorded, bounded and marked when truncated. A sweep run
+    /// has no run id, so its trace travels on the result rather than in the decision-trace store.
+    /// Null when the strategy records no decisions or the run never built its strategy.
+    /// </summary>
+    public StrategyDecisionTraceSnapshot? DecisionTrace { get; init; }
 }
 
 /// <summary>
@@ -192,6 +200,7 @@ public sealed class BatchBacktestService : IBatchBacktestService
             var label = string.Create(CultureInfo.InvariantCulture, $"run-{index + 1}");
             BacktestResult? result = null;
             string? errorMessage = null;
+            IBacktestStrategy? strategy = null;
 
             try
             {
@@ -228,7 +237,7 @@ public sealed class BatchBacktestService : IBatchBacktestService
                                     LedgerJournalScopeId = ChildJournalScope(request.BaseRequest.LedgerJournalScopeId, "batch", index)
                                 };
                                 var engine = _engineFactory(runRequest);
-                                var strategy = request.StrategyFactory(paramSet);
+                                strategy = request.StrategyFactory(paramSet);
                                 return _runExecutor is null
                                     ? engine.RunAsync(runRequest, strategy, progress: null, studyInputs, ct)
                                     : _runExecutor(engine, runRequest, strategy, ct);
@@ -263,7 +272,9 @@ public sealed class BatchBacktestService : IBatchBacktestService
                 Parameters = paramSet,
                 Result = result,
                 DurationMs = runSw.ElapsedMilliseconds,
-                ErrorMessage = errorMessage
+                ErrorMessage = errorMessage,
+                // A failed run keeps the decisions it took before failing.
+                DecisionTrace = StrategyDecisionTraceSnapshot.Capture(strategy)
             };
             progressCoordinator.ReportCompleted(label);
         }

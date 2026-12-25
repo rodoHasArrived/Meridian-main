@@ -2,6 +2,7 @@ import type { ApprovePromotionRequest, RejectPromotionRequest } from "@/lib/api"
 import type { StrategyRunBudget } from "@/lib/api/promotion.contracts";
 import type { PromotionEvaluationResult } from "@/types";
 import { formatDecimal, formatPercent } from "@/lib/format";
+import { isLivePromotionMode } from "@/lib/promotion-mode";
 
 /** Pure promotion form normalization and keyed evidence checks; command transport stays in the view model. */
 export type PromotionGateField =
@@ -317,9 +318,8 @@ function containsPromotionEvidenceReferenceToken(referenceValue: string, token: 
     .some((segment) => segment.toLowerCase() === token.toLowerCase());
 }
 
-export function isLivePromotionTarget(evaluation: PromotionEvaluationResult | null): boolean {
-  return typeof evaluation?.targetMode === "string" &&
-    evaluation.targetMode.trim().toLowerCase() === "live";
+export function isLivePromotionTarget(evaluation: PromotionEvaluationResult | null | undefined): boolean {
+  return isLivePromotionMode(evaluation?.targetMode);
 }
 
 export interface PromotionApprovalChecklistItem {

@@ -332,3 +332,106 @@ describe("useHostedDesigner submitted proof scope", () => {
     expect(hook.result.current.hosted.run).toBeNull();
   });
 });
+
+describe("useHostedDesigner authored cost assumptions and risk limits", () => {
+  function mountStateful(initial = design()) {
+    const hook = renderHook(() => {
+      const [document, setDocument] = useState(initial);
+      return { document, hosted: useHostedDesigner(document, setDocument, accountA) };
+    });
+    act(() => {
+      hook.result.current.hosted.setFrom("2024-01-02");
+      hook.result.current.hosted.setTo("2024-01-05");
+      hook.result.current.hosted.setCriteria("Retain the result");
+      hook.result.current.hosted.setVaultReference("evidence://evidence-vault/ev-0123456789abcdef01234567");
+    });
+    return hook;
+  }
+
+  it("shows the chosen preset as the default and authors nothing until asked", async () => {
+    const hook = mountStateful();
+    await waitFor(() => expect(hook.result.current.hosted.costPresets).not.toBeNull());
+    act(() => hook.result.current.hosted.setCostPresetId("high-friction"));
+
+    expect(hook.result.current.hosted.authoredCostForm).toBeNull();
+    expect(hook.result.current.hosted.defaultCosts.slippageBasisPoints).toBe(25);
+    expect(hook.result.current.document.costAssumptions).toBeUndefined();
+    expect(hook.result.current.hosted.authoredRiskForm).toEqual({ maxPositionNotional: "", maxGrossExposure: "", maxDailyLoss: "" });
+  });
+
+  it("seeds authored costs from the preset, edits them, and runs without a preset", async () => {
+    vi.mocked(saveStrategyDesignerDraft).mockImplementation(async ({ document }) => ({
+      document: { ...document, revision: "revision-2" },
+      summary: { ...document, cellCount: 2, transitionCount: 0, validationSummary: "Valid" },
+      validation, trace: []
+    }));
+    vi.mocked(runStrategyDesignerBacktest).mockResolvedValue(outcome());
+    const hook = mountStateful();
+    await waitFor(() => expect(hook.result.current.hosted.costPresets).not.toBeNull());
+    act(() => hook.result.current.hosted.setCostPresetId("high-friction"));
+
+    act(() => hook.result.current.hosted.setAuthoredCosts(true));
+    expect(hook.result.current.document.costAssumptions?.slippageBasisPoints).toBe(25);
+    expect(hook.result.current.hosted.costPresetId).toBe("");
+    act(() => hook.result.current.hosted.editCost("slippageBasisPoints", "40"));
+    act(() => hook.result.current.hosted.editRiskLimit("maxDailyLoss", "500"));
+    expect(hook.result.current.document.dirty).toBe(true);
+    expect(hook.result.current.hosted.blocker).toBe("Save the current design before running.");
+
+    await act(async () => hook.result.current.hosted.save());
+    await waitFor(() => expect(hook.result.current.document.revision).toBe("revision-2"));
+    expect(saveStrategyDesignerDraft).toHaveBeenCalledWith(expect.objectContaining({
+      document: expect.objectContaining({
+        costAssumptions: expect.objectContaining({ slippageBasisPoints: 40, commissionKind: "PerShare" }),
+        riskLimits: { maxDailyLoss: 500 }
+      })
+    }));
+    await act(async () => { hook.result.current.hosted.runBacktest(); });
+
+    expect(runStrategyDesignerBacktest).toHaveBeenLastCalledWith(expect.objectContaining({
+      costPresetId: null,
+      document: expect.objectContaining({ costAssumptions: expect.objectContaining({ slippageBasisPoints: 40 }) })
+    }));
+  });
+
+  it("keeps half-typed decimals and refuses to save or run invalid values", async () => {
+    const hook = mountStateful();
+    act(() => hook.result.current.hosted.setAuthoredCosts(true));
+
+    act(() => hook.result.current.hosted.editCost("commissionRate", "0."));
+    expect(hook.result.current.hosted.authoredCostForm?.commissionRate).toBe("0.");
+    act(() => hook.result.current.hosted.editCost("commissionRate", "0.01"));
+    expect(hook.result.current.document.costAssumptions?.commissionRate).toBe(0.01);
+
+    act(() => hook.result.current.hosted.editCost("slippageBasisPoints", "-1"));
+    act(() => hook.result.current.hosted.editRiskLimit("maxPositionNotional", "0"));
+    expect(hook.result.current.hosted.authoredProblems).toEqual([
+      "Slippage cannot be negative.",
+      "Max position notional must be greater than zero. Leave it blank for no limit."
+    ]);
+    expect(hook.result.current.document.costAssumptions?.slippageBasisPoints).toBe(5);
+    expect(hook.result.current.document.riskLimits ?? null).toBeNull();
+    expect(hook.result.current.hosted.blocker).toBe("Fix the authored cost and risk limit fields.");
+
+    act(() => hook.result.current.hosted.save());
+    expect(saveStrategyDesignerDraft).not.toHaveBeenCalled();
+    expect(hook.result.current.hosted.error).toContain("Slippage cannot be negative.");
+  });
+
+  it("drops authored costs and limits back to the defaults", () => {
+    const hook = mountStateful({
+      ...design(),
+      costAssumptions: { ...presetSettings, slippageBasisPoints: 40 },
+      riskLimits: { maxGrossExposure: 10_000 }
+    });
+    expect(hook.result.current.hosted.authoredCostForm?.slippageBasisPoints).toBe("40");
+    expect(hook.result.current.hosted.authoredRiskForm.maxGrossExposure).toBe("10000");
+
+    act(() => hook.result.current.hosted.setAuthoredCosts(false));
+    act(() => hook.result.current.hosted.editRiskLimit("maxGrossExposure", ""));
+
+    expect(hook.result.current.document.costAssumptions).toBeNull();
+    expect(hook.result.current.document.riskLimits).toBeNull();
+    expect(hook.result.current.hosted.authoredProblems).toEqual([]);
+  });
+});

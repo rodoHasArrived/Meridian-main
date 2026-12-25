@@ -11,7 +11,7 @@ namespace Meridian.Ui.Shared.Endpoints;
 
 /// <summary>
 /// Strategy builder research endpoints: the thesis behind a saved definition, research retained
-/// for a revision, re-runs of it, and the readiness review. They record research and grant no
+/// for a revision, re-runs of it, the readiness review, and the parameter sweeps kept for it. They record research and grant no
 /// authority to trade.
 /// </summary>
 public static partial class WorkstationEndpoints
@@ -210,6 +210,40 @@ public static partial class WorkstationEndpoints
         .Produces<StrategyBuilderSweepResponse>(200)
         .Produces<StrategyBuilderSweepResponse>(400)
         .Produces(403)
+        .Produces(404)
+        .Produces(501);
+
+        group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationStrategyBuilderSweepExperiments), async (string definitionId, HttpContext context) =>
+        {
+            if (context.RequestServices.GetService<StrategyBuilderTrialService>() is not { RetainsExperiments: true } service)
+                return StrategyBuilderUnavailable(jsonOptions);
+
+            var scope = ResolveStrategyRunReadScope(context);
+            var list = await service.ListExperimentsAsync(scope.TenantId!, scope.CompanyId!, definitionId, context.RequestAborted).ConfigureAwait(false);
+            return list is null
+                ? StrategyBuilderProblem(StatusCodes.Status404NotFound, "The strategy definition was not found.")
+                : Results.Json(list, StrategyBuilderJsonContext.Default.StrategyBuilderSweepExperimentList);
+        })
+        .WithName("GetStrategyBuilderSweepExperiments").RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
+        .RequireWorkstationTenantCompanyScope()
+        .Produces<StrategyBuilderSweepExperimentList>(200)
+        .Produces(404)
+        .Produces(501);
+
+        group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationStrategyBuilderSweepExperimentById), async (string definitionId, string experimentId, HttpContext context) =>
+        {
+            if (context.RequestServices.GetService<StrategyBuilderTrialService>() is not { RetainsExperiments: true } service)
+                return StrategyBuilderUnavailable(jsonOptions);
+
+            var scope = ResolveStrategyRunReadScope(context);
+            var experiment = await service.GetExperimentAsync(scope.TenantId!, scope.CompanyId!, definitionId, experimentId, context.RequestAborted).ConfigureAwait(false);
+            return experiment is null
+                ? StrategyBuilderProblem(StatusCodes.Status404NotFound, "The sweep experiment was not found.")
+                : Results.Json(experiment, StrategyBuilderJsonContext.Default.StrategyBuilderSweepExperiment);
+        })
+        .WithName("GetStrategyBuilderSweepExperiment").RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
+        .RequireWorkstationTenantCompanyScope()
+        .Produces<StrategyBuilderSweepExperiment>(200)
         .Produces(404)
         .Produces(501);
     }

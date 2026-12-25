@@ -16,6 +16,9 @@ public sealed partial class OrderManagementSystem
     {
         using var operation = EnterOperation();
 
+        if (RefuseNettedModification(orderId) is { } nettedRefusal)
+            return nettedRefusal;
+
         if (_portfolioState is PaperTradingPortfolio { UsesCanonicalAccounting: true })
             return new OrderResult
             {
@@ -119,9 +122,13 @@ public sealed partial class OrderManagementSystem
 
         ExecutionReport report;
         PendingOrderAmendment? amendment = null;
+        Meridian.Contracts.DataQuality.ProviderDisagreementLookup? providerDispute = null;
         try
         {
-            await RecordJournalOperationAsync(state, "ReplaceIntent", ct, modification).ConfigureAwait(false);
+            // Display-first, as for a new order's Dispatch: the disagreement in force at the
+            // replacement send is recorded and never consulted by admission or routing.
+            providerDispute = CaptureProviderDispute(state.Symbol, "Replace");
+            await RecordJournalOperationAsync(state, "ReplaceIntent", ct, modification, providerDispute: providerDispute).ConfigureAwait(false);
             amendment = await BeginOrderAmendmentAsync(orderId, state, modification, ct).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
             if (RequiresRiskRevalidation(state, modification))
@@ -244,7 +251,7 @@ public sealed partial class OrderManagementSystem
                     state: resolvedState,
                     report: report,
                     message: confirmed ? null : "Broker kept the original order terms.",
-                    metadata: BuildOrderModificationAuditMetadata(modification, resolvedState, report, amendmentWarnings),
+                    metadata: WithProviderDispute(BuildOrderModificationAuditMetadata(modification, resolvedState, report, amendmentWarnings), providerDispute?.Evidence),
                     ct: CancellationToken.None).ConfigureAwait(false);
                 return new OrderResult
                 {
@@ -293,7 +300,8 @@ public sealed partial class OrderManagementSystem
                 state: observedState,
                 report: report,
                 message: report.RejectReason ?? "Modify request rejected",
-                metadata: BuildOrderModificationAuditMetadata(modification, state, report, amendmentWarnings),
+                // The replacement was sent, so the dispute recorded on its ReplaceIntent applies here too.
+                metadata: WithProviderDispute(BuildOrderModificationAuditMetadata(modification, state, report, amendmentWarnings), providerDispute?.Evidence),
                 ct: ct).ConfigureAwait(false);
 
             return new OrderResult
@@ -321,7 +329,7 @@ public sealed partial class OrderManagementSystem
             state: updated,
             report: report,
             message: report.RejectReason,
-            metadata: BuildOrderModificationAuditMetadata(modification, updated, report, amendmentWarnings),
+            metadata: WithProviderDispute(BuildOrderModificationAuditMetadata(modification, updated, report, amendmentWarnings), providerDispute?.Evidence),
             ct: ct).ConfigureAwait(false);
 
         // Warnings raised while approving the amendment describe the exposure the caller

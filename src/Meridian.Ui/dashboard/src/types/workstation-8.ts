@@ -1,4 +1,5 @@
 import type { BiasDisclosure } from "./workstation-6";
+import type { CostAndFillSettings } from "./cost-and-fill-presets";
 import type {
   CorporateAction,
   InstrumentPassportEconomicDefinition,
@@ -284,6 +285,17 @@ export interface StrategyDesignDocument {
   createdAt: string;
   updatedAt: string;
   revision?: string | null;
+  /** Authored cost and fill settings; absent means the run uses a cost and fill preset. */
+  costAssumptions?: CostAndFillSettings | null;
+  /** Authored risk limits in USD; absent or a null limit means no limit. */
+  riskLimits?: StrategyDesignRiskLimits | null;
+}
+
+/** Risk limits a design authors for its own run. Limits refuse entries; exits are always allowed. */
+export interface StrategyDesignRiskLimits {
+  maxPositionNotional?: number | null;
+  maxGrossExposure?: number | null;
+  maxDailyLoss?: number | null;
 }
 
 export interface StrategyDesignCell {

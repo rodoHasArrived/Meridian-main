@@ -17,11 +17,23 @@ namespace Meridian.DataIntegration.Monitoring.DataQuality;
 /// to one interval. The files are evidence only; a failed write is logged and retried, and never
 /// affects market data. They are named <c>.ndjson</c> and kept under an internal directory because
 /// several scanners treat every <c>.jsonl</c> file below the data root as market data.
+/// <para>
+/// It also keeps the price differences received in the last <see cref="RecentWindow"/> in memory, each
+/// with the time this host received it, so the order path can ask whether a symbol was in dispute when an
+/// order was sent (<see cref="ProviderDisagreementMonitor"/>). That memory is not saved and starts empty
+/// after a restart.
+/// </para>
 /// </remarks>
 public sealed class ProviderDiscrepancyHistory : IAsyncDisposable
 {
     /// <summary>Most rows returned by one read; the count always covers every matching row.</summary>
     public const int MaxRows = 250;
+
+    /// <summary>How long a received price difference stays in memory for <see cref="GetRecent"/>.</summary>
+    public static readonly TimeSpan RecentWindow = TimeSpan.FromSeconds(60);
+
+    /// <summary>Most price differences kept in memory per symbol; the oldest go first.</summary>
+    internal const int MaxRecentPerSymbol = 512;
 
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
     private static readonly ILogger Log = LoggingSetup.ForContext<ProviderDiscrepancyHistory>();
@@ -32,6 +44,8 @@ public sealed class ProviderDiscrepancyHistory : IAsyncDisposable
     private readonly CancellationTokenSource _stop = new();
     private readonly Task _loop;
     private Dictionary<Key, SourceAgreementSavedDifference> _pending = [];
+    // Guarded by _pendingLock: price differences received in the last RecentWindow, oldest first.
+    private readonly Dictionary<string, Queue<RecentProviderDifference>> _recent = new(StringComparer.Ordinal);
     private readonly int _daysKept;
     private readonly TimeProvider _time;
     private DateOnly _cleanedOn;
@@ -47,7 +61,10 @@ public sealed class ProviderDiscrepancyHistory : IAsyncDisposable
         _loop = WriteLoopAsync(writeInterval ?? TimeSpan.FromMinutes(1), _time);
     }
 
-    /// <summary>Adds a difference to the current interval. Does no file work.</summary>
+    /// <summary>The clock receipt times in <see cref="GetRecent"/> are read from.</summary>
+    internal TimeProvider Clock => _time;
+
+    /// <summary>Adds a difference to the current interval and to the in-memory window. Does no file work.</summary>
     public void Record(ProviderDiscrepancy discrepancy)
     {
         ArgumentNullException.ThrowIfNull(discrepancy);
@@ -55,9 +72,28 @@ public sealed class ProviderDiscrepancyHistory : IAsyncDisposable
             return;
 
         var row = ToRow(discrepancy);
+        var receivedAt = _time.GetUtcNow();
         lock (_pendingLock)
         {
             Merge(_pending, row);
+            Remember(row, discrepancy.Timestamp, receivedAt);
+        }
+    }
+
+    /// <summary>
+    /// Price, bid and ask differences for one symbol that this host received between <paramref name="from"/>
+    /// and <paramref name="to"/> (inclusive, on <see cref="Clock"/>), oldest first. Only the last
+    /// <see cref="RecentWindow"/> is kept, and informational differences never are. Reads memory only.
+    /// </summary>
+    internal IReadOnlyList<RecentProviderDifference> GetRecent(string symbol, DateTimeOffset from, DateTimeOffset to)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(symbol);
+        var wanted = symbol.Trim().ToUpperInvariant();
+        lock (_pendingLock)
+        {
+            return _recent.TryGetValue(wanted, out var queue)
+                ? queue.Where(item => item.ReceivedAt >= from && item.ReceivedAt <= to).ToArray()
+                : [];
         }
     }
 
@@ -71,6 +107,7 @@ public sealed class ProviderDiscrepancyHistory : IAsyncDisposable
             Dictionary<Key, SourceAgreementSavedDifference> batch;
             lock (_pendingLock)
             {
+                ForgetOldRecent(_time.GetUtcNow());
                 if (_pending.Count == 0)
                     return;
                 batch = _pending;
@@ -249,6 +286,30 @@ public sealed class ProviderDiscrepancyHistory : IAsyncDisposable
         }
     }
 
+    private void Remember(SourceAgreementSavedDifference row, DateTimeOffset observedAt, DateTimeOffset receivedAt)
+    {
+        if (row.Informational || row.RelativeDifferencePercent is not { } difference || row.Field is not ("Price" or "BidPrice" or "AskPrice"))
+            return;
+
+        if (!_recent.TryGetValue(row.Symbol, out var queue))
+            _recent[row.Symbol] = queue = new Queue<RecentProviderDifference>();
+        queue.Enqueue(new RecentProviderDifference(row.Field, row.Provider1, row.Provider2, difference, observedAt.ToUniversalTime(), receivedAt));
+        while (queue.Count > MaxRecentPerSymbol || queue.Peek().ReceivedAt < receivedAt - RecentWindow)
+            queue.Dequeue();
+    }
+
+    /// <summary>Drops what fell out of the window for symbols that have gone quiet. Called under the lock.</summary>
+    private void ForgetOldRecent(DateTimeOffset now)
+    {
+        foreach (var (symbol, queue) in _recent.ToArray())
+        {
+            while (queue.Count > 0 && queue.Peek().ReceivedAt < now - RecentWindow)
+                queue.Dequeue();
+            if (queue.Count == 0)
+                _recent.Remove(symbol);
+        }
+    }
+
     private static void Merge(Dictionary<Key, SourceAgreementSavedDifference> rows, SourceAgreementSavedDifference next)
     {
         var key = new Key(next.Symbol, next.Field, next.Provider1, next.Provider2, next.Informational, UtcDate(next.LastAt));
@@ -303,6 +364,16 @@ public sealed class ProviderDiscrepancyHistory : IAsyncDisposable
     private readonly record struct Key(
         string Symbol, string Field, string Provider1, string Provider2, bool Informational, DateOnly UtcDate);
 }
+
+/// <summary>One price difference held in memory for the order path.</summary>
+/// <param name="Field">Price, BidPrice or AskPrice.</param>
+/// <param name="Provider1">First provider, in ordinal order.</param>
+/// <param name="Provider2">Second provider, in ordinal order.</param>
+/// <param name="RelativeDifferencePercent">Absolute difference over the larger value, in percent.</param>
+/// <param name="ObservedAt">The compared observation's time on the provider's clock; evidence only.</param>
+/// <param name="ReceivedAt">When this host received the difference, on <see cref="ProviderDiscrepancyHistory.Clock"/>.</param>
+internal readonly record struct RecentProviderDifference(
+    string Field, string Provider1, string Provider2, decimal RelativeDifferencePercent, DateTimeOffset ObservedAt, DateTimeOffset ReceivedAt);
 
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,

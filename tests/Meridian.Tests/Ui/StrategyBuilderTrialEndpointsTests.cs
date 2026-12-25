@@ -153,6 +153,75 @@ public sealed class StrategyBuilderTrialEndpointsTests : IDisposable
             .DistinctTrials.Should().Be(1);
     }
 
+    [Fact]
+    public async Task CountedSweep_IsKept_AndCanBeListedAndReopenedByAViewer()
+    {
+        var window = await PairWindowAsync();
+        var definition = StrategyDefinitionExamples.PreferredPairRotation();
+        StrategyBuilderSavedDefinition saved;
+        StrategyBuilderSweepResponse first, second;
+        var entry = definition.Parameters["entry_z"];
+        await using (var manager = await CreateAppAsync(UserPermission.ManageStrategies))
+        {
+            saved = await SaveAsync(manager.GetTestClient(), definition);
+            first = await SweepAsync(manager.GetTestClient(), saved.DefinitionId, definition, window, entry, entry + 1d);
+            second = await SweepAsync(manager.GetTestClient(), saved.DefinitionId, definition, window, entry + 2d);
+        }
+
+        await using var app = await CreateAppAsync(UserPermission.ViewStrategies);
+        var client = app.GetTestClient();
+        var list = await client.GetFromJsonAsync<StrategyBuilderSweepExperimentList>($"{Base}/definitions/{saved.DefinitionId}/research/sweeps", Json);
+        var reopened = await client.GetFromJsonAsync<StrategyBuilderSweepExperiment>(
+            $"{Base}/definitions/{saved.DefinitionId}/research/sweeps/{first.ExperimentId}", Json);
+
+        first.ExperimentId.Should().NotBeNullOrWhiteSpace();
+        list!.DefinitionId.Should().Be(saved.DefinitionId);
+        list.Unreadable.Should().Be(0);
+        list.Experiments.Select(experiment => experiment.ExperimentId).Should().BeEquivalentTo([first.ExperimentId, second.ExperimentId]);
+        reopened!.ExperimentId.Should().Be(first.ExperimentId);
+        reopened.Objective.Should().Be(StrategyBuilderObjective.ClosedTradePnl);
+        reopened.Runs.Select(run => run.Parameters["entry_z"]).Should().Equal(entry, entry + 1d);
+        reopened.Runs.Select(run => run.Objective).Should().Equal(first.Runs!.Select(run => run.Objective));
+        reopened.Selection!.Trials.Should().Be(first.Selection!.Trials);
+        reopened.DatasetIdentity.Should().Be(StrategyBuilderSweepExperiment.UnpinnedDataset);
+        reopened.Trials.CombinationsCounted.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task KeptSweeps_AreNotFound_ForAnUnknownSweepAnUnsavedDefinitionOrAnotherTenant()
+    {
+        var window = await PairWindowAsync();
+        var definition = StrategyDefinitionExamples.PreferredPairRotation();
+        StrategyBuilderSavedDefinition saved;
+        StrategyBuilderSweepResponse sweep;
+        await using (var owner = await CreateAppAsync(UserPermission.ManageStrategies))
+        {
+            saved = await SaveAsync(owner.GetTestClient(), definition);
+            sweep = await SweepAsync(owner.GetTestClient(), saved.DefinitionId, definition, window, definition.Parameters["entry_z"]);
+            (await owner.GetTestClient().GetAsync($"{Base}/definitions/{saved.DefinitionId}/research/sweeps/20260101000000000-deadbeef"))
+                .StatusCode.Should().Be(HttpStatusCode.NotFound);
+            (await owner.GetTestClient().GetAsync($"{Base}/definitions/{saved.DefinitionId}/research/sweeps/not-an-id"))
+                .StatusCode.Should().Be(HttpStatusCode.NotFound);
+            (await owner.GetTestClient().GetAsync($"{Base}/definitions/never-saved/research/sweeps")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        }
+
+        await using var other = await CreateAppAsync(UserPermission.ManageStrategies, tenant: "another-tenant");
+        (await other.GetTestClient().GetAsync($"{Base}/definitions/{saved.DefinitionId}/research/sweeps")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await other.GetTestClient().GetAsync($"{Base}/definitions/{saved.DefinitionId}/research/sweeps/{sweep.ExperimentId}"))
+            .StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task KeptSweepRoutes_AnswerNotImplemented_WhenSweepsAreNotKept()
+    {
+        var definition = StrategyDefinitionExamples.PreferredPairRotation();
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies, keepSweeps: false);
+        var client = app.GetTestClient();
+        var saved = await SaveAsync(client, definition);
+
+        (await client.GetAsync($"{Base}/definitions/{saved.DefinitionId}/research/sweeps")).StatusCode.Should().Be(HttpStatusCode.NotImplemented);
+    }
+
     private static async Task<StrategyBuilderSweepResponse> SweepAsync(
         HttpClient client, string definitionId, StrategyDefinition definition, StrategyBuilderBacktestRequest window, params double[] entries)
     {
@@ -203,7 +272,7 @@ public sealed class StrategyBuilderTrialEndpointsTests : IDisposable
         File.Delete(path);
     }
 
-    private async Task<WebApplication> CreateAppAsync(UserPermission permissions, string tenant = "builder-test-tenant")
+    private async Task<WebApplication> CreateAppAsync(UserPermission permissions, string tenant = "builder-test-tenant", bool keepSweeps = true)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Development });
         builder.WebHost.UseTestServer();
@@ -220,7 +289,8 @@ public sealed class StrategyBuilderTrialEndpointsTests : IDisposable
             sp.GetRequiredService<StrategyDefinitionStore>(),
             sp.GetRequiredService<StrategyBuilderTrialLedger>(),
             sp.GetRequiredService<StrategyBuilderBacktestService>(),
-            sp.GetRequiredService<StrategyBuilderResearchService>()));
+            sp.GetRequiredService<StrategyBuilderResearchService>(),
+            keepSweeps ? new StrategyBuilderSweepExperimentStore(_dataRoot) : null));
 
         var app = builder.Build();
         app.Use(async (context, next) =>

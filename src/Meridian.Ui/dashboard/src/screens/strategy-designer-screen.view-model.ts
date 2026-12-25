@@ -2,6 +2,8 @@ import { BACKTEST_EVIDENCE_BLOCKER } from "@/screens/strategy-designer-screen.co
 import { useCallback, useMemo, useState } from "react";
 import { formatFixed, formatMoney, formatNumber, formatPercent, formatPnl, formatCurrencyAmount, VALUE_STATE_LABELS } from "@/lib/format";
 import { STRATEGY_DESIGNER_API_ENDPOINTS } from "@/lib/workstation-endpoints";
+import type { CostAndFillSettings } from "@/types/cost-and-fill-presets";
+import type { StrategyDesignRiskLimits } from "@/types/workstation-8";
 
 export type StrategyLegKind =
   | "long-call"
@@ -387,6 +389,8 @@ export interface StrategyBuilderDocument {
   createdAt?: string;
   metadata?: Record<string, string> | null;
   revision?: string | null;
+  costAssumptions?: CostAndFillSettings | null;
+  riskLimits?: StrategyDesignRiskLimits | null;
   dirty?: boolean;
 }
 
@@ -2232,6 +2236,31 @@ function buildStrategyBuilderTrace(
       detail: `${cell.kind} cell compiles into ${cell.purpose}; fields ${cell.fieldRefs.join(", ") || "none"}.`,
       cellId: cell.cellId,
       isSelectedCell: cell.cellId === selectedCellId
+    });
+  }
+
+  // Mirrors the server's authored-input trace steps: costs price the Designer backtest only, so a
+  // paper run is said not to use them; limits refuse entries in both.
+  if (document.costAssumptions) {
+    trace.push({
+      stepId: "authored-costs",
+      label: "Authored cost assumptions",
+      status: "warning",
+      detail: "The Designer backtest uses this design's own costs instead of a cost and fill preset. Not applicable in paper: paper fills are priced by the host paper cost model.",
+      cellId: null,
+      isSelectedCell: false
+    });
+  }
+
+  const limits = document.riskLimits;
+  if (limits && (limits.maxPositionNotional != null || limits.maxGrossExposure != null || limits.maxDailyLoss != null)) {
+    trace.push({
+      stepId: "authored-risk-limits",
+      label: "Authored risk limits",
+      status: "ready",
+      detail: "Entries that would breach the design's position notional, gross exposure, or daily loss limit are refused in both the backtest and paper. Exits are always allowed.",
+      cellId: null,
+      isSelectedCell: false
     });
   }
 

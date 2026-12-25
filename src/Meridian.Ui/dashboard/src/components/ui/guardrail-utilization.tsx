@@ -26,7 +26,8 @@ export const guardrailRuleLabel: Record<string, string> = {
   SymbolConcentration: "Single-name concentration",
   OrderNotional: "Per-order notional",
   FatFinger: "Order size and price check",
-  PriceCollar: "Price collar"
+  PriceCollar: "Price collar",
+  DailyLossLimit: "Daily loss limit"
 };
 
 export const guardrailSeverityLabel: Record<RiskGuardrail["severity"], string> = {

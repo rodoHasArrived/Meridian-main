@@ -1,6 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { axe } from "jest-axe";
 import { ExecutionAuditTrace } from "@/screens/trading-screen.audit-trace";
 import type { AuditTrailExplorerResult, AuditTrailTimelineEntry } from "@/types/execution-audit.types";
@@ -19,6 +19,8 @@ const result: AuditTrailExplorerResult = {
     event("audit-undated", { occurredAt: "", objectId: "undated-order", correlationId: null })
   ]
 };
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe("ExecutionAuditTrace", () => {
   it("orders recorded events chronologically, exposes incomplete data, and preserves exact event detail", () => {
@@ -85,5 +87,54 @@ describe("ExecutionAuditTrace", () => {
   it("keeps event controls and the selected inspector accessible", async () => {
     const { container } = render(<ExecutionAuditTrace result={result} />);
     expect((await axe(container)).violations).toEqual([]);
+  });
+  it("opens the decision timeline of the run an event belongs to", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      runId: "paper-7", mode: "Paper", traceRetained: true, totalDecisions: 0, offset: 0, limit: 25, decisions: [],
+      truncated: false, truncationNote: null, unreadableLines: 0, coverageNote: "Retained evidence only."
+    }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const user = userEvent.setup();
+    render(<ExecutionAuditTrace result={{ ...result, entries: [event("audit-run", { runId: "paper-7" })] }} />);
+
+    const toggle = screen.getByRole("button", { name: "Show decision timeline for run paper-7" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(fetchMock).not.toHaveBeenCalled();
+    await user.click(toggle);
+
+    expect(await screen.findByRole("region", { name: "Decision timeline" })).toBeInTheDocument();
+    expect(await screen.findByText("No decisions retained.")).toBeInTheDocument();
+    expect(String(fetchMock.mock.calls[0]![0])).toContain("/api/workstation/runs/paper-7/decision-timeline");
+    expect(screen.getByRole("button", { name: "Hide decision timeline for run paper-7" })).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("opens the decision behind the selected order event by its client order id", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      runId: "paper-7", mode: "Paper", traceRetained: true, totalDecisions: 0, offset: 0, limit: 25, decisions: [],
+      truncated: false, truncationNote: null, unreadableLines: 0, coverageNote: "Retained evidence only."
+    }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const user = userEvent.setup();
+    render(<ExecutionAuditTrace result={{ ...result, entries: [event("audit-run", { runId: "paper-7", orderId: "mlt-paper-7-order1" })] }} />);
+
+    const toggle = screen.getByRole("button", { name: "Show decision behind order mlt-paper-7-order1" });
+    expect(screen.getByRole("button", { name: "Show decision timeline for run paper-7" })).toBeInTheDocument();
+    await user.click(toggle);
+
+    expect(await screen.findByRole("heading", { name: "Decision behind order mlt-paper-7-order1" })).toBeInTheDocument();
+    expect(await screen.findByText("No retained decision placed order mlt-paper-7-order1.")).toBeInTheDocument();
+    expect(String(fetchMock.mock.calls[0]![0])).toContain("/api/workstation/runs/paper-7/decision-timeline?clientOrderId=mlt-paper-7-order1");
+    expect(screen.getByRole("button", { name: "Hide decision behind order mlt-paper-7-order1" })).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("offers only the run timeline for a run event that names no order", () => {
+    render(<ExecutionAuditTrace result={{ ...result, entries: [event("audit-run", { runId: "paper-7" })] }} />);
+    expect(screen.getByRole("button", { name: "Show decision timeline for run paper-7" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /decision behind order/ })).not.toBeInTheDocument();
+  });
+
+  it("offers no decision timeline for an event without a run", () => {
+    render(<ExecutionAuditTrace result={result} />);
+    expect(screen.queryByRole("button", { name: /decision timeline/ })).not.toBeInTheDocument();
   });
 });

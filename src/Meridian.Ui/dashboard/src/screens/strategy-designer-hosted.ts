@@ -17,7 +17,17 @@ import type {
   StrategyDesignRunBacktestRequest,
   StrategyDesignRunBacktestResponse
 } from "@/types";
-import type { CostAndFillPresetCatalog } from "@/types/cost-and-fill-presets";
+import type { CostAndFillPresetCatalog, CostAndFillSettings } from "@/types/cost-and-fill-presets";
+import {
+  ENGINE_DEFAULT_COSTS,
+  costFormFromSettings,
+  costSettingsFromForm,
+  riskFormFromLimits,
+  riskLimitsFromForm,
+  type DesignerCostForm,
+  type DesignerRiskLimitField,
+  type DesignerRiskLimitForm
+} from "@/screens/strategy-designer-authored-inputs";
 import type {
   StrategyBuilderCell,
   StrategyBuilderDocument,
@@ -53,6 +63,23 @@ function fromStrategyDesignDocument(document: StrategyDesignDocument): StrategyB
     transitions: document.transitions as StrategyBuilderTransition[],
     dirty: false
   };
+}
+
+/** Identifies the authored values a form was derived from, so an outside replacement re-derives it. */
+function authoredKeyOf(document: StrategyBuilderDocument): string {
+  return JSON.stringify([document.documentId, document.revision ?? null, document.costAssumptions ?? null, document.riskLimits ?? null]);
+}
+
+interface AuthoredForms {
+  key: string;
+  cost: DesignerCostForm | null;
+  risk: DesignerRiskLimitForm;
+}
+
+/** The settings a run uses when the design authors none: the chosen preset, else the host default. */
+export function designerDefaultCosts(catalog: CostAndFillPresetCatalog | null, presetId: string): CostAndFillSettings {
+  const preset = catalog?.presets.find(item => item.presetId === (presetId || catalog.defaultPresetId));
+  return preset?.current.settings ?? ENGINE_DEFAULT_COSTS;
 }
 
 type DesignerCommand = "saving" | "opening" | "running";
@@ -101,6 +128,22 @@ export function useHostedDesigner(
   const [errorValue, setError] = useState("");
   const [statusEpoch, setStatusEpoch] = useState<number | null>(null);
   const [runReceipt, setRunReceipt] = useState<DesignerRunReceipt | null>(null);
+  const [authoredDraft, setAuthoredDraft] = useState<AuthoredForms | null>(null);
+  const authoredKey = authoredKeyOf(document);
+  // Typed text survives while it is the source of the document's values; any other replacement
+  // (opening, saving, a template) re-derives the editor from the document.
+  const authored: AuthoredForms = authoredDraft?.key === authoredKey ? authoredDraft : {
+    key: authoredKey,
+    cost: document.costAssumptions ? costFormFromSettings(document.costAssumptions) : null,
+    risk: riskFormFromLimits(document.riskLimits)
+  };
+  const costResult = authored.cost ? costSettingsFromForm(authored.cost) : null;
+  const riskResult = riskLimitsFromForm(authored.risk);
+  const authoredProblems = [
+    ...(costResult?.ok === false ? costResult.problems : []),
+    ...(riskResult.ok === false ? riskResult.problems : [])
+  ];
+  const defaultCosts = designerDefaultCosts(costPresets, costPresetId);
   const priceFilter = document.cells.find(cell => cell.cellId === "price-filter");
   const fixedShares = document.cells.find(cell => cell.cellId === "fixed-shares");
   const supportedTemplate = Boolean(priceFilter && fixedShares);
@@ -109,7 +152,8 @@ export function useHostedDesigner(
     fundAccountId: account,
     from,
     to,
-    costPresetId: costPresetId || null,
+    // Authored costs replace the preset; the server refuses a run that names both.
+    costPresetId: document.costAssumptions ? null : costPresetId || null,
     operatorAcceptanceCriteria: [criteria.trim()],
     retainedEvidenceReferences: [vaultReference.trim()],
     accountingRecordReferences: [],
@@ -153,6 +197,7 @@ export function useHostedDesigner(
 
   const blocker = previousRunPending ? "A backtest from a previous scope is still running. Wait for it to finish before starting another."
     : !supportedTemplate ? "Load the equity price filter template for this backtest."
+    : authoredProblems.length > 0 ? "Fix the authored cost and risk limit fields."
     : !document.revision || document.dirty ? "Save the current design before running."
     : !account ? "Select a brokerage account in the workspace scope."
     : !from || !to || from > to ? "Select a valid historical date range."
@@ -216,6 +261,36 @@ export function useHostedDesigner(
     });
   }
 
+  function updateAuthored(cost: DesignerCostForm | null, risk: DesignerRiskLimitForm) {
+    if (busy) return;
+    const nextCost = cost ? costSettingsFromForm(cost) : null;
+    const nextRisk = riskLimitsFromForm(risk);
+    const next: StrategyBuilderDocument = {
+      ...document,
+      dirty: true,
+      // Invalid text keeps the last valid value in the document; saving is refused until fixed.
+      costAssumptions: cost === null ? null : nextCost?.ok === true ? nextCost.settings : document.costAssumptions ?? null,
+      riskLimits: nextRisk.ok === true ? nextRisk.limits : document.riskLimits ?? null
+    };
+    setAuthoredDraft({ key: authoredKeyOf(next), cost, risk });
+    replaceDraft(next);
+  }
+
+  function setAuthoredCosts(enabled: boolean) {
+    if (enabled === (authored.cost !== null)) return;
+    updateAuthored(enabled ? costFormFromSettings(defaultCosts) : null, authored.risk);
+    if (enabled) setCostPresetId("");
+  }
+
+  function editCost(field: keyof DesignerCostForm, value: string) {
+    if (!authored.cost) return;
+    updateAuthored({ ...authored.cost, [field]: value }, authored.risk);
+  }
+
+  function editRiskLimit(field: DesignerRiskLimitField, value: string) {
+    updateAuthored(authored.cost, { ...authored.risk, [field]: value });
+  }
+
   function openDraft(documentId: string) {
     if (!documentId || pending.current || (document.dirty && !window.confirm("Discard unsaved changes to this draft?"))) return false;
     void command("opening", async () => {
@@ -228,6 +303,12 @@ export function useHostedDesigner(
   }
 
   function save() {
+    if (authoredProblems.length > 0) {
+      setStatusEpoch(null);
+      setMessage("");
+      setError("Fix the authored cost and risk limit fields before saving: " + authoredProblems.join(" "));
+      return;
+    }
     void command("saving", async () => {
       const saved = await saveStrategyDesignerDraft({
         document: toStrategyDesignDocument(document),
@@ -261,7 +342,9 @@ export function useHostedDesigner(
     account, busy, error, message, run, blocker, drafts, evidence, template,
     supportedTemplate, priceFilter, fixedShares,
     from, to, setFrom, setTo, criteria, setCriteria, vaultReference, setVaultReference,
-    costPresetId, setCostPresetId, costPresets,
+    costPresetId, setCostPresetId, costPresets, defaultCosts,
+    authoredCostForm: authored.cost, authoredRiskForm: authored.risk, authoredProblems,
+    setAuthoredCosts, editCost, editRiskLimit,
     edit, newEquityDraft, openDraft, replaceDraft, save, runBacktest
   };
 }

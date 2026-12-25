@@ -65,6 +65,29 @@ public sealed class UiServer : IAsyncDisposable
     /// <summary>Configuration section that binds <see cref="BrokerageConfiguration"/> for the host.</summary>
     public const string ExecutionBrokerageSectionKey = "Execution:Brokerage";
 
+    /// <summary>
+    /// The order manager's options from its configuration section. Production safety is decided by
+    /// the composition, never by configuration.
+    /// </summary>
+    internal static OrderManagementSystemOptions ComposeOrderManagementOptions(IConfiguration configuration,
+        bool requireProductionSafetyDependencies)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        var configured = configuration.GetSection(OrderManagementSystemOptions.SectionKey).Get<OrderManagementSystemOptions>()
+            ?? new OrderManagementSystemOptions();
+        return new OrderManagementSystemOptions
+        {
+            MaxRetainedOrders = configured.MaxRetainedOrders,
+            ExecutionChannelCapacity = configured.ExecutionChannelCapacity,
+            CancelAllMaxConcurrency = configured.CancelAllMaxConcurrency,
+            CancelAllInFlightSettleTimeout = configured.CancelAllInFlightSettleTimeout,
+            ExecutionSubscriberDrainTimeout = configured.ExecutionSubscriberDrainTimeout,
+            PaperIntentScope = configured.PaperIntentScope,
+            IntentNetting = configured.IntentNetting ?? new IntentNettingOptions(),
+            RequireProductionSafetyDependencies = requireProductionSafetyDependencies
+        };
+    }
+
     private readonly WebApplication _app;
     private readonly ILogger<UiServer> _logger;
     private readonly IApplicationLifecycleCoordinator _lifecycle;
@@ -473,20 +496,8 @@ public sealed class UiServer : IAsyncDisposable
                 builder.Configuration.GetSection(Meridian.Execution.PaperMatching.PaperTradingCostOptions.SectionKey)
                     .Get<Meridian.Execution.PaperMatching.PaperTradingCostOptions>()
                 ?? new Meridian.Execution.PaperMatching.PaperTradingCostOptions());
-            var configuredOrderManagement = builder.Configuration
-                .GetSection(OrderManagementSystemOptions.SectionKey)
-                .Get<OrderManagementSystemOptions>() ?? new OrderManagementSystemOptions();
-            builder.Services.AddSingleton(new OrderManagementSystemOptions
-            {
-                MaxRetainedOrders = configuredOrderManagement.MaxRetainedOrders,
-                ExecutionChannelCapacity = configuredOrderManagement.ExecutionChannelCapacity,
-                CancelAllMaxConcurrency = configuredOrderManagement.CancelAllMaxConcurrency,
-                CancelAllInFlightSettleTimeout = configuredOrderManagement.CancelAllInFlightSettleTimeout,
-                ExecutionSubscriberDrainTimeout = configuredOrderManagement.ExecutionSubscriberDrainTimeout,
-                PaperIntentScope = configuredOrderManagement.PaperIntentScope,
-                RequireProductionSafetyDependencies =
-                    ProductionServiceRegistrationPolicy.IsProductionComposition(builder.Services)
-            });
+            builder.Services.AddSingleton(ComposeOrderManagementOptions(builder.Configuration,
+                ProductionServiceRegistrationPolicy.IsProductionComposition(builder.Services)));
             builder.Services.Configure<Meridian.Execution.Margin.RegTMarginOptions>(
                 builder.Configuration.GetSection(Meridian.Execution.Margin.RegTMarginOptions.SectionKey));
             builder.Services.AddHostedBrokerageGateways();

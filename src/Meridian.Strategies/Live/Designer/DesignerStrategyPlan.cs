@@ -106,6 +106,12 @@ internal sealed class DesignerStrategyPlan
     public IReadOnlySet<string> RequiredFields { get; }
 
     /// <summary>
+    /// The document's own position, gross exposure, and daily loss limits, or null when it authors
+    /// none. Validation has already refused non-positive and out-of-range values.
+    /// </summary>
+    public StrategyDesignRiskLimits? AuthoredRiskLimits { get; private init; }
+
+    /// <summary>
     /// Compiles <paramref name="document"/>, or explains precisely why it cannot run live.
     /// </summary>
     public static bool TryCompile(
@@ -333,7 +339,10 @@ internal sealed class DesignerStrategyPlan
             trade!,
             minimumUniverseSize,
             maximumPositions,
-            requiredFields);
+            requiredFields)
+        {
+            AuthoredRiskLimits = DesignerAuthoredInputs.HasRiskLimits(document) ? document.RiskLimits : null
+        };
         failureReason = null;
         return true;
     }

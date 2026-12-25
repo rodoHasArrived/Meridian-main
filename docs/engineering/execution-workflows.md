@@ -165,6 +165,19 @@ retained before this record existed, and orders the strategy placed outside a ca
 ticket that supplies one. Like the decision price it is evidence only: it does not price, size,
 route or admit an order, and approval of a parked order does not compare it.
 
+#### How a strategy sized an order
+
+A strategy that sizes its own orders can also record how it sized one
+(`OrderRequest.SizingExplanation`). A Designer run records it for every order it places, and the
+built-in buy-and-hold strategy records its fixed share count with the observed entry price: the
+rule (`FixedShares`, `FixedNotional`, `PercentAUM`, or `ClosePosition` for an exit), the rule's
+own value, the sizing price and where it came from, the equity when the rule used it, the raw
+quantity, the rounding (`none` or `floor`), the quantity placed, and any cap that changed it. The
+execution journal keeps it with the order, order reads return it as `sizingExplanation`, and the
+scoped paper intent claim keeps it as `sizingExplanation`. Orders without one, including code
+strategies that do not report their sizing, read as unexplained. A ticket that supplies one is
+refused. It is evidence only: it never changes the quantity, and the OMS does not read it.
+
 #### Compare a run with a cost assumption
 
 In **Trading → Orders → Execution quality**, optionally filter by an exact, case-sensitive
@@ -234,6 +247,46 @@ the flat figure leaves out. A `COST_ASSUMPTION` check states the same in words; 
 cannot be read it is `unassessed` and the rest of the report is returned. It never
 changes the report's parity `status`, and nothing here alters an assumption, a limit, a
 promotion decision or an order.
+
+The backtest and the paper book book the same costs differently: the backtest moves each fill
+price by its modelled slippage and charges commission alone, while the paper book keeps the fill
+price inside the observed market and charges commission, fees and slippage as cash. Neither booking
+changes. Instead each fill is read into a `TradeEconomics` row (`Meridian.Strategies.Services`) with
+what its source states: side, quantity, multiplier, fill price, the price before modelled slippage
+and the slippage amount where retained, commission, fees and net cash. A backtest fill keeps its
+slippage `in-price` with the amount unknown; a journal fill report and a ledger posting charge it as
+`explicit-cash`; a run's own fill carries commission only. Unknown parts stay null.
+
+With a parent of the same strategy and parameters, the report carries a `gap` block computed over
+those rows: backtest less observed cash after every charge (positive is a cost to the run), split
+into `price`, `timing` (pairs further apart than the timing tolerance), `slippage` (null when the
+backtest keeps it in its prices, so it is compared inside price), `commissionAndFees`, `quantity`,
+`missedFills` and `extraFills`, by symbol and by bucket (`on-time`, `delayed`,
+`quantity-difference`, `missed`, `extra`). The observed side is read from the execution journal when
+its fills account for every fill the run retained, otherwise from the run's own fills with the
+missing charges listed in `unknownComponents` and `status` `partial`. Missed, extra and quantity
+figures are the cash those fills moved; positions they leave open are not marked. A `banded` verdict
+sets the gap against `Strategies:Parity:Tolerance` (`AbsoluteGapTolerance`, default 0.01;
+`RelativeGapToleranceBasisPoints` of backtest traded value, default 0; `TimingToleranceSeconds`,
+default 60; `MaxUnmatchedFills` and `MaxQuantityDifferences`, default 0). Invalid values fail at
+resolution. The verdict is `within-tolerance`, `outside-tolerance`, or `unassessed` when the gap is
+not fully attributed. The strict `status` is unchanged beside it. The browser parity panel shows the
+gap as a cost waterfall, with each bucket's own split.
+
+Each source is valued at the scale it booked. Backtest fills use the backtest's own money factor: 1,
+or 0.01 for face value, read from its retained lot conventions. When those conventions are absent,
+or the observed run booked the symbol at a different scale, `backtest multiplier` is listed as
+unknown. Journal records with no booked multiplier follow the paper book's replay rule and are read
+at 1x. Where the record's lot multiplier or option identity means another book could have used a
+different scale, the multiplier is marked unknown. The journal states a currency only for orders
+dispatched as USD US equities. A fill with no stated currency, or a mix of currencies, adds
+`observed currency`. A face-value fill that quotes accrued interest without settling it adds
+`accrued interest`. Symbols with a fill that moved no notional (variation margin) are left out of
+the components and the total alike, and listed in `excludedSymbols`. `positionDifferences` names
+the symbols whose net quantity differs between the runs. When the count bands allow the unmatched
+fills but positions differ, the banded verdict is `unassessed`, because unmarked holdings offset
+that cash. A journal that cannot be read is logged and named in the gap detail and in a
+`GAP_ATTRIBUTION` check.
 
 ## Hermetic tests and opt-in broker probe
 

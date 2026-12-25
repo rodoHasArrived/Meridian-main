@@ -73,6 +73,45 @@ commission minimum for a later one.
 
 XIRR is computed from investor-boundary flows only (initial capital out, terminal equity in); internal trade, commission and dividend flows are already inside equity. A loss of 100% or more reports an annualised return of -100% instead of aborting the metrics build.
 
+`BacktestRequest.BenchmarkSymbol` is optional. When it is set, the engine reads that symbol's daily
+bars through the replay's own stream builder: the same data root and `BarSources` filter. A run
+bound to a research working set reads only the benchmark partitions that the set sealed. The
+benchmark's price treatment (`BenchmarkRelativeMetrics.PriceTreatment`) follows the run's own
+corporate-action mode. A run that back-adjusts through an adjustment service gets service-adjusted
+benchmark bars (`AdjustedBars`). A run that accounts for actions through positions (stored,
+populated or explicit asset events, or canonical events) reads raw benchmark bars and restates them
+with the same split and distribution events, looked up from the same source when the benchmark is
+outside the universe (`RawWithRunActions`). Distributions are reinvested at the ex-date close, so
+the benchmark return is a total return like the strategy's equity. A run that applies no actions
+compares raw closes (`RawPriceOnly`). The benchmark bars then go through `UnexplainedSplitDetector`.
+A split-sized overnight move that no applied action explains makes the metrics `Unavailable`, as
+does an action with no stated price effect (a merger or spin-off), so a split is never measured as
+a benchmark loss. The benchmark is not traded or added to the universe,
+and the read is not counted in the run's input coverage. `BenchmarkRelativeMetricsCalculator`
+aligns the benchmark closes with day-end equity on common dates and passes the paired simple
+returns to the F# `PerformanceSeries`. That gives beta, Jensen's alpha against the scalar
+`RiskFreeRate` (252 periods a year), correlation, tracking error, information ratio, active
+return, and the benchmark's total return and maximum drawdown. When the request has a
+`RiskFreeRateSeries`, alpha uses each return date's series rate (the scalar where the series has
+none), the hurdle Sharpe and Sortino use. Results go to
+`BacktestMetrics.BenchmarkRelative`. If there are no benchmark bars, fewer than 20 aligned
+observations, the working set refuses the read, the bars mix price bases, or equity reaches zero,
+the status is `Unavailable` with a reason and no numbers are reported. An unset benchmark leaves
+metrics, the serialized request and the realism descriptor unchanged. A named benchmark is part of
+`ExecutionRealismDescriptor.BenchmarkSymbol`, so two runs that differ only in benchmark have
+different run identities. Backtest Studio passes
+`BacktestStudioRunRequest.BenchmarkSymbol` to the native engine when the native request has no
+benchmark of its own. The Strategy Builder backtest (`StrategyBuilderBacktestRequest.BenchmarkSymbol`,
+both the in-memory and the counted trial route) passes a validated symbol to the engine and returns
+`StrategyBuilderBacktestResponse.Benchmark`; its rules-off baseline is run without one, and the trial
+key ignores it, since a benchmark changes no fill or trade. No study, scan or evidence record reports a
+benchmark, so each one refuses a malformed benchmark with the single backtest's message and otherwise
+removes it before running (`StrategyBuilderBacktestService.ForStudy`): none of their runs reads the
+benchmark's bars, and a kept sweep's assumptions name none. The source comparison returns each source
+run's equity curve (`StrategyBuilderProviderRun.Equity`, at most
+`StrategyBuilderResearchService.MaxProviderEquityPoints`, sampled evenly) and, on each one-sided trade,
+both sources' closes for that day (`StrategyBuilderProviderEntryDifference.Closes`).
+
 `MarketImpactFillModel` leaves an order working on a zero-volume bar (no traded liquidity) and caps
 square-root impact at `MaxImpactFraction` (50%), so a thin bar can no longer drive a sell fill price
 to zero or below.
@@ -183,7 +222,7 @@ replay. An unavailable Security Master remains visible in the run's bias disclos
 - `Portfolio/` - `SimulatedPortfolio` and commission models. One F# fill allocation supplies
   opening and closing quantities to both lot accounting and journal evidence. Reversals
   split fees in proportion to the closed quantity and assign the remainder to the new lot.
-- `Metrics/` - `BacktestMetricsEngine`, `XirrCalculator` and post-simulation TCA.
+- `Metrics/` - `BacktestMetricsEngine`, `BenchmarkRelativeMetricsCalculator`, `XirrCalculator` and post-simulation TCA.
 - `StrategyBuilder/` - Strategy Builder backtest, evidence and reference services behind the
   strategy-builder routes.
 - `WalkForward/` - `WalkForwardService`. Each training and test window replays
@@ -933,6 +972,13 @@ analysis, not a new supported host sweep-launch workflow or promotion authorizat
   relieved first. An account whose `FinancialAccountRules.RequireNominatedLot` is set refuses the
   fill when that lot is missing or holds less than the quantity sold, instead of falling back to
   FIFO, so inventory a strategy keeps separately (a core holding) cannot be sold by mistake.
+  A SpecificId close that names no lot (the rule only checks a nominated one), or that names a
+  lot that is not open while the rule is off, is still relieved FIFO, but the run logs a warning
+  and adds a `lot-specific-id-fallback-fifo`
+  Caution item to its bias disclosure with the count and symbols. A close that relieves every
+  open lot on that side (a full exit or a delisting liquidation) is not counted, because the lot
+  named cannot change what is relieved. `LotSelectionMethodMapping`
+  maps `LotSelectionMethod` to the canonical `OpenLotReliefMethod` and declares this support.
 - `FinancialAccountRules.SettlementDays` and `BuysRequireSettledCash` model a cash account. Sale
   proceeds (net of commission) enter cash at once but stay in
   `FinancialAccountSnapshot.UnsettledProceeds` until the given number of weekdays after the trade

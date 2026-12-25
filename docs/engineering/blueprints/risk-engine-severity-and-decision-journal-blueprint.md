@@ -17,7 +17,7 @@ This blueprint changes four public surfaces across `Meridian.Execution.Sdk`, `Me
 | Surface | Change | Known consumers | Migration |
 | --- | --- | --- | --- |
 | `RiskRuleSeverity` | **Moves** from `Meridian.Risk` (`IRiskRule.cs:34`) to `Meridian.Execution.Sdk` | `IRiskRule`, `DrawdownGuardrailRule`, `CompositeRiskValidator` | Namespace-only; add a `using`. See "Assembly placement" below for why the move is mandatory |
-| `IRiskRule.EvaluateAsync` / `TryEvaluate` | Return `RiskFinding?` instead of `RiskValidationResult` (`null` = pass) | 4 implementations: `DrawdownCircuitBreaker`, `OrderRateThrottle`, `PositionLimitRule` (`src/Meridian.Risk/Rules/`), `DrawdownGuardrailRule` (`src/Meridian.Ui.Shared/Services/`) | `RiskValidationResult.Approved()` → `null`; `RiskValidationResult.Rejected(r)` → `new RiskFinding(code, r, …)`. The rule no longer chooses whether it blocks — see Decision 1 |
+| `IRiskRule.EvaluateAsync` / `TryEvaluate` | Return `RiskFinding?` instead of `RiskValidationResult` (`null` = pass) | 4 implementations: `DrawdownCircuitBreaker`, `OrderRateThrottle`, `PositionLimitRule` (`src/Meridian.Risk/Rules/`), `DrawdownGuardrailRule` (`src/Meridian.Execution/PreTradeRisk/`, formerly `src/Meridian.Ui.Shared/Services/`) | `RiskValidationResult.Approved()` → `null`; `RiskValidationResult.Rejected(r)` → `new RiskFinding(code, r, …)`. The rule no longer chooses whether it blocks — see Decision 1 |
 | `CompositeRiskValidator.ValidateOrderAsync` | Evaluates all rules instead of returning on first failure | `OrderManagementSystem.cs:303` (sole call site, via `IRiskValidator`) | None required — the OMS reads `IsApproved`/`RejectReason`, which are preserved |
 | `RiskValidationResult` | Gains `Decision` and `Violations`; `IsApproved` and `RejectReason` become computed | 107 read sites; **zero** direct-initializer construction sites | None — verified that all 24 construction sites go through `Approved()` / `Rejected(string)`, both of which are retained |
 | `OrderResult` | Gains an optional `RiskDecisionSummary` | `Meridian.Execution.Sdk/Models.cs:169`; browser workstation submit path | Additive; existing readers unaffected. Required so the order ticket can render findings on the *admitted* path — see Decision 7 |
@@ -128,7 +128,7 @@ Four findings from the current source drive every decision below.
    `Info | Warning | Error | Critical`. The only consumer in the repository is
    `CompositeRiskValidator.cs:45`, where it is a structured-logging argument. A `Warning` rule
    blocks exactly as hard as `DrawdownGuardrailRule`'s `Critical`
-   (`src/Meridian.Ui.Shared/Services/DrawdownGuardrailRule.cs:26`).
+   (`src/Meridian.Execution/PreTradeRisk/DrawdownGuardrailRule.cs:26`).
 
 2. **First failure wins.** `CompositeRiskValidator.ValidateOrderAsync`
    (`src/Meridian.Risk/CompositeRiskValidator.cs:31-50`) returns on the first non-approved result.

@@ -52,6 +52,12 @@ public sealed class OrderManagementSystemOptions
     /// <summary>Identifies the single account and workspace that own this simulator's shared book.</summary>
     public PaperOrderIntentScope? PaperIntentScope { get; init; }
 
+    /// <summary>
+    /// Opt-in aggregation of same-side strategy-run market orders on one fund account. Off by
+    /// default; when off, routing is unchanged.
+    /// </summary>
+    public IntentNettingOptions IntentNetting { get; init; } = new();
+
     public int ValidatedMaxRetainedOrders => MaxRetainedOrders > 0
         ? MaxRetainedOrders
         : DefaultMaxRetainedOrders;
@@ -75,6 +81,34 @@ public sealed class OrderManagementSystemOptions
         && ExecutionSubscriberDrainTimeout != Timeout.InfiniteTimeSpan
             ? ExecutionSubscriberDrainTimeout
             : DefaultExecutionSubscriberDrainTimeout;
+}
+
+/// <summary>
+/// Options for the per-account netting window (see <c>OrderManagementSystem.IntentNetting.cs</c>).
+/// Within one window, Day market orders in one symbol and side from two or more strategy runs on
+/// the same fund account are routed as one combined order and its fills are allocated back to each
+/// originating order in proportion to its quantity. Opposite sides are not crossed.
+/// </summary>
+public sealed class IntentNettingOptions
+{
+    public static readonly TimeSpan MinimumWindow = TimeSpan.FromMilliseconds(250);
+    public static readonly TimeSpan MaximumWindow = TimeSpan.FromSeconds(2);
+    public static readonly TimeSpan DefaultWindow = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>Enables the netting window. Default false.</summary>
+    public bool Enabled { get; init; }
+
+    /// <summary>How long the first eligible order waits for others; clamped to 250 ms – 2 s.</summary>
+    public TimeSpan Window { get; init; } = DefaultWindow;
+
+    /// <summary>
+    /// The largest combined quantity routed as one order. A window whose combined quantity exceeds
+    /// it routes its orders individually. Null or non-positive means no cap.
+    /// </summary>
+    public decimal? MaxCombinedQuantity { get; init; }
+
+    public TimeSpan ValidatedWindow =>
+        Window < MinimumWindow ? MinimumWindow : Window > MaximumWindow ? MaximumWindow : Window;
 }
 
 public sealed record PaperOrderIntentScope

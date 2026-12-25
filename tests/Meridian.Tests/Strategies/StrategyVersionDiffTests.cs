@@ -121,6 +121,96 @@ public sealed class StrategyVersionDiffTests
     }
 
     [Fact]
+    public async Task DraftAuthoringCostsAndLimits_ReportsEachChange_AndTargetsWhatItsBacktestWouldRetain()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var fixture = await Fixture.CreateAsync(timeout.Token);
+        var run = await fixture.RecordRunAsync(fixture.Document, fixture.Realism, timeout.Token);
+        var costs = CostAndFillSettings.FromRequest(fixture.Request) with { SlippageBasisPoints = 25m };
+        var edited = fixture.Document with
+        {
+            CostAssumptions = CostAndFillPresetStore.ToDto(costs),
+            RiskLimits = new StrategyDesignRiskLimits(MaxDailyLoss: 500m)
+        };
+        var saved = (await fixture.Designs.SaveAsync(fixture.Scope, "operator", edited, fixture.Document.Revision, timeout.Token))!;
+
+        var diff = (await fixture.Service.GetAsync(run.RunId, null, ReadScope, timeout.Token))!;
+
+        diff.IsIdentical.Should().BeFalse();
+        diff.ApprovalReusable.Should().BeFalse();
+        diff.TargetArtifactId.Should().Be(
+            StrategyArtifact.FromScopedDesigner(saved, fixture.Scope, costs.ApplyTo(fixture.Request).ToRealismDescriptor()).ComputeId(),
+            "authored costs replace the run's own, exactly as a backtest of the saved design would");
+        var costChanges = Section(diff, StrategyVersionChangeCategory.CostAssumptions).Changes;
+        costChanges.Should().ContainEquivalentOf(new StrategyVersionChange(StrategyVersionChangeCategory.CostAssumptions,
+            nameof(ExecutionRealismDescriptor.SlippageBasisPoints), StrategyVersionDiffTokens.Changed, "0", "25"));
+        costChanges.Should().ContainEquivalentOf(new StrategyVersionChange(StrategyVersionChangeCategory.CostAssumptions,
+            "Cost assumption source", StrategyVersionDiffTokens.Changed, "Cost and fill preset", "Authored in the design"));
+        Section(diff, StrategyVersionChangeCategory.RiskLimits).Changes.Should().ContainSingle()
+            .Which.Should().BeEquivalentTo(new StrategyVersionChange(StrategyVersionChangeCategory.RiskLimits,
+                DesignerAuthoredInputs.MaxDailyLossKey, StrategyVersionDiffTokens.Added, null, "500"));
+        diff.Summary.Should().Contain("cost assumptions").And.Contain("risk limits");
+    }
+
+    [Fact]
+    public void SavedDesignsWithoutARun_ItemizeAuthoredCostsFromTheDocuments()
+    {
+        var document = new StrategyDesignService().GetTemplates()
+            .Single(template => template.TemplateId == "equity-price-filter").Document;
+        var costs = CostAndFillPresetStore.ToDto(CostAndFillSettings.RequestDefaults);
+        var before = StrategyArtifact.FromDesigner(document with { CostAssumptions = costs });
+        var after = StrategyArtifact.FromDesigner(document with { CostAssumptions = costs with { SlippageBasisPoints = 40m } });
+
+        var changes = Changes(StrategyArtifactDiff.Compare(before, after), StrategyVersionChangeCategory.CostAssumptions);
+
+        changes.Should().ContainSingle().Which.Should().BeEquivalentTo(new StrategyVersionChange(
+            StrategyVersionChangeCategory.CostAssumptions, "Authored SlippageBasisPoints", StrategyVersionDiffTokens.Changed, "5", "40"));
+        before.ComputeId().Should().NotBe(after.ComputeId());
+    }
+
+    [Fact]
+    public void AuthoredCostChanges_TheRecordedRealismDoesNotReflect_AreStillItemized()
+    {
+        var document = new StrategyDesignService().GetTemplates()
+            .Single(template => template.TemplateId == "equity-price-filter").Document;
+        var costs = CostAndFillPresetStore.ToDto(CostAndFillSettings.RequestDefaults);
+        // Both artifacts carry the same realism, as one recorded by a route that never applied
+        // the authored costs would, so only the documents explain the id difference.
+        var request = new BacktestRequest(new DateOnly(2024, 1, 2), new DateOnly(2024, 1, 5), ["SPY"]);
+        var before = StrategyArtifact.FromDesigner(document with { CostAssumptions = costs with { SlippageBasisPoints = 5m } }, null, request);
+        var after = StrategyArtifact.FromDesigner(document with { CostAssumptions = costs with { SlippageBasisPoints = 40m } }, null, request);
+
+        var changes = Changes(StrategyArtifactDiff.Compare(before, after), StrategyVersionChangeCategory.CostAssumptions);
+
+        before.ExecutionRealism.Should().Be(after.ExecutionRealism);
+        before.ComputeId().Should().NotBe(after.ComputeId());
+        changes.Should().ContainSingle().Which.Should().BeEquivalentTo(new StrategyVersionChange(
+            StrategyVersionChangeCategory.CostAssumptions, "Authored SlippageBasisPoints", StrategyVersionDiffTokens.Changed, "5", "40"));
+    }
+
+    [Fact]
+    public void AuthoredCostChanges_TheRealismAlreadyShows_AreNotListedTwice()
+    {
+        var document = new StrategyDesignService().GetTemplates()
+            .Single(template => template.TemplateId == "equity-price-filter").Document;
+        var costs = CostAndFillSettings.RequestDefaults;
+        var request = new BacktestRequest(new DateOnly(2024, 1, 2), new DateOnly(2024, 1, 5), ["SPY"]);
+        var scope = new StrategyRunReadScope("synthetic-tenant", "synthetic-company");
+        StrategyArtifact Scoped(decimal slippage)
+        {
+            var settings = costs with { SlippageBasisPoints = slippage };
+            return StrategyArtifact.FromScopedDesigner(document with { CostAssumptions = CostAndFillPresetStore.ToDto(settings) },
+                scope, settings.ApplyTo(request).ToRealismDescriptor());
+        }
+
+        var changes = Changes(StrategyArtifactDiff.Compare(Scoped(5m), Scoped(40m)), StrategyVersionChangeCategory.CostAssumptions);
+
+        changes.Should().ContainSingle().Which.Should().BeEquivalentTo(new StrategyVersionChange(
+            StrategyVersionChangeCategory.CostAssumptions, nameof(ExecutionRealismDescriptor.SlippageBasisPoints),
+            StrategyVersionDiffTokens.Changed, "5", "40"));
+    }
+
+    [Fact]
     public async Task RunsOutsideTheCallerScope_AreNotFoundAsEitherSide()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
@@ -186,6 +276,8 @@ public sealed class StrategyVersionDiffTests
     [InlineData("transition")]
     [InlineData("dataset")]
     [InlineData("universe-order")]
+    [InlineData("authored-costs")]
+    [InlineData("risk-limits")]
     public async Task ItemizedChanges_AgreeWithArtifactIdentityForEveryDocumentEdit(string edit)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
@@ -203,6 +295,8 @@ public sealed class StrategyVersionDiffTests
                     new StrategyDesignTransition("extra", first.CellId, document.Cells[^1].CellId, "next", string.Empty)]
             },
             "dataset" => document with { DatasetReference = document.DatasetReference + "-v2" },
+            "authored-costs" => document with { CostAssumptions = CostAndFillPresetStore.ToDto(CostAndFillSettings.RequestDefaults) },
+            "risk-limits" => document with { RiskLimits = new StrategyDesignRiskLimits(MaxGrossExposure: 10_000m) },
             _ => document with { Universe = ["QQQ", "SPY"] }
         };
         var before = StrategyArtifact.FromScopedDesigner(document, fixture.Scope, fixture.Realism);

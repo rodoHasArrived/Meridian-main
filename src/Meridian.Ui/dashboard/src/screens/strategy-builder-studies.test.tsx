@@ -79,7 +79,9 @@ const definition: StrategyDefinition = {
   halts: [],
   data: { maxStaleDays: 3, resetWindowsOnGap: true, requireFreshPrices: false },
   maxOpenTrades: 1,
-  allowShort: false
+  allowShort: false,
+  // As the editor holds an example written before versions existed.
+  expressionSemantics: "builder-v1"
 };
 
 const runnable: StrategyBuilderValidation = { isRunnable: true, diagnostics: [] };
@@ -256,6 +258,29 @@ describe("Strategy Builder studies: parameter sweep", () => {
     expect(within(gridRows[0]!).getByText("+4,200.00").closest("td")).toHaveAttribute("data-heatmap-tone", "positive");
     expect(within(gridRows[1]!).getByText("-250.00").closest("td")).toHaveAttribute("data-heatmap-tone", "negative");
     expect(results.getByTestId("strategy-builder-sweep-heatmap").querySelector("[data-heatmap-legend]")).not.toBeNull();
+  });
+
+  it("sends no benchmark with a sweep, even one the single backtest would refuse", async () => {
+    const user = userEvent.setup();
+    vi.mocked(runStrategyBuilderSweep).mockResolvedValue(sweepResponse);
+    await openStudies(user);
+    // Only the single backtest reports a benchmark; a study's runs would read its bars for nothing.
+    fireEvent.change(screen.getByLabelText("Benchmark symbol"), { target: { value: "1SPY" } });
+    await varyWindowAndThreshold(user);
+    await user.selectOptions(studies().getByLabelText("Rank combinations by"), "NetPnl");
+    const run = studies().getByRole("button", { name: /Run parameter sweep/ });
+    await waitFor(() => expect(run).toBeEnabled());
+    await user.click(run);
+
+    await waitFor(() => expect(runStrategyBuilderSweep).toHaveBeenCalledTimes(1));
+    const sent = vi.mocked(runStrategyBuilderSweep).mock.calls[0][0];
+    expect(sent.backtest).toEqual(backtestRequest);
+    expect("benchmarkSymbol" in sent.backtest).toBe(false);
+    await screen.findByTestId("strategy-builder-sweep-results");
+
+    // Changing the benchmark alone leaves the sweep current.
+    fireEvent.change(screen.getByLabelText("Benchmark symbol"), { target: { value: "SPY" } });
+    expect(studies().queryByText(STUDY_STALE_TITLE)).not.toBeInTheDocument();
   });
 
   it("applies a row's parameter values to the definition being edited and marks the results as stale", async () => {

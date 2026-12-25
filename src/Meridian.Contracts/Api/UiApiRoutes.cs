@@ -1172,6 +1172,7 @@ public static class UiApiRoutes
     public const string RunsPortfolioStudy = "/api/workstation/runs/portfolio-study";
     public const string RunsEquityCurve = "/api/workstation/runs/{runId}/equity-curve";
     public const string RunsFills = "/api/workstation/runs/{runId}/fills";
+    public const string RunsDecisionTimeline = "/api/workstation/runs/{runId}/decision-timeline";
     public const string RunsAttribution = "/api/workstation/runs/{runId}/attribution";
     public const string RunsAttributionPeriodComparison = "/api/workstation/runs/{runId}/attribution/period-comparison";
     public const string RunHistory = "/api/workstation/runs/history";
@@ -1300,6 +1301,8 @@ public static class UiApiRoutes
     public const string DeploymentDraftWithdrawals = "/api/workstation/deployment-drafts/{draftId}/withdrawals";
     public const string RunsStrategyVersionDiff = "/api/workstation/runs/{runId}/strategy-version-diff";
     public const string RunsResearchComparison = "/api/workstation/runs/{runId}/research-comparison";
+    /// <summary>A paper or live run read against the expected-behaviour envelope recorded at its promotion. Read-only.</summary>
+    public const string RunsExpectedBehaviour = "/api/workstation/runs/{runId}/expected-behaviour";
     public const string RunsRevisionAssessment = "/api/workstation/runs/{runId}/revision-assessment";
     public const string RunsReviews = "/api/workstation/runs/{runId}/reviews";
     /// <summary>What a paper or live run has done so far, beside its research and its loss tolerance. Read-only.</summary>
@@ -1587,6 +1590,8 @@ public static class UiApiRoutes
     public const string WorkstationStrategyBuilderTrials = "/api/workstation/strategy/builder/definitions/{definitionId}/research/trials";
     public const string WorkstationStrategyBuilderTrialBacktest = "/api/workstation/strategy/builder/definitions/{definitionId}/research/trials/backtest";
     public const string WorkstationStrategyBuilderTrialSweep = "/api/workstation/strategy/builder/definitions/{definitionId}/research/trials/sweep";
+    public const string WorkstationStrategyBuilderSweepExperiments = "/api/workstation/strategy/builder/definitions/{definitionId}/research/sweeps";
+    public const string WorkstationStrategyBuilderSweepExperimentById = "/api/workstation/strategy/builder/definitions/{definitionId}/research/sweeps/{experimentId}";
 
     public const string WorkstationStrategyBacktestSupport = "/api/workstation/strategy/backtest-support";
 

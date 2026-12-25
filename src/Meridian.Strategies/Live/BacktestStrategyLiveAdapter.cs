@@ -16,6 +16,9 @@ public sealed class BacktestStrategyLiveAdapter : LiveStrategyBase, ILiveOrderOu
 
     internal Type ImplementationType => _inner.GetType();
 
+    /// <summary>The wrapped strategy's decision trace, when it records one; otherwise null.</summary>
+    internal IStrategyDecisionTraceSource? DecisionTraceSource => _inner as IStrategyDecisionTraceSource;
+
     /// <summary>
     /// Creates a live adapter over a backtest strategy.
     /// </summary>

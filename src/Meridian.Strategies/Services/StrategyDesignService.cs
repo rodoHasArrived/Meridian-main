@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Workstation;
+using Meridian.Strategies.Live.Designer;
 
 namespace Meridian.Strategies.Services;
 
@@ -23,6 +24,12 @@ public sealed class StrategyDesignService
 
     private readonly IReadOnlyList<StrategyDesignFieldCatalogItem> _fieldCatalog = CreateFieldCatalog();
     private readonly IReadOnlyList<StrategyDesignTemplate> _templates;
+
+    /// <summary>Run trace step explaining where authored cost assumptions apply.</summary>
+    public const string AuthoredCostsTraceStepId = "authored-costs";
+
+    /// <summary>Run trace step explaining where authored risk limits apply.</summary>
+    public const string AuthoredRiskLimitsTraceStepId = "authored-risk-limits";
 
     public StrategyDesignService()
     {
@@ -62,7 +69,7 @@ public sealed class StrategyDesignService
                     static item => item.Value?.Trim() ?? string.Empty,
                     StringComparer.OrdinalIgnoreCase);
 
-        return document with
+        return DesignerAuthoredInputs.Normalize(document) with
         {
             DocumentId = documentId,
             Name = string.IsNullOrWhiteSpace(document.Name) ? "Untitled strategy design" : document.Name.Trim(),
@@ -191,6 +198,11 @@ public sealed class StrategyDesignService
             }
         }
 
+        foreach (var (code, severity, message) in DesignerAuthoredInputs.Validate(document))
+        {
+            messages.Add(new StrategyDesignValidationMessage(code, severity, document.DocumentId, message));
+        }
+
         var hasRiskGuard = cells.Any(static cell =>
             string.Equals(cell.Purpose, "risk", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(cell.Kind, "governance", StringComparison.OrdinalIgnoreCase));
@@ -210,14 +222,19 @@ public sealed class StrategyDesignService
     }
 
     /// <summary>Builds compile preview rows and trace without executing the design.</summary>
-    public StrategyDesignPreviewResult Preview(StrategyDesignDocument document)
+    /// <param name="document">The normalized design.</param>
+    /// <param name="authoredInputsApply">
+    /// False on a host that backtests Designer documents through QuantScript, which cannot apply
+    /// authored costs or limits; the trace then says so instead of claiming they apply.
+    /// </param>
+    public StrategyDesignPreviewResult Preview(StrategyDesignDocument document, bool authoredInputsApply = true)
     {
         ArgumentNullException.ThrowIfNull(document);
 
         var validation = Validate(document);
         var compiled = Compile(document);
         var rows = BuildPreviewRows(document).ToArray();
-        var trace = BuildRunTrace(document, validation).ToArray();
+        var trace = BuildRunTrace(document, validation, authoredInputsApply).ToArray();
         return new StrategyDesignPreviewResult(validation, compiled, rows, trace);
     }
 
@@ -287,10 +304,50 @@ public sealed class StrategyDesignService
         };
     }
 
+    /// <summary>
+    /// Operator-facing reason a QuantScript-backed host refuses a backtest of a design that
+    /// authors cost assumptions or risk limits, or null when the design authors neither.
+    /// </summary>
+    public static string? DescribeUnsupportedAuthoredInputs(StrategyDesignDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        var costs = DesignerAuthoredInputs.HasCostAssumptions(document);
+        var limits = DesignerAuthoredInputs.HasRiskLimits(document);
+        if (!costs && !limits)
+            return null;
+
+        var authored = costs && limits ? "cost assumptions and risk limits"
+            : costs ? "cost assumptions" : "risk limits";
+        return $"This design authors {authored}, but this host backtests Designer documents through QuantScript, " +
+            "which cannot apply them. The backtest is refused rather than run on defaults that would not match " +
+            "the design. Remove the authored values, or run the design on a host with the scoped Designer store.";
+    }
+
+    private static void AddUnsupportedAuthoredInputTrace(StrategyDesignDocument document, List<StrategyDesignRunTraceEntry> trace)
+    {
+        if (DescribeUnsupportedAuthoredInputs(document) is not { } reason)
+            return;
+
+        trace.Add(new StrategyDesignRunTraceEntry(
+            DesignerAuthoredInputs.HasCostAssumptions(document) ? AuthoredCostsTraceStepId : AuthoredRiskLimitsTraceStepId,
+            "Authored costs and limits",
+            "not-applicable-on-this-host",
+            reason,
+            OccurredAt: DateTimeOffset.UtcNow));
+    }
+
     /// <summary>Builds deterministic trace rows used by preview and run responses.</summary>
+    /// <param name="document">The normalized design.</param>
+    /// <param name="validation">The design's validation result.</param>
+    /// <param name="authoredInputsApply">
+    /// False on a host that backtests Designer documents through QuantScript (no scoped Designer
+    /// store). That route cannot price fills with authored costs or apply authored limits, so it
+    /// refuses a backtest of a design that authors them, and the trace says so.
+    /// </param>
     public IReadOnlyList<StrategyDesignRunTraceEntry> BuildRunTrace(
         StrategyDesignDocument document,
-        StrategyDesignValidationResult validation)
+        StrategyDesignValidationResult validation,
+        bool authoredInputsApply = true)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(validation);
@@ -315,6 +372,34 @@ public sealed class StrategyDesignService
                 : "ready",
             BuildCellTraceDetail(cell),
             cell.CellId)));
+
+        if (!authoredInputsApply)
+        {
+            AddUnsupportedAuthoredInputTrace(document, trace);
+        }
+        else if (DesignerAuthoredInputs.HasCostAssumptions(document))
+        {
+            // The paper gateway prices every fill with the host paper cost model; it has no per-run
+            // cost input. Say so rather than letting a paper run look as if it used these costs.
+            trace.Add(new StrategyDesignRunTraceEntry(
+                AuthoredCostsTraceStepId,
+                "Authored cost assumptions",
+                "not-applicable-in-paper",
+                "The Designer backtest uses this design's own costs instead of a cost and fill preset. Not applicable " +
+                "in paper: paper fills are priced by the host paper cost model, whatever the design authors.",
+                OccurredAt: DateTimeOffset.UtcNow));
+        }
+
+        if (authoredInputsApply && DesignerAuthoredInputs.HasRiskLimits(document))
+        {
+            trace.Add(new StrategyDesignRunTraceEntry(
+                AuthoredRiskLimitsTraceStepId,
+                "Authored risk limits",
+                "ready",
+                "Entries that would breach the design's position notional, gross exposure, or daily loss limit are " +
+                "refused in both the backtest and paper. Exits are always allowed.",
+                OccurredAt: DateTimeOffset.UtcNow));
+        }
 
         trace.Add(new StrategyDesignRunTraceEntry(
             "quant-script",

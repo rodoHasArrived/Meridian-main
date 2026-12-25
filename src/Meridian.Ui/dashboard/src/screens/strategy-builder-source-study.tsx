@@ -2,6 +2,7 @@
 // each pair of runs set against each other. It answers whether the result depends on which
 // provider's history was read. Like the other studies it records nothing.
 import { SourceImpact, DatasetScope, SourceScope } from "@/screens/strategy-builder-source-impact";
+import { SourceEquityOverlay } from "@/screens/strategy-builder-source-overlay";
 import { useId, useMemo, useState } from "react";
 import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
 import { Select } from "@/components/ui/select";
@@ -139,6 +140,7 @@ export function SourceComparisonResults({ result, stale }: { result: StrategyBui
           ) : null}
           <DenseDataTable ariaLabel="Result by data source" columns={runColumns} rows={runs} getRowId={(row) => row.source}
             emptyText="The stored bars carry no record of their source." />
+          <SourceEquityOverlay result={result} />
           <DatasetScope identity={result.datasetIdentity} />
           {comparisons.length > 0 && <PairInvestigation comparisons={comparisons} tolerance={result.priceToleranceBasisPoints} />}
         </>

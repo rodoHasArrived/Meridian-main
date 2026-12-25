@@ -15,8 +15,8 @@ public static partial class WorkstationServiceCollectionExtensions
     {
         AddGovernanceRecords(services);
 
-        // Retained investment theses. Promotion reads only which versions were retired; live
-        // authorization and order admission do not read them.
+        // Retained investment theses. Promotion reads which versions were retired and shows the
+        // theses a run was researched under; no live authorization or order admission decides on them.
         services.TryAddSingleton<IInvestmentThesisStore>(sp => new JsonlInvestmentThesisStore(ResolveConfigDataRoot(sp)));
         services.TryAddSingleton(sp => new InvestmentThesisService(
             sp.GetRequiredService<IStrategyRepository>(),
@@ -28,6 +28,10 @@ public static partial class WorkstationServiceCollectionExtensions
                 sp.GetService<StrategyLiveAuthorizationService>(),
                 sp.GetService<ILedgerJournalLogFactory>(),
                 sp.GetService<IStrategyIdleRunCloser>())));
+
+        // Cross-engine reconciliations linked to runs. The promotion review shows the latest as a
+        // reproduction badge; no gate, approval or order admission reads it.
+        services.TryAddSingleton<ICrossEngineReproductionStore>(sp => new JsonlCrossEngineReproductionStore(ResolveConfigDataRoot(sp)));
 
         // Retained deployment drafts. A draft approves, starts and reserves nothing; the promotion
         // service reads a cited draft through IDeploymentDraftPromotionEvidence. The gate is

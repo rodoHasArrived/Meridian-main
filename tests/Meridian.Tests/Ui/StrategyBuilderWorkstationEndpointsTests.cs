@@ -177,6 +177,28 @@ public sealed class StrategyBuilderWorkstationEndpointsTests : IDisposable
     }
 
     [Fact]
+    public async Task Definitions_UpgradingToAlignedV2_SavesANewRevisionThatKeepsTheVersion()
+    {
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies);
+        var client = app.GetTestClient();
+        var legacy = StrategyDefinitionExamples.MeanReversionDip("XYZ");
+        var saved = (await (await SaveAsync(client, new StrategyBuilderSaveRequest(legacy)))
+            .Content.ReadFromJsonAsync<StrategyBuilderSaveResponse>(Json))!.Saved;
+
+        var upgraded = legacy with { ExpressionSemantics = StrategyExpressionSemanticsVersion.AlignedV2 };
+        var response = await SaveAsync(client, new StrategyBuilderSaveRequest(upgraded, saved.DefinitionId, saved.Revision));
+        var body = (await response.Content.ReadFromJsonAsync<StrategyBuilderSaveResponse>(Json))!;
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        body.Saved.Revision.Should().NotBe(saved.Revision, "the semantics version is part of the definition's content");
+        body.Validation.IsRunnable.Should().BeFalse("the dip buyer's numeric gate must become a comparison under aligned-v2");
+        body.Validation.Diagnostics.Should().Contain(item => item.Path == "rules[0].filters[0].require");
+        var reopened = await client.GetFromJsonAsync<StrategyBuilderSavedDefinition>($"{Base}/definitions/{saved.DefinitionId}", Json);
+        reopened!.Definition.ExpressionSemantics.Should().Be("aligned-v2");
+        reopened.Revision.Should().Be(body.Saved.Revision);
+    }
+
+    [Fact]
     public async Task Definitions_ADraftWithErrorsCanBeSaved_AndAnUnusableIdIsRefused()
     {
         await using var app = await CreateAppAsync(UserPermission.ManageStrategies);

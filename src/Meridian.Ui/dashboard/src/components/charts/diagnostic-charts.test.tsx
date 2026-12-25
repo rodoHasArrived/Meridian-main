@@ -52,6 +52,20 @@ describe("TimeSeriesChart", () => {
     expect(Number(first.split(",")[0])).toBeCloseTo(64 + 2 * ((948 - 64) / 4), 5);
   });
 
+  it("reports a clicked marker by id only when asked to, and keeps markers hidden from assistive technology", () => {
+    const onMarkerActivate = vi.fn();
+    const marker = { id: "m", index: 2, value: 3, shape: "up" as const, color: "red", title: "t" };
+    const { container, rerender } = render(<TimeSeriesChart labels={labels} series={[line]} markers={[marker]} />);
+    fireEvent.click(container.querySelector("[data-chart-markers] polygon")!);
+    expect(container.querySelector("[data-chart-markers] polygon")!.getAttribute("style")).toBeNull();
+
+    rerender(<TimeSeriesChart labels={labels} series={[line]} markers={[marker]} onMarkerActivate={onMarkerActivate} />);
+    fireEvent.click(container.querySelector("[data-chart-markers] polygon")!);
+
+    expect(onMarkerActivate).toHaveBeenCalledExactlyOnceWith("m");
+    expect(container.querySelector("[data-chart-markers]")).toHaveAttribute("aria-hidden", "true");
+  });
+
   it("reports crosshair moves from the keyboard and draws the crosshair it is given", () => {
     const onCrosshairChange = vi.fn();
     const { container } = render(<TimeSeriesChart labels={labels} series={[line]} crosshairIndex={2} onCrosshairChange={onCrosshairChange} />);
