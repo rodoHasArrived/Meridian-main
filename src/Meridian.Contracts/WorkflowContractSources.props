@@ -101,6 +101,7 @@
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/IntercompanyProposalDtos.cs" />
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/IntercompanySettlementDtos.cs" />
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/JournalFileImportDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/JournalFileImportRegistryDtos.cs" />
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/LedgerAccountingArrangementDimensions.cs" />
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/LedgerBasisReconciliationDtos.cs" />
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/LedgerBookIdentityRevisionDtos.cs" />

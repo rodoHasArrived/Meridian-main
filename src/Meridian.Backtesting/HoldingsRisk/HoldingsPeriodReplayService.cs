@@ -24,9 +24,9 @@ namespace Meridian.Backtesting.HoldingsRisk;
 /// stand-in; none is ever chosen for them.
 /// </para>
 /// <para>Options are repriced in full at every close, lose time as the period passes, and stop at their exercise value when they expire within it.</para>
-/// <para>Read-only: it retains nothing and grants no authority to trade.</para>
+/// <para>It grants no authority to trade. Keeping a result is <see cref="HoldingsReplayRecordService"/>'s work.</para>
 /// </remarks>
-public sealed class HoldingsPeriodReplayService(StrategyBuilderDiscoveryService bars, TimeProvider? clock = null)
+public sealed partial class HoldingsPeriodReplayService(StrategyBuilderDiscoveryService bars, TimeProvider? clock = null)
 {
     public const string ModelVersion = "holdings-period-replay/1";
     public const int MaximumHoldings = 500;
@@ -118,7 +118,12 @@ public sealed class HoldingsPeriodReplayService(StrategyBuilderDiscoveryService 
     /// <summary>Replays <paramref name="request"/> on <paramref name="book"/>.</summary>
     /// <exception cref="ArgumentException">The request is not valid; see <see cref="Validate"/>.</exception>
     /// <exception cref="OperationCanceledException">The replay was cancelled; no partial result is returned.</exception>
-    public async Task<HoldingsPeriodReplayDto> ReplayAsync(HoldingsScenarioBook book, HoldingsPeriodReplayRequest request, CancellationToken ct = default)
+    public async Task<HoldingsPeriodReplayDto> ReplayAsync(HoldingsScenarioBook book, HoldingsPeriodReplayRequest request, CancellationToken ct = default) =>
+        (await ReplayAndCaptureAsync(book, request, ct).ConfigureAwait(false)).Result;
+
+    /// <summary>The same, with the holdings, prices and closes it used. There is no baseline when no period was replayed.</summary>
+    public async Task<(HoldingsPeriodReplayDto Result, HoldingsReplayBaseline? Baseline)> ReplayAndCaptureAsync(
+        HoldingsScenarioBook book, HoldingsPeriodReplayRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(book);
         if (Validate(request) is { } invalid)
@@ -130,21 +135,34 @@ public sealed class HoldingsPeriodReplayService(StrategyBuilderDiscoveryService 
             StandIns = [.. (request.StandIns ?? []).Select(static item => new HoldingsReplayStandInDto(HoldingPricing.Normalise(item.Symbol), HoldingPricing.Normalise(item.MovesLike)))],
             Trades = [.. (request.Trades ?? []).Select(static trade => trade with { Symbol = HoldingPricing.Normalise(trade.Symbol) })]
         };
-        var now = _clock.GetUtcNow();
+        var inputs = ReplayInputs.Live(bars, book, _clock.GetUtcNow());
+        var replayed = await RunAsync(inputs, request, ct).ConfigureAwait(false);
+        return (replayed.Result, replayed.Closes is { } closes ? new HoldingsReplayBaseline(inputs.Scenario.Capture(), closes.Dates, closes.Symbols) : null);
+    }
+
+    /// <summary>A result with the priced lines behind it, and the closes it used when a period was replayed.</summary>
+    private sealed record Replayed(HoldingsPeriodReplayDto Result, IReadOnlyList<PricedHolding> Lines, (DateOnly[] Dates, KeptCloses[] Symbols)? Closes);
+
+    private static async Task<Replayed> RunAsync(ReplayInputs inputs, HoldingsPeriodReplayRequest request, CancellationToken ct)
+    {
+        var (book, now) = (inputs.Scenario.Book, inputs.Scenario.Now);
         var asOf = DateOnly.FromDateTime(now.UtcDateTime);
         var trades = request.Trades!.ToDictionary(static trade => trade.Symbol, static trade => trade.Quantity, StringComparer.Ordinal);
         var lines = HoldingPricing.Open(book, trades.Keys).ConvertAll(static line => new Line(line));
 
-        HoldingsPeriodReplayDto Nothing(string summary) => new(
+        HoldingsPeriodReplayDto Without(string summary) => new(
             Tokens.StatusUnavailable, summary, ModelVersion, now, book.Currency, book.PortfolioValue, request, null, null, 0, 0, null, null, null, null, [],
             [.. lines.Select(static line => ToDto(line))], null, [], [], [], null);
+
+        Replayed Unreplayed(HoldingsPeriodReplayDto result) => new(result, [.. lines.Select(static line => line.Priced)], null);
+        Replayed Nothing(string summary) => Unreplayed(Without(summary));
 
         if (lines.Count == 0)
             return Nothing("There are no holdings to replay in this scope.");
         if (lines.Count > MaximumHoldings)
             return Nothing($"{lines.Count} holdings exceed the limit of {MaximumHoldings} for one replay.");
 
-        await HoldingPricing.PriceAsync([.. lines.Select(static line => line.Priced)], book, ScenarioInputs.FromSecurityMaster(bars), now, request.OptionRatePercent, request.OptionDividendYieldPercent, ct).ConfigureAwait(false);
+        await HoldingPricing.PriceAsync([.. lines.Select(static line => line.Priced)], book, inputs.Scenario.References, now, request.OptionRatePercent, request.OptionDividendYieldPercent, ct).ConfigureAwait(false);
         foreach (var line in lines.Where(static line => line.Excluded is not null))
             line.LeftOut = Tokens.LeftOutPricing;
 
@@ -168,13 +186,16 @@ public sealed class HoldingsPeriodReplayService(StrategyBuilderDiscoveryService 
                 movers[symbol] = mover = new Mover(symbol);
             line.Mover = mover;
             mover.Shapes |= line.Held || held.Length == 0;
+            mover.Followed |= line.StandIn is null;
         }
 
         await Parallel.ForEachAsync(movers.Values, new ParallelOptions { MaxDegreeOfParallelism = Concurrency, CancellationToken = ct },
-            async (mover, token) => await LoadAsync(mover, book.Currency ?? currencies.FirstOrDefault(), request, asOf, token).ConfigureAwait(false)).ConfigureAwait(false);
+            async (mover, token) => await LoadAsync(inputs, mover, book.Currency ?? currencies.FirstOrDefault(), request, asOf, token).ConfigureAwait(false)).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
 
-        var window = await AlignAsync([.. movers.Values], request, asOf, ct).ConfigureAwait(false);
+        var window = inputs.Dates is { } pinned
+            ? await FitAsync(inputs, [.. movers.Values], pinned, ct).ConfigureAwait(false)
+            : await AlignAsync(inputs, [.. movers.Values], request, asOf, ct).ConfigureAwait(false);
         foreach (var line in lines.Where(static line => line.Excluded is null && line.Mover!.Excluded is not null))
         {
             line.LeftOut = Tokens.LeftOutHistory;
@@ -198,7 +219,7 @@ public sealed class HoldingsPeriodReplayService(StrategyBuilderDiscoveryService 
         var refused = lines.Where(line => trades.ContainsKey(line.Symbol) && line.Excluded is not null).ToArray();
         var proposing = trades.Count > 0 && refused.Length == 0;
         if (held.Length == 0 && !proposing)
-            return Nothing("There are no holdings in this scope, and not every trade could be replayed.") with { ProposalUnavailable = Refused(refused) };
+            return Unreplayed(Without("There are no holdings in this scope, and not every trade could be replayed.") with { ProposalUnavailable = Refused(refused) });
         var options = included.Count(static line => line.Priced.IsOption);
         var volatility = (double)request.VolatilityChangePoints / 100d;
 
@@ -215,7 +236,7 @@ public sealed class HoldingsPeriodReplayService(StrategyBuilderDiscoveryService 
             search = found.Search;
             if (found.Worst is not { } worst)
             {
-                return Nothing($"No {length}-session stretch between {search.From:yyyy-MM-dd} and {search.To:yyyy-MM-dd} would have lost money on {Scope(held)}.") with
+                return Unreplayed(Without($"No {length}-session stretch between {search.From:yyyy-MM-dd} and {search.To:yyyy-MM-dd} would have lost money on {Scope(held)}.") with
                 {
                     Status = held.Any(static line => line.Excluded is not null) ? Tokens.StatusPartial : Tokens.StatusReplayed,
                     CoveredGrossShare = Covered(held),
@@ -223,7 +244,7 @@ public sealed class HoldingsPeriodReplayService(StrategyBuilderDiscoveryService 
                     ProposalUnavailable = Refused(refused),
                     Checks = Checks(included, window, 0, window.Dates.Length - 1, request, volatility, search, asOf),
                     Limitations = Limitations(included, request)
-                };
+                });
             }
 
             (first, last) = worst;
@@ -276,8 +297,15 @@ public sealed class HoldingsPeriodReplayService(StrategyBuilderDiscoveryService 
             };
         }).ToArray();
 
+        // For the comparison of kept replays: what one unit does by the end, in the terms a scenario uses.
+        foreach (var (line, i) in included.Select(static (line, i) => (line, i)))
+        {
+            var unit = changes[i][steps] / line.Priced.ValuePerQuote;
+            line.Priced.Effects = new MoveEffects(unit, unit, 0m, 0m, 0m, 0m, unit);
+        }
+
         var left = held.Count(static line => line.Excluded is not null);
-        return new HoldingsPeriodReplayDto(
+        var result = new HoldingsPeriodReplayDto(
             left == 0 ? Tokens.StatusReplayed : Tokens.StatusPartial,
             Summarize(held.Length > 0 || proposed is null ? figures : Measure(proposed, dates, book.PortfolioValue), dates, request, book.Currency, held,
                 held.Length > 0 && search is { Worst.Count: 0, WorstAfterTrades: not null } ? search : null),
@@ -301,15 +329,21 @@ public sealed class HoldingsPeriodReplayService(StrategyBuilderDiscoveryService 
             Methodology(options > 0, request),
             Limitations(included, request),
             Digest(lines, window, first, last, request, book));
+        return new Replayed(result, [.. lines.Select(static line => line.Priced)], (dates,
+        [
+            .. movers.Values.OrderBy(static mover => mover.Symbol, StringComparer.Ordinal).Select(mover => window.Closes.TryGetValue(mover, out var closes)
+                ? new KeptCloses(mover.Symbol, mover.Selected!.Source, mover.Selected.Basis.ToString(), closes[first..(last + 1)], null)
+                : new KeptCloses(mover.Symbol, null, null, null, mover.Excluded))
+        ]));
     }
 
     // ------------------------------------------------------------------ //
     //  History                                                             //
     // ------------------------------------------------------------------ //
 
-    private async Task LoadAsync(Mover mover, string? currency, HoldingsPeriodReplayRequest request, DateOnly asOf, CancellationToken ct)
+    private static async Task LoadAsync(ReplayInputs inputs, Mover mover, string? currency, HoldingsPeriodReplayRequest request, DateOnly asOf, CancellationToken ct)
     {
-        var card = await bars.ResolveAsync(mover.Symbol, asOf, ct).ConfigureAwait(false);
+        var card = await inputs.IdentifyAsync(mover.Symbol, asOf, ct).ConfigureAwait(false);
         mover.SecurityId = card?.SecurityId;
         if (currency is not null && card?.Currency is { } trades && !trades.Equals(currency, StringComparison.OrdinalIgnoreCase))
         {
@@ -317,7 +351,7 @@ public sealed class HoldingsPeriodReplayService(StrategyBuilderDiscoveryService 
             return;
         }
 
-        var closes = await StoredCloses.ReadAsync(bars, mover.Symbol, asOf, request.PriceBasis, request.BarSource, ct).ConfigureAwait(false);
+        var closes = await inputs.ReadClosesAsync(mover.Symbol, asOf, request, ct).ConfigureAwait(false);
         (mover.Sources, mover.Readings, mover.Selected, mover.Excluded) = (closes.Sources, closes.Readings, closes.Selected, closes.Problem);
     }
 
@@ -325,7 +359,7 @@ public sealed class HoldingsPeriodReplayService(StrategyBuilderDiscoveryService 
     /// Finds the closes every included symbol has. Only what holdings follow shapes them: a symbol that
     /// only a trade adds must fit, so trying a trade never moves the figures it is compared with.
     /// </summary>
-    private async Task<Window> AlignAsync(IReadOnlyList<Mover> movers, HoldingsPeriodReplayRequest request, DateOnly asOf, CancellationToken ct)
+    private static async Task<Window> AlignAsync(ReplayInputs inputs, IReadOnlyList<Mover> movers, HoldingsPeriodReplayRequest request, DateOnly asOf, CancellationToken ct)
     {
         var to = request.To is { } asked && asked < asOf ? asked : asOf;
         if (request.From is { } from)
@@ -365,7 +399,7 @@ public sealed class HoldingsPeriodReplayService(StrategyBuilderDiscoveryService 
             if (common.Length < 2)
                 return Window.Empty;
             foreach (var mover in shaping)
-                await RefuseReusedTickerAsync(mover, common[0], ct).ConfigureAwait(false);
+                await RefuseReusedTickerAsync(inputs, mover, common[0], ct).ConfigureAwait(false);
             if (shaping.Any(static mover => mover.Excluded is not null))
                 continue;
 
@@ -380,13 +414,37 @@ public sealed class HoldingsPeriodReplayService(StrategyBuilderDiscoveryService 
                 else if (common.Max(date => mover.Selected!.Prices[date]) / common.Min(date => mover.Selected!.Prices[date]) > LargestRatio)
                     mover.Excluded = "Its stored closes change by more than 10,000 times in the period, which is taken to be bad data.";
                 else
-                    await RefuseReusedTickerAsync(mover, common[0], ct).ConfigureAwait(false);
+                    await RefuseReusedTickerAsync(inputs, mover, common[0], ct).ConfigureAwait(false);
                 if (mover.Excluded is null)
                     used.Add(mover);
             }
 
             return new Window(calendar, common, used.ToDictionary(static mover => mover, mover => common.Select(date => mover.Selected!.Prices[date]).ToArray()));
         }
+    }
+
+    /// <summary>
+    /// The window of a kept study: exactly its dates. A symbol without a close on each of them is left out
+    /// by name, so what is held today can never move the period the two sides are compared over.
+    /// </summary>
+    private static async Task<Window> FitAsync(ReplayInputs inputs, IReadOnlyList<Mover> movers, DateOnly[] dates, CancellationToken ct)
+    {
+        foreach (var mover in movers.Where(static mover => mover.Excluded is null))
+        {
+            var prices = mover.Selected!.Prices;
+            var stored = dates.Where(prices.ContainsKey).Select(date => prices[date]).ToArray();
+            if (stored.Length < dates.Length && dates.Any(StoredCloses.IsWeekend) && !prices.Keys.Any(StoredCloses.IsWeekend))
+                mover.Excluded = "It does not trade at weekends and the kept replay's dates include them, so it cannot be carried through the same dates.";
+            else if (stored.Length < dates.Length)
+                mover.Excluded = $"It has no stored close on {dates.Length - stored.Length} of the {dates.Length} dates the kept replay used.";
+            else if (stored.Max() / stored.Min() > LargestRatio)
+                mover.Excluded = "Its stored closes change by more than 10,000 times in the period, which is taken to be bad data.";
+            // The kept closes of a symbol that only stands in are the series that was chosen, whatever its ticker names today.
+            else if (mover.Followed || !inputs.HasKept(mover.Symbol))
+                await RefuseReusedTickerAsync(inputs, mover, dates[0], ct).ConfigureAwait(false);
+        }
+
+        return new Window(dates, dates, movers.Where(static mover => mover.Excluded is null).ToDictionary(static mover => mover, mover => dates.Select(date => mover.Selected!.Prices[date]).ToArray()));
     }
 
     private static DateOnly[] Calendar(IReadOnlyList<Mover> movers, HoldingsPeriodReplayRequest request, DateOnly to)
@@ -399,11 +457,11 @@ public sealed class HoldingsPeriodReplayService(StrategyBuilderDiscoveryService 
         return start < 0 ? [] : dates[start..];
     }
 
-    private async Task RefuseReusedTickerAsync(Mover mover, DateOnly start, CancellationToken ct)
+    private static async Task RefuseReusedTickerAsync(ReplayInputs inputs, Mover mover, DateOnly start, CancellationToken ct)
     {
         if (mover.SecurityId is not { } now)
             return;
-        var then = (await bars.ResolveAsync(mover.Symbol, start, ct).ConfigureAwait(false))?.SecurityId;
+        var then = (await inputs.IdentifyAsync(mover.Symbol, start, ct).ConfigureAwait(false))?.SecurityId;
         mover.Unidentified = then is null;
         if (then is not null && then != now)
             mover.Excluded = $"The ticker named a different security on {start:yyyy-MM-dd}, so its stored history is not this one's throughout.";
@@ -710,6 +768,9 @@ public sealed class HoldingsPeriodReplayService(StrategyBuilderDiscoveryService 
 
         /// <summary>A holding follows it, so its dates help decide which ones are used.</summary>
         public bool Shapes { get; set; }
+
+        /// <summary>Something follows it in its own right, and not only through a stand-in.</summary>
+        public bool Followed { get; set; }
         public Guid? SecurityId { get; set; }
         public bool Unidentified { get; set; }
         public IReadOnlyList<string> Sources { get; set; } = [];

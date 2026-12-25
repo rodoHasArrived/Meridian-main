@@ -103,6 +103,33 @@ public sealed class PostgresMigrationRunnerValidationTests
         action.Should().Be(PostgresMigrationRunner.AppliedMigrationAction.ExecuteAndUpdateChecksum);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("same-checksum")]
+    [InlineData("old-checksum")]
+    public void ResolveAppliedMigrationAction_ThrowPolicyStillExecutesRepeatableScripts(string? appliedChecksum)
+    {
+        var action = PostgresMigrationRunner.ResolveAppliedMigrationAction(
+            appliedChecksum,
+            "same-checksum",
+            MigrationDriftPolicy.Throw,
+            isRepeatableMigration: true);
+
+        action.Should().Be(PostgresMigrationRunner.AppliedMigrationAction.ExecuteAndUpdateChecksum);
+    }
+
+    [Fact]
+    public void ResolveAppliedMigrationAction_ThrowPolicyUpgradesARecognizedEarlierVersion()
+    {
+        var action = PostgresMigrationRunner.ResolveAppliedMigrationAction(
+            "old-checksum",
+            "new-checksum",
+            MigrationDriftPolicy.Throw,
+            isEarlierVersion: true);
+
+        action.Should().Be(PostgresMigrationRunner.AppliedMigrationAction.ExecuteAndUpdateChecksum);
+    }
+
     [Fact]
     public void ResolveAppliedMigrationAction_ThrowPolicySkipsUnchangedScripts()
     {

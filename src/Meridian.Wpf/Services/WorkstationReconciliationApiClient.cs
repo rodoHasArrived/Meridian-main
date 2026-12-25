@@ -34,6 +34,13 @@ public interface IWorkstationReconciliationApiClient
     Task<ReconciliationCalibrationSummaryDto?> GetCalibrationSummaryAsync(CancellationToken ct = default);
 
     /// <summary>
+    /// The shared calibration summary for one fund profile, so the desktop shows the server's auto-match
+    /// measurement for that fund rather than computing its own (reconciliation-011).
+    /// </summary>
+    Task<ReconciliationCalibrationSummaryDto?> GetCalibrationSummaryAsync(string? fundProfileId, CancellationToken ct = default)
+        => GetCalibrationSummaryAsync(ct);
+
+    /// <summary>
     /// Returns the break queue, or <see langword="null"/> when the workstation API call failed —
     /// callers that surface queue state must not render an outage as an empty queue.
     /// </summary>
@@ -97,10 +104,15 @@ public sealed class WorkstationReconciliationApiClient : IWorkstationReconciliat
         _apiClient = apiClient ?? throw new ArgumentNullException(nameof(apiClient));
     }
 
-    public async Task<ReconciliationCalibrationSummaryDto?> GetCalibrationSummaryAsync(CancellationToken ct = default)
+    public Task<ReconciliationCalibrationSummaryDto?> GetCalibrationSummaryAsync(CancellationToken ct = default)
+        => GetCalibrationSummaryAsync(null, ct);
+
+    public async Task<ReconciliationCalibrationSummaryDto?> GetCalibrationSummaryAsync(string? fundProfileId, CancellationToken ct = default)
         => DataOrThrow(
             await _apiClient.GetWithResponseAsync<ReconciliationCalibrationSummaryDto>(
-                UiApiRoutes.ReconciliationCalibrationSummary,
+                string.IsNullOrWhiteSpace(fundProfileId)
+                    ? UiApiRoutes.ReconciliationCalibrationSummary
+                    : $"{UiApiRoutes.ReconciliationCalibrationSummary}?fundProfileId={Uri.EscapeDataString(fundProfileId.Trim())}",
                 ct).ConfigureAwait(false),
             "Get reconciliation calibration summary");
 
