@@ -50,6 +50,9 @@ public interface ILedgerAuditCheckStore
     Task<LedgerAuditCheckResult> RunLedgerAuditCheckAsync(
         LedgerAuditCheckTrigger trigger, string? requestedBy, CancellationToken ct = default);
 
+    /// <summary>The latest retained result, and how many journals were posted after what it covered.</summary>
+    Task<LedgerAuditCheckProgress> GetLedgerAuditCheckProgressAsync(CancellationToken ct = default);
+
     /// <summary>The retained result of the check that started last, or null before the first check.</summary>
     Task<LedgerAuditCheckResult?> GetLatestLedgerAuditCheckAsync(CancellationToken ct = default);
 }

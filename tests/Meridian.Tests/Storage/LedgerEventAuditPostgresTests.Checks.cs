@@ -45,6 +45,7 @@ public sealed partial class LedgerEventAuditPostgresTests
         failed.Succeeded.Should().BeFalse();
         failed.FailureKind.Should().Be(LedgerEventAuditFailureKinds.CoverageMismatch);
         failed.ChainedEvents.Should().Be(4);
+        (await store.GetLedgerAuditCheckProgressAsync(ct)).Should().Be(new LedgerAuditCheckProgress(failed, 0));
 
         // Any host sharing the database is blocked, because the result is retained.
         var blocked = () => NewestLinkStore(database).AppendAsync(Write(book, period, "blocked"), ct);
@@ -58,6 +59,7 @@ public sealed partial class LedgerEventAuditPostgresTests
         (await store.GetLatestLedgerAuditCheckAsync(ct)).Should().Be(passed);
         await store.AppendAsync(Write(book, period, "fourth"), ct);
         (await store.VerifyLedgerEventAuditAsync(ct)).ChainedEvents.Should().Be(5);
+        (await store.GetLedgerAuditCheckProgressAsync(ct)).Should().Be(new LedgerAuditCheckProgress(passed, 1));
     }
 
     [LedgerDatabaseFact]

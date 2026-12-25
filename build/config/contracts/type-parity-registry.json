@@ -734,6 +734,18 @@
       "typescript_interface": "ProviderSetupResult"
     },
     {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerAuditCheckSchedule.cs",
+      "csharp_record": "LedgerAuditCheckStatusDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/audit-integrity.ts",
+      "typescript_interface": "LedgerAuditCheckStatusDto"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerAuditCheckSchedule.cs",
+      "csharp_record": "LedgerAuditCheckResultDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/audit-integrity.ts",
+      "typescript_interface": "LedgerAuditCheckResultDto"
+    },
+    {
       "csharp_file": "src/Meridian.Contracts/Ledger/AuditChainIntegrity.cs",
       "csharp_record": "AccountingAuditIntegrityReportDto",
       "typescript_file": "src/Meridian.Ui/dashboard/src/types/audit-integrity.ts",

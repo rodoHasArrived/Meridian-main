@@ -25,3 +25,27 @@ export interface AccountingAuditIntegrityReportDto {
   allVerified: boolean;
   chains: AuditChainIntegrityResultDto[];
 }
+
+/** One retained full ledger check (`LedgerAuditCheckResultDto`). */
+export interface LedgerAuditCheckResultDto {
+  checkId: number;
+  trigger: string;
+  requestedBy?: string | null;
+  startedAtUtc: string;
+  completedAtUtc: string;
+  succeeded: boolean;
+  chainedEvents: number;
+  failureKind?: string | null;
+  failedSequence?: number | null;
+  detail?: string | null;
+}
+
+/** Served by `/api/ledger/audit-checks` (`LedgerAuditCheckStatusDto`). */
+export interface LedgerAuditCheckStatusDto {
+  intervalHours: number;
+  newJournalsLimit: number;
+  newJournals: number;
+  isOverdue: boolean;
+  postingBlocked: boolean;
+  latest?: LedgerAuditCheckResultDto | null;
+}
