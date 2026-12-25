@@ -13,7 +13,11 @@ function rejectReason(status: string, code: string, bankMovement: object | null 
 describe("rejecting a bank draft that can no longer be posted", () => {
   it.each(["Draft", "NeedsFix", "Approved"].flatMap((status) => [
     "manual-je.bank-movement-duplicate",
-    "manual-je.capital-authority-required"
+    "manual-je.capital-authority-required",
+    "manual-je.bank-payable-changed",
+    "manual-je.bank-payable-entity",
+    "manual-je.bank-loan-changed",
+    "manual-je.bank-loan-entity"
   ].map((code) => [status, code])))("allows it from %s with %s", (status, code) => {
     expect(rejectReason(status, code)).toBeNull();
     expect(rejectReason(status, code, null)).toContain("Requires Submitted status");

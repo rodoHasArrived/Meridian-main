@@ -14,7 +14,11 @@ public sealed partial class ManualJournalEntryWorkbenchService
 {
     private const string BankMovementDuplicate = "manual-je.bank-movement-duplicate";
     private const string CapitalAuthorityRequired = "manual-je.capital-authority-required";
-    private const string StatementLineTag = "bankMovement.statementLineId";
+    private const string PayableChanged = "manual-je.bank-payable-changed";
+    private const string PayableEntity = "manual-je.bank-payable-entity";
+    private const string LoanCashChanged = "manual-je.bank-loan-changed";
+    private const string LoanCashEntity = "manual-je.bank-loan-entity";
+    private const string StatementLineTag = LoanCashSettlements.StatementLineTag;
     private readonly Lazy<IAccountQueryService?> _accountQueries;
 
     // A linked bank draft stays editable, but it cannot be submitted or posted as a different movement.
@@ -24,8 +28,7 @@ public sealed partial class ManualJournalEntryWorkbenchService
         if (draft.BankMovement is not { } movement)
             return;
         // These checks stop a second posting. A posted entry must not lose its status to a later one.
-        if (draft.Status is not (ManualJournalEntryStatusDto.Posted or ManualJournalEntryStatusDto.CloseLocked
-            or ManualJournalEntryStatusDto.Reversed or ManualJournalEntryStatusDto.Rebooked))
+        if (!IsPosted(draft))
         {
             // A rejected draft can be edited back to life after a later case recorded the same movement.
             var bookDrafts = await _draftStore.ListAsync(NormalizeFundProfileId(draft.FundProfileId), draft.LedgerBookId, ct,
@@ -39,9 +42,88 @@ public sealed partial class ManualJournalEntryWorkbenchService
                 foreach (var side in movement.Sides)
                     await ValidateBankMovementIsNotPostedAsync(draft, side, accountName(side.CashAccountPath), issues, ct).ConfigureAwait(false);
         }
+        if (movement.Payable is { } payable && !IsPosted(draft))
+            await ValidatePayableAsync(draft, movement, payable, accountName(payable.AccountPath), issues, ct).ConfigureAwait(false);
+        if (movement.LoanCash is { } loan && !IsPosted(draft))
+            await ValidateLoanCashAsync(draft, movement, loan, issues, ct).ConfigureAwait(false);
         if (movement.FindDifference(draft) is { } difference)
             issues.Add(Issue("manual-je.bank-movement-changed", AccountingConfigurationValidationSeverityDto.Critical,
                 difference, "bankMovement", "Restore the retained bank terms, or reject this draft and review the case."));
+    }
+
+    private static bool IsPosted(ManualJournalEntryDraftDto draft) => draft.Status is ManualJournalEntryStatusDto.Posted
+        or ManualJournalEntryStatusDto.CloseLocked or ManualJournalEntryStatusDto.Reversed or ManualJournalEntryStatusDto.Rebooked;
+
+    // Posting repeats this inside its own transaction; here it reaches the reviewer before approval.
+    private async Task ValidatePayableAsync(ManualJournalEntryDraftDto draft, BankMovementJournalSource movement, BankPayableSource payable,
+        string? accountName, List<AccountingConfigurationValidationIssueDto> issues, CancellationToken ct)
+    {
+        if (_journalStore is null || draft.LedgerBookId is not { } bookId || !decimal.TryParse(movement.SignedAmount,
+                NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var signed))
+            return;
+        var posted = await BankJournalReviewAdapter.ReadPayableJournalsAsync(_journalStore, bookId, ct, draft.JournalEntryId).ConfigureAwait(false);
+        if (PayableSettlements.FindPossiblePayment(posted, -signed, movement.BookingDate, draft.EntityId) is { } recorded)
+            issues.Add(Issue(BankMovementDuplicate, AccountingConfigurationValidationSeverityDto.Critical,
+                BankJournalProposalPolicy.PossiblePaymentReason(recorded),
+                "bankMovement", "Validate this draft and reject it. If the posted journal is wrong, reverse it first."));
+        var book = await _journalStore.GetLedgerBookAsync(bookId, ct).ConfigureAwait(false);
+        var open = PayableSettlements.FindOpen(posted).SingleOrDefault(row => row.JournalEntryId == payable.AccrualJournalEntryId && row.Account.Name == accountName &&
+                row.Account.FinancialAccountId == payable.FinancialAccountId);
+        if (open is null || open.OpenAmount < -signed)
+            issues.Add(Issue(PayableChanged, AccountingConfigurationValidationSeverityDto.Critical,
+                $"Accrual {payable.AccrualJournalEntryId:D} has {open?.OpenAmount ?? 0m:0.##########} left to pay, which does not cover this payment.",
+                "bankMovement", "Review the accrual and its other payments, or reject this draft and review the case."));
+        else if (_accountQueries.Value is not { } accounts || !BankJournalProposalPolicy.SharesEntity(open,
+                     BankJournalProposalPolicy.BookEntity(book?.FundStructureNodeKind, book?.FundStructureNodeId),
+                     (await accounts.GetAccountAsync(movement.FinancialAccountId, ct).ConfigureAwait(false))?.EntityId))
+            issues.Add(Issue(PayableEntity, AccountingConfigurationValidationSeverityDto.Critical,
+                $"Accrual {payable.AccrualJournalEntryId:D} and the bank account that paid it could not be confirmed as the same legal entity.",
+                "bankMovement", "Check the legal entity of the bank account and the accrual, or reject this draft and record the payment by hand."));
+    }
+
+    private async Task ValidateLoanCashAsync(ManualJournalEntryDraftDto draft, BankMovementJournalSource movement, BankLoanCashSource loan,
+        List<AccountingConfigurationValidationIssueDto> issues, CancellationToken ct)
+    {
+        if (_journalStore is null || draft.LedgerBookId is not { } bookId || !decimal.TryParse(movement.SignedAmount,
+                NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var signed))
+            return;
+        var posted = await BankJournalReviewAdapter.ReadLoanCashJournalsAsync(_journalStore, bookId, movement.BookingDate, ct, draft.JournalEntryId).ConfigureAwait(false);
+        if (LoanCashSettlements.FindPossibleMove(posted, signed, movement.BookingDate) is { } recorded)
+            issues.Add(Issue(BankMovementDuplicate, AccountingConfigurationValidationSeverityDto.Critical,
+                BankJournalProposalPolicy.PossibleMoveReason(recorded),
+                "bankMovement", "Validate this draft and reject it. If the posted journal is wrong, reverse it first."));
+        var open = LoanCashSettlements.FindOpen(posted).SingleOrDefault(cash => cash.JournalEntryId == loan.LoanJournalEntryId);
+        var book = await _journalStore.GetLedgerBookAsync(bookId, ct).ConfigureAwait(false);
+        if (signed > 0m && await FundedACallAsync(draft, movement, book, signed, ct).ConfigureAwait(false))
+            issues.Add(Issue(BankMovementDuplicate, AccountingConfigurationValidationSeverityDto.Critical, PrivateCapitalPostingAuthority.DuplicateReceiptMessage,
+                "bankMovement", "Check that funding. If it is this deposit, validate this draft and reject it."));
+        if (open is null || Math.Sign(open.OpenAmount) != Math.Sign(signed) || Math.Abs(open.OpenAmount) < Math.Abs(signed))
+            issues.Add(Issue(LoanCashChanged, AccountingConfigurationValidationSeverityDto.Critical,
+                $"Loan journal {loan.LoanJournalEntryId:D} has {Math.Abs(open?.OpenAmount ?? 0m):0.##########} of its cash left to place, which does not cover this bank movement.",
+                "bankMovement", "Review the loan activity and its other bank movements, or reject this draft and review the case."));
+        else if (LoanCashSettlements.FindUnnamedMove(posted, open) is { } unnamed)
+            issues.Add(Issue(LoanCashChanged, AccountingConfigurationValidationSeverityDto.Critical, BankJournalProposalPolicy.UnnamedMoveReason(unnamed),
+                "bankMovement", "Reverse that journal and place its cash from the bank case, or reject this draft."));
+        else if (_accountQueries.Value is not { } accounts || !BankJournalProposalPolicy.OwnsBook(
+                     BankJournalProposalPolicy.BookEntity(book?.FundStructureNodeKind, book?.FundStructureNodeId),
+                     (await accounts.GetAccountAsync(movement.FinancialAccountId, ct).ConfigureAwait(false))?.EntityId))
+            issues.Add(Issue(LoanCashEntity, AccountingConfigurationValidationSeverityDto.Critical,
+                "The loan book and this bank account could not be confirmed as the same legal entity.",
+                "bankMovement", "Check the legal entity of the bank account, or reject this draft and review the case."));
+    }
+
+    // An uploaded bank observation of the same deposit may have funded a capital call since the case was reviewed.
+    private async Task<bool> FundedACallAsync(ManualJournalEntryDraftDto draft, BankMovementJournalSource movement, LedgerBookRecord? book,
+        decimal amount, CancellationToken ct)
+    {
+        if (_privateCapitalAuthorityStore is null || BankJournalProposalPolicy.BookEntity(book?.FundStructureNodeKind, book?.FundStructureNodeId) is not { } entity ||
+            NormalizeOptional(draft.TenantId) is not { } tenant || NormalizeOptional(draft.CompanyId) is not { } company)
+            return false;
+        var scope = PrivateCapitalAuthorityRules.NormalizeScope(new(tenant, company, entity, draft.FundProfileId, book!.LedgerBookId, movement.Currency));
+        return PrivateCapitalPostingAuthority.HasPossibleDuplicateReceipt(
+            BankJournalReviewAdapter.StatementReceipt(scope, movement.BookingDate, movement.ValueDate, amount, movement.FinancialAccountId),
+            await _privateCapitalAuthorityStore.ListPostingReceiptsAsync(scope, ct).ConfigureAwait(false),
+            await ListBankTransactionsAsync(ct).ConfigureAwait(false));
     }
 
     // The cash can also reach the ledger outside this workbench, or as an ordinary journal, after the
@@ -159,7 +241,8 @@ public sealed partial class ManualJournalEntryWorkbenchService
     private static ManualJournalEntryDraftDto RequireRejectable(ManualJournalEntryDraftDto draft) =>
         draft.Status is ManualJournalEntryStatusDto.Draft or ManualJournalEntryStatusDto.NeedsFix
             or ManualJournalEntryStatusDto.Approved &&
-        draft.BankMovement is not null && draft.ValidationIssues.Any(static issue => issue.Code is BankMovementDuplicate or CapitalAuthorityRequired)
+        draft.BankMovement is not null && draft.ValidationIssues.Any(static issue => issue.Code is BankMovementDuplicate or CapitalAuthorityRequired
+            or PayableChanged or PayableEntity or LoanCashChanged or LoanCashEntity)
             ? draft
             : RequireStatus(draft, ManualJournalEntryStatusDto.Submitted, JournalEntryLifecycleActionDto.Reject);
 
@@ -182,6 +265,8 @@ public sealed partial class ManualJournalEntryWorkbenchService
         AddMetadataTag(tags, "bankMovement.proposalFingerprint", movement.ProposalFingerprint);
         AddMetadataTag(tags, "settlementDate", movement.ValueDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
         AddMetadataTag(tags, BankMovementJournalSource.TransactionTypeTag, movement.TransactionType);
+        AddMetadataTag(tags, PayableSettlements.AccrualTag, movement.Payable?.AccrualJournalEntryId.ToString("D"));
+        AddMetadataTag(tags, LoanCashSettlements.LoanJournalTag, movement.LoanCash?.LoanJournalEntryId.ToString("D"));
         if (movement.Counterpart is not { } other)
             return;
         void AddOther(string name, string? value) =>

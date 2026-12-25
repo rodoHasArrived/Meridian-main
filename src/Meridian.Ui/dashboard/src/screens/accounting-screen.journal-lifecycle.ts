@@ -37,7 +37,11 @@ export function lifecycleActionNotes(action: JournalEntryLifecycleAction, draft:
 
 const REJECTABLE_BANK_ISSUES = new Set([
   "manual-je.bank-movement-duplicate",
-  "manual-je.capital-authority-required"
+  "manual-je.capital-authority-required",
+  "manual-je.bank-payable-changed",
+  "manual-je.bank-payable-entity",
+  "manual-je.bank-loan-changed",
+  "manual-je.bank-loan-entity"
 ]);
 
 export function buildManualJournalLifecycleCommands(

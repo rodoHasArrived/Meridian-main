@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json.Serialization;
 using Meridian.Contracts.Ledger;
+using Meridian.Contracts.Text;
 
 namespace Meridian.Contracts.Reconciliation;
 
@@ -40,6 +41,14 @@ public sealed record BankMovementJournalSource(
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public BankMovementJournalSource? Counterpart { get; init; }
+
+    /// <summary>The posted accrual this payment settles. Set once by the server; posting checks what is still owed.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BankPayableSource? Payable { get; init; }
+
+    /// <summary>The recorded loan activity whose cash this is. Set once by the server; posting checks what is left to place.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BankLoanCashSource? LoanCash { get; init; }
 
     /// <summary>The open item the reviewer chose, as the proposal identified it.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -101,9 +110,18 @@ public sealed record BankMovementJournalSource(
         if (!IsCashLine(draft, this, signed))
             return "The cash line must keep the bank account, direction and exact amount of the movement.";
         var offsets = draft.Lines.Where(line => line.Side != side).ToArray();
-        if (offsets.Any(line => line.Amount <= 0m || line.Amount > amount || line.AccountPath == CashAccountPath) ||
+        if (offsets.Any(line => line.Amount <= 0m || line.Amount > amount || line.AccountPath == CashAccountPath && LoanCash is null) ||
             offsets.Sum(line => line.Amount) != amount)
             return "The offset lines must equal the bank movement and use another account.";
+        if (Payable is { } payable && !(signed < 0m && offsets is [var offset] && offset.AccountPath == payable.AccountPath &&
+                string.IsNullOrWhiteSpace(offset.LedgerAccountSymbol) && offset.LedgerAccountSecurityId is null &&
+                string.Equals(TextPrimitives.NormalizeOptional(offset.LedgerAccountFinancialAccountId), payable.FinancialAccountId, StringComparison.Ordinal)))
+            return "The payment must debit the payable account of the accrual it settles.";
+        // Both accounts are cash and may share one chart account, so the loan is what tells them apart.
+        if (LoanCash is { } loan && !(draft.Lines.Count == 2 && offsets is [var loanLine] && loanLine.AccountPath == loan.AccountPath &&
+                string.IsNullOrWhiteSpace(loanLine.LedgerAccountSymbol) && loanLine.LedgerAccountSecurityId is null &&
+                string.Equals(TextPrimitives.NormalizeOptional(loanLine.LedgerAccountFinancialAccountId), loan.FinancialAccountId, StringComparison.Ordinal)))
+            return "The other line must be the cash of the loan activity this bank movement belongs to.";
         return null;
     }
 
@@ -115,3 +133,9 @@ public sealed record BankMovementJournalSource(
             Guid.TryParse(cash.LedgerAccountFinancialAccountId, out var account) && account == movement.FinancialAccountId;
     }
 }
+
+/// <summary>The payable account of one posted accrual journal.</summary>
+public sealed record BankPayableSource(Guid AccrualJournalEntryId, string AccountPath, string? FinancialAccountId);
+
+/// <summary>The loan's own cash account in one posted loan journal.</summary>
+public sealed record BankLoanCashSource(Guid LoanJournalEntryId, string AccountPath, string FinancialAccountId);

@@ -86,7 +86,7 @@ public sealed partial class ReconciliationBreakAdjustmentService
     /// Re-derives the bank journal proposal from current evidence. Bank cases cannot be drafted without it.
     /// </param>
     /// <param name="prepareSettlement">
-    /// Supplies the posting terms of the open item a deposit settles. Deposits cannot be drafted without it.
+    /// Supplies the posting terms of the open item a deposit or payment settles. Neither can be drafted without it.
     /// </param>
     public ReconciliationBreakAdjustmentService(
         IReconciliationBreakQueueRepository breaks,
@@ -210,7 +210,9 @@ public sealed partial class ReconciliationBreakAdjustmentService
             }
 
             // The bank's own cash leg carries its account, or that account's comparison cannot see the posting.
-            string? CashAccount(string path) => movement is not null && path.Trim() == movement.CashAccountPath
+            // The other line can use the same chart account when it is also cash, so the bank's side decides.
+            string? CashAccount(AccountingTemplateLineSideDto side) => movement is not null &&
+                side == (movement.SignedAmount.StartsWith('-') ? AccountingTemplateLineSideDto.Credit : AccountingTemplateLineSideDto.Debit)
                 ? movement.FinancialAccountId.ToString("D") : null;
             var entityId = string.IsNullOrWhiteSpace(request.EntityId) ? null : request.EntityId.Trim();
             var prepared = new ManualJournalEntryDraftDto(
@@ -234,11 +236,11 @@ public sealed partial class ReconciliationBreakAdjustmentService
                     new ManualJournalEntryLineDto(
                         "adjustment-debit", AccountingTemplateLineSideDto.Debit, amount, currency,
                         request.DebitAccountPath.Trim(), EntityId: entityId, Description: memo, EvidenceLink: breakLink,
-                        LedgerAccountFinancialAccountId: CashAccount(request.DebitAccountPath)),
+                        LedgerAccountFinancialAccountId: CashAccount(AccountingTemplateLineSideDto.Debit)),
                     new ManualJournalEntryLineDto(
                         "adjustment-credit", AccountingTemplateLineSideDto.Credit, amount, currency,
                         request.CreditAccountPath.Trim(), EntityId: entityId, Description: memo, EvidenceLink: breakLink,
-                        LedgerAccountFinancialAccountId: CashAccount(request.CreditAccountPath))
+                        LedgerAccountFinancialAccountId: CashAccount(AccountingTemplateLineSideDto.Credit))
                 ],
                 EvidenceLinks: [breakLink],
                 ValidationIssues: [],

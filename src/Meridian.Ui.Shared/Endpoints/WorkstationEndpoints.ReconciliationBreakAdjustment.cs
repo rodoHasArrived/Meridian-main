@@ -1,11 +1,12 @@
 using System.Text.Json;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Ledger;
+using Meridian.Contracts.Reconciliation;
 using Meridian.Contracts.Workstation;
 using Meridian.FinancialOperations.Reconciliation;
 using Meridian.Identity.Auth;
-using Meridian.Strategies.Services;
 using Meridian.Storage.Ledger;
+using Meridian.Strategies.Services;
 using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -19,7 +20,7 @@ public static partial class WorkstationEndpoints
     private static bool HasAdjustmentAccess(HttpContext context) =>
         EndpointAuthorization.HasAnyPermission(context, UserPermission.AdminMaintenance, UserPermission.ManageDirectLending, UserPermission.ManageLedgerReports);
 
-    // The capital-call routes require one of these; reaching the same journal from a case must not need less.
+    // The capital-call and loan routes require one of these; reaching the same journal from a case must not need less.
     private static bool HasSettlementAccess(HttpContext context) =>
         EndpointAuthorization.HasAnyPermission(context, UserPermission.AdminMaintenance, UserPermission.ManageDirectLending);
 
@@ -36,8 +37,9 @@ public static partial class WorkstationEndpoints
             blocked is not null && command.Enabled && command.Action is ("Resolve" or "SignOff" or "Waive")
                 ? command with { Enabled = false, DisabledReason = blocked } : command).ToList();
         BankJournalReview? bank = null;
-        // A rejected journal frees its deposit to be linked to the right open item.
-        var relink = review?.Status == nameof(ManualJournalEntryStatusDto.Rejected) && BankJournalProposalPolicy.IsDeposit(detail);
+        // A rejected journal frees its deposit or payment to be linked to the right open item.
+        var relink = review?.Status == nameof(ManualJournalEntryStatusDto.Rejected) &&
+            (BankJournalProposalPolicy.IsDeposit(detail) || BankJournalProposalPolicy.IsPayment(detail));
         if ((!linked || relink) && detail.Status is ReconciliationBreakQueueStatus.Open or ReconciliationBreakQueueStatus.InReview)
         {
             var permitted = canRead && CanMutateReconciliationBreakQueue(context) && TryResolveCurrentUser(context, out _);
@@ -45,8 +47,15 @@ public static partial class WorkstationEndpoints
                 context.RequestServices.GetService<BankJournalReviewAdapter>() is { } proposals)
             {
                 bank = await proposals.ReviewAsync(ReconciliationBreakAdjustmentService.WithoutJournalLink(detail), context.RequestAborted).ConfigureAwait(false);
-                if (bank.Proposal?.Settlements is not null && !HasSettlementAccess(context))
-                    bank = BankJournalReview.Block("Capital-call access is required to link this deposit.");
+                if (bank.Proposal is { Settlements: { } options } proposal && !HasSettlementAccess(context))
+                {
+                    // Accruals stay available. The fingerprint still covers every option, so saving compares the same proposal.
+                    var allowed = options.Where(option => BankSettlementOption.IsPayable(option.Id)).ToArray();
+                    bank = allowed.Length > 0
+                        ? bank with { Proposal = proposal with { Settlements = allowed, OffsetAccountPaths = allowed.Select(option => option.OffsetAccountPath).Distinct().ToArray() } }
+                        : BankJournalReview.Block(options.All(option => BankSettlementOption.IsLoan(option.Id))
+                            ? "Loan access is required to link this bank movement." : "Capital-call access is required to link this deposit.");
+                }
             }
             var reason = !permitted
                 ? "Journal and reconciliation access are required."
@@ -68,7 +77,7 @@ public static partial class WorkstationEndpoints
         {
             if (!CanMutateReconciliationBreakQueue(context) || !HasAdjustmentAccess(context))
                 return EndpointHelpers.Forbidden();
-            if (!string.IsNullOrWhiteSpace(request.SettlementId) && !HasSettlementAccess(context))
+            if (!string.IsNullOrWhiteSpace(request.SettlementId) && !BankSettlementOption.IsPayable(request.SettlementId) && !HasSettlementAccess(context))
                 return EndpointHelpers.Forbidden();
             if (!TryResolveReconciliationBreakQueueScope(context, out var queueScope))
                 return EndpointHelpers.Forbidden();

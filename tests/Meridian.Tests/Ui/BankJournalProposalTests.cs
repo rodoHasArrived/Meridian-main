@@ -10,6 +10,7 @@ using Meridian.FinancialOperations.Reconciliation;
 using Meridian.Ledger;
 using Meridian.PortfolioRecords.Accounts;
 using Meridian.Storage.Banking;
+using Meridian.Storage.Ledger;
 using Meridian.Strategies.Services;
 using Meridian.Ui.Shared.Services;
 using NSubstitute;
@@ -208,7 +209,7 @@ internal sealed class BankProposalHarness
     }
 
     /// <summary>Lets a transfer review find the other account's case, as the host does.</summary>
-    public void UseQueue(IReconciliationBreakQueueRepository queue)
+    public void UseQueue(IReconciliationBreakQueueRepository queue, ILedgerJournalStore? journals = null)
     {
         var accounts = Substitute.For<IAccountQueryService>();
         accounts.GetAccountAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(call => new AccountSummaryDto(call.Arg<Guid>(),
@@ -222,7 +223,7 @@ internal sealed class BankProposalHarness
         BankSource.GetBankTransactionsAsync(Arg.Any<Guid?>(), Arg.Any<CancellationToken>()).Returns(_ => RetainedCash.ToArray());
         Banking.InsertBankTransactionAsync(Arg.Any<BankTransactionDto>(), Arg.Any<CancellationToken>())
             .Returns(call => { RetainedCash.Add(call.Arg<BankTransactionDto>()); return Task.CompletedTask; });
-        Service = new(_runs, Intake, Configuration, queue, accounts, Capital, Banking);
+        Service = new(_runs, Intake, Configuration, queue, accounts, Capital, Banking, journals: journals);
     }
 
     /// <summary>A case from another account's own statement run in the same fund, book and period.</summary>
@@ -270,13 +271,13 @@ internal sealed class BankProposalHarness
         var scope = new StatementAccountingScope("fund", Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 5, 31));
         var receipt = Guid.NewGuid();
         var line = Guid.NewGuid();
-        var rule = category switch { "Bank fee" => "bank-class-fee-v1", "Transfer" => "bank-class-transfer-v1", "Deposit" => "bank-class-settlement-v1", _ => "bank-class-interest-v1" };
+        var rule = category switch { "Bank fee" => "bank-class-fee-v1", "Transfer" => "bank-class-transfer-v1", "Deposit" or "Payment" => "bank-class-settlement-v1", _ => "bank-class-interest-v1" };
         var at = DateTimeOffset.UnixEpoch;
         Bank = new("bank-transaction-id-v1", "Confirmed", 1, account, "USD", receipt, Guid.NewGuid(), 2, [line],
             [new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 1, Booking, amount)], [], amount, amount, "0",
             Sha256Digest.ComputeUtf8("bank"))
         {
-            Classifications = [new(line, Booking, Booking, amount, category, rule, "Test classification", category is "Transfer" or "Deposit")]
+            Classifications = [new(line, Booking, Booking, amount, category, rule, "Test classification", category is "Transfer" or "Deposit" or "Payment")]
         };
         Match = new("Unmatched", "No posted entry", null, "Net amount", [Bank.Rule],
             [new("source", "line", null, Booking, Booking, "0", amount, "USD", "0", category, "movement-1")],
