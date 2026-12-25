@@ -1272,7 +1272,12 @@ Ledger migration `036` adds a separate ledger-event audit chain. Journal posting
 lot acquisition/disposal and reversals), period creation, close, and reopen retain an audit in the
 same transaction. Verification scans the chain and its retained journal/leg, period, and close-event
 facts before further writes; an audit failure rolls back the mutation. A locked head serializes
-appenders, and Serializable callers retain the existing whole-transaction retry requirement.
+appenders. `AppendAsync` and `AppendAssetPostingAsync` own their Serializable transaction. They wait in
+one queue per schema before it starts (a session advisory lock, for at most five seconds), because a
+posting that waits at the head has already fixed its snapshot and would be refused. They first wait for
+the barriers of their own book, so a book held up by a dividend entitlement does not hold up the others. They repeat all of it, at most eight attempts with a short random delay, when a concurrent posting makes PostgreSQL
+roll it back (`40001` or `40P01`); the last conflict still reaches the caller. Callers that pass their
+own transaction retain the existing whole-transaction retry requirement.
 Each append scans all prior events and covered facts: N new writes recheck at least N(N-1)/2
 prior events, in addition to existing history. This requires volume validation before production
 acceptance. The hashed genesis inventory identifies pre-upgrade facts without claiming their old
