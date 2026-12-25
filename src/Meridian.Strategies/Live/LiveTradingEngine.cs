@@ -54,6 +54,7 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
     // the host placeholder. Registering the shared host instance a second time is safe:
     // AggregatePortfolioService deduplicates by instance.
     private readonly Meridian.Execution.Services.PortfolioRegistry? _portfolioRegistry;
+    private readonly IStrategyDecisionAgreementSource? _decisionAgreement;
     private readonly Lock _pumpLock = new();
     private readonly object _disposeSync = new();
     private Task? _reportPumpTask;
@@ -81,7 +82,8 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
         DesignerPaperExecution? designerPaper = null,
         Meridian.Storage.Ledger.ILedgerJournalLogFactory? ledgerJournals = null,
         Func<PaperFillPricing?>? paperFillPricing = null,
-        IStrategyRunObservationStore? observations = null)
+        IStrategyRunObservationStore? observations = null,
+        IStrategyDecisionAgreementSource? decisionAgreement = null)
     {
         _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
         _feed = feed ?? throw new ArgumentNullException(nameof(feed));
@@ -104,6 +106,7 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
         _artifacts = artifacts;
         _liveAuthorizations = liveAuthorizations;
         _paperFillPricing = paperFillPricing;
+        _decisionAgreement = decisionAgreement;
     }
 
     /// <summary>Run ids owned by this engine, including restored paused runs.</summary>
@@ -321,7 +324,10 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
                 _orderGateway.BrokerName);
             var context = new LiveStrategyExecutionContext(_orderGateway, _feedAdapter, runPortfolioState, universe,
                 BacktestDefaults.DefaultBrokerageAccountId, accountingFinancialAccountId,
-                accountingStrategyRunId: accountingFinancialAccountId is null ? null : run.RunId, runBook);
+                accountingStrategyRunId: accountingFinancialAccountId is null ? null : run.RunId, runBook)
+            {
+                DecisionAgreement = _decisionAgreement
+            };
             if (!firstActivation && paperOrders is null &&
                 await FindUnrecoverableHoldingsAsync(run, context, ct).ConfigureAwait(false) is { } holdingsBlock)
                 return await DeferAsync(run, holdingsBlock, ct).ConfigureAwait(false);
