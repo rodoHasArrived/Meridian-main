@@ -29,7 +29,32 @@ public sealed record SourceAgreementResponse(
 
     /// <summary>Non-empty UTC hours across all retained differences for this day, before the detail limit.</summary>
     public IReadOnlyList<SourceAgreementHour> Hours { get; init; } = [];
+
+    /// <summary>
+    /// Differences saved to disk for the whole UTC day, which survive a restart. Null when this host
+    /// saves none. Status and counts above cover only what is still in memory.
+    /// </summary>
+    public SourceAgreementSavedHistory? Saved { get; init; }
 }
+
+/// <summary>Differences saved for one symbol, event type and UTC date.</summary>
+/// <param name="RowCount">Matching saved rows, before the returned rows were limited.</param>
+/// <param name="UnreadableRows">Rows in the day's file that could not be read, for any symbol.</param>
+/// <param name="Rows">Newest first.</param>
+public sealed record SourceAgreementSavedHistory(
+    int RowCount, int UnreadableRows, IReadOnlyList<SourceAgreementSavedDifference> Rows);
+
+/// <summary>
+/// One provider pair's repeated difference in one field over about a minute. The values,
+/// difference, tolerance and severity are those of its largest difference.
+/// </summary>
+/// <param name="Occurrences">How often the monitor found it between <paramref name="FirstAt"/> and <paramref name="LastAt"/>.</param>
+/// <param name="LargestAt">Trigger event time of the largest difference.</param>
+public sealed record SourceAgreementSavedDifference(
+    string Symbol, string Field, string Provider1, string Provider2,
+    DateTimeOffset FirstAt, DateTimeOffset LastAt, long Occurrences,
+    DateTimeOffset LargestAt, string Value1, string Value2,
+    decimal? RelativeDifferencePercent, double? TolerancePercent, string Severity, bool Informational);
 
 /// <summary>Counts of recorded field differences, including repeats, by triggering event time.</summary>
 public sealed record SourceAgreementHour(int UtcHour, int AlertCount, int InformationalCount);
