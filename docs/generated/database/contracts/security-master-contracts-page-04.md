@@ -2,14 +2,20 @@
 
 # `security-master-contracts` data objects - page 4 of 9
 
-Objects 241-320 of 695. References crossing pages remain available in the dependency manifest.
+Objects 241-320 of 711. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_ISecurityTermsValidTimeReader["ISecurityTermsValidTimeReader"] {
+    }
+    class Meridian_Contracts_SecurityMaster_ISecurityTradingParameterHistory["ISecurityTradingParameterHistory"] {
+    }
     class Meridian_Contracts_SecurityMaster_ISecurityTradingParametersQueryService["ISecurityTradingParametersQueryService"] {
     }
     class Meridian_Contracts_SecurityMaster_ISecurityUnderlyingGraphStore["ISecurityUnderlyingGraphStore"] {
+    }
+    class Meridian_Contracts_SecurityMaster_ISecurityUniverseReader["ISecurityUniverseReader"] {
     }
     class Meridian_Contracts_SecurityMaster_ISecurityValuationModel["ISecurityValuationModel"] {
     }
@@ -78,6 +84,9 @@ classDiagram
         +EdgarXbrlFact? PublicFloat
         +EdgarXbrlFact? Revenue
         +EdgarXbrlFact? Security12bTitle
+    }
+    class Meridian_Contracts_SecurityMaster_KnownOn["KnownOn"] {
+        +DateTimeOffset Instant
     }
     class Meridian_Contracts_SecurityMaster_LotQuantity["LotQuantity"] {
         +decimal Amount
@@ -458,37 +467,6 @@ classDiagram
         +string? Calculation
         +IReadOnlyList~string~ CalculationValues
         +IReadOnlyList~string~ LegacyValues
-    }
-    class Meridian_Contracts_SecurityMaster_PreferredEquityTermsDto["PreferredEquityTermsDto"] {
-        +decimal? AdditionalDividendThreshold
-        +DateOnly? CallableDate
-        +string? Classification
-        +string? DividendAccumulation
-        +string? DividendCalculation
-        +decimal? DividendRate
-        +string? DividendType
-        +bool? IsCumulative
-        +string? LiquidationPreferenceKind
-        +decimal? LiquidationPreferenceMultiple
-        +bool? ParticipatesInCommonDividends
-        +DateOnly? RedemptionDate
-    }
-    class Meridian_Contracts_SecurityMaster_PricingHierarchyEntryDto["PricingHierarchyEntryDto"] {
-        +int MaxDaysStale
-        +int Priority
-        +string SourceDisplayName
-        +string SourceId
-    }
-    class Meridian_Contracts_SecurityMaster_PrincipalPaydownCorporateActionTerms["PrincipalPaydownCorporateActionTerms"] {
-        +string EventType
-        +decimal? PaydownRatio
-        +decimal? PostPaydownFactor
-        +decimal? PrincipalAmount
-    }
-    class Meridian_Contracts_SecurityMaster_ProposeCorporateActionLotPlanRequestDto["ProposeCorporateActionLotPlanRequestDto"] {
-        +Guid CaseId
-        +string CompanyId
-        +string TenantId
     }
     Meridian_Contracts_SecurityMaster_InstrumentTypeDescriptorCatalog --> Meridian_Contracts_SecurityMaster_InstrumentTypeDescriptorLabelException
     Meridian_Contracts_SecurityMaster_InstrumentTypeDescriptorLabelException --> Meridian_Contracts_SecurityMaster_InstrumentTypeDescriptorLabelField
