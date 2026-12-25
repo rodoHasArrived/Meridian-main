@@ -2095,6 +2095,10 @@ carries `IssuerCallExercise`, `HolderPutExercise`, `IssuerCallNoticeDeadline` an
 then carries a `declaredExercise` object (`status` `Resolved` or `Blocked`, `blockers` with `code`
 and `reason`, `diagnostics`). `EngineVersion` is evidence to display, not a value to branch on.
 
+`Workstation/MarginLoanHistoryDtos.cs` carries the margin loan each broker last reported per recorded
+UTC day. A null loan means not reported, a missing day has no row, and amounts are exact JSON strings.
+It has no rate, average or cross-account total; clients must not derive one.
+
 Brokerage sync activity payloads are fund-account scoped under `Workstation/BrokerageSyncDtos.cs`.
 Keep readiness and work-item decisions on `WorkstationBrokerageSyncStatusDto` and reserve
 `FundAccountBrokerageSyncActivityDto` for durable account-level evidence, positions, orders, fills,

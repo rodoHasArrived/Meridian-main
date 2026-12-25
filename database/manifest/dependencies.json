@@ -26218,6 +26218,24 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.MarginLoanAccountHistoryDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.MarginLoanDayDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.MarginLoanHistoryDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.MarginPositionContributionDto"
     },
     {
@@ -72257,6 +72275,18 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.MarginControlCenterDto",
       "target": "contract:Meridian.Contracts.Workstation.MarginControlPrimeSummaryDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.MarginLoanAccountHistoryDto",
+      "target": "contract:Meridian.Contracts.Workstation.MarginLoanDayDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.MarginLoanHistoryDto",
+      "target": "contract:Meridian.Contracts.Workstation.MarginLoanAccountHistoryDto"
     },
     {
       "kind": "contract-reference",
@@ -119346,6 +119376,24 @@
       "id": "contract:Meridian.Contracts.Workstation.MarginControlPrimeSummaryDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.MarginControlPrimeSummaryDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.MarginLoanAccountHistoryDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.MarginLoanAccountHistoryDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.MarginLoanDayDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.MarginLoanDayDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.MarginLoanHistoryDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.MarginLoanHistoryDto"
     },
     {
       "classification": "dto",
