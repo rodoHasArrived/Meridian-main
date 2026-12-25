@@ -1,4 +1,7 @@
 using Meridian.Contracts.Workstation;
+using Meridian.Strategies.Services;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Meridian.Ui.Shared.Endpoints;
 
@@ -11,8 +14,27 @@ namespace Meridian.Ui.Shared.Endpoints;
 /// </summary>
 public static partial class WorkstationEndpoints
 {
-    private static decimal CalculateAutoMatchRate(int totalBreakCount, int activeBreakCount)
-        => totalBreakCount <= 0 ? 1m : decimal.Round((decimal)Math.Max(0, totalBreakCount - activeBreakCount) / totalBreakCount, 4);
+    /// <summary>
+    /// Break-queue rows for the calibration summary, narrowed to one fund profile when the caller names one,
+    /// with the statement-run auto-match measurement for the same scope (reconciliation-011).
+    /// </summary>
+    private static async Task<(IReadOnlyList<ReconciliationBreakQueueItem> Items, ReconciliationAutoMatchMeasureDto? AutoMatch)> ReadCalibrationInputsAsync(
+        HttpContext context,
+        IReconciliationBreakQueueRepository? repository,
+        ReconciliationBreakQueueScope queueScope)
+    {
+        var ledgerBookId = ParseOptionalGuid(context.Request.Query["ledgerBookId"].FirstOrDefault());
+        var fundProfileId = context.Request.Query["fundProfileId"].FirstOrDefault()?.Trim();
+        var items = await GetBreakQueueItemsAsync(repository, queueScope, status: null, fundAccountId: null,
+            ledgerBookId: ledgerBookId, ct: context.RequestAborted).ConfigureAwait(false);
+        if (!string.IsNullOrWhiteSpace(fundProfileId))
+            items = items.Where(item => string.Equals(item.FundProfileId, fundProfileId, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var statements = context.RequestServices.GetService<Meridian.Contracts.Reconciliation.IReconciliationApiService>();
+        var autoMatch = statements is null
+            ? null
+            : await statements.MeasureAutoMatchAsync(queueScope, fundProfileId, ledgerBookId, context.RequestAborted).ConfigureAwait(false);
+        return (items, autoMatch);
+    }
 
     private static decimal CalculateT0ClosureRate(int totalBreakCount, int resolvedBreakCount, int dismissedBreakCount)
         => totalBreakCount <= 0 ? 1m : decimal.Round((decimal)(resolvedBreakCount + dismissedBreakCount) / totalBreakCount, 4);

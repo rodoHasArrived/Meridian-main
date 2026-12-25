@@ -125,7 +125,23 @@ public sealed record StrategyRunPortfolioMemberDto(
     decimal? StartWeight,
     double? RiskShare,
     decimal? PeakCashDrawn,
-    DateOnly? PeakCashDrawnDate);
+    DateOnly? PeakCashDrawnDate)
+{
+    /// <summary>The other runs added without this one. Null when nothing was combined, and on older responses.</summary>
+    public StrategyRunPortfolioWithoutDto? Without { get; init; }
+}
+
+/// <summary>
+/// The other runs of the study, added over the same dates. Amounts only: whether the capital of the
+/// run left out would have been kept as cash or withdrawn changes a percentage but none of these.
+/// </summary>
+/// <param name="PeakCashDrawn">Most the other runs drew together on one date; null when cash is not read.</param>
+/// <param name="DatesOverSharedCash">Dates the other runs together drew more than the shared cash; null when none was given or cash is not read.</param>
+public sealed record StrategyRunPortfolioWithoutDto(
+    decimal NetChange,
+    decimal MaxDrawdownAmount,
+    decimal? PeakCashDrawn,
+    int? DatesOverSharedCash);
 
 /// <summary>The runs added together over the shared window.</summary>
 /// <param name="SumOfRunMaxDrawdowns">
