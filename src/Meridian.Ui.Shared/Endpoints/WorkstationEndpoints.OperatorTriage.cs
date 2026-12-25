@@ -144,7 +144,7 @@ public static partial class WorkstationEndpoints
                 && !string.IsNullOrWhiteSpace(work.AuditReference),
             OperatorWorkItemKindDto.PaperReplay or OperatorWorkItemKindDto.PromotionReview =>
                 EndpointAuthorization.HasAnyPermission(context, UserPermission.ManageStrategies, UserPermission.AdminMaintenance),
-            OperatorWorkItemKindDto.LedgerPeriodClose =>
+            OperatorWorkItemKindDto.LedgerPeriodClose or OperatorWorkItemKindDto.PaymentApproval =>
                 EndpointAuthorization.HasAnyPermission(context, UserPermission.ManageDirectLending, UserPermission.AdminMaintenance),
             OperatorWorkItemKindDto.SecurityMasterCoverage =>
                 EndpointAuthorization.HasAnyPermission(context, UserPermission.ModifySecurityMaster, UserPermission.AdminMaintenance),

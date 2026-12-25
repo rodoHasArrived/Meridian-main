@@ -1388,7 +1388,8 @@ export type OperatorWorkItemKind =
   | "RunEvidenceGap"
   | "DiscoveryMembershipChange"
   | "StrategyRunReview"
-  | "RiskEscalationApproval";
+  | "RiskEscalationApproval"
+  | "PaymentApproval";
 
 export type OperatorWorkItemTone = "Info" | "Success" | "Warning" | "Critical";
 export type TradingAcceptanceGateStatus = "Ready" | "ReviewRequired" | "Blocked" | "Unknown";

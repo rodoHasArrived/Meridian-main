@@ -10,16 +10,26 @@ namespace Meridian.FinancialOperations.Banking;
 /// </summary>
 internal static class PaymentBookOfRecordBinding
 {
-    /// <summary>Returns the server-bound scope for a new intent, or none for an unbound intent.</summary>
+    /// <summary>
+    /// Returns the server-bound scope for a new intent: the tenant and company that own it, and the
+    /// ledger book when it names one. An intent from a session without both records no owner.
+    /// </summary>
     public static (string? TenantId, string? CompanyId, Guid? LedgerBookId) Resolve(InitiatePaymentRequest request)
     {
+        var tenantId = request.BoundTenantId?.Trim();
+        var companyId = request.BoundCompanyId?.Trim();
         if (request.LedgerBookId is not { } ledgerBookId)
-            return (null, null, null);
+        {
+            if (string.IsNullOrEmpty(tenantId) && string.IsNullOrEmpty(companyId))
+                return (null, null, null);
+            if (string.IsNullOrEmpty(tenantId) || string.IsNullOrEmpty(companyId))
+                throw new BankingException("A payment records its tenant and company together or not at all.");
+            return (tenantId, companyId, null);
+        }
+
         if (ledgerBookId == Guid.Empty)
             throw new BankingException("A payment ledger book id must not be empty.");
 
-        var tenantId = request.BoundTenantId?.Trim();
-        var companyId = request.BoundCompanyId?.Trim();
         if (string.IsNullOrWhiteSpace(tenantId) || string.IsNullOrWhiteSpace(companyId))
         {
             throw new BankingException(

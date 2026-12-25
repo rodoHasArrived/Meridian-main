@@ -75,6 +75,13 @@ public static partial class WorkstationEndpoints
             await AddRiskEscalationWorkItemsAsync(context, workItems).ConfigureAwait(false);
         }
 
+        // Approving needs ManageDirectLending, and the page the row opens needs ViewDirectLending.
+        if (EndpointAuthorization.HasPermission(context, UserPermission.ManageDirectLending)
+            && EndpointAuthorization.HasPermission(context, UserPermission.ViewDirectLending))
+        {
+            await AddPaymentApprovalWorkItemsAsync(context, workItems, asOf).ConfigureAwait(false);
+        }
+
         var operatorInbox = context.RequestServices.GetService<IOperatorInboxService>();
         if (operatorInbox is not null && HasContributedInboxPermission(context))
         {

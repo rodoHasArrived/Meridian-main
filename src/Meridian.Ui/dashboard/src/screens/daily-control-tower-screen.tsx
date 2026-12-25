@@ -28,7 +28,7 @@ import { triageSearchText, useOperatorTriageInbox, type OperatorTriageInboxState
 import { ATTENTION_COUNT_RULE, countAttention, needsAttention } from "@/lib/attention-items";
 import { useQueueKeyboard } from "@/lib/use-queue-keyboard";
 import { SeverityBadge } from "@/components/operations";
-import { TodayBreakFacts, TodayGroupHeading, TodaySetupList } from "@/components/meridian/today-queue-parts";
+import { TodayBreakFacts, TodayGroupHeading, TodayPaymentAmount, TodaySetupList } from "@/components/meridian/today-queue-parts";
 import { ATTENTION_GROUP_LABELS } from "@/lib/attention-groups";
 import { AMOUNT_NOT_KNOWN } from "@/lib/reconciliation-break-headline";
 import {
@@ -269,10 +269,15 @@ function DailyControlTowerQueue({
       label: "Amount",
       hideable: true,
       defaultHidden: true,
-      hideWhenEmpty: (row) => !row.breakFacts,
+      hideWhenEmpty: (row) => !row.breakFacts && row.paymentAmount === undefined,
       emptyNote: "Amount: no item carries one",
-      exportValue: (row) => !row.breakFacts ? null : row.breakFacts.amount ? `${row.breakFacts.amount.value} ${row.breakFacts.amount.currency}` : AMOUNT_NOT_KNOWN,
-      render: (row) => row.breakFacts ? <TodayBreakFacts row={row} /> : null
+      exportValue: (row) => {
+        if (!row.breakFacts && row.paymentAmount === undefined) return null;
+        const amount = row.breakFacts ? row.breakFacts.amount : row.paymentAmount;
+        return amount ? `${amount.value} ${amount.currency}` : AMOUNT_NOT_KNOWN;
+      },
+      render: (row) => row.breakFacts ? <TodayBreakFacts row={row} />
+        : row.paymentAmount === undefined ? null : <TodayPaymentAmount amount={row.paymentAmount} />
     },
     {
       id: "output",

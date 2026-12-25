@@ -4,8 +4,8 @@ import { TriageAge } from "@/components/meridian/operator-triage-queue";
 import { ATTENTION_GROUP_LABELS, type AttentionGroup } from "@/lib/attention-groups";
 import type { AttentionItem } from "@/lib/attention-items";
 import { useFundScopeNarrowingContext } from "@/lib/operating-scope/fund-scope-context";
-import { AMOUNT_NOT_KNOWN } from "@/lib/reconciliation-break-headline";
-import { currencyMinorUnits, parseExactDecimal } from "@/lib/exact-financial-value";
+import { AMOUNT_NOT_KNOWN, type KnownAmount } from "@/lib/reconciliation-break-headline";
+import { currencyMinorUnits, formatExactDecimal, parseExactDecimal } from "@/lib/exact-financial-value";
 
 const BREAK_AMOUNT_NOTE_ID = "today-break-amount-note";
 
@@ -34,6 +34,14 @@ export function TodayBreakFacts({ row }: { row: AttentionItem }) {
       {row.observedAt ? <><span aria-hidden="true">·</span><TriageAge value={row.observedAt} /></> : null}
     </span>
   );
+}
+
+/** What a payment is worth. Without a recorded currency the amount is not known. */
+export function TodayPaymentAmount({ amount }: { amount: KnownAmount | null }) {
+  // The requested amount is an instruction, not a reported balance, so it carries no data condition.
+  const text = amount && formatExactDecimal(amount.value, { currency: amount.currency,
+    decimals: Math.max(currencyMinorUnits(amount.currency), parseExactDecimal(amount.value)?.scale ?? 0) });
+  return text ? <span className="font-mono tabular-nums">{text} {amount.currency}</span> : <span>{AMOUNT_NOT_KNOWN}</span>;
 }
 
 /** Group heading with its row count. Decide also states what its break amounts are. */
