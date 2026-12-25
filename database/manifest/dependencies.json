@@ -6316,13 +6316,7 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.DataQuality.ProviderDiscrepancyRecord"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.DataQuality.RetainedProviderDiscrepanciesResponse"
+      "target": "contract:Meridian.Contracts.DataQuality.ProviderDisagreementLookup"
     },
     {
       "kind": "contract-set-member",
@@ -30508,6 +30502,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyDesignRiskLimits"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StrategyDesignRunBacktestRequest"
     },
     {
@@ -51891,8 +51891,8 @@
     {
       "kind": "contract-reference",
       "label": "",
-      "source": "contract:Meridian.Contracts.DataQuality.RetainedProviderDiscrepanciesResponse",
-      "target": "contract:Meridian.Contracts.DataQuality.ProviderDiscrepancyRecord"
+      "source": "contract:Meridian.Contracts.DataQuality.ProviderDisagreementLookup",
+      "target": "contract:Meridian.Contracts.DataQuality.ProviderDisagreementEvidence"
     },
     {
       "kind": "contract-reference",
@@ -77212,7 +77212,19 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StrategyDesignDocument",
+      "target": "contract:Meridian.Contracts.Workstation.CostAndFillSettingsDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyDesignDocument",
       "target": "contract:Meridian.Contracts.Workstation.StrategyDesignCell"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyDesignDocument",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyDesignRiskLimits"
     },
     {
       "kind": "contract-reference",
@@ -98661,15 +98673,9 @@
     },
     {
       "classification": "record",
-      "id": "contract:Meridian.Contracts.DataQuality.ProviderDiscrepancyRecord",
+      "id": "contract:Meridian.Contracts.DataQuality.ProviderDisagreementLookup",
       "kind": "contract-type",
-      "label": "Meridian.Contracts.DataQuality.ProviderDiscrepancyRecord"
-    },
-    {
-      "classification": "response",
-      "id": "contract:Meridian.Contracts.DataQuality.RetainedProviderDiscrepanciesResponse",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.DataQuality.RetainedProviderDiscrepanciesResponse"
+      "label": "Meridian.Contracts.DataQuality.ProviderDisagreementLookup"
     },
     {
       "classification": "dto",
@@ -122850,6 +122856,12 @@
       "id": "contract:Meridian.Contracts.Workstation.StrategyDesignPreviewRow",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.StrategyDesignPreviewRow"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyDesignRiskLimits",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyDesignRiskLimits"
     },
     {
       "classification": "request",
