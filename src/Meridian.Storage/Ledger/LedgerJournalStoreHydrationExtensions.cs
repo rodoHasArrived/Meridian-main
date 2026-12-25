@@ -79,6 +79,18 @@ public static class LedgerJournalStoreHydrationExtensions
         string fundProfileId,
         DateTimeOffset asOfUtc,
         AccountingBasisKindDto? accountingBasis = AccountingBasisKindDto.Primary,
+        CancellationToken ct = default) =>
+        Hydrate(await store.LoadFundJournalRecordsAsOfAsync(fundProfileId, asOfUtc, accountingBasis, ct).ConfigureAwait(false));
+
+    /// <summary>
+    /// Reads the journals <see cref="HydrateFundLedgerAsOfAsync"/> replays, with their recording times,
+    /// so one read can be hydrated more than once.
+    /// </summary>
+    public static async Task<IReadOnlyList<LedgerJournalEntryRecord>> LoadFundJournalRecordsAsOfAsync(
+        this ILedgerJournalStore store,
+        string fundProfileId,
+        DateTimeOffset asOfUtc,
+        AccountingBasisKindDto? accountingBasis = AccountingBasisKindDto.Primary,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(store);
@@ -105,7 +117,19 @@ public static class LedgerJournalStoreHydrationExtensions
                 .ConfigureAwait(false));
         }
 
-        return Hydrate(records);
+        return records;
+    }
+
+    /// <summary>
+    /// Rebuilds a ledger from the <paramref name="records"/> recorded on or before
+    /// <paramref name="recordedByUtc"/>, whatever their accounting dates.
+    /// </summary>
+    public static Meridian.Ledger.Ledger HydrateRecordedBy(
+        IReadOnlyList<LedgerJournalEntryRecord> records,
+        DateTimeOffset recordedByUtc)
+    {
+        ArgumentNullException.ThrowIfNull(records);
+        return Hydrate(records.Where(record => record.CreatedAt <= recordedByUtc));
     }
 
     private static Meridian.Ledger.Ledger Hydrate(IEnumerable<LedgerJournalEntryRecord> records)

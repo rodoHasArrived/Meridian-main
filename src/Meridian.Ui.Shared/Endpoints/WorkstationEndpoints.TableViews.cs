@@ -207,9 +207,9 @@ public static partial class WorkstationEndpoints
         Add([UserPermission.ViewHistoricalData, UserPermission.ViewDiagnostics, UserPermission.ManageStorage],
             "instrument-dossier-source-providers", "instrument-dossier-source-disagreements",
             "source-agreement-saved");
-        // Mirrors /api/fund-structure/nav-comparison.
+        // Mirrors /api/fund-structure/nav-comparison and /nav-known-on.
         Add([UserPermission.ManageFundStructure, UserPermission.ManageDirectLending, UserPermission.AdminMaintenance],
-            "portfolio-nav-comparison");
+            "portfolio-nav-comparison", "portfolio-nav-known-on");
         // Mirrors /api/accounting-system/reconciliation/latest.
         Add([UserPermission.ManageFundStructure, UserPermission.AdminMaintenance],
             "accounting-trial-balance-file-comparison");

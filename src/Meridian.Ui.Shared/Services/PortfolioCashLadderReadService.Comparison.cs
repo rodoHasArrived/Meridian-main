@@ -9,6 +9,9 @@ public sealed partial class PortfolioCashLadderReadService
     /// <summary>True when the asset-operations service can project instruments from historical terms.</summary>
     private bool TermsAsOfSupported => _assetOperationsQueryService?.SupportsTermsAsOf == true;
 
+    /// <summary>What both ladders are; stated only once they have been built.</summary>
+    private const string ComparisonBasis = "Projected cash ladder, rebuilt for each date";
+
     /// <summary>
     /// Today's ladder against the ladder rebuilt as of <paramref name="baselineAsOf"/> (default: the
     /// last day of the previous calendar month): opening cash, flows, the lowest cumulative cash, the
@@ -67,14 +70,16 @@ public sealed partial class PortfolioCashLadderReadService
             AddBlockers("Current", currentLadder, reasons);
             AddBlockers("Prior", baselineLadder, reasons);
             return new PeriodComparisonDto(PeriodComparisonStatus.Unavailable, string.Join(" ", reasons),
-                "Portfolio cash ladder", null, current, baseline, [], notes, now);
+                "Portfolio cash ladder", null, current, baseline, [], notes, now)
+            { Basis = ComparisonBasis };
         }
 
         if (!string.Equals(currentLadder.BaseCurrency, baselineLadder.BaseCurrency, StringComparison.OrdinalIgnoreCase))
         {
             return new PeriodComparisonDto(PeriodComparisonStatus.Incompatible,
                 $"The ladders are in different base currencies ({currentLadder.BaseCurrency} now, {baselineLadder.BaseCurrency} then) and no FX conversion source is registered.",
-                "Portfolio cash ladder", currentLadder.BaseCurrency, current, baseline, [], notes, now);
+                "Portfolio cash ladder", currentLadder.BaseCurrency, current, baseline, [], notes, now)
+            { Basis = ComparisonBasis };
         }
 
         List<PeriodComparisonLineDto> lines;
@@ -106,7 +111,8 @@ public sealed partial class PortfolioCashLadderReadService
         {
             return new PeriodComparisonDto(PeriodComparisonStatus.Unavailable,
                 "The cash comparison exceeds the supported decimal range.",
-                "Portfolio cash ladder", null, current, baseline, [], notes, now);
+                "Portfolio cash ladder", null, current, baseline, [], notes, now)
+            { Basis = ComparisonBasis };
         }
 
         notes.Add("Lowest cash includes opening cash and daily net settlements. Additional funding is the maximum shortfall against the threshold.");
@@ -114,7 +120,8 @@ public sealed partial class PortfolioCashLadderReadService
         notes.Add(DescribeDates("Prior", priorLiquidity));
 
         return new PeriodComparisonDto(PeriodComparisonStatus.Ready, null, "Portfolio cash ladder", currentLadder.BaseCurrency,
-            current, baseline, lines, notes, now);
+            current, baseline, lines, notes, now)
+        { Basis = ComparisonBasis };
     }
 
     private static decimal Sum(PortfolioCashLadderDto ladder, Func<PortfolioCashLadderBucketDto, decimal> selector) =>

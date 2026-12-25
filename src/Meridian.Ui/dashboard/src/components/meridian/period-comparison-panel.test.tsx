@@ -37,6 +37,7 @@ function comparison(overrides: Partial<PeriodComparison> = {}): PeriodComparison
     ],
     notes: ["NAV is rebuilt from the posted ledger as of each date."],
     generatedAt: "2026-11-17T12:00:00Z",
+    basis: "Posted ledger",
     ...overrides
   } as Parameters<typeof normalizePeriodComparison>[0]);
 }
@@ -53,7 +54,8 @@ describe("PeriodComparisonPanel", () => {
   it("shows both windows, flags material variances, keeps counts whole and lists the notes", () => {
     renderWithRouter(<PeriodComparisonPanel title="NAV comparison" workbenchId="test-comparison" state={{ loading: false, error: null, result: comparison() }}
       policy={defaultMaterialityPolicyForClass("Portfolio")} currentLabel="Now" countKeys={["breaches"]} />);
-    expect(screen.getByText(/Current: As of Nov 17, 2026\. Prior: As of Oct 31, 2026\./)).toBeInTheDocument();
+    const frame = screen.getByRole("group", { name: "What is compared" });
+    expect(frame).toHaveTextContent("ScopeAlpha FundCurrencyUSDBasisPosted ledgerNowAs of Nov 17, 2026 · not finalPriorAs of Oct 31, 2026VarianceNow minus prior");
     const table = screen.getByRole("table", { name: "NAV comparison" });
     const total = within(table).getByRole("row", { name: /Total NAV/ });
     expect(total).toHaveTextContent("1,450,000.00");
@@ -329,7 +331,7 @@ describe("NAV review", () => {
     const result = comparison({ status: "Incompatible", reason: "Prior date must be earlier.", notes: ["Source: Primary ledger"] });
     renderWithRouter(<PeriodComparisonPanel title="NAV" workbenchId="nav" state={{ result, loading: false, error: null }} />);
     expect(screen.getByText("Incompatible periods")).toBeVisible();
-    expect(screen.getByText(/Prior: As of Oct 31/)).toBeVisible();
+    expect(within(screen.getByRole("group", { name: "What is compared" })).getByText("As of Oct 31, 2026")).toBeVisible();
     expect(screen.getByText("Primary ledger")).toBeVisible();
     expect(screen.getByText("Prior date must be earlier.")).toBeVisible();
     expect(screen.queryByRole("table")).toBeNull();

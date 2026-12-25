@@ -246,6 +246,35 @@ public sealed class LedgerJournalStoreHydrationTests
     }
 
     [Fact]
+    public async Task HydrateRecordedBy_SelectsByRecordingTimeNotAccountingDate()
+    {
+        var bookId = Guid.NewGuid();
+        var asOf = DateTimeOffset.Parse("2026-11-30T23:59:59Z");
+        var cutoff = DateTimeOffset.Parse("2026-12-05T23:59:59Z");
+        var cash = new LedgerAccount("Assets:Cash", LedgerAccountType.Asset);
+        var revenue = new LedgerAccount("Revenue:Fees", LedgerAccountType.Revenue);
+        LedgerJournalEntryRecord Dated(string description, decimal amount, long sequence, string createdAt) =>
+            BuildRecord(description, asOf.AddHours(-1), Guid.NewGuid(), sequence, (cash, amount, 0m), (revenue, 0m, amount))
+                with
+            { AggregateId = bookId, CreatedAt = DateTimeOffset.Parse(createdAt) };
+        var store = new QueryableLedgerJournalStore(
+            [
+                Dated("on time", 100m, 1, "2026-11-30T23:00:00Z"),
+                Dated("exactly at the cut-off", 10m, 2, "2026-12-05T23:59:59Z"),
+                Dated("back-dated", 7m, 3, "2026-12-10T09:00:00Z")
+            ],
+            [BuildBook(bookId, "fund-alpha", AccountingBasisKindDto.Primary, asOf)]);
+
+        var records = await store.LoadFundJournalRecordsAsOfAsync("fund-alpha", asOf);
+
+        records.Should().HaveCount(3);
+        LedgerJournalStoreHydrationExtensions.HydrateRecordedBy(records, cutoff).TrialBalance()[cash].Should().Be(110m);
+        LedgerJournalStoreHydrationExtensions.HydrateRecordedBy(records, DateTimeOffset.Parse("2026-12-10T09:00:00Z"))
+            .TrialBalance()[cash].Should().Be(117m);
+        (await store.HydrateFundLedgerAsOfAsync("fund-alpha", asOf)).TrialBalance()[cash].Should().Be(117m);
+    }
+
+    [Fact]
     public async Task HydrateLedgerAsOfAsync_RejectsUnscopedLedgerBook()
     {
         var store = new QueryableLedgerJournalStore([]);

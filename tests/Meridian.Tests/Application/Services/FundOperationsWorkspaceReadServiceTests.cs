@@ -2009,8 +2009,11 @@ public sealed partial class FundOperationsWorkspaceReadServiceTests
 
     private sealed class ReadOnlyFundLedgerJournalStore(
         LedgerBookRecord book,
-        IReadOnlyList<LedgerJournalEntryRecord> records) : ILedgerJournalStore
+        IReadOnlyList<LedgerJournalEntryRecord> records,
+        bool stampsRecordingTime = false) : ILedgerJournalStore
     {
+        public bool StampsRecordingTime => stampsRecordingTime;
+
         public int QueryCount { get; private set; }
 
         public Task AppendAsync(LedgerJournalEntryWrite entry, CancellationToken ct = default) =>
