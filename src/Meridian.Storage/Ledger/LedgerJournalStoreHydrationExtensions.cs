@@ -3,6 +3,11 @@ using Meridian.Ledger;
 
 namespace Meridian.Storage.Ledger;
 
+/// <summary>A fund's journals from one read, and the ledger books that hold at least one of them.</summary>
+public sealed record FundLedgerJournals(
+    IReadOnlyList<LedgerBookRecord> Books,
+    IReadOnlyList<LedgerJournalEntryRecord> Records);
+
 /// <summary>
 /// Reconstructs a ledger from queried journal entries, including as-of and accounting period views.
 /// </summary>
@@ -80,13 +85,13 @@ public static class LedgerJournalStoreHydrationExtensions
         DateTimeOffset asOfUtc,
         AccountingBasisKindDto? accountingBasis = AccountingBasisKindDto.Primary,
         CancellationToken ct = default) =>
-        Hydrate(await store.LoadFundJournalRecordsAsOfAsync(fundProfileId, asOfUtc, accountingBasis, ct).ConfigureAwait(false));
+        Hydrate((await store.LoadFundJournalsAsOfAsync(fundProfileId, asOfUtc, accountingBasis, ct).ConfigureAwait(false)).Records);
 
     /// <summary>
-    /// Reads the journals <see cref="HydrateFundLedgerAsOfAsync"/> replays, with their recording times,
-    /// so one read can be hydrated more than once.
+    /// Reads the journals <see cref="HydrateFundLedgerAsOfAsync"/> replays, with their recording times
+    /// and the books they came from, so one read can be hydrated more than once.
     /// </summary>
-    public static async Task<IReadOnlyList<LedgerJournalEntryRecord>> LoadFundJournalRecordsAsOfAsync(
+    public static async Task<FundLedgerJournals> LoadFundJournalsAsOfAsync(
         this ILedgerJournalStore store,
         string fundProfileId,
         DateTimeOffset asOfUtc,
@@ -105,19 +110,25 @@ public static class LedgerJournalStoreHydrationExtensions
             .ToArray();
 
         var records = new List<LedgerJournalEntryRecord>();
+        var contributingBooks = new List<LedgerBookRecord>();
         foreach (var book in selectedBooks)
         {
             ct.ThrowIfCancellationRequested();
-            records.AddRange(await store
+            var bookRecords = await store
                 .QueryAsync(
                     new LedgerJournalEntryQuery(
                         LedgerBookId: book.LedgerBookId,
                         OccurredTo: asOfUtc),
                     ct)
-                .ConfigureAwait(false));
+                .ConfigureAwait(false);
+            if (bookRecords.Count > 0)
+            {
+                contributingBooks.Add(book);
+                records.AddRange(bookRecords);
+            }
         }
 
-        return records;
+        return new FundLedgerJournals(contributingBooks, records);
     }
 
     /// <summary>

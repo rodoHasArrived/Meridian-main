@@ -3,10 +3,12 @@ import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
 import { expect, it, vi } from "vitest";
 import type { FundNavKnownOn } from "@/lib/api/period-comparison.api";
+import { downloadCsv } from "@/lib/csv";
 import { renderWithRouter } from "@/test/render";
 import { NavComparisonScreen } from "./nav-comparison-screen";
 
 vi.mock("@/lib/table-workbench", async (load) => ({ ...await load<typeof import("@/lib/table-workbench")>(), loadTableViews: vi.fn(async () => []), saveTableView: vi.fn() }));
+vi.mock("@/lib/csv", async (load) => ({ ...await load<typeof import("@/lib/csv")>(), downloadCsv: vi.fn(() => true) }));
 
 const NOTE = "This is not the NAV that was reported or approved on that date.";
 
@@ -86,6 +88,24 @@ it("shows an unavailable result as unavailable, without a zero or a claim of no 
   expect(section.queryByRole("table")).toBeNull();
   expect(section.queryByText(/recorded later/)).toBeNull();
   expect(section.getByRole("group", { name: "What is compared" })).toHaveTextContent("BasisNot stated");
+});
+
+it("marks both sides by their own names while the NAV date is unfinished", async () => {
+  const today = { label: "As of Dec 5, 2026", start: null, end: "2026-12-05", isPartial: true };
+  const { section } = show(async () => knownOn({ currency: "EUR", current: today, baseline: today }));
+  const table = await section.findByRole("table", { name: "Recorded then and now" });
+  expect(section.getByText(/Not final: Recorded by now and Recorded by Dec 5, 2026/)).toBeVisible();
+  const frame = section.getByRole("group", { name: "What is compared" });
+  expect(frame).toHaveTextContent("CurrencyEUR");
+  expect(within(frame).getAllByText("As of Dec 5, 2026 · not final")).toHaveLength(2);
+  expect(within(table).getByRole("columnheader", { name: /Recorded by now · EUR/ })).toBeVisible();
+  const exportButton = section.getByRole("button", { name: "Export CSV" });
+  expect(exportButton).toHaveAttribute("title", expect.stringContaining("Recorded by now: As of Dec 5, 2026 · Recorded by Dec 5, 2026: As of Dec 5, 2026"));
+  await userEvent.click(exportButton);
+  const header = vi.mocked(downloadCsv).mock.calls.at(-1)![1].split("\n")[0];
+  expect(header).toContain("Context · Recorded by now");
+  expect(header).toContain("Context · Recorded by Dec 5, 2026");
+  expect(header).not.toContain("Context · Current");
 });
 
 it("retries a failed read", async () => {

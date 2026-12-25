@@ -17,6 +17,9 @@ recorded late, and which journals they were. It is in the browser workstation on
    may not change NAV, and a journal and its reversal can cancel out, so check the list even when the
    difference is zero. The list shows the 100 most recently recorded and always gives the full count.
 
+Figures are in the ledger books' own currency, named beside **Currency**. Nothing is converted. If the
+NAV date is today, both sides are marked not final.
+
 The two figures come from one read of the posted ledger, so a journal posted while you look cannot
 appear as a difference.
 
@@ -37,6 +40,8 @@ appear as a difference.
 | This needs the posted ledger | The host has no durable ledger. Strategy-run journals do not keep the time they were recorded. |
 | No journals … had been recorded by … | Nothing for the NAV date was recorded by that day. This is not a NAV of zero. |
 | At least one journal has no recording time | The figures would be a guess, so none are shown. |
+| … ledger books use different currencies | The fund's Primary books cannot be added together without conversion, so no total is shown. |
+| … does not state its currency | The fund has several books with journals and at least one has no currency. |
 | You need ledger report access to see the journals | You may see the figures and the count. The journals need access to ledger reports. |
 
 A fund held by another company is refused.

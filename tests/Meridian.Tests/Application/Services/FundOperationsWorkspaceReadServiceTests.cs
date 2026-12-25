@@ -2010,7 +2010,8 @@ public sealed partial class FundOperationsWorkspaceReadServiceTests
     private sealed class ReadOnlyFundLedgerJournalStore(
         LedgerBookRecord book,
         IReadOnlyList<LedgerJournalEntryRecord> records,
-        bool stampsRecordingTime = false) : ILedgerJournalStore
+        bool stampsRecordingTime = false,
+        LedgerBookRecord? secondBook = null) : ILedgerJournalStore
     {
         public bool StampsRecordingTime => stampsRecordingTime;
 
@@ -2072,12 +2073,12 @@ public sealed partial class FundOperationsWorkspaceReadServiceTests
             CancellationToken ct = default)
         {
             ct.ThrowIfCancellationRequested();
-            var matches =
+            LedgerBookRecord[] books = secondBook is null ? [book] : [book, secondBook];
+            return Task.FromResult<IReadOnlyList<LedgerBookRecord>>(books.Where(candidate =>
                 (string.IsNullOrWhiteSpace(fundProfileId) ||
-                 string.Equals(book.FundProfileId, fundProfileId, StringComparison.OrdinalIgnoreCase)) &&
-                (!fundStructureNodeId.HasValue || book.FundStructureNodeId == fundStructureNodeId.Value) &&
-                (!fundStructureNodeKind.HasValue || book.FundStructureNodeKind == fundStructureNodeKind.Value);
-            return Task.FromResult<IReadOnlyList<LedgerBookRecord>>(matches ? [book] : []);
+                 string.Equals(candidate.FundProfileId, fundProfileId, StringComparison.OrdinalIgnoreCase)) &&
+                (!fundStructureNodeId.HasValue || candidate.FundStructureNodeId == fundStructureNodeId.Value) &&
+                (!fundStructureNodeKind.HasValue || candidate.FundStructureNodeKind == fundStructureNodeKind.Value)).ToArray());
         }
 
         public Task<LedgerBookRecord> SaveLedgerBookAsync(

@@ -265,7 +265,7 @@ public sealed class LedgerJournalStoreHydrationTests
             ],
             [BuildBook(bookId, "fund-alpha", AccountingBasisKindDto.Primary, asOf)]);
 
-        var records = await store.LoadFundJournalRecordsAsOfAsync("fund-alpha", asOf);
+        var records = (await store.LoadFundJournalsAsOfAsync("fund-alpha", asOf)).Records;
 
         records.Should().HaveCount(3);
         LedgerJournalStoreHydrationExtensions.HydrateRecordedBy(records, cutoff).TrialBalance()[cash].Should().Be(110m);

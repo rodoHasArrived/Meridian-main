@@ -30,7 +30,7 @@ public sealed class LedgerRecordingTimePostgresTests
                 new(Guid.NewGuid(), id, accountingAt, new("Management fees", LedgerAccountType.Revenue), 0m, 100m, "Back-dated")
             ]), Guid.NewGuid(), period.PeriodId, LedgerBookId: book.LedgerBookId), ct);
 
-        var records = await store.LoadFundJournalRecordsAsOfAsync("known-on-fund", accountingAt.AddHours(1), ct: ct);
+        var records = (await store.LoadFundJournalsAsOfAsync("known-on-fund", accountingAt.AddHours(1), ct: ct)).Records;
 
         store.StampsRecordingTime.Should().BeTrue();
         records.Should().ContainSingle().Which.CreatedAt.Should().BeCloseTo(now, TimeSpan.FromMinutes(2));

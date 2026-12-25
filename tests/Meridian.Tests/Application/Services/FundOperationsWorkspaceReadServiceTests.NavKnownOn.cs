@@ -16,10 +16,10 @@ public sealed partial class FundOperationsWorkspaceReadServiceTests
     private static readonly DateTimeOffset Later = new(2026, 12, 10, 9, 0, 0, TimeSpan.Zero);
 
     /// <summary>A Primary book, and a builder for a journal that adds <c>amount</c> of cash (negative reverses it).</summary>
-    private static (LedgerBookRecord Book, Func<decimal, DateTimeOffset, DateTimeOffset, LedgerJournalEntryRecord> Record) KnownOnLedger(string fund)
+    private static (LedgerBookRecord Book, Func<decimal, DateTimeOffset, DateTimeOffset, LedgerJournalEntryRecord> Record) KnownOnLedger(string fund, string currency = "USD")
     {
         var book = new LedgerBookRecord(Guid.NewGuid(), fund, Guid.NewGuid(), FundStructureNodeKindDto.Fund,
-            "Primary operations ledger", "USD", NavDay.AddYears(-1), NavDay);
+            "Primary operations ledger", currency, NavDay.AddYears(-1), NavDay);
         var sequence = 0L;
         return (book, (amount, accountingAt, recordedAt) => BuildDurableRecord(
             book.LedgerBookId, Guid.NewGuid(), accountingAt, ++sequence, $"journal {sequence}",
@@ -29,9 +29,9 @@ public sealed partial class FundOperationsWorkspaceReadServiceTests
         { CreatedAt = recordedAt });
     }
 
-    private static Task<FundNavKnownOnDto> KnownOnAsync(ILedgerJournalStore? store, DateOnly? navDate = null, DateOnly? knownOn = null, bool includeJournals = true) =>
+    private static Task<FundNavKnownOnDto> KnownOnAsync(ILedgerJournalStore? store, DateOnly? navDate = null, DateOnly? knownOn = null, bool includeJournals = true, string? currency = null) =>
         CreateNavComparisonService(new StrategyRunStore(), store)
-            .GetNavKnownOnAsync("durable-fund", navDate ?? NavDate, knownOn ?? KnownOn, "USD", includeJournals);
+            .GetNavKnownOnAsync("durable-fund", navDate ?? NavDate, knownOn ?? KnownOn, currency, includeJournals);
 
     [Fact]
     public async Task GetNavKnownOnAsync_DifferenceIsExactlyTheJournalsRecordedLater()
@@ -138,6 +138,90 @@ public sealed partial class FundOperationsWorkspaceReadServiceTests
 
         early.Comparison.Status.Should().Be(PeriodComparisonStatus.Ready);
         early.Comparison.Notes.Should().Contain("Nov 20, 2026 is before the NAV date, so later activity in the period had not happened yet.");
+    }
+
+    [Fact]
+    public async Task GetNavKnownOnAsync_StatesTheBooksCurrencyAndRefusesAnother()
+    {
+        var (book, record) = KnownOnLedger("durable-fund", "eur");
+        var store = new ReadOnlyFundLedgerJournalStore(book, [record(1_000m, NavDay, NavDay), record(50m, NavDay, Later)], stampsRecordingTime: true);
+
+        var unstated = await KnownOnAsync(store);
+        var confirmed = await KnownOnAsync(store, currency: " eur ");
+        var other = await KnownOnAsync(store, currency: "USD");
+
+        foreach (var result in new[] { unstated, confirmed })
+        {
+            result.Comparison.Status.Should().Be(PeriodComparisonStatus.Ready);
+            result.Comparison.Currency.Should().Be("EUR");
+            result.Comparison.Lines.Single(static line => line.IsTotal).Current.Should().Be(1_050m);
+        }
+
+        other.Comparison.Status.Should().Be(PeriodComparisonStatus.Unavailable);
+        other.Comparison.Reason.Should().Be("The ledger is kept in EUR, not the requested currency. Figures are not converted.");
+        other.Comparison.Lines.Should().BeEmpty();
+        other.LateJournalCount.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("EUR", "USD", "(EUR, USD)")]
+    [InlineData("USD", " ", "does not state its currency")]
+    [InlineData(" ", " ", "does not state its currency")]
+    public async Task GetNavKnownOnAsync_DoesNotAddBooksWithoutOneSharedCurrency(string first, string second, string reason)
+    {
+        var (book, record) = KnownOnLedger("durable-fund", first);
+        var (secondBook, secondRecord) = KnownOnLedger("durable-fund", second);
+
+        var result = await KnownOnAsync(new ReadOnlyFundLedgerJournalStore(book,
+            [record(1_000m, NavDay, NavDay), secondRecord(200m, NavDay, NavDay)], stampsRecordingTime: true, secondBook));
+
+        result.Comparison.Status.Should().Be(PeriodComparisonStatus.Unavailable);
+        result.Comparison.Reason.Should().Contain(reason);
+        result.Comparison.Currency.Should().BeNull();
+        result.Comparison.Lines.Should().BeEmpty();
+        result.LateJournalCount.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GetNavKnownOnAsync_AddsBooksThatShareACurrencyAndIgnoresABookWithoutJournals()
+    {
+        var (book, record) = KnownOnLedger("durable-fund", "EUR");
+        var (sameCurrency, secondRecord) = KnownOnLedger("durable-fund", "EUR");
+        var (empty, _) = KnownOnLedger("durable-fund", "USD");
+        var first = record(1_000m, NavDay, NavDay);
+
+        var shared = await KnownOnAsync(new ReadOnlyFundLedgerJournalStore(book, [first, secondRecord(200m, NavDay, NavDay)], stampsRecordingTime: true, sameCurrency));
+        var withEmpty = await KnownOnAsync(new ReadOnlyFundLedgerJournalStore(book, [first], stampsRecordingTime: true, empty));
+
+        (shared.Comparison.Currency, shared.Comparison.Lines.Single(static line => line.IsTotal).Current).Should().Be(("EUR", 1_200m));
+        (withEmpty.Comparison.Currency, withEmpty.Comparison.Lines.Single(static line => line.IsTotal).Current).Should().Be(("EUR", 1_000m));
+    }
+
+    [Fact]
+    public async Task GetNavKnownOnAsync_OneBookWithoutACurrencyLeavesItUnstated()
+    {
+        var (book, record) = KnownOnLedger("durable-fund", " ");
+        var store = new ReadOnlyFundLedgerJournalStore(book, [record(1_000m, NavDay, NavDay)], stampsRecordingTime: true);
+
+        var result = await KnownOnAsync(store);
+
+        result.Comparison.Status.Should().Be(PeriodComparisonStatus.Ready);
+        result.Comparison.Currency.Should().BeNull();
+        (await KnownOnAsync(store, currency: "USD")).Comparison.Status.Should().Be(PeriodComparisonStatus.Unavailable);
+    }
+
+    [Fact]
+    public async Task GetNavKnownOnAsync_MarksBothSidesPartialOnlyWhenTheNavDateIsToday()
+    {
+        var (book, record) = KnownOnLedger("durable-fund");
+        var store = new ReadOnlyFundLedgerJournalStore(book, [record(1_000m, NavDay, NavDay)], stampsRecordingTime: true);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+
+        var unfinished = await KnownOnAsync(store, navDate: today, knownOn: today);
+        var finished = await KnownOnAsync(store, knownOn: today);
+
+        (unfinished.Comparison.Current.IsPartial, unfinished.Comparison.Baseline!.IsPartial).Should().Be((true, true));
+        (finished.Comparison.Current.IsPartial, finished.Comparison.Baseline!.IsPartial).Should().Be((false, false));
     }
 
     [Fact]

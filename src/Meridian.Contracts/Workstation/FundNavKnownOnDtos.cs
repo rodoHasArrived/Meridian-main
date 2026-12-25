@@ -10,7 +10,7 @@ namespace Meridian.Contracts.Workstation;
 /// <param name="Comparison">Current is recorded by now; Baseline is recorded by <paramref name="KnownOn"/>. Both end on <paramref name="NavDate"/>.</param>
 /// <param name="LateJournalCount">
 /// Journals dated on or before <paramref name="NavDate"/> and recorded after <paramref name="KnownOn"/>;
-/// null when recording times could not be established.
+/// null when recording times or a single ledger currency could not be established, or another currency was requested.
 /// </param>
 /// <param name="LateJournals">The most recently recorded of those journals, newest first; empty when withheld.</param>
 /// <param name="LateJournalsWithheld">True when the caller may see the count but not the journals.</param>

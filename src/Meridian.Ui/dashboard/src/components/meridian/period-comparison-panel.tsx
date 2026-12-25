@@ -46,7 +46,7 @@ export function PeriodComparisonPanel({ title, state, onRetry, policy, workbench
   const { loading, error, result } = state;
   const amount = (line: PeriodComparisonLine, value: string) => countKeys.includes(line.key) ? formatTaxDecimal(value, 0) : formatAmount(value);
   const source = result?.notes.find(note => note.startsWith("Source:"));
-  const partial = [result?.current.isPartial && "Current", result?.baseline?.isPartial && priorLabel].filter(Boolean);
+  const partial = [result?.current.isPartial && currentLabel, result?.baseline?.isPartial && priorLabel].filter(Boolean);
   return (
     <section aria-label={title} className="space-y-2" data-period-comparison={workbenchId}>
       <h3 className="text-sm font-semibold">{title}</h3>
@@ -59,14 +59,14 @@ export function PeriodComparisonPanel({ title, state, onRetry, policy, workbench
               <ReviewFacts lifecycle={result.status}
                 freshness={result.generatedAt ? `Generated ${formatTimestamp(result.generatedAt)}` : "Generation time unavailable"}
                 completeness={result.status !== "Ready" || !result.baseline || !result.lines.length ? "Comparison unavailable"
-                  : partial.length ? `${partial.join(" and ")} period partial` : "Both sides supplied"}
+                  : partial.length ? `Not final: ${partial.join(" and ")}` : "Both sides supplied"}
                 source={source?.slice(7).trim() || undefined} />
               {result.status !== "Ready" || !result.baseline ? <StatusBanner tone="warning"
                 title={result.status === "Incompatible" ? "Incompatible periods" : "Comparison unavailable"}
                 detail={result.reason ?? "No prior figures could be established."} /> :
                 <TableWorkbench<PeriodComparisonLine> workbenchId={workbenchId} sourceKey={`${result.subject}:${result.current.end}:${result.baseline?.end ?? ""}`}
-                  sourceDescription={`${result.subject} · current ${result.current.label} · ${priorLabel.toLowerCase()} ${result.baseline?.label ?? "unavailable"}`}
-                  exportContext={{ Subject: result.subject, Currency: result.currency ?? "Not stated", Basis: result.basis ?? "Not stated", Current: result.current.label, [priorLabel]: result.baseline?.label ?? "Unavailable", Generated: result.generatedAt }}
+                  sourceDescription={`${result.subject} · ${currentLabel}: ${result.current.label} · ${priorLabel}: ${result.baseline?.label ?? "unavailable"}`}
+                  exportContext={{ Subject: result.subject, Currency: result.currency ?? "Not stated", Basis: result.basis ?? "Not stated", [currentLabel]: result.current.label, [priorLabel]: result.baseline?.label ?? "Unavailable", Generated: result.generatedAt }}
                   completePopulation rows={result.lines} getRowId={(line) => line.key} ariaLabel={title}
                   getRowClassName={(line) => line.isTotal ? "font-semibold" : undefined}
                   emptyText="No figures to compare in these periods."

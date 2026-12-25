@@ -310,7 +310,7 @@ describe("NAV review", () => {
     const chart = screen.getByRole("region", { name: "NAV trend" });
     expect(panel.compareDocumentPosition(chart) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(panel).toHaveTextContent("retained strategy-run journals");
-    expect(panel).toHaveTextContent("Current period partial");
+    expect(panel).toHaveTextContent("Not final: Now");
     expect(screen.getByRole("region", { name: "Observed account cash and securities" })).toHaveTextContent("0.00 USD");
     expect(screen.getByText("1 paper or test account(s) are left out of the totals: PAPER.")).toBeVisible();
     await user.click(screen.getByText("Account snapshot sources"));
