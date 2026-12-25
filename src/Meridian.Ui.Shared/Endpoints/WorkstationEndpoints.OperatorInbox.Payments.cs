@@ -58,8 +58,14 @@ public static partial class WorkstationEndpoints
         var rest = ordered.Skip(PaymentApprovalInboxLimit).ToArray();
         if (rest.Length > 0)
         {
+            // Own payments sort last, so one listed own payment means every unlisted one is the caller's too.
+            var advice = !ordered[PaymentApprovalInboxLimit - 1].Own
+                ? ", those you can approve first. Decide those to see the rest."
+                : ordered[0].Own
+                    ? ". You started all of them, so another operator must approve them."
+                    : ", those you can approve first. You started the ones not listed, so another operator must approve them.";
             workItems.Add(PaymentApprovalItem("more", $"{rest.Length} more payment{(rest.Length == 1 ? "" : "s")} waiting for approval",
-                $"{ordered.Length} payments are waiting; {PaymentApprovalInboxLimit} are listed, those you can approve first. Decide those to see the rest.",
+                $"{ordered.Length} payments are waiting; {PaymentApprovalInboxLimit} are listed{advice}",
                 rest.Any(static item => !item.Own) ? OperatorWorkItemToneDto.Warning : OperatorWorkItemToneDto.Info,
                 rest.Min(static item => item.Payment.InitiatedAt), null));
         }

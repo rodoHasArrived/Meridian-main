@@ -123,9 +123,25 @@ public sealed class OperatorInboxPaymentRowsTests
         items.Should().HaveCount(WorkstationEndpoints.PaymentApprovalInboxLimit + 1);
         var more = items.Should().ContainSingle(item => item.WorkItemId == "payment-approval-more").Subject;
         more.Label.Should().Be("2 more payments waiting for approval");
-        more.Detail.Should().StartWith("12 payments are waiting");
+        more.Detail.Should().Be("12 payments are waiting; 10 are listed, those you can approve first. Decide those to see the rest.");
         more.Tone.Should().Be(OperatorWorkItemToneDto.Warning, "one of the rest can be approved by this operator");
         items.Should().NotContain(item => item.Label.StartsWith("Your payment"), "payments the operator can approve are listed first");
+    }
+
+    [Theory]
+    [InlineData(0, "12 payments are waiting; 10 are listed. You started all of them, so another operator must approve them.")]
+    [InlineData(1, "12 payments are waiting; 10 are listed, those you can approve first. You started the ones not listed, so another operator must approve them.")]
+    public async Task UnlistedPaymentsTheCallerStarted_AreNotOfferedForDecision(int fromOthers, string expected)
+    {
+        var banking = new InMemoryBankingService();
+        for (var index = 0; index < 12; index++)
+            await StartAsync(banking, index < fromOthers ? "maker" : Actor);
+
+        var more = (await PaymentsAsync(banking)).Should().ContainSingle(item => item.WorkItemId == "payment-approval-more").Subject;
+
+        more.Label.Should().Be("2 more payments waiting for approval");
+        more.Detail.Should().Be(expected);
+        more.Tone.Should().Be(OperatorWorkItemToneDto.Info, "this operator can approve none of the rest");
     }
 
     [Fact]
