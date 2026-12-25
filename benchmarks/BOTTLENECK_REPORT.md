@@ -1515,5 +1515,31 @@ sync, and the Security Master classification drift report.
 Result digests were identical. Evidence, limits and the ranked opportunity list:
 [results/bounded-reads-2026-12-25](results/bounded-reads-2026-12-25/README.md).
 
-**Still open, not changed here.** The fund bank view, the bank balance review and the cash-transfer trace still load
-every bank line. Period-end open positions still load every journal of the book.
+**Still open, not changed here.** The fund bank view, the bank balance review and the cash-transfer trace still loaded
+every bank line, and period-end open positions every journal of the book. The next section changes those.
+
+---
+
+## Bank Views and Position Coverage (2026-12-25)
+
+**Scope:** the fund bank view, bank balance review, cash-transfer trace and fund cash-flow view, and the open positions
+retained with a general-ledger export.
+
+| Finding | Cause | Fix |
+|---|---|---|
+| Four bank views allocated 23–27 MB each at 600 statements | Every bank line of the account was loaded to use a few | The store reads the statements and feed lines that can decide the answer; the same rules choose |
+| Open positions loaded every journal of the book | Lot accounts were totalled in memory | PostgreSQL totals them; only journals whose evidence decides an account's role are read |
+
+| Workload | Before | After |
+|---|---:|---:|
+| Fund bank view, 600 statements of 100 lines | 142–146 ms, 24 MB | 10–13 ms, 0.1 MB |
+| Balance review | 140–160 ms, 23 MB | 12–21 ms, 0.1 MB |
+| Transfer trace lines, 35 days | 140–145 ms, 27 MB | 15–21 ms, 1.8 MB |
+| Cash-flow lines, 30 days | 131–136 ms, 27 MB | 17–21 ms, 1.5 MB |
+| Open-position export, 9,001 journals | 685–789 ms, 238 MB | 475–563 ms, 157 MB |
+
+Result digests were identical. The two window reads gain nothing when the window covers most of the history. Evidence,
+limits and the ranked opportunity list:
+[results/bank-evidence-reads-2026-12-25](results/bank-evidence-reads-2026-12-25/README.md).
+
+**Still open, not changed here.** The export still reads and compares every retained version of every lot.
