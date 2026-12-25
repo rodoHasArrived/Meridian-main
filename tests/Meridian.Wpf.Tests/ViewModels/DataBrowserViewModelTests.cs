@@ -297,11 +297,70 @@ public sealed class DataBrowserViewModelTests
         xaml.Should().NotContain("TimePeriodCombo_SelectionChanged");
         xaml.Should().NotContain("SelectionChanged=\"ResultsGrid_SelectionChanged\"");
         xaml.Should().NotContain("Click=\"CopyJson_Click\"");
-        codeBehind.Should().Contain("SelectedTimePeriodKey");
+        codeBehind.IndexOf("_viewModel.RestoreFilters", StringComparison.Ordinal).Should()
+            .BeInRange(0, codeBehind.IndexOf("await LoadFilesAsync", StringComparison.Ordinal), "saved filters are restored before the read");
         codeBehind.Should().NotContain("ResetFilters_Click");
         codeBehind.Should().NotContain("DetailPanel.Visibility");
         codeBehind.Should().NotContain("DetailSymbol.Text");
         codeBehind.Should().NotContain("JsonSerializer.Serialize");
+    }
+
+    [Fact]
+    public void SavedFilters_AreRestoredBeforeTheRead_SoWhatTheOperatorTypesMeanwhileStays()
+    {
+        WpfTestThread.Run(() =>
+        {
+            var saved = new Dictionary<string, string?>
+            {
+                ["SymbolFilter"] = "SPY", ["SelectedDataType"] = "Quote", ["SelectedSource"] = "gone",
+                ["SortField"] = "SymbolAsc", ["PageSize"] = "50", ["SelectedTimePeriodKey"] = "Custom",
+                ["FromDate"] = "2026-01-02"
+            };
+            var pending = new TaskCompletionSource<StoredFileCatalogResult>();
+            var viewModel = new DataBrowserViewModel(new StubCatalog(StoredFileCatalogResult.Failed("unused")) { Pending = pending }, _ => { });
+
+            viewModel.RestoreFilters(saved.GetValueOrDefault);
+            var load = viewModel.LoadAsync();
+
+            viewModel.SymbolFilter.Should().Be("SPY");
+            viewModel.SortField.Should().Be("SymbolAsc");
+            viewModel.PageSize.Should().Be(50);
+            viewModel.FromDate.Should().Be(new DateTime(2026, 1, 2));
+            viewModel.SelectedTimePeriodKey.Should().Be(DataBrowserTimePeriodOption.CustomKey);
+
+            viewModel.SymbolFilter = "QQQ";
+            var left = new Dictionary<string, string?>();
+            viewModel.SaveFilters((key, value) => left[key] = value);
+            left["SelectedDataType"].Should().Be("Quote", "leaving before the list arrives keeps the saved choice");
+
+            pending.SetResult(new(Files, false, null));
+            load.GetAwaiter().GetResult();
+            viewModel.RestoreFilters(saved.GetValueOrDefault);
+
+            viewModel.SymbolFilter.Should().Be("QQQ");
+            viewModel.SelectedDataType.Should().Be("Quote");
+            viewModel.SelectedSource.Should().Be("All", "the list no longer offers the saved source");
+            viewModel.PagedRecords.Should().ContainSingle().Which.Symbol.Should().Be("QQQ");
+        });
+    }
+
+    [Fact]
+    public void ResetWhileLoading_AlsoDropsTheSavedChoices()
+    {
+        WpfTestThread.Run(() =>
+        {
+            var pending = new TaskCompletionSource<StoredFileCatalogResult>();
+            var viewModel = new DataBrowserViewModel(new StubCatalog(StoredFileCatalogResult.Failed("unused")) { Pending = pending }, _ => { });
+            viewModel.RestoreFilters(key => key is "SymbolFilter" ? "SPY" : key is "SelectedDataType" ? "Trade" : null);
+            var load = viewModel.LoadAsync();
+
+            viewModel.ResetFiltersCommand.Execute(null);
+            pending.SetResult(new(Files, false, null));
+            load.GetAwaiter().GetResult();
+
+            viewModel.HasActiveFilters.Should().BeFalse();
+            viewModel.PagedRecords.Should().HaveCount(3);
+        });
     }
 
     private static readonly StoredFileEntry[] Files =
@@ -322,7 +381,10 @@ public sealed class DataBrowserViewModelTests
     {
         public StoredFileCatalogResult Result { get; set; } = result;
 
-        public Task<StoredFileCatalogResult> LoadAsync(CancellationToken ct = default) => Task.FromResult(Result);
+        /// <summary>When set, the read stays open until the test completes it.</summary>
+        public TaskCompletionSource<StoredFileCatalogResult>? Pending { get; init; }
+
+        public Task<StoredFileCatalogResult> LoadAsync(CancellationToken ct = default) => Pending?.Task ?? Task.FromResult(Result);
     }
 
     private static string GetRepositoryFilePath(string relativePath)

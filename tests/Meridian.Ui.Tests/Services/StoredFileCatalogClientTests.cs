@@ -26,7 +26,7 @@ public sealed class StoredFileCatalogClientTests
         });
 
         requested.Should().Be($"POST {UiApiRoutes.WorkstationDataQuery}");
-        sent.Should().Contain("FROM meridian_files");
+        sent.Should().Contain("FROM meridian_files").And.Contain("LIMIT 10001", "the host retains every row the query produces");
         result.Error.Should().BeNull();
         result.Truncated.Should().BeTrue();
         result.Files.Should().Equal(
@@ -36,9 +36,23 @@ public sealed class StoredFileCatalogClientTests
     }
 
     [Theory]
+    [InlineData(StoredFileCatalogClient.MaxFiles, false)]
+    [InlineData(StoredFileCatalogClient.MaxFiles + 1, true)]
+    public async Task LoadAsync_SaysTheListIsCutShort_WhenTheHostHasMoreFilesThanItHolds(int stored, bool truncated)
+    {
+        var rows = string.Join(",", Enumerable.Repeat("""["SPY","Trade","alpaca","2026-12-23","jsonl","1","1"]""", stored));
+
+        var result = await LoadAsync(HttpStatusCode.OK, "{\"success\":true,\"rows\":[" + rows + "],\"truncated\":false}");
+
+        result.Files.Should().HaveCount(StoredFileCatalogClient.MaxFiles);
+        result.Truncated.Should().Be(truncated);
+    }
+
+    [Theory]
     [InlineData(HttpStatusCode.OK, """{"success":false,"error":"Query exceeded the limit.","rows":[]}""", "Query exceeded the limit.")]
     [InlineData(HttpStatusCode.OK, """{"success":true,"rows":[["SPY"]]}""", "*cannot read*")]
-    [InlineData(HttpStatusCode.ServiceUnavailable, """{"detail":"The data query workbench is disabled."}""", "*")]
+    [InlineData(HttpStatusCode.ServiceUnavailable, """{"detail":"The data query workbench is disabled."}""", "The data query workbench is disabled.")]
+    [InlineData(HttpStatusCode.BadGateway, "<html>Bad gateway</html>", "The host did not return a file list (HTTP 502).")]
     public async Task LoadAsync_ReportsAFailure_InsteadOfAnEmptyList(HttpStatusCode status, string body, string expected)
     {
         var result = await LoadAsync(status, body);

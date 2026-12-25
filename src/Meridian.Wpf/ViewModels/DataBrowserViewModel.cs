@@ -20,7 +20,7 @@ namespace Meridian.Wpf.ViewModels;
 /// <summary>
 /// Lists the host's stored market-data files with type, source, date, sort and selection filters.
 /// </summary>
-public sealed class DataBrowserViewModel : BindableBase, IDataErrorInfo
+public sealed partial class DataBrowserViewModel : BindableBase, IDataErrorInfo
 {
     private readonly IStoredFileCatalogClient _catalog;
     private List<DataBrowserRecord> _allRecords = [];
@@ -141,9 +141,6 @@ public sealed class DataBrowserViewModel : BindableBase, IDataErrorInfo
         get => _isLoading;
         private set => SetProperty(ref _isLoading, value);
     }
-
-    /// <summary>Whether the current list came from the host.</summary>
-    public bool HasLoaded => _hasLoaded;
 
     /// <summary>Says that the list is incomplete; empty when it is not.</summary>
     public string TruncationText => _isTruncated
@@ -354,6 +351,8 @@ public sealed class DataBrowserViewModel : BindableBase, IDataErrorInfo
             _allRecords = result.Files.Select(file => new DataBrowserRecord(file)).ToList();
             AddMissing(DataTypes, _allRecords.Select(record => record.DataType));
             AddMissing(Sources, _allRecords.Select(record => record.Source));
+            if (_hasLoaded)
+                ApplyPendingChoices();
             _currentPage = 1;
         }
         finally
@@ -468,6 +467,7 @@ public sealed class DataBrowserViewModel : BindableBase, IDataErrorInfo
 
     public void ResetFilters()
     {
+        ClearPendingChoices();
         _suppressFilterRefresh = true;
         try
         {

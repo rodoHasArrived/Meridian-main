@@ -29,9 +29,15 @@ public interface IStoredFileCatalogClient
 /// </summary>
 public sealed class StoredFileCatalogClient : IStoredFileCatalogClient
 {
-    internal const string Sql =
+    /// <summary>The most files one listing holds. The host also applies its own row limit.</summary>
+    internal const int MaxFiles = 10_000;
+
+    // The host keeps every row the query produces against a quota all operators share, so the query is
+    // bounded here. The extra row tells a full listing from one that was cut short.
+    internal static readonly string Sql =
         "SELECT symbol, event_type, source, date, format, size_bytes, event_count FROM meridian_files "
-        + "ORDER BY date DESC NULLS LAST, symbol, event_type";
+        + "ORDER BY date DESC NULLS LAST, symbol, event_type "
+        + $"LIMIT {MaxFiles + 1}";
     private const int ColumnCount = 7;
 
     private readonly ApiClientService _api;
@@ -47,16 +53,29 @@ public sealed class StoredFileCatalogClient : IStoredFileCatalogClient
             .PostWithResponseAsync<QueryResponse>(UiApiRoutes.WorkstationDataQuery, new { sql = Sql }, ct)
             .ConfigureAwait(false);
         if (!response.Success || response.Data is null)
-            return StoredFileCatalogResult.Failed(string.IsNullOrWhiteSpace(response.ErrorMessage)
-                ? "The host did not return a file list."
-                : response.ErrorMessage);
+            return StoredFileCatalogResult.Failed(Reason(response));
         // A refused or failed query arrives as a successful response that says so.
         if (!response.Data.Success || response.Data.Rows is null)
             return StoredFileCatalogResult.Failed(response.Data.Error ?? "The host could not read the file list.");
         if (response.Data.Rows.Any(row => row.Length != ColumnCount))
             return StoredFileCatalogResult.Failed("The host returned a file list this version cannot read.");
 
-        return new StoredFileCatalogResult(response.Data.Rows.Select(ToEntry).ToArray(), response.Data.Truncated, null);
+        return new StoredFileCatalogResult(
+            response.Data.Rows.Take(MaxFiles).Select(ToEntry).ToArray(),
+            response.Data.Truncated || response.Data.Rows.Count > MaxFiles,
+            null);
+    }
+
+    /// <summary>A plain sentence for the operator, never the raw response body.</summary>
+    private static string Reason(ApiResponse<QueryResponse> response)
+    {
+        // Without a status there was no response, so the message is the client's own.
+        var reason = response.StatusCode == 0
+            ? response.ErrorMessage
+            : MarketDataLifecycleClient.ProblemDetail(response.ErrorMessage);
+        return !string.IsNullOrWhiteSpace(reason) ? reason
+            : response.StatusCode is 0 or 200 ? "The host did not return a file list."
+            : $"The host did not return a file list (HTTP {response.StatusCode}).";
     }
 
     private static StoredFileEntry ToEntry(string?[] row) => new(
