@@ -1128,6 +1128,7 @@ public sealed partial class PostgresLedgerJournalStore
                 book_position_id,
                 proceeds_allocation_version,
                 disposal_sale_price,
+                proceeds_decimals,
                 corporate_action_instruction,
                 capital_return_instruction,
                 factor_paydown_instruction,
@@ -1151,6 +1152,7 @@ public sealed partial class PostgresLedgerJournalStore
                 @book_position_id,
                 @proceeds_allocation_version,
                 @disposal_sale_price,
+                @proceeds_decimals,
                 @corporate_action_instruction,
                 @capital_return_instruction,
                 @factor_paydown_instruction,
@@ -1176,6 +1178,8 @@ public sealed partial class PostgresLedgerJournalStore
             ? LedgerTaxLotReliefProjector.CurrentProceedsAllocationVersion : DBNull.Value;
         insert.Parameters.Add("disposal_sale_price", NpgsqlDbType.Numeric).Value = disposal
             ? (object?)command.DisposalSalePrice ?? DBNull.Value : DBNull.Value;
+        insert.Parameters.Add("proceeds_decimals", NpgsqlDbType.Smallint).Value =
+            disposal && ResolveProceedsDecimals(command) is { } decimals ? (short)decimals : DBNull.Value;
         insert.Parameters.Add("corporate_action_instruction", NpgsqlDbType.Jsonb).Value = command.CorporateAction is null
             ? DBNull.Value : JsonSerializer.Serialize(command.CorporateAction, JsonOptions);
         insert.Parameters.Add("capital_return_instruction", NpgsqlDbType.Jsonb).Value = command.CapitalReturn is null

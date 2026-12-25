@@ -168,6 +168,7 @@ erDiagram
         jsonb capital_return_instruction
         jsonb factor_paydown_instruction
         jsonb account_rekey_instruction
+        smallint proceeds_decimals
     }
     ledger_automated_posting_grants {
         uuid grant_id PK
@@ -1102,7 +1103,7 @@ erDiagram
 | `accounting_configuration_workspaces` | table | 9 | `tenant_id`, `company_id`, `fund_profile_id`, `configuration_scope_id` | 0 | 1 | - |
 | `accounting_periods` | table | 14 | `period_id` | 1 | 8 | - |
 | `accounting_policies` | table | 14 | `accounting_policy_key` | 0 | 3 | - |
-| `atomic_tax_lot_posting_batches` | table | 22 | `mutation_batch_id` | 4 | 5 | - |
+| `atomic_tax_lot_posting_batches` | table | 23 | `mutation_batch_id` | 4 | 5 | - |
 | `automated_posting_grants` | table | 19 | `grant_id` | 2 | 1 | - |
 | `bond_coupon_cash_consumption` | table | 12 | `ledger_book_id`, `account_id`, `allocation_id`, `receipt_id` | 2 | 3 | - |
 | `bond_coupon_recognition` | table | 10 | `receipt_id` | 5 | 4 | - |

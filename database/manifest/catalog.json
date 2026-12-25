@@ -1,5 +1,5 @@
 {
-  "database_fingerprint": "476ec5b7a7dd9a0f9b80ffad80915eec21fc5c0299b488b478937d06625b328e",
+  "database_fingerprint": "7bb6a2bdc82e699898231ad3f8cfdb2a0c896603e74661f93698a63a19b96270",
   "dependencies": [
     {
       "fingerprint": "e279d558691afb7877ace3a75b68e4c7ff3a0f0cf4d2f09daa2c58690a98e75d",
@@ -4137,6 +4137,30 @@
       "source_name": null,
       "source_schema": "ledger",
       "target": "ledger.atomic_tax_lot_posting_batches.proceeds_allocation_version",
+      "target_kind": "table column",
+      "target_name": "atomic_tax_lot_posting_batches",
+      "target_schema": "ledger"
+    },
+    {
+      "fingerprint": "cf08bdb17282a07a9ea38946cca5205a0914433cb3060e60615b4920ef31f4ac",
+      "kind": "normal",
+      "source": "ledger.ck_atomic_tax_lot_batch_proceeds_decimals on ledger.atomic_tax_lot_posting_batches",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.atomic_tax_lot_posting_batches.mutation_kind",
+      "target_kind": "table column",
+      "target_name": "atomic_tax_lot_posting_batches",
+      "target_schema": "ledger"
+    },
+    {
+      "fingerprint": "ef64867a9072f2f5fa9c6cae5b98046c03c9afc1fd4f3450f7bc11a4be36329b",
+      "kind": "normal",
+      "source": "ledger.ck_atomic_tax_lot_batch_proceeds_decimals on ledger.atomic_tax_lot_posting_batches",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.atomic_tax_lot_posting_batches.proceeds_decimals",
       "target_kind": "table column",
       "target_name": "atomic_tax_lot_posting_batches",
       "target_schema": "ledger"
@@ -21015,6 +21039,10 @@
       "object": "column:ledger.atomic_tax_lot_posting_batches.proceeds_allocation_version"
     },
     {
+      "fingerprint": "3582563cd6d4d55fd65fe14228fbef6b6501c8744eb9c193a8ff4251420e5387",
+      "object": "column:ledger.atomic_tax_lot_posting_batches.proceeds_decimals"
+    },
+    {
       "fingerprint": "56d321cea89e93866cd212e9cc060fdfbf7e9d20c3848e5fa499b8de5754e38a",
       "object": "column:ledger.atomic_tax_lot_posting_batches.relief_method"
     },
@@ -31603,6 +31631,10 @@
       "object": "column:security_master.warrant_projection.warrant_type"
     },
     {
+      "fingerprint": "6e1646a139ffa15f394c7a70259c8595d3b0b2d868c4a90979849777a7b6d5e6",
+      "object": "comment:column:ledger.atomic_tax_lot_posting_batches.proceeds_decimals"
+    },
+    {
       "fingerprint": "6ff5cb2bccc2dd101fc9ac83d8174f3d1d06e3c0dcbcf0fc502de427ba1886bf",
       "object": "comment:column:ledger.journal_legs.account_security_id"
     },
@@ -33233,6 +33265,10 @@
     {
       "fingerprint": "5a0a700fda725d025c5cd8a8957d16447826ad16db4dc9a572afaa550f460bbd",
       "object": "constraint:ledger.atomic_tax_lot_posting_batches.ck_atomic_tax_lot_batch_proceeds_allocation"
+    },
+    {
+      "fingerprint": "1cf614e049d6b6a4d9e8132bf4f629fbc2f71fa0e4ab2666c7a0db13d9fd1652",
+      "object": "constraint:ledger.atomic_tax_lot_posting_batches.ck_atomic_tax_lot_batch_proceeds_decimals"
     },
     {
       "fingerprint": "ec700bdf515bb5194f4e34003e5b81cb4c450be48c2ae0436c72895e9c5d921c",
@@ -38437,6 +38473,14 @@
     {
       "fingerprint": "ea1343af19b657bd8911dce273c5eb4728e4c864c47cb617c22c148bf89f05a2",
       "object": "dependency:ledger.ck_atomic_tax_lot_batch_proceeds_allocation on ledger.atomic_tax_lot_posting_batches->ledger.atomic_tax_lot_posting_batches.proceeds_allocation_version:normal"
+    },
+    {
+      "fingerprint": "cf08bdb17282a07a9ea38946cca5205a0914433cb3060e60615b4920ef31f4ac",
+      "object": "dependency:ledger.ck_atomic_tax_lot_batch_proceeds_decimals on ledger.atomic_tax_lot_posting_batches->ledger.atomic_tax_lot_posting_batches.mutation_kind:normal"
+    },
+    {
+      "fingerprint": "ef64867a9072f2f5fa9c6cae5b98046c03c9afc1fd4f3450f7bc11a4be36329b",
+      "object": "dependency:ledger.ck_atomic_tax_lot_batch_proceeds_decimals on ledger.atomic_tax_lot_posting_batches->ledger.atomic_tax_lot_posting_batches.proceeds_decimals:normal"
     },
     {
       "fingerprint": "0cc1332477e23fc90e0b3b1d6d4108b62b99222f02285d143020803b5ef5482e",
@@ -47999,7 +48043,7 @@
       "object": "schema:identity_access"
     },
     {
-      "fingerprint": "7b1fb0392d0510d7673eef4ebcebd44d13567bca49f1f33ee35e2a7c4cff22a3",
+      "fingerprint": "f620c9ca757fbcd9172cdfb9f763bf33c384b666807eb6aedfe4293d439c6f78",
       "object": "schema:ledger"
     },
     {
@@ -48479,7 +48523,7 @@
       "object": "table:ledger.accounting_policies"
     },
     {
-      "fingerprint": "e2f6c0e8c7219f1d0294a35ce608c09d42b89c8b91d9898a9726bff27fa554ed",
+      "fingerprint": "47b04092b548170c8e0324a12ae522a4ff75da669b88f25795ca880b1cea53fa",
       "object": "table:ledger.atomic_tax_lot_posting_batches"
     },
     {
@@ -116324,6 +116368,12 @@
       "comment": null,
       "comments": [
         {
+          "comment": "Decimals the disposal proceeds were rounded to; null means 2.",
+          "fingerprint": "6e1646a139ffa15f394c7a70259c8595d3b0b2d868c4a90979849777a7b6d5e6",
+          "object": "ledger.atomic_tax_lot_posting_batches.proceeds_decimals",
+          "object_type": "column"
+        },
+        {
           "comment": "Security Master identity keying a per-security account. When present, symbol is display-only and does not participate in account identity.",
           "fingerprint": "6ff5cb2bccc2dd101fc9ac83d8174f3d1d06e3c0dcbcf0fc502de427ba1886bf",
           "object": "ledger.journal_legs.account_security_id",
@@ -117546,6 +117596,30 @@
           "source_name": null,
           "source_schema": "ledger",
           "target": "ledger.atomic_tax_lot_posting_batches.proceeds_allocation_version",
+          "target_kind": "table column",
+          "target_name": "atomic_tax_lot_posting_batches",
+          "target_schema": "ledger"
+        },
+        {
+          "fingerprint": "cf08bdb17282a07a9ea38946cca5205a0914433cb3060e60615b4920ef31f4ac",
+          "kind": "normal",
+          "source": "ledger.ck_atomic_tax_lot_batch_proceeds_decimals on ledger.atomic_tax_lot_posting_batches",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "ledger",
+          "target": "ledger.atomic_tax_lot_posting_batches.mutation_kind",
+          "target_kind": "table column",
+          "target_name": "atomic_tax_lot_posting_batches",
+          "target_schema": "ledger"
+        },
+        {
+          "fingerprint": "ef64867a9072f2f5fa9c6cae5b98046c03c9afc1fd4f3450f7bc11a4be36329b",
+          "kind": "normal",
+          "source": "ledger.ck_atomic_tax_lot_batch_proceeds_decimals on ledger.atomic_tax_lot_posting_batches",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "ledger",
+          "target": "ledger.atomic_tax_lot_posting_batches.proceeds_decimals",
           "target_kind": "table column",
           "target_name": "atomic_tax_lot_posting_batches",
           "target_schema": "ledger"
@@ -122487,7 +122561,7 @@
       "enums": [],
       "exists": true,
       "extensions": [],
-      "fingerprint": "7b1fb0392d0510d7673eef4ebcebd44d13567bca49f1f33ee35e2a7c4cff22a3",
+      "fingerprint": "f620c9ca757fbcd9172cdfb9f763bf33c384b666807eb6aedfe4293d439c6f78",
       "foreign_tables": [],
       "functions": [
         {
@@ -128140,6 +128214,22 @@
               "security_labels": [],
               "type_name": "jsonb",
               "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": "Decimals the disposal proceeds were rounded to; null means 2.",
+              "data_type": "smallint",
+              "default": null,
+              "fingerprint": "3582563cd6d4d55fd65fe14228fbef6b6501c8744eb9c193a8ff4251420e5387",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "proceeds_decimals",
+              "nullable": true,
+              "ordinal_position": 23,
+              "security_labels": [],
+              "type_name": "int2",
+              "type_schema": "pg_catalog"
             }
           ],
           "comment": null,
@@ -128300,6 +128390,27 @@
               "initially_deferred": false,
               "match_type": null,
               "name": "ck_atomic_tax_lot_batch_proceeds_allocation",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "proceeds_decimals",
+                "mutation_kind"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (proceeds_decimals IS NULL OR proceeds_decimals >= 0 AND proceeds_decimals <= 4 AND mutation_kind = 'Disposal'::text)",
+              "delete_action": null,
+              "fingerprint": "1cf614e049d6b6a4d9e8132bf4f629fbc2f71fa0e4ab2666c7a0db13d9fd1652",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_atomic_tax_lot_batch_proceeds_decimals",
               "no_inherit": false,
               "referenced_columns": [],
               "referenced_schema": null,
@@ -128482,7 +128593,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "e2f6c0e8c7219f1d0294a35ce608c09d42b89c8b91d9898a9726bff27fa554ed",
+          "fingerprint": "47b04092b548170c8e0324a12ae522a4ff75da669b88f25795ca880b1cea53fa",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -163131,6 +163242,22 @@
               "security_labels": [],
               "type_name": "jsonb",
               "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": "Decimals the disposal proceeds were rounded to; null means 2.",
+              "data_type": "smallint",
+              "default": null,
+              "fingerprint": "3582563cd6d4d55fd65fe14228fbef6b6501c8744eb9c193a8ff4251420e5387",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "proceeds_decimals",
+              "nullable": true,
+              "ordinal_position": 23,
+              "security_labels": [],
+              "type_name": "int2",
+              "type_schema": "pg_catalog"
             }
           ],
           "comment": null,
@@ -163291,6 +163418,27 @@
               "initially_deferred": false,
               "match_type": null,
               "name": "ck_atomic_tax_lot_batch_proceeds_allocation",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "proceeds_decimals",
+                "mutation_kind"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (proceeds_decimals IS NULL OR proceeds_decimals >= 0 AND proceeds_decimals <= 4 AND mutation_kind = 'Disposal'::text)",
+              "delete_action": null,
+              "fingerprint": "1cf614e049d6b6a4d9e8132bf4f629fbc2f71fa0e4ab2666c7a0db13d9fd1652",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_atomic_tax_lot_batch_proceeds_decimals",
               "no_inherit": false,
               "referenced_columns": [],
               "referenced_schema": null,
@@ -163473,7 +163621,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "e2f6c0e8c7219f1d0294a35ce608c09d42b89c8b91d9898a9726bff27fa554ed",
+          "fingerprint": "47b04092b548170c8e0324a12ae522a4ff75da669b88f25795ca880b1cea53fa",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
