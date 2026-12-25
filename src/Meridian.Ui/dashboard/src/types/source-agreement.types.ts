@@ -76,4 +76,30 @@ export interface SourceAgreementResponse {
   disagreements: SourceAgreementDisagreement[];
   method: SourceAgreementMethod;
   comparedAt: string;
+  /** Whole-day differences saved to disk. Absent when the host saves none. */
+  saved?: SourceAgreementSavedHistory | null;
+}
+
+export interface SourceAgreementSavedHistory {
+  rowCount: number;
+  unreadableRows: number;
+  rows: SourceAgreementSavedDifference[];
+}
+
+/** One pair's repeated difference in one field over about a minute, described by its largest difference. */
+export interface SourceAgreementSavedDifference {
+  symbol: string;
+  field: string;
+  provider1: string;
+  provider2: string;
+  firstAt: string;
+  lastAt: string;
+  occurrences: number;
+  largestAt: string;
+  value1: string;
+  value2: string;
+  relativeDifferencePercent?: number | null;
+  tolerancePercent?: number | null;
+  severity: string;
+  informational: boolean;
 }
