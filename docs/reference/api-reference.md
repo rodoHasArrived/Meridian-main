@@ -2400,8 +2400,8 @@ Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs](../../src/Mer
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/workstation` | GET | `(IWebHostEnvironment environment) => …` | — | — | [L1336](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1336) |
-| `/workstation/{*path}` | GET | `(string? path, IWebHostEnvironment environment) => …` | `Results.NotFound`; `Results.File` | — | [L1339](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1339) |
+| `/workstation` | GET | `(IWebHostEnvironment environment) => …` | — | — | [L1338](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1338) |
+| `/workstation/{*path}` | GET | `(string? path, IWebHostEnvironment environment) => …` | `Results.NotFound`; `Results.File` | — | [L1341](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1341) |
 
 ### WorkstationEndpoints.OperatorTriage
 
@@ -2451,10 +2451,10 @@ Source: [src/Meridian/UiServer.cs](../../src/Meridian/UiServer.cs)
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/api/connectivity/fix-drop-copy/status` | GET | `(HttpContext context) => …` | `Results.Ok` | — | [L809](../../src/Meridian/UiServer.cs#L809) |
-| `/api/system/lifecycle` | GET | `(HttpContext context) => …` | `Results.Ok` | — | [L822](../../src/Meridian/UiServer.cs#L822) |
-| `/api/system/shutdown` | POST | `async (HttpContext context) => …`<br>Body reads: `DeserializeAsync` | `Results.Json` | — | [L856](../../src/Meridian/UiServer.cs#L856) |
-| `/api/system/shutdown/{operationId}` | GET | `(string operationId, HttpContext context) => …` | `Results.Ok` | — | [L910](../../src/Meridian/UiServer.cs#L910) |
-| `/api/system/shutdown/receipts/latest` | GET | `async (HttpContext context) => …` | `Results.Ok` | — | [L931](../../src/Meridian/UiServer.cs#L931) |
+| `/api/connectivity/fix-drop-copy/status` | GET | `(HttpContext context) => …` | `Results.Ok` | — | [L820](../../src/Meridian/UiServer.cs#L820) |
+| `/api/system/lifecycle` | GET | `(HttpContext context) => …` | `Results.Ok` | — | [L833](../../src/Meridian/UiServer.cs#L833) |
+| `/api/system/shutdown` | POST | `async (HttpContext context) => …`<br>Body reads: `DeserializeAsync` | `Results.Json` | — | [L867](../../src/Meridian/UiServer.cs#L867) |
+| `/api/system/shutdown/{operationId}` | GET | `(string operationId, HttpContext context) => …` | `Results.Ok` | — | [L921](../../src/Meridian/UiServer.cs#L921) |
+| `/api/system/shutdown/receipts/latest` | GET | `async (HttpContext context) => …` | `Results.Ok` | — | [L942](../../src/Meridian/UiServer.cs#L942) |
 
 <!-- END GENERATED HTTP DECLARATION REFERENCE -->
