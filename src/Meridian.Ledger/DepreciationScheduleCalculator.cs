@@ -2,17 +2,16 @@ namespace Meridian.Ledger;
 
 /// <summary>
 /// Pure fixed-asset depreciation schedule generator. Every method depreciates gross cost down to
-/// salvage value, rounds each period charge to two decimal places, and absorbs any rounding
+/// salvage value, rounds each period charge to the requested precision, and absorbs any rounding
 /// remainder in the final period so the closing net book value equals salvage value exactly.
 /// </summary>
 public sealed class DepreciationScheduleCalculator : IDepreciationScheduleCalculator
 {
-    private const int CurrencyScale = 2;
-
     /// <inheritdoc/>
     public IReadOnlyList<DepreciationPeriod> BuildSchedule(
         FixedAssetRecord asset,
-        IReadOnlyList<long>? projectedUnitsPerPeriod = null)
+        IReadOnlyList<long>? projectedUnitsPerPeriod = null,
+        int chargeDecimals = 2)
     {
         ArgumentNullException.ThrowIfNull(asset);
 
@@ -27,18 +26,18 @@ public sealed class DepreciationScheduleCalculator : IDepreciationScheduleCalcul
 
         return asset.Method switch
         {
-            DepreciationMethod.StraightLine => BuildStraightLine(asset),
-            DepreciationMethod.DecliningBalance => BuildDecliningBalance(asset),
-            DepreciationMethod.UnitsOfProduction => BuildUnitsOfProduction(asset, projectedUnitsPerPeriod),
+            DepreciationMethod.StraightLine => BuildStraightLine(asset, chargeDecimals),
+            DepreciationMethod.DecliningBalance => BuildDecliningBalance(asset, chargeDecimals),
+            DepreciationMethod.UnitsOfProduction => BuildUnitsOfProduction(asset, projectedUnitsPerPeriod, chargeDecimals),
             _ => throw new ArgumentOutOfRangeException(nameof(asset), asset.Method, "Unsupported depreciation method."),
         };
     }
 
-    private static IReadOnlyList<DepreciationPeriod> BuildStraightLine(FixedAssetRecord asset)
+    private static IReadOnlyList<DepreciationPeriod> BuildStraightLine(FixedAssetRecord asset, int chargeDecimals)
     {
         var months = asset.UsefulLifeMonths;
         var depreciable = asset.Cost - asset.SalvageValue;
-        var perPeriod = Round(depreciable / months);
+        var perPeriod = Round(depreciable / months, chargeDecimals);
 
         var periods = new List<DepreciationPeriod>(months);
         var opening = asset.Cost;
@@ -62,7 +61,7 @@ public sealed class DepreciationScheduleCalculator : IDepreciationScheduleCalcul
         return periods;
     }
 
-    private static IReadOnlyList<DepreciationPeriod> BuildDecliningBalance(FixedAssetRecord asset)
+    private static IReadOnlyList<DepreciationPeriod> BuildDecliningBalance(FixedAssetRecord asset, int chargeDecimals)
     {
         if (asset.DecliningBalanceFactor <= 0m)
             throw new ArgumentException("Declining-balance factor must be positive.", nameof(asset));
@@ -76,9 +75,9 @@ public sealed class DepreciationScheduleCalculator : IDepreciationScheduleCalcul
         for (var i = 1; i <= months; i++)
         {
             var remainingMonths = months - i + 1;
-            var decliningCharge = Round(opening * rate);
+            var decliningCharge = Round(opening * rate, chargeDecimals);
             // Switch to straight-line over the remaining life once it yields the larger charge.
-            var straightLineCharge = Round((opening - asset.SalvageValue) / remainingMonths);
+            var straightLineCharge = Round((opening - asset.SalvageValue) / remainingMonths, chargeDecimals);
             var charge = Math.Max(decliningCharge, straightLineCharge);
 
             // Never depreciate below salvage; the final period lands exactly on salvage value.
@@ -97,7 +96,8 @@ public sealed class DepreciationScheduleCalculator : IDepreciationScheduleCalcul
 
     private static IReadOnlyList<DepreciationPeriod> BuildUnitsOfProduction(
         FixedAssetRecord asset,
-        IReadOnlyList<long>? projectedUnitsPerPeriod)
+        IReadOnlyList<long>? projectedUnitsPerPeriod,
+        int chargeDecimals)
     {
         if (asset.TotalUnits is not { } totalUnits || totalUnits <= 0)
             throw new ArgumentException("Units-of-production depreciation requires a positive TotalUnits.", nameof(asset));
@@ -123,7 +123,7 @@ public sealed class DepreciationScheduleCalculator : IDepreciationScheduleCalcul
             cumulativeUnits = Math.Min(cumulativeUnits + periodUnits, totalUnits);
             // Track cumulative depreciation against cumulative usage so per-period rounding never
             // drifts and total depreciation is capped at the depreciable base.
-            var targetAccumulated = Round(depreciable * cumulativeUnits / totalUnits);
+            var targetAccumulated = Round(depreciable * cumulativeUnits / totalUnits, chargeDecimals);
             if (targetAccumulated > depreciable)
                 targetAccumulated = depreciable;
 
@@ -140,8 +140,8 @@ public sealed class DepreciationScheduleCalculator : IDepreciationScheduleCalcul
         return periods;
     }
 
-    private static decimal Round(decimal value)
-        => decimal.Round(value, CurrencyScale, MidpointRounding.AwayFromZero);
+    private static decimal Round(decimal value, int decimals)
+        => decimal.Round(value, decimals, MidpointRounding.AwayFromZero);
 
     /// <summary>Last calendar day of the month <paramref name="periodOrdinal"/> (1-based) into the life.</summary>
     private static DateOnly PeriodEnd(DateOnly inServiceDate, int periodOrdinal)

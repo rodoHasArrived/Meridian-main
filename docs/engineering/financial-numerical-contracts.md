@@ -36,6 +36,7 @@ Consumers on this contract:
 | `AccountingConfigurationService` posting-rule dry run | `PercentageOfSourceAmount` formula lines and weighted allocation slices. The last slice takes the residual. |
 | `DailyPortfolioPricingProjector` | Cost basis, market value and the fair-value adjustment of a daily valuation, in the book's base currency |
 | `SecurityMasterAccountingEventService` | Expected fixed-coupon accrual and coupon cash, which reconciliation compares against custodian cash |
+| `DepreciationScheduleCalculator` | Period depreciation charges. The register fixes each asset's precision when it is first registered; assets registered before that rule keep 2 decimals for life. The last period takes the residual. |
 | `AccountCashForecastEngine` | Projected and FX-converted forecast cash, the exactness check on observed cash and balances, and the receipt-stress magnitude and reserve checks |
 | `ShortLotJournalProjector` and `ShortCarryProjector` | Short cover cost, borrow fees and payments in lieu |
 | `Bai2StatementConnector` | Balances and transactions converted from BAI2 minor units |
