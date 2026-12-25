@@ -662,7 +662,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
         }
 
         using var retentionLease = TrackBrokerageSubmissionForRetention(orderId);
-        Meridian.Contracts.DataQuality.ProviderDisagreementEvidence? providerDispute = null;
+        Meridian.Contracts.DataQuality.ProviderDisagreementLookup? providerDispute = null;
         try
         {
             ct.ThrowIfCancellationRequested();
@@ -806,7 +806,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                             operatorControlDecision,
                             liveOrderReadinessDecision,
                             RetainedAuthority(prepared),
-                            riskDecision), providerDispute)), CancellationToken.None).ConfigureAwait(false);
+                            riskDecision), providerDispute?.Evidence)), CancellationToken.None).ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {

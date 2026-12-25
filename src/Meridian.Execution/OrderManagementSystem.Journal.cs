@@ -112,8 +112,9 @@ public sealed partial class OrderManagementSystem
         Guid? attemptId,
         CancellationToken ct,
         OrderSubmissionAuthorityRecord? authority = null,
-        ProviderDisagreementEvidence? providerDispute = null)
+        ProviderDisagreementLookup? providerDispute = null)
     {
+        var isDispatch = kind == "Dispatch";
         if (_journal is null)
             return;
         var id = request.ClientOrderId ?? throw new InvalidOperationException("Journal intent requires an assigned client order ID.");
@@ -122,35 +123,41 @@ public sealed partial class OrderManagementSystem
             && await _instrumentCoverage.IsUsdEquityAsync(request, ct).ConfigureAwait(false) ? ExecutionReportingAssetClasses.UsdUsEquity : null;
         await _journal.AppendAsync(new ExecutionJournalEntry(1, JournalEventId($"{kind}:{id}:{hash}", attemptId), JournalScope,
             request.FundAccountId, id, kind, DateTimeOffset.UtcNow, Request: request,
-            Reference: kind == "Dispatch" ? _marketReferences?.GetReference(request.Symbol, request.Side) : null,
+            Reference: isDispatch ? _marketReferences?.GetReference(request.Symbol, request.Side) : null,
             ReportingAssetClass: reportingAssetClass, AttemptId: attemptId, Authority: authority,
-            ProviderDispute: kind == "Dispatch" ? providerDispute : null), ct).ConfigureAwait(false);
+            ProviderDispute: isDispatch ? providerDispute?.Evidence : null,
+            ProviderDisputeMonitored: isDispatch ? providerDispute?.Succeeded ?? false : null), ct).ConfigureAwait(false);
     }
 
     /// <summary>
     /// Asks the configured disagreement source whether this symbol's live providers were in price
-    /// disagreement at dispatch. Display-only evidence: any failure yields no annotation and never
-    /// affects the order.
+    /// disagreement at a send (<paramref name="send"/> is <c>Dispatch</c> or <c>Replace</c>), as of the
+    /// source's own receipt clock. Display-only evidence: any failure yields no annotation and never
+    /// affects the order. <see cref="ProviderDisagreementLookup.Succeeded"/> is false when no source is
+    /// configured or the lookup failed, so the send is journaled as not monitored rather than as calm.
     /// </summary>
-    private ProviderDisagreementEvidence? CaptureProviderDispute(string? symbol)
+    private ProviderDisagreementLookup CaptureProviderDispute(string? symbol, string send = "Dispatch")
     {
         if (_providerDisagreements is null || string.IsNullOrWhiteSpace(symbol))
-            return null;
+            return ProviderDisagreementLookup.Failed;
         try
         {
-            var evidence = _providerDisagreements.GetDisagreement(symbol, DateTimeOffset.UtcNow);
-            if (evidence is not null)
+            var lookup = _providerDisagreements.LookUpCurrentDisagreement(symbol) ?? ProviderDisagreementLookup.Failed;
+            if (lookup.Evidence is { } evidence)
                 _logger.LogInformation(
-                    "Order for {Symbol} dispatched while providers {Provider1} and {Provider2} disagreed on {Field} by {MagnitudeBps} bps",
-                    LogSanitizer.Sanitize(symbol), LogSanitizer.Sanitize(evidence.Provider1), LogSanitizer.Sanitize(evidence.Provider2),
+                    "Order {Send} for {Symbol} sent while providers {Provider1} and {Provider2} disagreed on {Field} by {MagnitudeBps} bps",
+                    send, LogSanitizer.Sanitize(symbol), LogSanitizer.Sanitize(evidence.Provider1), LogSanitizer.Sanitize(evidence.Provider2),
                     evidence.Field, evidence.MagnitudeBasisPoints);
-            return evidence;
+            else if (!lookup.Succeeded)
+                _logger.LogDebug("Provider disagreement lookup failed for {Symbol}; the {Send} is recorded as not monitored",
+                    LogSanitizer.Sanitize(symbol), send);
+            return lookup;
         }
         catch (Exception ex)
         {
             _logger.LogDebug(ex, "Provider disagreement lookup failed for {Symbol}; dispatch continues without annotation",
                 LogSanitizer.Sanitize(symbol));
-            return null;
+            return ProviderDisagreementLookup.Failed;
         }
     }
 
@@ -215,8 +222,12 @@ public sealed partial class OrderManagementSystem
     }
 
     private Task RecordJournalOperationAsync(OrderState state, string kind, CancellationToken ct,
-        OrderModification? modification = null, string? detail = null, OrderSubmissionAuthority? authority = null) => _journal is null ? Task.CompletedTask
+        OrderModification? modification = null, string? detail = null, OrderSubmissionAuthority? authority = null,
+        ProviderDisagreementLookup? providerDispute = null) => _journal is null ? Task.CompletedTask
         : _journal.AppendAsync(new(1, $"operation:{Guid.NewGuid():N}", JournalScope, state.FundAccountId,
             state.OrderId, kind, DateTimeOffset.UtcNow, Detail: detail, Modification: modification, AttemptId: state.JournalAttemptId,
-            Authority: authority?.ToRecord()), ct);
+            Authority: authority?.ToRecord(),
+            // Only the replacement send is annotated, like Dispatch for a new order.
+            ProviderDispute: kind == "ReplaceIntent" ? providerDispute?.Evidence : null,
+            ProviderDisputeMonitored: kind == "ReplaceIntent" ? providerDispute?.Succeeded ?? false : null), ct);
 }

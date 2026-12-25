@@ -296,6 +296,45 @@ describe("Persisted provider agreement ribbon", () => {
     expect((await axe(dialog)).violations).toEqual([]);
   });
 
+  it("draws hours the host never covered as not covered and says what it lost", async () => {
+    vi.mocked(getRetainedDiscrepancies).mockResolvedValue({ symbol: "ABC", utcDate: "2026-07-01", truncated: false, limit: 2000,
+      retentionDays: 7, retentionEnabled: true, records: [record],
+      coverage: { known: true, firstCoveredAt: "2026-07-01T21:30:00Z", lastCoveredAt: "2026-07-01T23:00:00Z",
+        intervals: [{ from: "2026-07-01T21:30:00Z", to: "2026-07-01T23:00:00Z" }], droppedCount: 2, droppedHoursUtc: [22],
+        dayCapReached: false, dayCapReachedAt: null } });
+    const { dialog } = await open("gap");
+    const ribbon = await within(dialog).findByRole("region", { name: "Retained provider agreement by UTC hour" });
+    await waitFor(() => expect(ribbon).toHaveAttribute("aria-busy", "false"));
+    const hours = within(ribbon).getAllByRole("listitem");
+    expect(hours[0]).toHaveAttribute("data-state", "uncovered");
+    expect(hours[0]).toHaveAccessibleName("00:00 UTC: not covered");
+    expect(hours[21]).toHaveAccessibleName("21:00 UTC: partly covered, no retained disagreement while covered");
+    expect(hours[22]).toHaveAccessibleName("22:00 UTC: 1 beyond tolerance, 0 informational; discrepancies were also dropped");
+    expect(hours[23]).toHaveAttribute("data-state", "uncovered");
+    expect(ribbon).toHaveTextContent("Retained from 21:30 UTC to 23:00 UTC; 22 hours were not covered.");
+    expect(ribbon).toHaveTextContent("2 discrepancies were dropped");
+    expect((await axe(dialog)).violations).toEqual([]);
+  });
+
+  it("draws hours after a truncated response as not shown instead of clean", async () => {
+    vi.mocked(getRetainedDiscrepancies).mockResolvedValue({ symbol: "ABC", utcDate: "2026-07-01", truncated: true, limit: 2,
+      retentionDays: 7, retentionEnabled: true,
+      records: [{ ...record, observedAt: "2026-07-01T13:40:00Z" }, { ...record, observedAt: "2026-07-01T14:05:00Z" }],
+      coverage: { known: true, firstCoveredAt: "2026-07-01T00:00:00Z", lastCoveredAt: "2026-07-02T00:00:00Z",
+        intervals: [{ from: "2026-07-01T00:00:00Z", to: "2026-07-02T00:00:00Z" }], droppedCount: 0, droppedHoursUtc: [],
+        dayCapReached: false, dayCapReachedAt: null } });
+    const { dialog } = await open("gap");
+    const ribbon = await within(dialog).findByRole("region", { name: "Retained provider agreement by UTC hour" });
+    await waitFor(() => expect(ribbon).toHaveAttribute("aria-busy", "false"));
+    const hours = within(ribbon).getAllByRole("listitem");
+    expect(hours[12]).toHaveAccessibleName("12:00 UTC: no retained disagreement");
+    expect(hours[14]).toHaveAccessibleName("14:00 UTC: 1 beyond tolerance, 0 informational shown; more were retained but not returned");
+    expect(hours[15]).toHaveAttribute("data-state", "truncated");
+    expect(hours[15]).toHaveAccessibleName("15:00 UTC: records not shown (the response was truncated before this hour)");
+    expect(ribbon).toHaveTextContent("Only the first 2 records were returned; 9 later hours are not shown, not clean.");
+    expect((await axe(dialog)).violations).toEqual([]);
+  });
+
   it("says when the host keeps no history and when the day was truncated", async () => {
     vi.mocked(getRetainedDiscrepancies).mockResolvedValueOnce({ symbol: "ABC", utcDate: "2026-07-01", records: [], truncated: false,
       limit: 2000, retentionDays: 0, retentionEnabled: false });

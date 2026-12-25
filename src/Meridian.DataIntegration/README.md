@@ -385,14 +385,26 @@ resolved per symbol through `CrossProviderToleranceResolver` and replaceable at 
 use base thresholds. Each live discrepancy retains the resolved class and thresholds used to
 classify it. Informational volume discrepancies are recorded with `IsInformational` and excluded
 from alert statistics. `JsonlProviderDiscrepancyStore`, attached at composition, persists each
-live discrepancy to one JSONL file per UTC day under `_status/provider-discrepancies`; the
+live discrepancy to one JSONL file per UTC day of receipt under `_status/provider-discrepancies`; the
 `ProviderDiscrepancyRetention` configuration section bounds retention days, queue depth, records per
 day and repeat spacing per pair, and a full queue drops and counts rather than blocking ingestion.
+Every record carries `recordedAt`, its receipt time on the store's injected clock; day files,
+retention, throttling, index pruning and the dispute window use only that clock, and `observedAt`
+(the provider's event time) is kept as evidence. Lines written before `recordedAt` existed read back
+with `observedAt` as their receipt time. A `yyyy-MM-dd.coverage.json` sidecar, checkpointed
+atomically every 30 seconds, on flush and on shutdown, records when the store was attached and
+writing, how many discrepancies it dropped and in which hours, and when the day cap first dropped
+one. Coverage never advances past the receipt time of a record that is stamped but not yet written
+or counted as dropped. The retained read returns it so the agreement ribbon can show uncovered hours
+as "not covered"; when the read is truncated (oldest records first), the ribbon marks hours after the
+last returned record as "not shown" rather than clean.
 `ProviderDisagreementMonitor` implements `Meridian.Contracts.DataQuality.IProviderDisagreementSource`
 from the store's in-memory window: a symbol is in dispute as of an instant when a non-informational
-price, bid or ask discrepancy inside the dispute window also exceeds the tolerance resolved for its
-asset class at query time. Later observations are never considered. The order path records this as
-display evidence only. Application pipeline, backfill remediation, Prometheus, health,
+price, bid or ask discrepancy received inside the dispute window also exceeds the tolerance resolved
+for its asset class at query time. Later receipts are never considered. The order path asks as of the
+store clock (`LookUpCurrentDisagreement`) at new-order dispatch and at replacement sends, and records
+the answer, and whether a source answered at all (false when none is configured or the lookup failed),
+as display evidence only. Application pipeline, backfill remediation, Prometheus, health,
 daily-summary, and UI Shared endpoint adapters consume `Meridian.DataIntegration.Monitoring` and
 `Meridian.DataIntegration.Monitoring.DataQuality` instead of keeping provider trust primitives in
 the application layer.

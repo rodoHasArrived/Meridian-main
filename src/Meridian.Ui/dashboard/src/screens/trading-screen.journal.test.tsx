@@ -145,7 +145,8 @@ describe("ExecutionJournalPanel", () => {
 
     const spy = await screen.findByRole("row", { name: /reused SPY/i });
     expect(within(spy).getByText("Disputed · 125.5 bps")).toBeVisible();
-    expect(within(screen.getByRole("row", { name: /reused AAPL/i })).getByText("No dispute recorded")).toBeVisible();
+    // No source consulted (or a journal that predates the flag): an absent dispute is not evidence of calm data.
+    expect(within(screen.getByRole("row", { name: /reused AAPL/i })).getByText("Not monitored")).toBeVisible();
 
     fireEvent.click(within(spy).getByRole("button", { name: "reused" }));
     const note = screen.getByRole("note", { name: "Provider disagreement at dispatch" });
@@ -154,5 +155,28 @@ describe("ExecutionJournalPanel", () => {
 
     fireEvent.click(within(screen.getByRole("row", { name: /reused AAPL/i })).getByRole("button", { name: "reused" }));
     expect(screen.queryByRole("note", { name: "Provider disagreement at dispatch" })).not.toBeInTheDocument();
+  });
+
+  it("says no dispute was retained only when a source was consulted at dispatch, and shows replacement disputes in the evidence", async () => {
+    const dispute = {
+      symbol: "SPY", field: "BidPrice", provider1: "alpaca", provider2: "polygon", magnitudeBasisPoints: 80, tolerancePercent: 0.5,
+      assetClass: null, observedAt: "2026-11-10T15:00:01Z", asOf: recordedAt, windowSeconds: 60, disagreementCount: 1,
+    };
+    vi.mocked(getJournal).mockResolvedValue([{
+      ...fill,
+      providerDisputeMonitored: true,
+      events: [...fill.events, { eventId: "replace-1", kind: "ReplaceIntent", recordedAt, providerDispute: dispute, providerDisputeMonitored: true }],
+    }, { ...refusal, providerDisputeMonitored: false }]);
+    render(<ExecutionJournalPanel accountId={accountId} />);
+
+    const spy = await screen.findByRole("row", { name: /reused SPY/i });
+    const calm = within(spy).getByText("No dispute retained");
+    expect(calm).toBeVisible();
+    expect(calm).toHaveAttribute("title", expect.stringMatching(/not proof of agreement/));
+    expect(within(screen.getByRole("row", { name: /reused AAPL/i })).getByText("Not monitored")).toBeVisible();
+
+    fireEvent.click(within(spy).getByRole("button", { name: "reused" }));
+    expect(screen.queryByRole("note", { name: "Provider disagreement at dispatch" })).not.toBeInTheDocument();
+    expect(screen.getByText(/Provider disagreement at this replacement: alpaca and polygon disagreed on the bid by 80 bps/)).toBeVisible();
   });
 });

@@ -61,9 +61,66 @@ public sealed class ProviderDisputeOrderAnnotationTests : IDisposable
 
         result.Success.Should().BeTrue();
         order.ProviderDispute.Should().BeNull();
+        order.ProviderDisputeMonitored.Should().BeTrue("a source was consulted, so no annotation means no dispute recorded");
         order.Events.Should().OnlyContain(entry => entry.ProviderDispute == null);
         audit.Single(entry => entry.Action == "OrderSubmitted").Metadata!.Keys
             .Should().NotContain(key => key.StartsWith("providerDispute.", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task NoConfiguredSource_RecordsTheDispatchAsNotMonitored()
+    {
+        var (result, order, _) = await PlaceAsync("unmonitored-1", source: null);
+
+        result.Success.Should().BeTrue();
+        order.ProviderDispute.Should().BeNull();
+        order.ProviderDisputeMonitored.Should().BeFalse("without a source, a missing annotation is not evidence of calm data");
+        order.Events.Single(entry => entry.Kind == "Dispatch").ProviderDisputeMonitored.Should().BeFalse();
+        order.Events.Where(entry => entry.Kind != "Dispatch").Should().OnlyContain(entry => entry.ProviderDisputeMonitored == null);
+    }
+
+    [Fact]
+    public async Task ReplacementSend_IsAnnotatedOnItsReplaceIntent_AndOnTheModificationAudit()
+    {
+        var source = new RecordingSource(symbol => Dispute(symbol));
+        var root = Path.Combine(_root, "replace-1");
+        await using var journal = new ExecutionJournal(Path.Combine(root, "journal"))
+        { OpeningEvidenceSource = (_, _) => new(true, true, At, "test opening evidence") };
+        await using var audit = new ExecutionAuditTrailService(Path.Combine(root, "audit"), NullLogger<ExecutionAuditTrailService>.Instance);
+        var gateway = Substitute.For<IExecutionGateway>();
+        gateway.GatewayId.Returns("paper");
+        gateway.StreamExecutionReportsAsync(Arg.Any<CancellationToken>()).Returns(EmptyReports());
+        gateway.SubmitOrderAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => WorkingReport(callInfo.ArgAt<OrderRequest>(0).ClientOrderId!, ExecutionReportType.New));
+        gateway.ModifyOrderAsync(Arg.Any<string>(), Arg.Any<OrderModification>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => WorkingReport(callInfo.ArgAt<string>(0), ExecutionReportType.Modified));
+        await using (var oms = new OrderManagementSystem(gateway, NullLogger<OrderManagementSystem>.Instance,
+            auditTrail: audit, journal: journal, providerDisagreements: source))
+        {
+            await oms.StartAsync();
+            (await oms.PlaceOrderAsync(new OrderRequest
+            {
+                ClientOrderId = "replace-1",
+                FundAccountId = Account,
+                Symbol = "SPY",
+                Side = OrderSide.Buy,
+                Type = OrderType.Limit,
+                Quantity = 10m,
+                LimitPrice = 600m
+            })).Success.Should().BeTrue();
+
+            var modified = await oms.ModifyOrderAsync("replace-1", new OrderModification { NewLimitPrice = 599m });
+            modified.Success.Should().BeTrue(modified.ErrorMessage);
+        }
+
+        source.Queries.Should().Equal("SPY", "SPY");
+        var order = (await journal.OrdersAsync(Account, scope: PaperScope, orderId: "replace-1")).Should().ContainSingle().Subject;
+        var replace = order.Events.Should().ContainSingle(entry => entry.Kind == "ReplaceIntent").Subject;
+        replace.ProviderDispute.Should().BeEquivalentTo(Dispute("SPY"));
+        replace.ProviderDisputeMonitored.Should().BeTrue();
+        var modifiedAudit = (await audit.GetAllAsync()).Should().ContainSingle(entry => entry.Action == "OrderModified").Subject;
+        modifiedAudit.Metadata!["providerDispute.providers"].Should().Be("alpaca/polygon");
+        modifiedAudit.Metadata["providerDispute.magnitudeBps"].Should().Be("125.5");
     }
 
     [Fact]
@@ -75,6 +132,70 @@ public sealed class ProviderDisputeOrderAnnotationTests : IDisposable
         result.Success.Should().BeTrue();
         result.OrderState!.Status.Should().Be(OrderStatus.Filled);
         order.ProviderDispute.Should().BeNull();
+        order.ProviderDisputeMonitored.Should().BeFalse("a lookup that threw is not a calm answer");
+        order.Events.Single(entry => entry.Kind == "Dispatch").ProviderDisputeMonitored.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task SourceThatSwallowsItsOwnFailure_IsRecordedAsNotMonitored_NotAsNoDispute()
+    {
+        // The real monitor returns null from GetDisagreement when its resolver throws; only the lookup
+        // result can say the null was not an answer.
+        var storeRoot = Path.Combine(_root, "swallowing-store");
+        await using var store = new Meridian.DataIntegration.Monitoring.DataQuality.JsonlProviderDiscrepancyStore(
+            storeRoot, new() { Enabled = false });
+        store.Record(ProviderDiscrepancyRetentionTests.Record(DateTimeOffset.UtcNow, 3m));
+        var monitor = new Meridian.DataIntegration.Monitoring.DataQuality.ProviderDisagreementMonitor(
+            store, _ => throw new InvalidOperationException("symbol registry down"));
+
+        var (result, order, audit) = await PlaceAsync("swallowed-1", monitor);
+
+        result.Success.Should().BeTrue();
+        order.ProviderDispute.Should().BeNull();
+        order.ProviderDisputeMonitored.Should().BeFalse();
+        audit.Single(entry => entry.Action == "OrderSubmitted").Metadata!.Keys
+            .Should().NotContain(key => key.StartsWith("providerDispute.", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ReplacementSentAndRejectedByTheBroker_CarriesTheDisputeOnItsRejectionAudit()
+    {
+        var source = new RecordingSource(symbol => Dispute(symbol));
+        var root = Path.Combine(_root, "replace-rejected-1");
+        await using var journal = new ExecutionJournal(Path.Combine(root, "journal"))
+        { OpeningEvidenceSource = (_, _) => new(true, true, At, "test opening evidence") };
+        await using var audit = new ExecutionAuditTrailService(Path.Combine(root, "audit"), NullLogger<ExecutionAuditTrailService>.Instance);
+        var gateway = Substitute.For<IExecutionGateway>();
+        gateway.GatewayId.Returns("paper");
+        gateway.StreamExecutionReportsAsync(Arg.Any<CancellationToken>()).Returns(EmptyReports());
+        gateway.SubmitOrderAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => WorkingReport(callInfo.ArgAt<OrderRequest>(0).ClientOrderId!, ExecutionReportType.New));
+        gateway.ModifyOrderAsync(Arg.Any<string>(), Arg.Any<OrderModification>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => WorkingReport(callInfo.ArgAt<string>(0), ExecutionReportType.ModificationRejected) with
+            {
+                RejectReason = "price outside band"
+            });
+        await using (var oms = new OrderManagementSystem(gateway, NullLogger<OrderManagementSystem>.Instance,
+            auditTrail: audit, journal: journal, providerDisagreements: source))
+        {
+            await oms.StartAsync();
+            (await oms.PlaceOrderAsync(new OrderRequest
+            {
+                ClientOrderId = "replace-rejected-1",
+                FundAccountId = Account,
+                Symbol = "SPY",
+                Side = OrderSide.Buy,
+                Type = OrderType.Limit,
+                Quantity = 10m,
+                LimitPrice = 600m
+            })).Success.Should().BeTrue();
+
+            (await oms.ModifyOrderAsync("replace-rejected-1", new OrderModification { NewLimitPrice = 599m })).Success.Should().BeFalse();
+        }
+
+        var rejected = (await audit.GetAllAsync()).Should().ContainSingle(entry => entry.Action == "OrderModifyRejected").Subject;
+        rejected.Metadata!["providerDispute.providers"].Should().Be("alpaca/polygon");
+        rejected.Metadata["providerDispute.magnitudeBps"].Should().Be("125.5");
     }
 
     [Fact]
@@ -173,6 +294,18 @@ public sealed class ProviderDisputeOrderAnnotationTests : IDisposable
         FillPrice = 600m,
         Commission = 0m,
         Fees = 0m,
+        Timestamp = At
+    };
+
+    private static ExecutionReport WorkingReport(string orderId, ExecutionReportType type) => new()
+    {
+        OrderId = orderId,
+        ClientOrderId = orderId,
+        Symbol = "SPY",
+        Side = OrderSide.Buy,
+        ReportType = type,
+        OrderStatus = OrderStatus.Accepted,
+        OrderQuantity = 10m,
         Timestamp = At
     };
 

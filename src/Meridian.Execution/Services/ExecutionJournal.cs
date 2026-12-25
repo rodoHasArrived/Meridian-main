@@ -19,9 +19,13 @@ public sealed record ExecutionJournalEntry(
     BrokerageActivityEventDto? Activity = null, OrderModification? Modification = null, Guid? AttemptId = null,
     Guid? PaperBookId = null,
     OrderSubmissionAuthorityRecord? Authority = null,
-    // Display-only: set on Dispatch when the order's symbol had live providers in price
-    // disagreement beyond tolerance at dispatch. Never consulted by admission or routing.
-    ProviderDisagreementEvidence? ProviderDispute = null);
+    // Display-only: set on Dispatch and ReplaceIntent when the order's symbol had live providers in
+    // price disagreement beyond tolerance at the send. Never consulted by admission or routing.
+    ProviderDisagreementEvidence? ProviderDispute = null,
+    // Set on Dispatch and ReplaceIntent: true when a disagreement source was consulted and answered,
+    // false when none is configured or the lookup failed. Null on entries written before this was
+    // recorded and on every other kind. True does not mean two providers were streaming the symbol.
+    bool? ProviderDisputeMonitored = null);
 
 public sealed record JournalOpeningEvidence(bool IsComplete, bool IsFlat, DateTimeOffset ObservedAt, string Source);
 public sealed record JournalAttribution(string? StrategyId, string? RunId, string? Tag, decimal GrossRealizedPnl, decimal? NetRealizedPnl);
@@ -46,6 +50,15 @@ public sealed record JournalOrder(
     /// retained or no disagreement source is configured. Display evidence only.
     /// </summary>
     public ProviderDisagreementEvidence? ProviderDispute { get; init; }
+
+    /// <summary>
+    /// True when a disagreement source was consulted and answered at this attempt's dispatch, false when
+    /// none was configured or the lookup failed, null when the dispatch predates this record or the
+    /// attempt was never dispatched. A null <see cref="ProviderDispute"/> only means "no dispute retained"
+    /// when this is true, and even then it is not proof of agreement: nothing is compared for a symbol
+    /// that only one provider streams.
+    /// </summary>
+    public bool? ProviderDisputeMonitored { get; init; }
 }
 
 public sealed record JournalSummary(int Orders, int Fills, decimal? RealizedPnl, decimal? Commissions,
@@ -331,7 +344,8 @@ public sealed partial class ExecutionJournal : IAsyncDisposable
         {
             StrategyDecision = request?.StrategyDecision,
             SizingExplanation = request?.SizingExplanation,
-            ProviderDispute = events.LastOrDefault(entry => entry.Kind == "Dispatch" && entry.ProviderDispute is not null)?.ProviderDispute
+            ProviderDispute = events.LastOrDefault(entry => entry.Kind == "Dispatch" && entry.ProviderDispute is not null)?.ProviderDispute,
+            ProviderDisputeMonitored = events.LastOrDefault(entry => entry.Kind == "Dispatch")?.ProviderDisputeMonitored
         };
     }
 

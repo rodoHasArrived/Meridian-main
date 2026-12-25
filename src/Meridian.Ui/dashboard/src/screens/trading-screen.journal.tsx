@@ -50,6 +50,10 @@ function describeDecision({ strategyDecision: decision }: JournalOrder) {
   return `${decision.trigger}${decision.triggerSymbol ? ` in ${decision.triggerSymbol}` : ""} at ${formatTimestamp(new Date(decision.triggeredAt))}${data} · ${decision.decisionId}`;
 }
 
+const NO_DISPUTE_RETAINED_TITLE = "The disagreement source answered at dispatch and held no price disagreement beyond tolerance. "
+  + "This is not proof of agreement: nothing is compared unless at least two providers stream the symbol.";
+const NOT_MONITORED_TITLE = "No disagreement source answered at dispatch: none was configured, the lookup failed, or the journal predates this record.";
+
 export function ExecutionJournalPanel({ accountId }: { accountId?: string | null }) {
   const [orders, setOrders] = useState<JournalOrder[]>([]);
   const [summary, setSummary] = useState<JournalSummary | null>(null);
@@ -127,11 +131,14 @@ export function ExecutionJournalPanel({ accountId }: { accountId?: string | null
           { id: "updated", label: "Updated", render: (order) => formatTimestamp(new Date(order.updatedAt)), exportValue: (order) => order.updatedAt },
           { id: "data", label: "Market data at dispatch", render: (order) => order.providerDispute
             ? <Badge variant="warning" title={describeProviderDispute(order.providerDispute)}>{providerDisputeBadge(order.providerDispute)}</Badge>
-            : <span className="text-muted-foreground">No dispute recorded</span>,
-            exportValue: (order) => order.providerDispute ? describeProviderDispute(order.providerDispute) : "" }
+            : order.providerDisputeMonitored
+              ? <span className="text-muted-foreground" title={NO_DISPUTE_RETAINED_TITLE}>No dispute retained</span>
+              : <span className="text-muted-foreground" title={NOT_MONITORED_TITLE}>Not monitored</span>,
+            exportValue: (order) => order.providerDispute ? describeProviderDispute(order.providerDispute)
+              : order.providerDisputeMonitored ? "" : "Not monitored" }
         ]}
       />
       {!loading && !error && visibleOrders.length === 0 ? <p className="text-xs">No retained orders match these filters. This does not establish complete historical coverage.</p> : null}
-      {detail ? <section aria-label={`Order ${detail.orderId} history`} className="border-t border-border pt-3"><h4 className="text-sm font-semibold">Order evidence: {detail.orderId}</h4><p className="break-all text-xs">Scope: {detail.scope} · Run: {detail.runId ?? "Unattributed"}</p><p className="break-all text-xs">Strategy decision: {describeDecision(detail)}</p>{detail.providerDispute ? <p role="note" aria-label="Provider disagreement at dispatch" className="mt-1 rounded-md border border-warning/40 bg-warning/10 px-2 py-1 text-xs">Provider disagreement at dispatch: {describeProviderDispute(detail.providerDispute)}</p> : null}<ol className="mt-2 space-y-2 text-xs">{detail.events.map((event) => <li key={event.eventId}><strong>{event.kind}</strong> · {formatTimestamp(new Date(event.recordedAt))}{event.report ? <p>Broker identity {event.report.gatewayOrderId ?? "unknown"}; predecessor {event.report.replacesOrderId ?? "none"}; cumulative fill {event.report.filledQuantity}; price {event.report.fillPrice ?? "unknown"}; commission {money(event.report.commission)}; fees {money(event.report.fees)}</p> : null}{event.activityFill ? <p>Provider fill {event.activityFill.fillId}: {event.activityFill.quantity} at {event.activityFill.price}; commission {money(event.activityFill.commission)}</p> : null}{event.detail ? <p>{event.detail}</p> : null}</li>)}</ol><OrderLedgerPostings order={detail} /></section> : null}
+      {detail ? <section aria-label={`Order ${detail.orderId} history`} className="border-t border-border pt-3"><h4 className="text-sm font-semibold">Order evidence: {detail.orderId}</h4><p className="break-all text-xs">Scope: {detail.scope} · Run: {detail.runId ?? "Unattributed"}</p><p className="break-all text-xs">Strategy decision: {describeDecision(detail)}</p>{detail.providerDispute ? <p role="note" aria-label="Provider disagreement at dispatch" className="mt-1 rounded-md border border-warning/40 bg-warning/10 px-2 py-1 text-xs">Provider disagreement at dispatch: {describeProviderDispute(detail.providerDispute)}</p> : null}<ol className="mt-2 space-y-2 text-xs">{detail.events.map((event) => <li key={event.eventId}><strong>{event.kind}</strong> · {formatTimestamp(new Date(event.recordedAt))}{event.report ? <p>Broker identity {event.report.gatewayOrderId ?? "unknown"}; predecessor {event.report.replacesOrderId ?? "none"}; cumulative fill {event.report.filledQuantity}; price {event.report.fillPrice ?? "unknown"}; commission {money(event.report.commission)}; fees {money(event.report.fees)}</p> : null}{event.activityFill ? <p>Provider fill {event.activityFill.fillId}: {event.activityFill.quantity} at {event.activityFill.price}; commission {money(event.activityFill.commission)}</p> : null}{event.detail ? <p>{event.detail}</p> : null}{event.kind === "ReplaceIntent" && event.providerDispute ? <p>Provider disagreement at this replacement: {describeProviderDispute(event.providerDispute)}</p> : null}</li>)}</ol><OrderLedgerPostings order={detail} /></section> : null}
   </section>;
 }

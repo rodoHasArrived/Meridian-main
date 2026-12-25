@@ -14,6 +14,7 @@ public sealed class ProviderDisagreementMonitorTests : IAsyncLifetime
 {
     private static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-12-01T15:30:00Z");
     private readonly string _root = Path.Combine(Path.GetTempPath(), "Meridian.Tests", "provider-disagreement", Guid.NewGuid().ToString("N"));
+    private readonly ManualClock _clock = new(Now);
     private JsonlProviderDiscrepancyStore _store = null!;
 
     private static readonly CrossProviderTolerancePolicy Policy = new(
@@ -24,7 +25,7 @@ public sealed class ProviderDisagreementMonitorTests : IAsyncLifetime
 
     public Task InitializeAsync()
     {
-        _store = new JsonlProviderDiscrepancyStore(_root, new() { Enabled = false, DisputeWindowSeconds = 60 }, new FixedClock(Now));
+        _store = new JsonlProviderDiscrepancyStore(_root, new() { Enabled = false, DisputeWindowSeconds = 60 }, _clock);
         return Task.CompletedTask;
     }
 
@@ -35,6 +36,13 @@ public sealed class ProviderDisagreementMonitorTests : IAsyncLifetime
             Directory.Delete(_root, recursive: true);
     }
 
+    /// <summary>Records as received at <paramref name="at"/>, then returns the clock to <see cref="Now"/>.</summary>
+    private void Receive(DateTimeOffset at, Meridian.Contracts.DataQuality.ProviderDiscrepancyRecord record)
+    {
+        _clock.RecordAt(_store, at, record);
+        _clock.UtcNow = Now;
+    }
+
     private ProviderDisagreementMonitor Monitor(CrossProviderTolerancePolicy? policy = null) =>
         new(_store, symbol => CrossProviderToleranceResolver.Resolve(symbol, policy ?? Policy,
             candidate => candidate.StartsWith("BTC", StringComparison.OrdinalIgnoreCase) ? "Crypto" : "Equity"));
@@ -42,7 +50,7 @@ public sealed class ProviderDisagreementMonitorTests : IAsyncLifetime
     [Fact]
     public void RecentPriceDisagreementBeyondTolerance_IsReportedWithMagnitudeInBasisPoints()
     {
-        _store.Record(Record(Now.AddSeconds(-10), 1.25m));
+        Receive(Now.AddSeconds(-10), Record(Now.AddSeconds(-10), 1.25m));
 
         var evidence = Monitor().GetDisagreement("spy", Now);
 
@@ -58,14 +66,42 @@ public sealed class ProviderDisagreementMonitorTests : IAsyncLifetime
         evidence.AsOf.Should().Be(Now);
         evidence.WindowSeconds.Should().Be(60);
         evidence.DisagreementCount.Should().Be(1);
+        evidence.RecordedAt.Should().Be(Now.AddSeconds(-10));
+    }
+
+    [Fact]
+    public void TheWindowUsesReceiptTime_SoASkewedProviderClockCannotHideOrInventADispute()
+    {
+        // Both feeds stamp events ten minutes slow; the host received the disagreement five seconds ago.
+        Receive(Now.AddSeconds(-5), Record(Now.AddMinutes(-10), 2m));
+        // A feed stamping events in the future is still current only once received.
+        Receive(Now.AddSeconds(-120), Record(Now.AddSeconds(30), 3m, symbol: "QQQ"));
+
+        var monitor = Monitor();
+
+        var evidence = monitor.GetDisagreement("SPY", Now);
+        evidence.Should().NotBeNull("it was received inside the window even though its event time is older");
+        evidence!.ObservedAt.Should().Be(Now.AddMinutes(-10), "the provider's event time is kept as evidence");
+        evidence.RecordedAt.Should().Be(Now.AddSeconds(-5));
+        monitor.GetDisagreement("QQQ", Now).Should().BeNull("it was received two minutes ago, outside the window");
+    }
+
+    [Fact]
+    public void CurrentDisagreement_IsAnsweredAsOfTheStoreClock()
+    {
+        Receive(Now.AddSeconds(-30), Record(Now.AddSeconds(-30), 2m));
+
+        Monitor().GetCurrentDisagreement("SPY")!.AsOf.Should().Be(Now);
+        _clock.UtcNow = Now.AddSeconds(31);
+        Monitor().GetCurrentDisagreement("SPY").Should().BeNull("the store clock has moved past the 60s window");
     }
 
     [Fact]
     public void ToleranceIsResolvedPerAssetClass_SoTheSameGapDisputesEquityButNotCrypto()
     {
-        _store.Record(Record(Now.AddSeconds(-5), 1.5m));
-        _store.Record(Record(Now.AddSeconds(-5), 1.5m, symbol: "BTCUSD"));
-        _store.Record(Record(Now.AddSeconds(-4), 2.5m, symbol: "ETHUSD"));
+        Receive(Now.AddSeconds(-5), Record(Now.AddSeconds(-5), 1.5m));
+        Receive(Now.AddSeconds(-5), Record(Now.AddSeconds(-5), 1.5m, symbol: "BTCUSD"));
+        Receive(Now.AddSeconds(-4), Record(Now.AddSeconds(-4), 2.5m, symbol: "ETHUSD"));
 
         var monitor = Monitor();
 
@@ -78,7 +114,7 @@ public sealed class ProviderDisagreementMonitorTests : IAsyncLifetime
     [Fact]
     public void LoosenedPolicyAtQueryTime_NarrowsTheAnswer()
     {
-        _store.Record(Record(Now.AddSeconds(-5), 0.8m));
+        Receive(Now.AddSeconds(-5), Record(Now.AddSeconds(-5), 0.8m));
 
         Monitor().GetDisagreement("SPY", Now).Should().NotBeNull();
         Monitor(new CrossProviderTolerancePolicy(PriceTolerancePercent: 1.0)).GetDisagreement("SPY", Now).Should().BeNull();
@@ -87,8 +123,8 @@ public sealed class ProviderDisagreementMonitorTests : IAsyncLifetime
     [Fact]
     public void DisagreementOutsideTheWindow_OrAfterTheInstant_IsNotCurrent()
     {
-        _store.Record(Record(Now.AddSeconds(-61), 3m));
-        _store.Record(Record(Now.AddSeconds(1), 3m));
+        Receive(Now.AddSeconds(-61), Record(Now.AddSeconds(-61), 3m));
+        Receive(Now.AddSeconds(1), Record(Now.AddSeconds(1), 3m));
 
         var monitor = Monitor();
 
@@ -99,8 +135,8 @@ public sealed class ProviderDisagreementMonitorTests : IAsyncLifetime
     [Fact]
     public void VolumeAndInformationalDifferences_NeverPutASymbolInDispute()
     {
-        _store.Record(Record(Now.AddSeconds(-5), 40m, field: "Volume"));
-        _store.Record(Record(Now.AddSeconds(-5), 3m, informational: true));
+        Receive(Now.AddSeconds(-5), Record(Now.AddSeconds(-5), 40m, field: "Volume"));
+        Receive(Now.AddSeconds(-5), Record(Now.AddSeconds(-5), 3m, informational: true));
 
         Monitor().GetDisagreement("SPY", Now).Should().BeNull();
     }
@@ -109,9 +145,9 @@ public sealed class ProviderDisagreementMonitorTests : IAsyncLifetime
     public void QuoteFieldsUseTheQuoteTolerance_AndTheLargestQualifyingGapIsSelected()
     {
         var policy = new CrossProviderTolerancePolicy(PriceTolerancePercent: 0.5, QuoteTolerancePercent: 1.0);
-        _store.Record(Record(Now.AddSeconds(-30), 0.9m, field: "BidPrice"));
-        _store.Record(Record(Now.AddSeconds(-20), 1.4m, field: "AskPrice"));
-        _store.Record(Record(Now.AddSeconds(-10), 1.1m, field: "BidPrice"));
+        Receive(Now.AddSeconds(-30), Record(Now.AddSeconds(-30), 0.9m, field: "BidPrice"));
+        Receive(Now.AddSeconds(-20), Record(Now.AddSeconds(-20), 1.4m, field: "AskPrice"));
+        Receive(Now.AddSeconds(-10), Record(Now.AddSeconds(-10), 1.1m, field: "BidPrice"));
 
         var evidence = Monitor(policy).GetDisagreement("SPY", Now);
 
@@ -124,12 +160,28 @@ public sealed class ProviderDisagreementMonitorTests : IAsyncLifetime
     [Fact]
     public void UnknownSymbolOrFailingResolver_YieldsNoEvidenceWithoutThrowing()
     {
-        _store.Record(Record(Now.AddSeconds(-5), 3m));
+        Receive(Now.AddSeconds(-5), Record(Now.AddSeconds(-5), 3m));
         var failing = new ProviderDisagreementMonitor(_store, _ => throw new InvalidOperationException("registry down"));
 
         Monitor().GetDisagreement("QQQ", Now).Should().BeNull();
         Monitor().GetDisagreement("  ", Now).Should().BeNull();
         failing.Invoking(monitor => monitor.GetDisagreement("SPY", Now)).Should().NotThrow()
             .Which.Should().BeNull();
+    }
+
+    [Fact]
+    public void LookUpCurrentDisagreement_TellsAFailedLookupApartFromNoDispute()
+    {
+        Receive(Now.AddSeconds(-5), Record(Now.AddSeconds(-5), 3m));
+        var failing = new ProviderDisagreementMonitor(_store, _ => throw new InvalidOperationException("registry down"));
+
+        var disputed = Monitor().LookUpCurrentDisagreement("spy");
+        disputed.Succeeded.Should().BeTrue();
+        disputed.Evidence!.MagnitudeBasisPoints.Should().Be(300m);
+        Monitor().LookUpCurrentDisagreement("QQQ").Should().Be(Meridian.Contracts.DataQuality.ProviderDisagreementLookup.Answered(null),
+            "nothing retained is an answer");
+        failing.LookUpCurrentDisagreement("SPY").Should().Be(Meridian.Contracts.DataQuality.ProviderDisagreementLookup.Failed,
+            "the null GetDisagreement returns for a failing resolver is not an answer");
+        Monitor().LookUpCurrentDisagreement(" ").Succeeded.Should().BeFalse();
     }
 }

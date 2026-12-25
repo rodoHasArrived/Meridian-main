@@ -391,6 +391,10 @@ public static class DataQualityEndpoints
                 var (records, truncated) = discrepancyStore is null
                     ? ((IReadOnlyList<Meridian.Contracts.DataQuality.ProviderDiscrepancyRecord>)[], false)
                     : await discrepancyStore.ReadAsync(trimmed, targetDate, take, ct).ConfigureAwait(false);
+                // Coverage tells the ribbon which empty hours were watched and which were never covered.
+                var coverage = discrepancyStore is { Options.Enabled: true }
+                    ? await discrepancyStore.ReadCoverageAsync(targetDate, ct).ConfigureAwait(false)
+                    : null;
                 var response = new Meridian.Contracts.DataQuality.RetainedProviderDiscrepanciesResponse(
                     trimmed,
                     targetDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
@@ -398,7 +402,8 @@ public static class DataQualityEndpoints
                     truncated,
                     take,
                     discrepancyStore?.Options.RetentionDays ?? 0,
-                    discrepancyStore?.Options.Enabled ?? false);
+                    discrepancyStore?.Options.Enabled ?? false,
+                    coverage);
                 return Results.Json(response, QualityApiJsonContext.Default.RetainedProviderDiscrepanciesResponse);
             }, ct)).RequireAnyPermission(UserPermission.ViewHistoricalData, UserPermission.ViewDiagnostics, UserPermission.ManageStorage);
 

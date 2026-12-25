@@ -49,6 +49,8 @@ internal static class OrderAuditMetadata
         merged[ProviderDisputePrefix + "magnitudeBps"] = dispute.MagnitudeBasisPoints.ToString(CultureInfo.InvariantCulture);
         merged[ProviderDisputePrefix + "tolerancePercent"] = dispute.TolerancePercent.ToString(CultureInfo.InvariantCulture);
         merged[ProviderDisputePrefix + "observedAtUtc"] = dispute.ObservedAt.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
+        if (dispute.RecordedAt is { } recordedAt)
+            merged[ProviderDisputePrefix + "recordedAtUtc"] = recordedAt.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
         if (dispute.AssetClass is { Length: > 0 } assetClass)
             merged[ProviderDisputePrefix + "assetClass"] = assetClass;
         return merged;

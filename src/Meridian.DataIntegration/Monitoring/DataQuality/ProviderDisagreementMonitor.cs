@@ -19,8 +19,10 @@ namespace Meridian.DataIntegration.Monitoring.DataQuality;
 /// </para>
 /// <para>
 /// The comparison records disagreements, not agreements, so a dispute ends when no qualifying record
-/// falls inside the window. Disagreements observed after the instant are ignored (no look-ahead).
-/// The answer is display evidence; it never blocks or alters an order.
+/// falls inside the window. The window and the instant are on the store's receipt clock
+/// (<see cref="ProviderDiscrepancyRecord.RecordedAt"/>), never the providers' event time, so a feed whose
+/// clock is skewed cannot move a disagreement into or out of the window. Disagreements received after the
+/// instant are ignored (no look-ahead). The answer is display evidence; it never blocks or alters an order.
 /// </para>
 /// </remarks>
 public sealed class ProviderDisagreementMonitor : IProviderDisagreementSource
@@ -53,6 +55,27 @@ public sealed class ProviderDisagreementMonitor : IProviderDisagreementSource
     }
 
     /// <inheritdoc />
+    public ProviderDisagreementEvidence? GetCurrentDisagreement(string symbol)
+        => GetDisagreement(symbol, _store.Clock.GetUtcNow());
+
+    /// <inheritdoc />
+    public ProviderDisagreementLookup LookUpCurrentDisagreement(string symbol)
+    {
+        if (string.IsNullOrWhiteSpace(symbol))
+            return ProviderDisagreementLookup.Failed;
+        var trimmed = symbol.Trim();
+        try
+        {
+            return ProviderDisagreementLookup.Answered(Evaluate(trimmed, _store.Clock.GetUtcNow()));
+        }
+        catch (Exception ex)
+        {
+            Log.Debug(ex, "Provider disagreement lookup failed for {Symbol}", trimmed);
+            return ProviderDisagreementLookup.Failed;
+        }
+    }
+
+    /// <inheritdoc />
     public ProviderDisagreementEvidence? GetDisagreement(string symbol, DateTimeOffset asOf)
     {
         if (string.IsNullOrWhiteSpace(symbol))
@@ -60,43 +83,7 @@ public sealed class ProviderDisagreementMonitor : IProviderDisagreementSource
         var trimmed = symbol.Trim();
         try
         {
-            var candidates = _store.GetRecent(trimmed, asOf - _window, asOf);
-            if (candidates.Count == 0)
-                return null;
-
-            var resolution = _resolve(trimmed);
-            ProviderDiscrepancyRecord? best = null;
-            double bestTolerance = 0;
-            var count = 0;
-            foreach (var record in candidates)
-            {
-                if (record.IsInformational || record.RelativeDifferencePercent is not { } difference
-                    || ToleranceForField(record.Field, resolution.Tolerances) is not { } tolerance
-                    || (double)difference <= tolerance)
-                    continue;
-                count++;
-                if (best is null || difference > best.RelativeDifferencePercent
-                    || (difference == best.RelativeDifferencePercent && record.ObservedAt > best.ObservedAt))
-                {
-                    best = record;
-                    bestTolerance = tolerance;
-                }
-            }
-
-            if (best is null)
-                return null;
-            return new ProviderDisagreementEvidence(
-                Symbol: best.Symbol,
-                Field: best.Field,
-                Provider1: best.Provider1,
-                Provider2: best.Provider2,
-                MagnitudeBasisPoints: decimal.Round(best.RelativeDifferencePercent!.Value * 100m, 4, MidpointRounding.AwayFromZero),
-                TolerancePercent: bestTolerance,
-                AssetClass: resolution.AssetClass,
-                ObservedAt: best.ObservedAt,
-                AsOf: asOf,
-                WindowSeconds: (int)_window.TotalSeconds,
-                DisagreementCount: count);
+            return Evaluate(trimmed, asOf);
         }
         catch (Exception ex)
         {
@@ -104,6 +91,49 @@ public sealed class ProviderDisagreementMonitor : IProviderDisagreementSource
             Log.Debug(ex, "Provider disagreement lookup failed for {Symbol}", trimmed);
             return null;
         }
+    }
+
+    /// <summary>The dispute answer for a trimmed symbol; throws when the index or the tolerance resolver fails.</summary>
+    private ProviderDisagreementEvidence? Evaluate(string trimmed, DateTimeOffset asOf)
+    {
+        var candidates = _store.GetRecent(trimmed, asOf - _window, asOf);
+        if (candidates.Count == 0)
+            return null;
+
+        var resolution = _resolve(trimmed);
+        ProviderDiscrepancyRecord? best = null;
+        double bestTolerance = 0;
+        var count = 0;
+        foreach (var record in candidates)
+        {
+            if (record.IsInformational || record.RelativeDifferencePercent is not { } difference
+                || ToleranceForField(record.Field, resolution.Tolerances) is not { } tolerance
+                || (double)difference <= tolerance)
+                continue;
+            count++;
+            if (best is null || difference > best.RelativeDifferencePercent
+                || (difference == best.RelativeDifferencePercent && record.ReceivedAt() > best.ReceivedAt()))
+            {
+                best = record;
+                bestTolerance = tolerance;
+            }
+        }
+
+        if (best is null)
+            return null;
+        return new ProviderDisagreementEvidence(
+            Symbol: best.Symbol,
+            Field: best.Field,
+            Provider1: best.Provider1,
+            Provider2: best.Provider2,
+            MagnitudeBasisPoints: decimal.Round(best.RelativeDifferencePercent!.Value * 100m, 4, MidpointRounding.AwayFromZero),
+            TolerancePercent: bestTolerance,
+            AssetClass: resolution.AssetClass,
+            ObservedAt: best.ObservedAt,
+            AsOf: asOf,
+            WindowSeconds: (int)_window.TotalSeconds,
+            DisagreementCount: count,
+            RecordedAt: best.RecordedAt);
     }
 
     /// <summary>The tolerance that governs a price field; null for fields that never put a symbol in dispute.</summary>
