@@ -208,7 +208,9 @@ export function StrategyBuilderStudiesPanel({ studies, onApplyParameters }: {
 }) {
   const [tab, setTab] = useState<StudyKind>("sweep");
   // While a study runs its tab stays in view, so the progress line and the result are not lost behind another tab.
-  const active = studies.running ?? tab;
+  // The disputed-day test runs inside the source comparison, so it has no tab of its own.
+  const runningTab = studies.running === "decisiveDays" ? "providerSensitivity" : studies.running;
+  const active = runningTab ?? tab;
   return (
     <Card role="region" aria-label="Studies" className="min-w-0" data-testid="strategy-builder-studies">
       <CardHeader>
@@ -218,7 +220,7 @@ export function StrategyBuilderStudiesPanel({ studies, onApplyParameters }: {
       <CardContent className="p-4">
         <Tabs
           value={active}
-          tabs={TABS.map((item) => ({ ...item, disabled: studies.running !== null && studies.running !== item.id }))}
+          tabs={TABS.map((item) => ({ ...item, disabled: runningTab !== null && runningTab !== item.id }))}
           onValueChange={(value) => {
             const chosen = TABS.find((item) => item.id === value);
             if (chosen) setTab(chosen.id);

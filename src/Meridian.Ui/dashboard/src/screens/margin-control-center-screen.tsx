@@ -15,6 +15,7 @@ import { MarginComparisonViews } from "@/screens/margin-control-center-screen.vi
 import { BrokerAccountChangesPanel } from "@/screens/margin-control-center-screen.broker-changes";
 import { BrokerFinancingPanel } from "@/screens/margin-control-center-screen.broker-financing";
 import { FinancingCostPanel } from "@/screens/margin-control-center-screen.financing-costs";
+import { MarginLoanHistoryPanel } from "@/screens/margin-control-center-screen.loan-history";
 import { MarginStressPanel } from "@/screens/margin-control-center-screen.stress";
 import { marginAccountAnchor, marginAccountKey } from "@/screens/margin-comparison-overview";
 import { cn } from "@/lib/utils";
@@ -95,6 +96,8 @@ export function MarginControlCenterScreen() {
       <BrokerFinancingPanel />
 
       <BrokerAccountChangesPanel />
+
+      <MarginLoanHistoryPanel />
 
       <FinancingCostPanel />
 

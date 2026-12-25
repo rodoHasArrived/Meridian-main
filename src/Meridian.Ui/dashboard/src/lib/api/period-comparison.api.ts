@@ -30,6 +30,8 @@ export interface PeriodComparison {
   reason: string | null;
   subject: string;
   currency: string | null;
+  /** What both sides were read from; null when the server does not say. */
+  basis: string | null;
   current: PeriodComparisonWindow;
   baseline: PeriodComparisonWindow | null;
   lines: PeriodComparisonLine[];
@@ -41,7 +43,7 @@ type RawAmount = number | string;
 interface RawLine extends Omit<PeriodComparisonLine, "current" | "prior" | "change" | "percentChange" | "isTotal"> {
   current: RawAmount; prior: RawAmount; change: RawAmount; percentChange: RawAmount | null; isTotal?: boolean;
 }
-type RawComparison = Omit<PeriodComparison, "lines"> & { lines: RawLine[] };
+type RawComparison = Omit<PeriodComparison, "lines" | "basis"> & { lines: RawLine[]; basis?: string | null };
 
 function amountText(value: RawAmount | null | undefined, field: string): string {
   if (typeof value === "number" && Number.isFinite(value)) return String(value);
@@ -56,6 +58,7 @@ export function normalizePeriodComparison(raw: RawComparison | null | undefined)
   }
   return {
     ...raw,
+    basis: raw.basis ?? null,
     lines: raw.lines.map((line) => ({
       key: line.key,
       label: line.label,
@@ -110,6 +113,50 @@ export async function getNavComparison(query: { fundProfileId: string; asOf?: st
     throw new Error("The ledger comparison does not match the requested periods or currency.");
   }
   return comparison;
+}
+
+export interface FundNavLateJournal {
+  journalEntryId: string;
+  periodId: string;
+  accountingTimestamp: string;
+  recordedAt: string;
+  description: string;
+  /** Debits in the ledger book's currency, as decimal text. Not the journal's effect on NAV. */
+  totalDebits: string;
+}
+
+/** NAV on one date from the journals recorded by now (current) and by an earlier day (baseline). */
+export interface FundNavKnownOn extends PeriodComparison {
+  /** Journals for the NAV date recorded after the known-on day; null when that could not be established. */
+  lateJournalCount: number | null;
+  /** The most recently recorded of them; empty when withheld. */
+  lateJournals: FundNavLateJournal[];
+  lateJournalsWithheld: boolean;
+}
+
+interface RawNavKnownOn {
+  fundProfileId: string; navDate: string; knownOn: string; comparison: RawComparison;
+  lateJournalCount: number | null; lateJournalsWithheld: boolean;
+  lateJournals: (Omit<FundNavLateJournal, "totalDebits"> & { totalDebits: RawAmount })[];
+}
+
+/** Ledger NAV at `navDate` as recorded by now against as recorded by the end of `knownOn` (UTC). */
+export async function getNavKnownOn(query: { fundProfileId: string; navDate: string; knownOn: string }, options: ApiRequestOptions = {}): Promise<FundNavKnownOn> {
+  const raw = await getJson<RawNavKnownOn>(withQuery(UI_API_ROUTES.FundStructureNavKnownOn, query), { ...options, allowDevelopmentFallback: false });
+  const comparison = normalizePeriodComparison(raw?.comparison);
+  if (raw.fundProfileId?.toLowerCase() !== query.fundProfileId.toLowerCase() || raw.navDate !== query.navDate || raw.knownOn !== query.knownOn) {
+    throw new Error("The NAV response does not match the requested fund or dates.");
+  }
+  // Without the count, "no later journals" would be a guess.
+  if (!Array.isArray(raw.lateJournals) || (comparison.status === "Ready" && (!comparison.baseline || !Number.isInteger(raw.lateJournalCount)))) {
+    throw new Error("The NAV response does not say which journals were recorded later.");
+  }
+  return {
+    ...comparison,
+    lateJournalCount: raw.lateJournalCount ?? null,
+    lateJournalsWithheld: Boolean(raw.lateJournalsWithheld),
+    lateJournals: raw.lateJournals.map((journal) => ({ ...journal, totalDebits: amountText(journal.totalDebits, "journal") }))
+  };
 }
 
 /** A run's per-symbol P&L for the month containing `periodEnd` (default: its last day) against the month before. */

@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Meridian.Contracts.Workstation;
 
 /// <summary>
@@ -71,4 +73,12 @@ public sealed record PeriodComparisonDto(
     PeriodComparisonWindowDto? Baseline,
     IReadOnlyList<PeriodComparisonLineDto> Lines,
     IReadOnlyList<string> Notes,
-    DateTimeOffset GeneratedAt);
+    DateTimeOffset GeneratedAt)
+{
+    /// <summary>
+    /// What both sides were read from, e.g. "Posted ledger, configured Primary projection". Null when
+    /// the source was not established; a surface then shows it as not stated.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Basis { get; init; }
+}

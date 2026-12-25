@@ -32,7 +32,7 @@ public sealed record PeriodComparisonRow(
 /// <summary>A prior-period comparison ready to show: a heading, why it is empty if it is, rows and notes.</summary>
 /// <param name="IsReady">True when the comparison has lines to show.</param>
 /// <param name="Heading">The subject and currency.</param>
-/// <param name="Windows">The two windows compared.</param>
+/// <param name="Windows">The two windows compared, and what both were read from when the server says.</param>
 /// <param name="Message">Why there is nothing to compare, when there is not.</param>
 /// <param name="Rows">The lines, in the server's order.</param>
 /// <param name="Notes">The server's notes on what the figures include.</param>
@@ -83,6 +83,11 @@ public static class PeriodComparisonProjection
         var windows = comparison.Baseline is null
             ? $"Current: {comparison.Current.Label}."
             : $"Current: {comparison.Current.Label}. Prior: {comparison.Baseline.Label}.";
+        if (!string.IsNullOrWhiteSpace(comparison.Basis))
+        {
+            windows += $" Basis: {comparison.Basis}.";
+        }
+
         var notes = comparison.Notes ?? [];
         if (!string.Equals(comparison.Status, PeriodComparisonStatus.Ready, StringComparison.Ordinal) || comparison.Lines is not { Count: > 0 })
         {

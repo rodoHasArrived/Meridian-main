@@ -25,8 +25,8 @@ it("requests comparisons only when enabled and retains all decimal digits and ac
   expect(table).toHaveTextContent("9,007,199,254,740,993.12");
   expect(table).toHaveTextContent("Not comparable · prior zero");
   expect(service).toHaveBeenCalledWith(expect.objectContaining({ dimensions: { entityId: "entity-a" } }), expect.objectContaining({ allowDevelopmentFallback: false }));
-  expect(screen.getByText(/Current: November/)).toHaveTextContent("2026-11-01–2026-11-11");
-  expect(screen.getByText(/Current: November/)).toHaveTextContent("2026-10-01–2026-10-11");
+  expect(screen.getByRole("group", { name: "What is compared" })).toHaveTextContent("ScopePrimary bookCurrencyUSDBasisPrimary basis · posted account movements"
+    + "CurrentNovember (2026-11-01 to 2026-11-11) · period to datePriorOctober (2026-10-01 to 2026-10-11) · equivalent elapsed intervalVarianceCurrent minus prior");
   fireEvent.change(screen.getByLabelText("Comparison baseline"), { target: { value: "period-b" } });
   expect(screen.getByLabelText("Current route")).toHaveTextContent("baselinePeriodId=period-b");
   expect(screen.getByLabelText("Current route")).toHaveTextContent("entityId=entity-a");
@@ -92,6 +92,10 @@ it("asks for closing balances, labels them as balances and keeps its own URL sta
   expect(table).toHaveTextContent("Current closing balance · USD");
   expect(table).toHaveTextContent("Prior closing balance · USD");
   expect(table).not.toHaveTextContent("movement");
+  const frame = screen.getByRole("group", { name: "What is compared" });
+  expect(frame).toHaveTextContent("Primary basis · cumulative closing balances");
+  expect(frame).toHaveTextContent("October (2026-10-01 to 2026-10-31) · completed period");
+  expect(frame).not.toHaveTextContent("movements");
   expect(screen.getByText(/Balances at 2026-11-11 and 2026-10-31/)).toBeInTheDocument();
   expect(screen.getByText(/Cumulative closing balances/)).toBeInTheDocument();
 });

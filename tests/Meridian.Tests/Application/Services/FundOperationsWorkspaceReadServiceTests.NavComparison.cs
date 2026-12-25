@@ -4,6 +4,7 @@ using Meridian.Contracts.Workstation;
 using Meridian.Ledger;
 using Meridian.PortfolioRecords.FundAccounts;
 using Meridian.Reporting;
+using Meridian.Storage.Ledger;
 using Meridian.Strategies.Services;
 using Meridian.Strategies.Storage;
 using Meridian.Ui.Shared.Services;
@@ -13,7 +14,7 @@ namespace Meridian.Tests.Application.Services;
 
 public sealed partial class FundOperationsWorkspaceReadServiceTests
 {
-    private static FundOperationsWorkspaceReadService CreateNavComparisonService(StrategyRunStore repository)
+    private static FundOperationsWorkspaceReadService CreateNavComparisonService(StrategyRunStore repository, ILedgerJournalStore? ledgerJournalStore = null)
     {
         var securityMaster = new NullSecurityMasterQueryService();
         return new FundOperationsWorkspaceReadService(
@@ -21,7 +22,8 @@ public sealed partial class FundOperationsWorkspaceReadServiceTests
             repository,
             new PortfolioReadService(),
             new NavAttributionService(securityMaster),
-            new ReportGenerationService(securityMaster));
+            new ReportGenerationService(securityMaster),
+            ledgerJournalStore: ledgerJournalStore);
     }
 
     [Fact]
@@ -47,6 +49,7 @@ public sealed partial class FundOperationsWorkspaceReadServiceTests
         total.Change.Should().Be(total.Current - total.Prior);
         comparison.Lines.Should().OnlyContain(line => line.Change == line.Current - line.Prior);
         comparison.Notes.Should().Contain("Source: retained strategy-run journals. These results describe run attribution.");
+        comparison.Basis.Should().Be("Retained strategy-run journals");
     }
 
     [Fact]
@@ -78,6 +81,20 @@ public sealed partial class FundOperationsWorkspaceReadServiceTests
 
         comparison.Status.Should().Be(PeriodComparisonStatus.Incompatible);
         comparison.Lines.Should().BeEmpty();
+        comparison.Basis.Should().Be("Retained strategy-run journals");
+    }
+
+    [Fact]
+    public async Task GetNavComparisonAsync_NamesThePostedLedgerAsItsBasisEvenWhenUnavailable()
+    {
+        var asOf = new DateTimeOffset(2026, 5, 15, 0, 0, 0, TimeSpan.Zero);
+        var (book, record) = KnownOnLedger("durable-fund");
+        var service = CreateNavComparisonService(new StrategyRunStore(), new ReadOnlyFundLedgerJournalStore(book, [record(100m, asOf.AddDays(-1), asOf)]));
+
+        var comparison = await service.GetNavComparisonAsync("durable-fund", asOf, asOf.AddMonths(-2), "USD");
+
+        comparison.Status.Should().Be(PeriodComparisonStatus.Unavailable);
+        comparison.Basis.Should().Be("Posted ledger, configured Primary projection");
     }
 
     [Fact]

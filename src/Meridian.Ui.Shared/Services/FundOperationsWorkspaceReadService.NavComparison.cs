@@ -36,7 +36,8 @@ public sealed partial class FundOperationsWorkspaceReadService
             return new PeriodComparisonDto(
                 PeriodComparisonStatus.Incompatible,
                 "The prior date must be before the current date.",
-                displayName, baseCurrency, current, baseline, [], [], generatedAt);
+                displayName, baseCurrency, current, baseline, [], [], generatedAt)
+            { Basis = NavLedgerBasis };
         }
 
         // One ledger book as of the current date serves both sides: NAV attribution reads only the
@@ -58,9 +59,19 @@ public sealed partial class FundOperationsWorkspaceReadService
             return new PeriodComparisonDto(
                 PeriodComparisonStatus.Unavailable,
                 $"The ledger has no NAV components as of {missingDate.ToString("MMM d, yyyy", CultureInfo.InvariantCulture)}.",
-                displayName, currentNav.Currency, current, baseline, [], notes, generatedAt);
+                displayName, currentNav.Currency, current, baseline, [], notes, generatedAt)
+            { Basis = NavLedgerBasis };
         }
 
+        return new PeriodComparisonDto(
+            PeriodComparisonStatus.Ready, null, displayName, currentNav.Currency, current, baseline,
+            NavComparisonLines(currentNav, baselineNav), notes, generatedAt)
+        { Basis = NavLedgerBasis };
+    }
+
+    /// <summary>Total NAV, then each asset class held on either side; a class missing from one side is zero there.</summary>
+    private static List<PeriodComparisonLineDto> NavComparisonLines(FundNavAttributionSummaryDto currentNav, FundNavAttributionSummaryDto baselineNav)
+    {
         var currentByClass = currentNav.AssetClassExposure.ToDictionary(static item => item.AssetClass, static item => item.NetBalance, StringComparer.OrdinalIgnoreCase);
         var baselineByClass = baselineNav.AssetClassExposure.ToDictionary(static item => item.AssetClass, static item => item.NetBalance, StringComparer.OrdinalIgnoreCase);
         var lines = new List<PeriodComparisonLineDto>
@@ -74,10 +85,12 @@ public sealed partial class FundOperationsWorkspaceReadService
                 key,
                 currentByClass.GetValueOrDefault(key),
                 baselineByClass.GetValueOrDefault(key))));
-
-        return new PeriodComparisonDto(
-            PeriodComparisonStatus.Ready, null, displayName, currentNav.Currency, current, baseline, lines, notes, generatedAt);
+        return lines;
     }
+
+    private string NavLedgerBasis => _ledgerJournalStore is null
+        ? "Retained strategy-run journals"
+        : "Posted ledger, configured Primary projection";
 
     private string NavLedgerSourceNote => _ledgerJournalStore is null
         ? "Source: retained strategy-run journals. These results describe run attribution."
