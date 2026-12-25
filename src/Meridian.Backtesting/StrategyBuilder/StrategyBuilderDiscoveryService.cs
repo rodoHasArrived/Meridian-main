@@ -6,6 +6,7 @@ using Meridian.Contracts.Domain.Models;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Storage;
+using Meridian.Storage.Backfill;
 using Meridian.Storage.Replay;
 using Meridian.Storage.Services;
 
@@ -624,7 +625,7 @@ public sealed partial class StrategyBuilderDiscoveryService(
                     root = directory;
             }
             var replayer = new JsonlReplayer(root, new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { [symbol] = 0 });
-            await foreach (var evt in replayer.ReadEventsAsync(ct).ConfigureAwait(false))
+            await foreach (var evt in HistoricalBarVersions.SelectAsync(replayer.ReadEventsAsync(ct), ct).ConfigureAwait(false))
             {
                 if (evt.Payload is HistoricalBar bar && bar.Symbol.Equals(symbol, StringComparison.OrdinalIgnoreCase) && bar.SessionDate <= asOf)
                     stored.Add(bar);
