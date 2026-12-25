@@ -2656,6 +2656,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.Quality.SourceAgreementSavedDifference"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.Quality.SourceAgreementSavedHistory"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Api.Quality.SourceAgreementStatuses"
     },
     {
@@ -25042,6 +25054,42 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsChoiceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsChoiceResultDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsChoicesDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsChoicesRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsConditionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsLeftOutDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.HoldingsLossDayDto"
     },
     {
@@ -25186,6 +25234,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsScenarioDifferenceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.HoldingsScenarioDto"
     },
     {
@@ -25204,6 +25258,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsScenarioKeepRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.HoldingsScenarioLossLimitDto"
     },
     {
@@ -25216,7 +25276,43 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsScenarioRecordDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsScenarioRecordListDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsScenarioRecordSummaryDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsScenarioRecordTokens"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.HoldingsScenarioRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsScenarioSinceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsScenarioSinceRowDto"
     },
     {
       "kind": "contract-set-member",
@@ -47687,6 +47783,18 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Api.Quality.SourceAgreementResponse",
       "target": "contract:Meridian.Contracts.Api.Quality.SourceAgreementProviderResponse"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.Quality.SourceAgreementResponse",
+      "target": "contract:Meridian.Contracts.Api.Quality.SourceAgreementSavedHistory"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.Quality.SourceAgreementSavedHistory",
+      "target": "contract:Meridian.Contracts.Api.Quality.SourceAgreementSavedDifference"
     },
     {
       "kind": "contract-reference",
@@ -70605,6 +70713,54 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.HoldingsChoiceDto",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsScenarioTradeDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.HoldingsChoiceResultDto",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsScenarioTradeDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.HoldingsChoicesDto",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsChoiceResultDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.HoldingsChoicesDto",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsChoicesRequest"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.HoldingsChoicesDto",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsLeftOutDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.HoldingsChoicesRequest",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsChoiceDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.HoldingsChoicesRequest",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsConditionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.HoldingsConditionDto",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsScenarioSymbolMoveDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.HoldingsLossDayDto",
       "target": "contract:Meridian.Contracts.Workstation.HoldingsLossMoveDto"
     },
@@ -70749,8 +70905,32 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.HoldingsScenarioKeepRequest",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsScenarioRequest"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.HoldingsScenarioLossLimitDto",
       "target": "contract:Meridian.Contracts.Workstation.HoldingsScenarioBreachDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.HoldingsScenarioRecordDto",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsScenarioDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.HoldingsScenarioRecordListDto",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsScenarioRecordSummaryDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.HoldingsScenarioRecordSummaryDto",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsScenarioRequest"
     },
     {
       "kind": "contract-reference",
@@ -70763,6 +70943,42 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.HoldingsScenarioRequest",
       "target": "contract:Meridian.Contracts.Workstation.HoldingsScenarioTradeDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.HoldingsScenarioSinceDto",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsScenarioBreachDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.HoldingsScenarioSinceDto",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsScenarioDifferenceDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.HoldingsScenarioSinceDto",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsScenarioMeasureDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.HoldingsScenarioSinceDto",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsScenarioRequest"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.HoldingsScenarioSinceDto",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsScenarioSinceRowDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.HoldingsScenarioSinceRowDto",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsScenarioDifferenceDto"
     },
     {
       "kind": "contract-reference",
@@ -94778,6 +94994,18 @@
       "label": "Meridian.Contracts.Api.Quality.SourceAgreementResponse"
     },
     {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Api.Quality.SourceAgreementSavedDifference",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.Quality.SourceAgreementSavedDifference"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Api.Quality.SourceAgreementSavedHistory",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.Quality.SourceAgreementSavedHistory"
+    },
+    {
       "classification": "class",
       "id": "contract:Meridian.Contracts.Api.Quality.SourceAgreementStatuses",
       "kind": "contract-type",
@@ -117165,6 +117393,42 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.HoldingsChoiceDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.HoldingsChoiceDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.HoldingsChoiceResultDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.HoldingsChoiceResultDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.HoldingsChoicesDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.HoldingsChoicesDto"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Workstation.HoldingsChoicesRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.HoldingsChoicesRequest"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.HoldingsConditionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.HoldingsConditionDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.HoldingsLeftOutDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.HoldingsLeftOutDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.HoldingsLossDayDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.HoldingsLossDayDto"
@@ -117309,6 +117573,12 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.HoldingsScenarioDifferenceDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.HoldingsScenarioDifferenceDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.HoldingsScenarioDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.HoldingsScenarioDto"
@@ -117326,6 +117596,12 @@
       "label": "Meridian.Contracts.Workstation.HoldingsScenarioHoldingDto"
     },
     {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Workstation.HoldingsScenarioKeepRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.HoldingsScenarioKeepRequest"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.HoldingsScenarioLossLimitDto",
       "kind": "contract-type",
@@ -117338,10 +117614,46 @@
       "label": "Meridian.Contracts.Workstation.HoldingsScenarioMeasureDto"
     },
     {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.HoldingsScenarioRecordDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.HoldingsScenarioRecordDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.HoldingsScenarioRecordListDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.HoldingsScenarioRecordListDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.HoldingsScenarioRecordSummaryDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.HoldingsScenarioRecordSummaryDto"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Workstation.HoldingsScenarioRecordTokens",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.HoldingsScenarioRecordTokens"
+    },
+    {
       "classification": "request",
       "id": "contract:Meridian.Contracts.Workstation.HoldingsScenarioRequest",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.HoldingsScenarioRequest"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.HoldingsScenarioSinceDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.HoldingsScenarioSinceDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.HoldingsScenarioSinceRowDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.HoldingsScenarioSinceRowDto"
     },
     {
       "classification": "dto",

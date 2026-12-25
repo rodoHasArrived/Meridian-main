@@ -1,7 +1,8 @@
 import type { BrokerageActivityCoverage } from "./workstation-3";
 
 export type BrokerageValueBridgeLineKind =
-  "DepositsLessWithdrawals" | "DividendsAndInterest" | "FeesAndInterestCharged" | "OtherCash" | "Remainder";
+  "DepositsLessWithdrawals" | "DividendsAndInterest" | "FeesAndInterestCharged" | "OtherCash" | "Remainder"
+  | "CapitalGainDistributions" | "ReturnOfCapital" | "WithholdingTax";
 
 /** Amounts are exact decimal strings; never pass them through a JavaScript number. */
 export interface BrokerageValueBridgeEntry {

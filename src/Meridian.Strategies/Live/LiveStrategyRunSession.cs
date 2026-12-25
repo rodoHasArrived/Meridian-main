@@ -793,6 +793,14 @@ internal sealed partial class LiveStrategyRunSession
                         "Run {RunId} order {ClientOrderId} for {Symbol} is parked for governed risk approval ({EscalationId})",
                         _run.RunId, clientOrderId, order.Symbol, result.EscalationId ?? "unknown");
                 }
+                else if (!result.Success && result.RequiresOrderReconciliation)
+                {
+                    // The broker may hold this order. Calling it rejected would invite the strategy to
+                    // send it again, and would lose the fill or refusal that recovery reports later.
+                    _logger.LogError(
+                        "Run {RunId} order {ClientOrderId} for {Symbol} has an unknown broker outcome and stays tracked until it is recovered: {Reason}",
+                        _run.RunId, clientOrderId, order.Symbol, result.ErrorMessage ?? "no reason given");
+                }
                 else if (!result.Success)
                 {
                     _logger.LogWarning(

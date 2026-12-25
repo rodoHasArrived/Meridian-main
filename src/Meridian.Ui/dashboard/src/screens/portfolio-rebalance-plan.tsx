@@ -8,7 +8,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { TextArea } from "@/components/ui/text-area";
 import { getExecutionAccountSnapshot, getExecutionBlotter } from "@/lib/api/execution-blotter.api";
-import { getBrokerReportedAccountStates } from "@/lib/api/provider-ownership.api";
+import { getBrokerFinancingCapacity } from "@/lib/api/provider-ownership.api";
 import { previewSleeveRebalance, sleeveRebalanceRefusal } from "@/lib/api/sleeve-rebalance.api";
 import { formatNumber } from "@/lib/format";
 import {
@@ -80,24 +80,24 @@ export function PortfolioRebalancePlanPanel() {
   const [notice, setNotice] = useState("");
   const [plan, setPlan] = useState<SleeveRebalancePlan | null>(null);
 
-  // The currency of the broker figure now in "Settled cash", or null when it was typed.
-  const [settledCurrency, setSettledCurrency] = useState<string | null>(null);
+  // The broker figure now in "Settled cash": its currency, and when it was reported. Null when it was typed.
+  const [settledReport, setSettledReport] = useState<{ currency: string; note: string; isStale: boolean } | null>(null);
 
   const setText = (key: keyof RebalancePlanForm) => (event: { target: { value: string } }) => {
     setForm(current => ({ ...current, [key]: event.target.value }));
     setPlan(null);
   };
   const setSettledCash = (event: { target: { value: string } }) => {
-    setSettledCurrency(null);
+    setSettledReport(null);
     setText("settledCash")(event);
   };
   const setCurrency = (event: { target: { value: string } }) => {
     const { value } = event.target;
     setText("currency")(event);
-    if (settledCurrency === null || value.trim().toUpperCase() === settledCurrency) return;
+    if (settledReport === null || value.trim().toUpperCase() === settledReport.currency) return;
     setForm(current => ({ ...current, settledCash: "" }));
-    setSettledCurrency(null);
-    setNotice(`Settled cash was cleared: the broker's figure is in ${settledCurrency} and the plan currency changed. Load again, or enter it if you know it.`);
+    setSettledReport(null);
+    setNotice(`Settled cash was cleared: the broker's figure is in ${settledReport.currency} and the plan currency changed. Load again, or enter it if you know it.`);
   };
   const setFlag = (key: keyof RebalancePlanForm) => (checked: boolean) => {
     setForm(current => ({ ...current, [key]: checked }));
@@ -110,18 +110,18 @@ export function PortfolioRebalancePlanPanel() {
     setNotice("");
     Promise.all([
       getExecutionAccountSnapshot({ allowDevelopmentFallback: false }), getExecutionBlotter({ allowDevelopmentFallback: false }),
-      getBrokerReportedAccountStates().catch(() => null)
+      getBrokerFinancingCapacity().then(capacity => capacity.accounts).catch(() => null)
     ])
       .then(([account, blotter, reports]) => {
         const settled = settledCashFromBroker(blotter, reports, form.currency);
         const loaded = holdingsFromBlotter(blotter);
         setForm(current => ({ ...current, holdings: loaded.text, settledCash: settled.text }));
-        setSettledCurrency(settled.text ? form.currency.trim().toUpperCase() : null);
+        setSettledReport(settled.text ? { currency: form.currency.trim().toUpperCase(), note: settled.note, isStale: settled.isStale } : null);
         setPlan(null);
         setNotice(`Loaded ${loaded.taken} equity position${loaded.taken === 1 ? "" : "s"} from ${blotter.source || "the execution account"}`
           + `${blotter.isBrokerBacked ? " (broker reported)" : " (simulated book)"}.`
           + (loaded.skipped > 0 ? ` ${loaded.skipped} position${loaded.skipped === 1 ? " was" : "s were"} left out because quantity times price is not their value.` : "")
-          + ` ${settled.note} The account's total cash is ${money(account.cash)}, which can include trades that have not settled. Working orders are not loaded; add them below.`);
+          + `${settled.text ? "" : ` ${settled.note}`} The account's total cash is ${money(account.cash)}, which can include trades that have not settled. Working orders are not loaded; add them below.`);
       })
       .catch(cause => setError(cause instanceof Error && cause.message
         ? `The execution account could not be read: ${cause.message}`
@@ -191,6 +191,7 @@ export function PortfolioRebalancePlanPanel() {
               <Input value={form.buyingPower} onChange={setText("buyingPower")} disabled={busy} inputMode="decimal" />
             </label>
           </div>
+          {settledReport ? <p className={settledReport.isStale ? "text-sm text-warning" : "text-sm text-muted-foreground"}>{settledReport.note}</p> : null}
           <label className="grid gap-1 text-sm">
             Sleeves: one per line as sleeve, capital, SYMBOL weight%, …
             <TextArea value={form.sleeves} onChange={setText("sleeves")} disabled={busy} rows={3}

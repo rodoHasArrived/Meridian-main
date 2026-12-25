@@ -156,6 +156,7 @@ public sealed class BrokerageSyncActualCashActivitySourceTests
     [Theory]
     [InlineData("INT", "Other", false, "UST10", false)]
     [InlineData("INT", "Fee", false, "UST10", false)]
+    [InlineData("TAX", "Withholding Tax", false, "UST10", false)]
     [InlineData("INT", "Interest", false, null, false)]
     [InlineData("INT", "Interest", false, "UST10", true)]
     [InlineData("INT", "Other", true, "UST10", true)]
