@@ -1,5 +1,5 @@
 {
-  "database_fingerprint": "e1e926024fcf40585205eab9c7a1a8695aa49f38a6dc4759f4c30f528e1b13c1",
+  "database_fingerprint": "e6bccbc42ea968f86c565a2f28699a1865b28b112e05c76b6453b1f73cfd7fcf",
   "dependencies": [
     {
       "fingerprint": "e279d558691afb7877ace3a75b68e4c7ff3a0f0cf4d2f09daa2c58690a98e75d",
@@ -45271,10 +45271,6 @@
       "object": "index:security_master.ix_cash_dividend_attestation_reservation_month"
     },
     {
-      "fingerprint": "242352e345c450fa40737043e179159c4653a84946f3d024062d912c80451103",
-      "object": "index:security_master.ix_cash_transaction_loan"
-    },
-    {
       "fingerprint": "5e04cb6f79a73c97bafe9f6239830b3b4a3a1a19c00b609d1593ddedc8cd187c",
       "object": "index:security_master.ix_cash_txn_loan_settle"
     },
@@ -45395,10 +45391,6 @@
       "object": "index:security_master.ix_fxspot_projection_quote_currency"
     },
     {
-      "fingerprint": "75b5f25719dd27814bf6a2cbdc059aa3cc6c10248f27a9b82dde4062c5e739b3",
-      "object": "index:security_master.ix_journal_entry_loan"
-    },
-    {
       "fingerprint": "d8e41cdbec5da82fc42680a9530f60bf1772f3c2e7b7302529256cacae08d77e",
       "object": "index:security_master.ix_journal_entry_loan_date"
     },
@@ -45409,10 +45401,6 @@
     {
       "fingerprint": "4a93c1747757b6959563997f0c80c03e9608723bed4a1927bc37153085407896",
       "object": "index:security_master.ix_loan_contract_status"
-    },
-    {
-      "fingerprint": "ffa25f1de8d947f120682eca7b1822c61a310fe48005c0fa8161ae1ae5d1d4fa",
-      "object": "index:security_master.ix_loan_event_event_position"
     },
     {
       "fingerprint": "31ec407ca7b90a4ffe88fc9fe8f707a8a46ece08df748e7294662b92d89c3eca",
@@ -45445,10 +45433,6 @@
     {
       "fingerprint": "835aefa039d8b5ce24437bce756ded82121217b57839d1594cfe7660c6d72a90",
       "object": "index:security_master.ix_otc_master_agreements_counterparty_entity"
-    },
-    {
-      "fingerprint": "ee62fc7703d2c873356f6cdb0d7b6afabb52d9398d10c49ee2297c2d32f86d33",
-      "object": "index:security_master.ix_outbox_message_pending"
     },
     {
       "fingerprint": "f703d92c4fc69ba3502c1a8fade170653c9293486e8ddf7206152fc264f53bda",
@@ -46213,10 +46197,6 @@
     {
       "fingerprint": "519edc0d3bae024092620cdbbbde5c25c509cf2838fb979b4aba1264130c36f0",
       "object": "index:security_master.ux_cash_dividend_attestation_declaration_owner"
-    },
-    {
-      "fingerprint": "ac99d46fa92430acdd30459eec941ac4a9bde2a64aea080691498cab18748bd6",
-      "object": "index:security_master.ux_cash_transaction_external_ref"
     },
     {
       "fingerprint": "4cb44d3f7bac22014b16261686ffc80a6a8b505512985a8a97d2ba3a7c0a6f84",
@@ -47771,7 +47751,7 @@
       "object": "schema:reporting"
     },
     {
-      "fingerprint": "ba36d8b59fb348cb3cc1a472dbdf5658f2c7a3a15c0111fc53a01e1730a99167",
+      "fingerprint": "09a9db3128dcab241a03ea4079a0f4c210e47b663083465bc0626bca5b9f0731",
       "object": "schema:security_master"
     },
     {
@@ -48675,7 +48655,7 @@
       "object": "table:security_master.cash_sweep_projection"
     },
     {
-      "fingerprint": "13aa4f53afa420f1d489ab2226dcff0549c179616da1f35d0134cc11431180d9",
+      "fingerprint": "bd26e9e0be16060504a3a48f69a9e7d045b009c8b6290beee0e042c0fa94215b",
       "object": "table:security_master.cash_transaction"
     },
     {
@@ -48819,7 +48799,7 @@
       "object": "table:security_master.investment_fund_projection"
     },
     {
-      "fingerprint": "8a9b418457c3ae4772bcdd621b14c94da71e48c36296c78583391e21c5467d29",
+      "fingerprint": "97f56dfe82375d4f8d1b1c4b21dba4532b16625f27f2d124e7c3831a93bf5b37",
       "object": "table:security_master.journal_entry"
     },
     {
@@ -48831,7 +48811,7 @@
       "object": "table:security_master.loan_contract"
     },
     {
-      "fingerprint": "ddba8edda1acc0ba3fc0be81ee32e6ca22bb311ba12845968813c3b36072d309",
+      "fingerprint": "53e53a6452d84752d04f1920c546a2c02bef7a6483dac9837446f0b54069b1ec",
       "object": "table:security_master.loan_event"
     },
     {
@@ -48927,7 +48907,7 @@
       "object": "table:security_master.other_security_projection"
     },
     {
-      "fingerprint": "6f189ac1a64be0b9bbcd2b9acedcf7cc1bbadf42f3765d1d194a05f276bc2288",
+      "fingerprint": "eeb3ee9907a1d25d0995ac6df246271d6098e3d24416bcf5af73a0e33cb6f184",
       "object": "table:security_master.outbox_message"
     },
     {
@@ -229505,7 +229485,7 @@
       "enums": [],
       "exists": true,
       "extensions": [],
-      "fingerprint": "ba36d8b59fb348cb3cc1a472dbdf5658f2c7a3a15c0111fc53a01e1730a99167",
+      "fingerprint": "09a9db3128dcab241a03ea4079a0f4c210e47b663083465bc0626bca5b9f0731",
       "foreign_tables": [],
       "functions": [
         {
@@ -235696,7 +235676,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "13aa4f53afa420f1d489ab2226dcff0549c179616da1f35d0134cc11431180d9",
+          "fingerprint": "bd26e9e0be16060504a3a48f69a9e7d045b009c8b6290beee0e042c0fa94215b",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -235724,29 +235704,6 @@
             },
             {
               "comment": null,
-              "definition": "CREATE INDEX ix_cash_transaction_loan ON security_master.cash_transaction USING btree (loan_id, settlement_date DESC)",
-              "expression": null,
-              "fingerprint": "242352e345c450fa40737043e179159c4653a84946f3d024062d912c80451103",
-              "included_columns": [],
-              "is_replica_identity": false,
-              "key_columns": [
-                "loan_id",
-                "settlement_date"
-              ],
-              "live": true,
-              "method": "btree",
-              "name": "ix_cash_transaction_loan",
-              "options": [],
-              "owner": "meridian",
-              "predicate": null,
-              "primary": false,
-              "ready": true,
-              "security_labels": [],
-              "unique": false,
-              "valid": true
-            },
-            {
-              "comment": null,
               "definition": "CREATE INDEX ix_cash_txn_loan_settle ON security_master.cash_transaction USING btree (loan_id, settlement_date DESC)",
               "expression": null,
               "fingerprint": "5e04cb6f79a73c97bafe9f6239830b3b4a3a1a19c00b609d1593ddedc8cd187c",
@@ -235766,30 +235723,6 @@
               "ready": true,
               "security_labels": [],
               "unique": false,
-              "valid": true
-            },
-            {
-              "comment": null,
-              "definition": "CREATE UNIQUE INDEX ux_cash_transaction_external_ref ON security_master.cash_transaction USING btree (loan_id, external_ref, transaction_type) WHERE (external_ref IS NOT NULL)",
-              "expression": null,
-              "fingerprint": "ac99d46fa92430acdd30459eec941ac4a9bde2a64aea080691498cab18748bd6",
-              "included_columns": [],
-              "is_replica_identity": false,
-              "key_columns": [
-                "loan_id",
-                "external_ref",
-                "transaction_type"
-              ],
-              "live": true,
-              "method": "btree",
-              "name": "ux_cash_transaction_external_ref",
-              "options": [],
-              "owner": "meridian",
-              "predicate": "external_ref IS NOT NULL",
-              "primary": false,
-              "ready": true,
-              "security_labels": [],
-              "unique": true,
               "valid": true
             },
             {
@@ -250111,33 +250044,10 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "8a9b418457c3ae4772bcdd621b14c94da71e48c36296c78583391e21c5467d29",
+          "fingerprint": "97f56dfe82375d4f8d1b1c4b21dba4532b16625f27f2d124e7c3831a93bf5b37",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
-            {
-              "comment": null,
-              "definition": "CREATE INDEX ix_journal_entry_loan ON security_master.journal_entry USING btree (loan_id, accounting_date DESC)",
-              "expression": null,
-              "fingerprint": "75b5f25719dd27814bf6a2cbdc059aa3cc6c10248f27a9b82dde4062c5e739b3",
-              "included_columns": [],
-              "is_replica_identity": false,
-              "key_columns": [
-                "loan_id",
-                "accounting_date"
-              ],
-              "live": true,
-              "method": "btree",
-              "name": "ix_journal_entry_loan",
-              "options": [],
-              "owner": "meridian",
-              "predicate": null,
-              "primary": false,
-              "ready": true,
-              "security_labels": [],
-              "unique": false,
-              "valid": true
-            },
             {
               "comment": null,
               "definition": "CREATE INDEX ix_journal_entry_loan_date ON security_master.journal_entry USING btree (loan_id, accounting_date DESC)",
@@ -251185,32 +251095,10 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "ddba8edda1acc0ba3fc0be81ee32e6ca22bb311ba12845968813c3b36072d309",
+          "fingerprint": "53e53a6452d84752d04f1920c546a2c02bef7a6483dac9837446f0b54069b1ec",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
-            {
-              "comment": null,
-              "definition": "CREATE UNIQUE INDEX ix_loan_event_event_position ON security_master.loan_event USING btree (event_position)",
-              "expression": null,
-              "fingerprint": "ffa25f1de8d947f120682eca7b1822c61a310fe48005c0fa8161ae1ae5d1d4fa",
-              "included_columns": [],
-              "is_replica_identity": false,
-              "key_columns": [
-                "event_position"
-              ],
-              "live": true,
-              "method": "btree",
-              "name": "ix_loan_event_event_position",
-              "options": [],
-              "owner": "meridian",
-              "predicate": null,
-              "primary": false,
-              "ready": true,
-              "security_labels": [],
-              "unique": true,
-              "valid": true
-            },
             {
               "comment": null,
               "definition": "CREATE INDEX ix_loan_event_recorded_at ON security_master.loan_event USING btree (loan_id, recorded_at DESC)",
@@ -260946,33 +260834,10 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "6f189ac1a64be0b9bbcd2b9acedcf7cc1bbadf42f3765d1d194a05f276bc2288",
+          "fingerprint": "eeb3ee9907a1d25d0995ac6df246271d6098e3d24416bcf5af73a0e33cb6f184",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
-            {
-              "comment": null,
-              "definition": "CREATE INDEX ix_outbox_message_pending ON security_master.outbox_message USING btree (processed_at, visible_after) WHERE (processed_at IS NULL)",
-              "expression": null,
-              "fingerprint": "ee62fc7703d2c873356f6cdb0d7b6afabb52d9398d10c49ee2297c2d32f86d33",
-              "included_columns": [],
-              "is_replica_identity": false,
-              "key_columns": [
-                "processed_at",
-                "visible_after"
-              ],
-              "live": true,
-              "method": "btree",
-              "name": "ix_outbox_message_pending",
-              "options": [],
-              "owner": "meridian",
-              "predicate": "processed_at IS NULL",
-              "primary": false,
-              "ready": true,
-              "security_labels": [],
-              "unique": false,
-              "valid": true
-            },
             {
               "comment": null,
               "definition": "CREATE INDEX ix_outbox_unprocessed ON security_master.outbox_message USING btree (processed_at, visible_after) WHERE (processed_at IS NULL)",
@@ -291975,7 +291840,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "13aa4f53afa420f1d489ab2226dcff0549c179616da1f35d0134cc11431180d9",
+          "fingerprint": "bd26e9e0be16060504a3a48f69a9e7d045b009c8b6290beee0e042c0fa94215b",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -292003,29 +291868,6 @@
             },
             {
               "comment": null,
-              "definition": "CREATE INDEX ix_cash_transaction_loan ON security_master.cash_transaction USING btree (loan_id, settlement_date DESC)",
-              "expression": null,
-              "fingerprint": "242352e345c450fa40737043e179159c4653a84946f3d024062d912c80451103",
-              "included_columns": [],
-              "is_replica_identity": false,
-              "key_columns": [
-                "loan_id",
-                "settlement_date"
-              ],
-              "live": true,
-              "method": "btree",
-              "name": "ix_cash_transaction_loan",
-              "options": [],
-              "owner": "meridian",
-              "predicate": null,
-              "primary": false,
-              "ready": true,
-              "security_labels": [],
-              "unique": false,
-              "valid": true
-            },
-            {
-              "comment": null,
               "definition": "CREATE INDEX ix_cash_txn_loan_settle ON security_master.cash_transaction USING btree (loan_id, settlement_date DESC)",
               "expression": null,
               "fingerprint": "5e04cb6f79a73c97bafe9f6239830b3b4a3a1a19c00b609d1593ddedc8cd187c",
@@ -292045,30 +291887,6 @@
               "ready": true,
               "security_labels": [],
               "unique": false,
-              "valid": true
-            },
-            {
-              "comment": null,
-              "definition": "CREATE UNIQUE INDEX ux_cash_transaction_external_ref ON security_master.cash_transaction USING btree (loan_id, external_ref, transaction_type) WHERE (external_ref IS NOT NULL)",
-              "expression": null,
-              "fingerprint": "ac99d46fa92430acdd30459eec941ac4a9bde2a64aea080691498cab18748bd6",
-              "included_columns": [],
-              "is_replica_identity": false,
-              "key_columns": [
-                "loan_id",
-                "external_ref",
-                "transaction_type"
-              ],
-              "live": true,
-              "method": "btree",
-              "name": "ux_cash_transaction_external_ref",
-              "options": [],
-              "owner": "meridian",
-              "predicate": "external_ref IS NOT NULL",
-              "primary": false,
-              "ready": true,
-              "security_labels": [],
-              "unique": true,
               "valid": true
             },
             {
@@ -306390,33 +306208,10 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "8a9b418457c3ae4772bcdd621b14c94da71e48c36296c78583391e21c5467d29",
+          "fingerprint": "97f56dfe82375d4f8d1b1c4b21dba4532b16625f27f2d124e7c3831a93bf5b37",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
-            {
-              "comment": null,
-              "definition": "CREATE INDEX ix_journal_entry_loan ON security_master.journal_entry USING btree (loan_id, accounting_date DESC)",
-              "expression": null,
-              "fingerprint": "75b5f25719dd27814bf6a2cbdc059aa3cc6c10248f27a9b82dde4062c5e739b3",
-              "included_columns": [],
-              "is_replica_identity": false,
-              "key_columns": [
-                "loan_id",
-                "accounting_date"
-              ],
-              "live": true,
-              "method": "btree",
-              "name": "ix_journal_entry_loan",
-              "options": [],
-              "owner": "meridian",
-              "predicate": null,
-              "primary": false,
-              "ready": true,
-              "security_labels": [],
-              "unique": false,
-              "valid": true
-            },
             {
               "comment": null,
               "definition": "CREATE INDEX ix_journal_entry_loan_date ON security_master.journal_entry USING btree (loan_id, accounting_date DESC)",
@@ -307464,32 +307259,10 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "ddba8edda1acc0ba3fc0be81ee32e6ca22bb311ba12845968813c3b36072d309",
+          "fingerprint": "53e53a6452d84752d04f1920c546a2c02bef7a6483dac9837446f0b54069b1ec",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
-            {
-              "comment": null,
-              "definition": "CREATE UNIQUE INDEX ix_loan_event_event_position ON security_master.loan_event USING btree (event_position)",
-              "expression": null,
-              "fingerprint": "ffa25f1de8d947f120682eca7b1822c61a310fe48005c0fa8161ae1ae5d1d4fa",
-              "included_columns": [],
-              "is_replica_identity": false,
-              "key_columns": [
-                "event_position"
-              ],
-              "live": true,
-              "method": "btree",
-              "name": "ix_loan_event_event_position",
-              "options": [],
-              "owner": "meridian",
-              "predicate": null,
-              "primary": false,
-              "ready": true,
-              "security_labels": [],
-              "unique": true,
-              "valid": true
-            },
             {
               "comment": null,
               "definition": "CREATE INDEX ix_loan_event_recorded_at ON security_master.loan_event USING btree (loan_id, recorded_at DESC)",
@@ -317119,33 +316892,10 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "6f189ac1a64be0b9bbcd2b9acedcf7cc1bbadf42f3765d1d194a05f276bc2288",
+          "fingerprint": "eeb3ee9907a1d25d0995ac6df246271d6098e3d24416bcf5af73a0e33cb6f184",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
-            {
-              "comment": null,
-              "definition": "CREATE INDEX ix_outbox_message_pending ON security_master.outbox_message USING btree (processed_at, visible_after) WHERE (processed_at IS NULL)",
-              "expression": null,
-              "fingerprint": "ee62fc7703d2c873356f6cdb0d7b6afabb52d9398d10c49ee2297c2d32f86d33",
-              "included_columns": [],
-              "is_replica_identity": false,
-              "key_columns": [
-                "processed_at",
-                "visible_after"
-              ],
-              "live": true,
-              "method": "btree",
-              "name": "ix_outbox_message_pending",
-              "options": [],
-              "owner": "meridian",
-              "predicate": "processed_at IS NULL",
-              "primary": false,
-              "ready": true,
-              "security_labels": [],
-              "unique": false,
-              "valid": true
-            },
             {
               "comment": null,
               "definition": "CREATE INDEX ix_outbox_unprocessed ON security_master.outbox_message USING btree (processed_at, visible_after) WHERE (processed_at IS NULL)",
