@@ -4072,6 +4072,24 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Backfill.BackfillInterruptionConfirmation"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Backfill.BackfillInterruptionRecovery"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Backfill.BackfillInterruptionState"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Backfill.BackfillIntradayCoverage"
     },
     {
@@ -4150,6 +4168,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Backfill.BackfillStorageCheck"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Backfill.BackfillSubmissionReceipt"
     },
     {
@@ -4157,6 +4181,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Backfill.BackfillThrottleEvent"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Backfill.BackfillUncoveredRange"
     },
     {
       "kind": "contract-set-member",
@@ -23236,6 +23266,42 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.AutomationBoardDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.AutomationKindDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.AutomationScheduleDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.AutomationSourceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.AutomationSourceStateDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.AutomationStateDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.BankAccountSnapshot"
     },
     {
@@ -28223,6 +28289,30 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.RecordStrategyRunReviewRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.RecoveryObjectiveDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.RecoveryObjectiveStateDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.RecoveryRunDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.RecoveryStatusDto"
     },
     {
       "kind": "contract-set-member",
@@ -49485,6 +49575,18 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Backfill.BackfillInterruptionRecovery",
+      "target": "contract:Meridian.Contracts.Backfill.BackfillInterruptionState"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Backfill.BackfillInterruptionRecovery",
+      "target": "contract:Meridian.Contracts.Backfill.BackfillUncoveredRange"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Backfill.BackfillProgress",
       "target": "contract:Meridian.Contracts.Backfill.SymbolBackfillProgress"
     },
@@ -68409,6 +68511,36 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.AutomationBoardDto",
+      "target": "contract:Meridian.Contracts.Workstation.AutomationScheduleDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.AutomationBoardDto",
+      "target": "contract:Meridian.Contracts.Workstation.AutomationSourceDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.AutomationScheduleDto",
+      "target": "contract:Meridian.Contracts.Workstation.AutomationKindDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.AutomationScheduleDto",
+      "target": "contract:Meridian.Contracts.Workstation.AutomationStateDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.AutomationSourceDto",
+      "target": "contract:Meridian.Contracts.Workstation.AutomationSourceStateDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.BankBalanceReviewDto",
       "target": "contract:Meridian.Contracts.Workstation.BankBalanceObservationDto"
     },
@@ -74537,6 +74669,24 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.RecordPreparerAttestationRequestDto",
       "target": "contract:Meridian.Contracts.Workstation.OperationsActionOriginDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.RecoveryObjectiveDto",
+      "target": "contract:Meridian.Contracts.Workstation.RecoveryObjectiveStateDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.RecoveryStatusDto",
+      "target": "contract:Meridian.Contracts.Workstation.RecoveryObjectiveDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.RecoveryStatusDto",
+      "target": "contract:Meridian.Contracts.Workstation.RecoveryRunDto"
     },
     {
       "kind": "contract-reference",
@@ -96447,6 +96597,24 @@
     },
     {
       "classification": "record",
+      "id": "contract:Meridian.Contracts.Backfill.BackfillInterruptionConfirmation",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Backfill.BackfillInterruptionConfirmation"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Backfill.BackfillInterruptionRecovery",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Backfill.BackfillInterruptionRecovery"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Backfill.BackfillInterruptionState",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Backfill.BackfillInterruptionState"
+    },
+    {
+      "classification": "record",
       "id": "contract:Meridian.Contracts.Backfill.BackfillIntradayCoverage",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Backfill.BackfillIntradayCoverage"
@@ -96525,6 +96693,12 @@
     },
     {
       "classification": "record",
+      "id": "contract:Meridian.Contracts.Backfill.BackfillStorageCheck",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Backfill.BackfillStorageCheck"
+    },
+    {
+      "classification": "record",
       "id": "contract:Meridian.Contracts.Backfill.BackfillSubmissionReceipt",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Backfill.BackfillSubmissionReceipt"
@@ -96534,6 +96708,12 @@
       "id": "contract:Meridian.Contracts.Backfill.BackfillThrottleEvent",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Backfill.BackfillThrottleEvent"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Backfill.BackfillUncoveredRange",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Backfill.BackfillUncoveredRange"
     },
     {
       "classification": "class",
@@ -115610,6 +115790,42 @@
       "label": "Meridian.Contracts.Workstation.AutomatedJournalScheduleStatusDto"
     },
     {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.AutomationBoardDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.AutomationBoardDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Workstation.AutomationKindDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.AutomationKindDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.AutomationScheduleDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.AutomationScheduleDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.AutomationSourceDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.AutomationSourceDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Workstation.AutomationSourceStateDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.AutomationSourceStateDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Workstation.AutomationStateDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.AutomationStateDto"
+    },
+    {
       "classification": "record",
       "id": "contract:Meridian.Contracts.Workstation.BankAccountSnapshot",
       "kind": "contract-type",
@@ -120600,6 +120816,30 @@
       "id": "contract:Meridian.Contracts.Workstation.RecordStrategyRunReviewRequest",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.RecordStrategyRunReviewRequest"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.RecoveryObjectiveDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.RecoveryObjectiveDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Workstation.RecoveryObjectiveStateDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.RecoveryObjectiveStateDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.RecoveryRunDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.RecoveryRunDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.RecoveryStatusDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.RecoveryStatusDto"
     },
     {
       "classification": "dto",
