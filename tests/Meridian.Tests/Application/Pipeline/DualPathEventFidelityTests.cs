@@ -61,6 +61,24 @@ public sealed class DualPathEventFidelityTests
     }
 
     [Fact]
+    public async Task IdenticalTradesToldApartByArrivalOnly_AllReachStorageInOrder()
+    {
+        var published = Enumerable.Range(1, 3).Select(arrival =>
+        {
+            var evt = PlainTrade(0);
+            return evt with { Payload = ((Trade)evt.Payload!) with { ArrivalId = $"session-{arrival}" } };
+        }).ToArray();
+
+        var stored = await RoundTripAsync(startConsumers: true, pipeline =>
+        {
+            foreach (var evt in published)
+                pipeline.TryPublish(in evt).Should().BeTrue();
+        });
+
+        stored.Select(evt => ((Trade)evt.Payload!).ArrivalId).Should().Equal("session-1", "session-2", "session-3");
+    }
+
+    [Fact]
     public async Task SameSymbol_EvidenceRichPlainAndRawTrades_KeepPublicationOrder()
     {
         const int count = 300;

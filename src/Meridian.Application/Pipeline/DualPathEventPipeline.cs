@@ -708,7 +708,7 @@ public sealed class DualPathEventPipeline : IMarketEventPublisher, IBackpressure
     {
         // Routing by origin and provenance is unchanged from when the ring could only carry the raw
         // struct; the ring itself no longer loses anything.
-        if (evt.Payload is Trade { Origin: null, ExactSize: null })
+        if (evt.Payload is Trade { Origin: null, ExactSize: null, ArrivalId: null })
         {
             var symbolHash = _symbolTable.GetOrAdd(evt.Symbol);
             if (!HotPathProvenance.Bind(_tradeProvenance, symbolHash, in evt))
