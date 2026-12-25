@@ -103,8 +103,7 @@ public sealed partial class PromotionServiceLiveGovernanceTests
         ArrangeLiveApprovalAsync(
             PromotionCoolingOffOptions coolingOff,
             TimeSpan paperRunAge,
-            Func<StrategyRunStore, Task<string?>>? recordParent = null,
-            IStrategyRetirementStore? retirements = null)
+            Func<StrategyRunStore, Task<string?>>? recordParent = null)
     {
         var controls = new ExecutionOperatorControlService(
             new ExecutionOperatorControlOptions(Path.Combine(CreateTempRoot(), "controls")),
@@ -114,8 +113,7 @@ public sealed partial class PromotionServiceLiveGovernanceTests
             controls,
             auditTrail: null,
             new BrokerageConfiguration { Gateway = "alpaca", LiveExecutionEnabled = true },
-            coolingOff: coolingOff,
-            retirements: retirements);
+            coolingOff: coolingOff);
         var parentRunId = recordParent is null ? null : await recordParent(store);
 
         var run = (StrategyRunEntry.Start("s-cooling", "Strategy Cooling", RunType.Paper) with

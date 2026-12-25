@@ -12,10 +12,6 @@ using Meridian.Strategies.Storage;
 namespace Meridian.Strategies.Services;
 
 /// <summary>Resolves immutable promotion scope and serializes a run's revocation with dispatch.</summary>
-/// <param name="retirements">
-/// Retirement post-mortems. A retired run's authorization is withdrawn even when its revocation
-/// was never written (a retirement interrupted between the two). Null on hosts without retirement.
-/// </param>
 public sealed class StrategyLiveAuthorizationService(
     string dataRoot,
     IStrategyRepository runs,
@@ -23,8 +19,7 @@ public sealed class StrategyLiveAuthorizationService(
     StrategyArtifactRegistry artifacts,
     IExecutionGateway? gateway,
     TimeProvider clock,
-    Func<Guid, CancellationToken, Task<bool>> accountIsCurrent,
-    IStrategyRetirementStore? retirements = null) : ILiveStrategyOrderAuthorization
+    Func<Guid, CancellationToken, Task<bool>> accountIsCurrent) : ILiveStrategyOrderAuthorization
 {
     private readonly string _directory = Path.GetFullPath(Path.Combine(dataRoot, "strategies", "authorization-revocations"));
     private Action<string, string>? _authorityDrift;
@@ -177,8 +172,6 @@ public sealed class StrategyLiveAuthorizationService(
             return new("Blocked", "No live authorization is recorded for the promoted run.");
         if (await GetWithdrawalAsync(promotion, ct).ConfigureAwait(false) is { } withdrawal)
             return withdrawal;
-        if (await ReadRetirementAsync(promotion.TargetRunId, run?.RunId, ct).ConfigureAwait(false) is { } retirement)
-            return retirement;
         if (run is not { RunType: RunType.Live, EndedAt: null, StrategyArtifactId: { } artifactId } ||
             run.FundAccountId != grant.FundAccountId ||
             !string.Equals(run.AuditReference, promotion.AuditReference, StringComparison.Ordinal) ||
@@ -232,25 +225,6 @@ public sealed class StrategyLiveAuthorizationService(
         {
             // The order is refused either way; a failed pause request must not change that.
         }
-    }
-
-    /// <summary>
-    /// Revoked when a post-mortem marks the run retired. Like a revocation record, the marker fails
-    /// closed: while any retirement line cannot be read, retirement of the run cannot be ruled out
-    /// and its authorization is blocked until the retirement store is restored.
-    /// </summary>
-    private async Task<StrategyLiveAuthorizationStatus?> ReadRetirementAsync(string? targetRunId, string? runId, CancellationToken ct)
-    {
-        if (retirements is null)
-            return null;
-        var load = await retirements.LoadAsync(ct).ConfigureAwait(false);
-        if (load.PostMortems.Any(postMortem =>
-                string.Equals(postMortem.RunId, targetRunId, StringComparison.Ordinal) ||
-                string.Equals(postMortem.RunId, runId, StringComparison.Ordinal)))
-            return new("Revoked", "The run was retired, so its live strategy authorization is withdrawn.");
-        return load.UnreadableLines > 0
-            ? new("Blocked", StrategyRetirementMarker.UnverifiableReason(load.UnreadableLines))
-            : null;
     }
 
     private async Task<StrategyPromotionRecord?> FindPromotionAsync(string runId, CancellationToken ct) =>

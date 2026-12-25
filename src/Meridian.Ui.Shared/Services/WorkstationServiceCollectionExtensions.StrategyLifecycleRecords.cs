@@ -21,28 +21,6 @@ public static partial class WorkstationServiceCollectionExtensions
             sp.GetRequiredService<IInvestmentThesisStore>(),
             sp.GetService<TimeProvider>()));
 
-        // Retirement post-mortems. Retiring an open run stops it through the lifecycle manager's
-        // run-scoped stop first, which refuses when the strategy holds another run; without a
-        // manager, an open run is refused rather than marked retired while trading. A live grant
-        // bound to the run is revoked, with the retirement reason, before the post-mortem is kept.
-        // The manager treats the run as retired from before the stop until the post-mortem is kept,
-        // so no lifecycle recovery starts it again in between.
-        services.TryAddSingleton<IStrategyRetirementStore>(sp => new JsonlStrategyRetirementStore(ResolveConfigDataRoot(sp)));
-        services.TryAddSingleton(sp =>
-        {
-            var lifecycle = sp.GetService<StrategyLifecycleManager>();
-            return new StrategyRetirementService(
-                sp.GetRequiredService<IStrategyRepository>(),
-                sp.GetRequiredService<IStrategyRetirementStore>(),
-                sp.GetService<IPromotionRecordStore>(),
-                sp.GetService<InvestmentThesisService>(),
-                lifecycle is null ? null : (strategyId, runId, ct) => lifecycle.StopRunAsync(strategyId, runId, ct),
-                sp.GetService<Microsoft.Extensions.Logging.ILogger<StrategyRetirementService>>(),
-                sp.GetService<TimeProvider>(),
-                sp.GetService<StrategyLiveAuthorizationService>(),
-                lifecycle is null ? null : lifecycle.HoldRetirement);
-        });
-
         // Cross-engine reconciliations linked to runs. The promotion review shows the latest as a
         // reproduction badge; no gate, approval or order admission reads it.
         services.TryAddSingleton<ICrossEngineReproductionStore>(sp => new JsonlCrossEngineReproductionStore(ResolveConfigDataRoot(sp)));

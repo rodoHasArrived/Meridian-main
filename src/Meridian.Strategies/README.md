@@ -603,32 +603,14 @@ figures of an account-bound paper session (`figures-withheld`, the same decision
 model applies), or from a realized run that kept only summary figures (`realized-detail-not-retained`).
 A `compared` read also returns `RealizedPath`: the run's day-end equity from its first positive-equity
 snapshot (cumulative P&L and basis points of that equity), thinned evenly to at most 500 points that
-keep the first and last day. It is attached only to the live read and never written into a post-mortem.
+keep the first and last day. It is attached only to the live read and is not retained.
 The browser Strategy run detail draws it against the envelope's daily percentiles compounded in log
 returns and spread by the square root of elapsed days (an illustrative cone, labelled as not a test;
-both lines are equity changes, so cash moved in or out shows in them), lists every measure against the
-envelope percentiles with sample sizes, and offers retirement with its post-mortem.
+both lines are equity changes, so cash moved in or out shows in them) and lists every measure against the
+envelope percentiles with sample sizes. Follow-up: attach this envelope comparison, read at retirement,
+to the per-strategy-version retirement record (PR #4808) so a retired version keeps how it compared.
 `PromotionEvaluationResult` writes `SourceMode`/`TargetMode` by name, as the approval readiness does;
-readers still accept the ordinal older hosts wrote.
-`StrategyRetirementService` retires a paper or live run (`POST /api/workstation/runs/{runId}/retirement`):
-it requires a reason from `Decay`, `Data`, `ExecutionCost`, `Capacity`, `Operator` or `Other` plus
-free text, stops an open run through `StrategyLifecycleManager.StopRunAsync` first (which stops
-nothing and is refused when the strategy currently holds a different run, so retiring an orphaned
-run never halts another; also refused when the stop fails or no lifecycle manager is wired), and
-appends one post-mortem per run to `strategies/retirements/retirements.jsonl` with the artifact,
-linked theses, the envelope comparison at retirement and the realized figures. A retained
-post-mortem marks the run retired: when the store is wired, `PromotionService` adds a `RUN_RETIRED`
-approval blocker and readiness gate and refuses the approval (`BlockerCode = RUN_RETIRED`), including
-a retry of an earlier approved decision. Retiring a live run revokes the live authorization granted
-to it (`StrategyLiveAuthorizationService.RevokeForRunAsync`, reason `Run retired (<code>): <text>`)
-before the post-mortem is written, and records it as `RevokedLiveAuthorizationId`; when the
-revocation fails nothing is retained (`RevocationFailed`), and retiring an already-retired run
-revokes a grant still standing. The live authorization also reads the post-mortems, so a retired run
-is refused even if its revocation was never written, and `StrategyLifecycleManager` refuses to resume
-or recover a retired run (or a recovery of one). Both fail closed while the retirement store holds a
-line that cannot be read. From before its stop until its post-mortem is kept, a retirement holds the
-run (`StrategyLifecycleManager.HoldRetirement`), so no lifecycle recovery starts it again in between.
-There is no lifecycle "retired" state. Promotion
+readers still accept the ordinal older hosts wrote. Promotion
 approval is not yet a segregation-of-duties `SensitiveAction` in
 `src/Meridian.Audit/Compliance/ComplianceServices.cs`: adding it would require a second approver and
 block solo operation, so the cooling-off stands in for it.

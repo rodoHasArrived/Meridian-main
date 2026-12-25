@@ -915,8 +915,7 @@ public sealed partial class PromotionServiceLiveGovernanceTests
         IPromotionRecordStore? promotionRecordStore = null,
         IPromotionTrustEvidenceProvider? trustEvidenceProvider = null,
         bool includeTrustEvidence = true,
-        PromotionCoolingOffOptions? coolingOff = null,
-        IStrategyRetirementStore? retirements = null)
+        PromotionCoolingOffOptions? coolingOff = null)
     {
         store = new StrategyRunStore();
         var promoter = new BacktestToLivePromoter();
@@ -935,8 +934,7 @@ public sealed partial class PromotionServiceLiveGovernanceTests
                 ? trustEvidenceProvider ?? new PromotionTrustEvidenceStub()
                 : null,
             walkForwardReports: TestWalkForwardReportStore.Shared,
-            coolingOff: coolingOff,
-            retirements: retirements);
+            coolingOff: coolingOff);
     }
 
     public static IEnumerable<object[]> LivePolicyScenarios()

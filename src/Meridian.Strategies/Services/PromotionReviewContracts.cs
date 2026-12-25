@@ -44,9 +44,6 @@ public static class PromotionApprovalBlockerCodes
 {
     public const string EvidenceReferenceMissing = "EVIDENCE_REFERENCE_MISSING";
     public const string SimulatedData = "SIMULATED_DATA";
-
-    /// <summary>The run was retired through the lifecycle; a retired run is not promoted further.</summary>
-    public const string RunRetired = "RUN_RETIRED";
 }
 
 /// <summary>A reason, known at evaluation, that no reviewer input can overcome for this run.</summary>

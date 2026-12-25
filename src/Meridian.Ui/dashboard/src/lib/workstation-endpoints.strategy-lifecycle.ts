@@ -92,13 +92,3 @@ export function workstationRunDecisionTimelineEndpoint(
 export function workstationRunExpectedBehaviourEndpoint(runId: string): string {
   return routeWithParam(UI_API_ROUTES.RunsExpectedBehaviour, "runId", runId);
 }
-
-/** A run's retained retirement post-mortem. GET reads it; POST retires the run (stopping it when open). */
-export function workstationRunRetirementEndpoint(runId: string): string {
-  return routeWithParam(UI_API_ROUTES.RunsRetirement, "runId", runId);
-}
-
-/** The retained retirement post-mortems in the caller's scope, newest first. */
-export function workstationRunRetirementsEndpoint(): string {
-  return UI_API_ROUTES.RunRetirements;
-}

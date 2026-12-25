@@ -1,7 +1,5 @@
 // Mirrors Meridian.Strategies: StrategyRunExpectedBehaviourDto and ExpectedBehaviourEnvelope
-// (GET /api/workstation/runs/{runId}/expected-behaviour) and StrategyRunPostMortem
-// (GET/POST /api/workstation/runs/{runId}/retirement, GET /api/workstation/run-retirements).
-import type { StrategyRunThesisLink } from "./investment-thesis";
+// (GET /api/workstation/runs/{runId}/expected-behaviour).
 
 export type ExpectedBehaviourStatus =
   | "compared"
@@ -104,52 +102,6 @@ export interface StrategyRunExpectedBehaviour {
   envelope?: ExpectedBehaviourEnvelope | null;
   comparison?: ExpectedBehaviourComparison | null;
   detail: string;
-  /** Only on a live read whose status is "compared"; never on a retained post-mortem. */
+  /** Only on a live read whose status is "compared". */
   realizedPath?: ExpectedBehaviourRealizedPath | null;
-}
-
-/** StrategyRetirementReasons.All, in the server's order. */
-export type StrategyRetirementReasonCode = "Decay" | "Data" | "ExecutionCost" | "Capacity" | "Operator" | "Other";
-
-export interface RetireStrategyRunRequest {
-  reasonCode: StrategyRetirementReasonCode;
-  reasonText: string;
-}
-
-export interface StrategyRunRealizedSummary {
-  startedAt: string;
-  endedAt?: string | null;
-  terminalStatus?: string | null;
-  /** Null when the run's figures are withheld (a whole-account paper session). */
-  netPnl?: number | null;
-  totalReturn?: number | null;
-  maxDrawdown?: number | null;
-  sharpeRatio?: number | null;
-  fillCount: number;
-  totalCommissions?: number | null;
-}
-
-export interface StrategyRunPostMortem {
-  postMortemId: string;
-  runId: string;
-  strategyId: string;
-  strategyName: string;
-  runMode: string;
-  strategyArtifactId?: string | null;
-  tenantId?: string | null;
-  companyId?: string | null;
-  reasonCode: StrategyRetirementReasonCode | string;
-  reasonText: string;
-  retiredBy: string;
-  retiredAt: string;
-  stoppedByRetirement: boolean;
-  stopOperationId?: string | null;
-  theses: StrategyRunThesisLink[];
-  expectedBehaviour?: StrategyRunExpectedBehaviour | null;
-  realized: StrategyRunRealizedSummary;
-}
-
-export interface StrategyRunPostMortemList {
-  postMortems: StrategyRunPostMortem[];
-  unreadableRecords: number;
 }

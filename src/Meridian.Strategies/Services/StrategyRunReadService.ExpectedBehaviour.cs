@@ -52,8 +52,7 @@ public sealed record StrategyRunExpectedBehaviourDto(
     /// <summary>
     /// The realized run's day-end equity path, read from the same snapshots as
     /// <see cref="Comparison"/>, so a reader can draw it against the envelope. Present only on a
-    /// live read whose status is <see cref="StrategyRunExpectedBehaviourStatus.Compared"/>; never
-    /// written into a retained post-mortem, whose envelope reading stays as it was recorded.
+    /// live read whose status is <see cref="StrategyRunExpectedBehaviourStatus.Compared"/>.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ExpectedBehaviourRealizedPath? RealizedPath { get; init; }
@@ -161,7 +160,7 @@ public sealed partial class StrategyRunReadService
         return new ExpectedBehaviourRealizedPath(days.Length, days.Length > maxPoints, path);
     }
 
-    /// <summary>The comparison of a retained run with an envelope, as the read and a retirement record it.</summary>
+    /// <summary>The comparison of a retained run with an envelope.</summary>
     internal static StrategyRunExpectedBehaviourDto ReadAgainst(
         StrategyRunEntry run,
         string? promotionId,

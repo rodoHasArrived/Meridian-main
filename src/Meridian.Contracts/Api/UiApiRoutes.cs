@@ -1294,10 +1294,6 @@ public static class UiApiRoutes
     public const string RunsResearchComparison = "/api/workstation/runs/{runId}/research-comparison";
     /// <summary>A paper or live run read against the expected-behaviour envelope recorded at its promotion. Read-only.</summary>
     public const string RunsExpectedBehaviour = "/api/workstation/runs/{runId}/expected-behaviour";
-    /// <summary>Retires a paper or live run (stopping it when open) and reads its retained post-mortem.</summary>
-    public const string RunsRetirement = "/api/workstation/runs/{runId}/retirement";
-    /// <summary>The retained retirement post-mortems in the caller's scope. Read-only.</summary>
-    public const string RunRetirements = "/api/workstation/run-retirements";
     public const string RunsRevisionAssessment = "/api/workstation/runs/{runId}/revision-assessment";
     public const string RunsReviews = "/api/workstation/runs/{runId}/reviews";
     /// <summary>What a paper or live run has done so far, beside its research and its loss tolerance. Read-only.</summary>

@@ -354,9 +354,7 @@ public static partial class WorkstationServiceCollectionExtensions
                 return link is { IsLinked: true, ExternalAccountId: { } externalId } &&
                     string.Equals(gateway.GatewayId, link.ProviderId, StringComparison.OrdinalIgnoreCase) &&
                     identity.IdentifiesConnectedAccount(externalId);
-            },
-            // A retired run's grant is withdrawn even if its retirement was interrupted before revoking it.
-            sp.GetService<IStrategyRetirementStore>()));
+            }));
         services.TryAddSingleton<ILiveStrategyOrderAuthorization>(sp =>
             sp.GetRequiredService<StrategyLiveAuthorizationService>());
         services.TryAddSingleton<StrategyDesignStoreOptions>(sp =>

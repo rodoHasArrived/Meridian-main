@@ -57,28 +57,6 @@ public sealed partial class PromotionService
     }
 
     /// <summary>
-    /// Why <paramref name="run"/> may not be promoted because it was retired, or null when no
-    /// retirement post-mortem is retained for it. Run ids are unique, so any retained post-mortem
-    /// of the run counts: the check fails closed rather than reading the run as active. A store
-    /// that cannot be read throws, so the approval fails rather than ignoring the retirement.
-    /// </summary>
-    private async Task<string?> ReadRetirementBlockerAsync(StrategyRunEntry run, CancellationToken ct)
-    {
-        if (_retirements is null)
-            return null;
-
-        var load = await _retirements.LoadAsync(ct).ConfigureAwait(false);
-        var retired = load.PostMortems
-            .Where(item => string.Equals(item.RunId, run.RunId, StringComparison.Ordinal))
-            .OrderBy(static item => item.RetiredAt)
-            .FirstOrDefault();
-        return retired is null
-            ? null
-            : string.Create(System.Globalization.CultureInfo.InvariantCulture,
-                $"{PromotionApprovalBlockerCodes.RunRetired}: the run was retired at {retired.RetiredAt:u} ({retired.ReasonCode}). A retired run is not promoted; promote a new run of the strategy instead.");
-    }
-
-    /// <summary>
     /// The theses the run was researched under, read in the caller's scope or, for an unscoped
     /// read, in the scope the run retained. A failure to read them never fails the evaluation.
     /// </summary>

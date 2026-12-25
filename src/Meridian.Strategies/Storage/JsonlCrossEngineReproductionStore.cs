@@ -10,7 +10,7 @@ namespace Meridian.Strategies.Storage;
 /// <summary>
 /// Append-only JSONL store of cross-engine reproduction records under
 /// <c>strategies/cross-engine</c>. Reads of an existing history and appends hold an exclusive lock
-/// file, as the retirement and promotion histories do; lines are appended by copy and rename and are
+/// file, as the promotion history does; lines are appended by copy and rename and are
 /// never rewritten.
 /// </summary>
 public sealed class JsonlCrossEngineReproductionStore : ICrossEngineReproductionStore

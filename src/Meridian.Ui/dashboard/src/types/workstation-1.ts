@@ -1044,7 +1044,7 @@ export interface PromotionDecisionResult {
   reason: string;
   auditReference?: string | null;
   approvedBy?: string | null;
-  /** Stable code of the refusal, e.g. PROMOTION_COOLING_OFF or RUN_RETIRED; null otherwise. */
+  /** Stable code of the refusal, e.g. PROMOTION_COOLING_OFF; null otherwise. */
   blockerCode?: string | null;
 }
 

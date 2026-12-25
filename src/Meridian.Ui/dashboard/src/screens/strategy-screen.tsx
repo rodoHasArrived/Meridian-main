@@ -13,7 +13,6 @@ import { StrategyRunMonitoringPanel } from "./strategy-screen.run-monitoring";
 import { StrategyRunReviewPanel } from "./strategy-screen.run-review";
 import { StrategyRunDecisionTimelinePanel } from "./strategy-screen.decision-timeline";
 import { StrategyRunExpectedBehaviourPanel } from "./strategy-screen.expected-behaviour";
-import { StrategyRunRetirementPanel } from "./strategy-screen.retirement";
 import { PromotionGovernanceEvidence } from "./strategy-screen.promotion-governance-panel";
 import { StrategyRunReviewQueuePanel } from "./strategy-screen.review-queue";
 import { StrategyRunDeploymentDraftPanel } from "./strategy-screen.deployment-draft";
@@ -86,8 +85,6 @@ import { toSeverity } from "@/design-system/status-styles";
 interface StrategyScreenProps {
   fundAccountId?: string | null;
   data: StrategyWorkspaceResponse | null;
-  /** Reloads the workstation data, e.g. after a retirement stopped the selected run. */
-  onRefresh?: () => void;
 }
 
 const comparisonValueToneClass = {
@@ -276,7 +273,7 @@ export function StrategyScreen(props: StrategyScreenProps) {
   );
 }
 
-function StrategyScreenContent({ data, fundAccountId, onRefresh }: StrategyScreenProps) {
+function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
   const vm = useStrategyRunLibraryViewModel(data);
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
@@ -1189,7 +1186,6 @@ function StrategyScreenContent({ data, fundAccountId, onRefresh }: StrategyScree
             <StrategyRunThesisPanel runId={vm.selectedRunDetail.runId} isBacktest={vm.selectedRunDetail.modeBadgeVariant === "research"} />
             <StrategyRunDecisionTimelinePanel key={`decisions:${vm.selectedRunDetail.runId}`} runId={vm.selectedRunDetail.runId} />
             <StrategyRunDeploymentDraftPanel runId={vm.selectedRunDetail.runId} mode={vm.selectedRunDetail.modeBadgeVariant} />
-            {vm.selectedRunDetail.modeBadgeVariant !== "research" ? <StrategyRunRetirementPanel key={`retirement:${vm.selectedRunDetail.runId}`} runId={vm.selectedRunDetail.runId} runMode={vm.selectedRunDetail.modeBadgeLabel} onRetired={onRefresh} /> : null}
 
             {vm.selectedRunDetail.modeBadgeVariant === "research" || vm.selectedRunDetail.replayProvenance?.dataQualityWarnings != null ? (
               <StrategyReplayProvenance evidence={vm.selectedRunDetail.replayProvenance}

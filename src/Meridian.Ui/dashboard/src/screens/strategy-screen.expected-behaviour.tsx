@@ -20,7 +20,7 @@ function failureText(failure: unknown): string {
   return failure instanceof Error && failure.message.trim() ? failure.message.trim().replace(/[.\s]+$/, "") : "the service gave no reason";
 }
 
-/** The realized figures beside the envelope percentiles, one row per measure. Reused by the post-mortem. */
+/** The realized figures beside the envelope percentiles, one row per measure. */
 export function ExpectedBehaviourTable({ reading, ariaLabel = "Realized figures against the envelope" }: {
   reading: StrategyRunExpectedBehaviour;
   ariaLabel?: string;

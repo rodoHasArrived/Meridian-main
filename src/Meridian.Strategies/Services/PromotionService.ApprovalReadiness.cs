@@ -80,13 +80,6 @@ public sealed partial class PromotionService
                 CheckedAt: DateTimeOffset.UtcNow);
         }
 
-        if (_retirements is not null)
-        {
-            gates.Add(Gate(
-                PromotionReadinessGateCodes.RunRetired, "Retirement",
-                await ReadRetirementBlockerAsync(run, ct).ConfigureAwait(false)));
-        }
-
         var targetRunType = run.RunType == RunType.Backtest ? RunType.Paper : RunType.Live;
         var approvalChecklist = PromotionApprovalChecklist.Normalize(request.ApprovalChecklist);
         var evidenceReferences = NormalizeEvidenceReferences(request.EvidenceReferences);
@@ -240,7 +233,6 @@ public sealed partial class PromotionService
         return FirstNonNull(
             Blocked(PromotionReadinessGateCodes.ReviewerAndReason),
             BlockedPaperLiveAuthorization(gates, targetRunType),
-            Blocked(PromotionReadinessGateCodes.RunRetired),
             Blocked(PromotionReadinessGateCodes.PriorDecision),
             Blocked(PromotionReadinessGateCodes.LiveAuthorization),
             Blocked(PromotionReadinessGateCodes.CoolingOff),
@@ -282,9 +274,6 @@ public static class PromotionReadinessGateCodes
 
     /// <summary>A live approval waits until the strategy revision has stood unchanged for the configured period.</summary>
     public const string CoolingOff = Promotions.PromotionCoolingOff.BlockerCode;
-
-    /// <summary>A run retired through the lifecycle is not promoted further.</summary>
-    public const string RunRetired = PromotionApprovalBlockerCodes.RunRetired;
 }
 
 /// <summary>Serialized by name so the readiness route answers "Passed" or "Blocked".</summary>

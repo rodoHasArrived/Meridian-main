@@ -36,7 +36,6 @@ public sealed partial class PromotionService
     private readonly IWalkForwardReportStore? _walkForwardReports;
     private readonly PromotionCoolingOffOptions? _coolingOff;
     private readonly InvestmentThesisService? _theses;
-    private readonly IStrategyRetirementStore? _retirements;
     private readonly ICrossEngineReproductionStore? _crossEngineReproductions;
 
     /// <param name="coolingOff">
@@ -44,10 +43,6 @@ public sealed partial class PromotionService
     /// (one day by default); null, as in a direct construction, applies no wait.
     /// </param>
     /// <param name="theses">Shows the theses a run was researched under on its evaluation. Never a gate.</param>
-    /// <param name="retirements">
-    /// Retained retirement post-mortems. A run with one is retired and is not promoted further;
-    /// null, as in a direct construction, reads no retirements.
-    /// </param>
     /// <param name="crossEngineReproductions">
     /// Retained cross-engine reconciliations of runs, shown on the evaluation. Never a gate; null,
     /// as in a direct construction, reads none and shows the run as not checked.
@@ -69,7 +64,6 @@ public sealed partial class PromotionService
         IWalkForwardReportStore? walkForwardReports = null,
         PromotionCoolingOffOptions? coolingOff = null,
         InvestmentThesisService? theses = null,
-        IStrategyRetirementStore? retirements = null,
         ICrossEngineReproductionStore? crossEngineReproductions = null)
     {
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
@@ -88,7 +82,6 @@ public sealed partial class PromotionService
         _walkForwardReports = walkForwardReports;
         _coolingOff = coolingOff?.EnsureValid();
         _theses = theses;
-        _retirements = retirements;
         _crossEngineReproductions = crossEngineReproductions;
     }
 
@@ -314,8 +307,6 @@ public sealed partial class PromotionService
         var approvalBlockers = ReadApprovalBlockers(run, targetMode, citableEvidence);
         if (coolingOff is { IsActive: true })
             approvalBlockers = [.. approvalBlockers, new PromotionApprovalBlocker(PromotionCoolingOff.BlockerCode, coolingOff.Describe())];
-        if (await ReadRetirementBlockerAsync(run, ct).ConfigureAwait(false) is { } retired)
-            approvalBlockers = [.. approvalBlockers, new PromotionApprovalBlocker(PromotionApprovalBlockerCodes.RunRetired, retired)];
         var theses = await ReadThesesAsync(run, scope, ct).ConfigureAwait(false);
         var crossEngine = await ReadCrossEngineReproductionAsync(run, ct).ConfigureAwait(false);
 
@@ -444,11 +435,6 @@ public sealed partial class PromotionService
         var targetRunType = run.RunType == RunType.Backtest ? RunType.Paper : RunType.Live;
         if (targetRunType == RunType.Paper && request.LiveAuthorization is not null)
             return new(false, null, null, "Live authorization applies only to a reviewed Paper run.");
-
-        // A retired run stays retired: its post-mortem is the record of the decision to stop
-        // trading it, so neither a new approval nor a retry of an earlier one promotes it.
-        if (await ReadRetirementBlockerAsync(run, ct).ConfigureAwait(false) is { } retiredReason)
-            return new PromotionDecisionResult(false, null, null, retiredReason, BlockerCode: PromotionApprovalBlockerCodes.RunRetired);
 
         var existingDecision = await FindExistingDecisionAsync(run, targetRunType, ct).ConfigureAwait(false);
         if (existingDecision is not null)

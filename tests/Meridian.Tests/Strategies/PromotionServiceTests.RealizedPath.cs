@@ -1,8 +1,6 @@
-using System.Text.Json;
 using FluentAssertions;
 using Meridian.Backtesting.Sdk;
 using Meridian.Strategies.Promotions;
-using Meridian.Strategies.Serialization;
 using Meridian.Strategies.Services;
 using Meridian.Strategies.Storage;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -69,21 +67,5 @@ public sealed partial class PromotionServiceTests
 
         StrategyRunReadService.ReadRealizedPath([template with { TotalEquity = 0m }]).Should().BeNull();
         StrategyRunReadService.ReadRealizedPath([]).Should().BeNull();
-    }
-
-    [Fact]
-    public void PostMortemJson_OmitsAnAbsentRealizedPathAndReadsRecordsWrittenBeforeIt()
-    {
-        var reading = new StrategyRunExpectedBehaviourDto("paper-1", "Paper", StrategyRunExpectedBehaviourStatus.NoEnvelope,
-            "promo-1", null, null, "No envelope.");
-
-        var json = JsonSerializer.Serialize(reading, StrategyRetirementJsonContext.Default.Options);
-        var earlier = JsonSerializer.Deserialize<StrategyRunExpectedBehaviourDto>(
-            """{"runId":"paper-1","runMode":"Paper","status":"no-envelope","promotionId":"promo-1","detail":"No envelope."}""",
-            StrategyRetirementJsonContext.Default.Options);
-
-        json.Should().NotContain("realizedPath");
-        earlier!.RealizedPath.Should().BeNull();
-        earlier.Status.Should().Be(StrategyRunExpectedBehaviourStatus.NoEnvelope);
     }
 }
