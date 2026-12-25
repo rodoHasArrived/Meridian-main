@@ -38,7 +38,7 @@ public sealed partial class ProviderOwnershipAdministrationViewModel : BindableB
     public ProviderOwnershipAdministrationViewModel(IWorkstationProviderOwnershipApiClient client)
     {
         _client = client ?? throw new ArgumentNullException(nameof(client));
-        AccountEditor = new ConnectionAccountsEditorViewModel(client);
+        AccountEditor = new ConnectionAccountsEditorViewModel(client, RefreshRoutingAsync);
         LoadConnectionsCommand = new AsyncRelayCommand(LoadConnectionsAsync, () => !IsBusy && !string.IsNullOrWhiteSpace(ProviderId));
         CreateConnectionCommand = new AsyncRelayCommand(CreateConnectionAsync, () => !IsBusy && !string.IsNullOrWhiteSpace(ProviderId));
         PreviewMigrationCommand = new AsyncRelayCommand(PreviewMigrationAsync, () => !IsBusy && SelectedConnection is not null);
@@ -47,6 +47,7 @@ public sealed partial class ProviderOwnershipAdministrationViewModel : BindableB
         FinalizeCommand = new AsyncRelayCommand(FinalizeAsync, () => !IsBusy && SelectedConnection is not null && _receipt is { RolledBack: false, FinalizedAt: null });
         BindCommand = new AsyncRelayCommand(BindAsync, () => !IsBusy && SelectedConnection is not null);
         RouteCommand = new AsyncRelayCommand(RouteAsync, () => !IsBusy && HasRoutingOffer);
+        RemoveBindingCommand = new AsyncRelayCommand(RemoveBindingAsync, () => !IsBusy && SelectedBinding is { CanRemove: true });
         CheckRuntimeCommand = new AsyncRelayCommand(CheckRuntimeAsync, () => !IsBusy && SelectedConnection is not null);
         ApplyRuntimeCommand = new AsyncRelayCommand(ApplyRuntimeAsync, () => !IsBusy && SelectedConnection is not null && _application is { PendingRestart: true });
     }
@@ -410,6 +411,7 @@ public sealed partial class ProviderOwnershipAdministrationViewModel : BindableB
         FinalizeCommand.NotifyCanExecuteChanged();
         BindCommand.NotifyCanExecuteChanged();
         RouteCommand.NotifyCanExecuteChanged();
+        RemoveBindingCommand.NotifyCanExecuteChanged();
         CheckRuntimeCommand.NotifyCanExecuteChanged();
         ApplyRuntimeCommand.NotifyCanExecuteChanged();
     }

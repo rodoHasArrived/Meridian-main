@@ -292,6 +292,9 @@ public sealed record ProviderConnectionCapabilityReportDto(
     /// <summary>Whether anything is routed to the connection. Null for a manifest connection, which the router never selects.</summary>
     public ProviderConnectionRoutingDto? Routing { get; init; }
 
+    /// <summary>The bindings retained for the connection, turned on or off. Empty for a manifest connection, which has none.</summary>
+    public IReadOnlyList<ProviderConnectionBindingDto> Bindings { get; init; } = [];
+
     /// <summary>For a manifest connection, the routed connection an operator linked it to; null when there is none.</summary>
     public string? RoutingConnectionId { get; init; }
 
@@ -375,6 +378,21 @@ public sealed record ProviderConnectionCapabilityRowDto(
 /// </summary>
 /// <param name="State">Bound, BackupOnly, Blocked, NotRouted, NothingToRoute or Disabled.</param>
 public sealed record ProviderConnectionRoutingDto(string State, string Summary);
+
+/// <summary>One binding retained for a connection.</summary>
+/// <param name="Limit">What requests it is limited to, in words. Null when it has no limit.</param>
+/// <param name="Notes">The note retained with it, which names who added it when connection setup did.</param>
+/// <param name="CanRemove">False for order bindings, which connection setup neither adds nor removes.</param>
+/// <param name="RemoveNote">What removing it would do, or why it is not removed here.</param>
+public sealed record ProviderConnectionBindingDto(
+    string BindingId,
+    string Capability,
+    bool Enabled,
+    int Priority,
+    string? Limit,
+    string? Notes,
+    bool CanRemove,
+    string RemoveNote);
 
 /// <summary>Adds a binding for each named capability of one connection.</summary>
 public sealed record BindProviderConnectionCapabilitiesRequest(IReadOnlyList<string> Capabilities);

@@ -467,6 +467,66 @@ public sealed class ProviderConnectionCapabilityTests : IDisposable
     }
 
     [Fact]
+    public async Task RemovingABinding_UndoesTheRouting_AndLeavesEveryOtherBinding()
+    {
+        var store = await SaveAsync([Vendor("bars"), Vendor("other")],
+            [Bind("other-bars", ProviderCapabilityKind.HistoricalBars, "other", accountId: null)]);
+        var added = (await Service(store).BindForTenantAsync("bars", Tenant, ["HistoricalBars"], "operator-1"))!.Bindings.Should().ContainSingle().Subject;
+        added.CanRemove.Should().BeTrue();
+        added.Notes.Should().Contain("operator-1");
+        added.RemoveNote.Should().Contain("still bound for this capability: other.");
+
+        var after = await Service(store).UnbindForTenantAsync("BARS", Tenant, added.BindingId, "operator-2");
+
+        after!.Routing!.State.Should().Be("NotRouted");
+        after.Bindings.Should().BeEmpty();
+        Row(after, "HistoricalBars").CanBind.Should().BeTrue();
+        store.LoadRequired().ProviderConnections!.Bindings.Should().ContainSingle().Which.BindingId.Should().Be("other-bars");
+        var again = () => Service(store).UnbindForTenantAsync("bars", Tenant, added.BindingId, "operator-2");
+        await again.Should().ThrowAsync<InvalidOperationException>().WithMessage("*no longer retained*");
+    }
+
+    [Fact]
+    public async Task RemovingABinding_RefusesOrdersOtherConnectionsAndOtherTenants()
+    {
+        var store = await SaveAsync(
+            [Broker("broker", ProviderConnectionMode.Live), Vendor("bars"), Vendor("theirs") with { TenantId = "tenant-b" }],
+            [
+                .. new[] { ProviderCapabilityKind.OrderExecution, ProviderCapabilityKind.OrderCancellation, ProviderCapabilityKind.OrderPreview, ProviderCapabilityKind.OrderStatus }
+                    .Select(capability => Bind(capability.ToString(), capability, "broker", Account)),
+                Bind("mine", ProviderCapabilityKind.HistoricalBars, "bars", accountId: null),
+                Bind("foreign", ProviderCapabilityKind.HistoricalBars, "theirs", accountId: null)
+            ]);
+        var service = Service(store);
+
+        (await service.GetReportsForTenantAsync(Tenant)).Single(report => report.ConnectionId == "broker").Bindings
+            .Should().HaveCount(4).And.OnlyContain(binding => !binding.CanRemove);
+        foreach (var (connection, binding) in new[] { ("broker", "OrderExecution"), ("broker", "OrderCancellation"), ("broker", "OrderPreview"), ("broker", "OrderStatus"), ("broker", "mine"), ("bars", "foreign") })
+        {
+            var act = () => service.UnbindForTenantAsync(connection, Tenant, binding, "operator-1");
+            await act.Should().ThrowAsync<InvalidOperationException>();
+        }
+
+        (await service.UnbindForTenantAsync("theirs", Tenant, "foreign", "operator-1")).Should().BeNull();
+        store.LoadRequired().ProviderConnections!.Bindings.Should().HaveCount(6);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RemovingTheLastBinding_SaysWhenTheHostDefaultReturns(bool enabled)
+    {
+        var binding = Bind("bars", ProviderCapabilityKind.HistoricalBars, "bars", accountId: null) with { Enabled = enabled };
+        var store = await SaveAsync([Vendor("bars")], [binding]);
+        var without = (await Service(store).GetReportsForTenantAsync(Tenant)).Single().Bindings.Should().ContainSingle().Subject;
+        without.RemoveNote.Should().Contain(enabled ? "find no connection" : "changes no routing");
+
+        await store.UpdateRequiredAsync(cfg => (cfg with { DataSources = new DataSourcesConfig(DefaultHistoricalSourceId: "host") }, true), default);
+
+        (await Service(store).GetReportsForTenantAsync(Tenant)).Single().Bindings.Single().RemoveNote.Should().Contain("default data source serves this capability again");
+    }
+
+    [Fact]
     public async Task ReconciliationFeed_NeedsAConnectionForOneFundAccount_WhateverThePolicySays()
     {
         var store = await SaveAsync(
@@ -501,6 +561,29 @@ public sealed class ProviderConnectionCapabilityTests : IDisposable
             Row(both, capability).BindNote.Should().Contain("cannot say which one");
             Row(oneOn, capability).CanBind.Should().BeTrue();
         }
+    }
+
+    [Fact]
+    public async Task AccountBinding_KeepsMeaningTheAccountItWasMadeFor()
+    {
+        var one = Broker("broker", ProviderConnectionMode.ReadOnly) with { Scope = new ProviderConnectionScope(AccountId: Account), ExternalAccountId = "A-1" };
+        var vendor = Vendor("bars") with { ExternalAccountId = "A-9" };
+        var store = await SaveAsync([one, vendor], []);
+        await Service(store).BindForTenantAsync("broker", Tenant, ["AccountBalances"], "operator-1");
+        await Service(store).BindForTenantAsync("bars", Tenant, ["HistoricalBars"], "operator-1");
+        async Task<ProviderConnectionCapabilityReportDto> WithAccountsAsync(params ProviderConnectionAccountDto[] accounts)
+        {
+            await store.UpdateRequiredAsync(cfg => (cfg with
+            { ProviderConnections = cfg.ProviderConnections! with { Connections = [one with { Accounts = accounts }, vendor] } }, true), default);
+            return (await Service(store).GetReportsForTenantAsync(Tenant)).Single(report => report.ConnectionId == "broker");
+        }
+
+        store.LoadRequired().ProviderConnections!.Bindings!.Select(binding => (binding.Capability, binding.ExternalAccountId)).Should().BeEquivalentTo(
+            [(ProviderCapabilityKind.AccountBalances, (string?)"A-1"), (ProviderCapabilityKind.HistoricalBars, null)]);
+        var second = await WithAccountsAsync(new("A-1"), new("A-2"));
+        Row(second, "AccountBalances").State.Should().Be("Configured");
+        second.Bindings.Single(binding => binding.Capability == "AccountBalances").Limit.Should().Contain($"fund account {Account}").And.EndWith("external account A-1");
+        Row(await WithAccountsAsync(new("A-1", Enabled: false), new("A-2")), "AccountBalances").State.Should().Be("BoundToUnavailableAccount");
     }
 
     [Fact]

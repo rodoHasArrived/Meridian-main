@@ -167,11 +167,55 @@ public sealed class ProviderConnectionCapabilityService
                 binding.BindingId, binding.Capability, binding.ConnectionId, tenantId, actor);
         }
 
-        return found
-            ? (await GetReportsForTenantAsync(tenantId, ct).ConfigureAwait(false))
-                .SingleOrDefault(report => report.Source is null && string.Equals(report.ConnectionId, id, StringComparison.OrdinalIgnoreCase))
-            : null;
+        return found ? await ReportAsync(id, tenantId, ct).ConfigureAwait(false) : null;
     }
+
+    /// <summary>
+    /// Removes one retained binding of a connection the tenant owns, and returns the updated report.
+    /// Null when the tenant owns no such connection. Order bindings are refused.
+    /// </summary>
+    public async Task<ProviderConnectionCapabilityReportDto?> UnbindForTenantAsync(
+        string connectionId, string tenantId, string bindingId, string actor, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(connectionId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(bindingId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(actor);
+
+        var id = connectionId.Trim();
+        var removed = await _store.UpdateRequiredAsync(cfg =>
+        {
+            var connection = ManifestConnectionLinkService.OwnedBy(cfg, tenantId.Trim())
+                .SingleOrDefault(candidate => string.Equals(candidate.ConnectionId, id, StringComparison.OrdinalIgnoreCase));
+            if (connection is null)
+                return (cfg, (ProviderBindingConfig?)null);
+
+            var matches = ProviderConnectionBindings.Of(cfg, connection)
+                .Where(binding => string.Equals(binding.BindingId, bindingId, StringComparison.OrdinalIgnoreCase)).ToArray();
+            if (matches.Length == 0)
+                throw new InvalidOperationException("That binding is no longer retained for this connection. Reload its routing.");
+            if (matches.Length > 1)
+                throw new InvalidOperationException("More than one binding has that identity, so none was removed. Correct the provider configuration.");
+            if (ProviderConnectionBindings.RemovalRefusal(matches[0]) is { } refusal)
+                throw new InvalidOperationException(refusal);
+
+            var section = ProviderRoutingConfigExtensions.GetSection(cfg);
+            return (cfg with
+            {
+                ProviderConnections = section with { Bindings = [.. section.Bindings!.Where(binding => !ReferenceEquals(binding, matches[0]))] }
+            }, matches[0]);
+        }, ct).ConfigureAwait(false);
+        if (removed is null)
+            return null;
+
+        _logger.LogInformation("Binding {BindingId} for {Capability} removed from provider connection {ConnectionId} for tenant {TenantId} by {Actor}.",
+            removed.BindingId, removed.Capability, removed.ConnectionId, tenantId, actor);
+        return await ReportAsync(id, tenantId, ct).ConfigureAwait(false);
+    }
+
+    private async Task<ProviderConnectionCapabilityReportDto?> ReportAsync(string connectionId, string tenantId, CancellationToken ct)
+        => (await GetReportsForTenantAsync(tenantId, ct).ConfigureAwait(false))
+            .SingleOrDefault(report => report.Source is null && string.Equals(report.ConnectionId, connectionId, StringComparison.OrdinalIgnoreCase));
 
     private ProviderConnectionCapabilityReportDto DescribeForBinding(AppConfig cfg, ProviderConnectionConfig connection)
         => ProviderConnectionRouting.Describe(cfg, connection, BuildReport(

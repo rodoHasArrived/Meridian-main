@@ -1,17 +1,23 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { describeApiError } from "@/lib/api-errors";
-import { bindProviderConnectionCapabilities, getProviderConnectionCapabilities } from "@/lib/api/provider-ownership.api";
+import { bindProviderConnectionCapabilities, getProviderConnectionCapabilities, unbindProviderConnectionCapability } from "@/lib/api/provider-ownership.api";
 import { capabilityLabel } from "@/lib/provider-capability-label";
 import type { ProviderConnectionCapabilityReport, ProviderConnectionRouting } from "@/types/provider-ownership.types";
 
 export interface ConnectionRoutingStatusProps {
   connectionId: string;
-  /** Called after a binding is added. */
+  /** Reads the routing again when it changes, for example after the synced accounts change. */
+  revision?: number;
+  /** Called after a binding is added or removed. */
   onChanged?: () => void | Promise<void>;
-  api?: { load?: typeof getProviderConnectionCapabilities; bind?: typeof bindProviderConnectionCapabilities };
+  api?: {
+    load?: typeof getProviderConnectionCapabilities;
+    bind?: typeof bindProviderConnectionCapabilities;
+    unbind?: typeof unbindProviderConnectionCapability;
+  };
 }
 
 const title: Record<ProviderConnectionRouting["state"], string> = {
@@ -24,18 +30,21 @@ const title: Record<ProviderConnectionRouting["state"], string> = {
 };
 
 /**
- * Whether anything is bound to a saved connection, with the missing bindings setup may add. Order
+ * Whether anything is bound to a saved connection, with the bindings setup may add or remove. Order
  * capabilities are never offered; the server decides what is.
  */
-export function ConnectionRoutingStatus({ connectionId, onChanged, api = {} }: ConnectionRoutingStatusProps) {
+export function ConnectionRoutingStatus({ connectionId, revision = 0, onChanged, api = {} }: ConnectionRoutingStatusProps) {
   const load = api.load ?? getProviderConnectionCapabilities;
   const bind = api.bind ?? bindProviderConnectionCapabilities;
+  const unbind = api.unbind ?? unbindProviderConnectionCapability;
   const [report, setReport] = useState<ProviderConnectionCapabilityReport | null>(null);
   const [state, setState] = useState<"loading" | "loaded" | "failed">("loading");
   const [skipped, setSkipped] = useState<string[]>([]);
+  const [removing, setRemoving] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
+  const listId = useId();
   const currentId = useRef(connectionId);
   currentId.current = connectionId;
 
@@ -43,6 +52,7 @@ export function ConnectionRoutingStatus({ connectionId, onChanged, api = {} }: C
     const controller = new AbortController();
     setReport(null);
     setSkipped([]);
+    setRemoving(null);
     setBusy(false);
     setError(null);
     setState("loading");
@@ -56,22 +66,23 @@ export function ConnectionRoutingStatus({ connectionId, onChanged, api = {} }: C
       })
       .catch(() => { if (!controller.signal.aborted) setState("failed"); });
     return () => controller.abort();
-  }, [connectionId, load, reload]);
+  }, [connectionId, load, reload, revision]);
 
   const offered = report?.capabilities.filter(row => row.canBind) ?? [];
   const refused = report?.capabilities.filter(row => row.state === "NotBound" && !row.canBind) ?? [];
   const chosen = offered.map(row => row.capability).filter(capability => !skipped.includes(capability));
 
-  async function addBindings() {
-    if (busy || chosen.length === 0) return;
+  async function change(request: () => Promise<ProviderConnectionCapabilityReport>) {
+    if (busy) return;
     setBusy(true);
     setError(null);
     try {
-      const updated = await bind(connectionId, chosen);
+      const updated = await request();
       if (currentId.current !== connectionId) return;
       setReport(updated);
       setSkipped([]);
-      // The binding is saved; a failed page refresh must not report otherwise.
+      setRemoving(null);
+      // The change is saved; a failed page refresh must not report otherwise.
       void Promise.resolve(onChanged?.()).catch(() => undefined);
     } catch (reason) {
       if (currentId.current === connectionId) setError(describeApiError(reason, "The routing was not confirmed. Reload it before trying again.").summary);
@@ -88,12 +99,38 @@ export function ConnectionRoutingStatus({ connectionId, onChanged, api = {} }: C
     </div>;
   }
 
-  const { routing } = report;
+  const { routing, bindings = [] } = report;
   const needsAttention = routing.state === "NotRouted" || routing.state === "Blocked";
   return <section aria-label={`Routing for ${report.displayName}`} className="grid gap-2 text-xs">
     {needsAttention
       ? <StatusBanner tone="warning" role="status" title={title[routing.state]} detail={routing.summary} />
       : <p><span className="font-medium">{title[routing.state] ?? routing.state}.</span> {routing.summary}</p>}
+    {bindings.length > 0 ? <div className="grid gap-2">
+      <p className="font-medium" id={`${listId}-bindings`}>Current bindings</p>
+      <ul className="grid gap-2" aria-labelledby={`${listId}-bindings`}>
+        {bindings.map(binding => {
+          const label = capabilityLabel(binding.capability);
+          return <li key={binding.bindingId} className="grid gap-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span>{label}{binding.enabled ? "" : " (turned off)"}</span>
+              <span className="text-muted-foreground">Priority {binding.priority}, {binding.limit ? `limited to ${binding.limit}` : "no limit"}</span>
+              {binding.canRemove ? <Button size="sm" variant="outline" disabled={busy} aria-expanded={removing === binding.bindingId}
+                aria-label={`Remove binding for ${label}`} onClick={() => setRemoving(previous => previous === binding.bindingId ? null : binding.bindingId)}>Remove…</Button> : null}
+            </div>
+            {binding.notes ? <span className="text-muted-foreground">{binding.notes}</span> : null}
+            {binding.canRemove ? null : <span className="text-muted-foreground">{binding.removeNote}</span>}
+            {removing === binding.bindingId ? <div className="grid gap-2" role="group" aria-label={`Confirm removing ${label}`}>
+              <StatusBanner tone="warning" role="status" title={`Remove the binding for ${label}?`} detail={binding.removeNote} />
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" variant="outline" disabled={busy} onClick={() => setRemoving(null)}>Keep it</Button>
+                <Button size="sm" variant="outline" disabled={busy} aria-busy={busy}
+                  onClick={() => void change(() => unbind(connectionId, binding.bindingId))}>{busy ? "Removing…" : "Remove binding"}</Button>
+              </div>
+            </div> : null}
+          </li>;
+        })}
+      </ul>
+    </div> : null}
     {offered.length > 0 ? <fieldset className="grid gap-2" disabled={busy}>
       <legend className="font-medium">Capabilities you can route to this connection</legend>
       {offered.map(row => <div key={row.capability}>
@@ -103,7 +140,7 @@ export function ConnectionRoutingStatus({ connectionId, onChanged, api = {} }: C
       </div>)}
       <Button size="sm" variant="outline" className="w-fit" disabled={busy || chosen.length === 0} aria-busy={busy}
         disabledReason={busy ? "Wait for the current request to finish." : "Choose at least one capability."}
-        onClick={() => void addBindings()}>{busy ? "Routing…" : "Route to this connection"}</Button>
+        onClick={() => void change(() => bind(connectionId, chosen))}>{busy && !removing ? "Routing…" : "Route to this connection"}</Button>
     </fieldset> : null}
     {error ? <div className="grid gap-2">
       <StatusBanner tone="danger" role="alert" title="Routing not changed" detail={error} />

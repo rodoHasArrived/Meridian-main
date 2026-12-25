@@ -31,7 +31,12 @@ internal static class ProviderConnectionRouting
         var visible = connection.TenantId is { } tenant
             ? ManifestConnectionLinkService.OwnedBy(cfg, tenant).ToDictionary(static owned => owned.ConnectionId, StringComparer.OrdinalIgnoreCase)
             : [];
-        return report with { Capabilities = rows, Routing = Summarize(cfg, connection, rows, effective, visible, adapterFor) };
+        return report with
+        {
+            Capabilities = rows,
+            Routing = Summarize(cfg, connection, rows, effective, visible, adapterFor),
+            Bindings = ProviderConnectionBindings.Describe(cfg, connection, visible)
+        };
     }
 
     /// <summary>
@@ -49,6 +54,7 @@ internal static class ProviderConnectionRouting
             || !(binding.FailoverConnectionIds ?? []).Contains(connection.ConnectionId, StringComparer.OrdinalIgnoreCase)
             || !visible.TryGetValue(binding.ConnectionId, out var primary)
             || !Offers(primary)
+            || ProviderBindingAccounts.RefusalFor(binding, primary) is not null
             || !Offers(connection))
             return false;
 
@@ -67,7 +73,8 @@ internal static class ProviderConnectionRouting
 
     /// <summary>
     /// A binding for one capability, limited to the connection's own scope and ranked after every
-    /// binding the capability already has, so it takes no request from an equally specific one.
+    /// binding the capability already has, so it takes no request from an equally specific one. Account
+    /// data also names the external account, so an account turned on later is never read in its place.
     /// </summary>
     public static ProviderBindingConfig NewBinding(
         ProviderConnectionConfig connection, ProviderCapabilityKind capability, IEnumerable<ProviderBindingConfig> existing, string actor)
@@ -81,8 +88,16 @@ internal static class ProviderConnectionRouting
             ConnectionId: connection.ConnectionId,
             Target: new(scope.Workspace, scope.FundProfileId, scope.EntityId, scope.SleeveId, scope.VehicleId, scope.AccountId),
             Priority: (int)Math.Min(int.MaxValue, last + PriorityStep),
-            Notes: $"Added from connection setup by {actor}.");
+            Notes: $"Added from connection setup by {actor}.")
+        {
+            ExternalAccountId = IsForOneAccount(capability) && ProviderConnectionAccounts.Of(connection).Where(static account => account.Enabled).ToArray() is [var only]
+                ? only.ExternalAccountId.Trim()
+                : null
+        };
     }
+
+    private static bool IsForOneAccount(ProviderCapabilityKind capability)
+        => capability is ProviderCapabilityKind.ReconciliationFeed || ProviderSafetyModes.IsAccountCapability(capability);
 
     private static string? RefusalFor(
         ProviderConnectionCapabilityRowDto row,
@@ -104,11 +119,11 @@ internal static class ProviderConnectionRouting
             return "This connection is not limited to one fund account, so other accounts would be reported as covered by it.";
         if (row.RequiresExplicitBinding && row.IsAccountCapability && connection.Scope?.AccountId is null)
             return "The policy requires a binding for one fund account, and this connection is not limited to one.";
-        if ((reconciles || row.IsAccountCapability) && ProviderConnectionAccounts.Of(connection).Count(static account => account.Enabled) > 1)
+        if (IsForOneAccount(capability) && ProviderConnectionAccounts.Of(connection).Count(static account => account.Enabled) > 1)
             return "This connection syncs more than one account, and a binding made here cannot say which one it is for.";
         if (configured.Any(binding => binding.Capability == capability
                 && string.Equals(binding.ConnectionId, connection.ConnectionId, StringComparison.OrdinalIgnoreCase)))
-            return "A binding for this capability is retained but turned off. Turn it back on instead of adding another.";
+            return "A binding for this capability is retained but turned off. Turn it back on, or remove it first.";
         // The host's default source is a synthesized binding that disappears as soon as any binding for
         // the capability is retained, so adding one here would silently replace that default.
         if (!configured.Any(binding => binding.Capability == capability) && effective.Any(binding => binding.Capability == capability))
@@ -137,7 +152,8 @@ internal static class ProviderConnectionRouting
             // Which one a request reaches depends on that request, so the others are named, not ranked.
             var others = effective.Where(binding => binding.Enabled && bound.Contains(binding.Capability.ToString())
                     && !string.Equals(binding.ConnectionId, connection.ConnectionId, StringComparison.OrdinalIgnoreCase)
-                    && visible.TryGetValue(binding.ConnectionId, out var other) && other.Enabled)
+                    && visible.TryGetValue(binding.ConnectionId, out var other) && other.Enabled
+                    && ProviderBindingAccounts.RefusalFor(binding, other) is null)
                 .Select(binding => visible[binding.ConnectionId].DisplayName)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .Order(StringComparer.OrdinalIgnoreCase)

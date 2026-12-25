@@ -350,8 +350,9 @@ connections under **Ownership administration** and select one; the button there 
   report other accounts as covered.
 - Account capabilities and the reconciliation feed are not offered while the connection syncs more than one
   account, because the binding cannot say which one it is for.
-- The binding records who added it. There is no screen to remove one yet; an administrator removes it from the
-  provider configuration.
+- The binding records who added it. A binding for account data also records which external account it is for. If
+  you turn on a second account later, the binding still means the first; if you turn the first one off, the
+  binding is skipped.
 - An account capability is offered only when the connection is limited to one fund account, unless the policy
   allows a wider binding.
 - A capability served by the host's default data source is not offered, because the binding would replace
@@ -360,7 +361,12 @@ connections under **Ownership administration** and select one; the button there 
   its linked fund accounts.
 - Routing does not change which connection the running host uses.
 
-Routing a connection needs credential, provider and configuration administration.
+To undo a binding, find it under **Current bindings**, select **Remove…**, read what will serve those requests
+instead, and confirm. In the desktop app, select the binding, read the same text below it, then select **Remove
+binding**. Removing the last binding for a capability lets the host's default data source serve it again, if there
+is one. Order bindings are listed but not removed here, because open orders may depend on them.
+
+Adding or removing a binding needs credential, provider and configuration administration.
 
 ## Certification and production readiness
 

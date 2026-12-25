@@ -94,6 +94,26 @@ public static class ProviderCredentialOwnershipEndpoints
             .WithDescription("Adds a routing binding for each named capability of one owned connection. Order capabilities are refused, and a new binding ranks after existing ones.")
             .Produces<ProviderConnectionCapabilityReportDto>(StatusCodes.Status200OK);
 
+        // Undoes one binding. The service refuses order bindings and any binding of another connection.
+        group.MapDelete("/{connectionId}/bindings/{bindingId}", (string connectionId, string bindingId, HttpContext context,
+            [FromServices] ProviderConnectionCapabilityService service) => ExecuteAsync(context, async (tenant, actor) =>
+            {
+                try
+                {
+                    return await service.UnbindForTenantAsync(connectionId, tenant, bindingId, actor, context.RequestAborted)
+                        .ConfigureAwait(false) is { } report
+                        ? Results.Json(report, jsonOptions)
+                        : ConnectionNotFound();
+                }
+                catch (InvalidOperationException exception)
+                {
+                    return Results.Conflict(new { code = "ConnectionBindingNotRemoved", error = exception.Message });
+                }
+            }))
+            .WithName("UnbindProviderConnectionCapability").RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+            .WithDescription("Removes one retained routing binding of one owned connection and returns its updated report. Order bindings are refused.")
+            .Produces<ProviderConnectionCapabilityReportDto>(StatusCodes.Status200OK);
+
         // Asks the institution, with this connection's own login, which accounts it reaches. It saves no
         // account. A POST because each call reaches the institution and is recorded as connection health.
         group.MapPost("/{connectionId}/accounts/discover", (string connectionId, HttpContext context,

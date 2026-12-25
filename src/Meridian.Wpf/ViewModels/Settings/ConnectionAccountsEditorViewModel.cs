@@ -18,6 +18,7 @@ namespace Meridian.Wpf.ViewModels.Settings;
 public sealed class ConnectionAccountsEditorViewModel : BindableBase
 {
     private readonly IWorkstationProviderOwnershipApiClient _client;
+    private readonly Func<CancellationToken, Task>? _savedChanged;
     // The connection picker keeps the rows it loaded, so a saved list is remembered until it loads again.
     private readonly Dictionary<string, ProviderConnectionAccountDto[]> _saved = new(StringComparer.OrdinalIgnoreCase);
     private ProviderConnectionDto? _connection;
@@ -27,8 +28,11 @@ public sealed class ConnectionAccountsEditorViewModel : BindableBase
     private string _status = "Select an owned connection.";
     private bool _busy;
 
-    public ConnectionAccountsEditorViewModel(IWorkstationProviderOwnershipApiClient client)
+    /// <param name="client">The shared provider ownership client.</param>
+    /// <param name="savedChanged">Called after a list is saved, for whatever on the page depends on it.</param>
+    public ConnectionAccountsEditorViewModel(IWorkstationProviderOwnershipApiClient client, Func<CancellationToken, Task>? savedChanged = null)
     {
+        _savedChanged = savedChanged;
         _client = client ?? throw new ArgumentNullException(nameof(client));
         AddCommand = new RelayCommand(Add, () => !IsBusy && _connection is not null && !string.IsNullOrWhiteSpace(NewAccountId));
         RemoveCommand = new RelayCommand<ConnectionAccountRow>(Remove, row => !IsBusy && row is { IsOwn: false });
@@ -126,6 +130,8 @@ public sealed class ConnectionAccountsEditorViewModel : BindableBase
                     return;
                 Load(retained);
                 StatusText = $"Saved. {retained.Count(account => account.Enabled)} of {retained.Length} account(s) can sync. Bindings and order routing did not change.";
+                if (_savedChanged is not null)
+                    await _savedChanged(operation.Token).ConfigureAwait(true);
             }
             else if (_operation == operation)
             {
