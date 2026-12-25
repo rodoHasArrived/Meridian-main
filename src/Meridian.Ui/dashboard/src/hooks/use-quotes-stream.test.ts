@@ -65,4 +65,39 @@ describe("useQuotesStream", () => {
     });
     expect(FakeEventSource.instances[0]!.closed).toBe(true);
   });
+
+  it("stops vouching for a frame after five seconds, even while heartbeats keep the stream healthy", () => {
+    const { result } = renderHook(() => useQuotesStream(["SPY"]));
+    const push = (timestamp: string) => act(() => {
+      FakeEventSource.instances[0]!.emit("quotes", JSON.stringify({ timestamp, count: 0, quotes: [] }));
+    });
+    const wait = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
+
+    push("1");
+    wait(4_000);
+    push("2");
+    wait(4_000);
+    expect(result.current.framesCurrent).toBe(true);
+
+    act(() => FakeEventSource.instances[0]!.emit("heartbeat", "{}"));
+    wait(1_000);
+    expect(result.current).toMatchObject({ healthy: true, framesCurrent: false });
+
+    push("3");
+    expect(result.current.framesCurrent).toBe(true);
+  });
+
+  it("does not take a replayed frame for a new one", () => {
+    const first = renderHook(() => useQuotesStream(["SPY"]));
+    act(() => FakeEventSource.instances[0]!.emit("quotes", JSON.stringify({ timestamp: "1", count: 0, quotes: [] })));
+    act(() => { vi.advanceTimersByTime(20_000); });
+
+    const late = renderHook(() => useQuotesStream(["SPY"]));
+    act(() => { vi.advanceTimersByTime(0); });
+
+    expect(FakeEventSource.instances).toHaveLength(1);
+    expect(late.result.current).toMatchObject({ healthy: true, framesCurrent: false, snapshot: { timestamp: "1" } });
+    late.unmount();
+    first.unmount();
+  });
 });

@@ -624,7 +624,7 @@ public sealed partial class JsonlReplayer
         return 0;
     }
 
-    private static async IAsyncEnumerable<ReplayRecord> ReadFileAsync(
+    private async IAsyncEnumerable<ReplayRecord> ReadFileAsync(
         string file,
         [EnumeratorCancellation] CancellationToken ct)
     {
@@ -633,13 +633,14 @@ public sealed partial class JsonlReplayer
         await gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            await using var fs = await JsonlArchiveFiles.OpenReadAsync(file, ct, FileShare.None)
-                .ConfigureAwait(false);
-            // Closed-capture lease: an active sink returns IOException instead of exposing a partial
-            // tail to the parser. No source lease survives sort preparation or a public replay yield.
-            var sourceFile = fs.Name;
-            var stream = CompressedJsonlStream.Decompress(fs, sourceFile);
-            using var reader = new StreamReader(stream);
+            // A partial tail never reaches the parser: an unknown writer is refused, and a file the live
+            // sink holds ends at its last complete line. No source lease survives sort preparation or a
+            // public replay yield.
+            var sealedLength = VerifiedPartitions?.Single(entry => string.Equals(
+                entry.RelativePath, Path.GetRelativePath(_path, file).Replace('\\', '/'), StringComparison.Ordinal)).SizeBytes;
+            await using var capture = await JsonlCapture.OpenAsync(file, ct, sealedLength).ConfigureAwait(false);
+            var sourceFile = capture.Name;
+            using var reader = new StreamReader(capture.Content);
             long lineNumber = 0;
             while (true)
             {

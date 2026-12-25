@@ -21,15 +21,27 @@
     <PackageReference Include="BenchmarkDotNet" />
     <PackageReference Include="BenchmarkDotNet.Diagnostics.Windows" Condition="$([MSBuild]::IsOSPlatform('Windows'))" />
 
-    <!-- Reference layer projects -->
-    <ProjectReference Include="..\..\src\Meridian\Meridian.csproj" />
+    <!-- Reference layer projects. The pipeline budget stages use only these four. -->
     <ProjectReference Include="..\..\src\Meridian.Application\Meridian.Application.csproj" />
     <ProjectReference Include="..\..\src\Meridian.Core\Meridian.Core.csproj" />
+    <ProjectReference Include="..\..\src\Meridian.Domain\Meridian.Domain.csproj" />
+    <ProjectReference Include="..\..\src\Meridian.Storage\Meridian.Storage.csproj" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(MeridianPipelineBudgetOnly)' != 'true'">
+    <ProjectReference Include="..\..\src\Meridian\Meridian.csproj" />
     <ProjectReference Include="..\..\src\Meridian.DataIntegration\Meridian.DataIntegration.csproj" />
     <ProjectReference Include="..\..\src\Meridian.Instruments\Meridian.Instruments.csproj" />
     <ProjectReference Include="..\..\src\Meridian.Strategies\Meridian.Strategies.csproj" />
-    <ProjectReference Include="..\..\src\Meridian.Domain\Meridian.Domain.csproj" />
-    <ProjectReference Include="..\..\src\Meridian.Storage\Meridian.Storage.csproj" />
+  </ItemGroup>
+
+  <!-- The CI pipeline budget lane (build/scripts/ci/benchmark-pipeline.py) measures one class, so it
+       sets MeridianPipelineBudgetOnly=true to skip the host, UI and strategy projects that only the
+       other benchmarks need. Every other build of this project compiles the full suite. Files are
+       removed by name, so a new helper that Program.cs calls stays in both builds. -->
+  <ItemGroup Condition="'$(MeridianPipelineBudgetOnly)' == 'true'">
+    <Compile Remove="*Benchmarks.cs;*Workload.cs;AuditChainVerificationProbe.cs" />
+    <Compile Include="PipelineBudgetBenchmarks.cs" />
   </ItemGroup>
 
 </Project>

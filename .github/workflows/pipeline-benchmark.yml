@@ -16,6 +16,9 @@ on:
       - 'tests/scripts/test_benchmark_pipeline.py'
       - 'src/Meridian.Application/Pipeline/**'
       - 'src/Meridian.Storage/Archival/**'
+      - 'src/Meridian.Storage/Sinks/**'
+      - 'src/Meridian.Storage/Policies/**'
+      - 'src/Meridian.Storage/StorageProfiles.cs'
       - 'src/Meridian.Core/Serialization/**'
       - 'src/Meridian.Contracts/**'
       - 'src/Meridian.Domain/**'
@@ -82,6 +85,14 @@ jobs:
         run: python -m pytest tests/scripts/test_benchmark_pipeline.py build/scripts/tests/test_validate_budget.py -q
       - name: Measure fixed pipeline stages and enforce existing budgets
         run: python build/scripts/ci/benchmark-pipeline.py
+      - name: Measure the durable pipeline and enforce its flush and file-growth limits
+        # The previous step built this assembly. Limits are ratios and counts, so a slower runner
+        # disk does not fail them; see benchmarks/Meridian.Benchmarks/DurablePipelineProbe.cs.
+        env:
+          DOTNET_gcServer: '1'
+        run: >-
+          dotnet benchmarks/Meridian.Benchmarks/bin/Release/net10.0/Meridian.Benchmarks.dll
+          --durable-pipeline --output artifacts/pipeline-benchmark/durable-pipeline.json
       - name: Retain commit-bound measurements and verdict, including failures
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
