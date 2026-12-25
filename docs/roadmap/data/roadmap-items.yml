@@ -894,6 +894,7 @@ items:
     - 4014
     - 4112
     - 4434
+    - 4443
     status_detail: docs/roadmap/snapshots/status-prose-2026-11-14/W8-WPF-PARITY-001.md
     exit_criteria:
       - The WPF lane is documented as active and co-equal with the browser workstation across the design charter, product README, CLAUDE.md, and desktop policy.
@@ -925,7 +926,9 @@ items:
         path: tests/Meridian.Tests/Ui/WorkstationKpiDefinitionsTests.cs
       - type: test
         path: tests/Meridian.Ui.Tests/Services/LoanObligationAgendaPresentationTests.cs
-    last_reviewed: 2026-12-23
+      - type: test
+        path: tests/Meridian.Wpf.Tests/Features/Reporting/ReportingGovernanceWorkbenchViewModelTests.cs
+    last_reviewed: 2026-12-24
 
   - id: W8-UX-CONSOL-001
     title: Browser workstation screen consolidation
@@ -1803,6 +1806,7 @@ items:
     decision_ids: []
     pr_references:
     - 3041
+    - 4711
     status_detail: docs/roadmap/snapshots/status-prose-2026-11-14/W10-PROV-001.md
     exit_criteria:
       - Any amount an operator sees can open its provenance from the surface it appears on, through one shared component rather than a per-screen variant.
@@ -1883,7 +1887,7 @@ items:
         path: tests/Meridian.Tests/Ui/TrialBalanceAmountProvenanceTests.cs
       - type: source
         path: src/Meridian.Wpf/Services/LedgerReportsApiClient.cs
-    last_reviewed: 2026-11-30
+    last_reviewed: 2026-12-24
   - id: W10-RECON-002
     title: Break clustering and bulk-resolution activation
     wave: W10
@@ -1938,6 +1942,10 @@ items:
     pr_references:
     - 3786
     - 3800
+    - 4717
+    - 4723
+    - 4758
+    - 4783
     status_detail: docs/roadmap/snapshots/status-prose-2026-11-14/W10-JRNL-001.md
     exit_criteria:
       - Recurring schedules, their posting history, the template versions occurrences materialize from, and the period-lock state they honor all survive a restart, and the runner fails closed when any of that durable state is unavailable rather than treating a locked period as open.
@@ -2033,7 +2041,15 @@ items:
         path: tests/Meridian.Wpf.Tests/ViewModels/RecurringJournalQueueViewModelTests.cs
       - type: test
         path: tests/Meridian.Wpf.Tests/Services/WorkstationRecurringJournalQueueClientTests.cs
-    last_reviewed: 2026-12-11
+      - type: test
+        path: tests/Meridian.Tests/FinancialOperations/RecurringJournalStoreTests.Stop.cs
+      - type: test
+        path: tests/Meridian.Tests/Ui/RecurringJournalCalculationTests.FundFees.cs
+      - type: test
+        path: tests/Meridian.Tests/Ui/RecurringJournalCalculationTests.PerformanceFeeFlows.cs
+      - type: test
+        path: tests/Meridian.Tests/Ui/RecurringJournalCalculationTests.PerformanceFeeCorrections.cs
+    last_reviewed: 2026-12-24
 
   - id: W10-TAX-001
     title: Tax character, wash-sale, and lot-relief operator surface
@@ -2113,6 +2129,7 @@ items:
     decision_ids: []
     pr_references:
     - 3108
+    - 4382
     status_detail: docs/roadmap/snapshots/status-prose-2026-11-14/W10-SEAM-001.md
     exit_criteria:
       - One close-readiness projection is the shared source both workstation lanes consume rather than each lane deriving its own, and the caller or an explicit operator selection establishes the complete close scope - fund profile, ledger book, fund account, entity, and period - rather than the projection inferring any dimension from whichever workflow it happened to select; every contribution answers for that declared scope, and a dimension that is missing, ambiguous, or mismatched blocks the projection rather than being merged into it.
@@ -2157,7 +2174,9 @@ items:
         path: tests/Meridian.Tests/FinancialOperations/PrivateCapital/PrivateCapitalCloseCockpitServiceTests.EvidenceScope.cs
       - type: document
         path: docs/testing/evidence/w10-seam-reviewed-20261007/README.md
-    last_reviewed: 2026-10-28
+      - type: test
+        path: tests/Meridian.Tests/FinancialOperations/OperationsContinuity/FinancialOperationsCommandCenterReadService.SourceCoverageTests.cs
+    last_reviewed: 2026-12-24
 
   - id: W10-RECON-003
     title: Unified tolerance model and what-if replay workbench
@@ -2302,7 +2321,9 @@ items:
     status_note: Retained consolidation slices are bounded implementation; exact versioned policy, participating entities and acceptance requirements remain in the linked detail.
     decision_ids:
       - DEC-CONSOL-MAJORITY-001
-    pr_references: []
+    pr_references:
+      - 4684
+      - 4727
     status_detail: docs/roadmap/snapshots/status-prose-2026-11-14/W10-CONSOL-001.md
     exit_criteria:
       - Consolidated views no longer double-count intercompany balances and state whether they are presenting gross or eliminated figures, and an eliminated figure reflects only approved and posted eliminations, with a proposed draft visible solely as a labeled preview.
@@ -2360,7 +2381,9 @@ items:
         path: src/Meridian.FinancialOperations/Intercompany/IntercompanyObligationMonitorService.cs
       - type: test
         path: tests/Meridian.Tests/Integration/IntercompanyAgreementStorePostgresTests.StructuredTerms.cs
-    last_reviewed: 2026-11-25
+      - type: test
+        path: tests/Meridian.Tests/FinancialOperations/Consolidation/ConsolidationArrangementMatchingTests.cs
+    last_reviewed: 2026-12-24
 
   - id: W10-LOT-002
     title: Security-identified open-lot convergence
@@ -2640,6 +2663,7 @@ items:
     - 3950
     - 3953
     - 4022
+    - 4754
     status_detail: docs/roadmap/snapshots/status-prose-2026-11-14/W10-BOND-001.md
     exit_criteria:
       - Bond analytics, migration preview, cutover, keyset ladders and contractual cash-flow projection have browser and WPF consumers over shared contracts, with displayed amounts never resubmitted and every blocker surfaced as a refusal rather than a silent fallback.
@@ -2660,7 +2684,9 @@ items:
         path: docs/engineering/plans/bond-capability-expansion.md
       - type: reference
         path: docs/testing/evidence/next-work-20261029/README.md
-    last_reviewed: 2026-12-11
+      - type: test
+        path: tests/Meridian.Tests/Ui/ExerciseNoticeWorkflowEndpointTests.cs
+    last_reviewed: 2026-12-24
   - id: W11-PASSPORT-001
     title: Number Passport contract across amount surfaces
     wave: W11
@@ -4131,10 +4157,11 @@ items:
     health: green
     priority: medium
     evidence_posture: partial
-    status_note: "Implemented under DEC-IC-FLOAT-002 (rule intercompany-accrual-v4): declared floors and caps in both workstations' term editors, the bounded rate in the accrual kernel and its evidence guard. Synthetic evidence only; hosted lanes and a Windows WPF run are not yet recorded."
+    status_note: "Implemented under DEC-IC-FLOAT-002 (rule intercompany-accrual-v4): declared floors and caps in both workstations' term editors, the bounded rate in the accrual kernel and its evidence guard. Synthetic evidence only; hosted lanes and the Windows WPF lane passed on PR 4727."
     decision_ids:
       - DEC-IC-FLOAT-002
-    pr_references: []
+    pr_references:
+      - 4727
     exit_criteria:
       - A floating loan may declare an index floor and an index cap as exact annual fractions between -1 and 1 with the floor no higher than the cap; a fixed-rate loan cannot declare either, and retained revisions without them keep their exact review hashes.
       - Each period's approved fixing is held inside the declared bounds before the declared spread is added; the pin retains the published fixing and the bounds applied, and the evidence guard refuses a slice whose rate differs from that formula.
@@ -4180,10 +4207,11 @@ items:
     health: green
     priority: high
     evidence_posture: partial
-    status_note: "Implemented under DEC-IC-SETTLE-001 and ADR-039: maker-checker settlement instructions, draft-only journals, opt-in netting runs and a settled-awaiting-confirmation close finding. Netting permissions and runs are API-only. Synthetic evidence; hosted lanes and a Windows WPF run are not yet recorded."
+    status_note: "Implemented under DEC-IC-SETTLE-001 and ADR-039: maker-checker settlement instructions, draft-only journals, opt-in netting runs and a settled-awaiting-confirmation close finding. Netting permissions and runs are API-only. Synthetic evidence; hosted lanes and the Windows WPF lane passed on PR 4727."
     decision_ids:
       - DEC-IC-SETTLE-001
-    pr_references: []
+    pr_references:
+      - 4727
     exit_criteria:
       - A settlement instruction pins the latest confirmed balance confirmation of its pair (version, balance digest and each side's confirmed balance), is refused when balances moved or the currency differs from the agreement currency, and active instructions on one confirmation never exceed the confirmed amount.
       - One operator proposes and another approves; reject and cancel need a reason; an identical retry returns the retained step; final approval re-reads the balances.
@@ -4249,7 +4277,8 @@ items:
     status_note: "Stages 1 and 2 of the adoption plan implemented under DEC-ENTITY-MASTER-001: LEI-only counterparty links, concentration by ultimate parent, audited entity links, merger proposals and a divergence report. Stage 3 workstation screens remain. Synthetic evidence only."
     decision_ids:
       - DEC-ENTITY-MASTER-001
-    pr_references: []
+    pr_references:
+      - 4727
     exit_criteria:
       - Each OTC master agreement written after the change carries an entity-master link when it has a valid LEI; no name ever selects an entity, and links are recorded lazily on the next write.
       - Counterparty concentration groups credit exposure by the counterparty's ultimate parent on the valuation date, with unlinked and incomplete exposure reported separately.
@@ -4438,6 +4467,8 @@ items:
     - 3893
     - 3930
     - 4009
+    - 4612
+    - 4636
     exit_criteria:
       - Every financial figure states its trust, scope and freshness once, with the same formatting across workspaces.
       - Scope survives navigation between linked records, and exceptions are listed once with a path to closure.
@@ -4452,7 +4483,11 @@ items:
         path: docs/engineering/plans/web-workstation-ux-review-plan-2026-11.md
       - type: reference
         path: docs/engineering/plans/wpf-web-ui-alignment-plan.md
-    last_reviewed: 2026-12-11
+      - type: test
+        path: src/Meridian.Ui/dashboard/src/screens/accounting-screen.external-gl-panel.test.tsx
+      - type: test
+        path: src/Meridian.Ui/dashboard/src/lib/kpi-registry.test.ts
+    last_reviewed: 2026-12-24
   - id: W10-STRESS-001
     title: Bounded portfolio rate and credit stress with comparable retained evidence
     wave: W10
@@ -4526,6 +4561,7 @@ items:
       - 4563
       - 4593
       - 4600
+      - 4715
     exit_criteria:
       - Inputs are limited to posted positions, Security Master terms and declared liability profiles;
         no behavioural, macroeconomic or stochastic forecast inputs are accepted.
@@ -4634,6 +4670,10 @@ items:
       - 4592
       - 4606
       - 4608
+      - 4703
+      - 4719
+      - 4739
+      - 4782
     exit_criteria:
       - Arrangements are built only from declared templates; terms outside a template's supported set
         are refused with a capability assessment that names them.
@@ -4668,7 +4708,11 @@ items:
         path: tests/Meridian.Contracts.UnitTests/FinancialArrangementRevisionTests.cs
       - type: test
         path: tests/Meridian.Contracts.UnitTests/FinancialArrangementDelayedDrawTests.cs
-    last_reviewed: 2026-12-23
+      - type: test
+        path: tests/Meridian.Contracts.UnitTests/FinancialArrangementBreakEvenTests.cs
+      - type: test
+        path: tests/Meridian.Tests/FixedIncome/ArrangementFinancialsTests.cs
+    last_reviewed: 2026-12-24
 
   - id: W1-DATA-OBS-001
     title: Provider historical observation integrity and source agreement
@@ -4736,6 +4780,8 @@ items:
     - 4049
     - 4396
     - 4474
+    - 4695
+    - 4734
     exit_criteria:
       - Retention never removes market data that a preservation hold, a retained backtest or a sealed research working set depends on, and the operator can see why data is kept.
       - Applying retention reports what it removed and what it kept, and a dry run changes nothing.
@@ -4757,7 +4803,9 @@ items:
         path: tests/Meridian.Backtesting.Tests/ResearchWorkingSetReplayTests.cs
       - type: test
         path: tests/Meridian.Tests/Storage/Lifecycle/OrphanCleanupDispositionTests.cs
-    last_reviewed: 2026-12-23
+      - type: test
+        path: tests/Meridian.Tests/Strategies/StrategyRunDatasetIdentityTests.cs
+    last_reviewed: 2026-12-24
 
   - id: W1-DATA-SYNTH-001
     title: Synthetic financial worlds with an independent oracle and fault-detection coverage
@@ -4855,6 +4903,7 @@ items:
     - 4042
     - 4349
     - 4578
+    - 4661
     exit_criteria:
       - Every supported file format is declared with a versioned contract, and unsupported files are refused with a reason rather than partly imported.
       - Imports land as reviewable drafts or staged revisions with retained receipts, and repeats, revisions and conflicts across overlapping deliveries are reported.
@@ -4951,6 +5000,7 @@ items:
     - 4093
     - 4506
     - 4572
+    - 4670
     exit_criteria:
       - A figure a broker or bank does not report is shown as unreported, never as zero.
       - Each connection declares what it is set up to do, and read-only connections never receive orders.
@@ -4977,7 +5027,7 @@ items:
         path: tests/Meridian.Tests/Ui/BrokerFinancingCapacityTests.cs
       - type: test
         path: tests/Meridian.Tests/Ui/BrokerAccountStateChangesTests.cs
-    last_reviewed: 2026-12-23
+    last_reviewed: 2026-12-24
 
   - id: W13-INTEROP-001
     title: External backtest engine interop and cross-engine reconciliation (LEAN and NautilusTrader)
@@ -4998,6 +5048,7 @@ items:
     - 4075
     - 4427
     - 4432
+    - 4753
     exit_criteria:
       - The same strategy and data run in Meridian and each supported external engine produce results that reconcile within declared tolerances, and each difference is named.
       - External engines run isolated from the host, and a run manifest records engine version, data and settings.
@@ -5019,4 +5070,6 @@ items:
         path: tests/Meridian.Backtesting.Tests/Interop/BrokerScheduleBacktestTests.cs
       - type: test
         path: tests/Meridian.QuantScript.Tests/Indicators/LeanIndicatorParityTests.cs
-    last_reviewed: 2026-12-23
+      - type: test
+        path: tests/Meridian.Tests/Platform/Scheduling/ExchangeHoursCheckTests.cs
+    last_reviewed: 2026-12-24
