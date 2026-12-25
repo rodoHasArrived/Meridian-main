@@ -1,3 +1,4 @@
+using Meridian.Contracts.Text;
 using Meridian.Contracts.Workstation;
 
 namespace Meridian.Backtesting.HoldingsRisk;
@@ -53,7 +54,6 @@ public sealed class HoldingsScenarioRecordService(HoldingsScenarioService scenar
             ? $"Give the {what} a name of at most {HoldingsScenarioService.MaximumNameLength} characters."
             : note?.Trim().Length > MaximumNoteLength ? $"The note must be at most {MaximumNoteLength} characters." : null;
 
-    internal static string? NoteOrNull(string? note) => string.IsNullOrWhiteSpace(note) ? null : note.Trim();
 
     /// <summary>Refuses to compare simulated holdings with reported ones.</summary>
     internal static void RequireSameSource(string kept, string today)
@@ -77,7 +77,7 @@ public sealed class HoldingsScenarioRecordService(HoldingsScenarioService scenar
         if (result.Status == HoldingsScenarioTokens.StatusUnavailable)
             throw new HoldingsScenarioConflictException($"There is no result to keep. {result.Summary}");
 
-        var record = new HoldingsScenarioRecordDto(Guid.NewGuid().ToString("N"), request.Name.Trim(), NoteOrNull(request.Note), _clock.GetUtcNow(), keptBy, scope.Source, result, string.Empty);
+        var record = new HoldingsScenarioRecordDto(Guid.NewGuid().ToString("N"), request.Name.Trim(), TextPrimitives.NormalizeOptional(request.Note), _clock.GetUtcNow(), keptBy, scope.Source, result, string.Empty);
         return record with { ContentDigest = await _files.SaveAsync(new HoldingsScenarioRecordContent(scope.FundAccountId, record, baseline), ct).ConfigureAwait(false) };
     }
 

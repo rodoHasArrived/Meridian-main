@@ -1,3 +1,4 @@
+using Meridian.Contracts.Text;
 using Meridian.Contracts.Workstation;
 
 namespace Meridian.Backtesting.HoldingsRisk;
@@ -56,7 +57,7 @@ public sealed class HoldingsReplayRecordService(HoldingsPeriodReplayService repl
         if (closes > MaximumCloses)
             throw new HoldingsScenarioConflictException($"This replay uses {closes:N0} closes and at most {MaximumCloses:N0} can be kept. Choose a shorter period.");
 
-        var record = new HoldingsReplayRecordDto(Guid.NewGuid().ToString("N"), request.Name.Trim(), HoldingsScenarioRecordService.NoteOrNull(request.Note), _clock.GetUtcNow(), keptBy, scope.Source, result, string.Empty);
+        var record = new HoldingsReplayRecordDto(Guid.NewGuid().ToString("N"), request.Name.Trim(), TextPrimitives.NormalizeOptional(request.Note), _clock.GetUtcNow(), keptBy, scope.Source, result, string.Empty);
         return record with { ContentDigest = await _files.SaveAsync(new HoldingsReplayRecordContent(scope.FundAccountId, record, baseline), ct).ConfigureAwait(false) };
     }
 
