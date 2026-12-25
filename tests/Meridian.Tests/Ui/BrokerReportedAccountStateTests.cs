@@ -240,7 +240,8 @@ public sealed class BrokerReportedAccountStateTests
             new TreasuryMarginPositionDto("USD", true, 12_500m, 2, 0, Synced.AddHours(-3), Synced.AddHours(-1)),
             new TreasuryMarginPositionDto("EUR", false, 7_000m, 1, 0, Synced.AddHours(-2), Synced.AddHours(-2)));
         result.Highlights.Should().Equal(
-            "Margin debit reported in other currencies (7,000.00 EUR) is shown separately and is not converted into USD.");
+            "Margin debit reported in other currencies (7,000.00 EUR) is shown separately and is not converted into USD.",
+            "Reported cash is already net of the margin debit for 2 brokerage account(s); taking the debit off cash again would count the loan twice.");
     }
 
     [Fact]
@@ -295,6 +296,7 @@ public sealed class BrokerReportedAccountStateTests
         position.ReportedMarginDebit.Should().Be(500m);
         (position.AccountCount, position.AccountsWithoutObservation).Should().Be((2, 1));
         result.Highlights.Should().Equal(
+            "Reported cash is already net of the margin debit for 1 brokerage account(s); taking the debit off cash again would count the loan twice.",
             "1 brokerage account's margin debit is unknown (no broker report, or figures that cannot show a loan) and is not counted as zero.");
     }
 
@@ -310,6 +312,7 @@ public sealed class BrokerReportedAccountStateTests
     [Theory]
     [InlineData(AccountTypeDto.Brokerage, true)]
     [InlineData(AccountTypeDto.PrimeBroker, true)]
+    [InlineData(AccountTypeDto.Margin, true)]
     [InlineData(AccountTypeDto.Bank, false)]
     [InlineData(AccountTypeDto.Custody, false)]
     public void Margin_OnlyBrokerageAccountsCanCarryIt(AccountTypeDto type, bool expected)

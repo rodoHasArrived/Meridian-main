@@ -24,6 +24,17 @@ public sealed class EquityOrderSessionPolicyTests
     [InlineData("2026-11-26T15:00:00Z", OrderSessionIntent.QueueNextSession, OrderType.Limit, "warning")]
     [InlineData("2026-11-10T12:00:00Z", OrderSessionIntent.ExtendedHours, OrderType.Limit, "passed")]
     [InlineData("2026-11-10T12:00:00Z", OrderSessionIntent.ExtendedHours, OrderType.Market, "blocked")]
+    // Overnight trading takes the extended-hours intent and nothing else.
+    [InlineData("2026-12-08T03:00:00Z", OrderSessionIntent.ExtendedHours, OrderType.Limit, "passed")]
+    [InlineData("2026-12-08T03:00:00Z", OrderSessionIntent.ExtendedHours, OrderType.Market, "blocked")]
+    [InlineData("2026-12-08T03:00:00Z", OrderSessionIntent.RegularOnly, OrderType.Limit, "blocked")]
+    [InlineData("2026-12-08T03:00:00Z", OrderSessionIntent.QueueNextSession, OrderType.Limit, "warning")]
+    [InlineData("2026-12-08T01:30:00Z", OrderSessionIntent.ExtendedHours, OrderType.Limit, "blocked")]
+    [InlineData("2026-12-25T03:00:00Z", OrderSessionIntent.ExtendedHours, OrderType.Limit, "blocked")]
+    // Late session after the December 24 early close.
+    [InlineData("2026-12-24T19:00:00Z", OrderSessionIntent.ExtendedHours, OrderType.Limit, "passed")]
+    [InlineData("2026-12-24T19:00:00Z", OrderSessionIntent.RegularOnly, OrderType.Limit, "blocked")]
+    [InlineData("2026-12-24T22:00:00Z", OrderSessionIntent.ExtendedHours, OrderType.Limit, "blocked")]
     public async Task SessionIntent_RespectsCalendarHalfDaysHolidaysAndOrderEligibility(string at,
         OrderSessionIntent intent, OrderType type, string expected)
     {
@@ -39,6 +50,54 @@ public sealed class EquityOrderSessionPolicyTests
             TimeInForce = TimeInForce.Day
         });
         check.Status.Should().Be(expected);
+    }
+
+    [Theory]
+    // 13:30 New York on the December 24 early close: only a broker that declares the session gets the order.
+    [InlineData("2026-12-24T18:30:00Z", false, false)]
+    [InlineData("2026-12-24T18:30:00Z", true, true)]
+    // A full day is unchanged, at 13:30 and in ordinary after-hours.
+    [InlineData("2026-12-23T18:30:00Z", false, true)]
+    [InlineData("2026-12-23T21:30:00Z", false, true)]
+    public async Task EarlyCloseLateSession_PreviewAndSubmissionFollowTheBrokerDeclaration(
+        string at, bool declaresLateSession, bool allowed)
+    {
+        var now = DateTimeOffset.Parse(at);
+        var clock = new Clock(now);
+        var sessions = new EquityOrderSessionPolicy(KnownEquity(), clock);
+        var prices = Substitute.For<IOrderMarketReferenceSource>();
+        prices.GetReference("SPY", OrderSide.Buy).Returns(new OrderMarketReference(100m, now, "synthetic quote"));
+        var gateway = Substitute.For<IBrokerageGateway>();
+        gateway.GatewayId.Returns("session-test");
+        gateway.BrokerDisplayName.Returns("Session Test Broker");
+        gateway.BrokerageCapabilities.Returns(BrokerageCapabilities.UsEquity(extendedHours: true) with
+        {
+            SupportsEarlyCloseLateSession = declaresLateSession
+        });
+        gateway.StreamExecutionReportsAsync(Arg.Any<CancellationToken>()).Returns(AsyncEnumerable.Empty<ExecutionReport>());
+        var risk = new CompositeRiskValidator([], NullLogger<CompositeRiskValidator>.Instance);
+        await using var oms = new OrderManagementSystem(gateway, NullLogger<OrderManagementSystem>.Instance,
+            riskValidator: risk, sessionPolicy: sessions);
+        await oms.StartAsync();
+        var preview = new OrderPreviewService(gateway, oms, risk, prices, NullLogger<OrderPreviewService>.Instance,
+            sessions: sessions, clock: clock, coverage: sessions);
+        var request = new OrderRequest
+        {
+            Symbol = "SPY",
+            Side = OrderSide.Buy,
+            Type = OrderType.Limit,
+            Quantity = 1m,
+            LimitPrice = 100m,
+            SessionIntent = OrderSessionIntent.ExtendedHours,
+            TimeInForce = TimeInForce.Day
+        };
+        const string reason = "The market closed early today, and it is not confirmed that Session Test Broker trades from 1:00 PM to 5:00 PM ET on early-close days. Queue the order for the next session, or resubmit it then.";
+
+        var checks = (await preview.PreviewAsync(request)).Checks;
+        var submitted = await oms.PlaceOrderAsync(request);
+
+        checks.Any(check => check.Status == "blocked" && check.Message == reason).Should().Be(!allowed);
+        (submitted.ErrorMessage == reason).Should().Be(!allowed, submitted.ErrorMessage);
     }
 
     [Fact]

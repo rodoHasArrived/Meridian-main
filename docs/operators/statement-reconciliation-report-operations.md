@@ -130,6 +130,11 @@ name another profile. List what exists, with versions and thresholds, under
 `GET /api/reconciliation/tolerance-profiles` (statement-run readers may call it). A run or fetch
 schedule that names an unknown profile is refused when the schedule is saved.
 
+**Create.** One person with `ModifyConfig` can create a new profile with any limits, however wide, and
+statement runs and fetch schedules can name it straight away. No second person approves it; only
+loosening an existing profile needs that. The reason and author are kept in the audit trail, so review
+new profiles there.
+
 **Change.** Changing a profile needs `ModifyConfig`. It never edits a version; it adds one:
 
 1. Open the profile in **Settings → Operations** and select **Preview impact** (or call
@@ -139,17 +144,90 @@ schedule that names an unknown profile is refused when the schedule is saved.
 2. Give a reason. It is retained with the version.
 3. If any threshold widens what matches, confirm the loosening. Without that confirmation the save
    is refused with `loosening_not_acknowledged`. A looser profile can turn differences that are
-   breaks today into matches on later runs. Meridian requires only the confirmation and the
-   reason; it does not enforce a second reviewer, so agree a loosening with a reviewer before saving.
-4. Save. The next statement run uses the new version without a restart. Runs already retained keep
-   their recorded version; rerun a statement deliberately if the new thresholds should apply to it.
+   breaks today into matches on later runs.
+4. Save. A change that only narrows what matches becomes the next version at once. It keeps the
+   effective date of the version it narrows, so statement periods before that date stay on the version
+   already in force for them. A confirmed
+   loosening does not: it waits as a **pending** revision and changes no run until someone else
+   approves it (`POST /api/reconciliation/tolerance-profiles/{profileId}/pending/approve`). Its maker
+   cannot approve it (`self_approval`), and only one loosening can wait at a time
+   (`pending_revision_exists`). Withdraw it with `.../pending/withdraw` and a reason. When a later
+   version is approved but not yet in force, the pending loosening also lists its change from the
+   version in force today (`inForceVersion`, `changesFromInForce`), so the approver sees what today's
+   limits would become if they approve it from today.
+5. The approver chooses an **effective date**: the first statement period end the new version applies
+   to. Left blank, it is the later of the approval date and the date the current version starts
+   (`defaultEffectiveFrom`), so approving a second change never brings an earlier, future-dated
+   loosening forward. An earlier date must be confirmed (`acknowledgeEarlierPeriods`). Without that the
+   approval is refused with `effective_date_in_past` when it reaches periods that have already ended, or
+   `effective_date_before_current_version` when it only starts before the current version does. Before
+   confirming, read the changes shown for that date: they compare the proposal with the version in force
+   on it and every later version it replaces (`inForcePeriods`). The refusal message lists the same
+   changes, and the audit trail records the confirmation. The next statement run for a period on or after that date uses the new version without a
+   restart. Runs already retained keep their recorded version; rerun a statement deliberately if the
+   new thresholds should apply to it.
 
-If a save returns `stale_version`, someone else added a version first: reload and preview again.
+If a save returns `stale_version`, someone else added a version first: reload and preview again. If an
+approval or withdrawal returns `stale_pending_revision`, reload first. If a different proposal is now
+waiting, review its thresholds before deciding; your earlier decision was not applied. If the profile
+changed after the loosening was proposed, withdraw it and propose it again against the current version.
+
+**Profile-wide settings.** Two settings sit beside the rules:
+
+- **Candidate window** (`candidateDateWindowDays`, default 2): business days either side of a trade date
+  within which an unmatched transaction pair is still offered to an operator as a candidate. Widening
+  it is a loosening.
+- **Limit on differences accepted inside tolerance** (`absorbedVarianceCap`, default none): the most one
+  run may accept inside tolerance in total, summed over the absolute money differences of its
+  within-tolerance matches. Each run's detail shows that total, how many matches made it up and the
+  largest one. A run above the limit raises one `TOLERANCE_AGGREGATE_EXCEEDED` break that cites every
+  absorbed match; the matches stay matched and nothing posts. Raising or removing the limit is a
+  loosening. Totals are kept per currency: a match with no FX rate to the base currency stays in its own
+  currency and is never added to the base-currency total. When a limit is set and some differences cannot
+  be converted, the run raises `TOLERANCE_AGGREGATE_NOT_COMPARABLE` instead, because the limit could not
+  be checked. Load the missing rate and rerun, or review the cited matches.
+
+**Position value.** A position rule can allow a value difference as a fixed amount, as basis points of
+Meridian's value (`basisPointMarketValueTolerance`), or both; the larger applies. For example, `1` and
+`10` allow the larger of 1.00 and 0.10%. Price is compared too. With basis points set, a stated price may differ
+by the same basis points, or by the price tolerance if that is larger. The fixed amount never widens a stated
+price, so on a small position a price difference can still be a break when the value difference is allowed.
+Prices worked out from value and quantity on both sides are not checked again. Without basis points, a price
+tolerance of zero still rejects any value difference, because the implied price differs as well. The built-in profile allows no value difference.
+Adding or raising the basis points is a loosening.
+
+Check two things before approving basis points on a rule that had none:
+
+- **It also switches on the whole fixed amount.** Without basis points, a price tolerance of zero stops the
+  fixed amount from allowing anything. Once they are set, even at 0.01, prices worked out on both sides are no
+  longer checked, so a rule with a fixed amount of `1000` starts allowing differences up to 1000. The proposed
+  change shows only the basis points (none to 0.01), so read the rule's fixed amount as well.
+- **A price beside a stated market value is not checked.** When the statement file has its own market value
+  column, its price may be per 100 face, so Meridian works the price out from value and quantity instead.
+
+The setting has no effect on a position for which
+Meridian holds no market value; those still match on quantity alone.
+
+**Which currency limits are in.** Broker and custodian runs compare in US dollars, so their rule amounts
+and the run limit are US dollar amounts. A bank-statement run compares in the account's own currency, so
+a cash rule of 100 on a yen account allows 100 yen. The run limit is different: it stays in the base
+currency of the ledger book the statement belongs to. When the account is in another currency, the run
+converts its total at the reconciliation rate for the period end and states that rate on the break. With
+no dated rate, or no known base currency, it raises `TOLERANCE_AGGREGATE_NOT_COMPARABLE` for review.
+
+**Business days.** Settlement windows of a day or more and the candidate window count business days
+(weekends excluded), so a Friday settlement booked on Monday is one day apart. This applies to every
+profile, existing ones included, without a new version or an approval: an existing profile with a
+one-day settlement window now matches a Friday settlement booked on Monday, which it used to break.
+A bank run checks connected bank-feed payments over the same window. Statement runs use the
+weekends-only calendar, not the holiday file, so a later holiday edit cannot change how a retained run
+replays. Runs recorded before this change (matcher revision v6 and earlier) keep calendar-day windows
+when they are verified or replayed.
 
 **What a profile does not change.** Once a row is a break, its severity and whether it becomes a
 queue case come from fixed materiality thresholds, not from the profile; see
 [Statement break severity](../reference/reconciliation-break-taxonomy.md#statement-break-severity).
-Profiles compare amounts in the row's own currency.
+Severity thresholds compare amounts in the row's own currency.
 
 **Upgrading from `reconciliation/tolerance-profiles.json`.** Hosts that used the older hand-edited
 file import it once, at the versions it declared, into `reconciliation/tolerance-profile-store.json`
@@ -187,7 +265,7 @@ flowchart LR
 | [Recover](#recover-a-retained-bank-statement) | **Load bank statement history**; `GET /api/workstation/data/uploads/bank-statements/{accountId}/publications` and its `/{runId}/retry` route | A retry against the retained plan, file bytes and mapping, after rechecking account ownership and binding | A newer mapping or a fresh provider read |
 | [Compare](#reconcile-bank-activity-to-the-ledger) | **Accounting → Reconciliation** statement run | Matches to posted activity in the exact account, currency, book and period, and the breaks that remain | Missing ledger entries. The bank feed never adds cash to a journal |
 | [Classify](#review-a-proposed-bank-category) | Case detail, **Bank activity at reconciliation** | A suggested category, its rule and an explanation | A booking, approval or resolution |
-| [Suggest a journal](#review-a-missing-bank-fee-or-interest-entry) | Case detail, **Suggested bank journal** | A balanced two-line proposal for a verified, uniquely identified fee or interest movement. **Save linked draft** records it as a draft journal linked to the case | A posting or a cleared case. Submission, approval and posting stay in the journal workflow |
+| [Suggest a journal](#review-a-missing-bank-fee-or-interest-entry) | Case detail, **Suggested bank journal** | A balanced two-line proposal for a verified, uniquely identified fee, interest or [transfer](#record-a-transfer-between-two-of-the-funds-accounts) movement. **Save linked draft** records it as a draft journal linked to the case | A posting or a cleared case. Submission, approval and posting stay in the journal workflow |
 | [Resume](#resume-a-bank-comparison-after-a-correction) | **Resume statement report** | A new comparison against the same receipt when evidence changed, or reuse of the existing run | Closure of casework from earlier comparisons |
 
 Bank statement import, history and retry require `AdminMaintenance` or `ManageDirectLending`.
@@ -365,8 +443,44 @@ submission. If the bank terms are wrong, reject the draft.
 Submit, approve and post the draft in **Journal Entries**. The case stays open
 and cannot be resolved until the journal is posted or rejected. After posting,
 resume the statement report. The new comparison can match the entry by its bank
-transaction ID. Transfers, dividends, deposits and payments still need manual
+transaction ID. Dividends, deposits and payments still need manual
 review. The Windows workstation shows the proposal but cannot save it.
+
+### Record a transfer between two of the fund's accounts
+
+A transfer that is missing from the ledger opens a case on each account: cash
+out of one and into the other. One journal corrects both. Open either case to
+see a **Suggested bank journal** that names the other account and its bank
+transaction ID.
+
+The proposal appears only when both sides are certain:
+
+- Each account's statement has been reconciled, and its bank feed confirms the
+  movement by transaction ID.
+- Both banks describe the movement as a transfer.
+- The amounts are equal and opposite, in the book currency, and booked on the
+  same day.
+- Exactly one open movement in the fund's other accounts fits.
+- Both accounts belong to the same legal entity, ledger book and period.
+
+Otherwise the case states what is missing. If the other account has no open case,
+reconcile its statement, or check whether the ledger already holds that side on its
+own. If the banks booked the transfer on different days,
+cash was in transit between them, so record each side on its own date. If the
+accounts belong to different legal entities, record an intercompany transfer.
+
+Check both accounts against their statements, enter an **Adjustment rationale**
+and select **Save linked draft**. The draft debits cash on the receiving account
+and credits cash on the sending account. When the chart has one shared cash
+account, both lines use it, and each line carries its own bank account. Both cases
+link to the draft, whichever one it was saved from. Saving from the other case
+returns the same draft. If a save stops after linking one case, open the unlinked
+case and save again.
+
+The checks described above for a posted or repeated bank transaction apply to
+both sides. A transfer draft keeps exactly two lines. Record a wire fee from its
+own case. Neither case can be resolved until the journal is posted or rejected.
+After posting, resume both statement reports.
 
 ### Resume a bank comparison after a correction
 
@@ -460,6 +574,8 @@ account in the fund, book and period**. An undeclared selected account blocks cl
 3. POST `snapshotId` and `exceptionId` as JSON to `/backfill` for a scheduled activity gap.
    This requires ledger management and reconciliation mutation authority. The server reauthorizes
    the bound schedule and requests its exact ledger period. Exact retries reuse the import.
+   A refused backfill returns HTTP 409 with the reason in plain words: the period is closed, the account
+   or period could not be authorized, the provider returned nothing usable, or the import did not finish.
    Changed documents with overlapping or ambiguous provider event IDs are refused as a whole.
    Resolve those against the original run. For file sources, use governed statement intake.
 4. Refresh the snapshot. To accept a remaining exception, a ledger manager posts the current

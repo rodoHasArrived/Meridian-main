@@ -46,6 +46,7 @@ export const stateLabel: Record<ProviderCapabilityConfigurationState, string> = 
   NotProductionReady: "Not routed: not production ready",
   ConnectionDisabled: "Connection disabled",
   BoundButNotSupported: "Binding skipped",
+  BoundToUnavailableAccount: "Binding skipped: account not available",
   ReportedOnly: "Reported only",
   NotOffered: "Not offered",
   NotRouted: "Imported, not routed"

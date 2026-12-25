@@ -355,8 +355,10 @@ ticker text, so currency, price basis and unit are not verified, and two events 
 be different trades. Agreement does not make a price fit for valuation; see
 [Check marks before valuation](#10-check-marks-before-valuation).
 
-**Not covered:** this evidence is held in memory for up to seven days and is lost when the host
-restarts. Export what you need to keep. To ask whether a *backtest* or a *shortlist* depends on the
+**Not covered:** each exact comparison is held in memory for up to seven days and is lost when the
+host restarts. Export what you need to keep. **Saved differences** are kept for 30 days, but hold only
+the count and largest difference for about each minute. To see whether a strategy acted on a disputed
+price, open the order in the trade journal and read its strategy decision. To ask whether a *backtest* or a *shortlist* depends on the
 provider, use the source checks in the Strategy Builder instead.
 
 **Owner:** [Operator runbook, data-quality gap procedure](../operators/operator-runbook.md).
@@ -399,6 +401,8 @@ reprices from current quotes.
 | What if the worst days in stored history happened now? | [Worst single days](../operators/holdings-loss-study.md) | Browser and desktop |
 | What if a past stretch, such as early 2020, happened again? | [A past period](../operators/holdings-period-replay.md) | Browser |
 | What if prices, volatility or rates moved by an amount I choose? | [Moves I choose](../operators/holdings-scenario.md) | Browser |
+| Which of these trades or hedges holds up best, and what cash does each take? | [Trades side by side](../operators/holdings-choices.md) | Browser |
+| Would the same fall cost me more than last month, and why? | [Keep a scenario](../operators/holdings-scenario.md#keep-a-result-and-see-what-changed) or [a replay](../operators/holdings-period-replay.md#keep-a-replay-and-see-what-changed) | Browser |
 
 Each study can include draft trades, so you can see whether a hedge helps before you place it.
 To see how close you are to a limit, open **Trading → Risk → Room left before each limit**
