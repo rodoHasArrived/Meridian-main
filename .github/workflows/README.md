@@ -168,7 +168,8 @@ into the lane jobs. The `.NET` lane went from five queued hops before `quality-g
 
 `verify-dotnet` sets `MERIDIAN_CI_DOTNET_SHARD=1/1` and runs the complete
 `bash scripts/ci.sh --lane verify-dotnet`, which builds and validates the workstation bundle from
-the lockfile (`ensure-workstation-assets.py`) before MSBuild evaluates the host. The same job then
+the lockfile (`ensure-workstation-assets.py`) before MSBuild evaluates the host. That script only
+bundles; `verify-browser` type-checks the same source. The same job then
 runs `merge-dotnet-shard-summaries.py --expected-shards 1` over its own summary, which rejects the
 run unless the lane reported for one commit, ran every default roster entry exactly once, and no
 entry failed. It publishes `meridian-ci-dotnet-<run>-<attempt>`: results once under
