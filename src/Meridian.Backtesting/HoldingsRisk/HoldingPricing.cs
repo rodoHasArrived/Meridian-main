@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
-using Meridian.Backtesting.StrategyBuilder;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Workstation;
 using Meridian.Execution.Sdk;
@@ -57,7 +56,7 @@ internal static partial class HoldingPricing
     }
 
     /// <summary>Prices every line, or records why it is left out.</summary>
-    internal static async Task PriceAsync(IReadOnlyList<PricedHolding> lines, HoldingsScenarioBook book, StrategyBuilderDiscoveryService references,
+    internal static async Task PriceAsync(IReadOnlyList<PricedHolding> lines, HoldingsScenarioBook book, ReadHoldingReference references,
         DateTimeOffset now, decimal ratePercent, decimal yieldPercent, CancellationToken ct)
     {
         // One price per underlying: a held share's own mark first, so its options start from the same observation.
@@ -76,7 +75,7 @@ internal static partial class HoldingPricing
         await Parallel.ForEachAsync(lines, new ParallelOptions { MaxDegreeOfParallelism = Concurrency, CancellationToken = ct },
             async (line, token) =>
             {
-                var card = await references.ResolveAsync(line.Symbol, DateOnly.FromDateTime(now.UtcDateTime), token).ConfigureAwait(false);
+                var card = await references(line.Symbol, DateOnly.FromDateTime(now.UtcDateTime), token).ConfigureAwait(false);
                 Admit(line, card, book.Currency, now, (double)ratePercent / 100d, (double)yieldPercent / 100d);
             }).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
@@ -118,7 +117,7 @@ internal static partial class HoldingPricing
         }
     }
 
-    private static void Admit(PricedHolding line, StrategyBuilderInstrumentCard? card, string? bookCurrency, DateTimeOffset now, double rate, double yield)
+    private static void Admit(PricedHolding line, HoldingReference? card, string? bookCurrency, DateTimeOffset now, double rate, double yield)
     {
         line.Identified = card is not null;
         line.Currency = card?.Currency?.ToUpperInvariant() ?? (line.IsOption ? "USD" : null);
@@ -161,7 +160,7 @@ internal static partial class HoldingPricing
     }
 
     /// <summary>Why a line may not be repriced, before any model is asked.</summary>
-    private static string? Refusal(PricedHolding line, StrategyBuilderInstrumentCard? card, string? bookCurrency)
+    private static string? Refusal(PricedHolding line, HoldingReference? card, string? bookCurrency)
     {
         // An OCC contract trades in dollars even when the Security Master does not hold it.
         var currency = line.Currency;
