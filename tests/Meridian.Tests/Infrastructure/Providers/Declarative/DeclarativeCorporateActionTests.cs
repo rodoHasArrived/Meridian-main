@@ -131,6 +131,7 @@ public sealed class DeclarativeCorporateActionTests : IDisposable
     [InlineData("\"types\": { \"cashDividend\": [\"CD\"], \"split\": [\"FS\", \"RS\"] }", "\"types\": {}", "corporateActions.types", "required")]
     [InlineData("\"types\": { \"cashDividend\": [\"CD\"], \"split\": [\"FS\", \"RS\"] }", "\"types\": { \"cashDividend\": [\"X\"], \"split\": [\"x\"] }", "corporateActions.types", "ambiguous-type-code")]
     [InlineData("\"semantics\": { \"currency\": \"USD\", \"historyStart\": \"2020-01-01\" }", "\"semantics\": { \"historyStart\": \"2020-01-01\" }", "corporateActions.semantics.currency", "required")]
+    [InlineData("\"semantics\": { \"currency\": \"USD\", \"historyStart\": \"2020-01-01\" }", "\"semantics\": { \"currency\": \"ZAr\", \"historyStart\": \"2020-01-01\" }", "corporateActions.semantics.currency", "unsupported-minor-unit")]
     [InlineData("\"semantics\": { \"currency\": \"USD\", \"historyStart\": \"2020-01-01\" }", "\"semantics\": { \"currency\": \"USD\" }", "corporateActions.semantics.historyStart", "required")]
     [InlineData("\"splitOldShares\": \"$.old\",", "\"splitOldShares\": \"$.old\", \"splitFactor\": \"$.f\",", "corporateActions.fields.splitFactor", "ambiguous-split-ratio")]
     [InlineData("\"path\": \"/v1/actions/{{symbol}}\"", "\"path\": \"/v1/actions/{{account}}\"", "corporateActions.path", "unknown-placeholder")]
@@ -200,6 +201,20 @@ public sealed class DeclarativeCorporateActionTests : IDisposable
         request.Authorization.Should().Be($"Bearer {Secret}");
     }
 
+    [Fact]
+    public async Task Fetch_DeclaredPence_StaysPence()
+    {
+        // A definition that says "GBp" for every amount published 12.5 pence as 12.50 pounds.
+        var definition = ActionsDefinition.Replace("\"semantics\": { \"currency\": \"USD\", \"historyStart\"", "\"semantics\": { \"currency\": \"GBp\", \"historyStart\"", StringComparison.Ordinal);
+
+        var result = await Activate(StubHandler.Json(Events(null, Event("CD", "2026-02-07", cash: "12.5", id: "div-1"))), definition: definition)
+            .FetchCorporateActionsAsync("ACME", SecurityId);
+
+        var dividend = result.Actions.Should().ContainSingle().Subject;
+        dividend.Currency.Should().Be("GBX");
+        dividend.Amount.Should().Be(12.5m);
+    }
+
     [Theory]
     [InlineData("GBP", "GBP")]
     [InlineData("GBp", "GBX")]
@@ -251,7 +266,7 @@ public sealed class DeclarativeCorporateActionTests : IDisposable
 
         result.IsValid.Should().BeFalse();
         result.Diagnostics.Should().ContainSingle(item =>
-            item.Path == "corporateActions.semantics.currency" && item.Code == "unsupported-currency");
+            item.Path == "corporateActions.semantics.currency" && item.Code == "unsupported-minor-unit");
     }
 
     [Theory]

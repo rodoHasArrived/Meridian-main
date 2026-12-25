@@ -1,5 +1,22 @@
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_SecurityMasterExchangeControlTotalComparison["SecurityMasterExchangeControlTotalComparison"] {
+        +string AssetClass
+        +string Currency
+        +int DestinationCount
+        +int SourceCount
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityMasterExchangeOmission["SecurityMasterExchangeOmission"] {
+        +bool CarriedInCrosswalk
+        +string Code
+        +string Detail
+        +string Field
+        +Guid SecurityId
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityMasterExchangeOmissionCodes["SecurityMasterExchangeOmissionCodes"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityMasterExchangeOutcome["SecurityMasterExchangeOutcome"] {
+    }
     class Meridian_Contracts_SecurityMaster_SecurityMasterExchangePackage["SecurityMasterExchangePackage"] {
         +string ContentSha256
         +IReadOnlyList~SecurityMasterExchangeControlTotal~ ControlTotals
@@ -291,7 +308,6 @@ classDiagram
         +Guid? JournalEntryId
         +string Kind
         +string Label
-        +string? Route
         +string? Status
     }
     class Meridian_Contracts_SecurityMaster_SecurityRevisionUsageKinds["SecurityRevisionUsageKinds"] {
@@ -372,25 +388,12 @@ classDiagram
     class Meridian_Contracts_SecurityMaster_SecurityTermsEnvelope["SecurityTermsEnvelope"] {
         +IReadOnlySet~string~ ReservedKeys
     }
-    class Meridian_Contracts_SecurityMaster_SecurityTermsEvent["SecurityTermsEvent"] {
-        +SecurityEconomicDefinitionRecord Definition
-        +DateTimeOffset RecordedAt
-        +long StreamVersion
-        +DateTimeOffset ValidFrom
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityTermsEventKind["SecurityTermsEventKind"] {
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityTermsEventPlacement["SecurityTermsEventPlacement"] {
-        +SecurityValidTimeAssertion? Assertion
-        +SecurityEconomicDefinitionRecord Definition
-        +SecurityTermsEvent Event
-        +SecurityTermsEventKind Kind
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityTermsFormatUndeclaredException["SecurityTermsFormatUndeclaredException"] {
-        +JsonValueKind PayloadKind
-    }
+    Meridian_Contracts_SecurityMaster_SecurityMasterExchangePackage --> Meridian_Contracts_SecurityMaster_SecurityMasterExchangeOmission
     Meridian_Contracts_SecurityMaster_SecurityMasterExchangePackage --> Meridian_Contracts_SecurityMaster_SecurityMasterExchangeScope
+    Meridian_Contracts_SecurityMaster_SecurityMasterExchangeReconciliation --> Meridian_Contracts_SecurityMaster_SecurityMasterExchangeControlTotalComparison
+    Meridian_Contracts_SecurityMaster_SecurityMasterExchangeReconciliation --> Meridian_Contracts_SecurityMaster_SecurityMasterExchangeOutcome
     Meridian_Contracts_SecurityMaster_SecurityMasterExchangeReconciliation --> Meridian_Contracts_SecurityMaster_SecurityMasterExchangeReconciliationRow
+    Meridian_Contracts_SecurityMaster_SecurityMasterExchangeReconciliationRow --> Meridian_Contracts_SecurityMaster_SecurityMasterExchangeOutcome
     Meridian_Contracts_SecurityMaster_SecurityMasterProfilePromotionCandidateDto --> Meridian_Contracts_SecurityMaster_SecurityMasterProfilePromotionBlockerDto
     Meridian_Contracts_SecurityMaster_SecurityMasterProfilePromotionCandidateDto --> Meridian_Contracts_SecurityMaster_SecurityMasterProfilePromotionDisposition
     Meridian_Contracts_SecurityMaster_SecurityMasterProfilePromotionReportDto --> Meridian_Contracts_SecurityMaster_SecurityMasterProfilePromotionCandidateDto
@@ -421,5 +424,3 @@ classDiagram
     Meridian_Contracts_SecurityMaster_SecurityScheduleValidationException --> Meridian_Contracts_SecurityMaster_SecurityScheduleDiagnostic
     Meridian_Contracts_SecurityMaster_SecuritySummaryDto --> Meridian_Contracts_SecurityMaster_SecurityStatusDto
     Meridian_Contracts_SecurityMaster_SecurityTermBinding --> Meridian_Contracts_SecurityMaster_SecurityTermRead
-    Meridian_Contracts_SecurityMaster_SecurityTermsEventPlacement --> Meridian_Contracts_SecurityMaster_SecurityTermsEvent
-    Meridian_Contracts_SecurityMaster_SecurityTermsEventPlacement --> Meridian_Contracts_SecurityMaster_SecurityTermsEventKind

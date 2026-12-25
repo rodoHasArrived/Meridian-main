@@ -43,12 +43,14 @@ dotnet run --project src/Meridian/Meridian.csproj -- --security-master-ingest --
   governed creation draft, the same draft `POST /api/security-master/import/plan?stageDrafts=true`
   stages, and exists only after an independent reviewer approves it and it is published. Identifier
   enrichment of existing securities continues. Issuers of drafted securities are linked by the first
-  run after publication.
+  run after publication. Polygon, Nasdaq Trader and file imports follow the same rule; see
+  [New securities and the governance profile](cli-reference.md#new-securities-and-the-governance-profile).
 
 | Result field | Meaning |
 | --- | --- |
 | `creationDraftsStaged` | New drafts from this run. In a dry run, the drafts it would stage. |
 | `creationDraftsPending` | New securities skipped because an earlier draft is still open. |
+| `creationDraftsRejected` | New securities skipped because a reviewer rejected, or an operator discarded, a draft with the same content. The security is staged again once EDGAR reports something different. |
 | `creationsRefused` | New securities refused because the caller cannot stage drafts. `errors` then has one `GovernedCreationRequired` entry. |
 
 ## Local Storage

@@ -340,6 +340,65 @@ public sealed class SecurityMasterEditViewModelTests
         });
     }
 
+    [Theory]
+    [InlineData(Meridian.Application.SecurityMaster.SecurityMasterGovernanceProfile.Institutional)]
+    [InlineData(Meridian.Application.SecurityMaster.SecurityMasterGovernanceProfile.Standard)]
+    public void SaveAsync_WhenCreating_FollowsTheGovernanceProfile(
+        Meridian.Application.SecurityMaster.SecurityMasterGovernanceProfile profile)
+    {
+        // The desktop composes no workbench command service, so under the Institutional profile it can
+        // only refuse and say how to proceed. SecurityMasterCreationGate's own tests cover staging.
+        WpfTestThread.Run(async () =>
+        {
+            var institutional = profile == Meridian.Application.SecurityMaster.SecurityMasterGovernanceProfile.Institutional;
+            var service = Substitute.For<ISecurityMasterService>();
+            service.CreateAsync(Arg.Any<CreateSecurityRequest>(), Arg.Any<CancellationToken>()).Returns(CreateEquityDetail());
+            var viewModel = SecurityMasterEditViewModel.CreateNew(
+                WpfServices.LoggingService.Instance,
+                NotificationService.Instance,
+                service,
+                new StubAuthorizationSource("desktop.operator"),
+                new StubMutationAuthorization(granted: true),
+                creationGate: new Meridian.Application.SecurityMaster.SecurityMasterCreationGate(
+                    SecurityMasterViewModelTests.GovernanceRequirements(profile)));
+            var saved = 0;
+            viewModel.SaveCompleted += _ => saved++;
+            viewModel.DisplayName = "Synthetic listing";
+            viewModel.PrimaryIdentifierValue = "SYN";
+
+            await viewModel.SaveCommand.ExecuteAsync(null);
+
+            saved.Should().Be(institutional ? 0 : 1);
+            if (institutional)
+            {
+                viewModel.StatusText.Should().Contain("GovernedCreationRequired").And.Contain("browser workstation");
+                service.ReceivedCalls().Should().BeEmpty();
+            }
+            else
+            {
+                viewModel.StatusText.Should().Be("Security saved successfully.");
+            }
+        });
+    }
+
+    [Fact]
+    public void SaveAsync_WhenTheServiceRefusesACreateUnderGovernance_ReportsTheRefusalWithoutAGate()
+    {
+        WpfTestThread.Run(async () =>
+        {
+            var service = Substitute.For<ISecurityMasterService>();
+            service.CreateAsync(Arg.Any<CreateSecurityRequest>(), Arg.Any<CancellationToken>())
+                .ThrowsAsync(new Meridian.Application.SecurityMaster.GovernedCreationRequiredException());
+            var viewModel = CreateViewModel(service);
+            viewModel.DisplayName = "Synthetic listing";
+            viewModel.PrimaryIdentifierValue = "SYN";
+
+            await viewModel.SaveCommand.ExecuteAsync(null);
+
+            viewModel.StatusText.Should().Contain("GovernedCreationRequired");
+        });
+    }
+
     private static SecurityMasterEditViewModel CreateViewModel(
         ISecurityMasterService? service = null,
         WpfServices.IDesktopAuthorizationSource? operatorContext = null,

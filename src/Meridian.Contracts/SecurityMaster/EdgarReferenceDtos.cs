@@ -50,6 +50,12 @@ public sealed record EdgarIngestResult(
     /// <summary>New securities skipped because an earlier run's creation draft is still open.</summary>
     public int CreationDraftsPending { get; init; }
 
+    /// <summary>
+    /// New securities skipped because a reviewer rejected, or an operator discarded, a draft with the same
+    /// content. A row whose source changed is staged again.
+    /// </summary>
+    public int CreationDraftsRejected { get; init; }
+
     /// <summary>New securities refused because governed creation is required and this host cannot stage drafts.</summary>
     public int CreationsRefused { get; init; }
 }

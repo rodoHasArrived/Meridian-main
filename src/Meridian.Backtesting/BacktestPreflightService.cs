@@ -137,9 +137,9 @@ public sealed class BacktestPreflightService : IBacktestPreflightService
             name,
             BacktestPreflightCheckStatusDto.Passed,
             "The engine can price every requested symbol."
-                + (details.ContainsKey("assumedShareSymbols") ? " Symbols missing from the Security Master are replayed as plain shares." : "")
+                + (details.ContainsKey("assumedShareSymbols") ? " Symbols without a known security for the period are replayed as plain shares." : "")
                 + (details.ContainsKey("termsRecordedLaterSymbols")
-                    ? " Some terms were recorded after the period; the run uses the terms that applied then, as known now." : ""),
+                    ? " Some terms were recorded after the period; the run uses those that applied then as known now, or else the earliest recorded." : ""),
             Details: details.Count == 0 ? null : details);
     }
 

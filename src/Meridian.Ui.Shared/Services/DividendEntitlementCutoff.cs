@@ -1,153 +1,92 @@
-using System.Collections.Frozen;
+using Meridian.Contracts.Domain;
+using Meridian.Contracts.SecurityMaster;
 
 namespace Meridian.Ui.Shared.Services;
 
 /// <summary>
-/// The position window that decides who is owed a dividend. The holder at the end of the day before
-/// the ex-date is entitled: selling on the ex-date keeps the dividend and buying on it does not earn it.
-/// The day is the listing market's own day, so a US evening sync, which falls on the next UTC day,
-/// still counts for the day it describes. When the listing market is unknown the UTC day is used and
-/// <see cref="OpenUtc"/> marks how long afterwards a differing snapshot leaves the holding in doubt.
-/// Freshness is counted back from the last weekday at or before that cutoff, so a Friday snapshot is
-/// not aged by the weekend in front of a Monday ex-date.
+/// The position window that decides who is owed a dividend. The holder when the ex-date begins to
+/// trade on the listing market is entitled: selling on the ex-date keeps the dividend and buying on it
+/// does not earn it. That instant depends on the market. An evening sync in New York already falls on
+/// the ex-date in UTC, and a Tokyo ex-date opens on the UTC day before.
+/// <para>
+/// When the listing market is not recorded the cutoff is the end of the UTC day before the ex-date.
+/// Snapshots between <see cref="UncertainFromUtc"/> and <see cref="UncertainToUtc"/> may then fall on
+/// either side of the real opening, so the caller must not decide on one that another contradicts.
+/// </para>
+/// <para>
+/// <see cref="LastCloseUtc"/> is the regular close on the last weekday before the ex-date. A snapshot
+/// taken before it cannot show what was bought later that day. <see cref="OpenUtc"/> is the regular open on
+/// the ex-date; a holding that first appears before it may have been bought the day before and booked overnight.
+/// </para>
+/// Freshness is counted back from the end of the last weekday before the ex-date in UTC, so a Friday
+/// snapshot is not aged by the weekend in front of a Monday ex-date.
 /// </summary>
-/// <param name="CutoffDate">The day before the ex-date.</param>
-/// <param name="CutoffUtc">The end of <paramref name="CutoffDate"/> in the listing market.</param>
-/// <param name="EarliestUtc">The oldest snapshot that is still fresh enough.</param>
-/// <param name="LastCloseUtc">
-/// The regular close on the last weekday before the ex-date. An earlier snapshot cannot show what was
-/// bought later that day.
-/// </param>
-/// <param name="OpenUtc">
-/// The market's open on the ex-date. A holding seen before it was not bought in the ex-date's session.
-/// </param>
-/// <param name="ListingMarket">The market whose day was used, or null when it is unknown.</param>
 internal readonly record struct DividendEntitlementCutoff(
-    DateOnly CutoffDate,
-    DateTimeOffset CutoffUtc,
-    DateTimeOffset EarliestUtc,
-    DateTimeOffset LastCloseUtc,
-    DateTimeOffset OpenUtc,
-    string? ListingMarket)
+    DateTimeOffset CutoffUtc, DateTimeOffset EarliestUtc, string? ListingMic, DateTimeOffset UncertainFromUtc, DateTimeOffset UncertainToUtc,
+    DateTimeOffset LastCloseUtc, DateTimeOffset OpenUtc)
 {
-    // The end of a UTC day is within half a day of the end of the same day in any market west of
-    // Greenwich. East of it the local day has already ended.
-    private static readonly TimeSpan UnknownMarketDoubt = TimeSpan.FromHours(12);
-
-    /// <summary>How far a market's day can end before or after the same UTC day.</summary>
+    /// <summary>How far a market's trading day can begin or end before or after the same UTC day.</summary>
     public static readonly TimeSpan MarketDaySpread = TimeSpan.FromDays(1);
 
-    /// <param name="exDate">The dividend's ex-date.</param>
-    /// <param name="maximumPositionAgeDays">The freshness window in days.</param>
-    /// <param name="listingMic">The security's primary listing market, or null when it is not recorded.</param>
-    public static DividendEntitlementCutoff For(DateOnly exDate, int maximumPositionAgeDays, string? listingMic)
+    public static DividendEntitlementCutoff For(DateOnly exDate, int maximumPositionAgeDays, string? listingMic = null)
     {
-        var cutoffDate = exDate.AddDays(-1);
-        var lastWeekday = cutoffDate.DayOfWeek switch
+        var dayBefore = exDate.AddDays(-1);
+        var lastWeekday = dayBefore.DayOfWeek switch
         {
-            DayOfWeek.Saturday => cutoffDate.AddDays(-1),
-            DayOfWeek.Sunday => cutoffDate.AddDays(-2),
-            _ => cutoffDate
+            DayOfWeek.Saturday => dayBefore.AddDays(-1),
+            DayOfWeek.Sunday => dayBefore.AddDays(-2),
+            _ => dayBefore
         };
-        if (ListingMarketHours.TryGet(listingMic, out var hours))
-        {
-            return new DividendEntitlementCutoff(
-                cutoffDate,
-                hours.ToUtc(cutoffDate, TimeOnly.MaxValue),
-                hours.ToUtc(lastWeekday, TimeOnly.MaxValue).AddDays(-maximumPositionAgeDays),
-                hours.ToUtc(lastWeekday, hours.Close),
-                hours.ToUtc(exDate, hours.Open),
-                listingMic);
-        }
-
-        var cutoffUtc = EndOfDayUtc(cutoffDate);
-        return new DividendEntitlementCutoff(
-            cutoffDate,
-            cutoffUtc,
-            EndOfDayUtc(lastWeekday).AddDays(-maximumPositionAgeDays),
-            // New York is the last of the bundled markets to close, so all of them have closed by then.
-            ListingMarketHours.LastToClose.ToUtc(lastWeekday, ListingMarketHours.LastToClose.Close),
-            cutoffUtc + UnknownMarketDoubt,
-            ListingMarket: null);
+        var earliest = StartOfDayUtc(lastWeekday.AddDays(1)).AddDays(-maximumPositionAgeDays).AddTicks(-1);
+        var lastClose = ListingMarketDay.TryGetClose(listingMic, lastWeekday, out var close) ? close : ListingMarketDay.LatestClose(lastWeekday);
+        return ListingMarketDay.TryGetStart(listingMic, exDate, out var start)
+            ? new DividendEntitlementCutoff(start, earliest, listingMic, start, start, lastClose, ListingMarketDay.TryGetOpen(listingMic, exDate, out var open) ? open : start)
+            : new DividendEntitlementCutoff(StartOfDayUtc(exDate), earliest, null,
+                ListingMarketDay.EarliestStartAnywhere(exDate).ToUniversalTime(), ListingMarketDay.LatestStartAnywhere(exDate).ToUniversalTime(), lastClose, StartOfDayUtc(exDate));
     }
 
-    public bool Covers(DateTimeOffset asOf) => asOf >= EarliestUtc && asOf <= CutoffUtc;
-
     /// <summary>
-    /// Why the chosen snapshot cannot settle what was held at the cutoff, given the next snapshot
-    /// after it; null when it can. A purchase that may predate the ex-date is never read as "nothing
-    /// was owed".
+    /// Why the deciding snapshot cannot settle what was held when the ex-date began to trade, given the
+    /// first snapshot after that; null when it can. A purchase, a sale or a short sale that may predate
+    /// the ex-date is never read as if it had not happened.
     /// </summary>
-    public string? DoubtFrom(DateTimeOffset chosenAsOf, decimal chosenQuantity, DateTimeOffset nextAsOf, decimal nextQuantity)
+    public string? DoubtFrom(DateTimeOffset decidedAsOf, decimal decided, DateTimeOffset nextAsOf, decimal next)
     {
-        if (ListingMarket is null && nextAsOf <= OpenUtc && nextQuantity != chosenQuantity)
-            return "the security has no recorded listing market, so it is not known on which side of the market's day end the later snapshot falls";
-        if (nextQuantity <= 0m || nextQuantity <= chosenQuantity)
+        if (next == decided)
             return null;
-        if (nextAsOf < OpenUtc)
-            return "the later snapshot shows a larger holding before the market opened on the ex-date";
-        return chosenQuantity <= 0m && chosenAsOf < LastCloseUtc
-            ? "the earlier snapshot was taken before the last close, so the shares may have been bought before the ex-date"
+        var beforeLastClose = decidedAsOf < LastCloseUtc;
+        var larger = decided >= 0m ? next > decided || next < 0m : next < decided || next > 0m;
+        // A holding that only shrinks after the last close was sold on the ex-date, before the regular open.
+        if (nextAsOf < OpenUtc && (larger || beforeLastClose))
+            return "that is before the market opened on the ex-date, so the change may have been traded the day before";
+        var opened = (decided <= 0m && next > 0m) || (decided >= 0m && next < 0m);
+        return beforeLastClose && opened
+            ? "the earlier one was taken before the last close, so the change may have been traded before the ex-date"
             : null;
     }
 
-    private static DateTimeOffset EndOfDayUtc(DateOnly date) => new(date.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero);
-}
-
-/// <summary>Time zone and regular session hours of the markets in the bundled MIC list.</summary>
-internal readonly record struct ListingMarketHours(string TimeZoneId, TimeOnly Open, TimeOnly Close)
-{
-    private static readonly ListingMarketHours UsEquities = new("America/New_York", new(9, 30), new(16, 0));
-    private static readonly ListingMarketHours ChicagoFutures = new("America/Chicago", new(8, 30), new(15, 0));
-
-    private static readonly FrozenDictionary<string, ListingMarketHours> ByMic = new Dictionary<string, ListingMarketHours>(StringComparer.Ordinal)
+    /// <summary>
+    /// The market a security is listed on when <paramref name="exDate"/> trades: its primary listing
+    /// market, otherwise the one market its listing identifiers name. Null when the record does not say.
+    /// </summary>
+    public static string? ListingMarketOf(SecurityDetailDto security, DateOnly exDate)
     {
-        ["XNAS"] = UsEquities,
-        ["XNYS"] = UsEquities,
-        ["ARCX"] = UsEquities,
-        ["XASE"] = UsEquities,
-        ["XCHI"] = UsEquities,
-        ["XBOS"] = UsEquities,
-        ["XPHL"] = UsEquities,
-        ["BATS"] = UsEquities,
-        ["BATY"] = UsEquities,
-        ["EDGA"] = UsEquities,
-        ["EDGX"] = UsEquities,
-        ["XCBO"] = UsEquities,
-        ["IEXG"] = UsEquities,
-        ["MEMX"] = UsEquities,
-        ["MIHI"] = UsEquities,
-        ["LTSE"] = UsEquities,
-        ["FINN"] = UsEquities,
-        ["OTCM"] = UsEquities,
-        ["XNYM"] = UsEquities,
-        ["IFUS"] = UsEquities,
-        ["XCME"] = ChicagoFutures,
-        ["XCBT"] = ChicagoFutures,
-        ["XTSE"] = new("America/Toronto", new(9, 30), new(16, 0)),
-        // Closes include the closing auction.
-        ["XLON"] = new("Europe/London", new(8, 0), new(16, 35)),
-        ["XETR"] = new("Europe/Berlin", new(9, 0), new(17, 35)),
-        ["XPAR"] = new("Europe/Paris", new(9, 0), new(17, 35)),
-        ["XAMS"] = new("Europe/Amsterdam", new(9, 0), new(17, 35)),
-        ["XSWX"] = new("Europe/Zurich", new(9, 0), new(17, 30)),
-        ["XTKS"] = new("Asia/Tokyo", new(9, 0), new(15, 30)),
-        ["XHKG"] = new("Asia/Hong_Kong", new(9, 30), new(16, 10)),
-        ["XASX"] = new("Australia/Sydney", new(10, 0), new(16, 12)),
-    }.ToFrozenDictionary(StringComparer.Ordinal);
+        if (SecurityListingIdentity.ResolvePrimaryListingMic(security.CommonTerms) is { } primary)
+            return primary;
 
-    /// <summary>The market whose regular close is the latest in UTC.</summary>
-    public static ListingMarketHours LastToClose => UsEquities;
-
-    public static bool TryGet(string? mic, out ListingMarketHours hours)
-    {
-        hours = default;
-        return mic is not null && ByMic.TryGetValue(mic, out hours);
+        var at = StartOfDayUtc(exDate);
+        var listed = security.Identifiers
+            .Where(identifier => identifier.Kind == SecurityIdentifierKind.ListingId
+                && identifier.ValidFrom <= at && (identifier.ValidTo is null || identifier.ValidTo > at))
+            .Select(static identifier => ListingId.TryParse(identifier.Value, out var listing) ? listing.Mic.Value : null)
+            .Distinct(StringComparer.Ordinal).Take(2).ToArray();
+        return listed.Length == 1 ? listed[0] : null;
     }
 
-    public DateTimeOffset ToUtc(DateOnly date, TimeOnly time)
-    {
-        var local = date.ToDateTime(time, DateTimeKind.Unspecified);
-        return new DateTimeOffset(local, TimeZoneInfo.FindSystemTimeZoneById(TimeZoneId).GetUtcOffset(local)).ToUniversalTime();
-    }
+    public bool Covers(DateTimeOffset asOf) => asOf >= EarliestUtc && asOf < CutoffUtc;
+
+    /// <summary>Whether a snapshot may be from before or from after the ex-date began to trade.</summary>
+    public bool IsUncertain(DateTimeOffset asOf) => asOf >= UncertainFromUtc && asOf < UncertainToUtc;
+
+    private static DateTimeOffset StartOfDayUtc(DateOnly date) => new(date.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
 }

@@ -65,6 +65,21 @@ public sealed class SecurityContractNoticeServiceTests
     }
 
     [Fact]
+    public async Task List_KeepsAMissedDeadline_WhenTheExerciseDateIsBeyondTheWindow()
+    {
+        // 45 calendar days before the 2027-01-15 call: the last notice day is 2026-12-01.
+        var service = Service([Project(BondExerciseNoticeWatchTests.Bond([Call(minimumNoticeDays: 45)]))]);
+
+        (await service.ListAsync(AsOf))!.Notices.Should().ContainSingle().Which.DeadlineElapsed.Should().BeFalse("today is the last day");
+        var missed = (await service.ListAsync(AsOf.AddDays(1)))!.Notices.Should().ContainSingle().Subject;
+
+        missed.DeadlineElapsed.Should().BeTrue();
+        missed.ContractDate.Should().Be(new DateOnly(2027, 1, 15));
+        (await service.ListAsync(new DateOnly(2027, 1, 15)))!.Notices.Should().ContainSingle("the call itself is still ahead or today");
+        (await service.ListAsync(new DateOnly(2027, 1, 16)))!.Notices.Should().BeEmpty("the exercise date has passed");
+    }
+
+    [Fact]
     public async Task List_ReportsAScheduleItCannotResolve_InsteadOfAnEmptyList()
     {
         var floater = Project(BondExerciseNoticeWatchTests.Bond([Call(30)], extra: new() { ["couponType"] = "Floating" }));

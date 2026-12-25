@@ -167,7 +167,7 @@ before folding it: `GBp` is pence and becomes `GBX`. A minor unit without an acc
 Brokerage adapters label the account, position or activity the same way and keep an unaccepted minor
 unit as stated, so later checks refuse it. Plaid treats a minor unit as an unsupported currency.
 A declarative connector's `semantics.currency` follows the same rule: `GBp` declares `GBX`, and a
-definition that declares `ZAc` or `ILA` is refused with `unsupported-currency`.
+definition that declares `ZAc` or `ILA` is refused with `unsupported-minor-unit`.
 
 Twelve Data history, symbol search and corporate actions share the `api-requests` budget
 for the same API credential; different credentials and vendor quota groups retain separate budgets.

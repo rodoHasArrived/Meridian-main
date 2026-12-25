@@ -22,7 +22,10 @@ import type {
 export interface StatementMatchAllocation {
   recordId: string;
   evidenceReference: string;
+  /** The identifier the record itself states. */
   instrument: string | null;
+  /** The label it was compared under when the two sides name one security differently. */
+  comparedAs?: string | null;
   recordDate: string | null;
   settlementDate: string | null;
   quantity: string | null;

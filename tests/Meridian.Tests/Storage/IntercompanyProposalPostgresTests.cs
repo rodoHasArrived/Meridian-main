@@ -2,6 +2,7 @@ using System.Data;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Tenancy;
+using Meridian.FinancialOperations.Intercompany;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
 using Meridian.Storage.FundStructure;
@@ -104,6 +105,24 @@ public sealed partial class IntercompanyProposalPostgresTests
         Assert.Equal(2, sources.Count);
         Assert.All(sources, proposal => Assert.True(proposal.Source.RequiresSourceAllocation));
         Assert.Equal(2, sources.Select(proposal => proposal.Source.TransactionId).Distinct().Count());
+    }
+
+    [LedgerDatabaseFact]
+    public async Task ASettlementJournal_CreatesNoCounterpartProposal_BecauseEachSideHasItsOwnApprovedDraft()
+    {
+        await using var database = await LedgerPostgresTestDatabase.CreateAsync();
+        var fixture = await SetupAsync(database);
+        var instruction = Guid.NewGuid();
+        var write = Write(fixture.Period, IntercompanySettlementDraftService.TransactionId(instruction, IntercompanyBalanceConfirmationPartyDto.PartyOne));
+        await fixture.Journals.AppendAsync(write);
+
+        Assert.Empty(await fixture.Proposals.ListAsync("tenant-a", IntercompanyProposalTestData.BookA));
+        Assert.Empty(await fixture.Proposals.ClaimAsync("worker", 20, TimeSpan.FromMinutes(1)));
+        // The settlement is still found in the ledger by its transaction identity.
+        Assert.Equal(write.Entry.JournalEntryId, Assert.Single(await fixture.Journals.QueryAsync(new(LedgerBookId: IntercompanyProposalTestData.BookA,
+            LineDimensions: new() { IntercompanyTransactionId = write.Entry.Lines[0].Dimensions!.IntercompanyTransactionId }))).Entry.JournalEntryId);
+        await fixture.Journals.AppendAsync(Write(fixture.Period, "loan-draw-one"));
+        Assert.Equal("loan-draw-one", Assert.Single(await fixture.Proposals.ListAsync("tenant-a", IntercompanyProposalTestData.BookA)).Source.TransactionId);
     }
 
     [LedgerDatabaseFact]

@@ -24,11 +24,14 @@ internal sealed class ReplayTickHistory
         _lookups[symbol] = pointAt.HasValue ? ReplayTickLookup.PointOnly : ReplayTickLookup.History;
     }
 
-    /// <summary>Grids that applied from each period's start, though recorded only later.</summary>
-    public void AddApplied(string symbol, IReadOnlyList<SecurityAppliedTerms> periods)
+    /// <summary>
+    /// Grids that applied from each period's start, though recorded only later. The earliest recorded grid,
+    /// used for want of an older one, holds from <paramref name="replayFrom"/>.
+    /// </summary>
+    public void AddApplied(string symbol, IReadOnlyList<SecurityAppliedTerms> periods, AppliedOn replayFrom)
     {
-        _changes[symbol] = [.. periods.Select(static period => new ReplayTickChange(
-            period.AppliesFrom, period.TradingParameters?.TickSize, period.RecordedAt ?? period.AppliesFrom))];
+        _changes[symbol] = [.. periods.Select(period => new ReplayTickChange(
+            period.Basis == SecurityAppliedTermsBasis.EarliestRecorded ? replayFrom.Instant : period.AppliesFrom, period.TradingParameters?.TickSize, period.RecordedAt ?? period.AppliesFrom))];
         _lookups[symbol] = ReplayTickLookup.History;
     }
 

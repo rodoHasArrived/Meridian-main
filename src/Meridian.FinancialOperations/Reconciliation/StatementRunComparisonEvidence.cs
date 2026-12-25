@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Reconciliation;
@@ -6,67 +7,60 @@ using Meridian.DataIntegration.Reconciliation;
 
 namespace Meridian.FinancialOperations.Reconciliation;
 
-/// <summary>Matching rules to apply. Earlier revisions only verify evidence they retained.</summary>
+/// <summary>
+/// Matching rules to apply. Earlier revisions only verify evidence they retained. Changes to matching
+/// or normalization semantics must add a revision here and move <see cref="Current"/> to it before
+/// comparisons can establish clearing across runs. The revision that was current keeps its name, so
+/// runs it retained are still recognised.
+/// </summary>
 internal enum StatementMatcherRevision
 {
-    Current,
-    V6,
-    V5,
-    V4
+    /// <summary>Accepted a position on quantity alone when its value had no FX rate, and retained no rates.</summary>
+    V4 = 4,
+    /// <summary>Sent every unconverted position to review, even when the book stated no value to compare.</summary>
+    V5 = 5,
+    /// <summary>Sends an unconverted position to review only when the book states a value to compare. Upper-cased GBp to GBP.</summary>
+    V6 = 6,
+    /// <summary>Keeps the minor unit a source states. A run that states none is read exactly as V6 read it.</summary>
+    V7 = 7,
+    Current = V7
 }
 
 /// <summary>Retains the executed policy and population availability, never the later current policy.</summary>
 internal static class StatementRunComparisonEvidence
 {
-    // Changes to matching/normalization semantics must advance this token before comparisons can
-    // be used to establish clearing across runs produced by the new implementation.
-    private const string CurrentMatcherRevision = "statement-run-matcher-v6";
-    // v6 upper-cased GBp to GBP. Only a comparison that states such a code differs from v6, so only
-    // that one carries this suffix; every other run keeps the v6 fingerprint it already retained.
-    private const string MinorCurrencySuffix = "+minor-currency-v1";
-    // v5 sent every unconverted position to review, even when the book stated no value to compare.
-    private const string UnconditionalReviewRevision = "statement-run-matcher-v5";
-    // v4 accepted a position on quantity alone when its value had no FX rate, and retained no rates.
-    private const string BeforeFxEvidenceRevision = "statement-run-matcher-v4";
     private const string PreviousMatcherRevision = "statement-run-matcher-v3";
 
     internal static string PolicyFingerprint(StatementToleranceProfile tolerance, string? mapping,
         bool legacy = false, bool? bankFeed = null,
         StatementMatcherRevision matcher = StatementMatcherRevision.Current, bool minorCurrency = false)
     {
+        // V7 differs from V6 only for a run that states a minor unit. Every other run keeps the V6
+        // fingerprint, so clearing still carries over from the runs already retained.
+        var rules = matcher == StatementMatcherRevision.V7 && !minorCurrency ? StatementMatcherRevision.V6 : matcher;
         var revision = legacy ? PreviousMatcherRevision
-            : matcher switch
-            {
-                StatementMatcherRevision.V4 => BeforeFxEvidenceRevision,
-                StatementMatcherRevision.V5 => UnconditionalReviewRevision,
-                _ => CurrentMatcherRevision
-            };
+            : string.Create(CultureInfo.InvariantCulture, $"statement-run-matcher-v{(int)rules}");
         if (bankFeed.HasValue)
             revision += bankFeed.Value ? "+booked-bank-v1" : "+statement-bank-v1";
-        if (minorCurrency && !legacy && matcher == StatementMatcherRevision.Current)
-            revision += MinorCurrencySuffix;
         return mapping is null
             ? Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(new { MatcherRevision = revision, Tolerance = tolerance }))
             : Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(new
             { MatcherRevision = revision, Tolerance = tolerance, ExecutedMappingFingerprint = mapping }));
     }
 
-    /// <summary>The rules an artifact was retained under. Anything older than v5 is verified as v4.</summary>
+    /// <summary>
+    /// The rules an artifact was retained under, found by its fingerprint among every named revision.
+    /// Anything unrecognised is verified as the oldest one, v4. A run that states no minor unit has the
+    /// same fingerprint and result under v6 and v7, and is named v6.
+    /// </summary>
     internal static StatementMatcherRevision EarlierRevisionOf(StatementRunMatchArtifact retained,
         StatementToleranceProfile tolerance, InternalReconciliationPopulations populations)
-    {
-        // A run that resolved identifiers through the Security Master retained its fingerprint with
-        // that policy added, so every revision is compared in the same form.
-        bool RetainedUnder(StatementMatcherRevision matcher) =>
-            retained.SourceComparisonPolicyFingerprint == StatementSecurityIdentity.PolicyFingerprint(
+        => Enum.GetValues<StatementMatcherRevision>().Distinct().OrderDescending().FirstOrDefault(
+            revision => retained.SourceComparisonPolicyFingerprint == StatementSecurityIdentity.PolicyFingerprint(
                 PolicyFingerprint(tolerance, retained.SourceComparisonMappingFingerprint,
-                    bankFeed: populations.BankActivity?.FeedConnected, matcher: matcher),
-                retained.SecurityResolutions);
-
-        return RetainedUnder(StatementMatcherRevision.V6) ? StatementMatcherRevision.V6
-            : RetainedUnder(StatementMatcherRevision.V5) ? StatementMatcherRevision.V5
-            : StatementMatcherRevision.V4;
-    }
+                    bankFeed: populations.BankActivity?.FeedConnected, matcher: revision, minorCurrency: true),
+                retained.SecurityResolutions),
+            StatementMatcherRevision.V4);
 
     // This is a fingerprint of the executed population, independent of query ordering and
     // unrelated new deliveries outside the accounting period. Details stay in their own stores.

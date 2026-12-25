@@ -19,10 +19,22 @@ public sealed class SecurityMasterClosePriceServiceTests
     [InlineData(null, null, null)]
     [InlineData("GBX", "GBX", "MinorUnitPrice")]
     [InlineData("GBP", "GBX", "IncomparableQuoteCurrency")]
-    [InlineData("GBP", null, "IncomparableQuoteCurrency")]
-    public async Task QuoteCurrency_IsRetainedAndPenceOrMixedCurrenciesBlockApproval(string? selected, string? other, string? blocker)
+    // A source that states no currency is read in the security's, as valuation reads it.
+    [InlineData("GBP", null, null)]
+    [InlineData(null, "GBP", null)]
+    [InlineData(null, "GBX", "IncomparableQuoteCurrency")]
+    // Not the security's currency: valuation refuses it too.
+    [InlineData("EUR", "EUR", "PriceCurrencyMismatch")]
+    // Both sources already state the currency of a security held in pence.
+    [InlineData("GBX", "GBX", null, "GBX")]
+    [InlineData("GBX", null, null, "GBX")]
+    [InlineData("GBP", "GBP", "PriceCurrencyMismatch", "GBX")]
+    [InlineData("USD", null, null, "USD")]
+    [InlineData("GBX", "GBX", "PriceCurrencyMismatch", "USD")]
+    public async Task QuoteCurrency_IsRetainedAndReadAgainstTheSecurityCurrency(
+        string? selected, string? other, string? blocker, string securityCurrency = "GBP")
     {
-        var (service, store) = BuildService();
+        var (service, store) = BuildService(currency: securityCurrency);
         store.GetRawPricesAsync(SecurityId, Close, Arg.Any<CancellationToken>(), Arg.Any<DateTimeOffset?>()).Returns(
             new SecurityRawPriceDto[]
             {
@@ -398,12 +410,12 @@ public sealed class SecurityMasterClosePriceServiceTests
         => store.GetClosePriceSetAsync(set.Snapshot.AccountId, set.Snapshot.BookId, set.Snapshot.ValuationDate,
             set.Snapshot.SnapshotId, Arg.Any<CancellationToken>()).Returns(set);
 
-    private static (SecurityMasterPricingService, ISecurityMasterPricingStore) BuildService(string scenario = "fresh")
+    private static (SecurityMasterPricingService, ISecurityMasterPricingStore) BuildService(string scenario = "fresh", string currency = "USD")
     {
         var store = Substitute.For<ISecurityMasterPricingStore>();
         var query = Substitute.For<Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService>();
         query.GetByIdAsync(SecurityId, Arg.Any<CancellationToken>()).Returns(new SecurityDetailDto(
-            SecurityId, "Bond", SecurityStatusDto.Active, "Close test", "USD", JsonSerializer.SerializeToElement(new { }),
+            SecurityId, "Bond", SecurityStatusDto.Active, "Close test", currency, JsonSerializer.SerializeToElement(new { }),
             JsonSerializer.SerializeToElement(new { }), [], [], 1, Close.AddDays(-10), null));
         store.GetHierarchyAsOfAsync(SecurityId, "account-a", Close, Arg.Any<CancellationToken>(), Arg.Any<DateTimeOffset?>())
             .Returns(new SecurityPricingHierarchyDto(SecurityId, "account-a", [new(1, "source", "Source", 1)], Close.AddDays(-10), "operator"));

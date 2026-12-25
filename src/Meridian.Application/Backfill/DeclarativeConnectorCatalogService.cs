@@ -273,7 +273,6 @@ public sealed class DeclarativeConnectorCatalogService
 
         if (!string.IsNullOrWhiteSpace(currency) && !System.Text.RegularExpressions.Regex.IsMatch(currency.Trim(), "^[A-Za-z]{3}$"))
             return (null, "currency must be an ISO 4217 code.");
-        // "GBp" asks for pence; folding its case would accept a source that quotes pounds.
         if (!ProviderCurrencyCodes.TryNormalize(currency, out var requiredCurrency, out var currencyRefusal))
             return (null, currencyRefusal);
 

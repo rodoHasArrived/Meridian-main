@@ -134,11 +134,11 @@ public static partial class PrometheusMetrics
     // Latency metrics (using Histogram for percentile calculations)
     private static readonly Histogram ProcessingLatency = Prometheus.Metrics.CreateHistogram(
         "mdc_processing_latency_microseconds",
-        "Time from an event's acceptance into the live pipeline channel to the end of its batch's processing (WAL, sink append and flush), in microseconds",
+        "Time from an event's acceptance into the live pipeline channel until its batch is on disk in the WAL and handed to storage, in microseconds",
         new HistogramConfiguration
         {
-            // 1µs to 1s: the measurement includes queue wait and the sink flush, so the SLO-ING-001
-            // target (1ms) and critical (5ms) sit mid-range and slow flushes still land in a bucket.
+            // 1µs to 60s: the measurement includes queue wait, so the SLO-ING-001 target (1ms) and
+            // critical (5ms) sit mid-range and a backlog of several seconds still lands in a bucket.
             Buckets = ProcessingLatencyBuckets.Bounds
         });
 
@@ -553,7 +553,7 @@ public static partial class PrometheusMetrics
     }
 
     private static readonly Counter ReferenceImportRowsTotal = Prometheus.Metrics.CreateCounter(
-        "mdc_reference_import_rows_total", "Security Master reference-data import rows by source and outcome (imported, skipped, failed)",
+        "mdc_reference_import_rows_total", "Security Master reference-data import rows by source and outcome (imported, staged, skipped, failed)",
         new CounterConfiguration { LabelNames = ["source", "outcome"] });
 
     private static readonly Gauge ReferenceImportLastSuccess = Prometheus.Metrics.CreateGauge(
@@ -563,11 +563,15 @@ public static partial class PrometheusMetrics
     /// <summary>
     /// Records one Security Master reference-data import run. The last-success gauge only moves
     /// when no row failed, so alerting on its age catches both missed and failing runs.
+    /// <paramref name="staged"/> counts creation drafts that wait for a second person's approval.
     /// </summary>
-    public static void RecordReferenceImport(string source, int imported, int skipped, int failed, DateTimeOffset completedAtUtc)
+    public static void RecordReferenceImport(
+        string source, int imported, int skipped, int failed, DateTimeOffset completedAtUtc, int staged = 0)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(source);
         ReferenceImportRowsTotal.WithLabels(source, "imported").Inc(Math.Max(0, imported));
+        if (staged > 0)
+            ReferenceImportRowsTotal.WithLabels(source, "staged").Inc(staged);
         ReferenceImportRowsTotal.WithLabels(source, "skipped").Inc(Math.Max(0, skipped));
         ReferenceImportRowsTotal.WithLabels(source, "failed").Inc(Math.Max(0, failed));
         if (failed == 0)

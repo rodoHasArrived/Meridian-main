@@ -4,6 +4,7 @@ namespace Meridian.Contracts.Reconciliation;
 public sealed record ExecutedStatementTolerancePolicy(string ProfileId, int Version, DateOnly EffectiveDate, string ComparisonPolicyFingerprint);
 
 /// <summary>One source or ledger record's signed contribution in the units supplied to the matcher.</summary>
+/// <param name="Instrument">The instrument identifier the record itself states.</param>
 public sealed record StatementMatchAllocation(
     string RecordId,
     string EvidenceReference,
@@ -20,6 +21,14 @@ public sealed record StatementMatchAllocation(
     /// <summary>How the amount was converted; null when the record was already in the comparison currency.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public StatementFxConversion? FxConversion { get; init; }
+
+    /// <summary>
+    /// The shared label the instrument was compared under, when the Security Master resolved
+    /// <see cref="Instrument"/> to a security the other side names differently. Null when it was
+    /// compared as stated.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ComparedAs { get; init; }
 }
 
 /// <summary>

@@ -193,31 +193,37 @@ public sealed class StrategyBuilderReferenceService(ISecurityMasterQueryService?
                 .GetByIdentifierAsync(SecurityIdentifierKind.Ticker, symbol, provider: null, ct, asOfUtc)
                 .ConfigureAwait(false);
             SecurityAppliedTerms? recordedLater = null;
+            string? ownerUnknown = null;
             if (detail is null)
             {
-                // The engine's fallback: the owner is known, and only its recording came later.
                 var on = new AppliedOn(asOfUtc);
-                if (await SecurityReplayTerms.FindSoleOwnerAsync(securityMaster!, symbol, on, on, ct).ConfigureAwait(false) is { } owner)
+                var owners = await securityMaster.FindTickerOwnersAsync(symbol, on.Instant, on.Instant, ct).ConfigureAwait(false);
+                var resolution = await SecurityReplayTerms.ResolveAsync(securityMaster, securityMaster, symbol, on, on, on, KnownOn.Now(), owners, null, ct: ct)
+                    .ConfigureAwait(false);
+                if (resolution.Refusal is { } refusal)
                 {
-                    recordedLater = (await SecurityReplayTerms.ReadAsync(securityMaster!, owner.SecurityId, on, KnownOn.Now(), ct).ConfigureAwait(false)).LastOrDefault();
-                    if (recordedLater is null)
-                    {
-                        diagnostics.Add(new StrategyDefinitionDiagnostic(StrategyDiagnosticSeverity.Error, path,
-                            SecurityReplayTerms.NoTermsReason(symbol, owner.SecurityId, on)));
-                        cards.Add(Empty(instrument, StrategyBuilderInstrumentStatus.NotFound));
-                        continue;
-                    }
+                    diagnostics.Add(new StrategyDefinitionDiagnostic(StrategyDiagnosticSeverity.Error, path, refusal));
+                    cards.Add(Empty(instrument, StrategyBuilderInstrumentStatus.NotFound));
+                    continue;
+                }
 
-                    detail = recordedLater.Security;
-                    diagnostics.Add(Warning(path,
-                        $"'{symbol}' was recorded in the Security Master after {asOf:yyyy-MM-dd}. The terms that applied then are used, as known now."));
+                detail = resolution.Security;
+                ownerUnknown = resolution.OwnerUnknown;
+                recordedLater = resolution.RecordedLater.LastOrDefault();
+                if (resolution.Evidence is { } evidence)
+                {
+                    diagnostics.Add(Warning(path, $"'{symbol}' was recorded in the Security Master after {asOf:yyyy-MM-dd}. "
+                        + (evidence.Basis == SecurityAppliedTermsBasis.EarliestRecorded
+                            ? $"No recorded terms reach back to that date, so its earliest recorded definition is used, from {evidence.AppliesFrom:yyyy-MM-dd}."
+                            : "The terms that applied then are used, as known now.")
+                        + (evidence.TickerRecordedFrom is { } since ? $" It is the only security recorded with the ticker, from {since:yyyy-MM-dd}." : "")));
                 }
             }
 
             if (detail is null)
             {
-                diagnostics.Add(Warning(path,
-                    $"'{symbol}' is not in the Security Master as of {asOf:yyyy-MM-dd}: its terms, dividends and corporate actions are unknown, and a backtest will treat it as an unverified symbol."));
+                diagnostics.Add(Warning(path, ownerUnknown
+                    ?? $"'{symbol}' is not in the Security Master as of {asOf:yyyy-MM-dd}: its terms, dividends and corporate actions are unknown, and a backtest will treat it as an unverified symbol."));
                 cards.Add(Empty(instrument, StrategyBuilderInstrumentStatus.NotFound));
                 continue;
             }
@@ -347,7 +353,7 @@ public sealed class StrategyBuilderReferenceService(ISecurityMasterQueryService?
 
         // The same eligibility the engine applies: the effective, uncancelled, confirmed action.
         var effective = CorporateActionEffectiveStateProjector.ProjectEffectiveActions(
-            await securityMaster.GetCorporateActionsAsync(detail.SecurityId, ct).ConfigureAwait(false), asOfUtc);
+            await securityMaster.GetCorporateActionsIncludingMergedAsync(detail.SecurityId, ct).ConfigureAwait(false), asOfUtc);
         var actions = effective
             .Where(action => action.LifecycleState is null or CorporateActionLifecycleStates.Confirmed)
             .ToArray();

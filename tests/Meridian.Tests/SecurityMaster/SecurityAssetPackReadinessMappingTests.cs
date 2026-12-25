@@ -1,6 +1,7 @@
 using FluentAssertions;
 using FluentAssertions.Execution;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.Ledger;
 
 namespace Meridian.Tests.SecurityMaster;
 
@@ -103,6 +104,18 @@ public sealed class SecurityAssetPackReadinessMappingTests
             ["StructuredNote"] = "Valuation-mark FVTPL; no accrual/readiness projector accepted.",
             ["InvestmentFund"] = "Fund units; no readiness projector accepted."
         };
+
+    [Fact]
+    public void ReadinessProjectorsFor_NamesTheDailyMarkOnlyForClassesItValues()
+    {
+        using var scope = new AssertionScope();
+        foreach (var assetClass in SecurityAssetClassCatalog.AssetClasses)
+        {
+            if (DailyMarkInstrumentSupport.RefusalFor(assetClass) is { } refusal)
+                SecurityAssetPackRegistry.ReadinessProjectorsFor(assetClass).Should().NotContain(nameof(DailyPortfolioPricingProjector),
+                    $"that projector refuses {assetClass}: {refusal}");
+        }
+    }
 
     [Fact]
     public void ReadinessProjectorsFor_NamesEveryCatalogClass_OrListsItAsAReasonedFallback()

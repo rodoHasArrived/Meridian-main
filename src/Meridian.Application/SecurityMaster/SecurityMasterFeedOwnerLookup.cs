@@ -48,14 +48,22 @@ internal static class SecurityMasterFeedOwnerLookup
             return new(null, $"security '{ownerId:D}' holds its identifier but could not be read");
 
         var held = owner.Identifiers.Where(identifier => identifier.ValidFrom <= asOf && (identifier.ValidTo is null || identifier.ValidTo > asOf)).ToArray();
-        var contradicted = identifiers.FirstOrDefault(identifier => identifier.Kind is SecurityIdentifierKind.Figi
+        var contradicted = ContradictedIdentifier(identifiers, held);
+        return contradicted is null
+            ? new(ownerId, null)
+            : new(null, $"security '{ownerId:D}' holds the ticker with a different {contradicted.Kind}; review ticker reuse");
+    }
+    /// <summary>
+    /// The security-level identifier (FIGI, ISIN, CUSIP or SEDOL) of <paramref name="offered"/> that
+    /// <paramref name="held"/> carries with only other values, or null. It means the two are different
+    /// securities even though they share a ticker.
+    /// </summary>
+    internal static SecurityIdentifierDto? ContradictedIdentifier(
+        IEnumerable<SecurityIdentifierDto> offered, IReadOnlyCollection<SecurityIdentifierDto> held)
+        => offered.FirstOrDefault(identifier => identifier.Kind is SecurityIdentifierKind.Figi
                 or SecurityIdentifierKind.Isin or SecurityIdentifierKind.Cusip or SecurityIdentifierKind.Sedol
             && held.Any(existing => existing.Kind == identifier.Kind)
             && !held.Any(existing => existing.Kind == identifier.Kind
                 && SecurityIdentifierNormalizer.NormalizeValue(existing.Kind, existing.Value)
                     == SecurityIdentifierNormalizer.NormalizeValue(identifier.Kind, identifier.Value)));
-        return contradicted is null
-            ? new(ownerId, null)
-            : new(null, $"security '{ownerId:D}' holds the ticker with a different {contradicted.Kind}; review ticker reuse");
-    }
 }

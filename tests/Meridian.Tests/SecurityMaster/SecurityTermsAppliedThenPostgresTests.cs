@@ -26,7 +26,7 @@ namespace Meridian.Tests.SecurityMaster;
 /// load, bond pages on a past date, and the securities that existed then.
 /// </summary>
 [Trait("Category", "Integration")]
-public sealed class SecurityTermsAppliedThenPostgresTests : IClassFixture<SecurityMasterDatabaseFixture>, IDisposable
+public sealed partial class SecurityTermsAppliedThenPostgresTests : IClassFixture<SecurityMasterDatabaseFixture>, IDisposable
 {
     private static readonly DateTimeOffset Listed = new(2010, 1, 1, 0, 0, 0, TimeSpan.Zero);
     private static readonly DateOnly BeforeLoad = new(2020, 8, 27);
@@ -36,11 +36,13 @@ public sealed class SecurityTermsAppliedThenPostgresTests : IClassFixture<Securi
     private readonly SecurityMasterService _writer;
     private readonly SecurityMasterQueryService _query;
     private readonly PostgresBondReferenceProjectionStore _bonds;
+    private readonly SecurityMasterOptions _fixtureOptions;
     private readonly string _tag = Guid.NewGuid().ToString("N")[..5].ToUpperInvariant();
     private readonly string _root = Directory.CreateTempSubdirectory("meridian-applied-then-").FullName;
 
     public SecurityTermsAppliedThenPostgresTests(SecurityMasterDatabaseFixture fixture)
     {
+        _fixtureOptions = fixture.Options;
         _events = new(fixture.Options, NullLogger<PostgresSecurityMasterEventStore>.Instance);
         _store = new(fixture.Options);
         _bonds = new(fixture.Options);
@@ -265,11 +267,11 @@ public sealed class SecurityTermsAppliedThenPostgresTests : IClassFixture<Securi
     private BacktestRequest Request(string symbol, DateOnly from) => new(from, from.AddDays(2), [symbol], InitialCash: 2_000_000m,
         DataRoot: _root, CommissionKind: BacktestCommissionKind.Free, SlippageBasisPoints: 0m);
 
-    private async Task<BacktestResult> RunAsync(string symbol, DateOnly from, decimal price, long quantity = 10_000, decimal? splitTo = null)
+    private async Task<BacktestResult> RunAsync(string symbol, DateOnly from, decimal price, long quantity = 10_000, decimal? splitTo = null, bool strict = false)
     {
         WriteBars(symbol, from, price, splitTo);
         var engine = new BacktestEngine(NullLogger<BacktestEngine>.Instance, new StorageCatalogService(_root, new StorageOptions()), (IContractsQuery)_query);
-        return await engine.RunAsync(Request(symbol, from), new BuyOnce(symbol, quantity));
+        return await engine.RunAsync(Request(symbol, from) with { RequireTermsRecordedByEnd = strict }, new BuyOnce(symbol, quantity));
     }
 
     private void WriteBars(string symbol, DateOnly from, decimal price, decimal? splitTo)

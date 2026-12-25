@@ -30,7 +30,7 @@ public static class LoanSecurityDriftReader
         {
             ct.ThrowIfCancellationRequested();
             var row = await ReadOneAsync(loan).ConfigureAwait(false);
-            if (row.Status != "NotCompared")
+            if (row.Status is "Agrees" or "Differs")
                 compared++;
             if (row.Status != "Agrees")
                 rows.Add(row);
@@ -56,8 +56,12 @@ public static class LoanSecurityDriftReader
                 var reference = references is null ? null
                     : await references.GetReferenceAsync(link.SecurityId, ct).ConfigureAwait(false);
                 var differences = Compare(terms, security, reference?.Maturity, reference?.SpreadBps);
+                var missing = MissingFields(terms, security, reference?.Maturity, reference?.SpreadBps);
                 return new(loan.LoanId, loan.FacilityName, loan.Status.ToString(), securityId, security.DisplayName, security.Version,
-                    differences.Count == 0 ? "Agrees" : "Differs", null, differences);
+                    differences.Count > 0 ? "Differs" : missing.Count > 0 ? "PartlyCompared" : "Agrees",
+                    missing.Count == 0 ? null
+                        : $"The security states no {string.Join(" or ", missing)}, so {(missing.Count == 1 ? "this was" : "these were")} not compared.",
+                    differences);
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
@@ -85,13 +89,34 @@ public static class LoanSecurityDriftReader
         return conflicts ? stated : null;
     }
 
+    /// <summary>
+    /// The compared fields the security does not state. A security of another class has no loan terms
+    /// at all, which the asset-class difference already says.
+    /// </summary>
+    private static List<string> MissingFields(DirectLendingTermsDto terms, SecurityDetailDto security, DateOnly? maturity, decimal? spreadBps)
+    {
+        var missing = new List<string>();
+        if (string.IsNullOrWhiteSpace(security.Currency))
+            missing.Add("currency");
+        if (!IsDirectLoan(security))
+            return missing;
+        if (maturity is null)
+            missing.Add("maturity");
+        if (terms.RateTypeKind == RateTypeKind.Floating && terms.SpreadBps is not null && spreadBps is null)
+            missing.Add("spread");
+        return missing;
+    }
+
+    private static bool IsDirectLoan(SecurityDetailDto security)
+        => string.Equals(SecurityAssetClassCatalog.Canonicalize(security.AssetClass), SecurityAssetClassNames.DirectLoan, StringComparison.OrdinalIgnoreCase);
+
     private static IReadOnlyList<LoanSecurityDifferenceDto> Compare(DirectLendingTermsDto terms, SecurityDetailDto security,
         DateOnly? maturity, decimal? spreadBps)
     {
         var differences = new List<LoanSecurityDifferenceDto>();
         if (ConflictingCurrency(terms.BaseCurrency, security.Currency) is { } currency)
             differences.Add(new("currency", terms.BaseCurrency.ToString(), currency, BlocksPosting: true));
-        if (!string.Equals(SecurityAssetClassCatalog.Canonicalize(security.AssetClass), SecurityAssetClassNames.DirectLoan, StringComparison.OrdinalIgnoreCase))
+        if (!IsDirectLoan(security))
             differences.Add(new("assetClass", SecurityAssetClassNames.DirectLoan, security.AssetClass, BlocksPosting: false));
         if (maturity is { } stated && stated != terms.MaturityDate)
             differences.Add(new("maturity", terms.MaturityDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),

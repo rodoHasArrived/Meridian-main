@@ -35,6 +35,24 @@ public sealed record SecurityMasterImportResult(
     /// <summary>Rows an existing security owns with different terms. They are part of <see cref="Skipped"/>.</summary>
     public int AmendmentsRequired => Rows.Count(row => row.Outcome == SecurityMasterImportOutcome.AmendmentRequired);
 
+    /// <summary>
+    /// Rows staged as governed creation drafts. No security exists for them until each draft is approved
+    /// by a second person and published, so they are counted apart from <see cref="Imported"/>.
+    /// </summary>
+    public int DraftsStaged => Rows.Count(row => row.Outcome == SecurityMasterImportOutcome.DraftStaged);
+
+    /// <summary>Rows whose creation draft an earlier run left open. They are part of <see cref="Skipped"/>.</summary>
+    public int DraftsPending => Rows.Count(row => row.Outcome == SecurityMasterImportOutcome.DraftPending);
+
+    /// <summary>Rows a reviewer already rejected and the file still states unchanged. They are part of <see cref="Skipped"/>.</summary>
+    public int DraftsRejected => Rows.Count(row => row.Outcome == SecurityMasterImportOutcome.DraftRejected);
+
+    /// <summary>
+    /// New securities refused because independent approval is required and this host cannot stage drafts.
+    /// They are part of <see cref="Failed"/>.
+    /// </summary>
+    public int CreationsRefused => Rows.Count(row => row.Outcome == SecurityMasterImportOutcome.ApprovalRequired);
+
     public bool HasFailures => FileError is not null || Failed > 0;
 
     internal static SecurityMasterImportResult RefusedFile(string error, IReadOnlyList<string>? diagnostics = null)
@@ -91,7 +109,9 @@ public interface ISecurityMasterImportService
 /// <summary>
 /// Implementation of bulk security import service. With a planner composed, each row is classified by
 /// the rules the import plan reports, immediately before it could be written: only a Create row is
-/// created. A mastered row is reported against its owner and never amended or duplicated.
+/// created. A mastered row is reported against its owner and never amended or duplicated. Under the
+/// Institutional governance profile a Create row is staged for approval through
+/// <see cref="ISecurityMasterCreationGate"/> instead.
 /// </summary>
 public sealed class SecurityMasterImportService : ISecurityMasterImportService, ISecurityMasterIngestStatusService
 {
@@ -99,6 +119,7 @@ public sealed class SecurityMasterImportService : ISecurityMasterImportService, 
     private readonly SecurityMasterCsvParser _csvParser;
     private readonly ISecurityMasterConflictService? _conflictService;
     private readonly SecurityMasterImportPlanner? _planner;
+    private readonly ISecurityMasterCreationGate _creationGate;
     private readonly ILogger<SecurityMasterImportService> _logger;
     private readonly object _statusGate = new();
     private readonly Dictionary<Guid, SecurityMasterActiveImportStatus> _activeImports = [];
@@ -115,8 +136,10 @@ public sealed class SecurityMasterImportService : ISecurityMasterImportService, 
         SecurityMasterCsvParser csvParser,
         ILogger<SecurityMasterImportService> logger,
         ISecurityMasterConflictService? conflictService = null,
-        SecurityMasterImportPlanner? planner = null)
+        SecurityMasterImportPlanner? planner = null,
+        ISecurityMasterCreationGate? creationGate = null)
     {
+        _creationGate = creationGate ?? SecurityMasterCreationGate.Direct;
         _planner = planner;
         _securityMasterService = securityMasterService;
         _csvParser = csvParser;
@@ -188,6 +211,9 @@ public sealed class SecurityMasterImportService : ISecurityMasterImportService, 
         var receipts = new List<SecurityMasterImportRowReceipt>(total);
         SecurityMasterImportRowReceipt? inFlight = null;
         var planning = _planner?.BeginFile(sourceUnit == "CSV line", startedAtUtc);
+        var creation = _creationGate.BeginRun();
+        var proposal = new SecurityMasterCreationProposal(actor.Trim(), ImportReason,
+            creation.RequiresApproval ? $"import file sha256:{Sha256Digest.ComputeUtf8(fileContent)}" : null);
         var importId = BeginImport(normalizedFileExtension, total, startedAtUtc);
 
         try
@@ -219,30 +245,43 @@ public sealed class SecurityMasterImportService : ISecurityMasterImportService, 
                     try
                     {
                         inFlight = new(row.SourceRowNumber, SecurityMasterImportOutcome.Unconfirmed, request.SecurityId);
-                        SecurityDetailDto created;
-                        IReadOnlyList<Guid>? conflictIds = null;
-                        if (_securityMasterService is ISecurityMasterImportWriter writer)
-                        {
-                            var outcome = await writer.CreateWithConflictsAsync(request, ct).ConfigureAwait(false);
-                            created = outcome.Security;
-                            conflictIds = outcome.ConflictIds;
-                        }
-                        else
-                        {
-                            created = await _securityMasterService.CreateAsync(request, ct).ConfigureAwait(false);
-                        }
-
-                        if (created is null || created.SecurityId == Guid.Empty || created.SecurityId != request.SecurityId || created.Version <= 0)
-                            throw new InvalidOperationException("The create response did not confirm the requested security and a valid stream version.");
-                        receipts.Add(new(row.SourceRowNumber, SecurityMasterImportOutcome.Created, created.SecurityId, created.Version)
-                        { ConflictIds = conflictIds });
+                        var receipt = creation.RequiresApproval
+                            ? StagingReceipt(row.SourceRowNumber, request.SecurityId,
+                                await creation.StageAsync(request, proposal, ct).ConfigureAwait(false))
+                            : await CreateRowAsync(row.SourceRowNumber, request, ct).ConfigureAwait(false);
+                        receipts.Add(receipt);
                         inFlight = null;
-                        imported++;
-                        _logger.LogDebug("Imported security {Ticker}", request.Identifiers.FirstOrDefault()?.Value ?? "?");
+                        switch (receipt.Outcome)
+                        {
+                            case SecurityMasterImportOutcome.Created:
+                                imported++;
+                                _logger.LogDebug("Imported security {Ticker}", request.Identifiers.FirstOrDefault()?.Value ?? "?");
+                                break;
+                            case SecurityMasterImportOutcome.DraftStaged:
+                                break;
+                            case SecurityMasterImportOutcome.DraftPending:
+                            case SecurityMasterImportOutcome.DraftRejected:
+                                skipped++;
+                                break;
+                            case SecurityMasterImportOutcome.ApprovalRequired:
+                                failed++;
+                                break;
+                            default:
+                                failed++;
+                                errors.Add($"{sourceUnit} {row.SourceRowNumber}, security {request.Identifiers.FirstOrDefault()?.Value ?? "?"}: {receipt.Message}");
+                                break;
+                        }
                     }
                     catch (OperationCanceledException) when (ct.IsCancellationRequested)
                     {
                         throw;
+                    }
+                    catch (GovernedCreationRequiredException refusal)
+                    {
+                        // No gate is composed, or the profile became Institutional during the file.
+                        receipts.Add(new(row.SourceRowNumber, SecurityMasterImportOutcome.ApprovalRequired) { Message = refusal.Message });
+                        inFlight = null;
+                        failed++;
                     }
                     catch (Exception ex) when (SecurityMasterIngestFailureClassifier.IsAlreadyMastered(ex))
                     {
@@ -258,7 +297,9 @@ public sealed class SecurityMasterImportService : ISecurityMasterImportService, 
                         inFlight = null;
                         failed++;
                         var reason = ex is SecurityMasterWriteRefusedException ? ex.Message
-                            : "Write outcome unconfirmed. Check the security and its history before retrying.";
+                            : creation.RequiresApproval
+                                ? "Draft outcome unconfirmed. Check the review inbox before retrying."
+                                : "Write outcome unconfirmed. Check the security and its history before retrying.";
                         errors.Add($"{sourceUnit} {row.SourceRowNumber}, security {request.Identifiers.FirstOrDefault()?.Value ?? "?"}: {reason}");
                         _logger.LogError(ex, "Failed to import security at {SourceUnit} {SourceRowNumber}", sourceUnit, row.SourceRowNumber);
                     }
@@ -312,9 +353,15 @@ public sealed class SecurityMasterImportService : ISecurityMasterImportService, 
                 }
             }
 
+            // One line for the whole file: every refused row has the same reason and the same way forward.
+            var refused = receipts.Where(static row => row.Outcome == SecurityMasterImportOutcome.ApprovalRequired).ToArray();
+            if (refused.Length > 0)
+                errors.Add(SecurityMasterCreationGate.RefusalSummary(refused.Length));
+
             _logger.LogInformation(
-                "Imported {Imported} securities from {Format} ({Failed} failed, {Skipped} skipped, attributed conflicts {Conflicts})",
+                "Imported {Imported} securities and staged {Staged} creation drafts from {Format} ({Failed} failed, {Skipped} skipped, attributed conflicts {Conflicts})",
                 imported,
+                receipts.Count(static row => row.Outcome == SecurityMasterImportOutcome.DraftStaged),
                 normalizedFileExtension,
                 failed,
                 skipped,
@@ -384,6 +431,44 @@ public sealed class SecurityMasterImportService : ISecurityMasterImportService, 
             _ => new(sourceRowNumber, SecurityMasterImportOutcome.Refused, request.SecurityId) { Message = plan.Message }
         };
     }
+
+    private async Task<SecurityMasterImportRowReceipt> CreateRowAsync(
+        int sourceRowNumber, CreateSecurityRequest request, CancellationToken ct)
+    {
+        SecurityDetailDto created;
+        IReadOnlyList<Guid>? conflictIds = null;
+        if (_securityMasterService is ISecurityMasterImportWriter writer)
+        {
+            var outcome = await writer.CreateWithConflictsAsync(request, ct).ConfigureAwait(false);
+            created = outcome.Security;
+            conflictIds = outcome.ConflictIds;
+        }
+        else
+        {
+            created = await _securityMasterService.CreateAsync(request, ct).ConfigureAwait(false);
+        }
+
+        if (created is null || created.SecurityId == Guid.Empty || created.SecurityId != request.SecurityId || created.Version <= 0)
+            throw new InvalidOperationException("The create response did not confirm the requested security and a valid stream version.");
+        return new(sourceRowNumber, SecurityMasterImportOutcome.Created, created.SecurityId, created.Version) { ConflictIds = conflictIds };
+    }
+
+    private static SecurityMasterImportRowReceipt StagingReceipt(
+        int sourceRowNumber, Guid requestedId, SecurityMasterCreationResult staged)
+        => staged.Outcome switch
+        {
+            SecurityMasterCreationOutcome.DraftStaged => new(sourceRowNumber, SecurityMasterImportOutcome.DraftStaged, staged.SecurityId)
+            { PendingRevisionId = staged.RevisionId, Message = staged.Message },
+            SecurityMasterCreationOutcome.DraftPending => new(sourceRowNumber, SecurityMasterImportOutcome.DraftPending, staged.SecurityId)
+            {
+                PendingRevisionId = staged.RevisionId,
+                Message = staged.Message,
+                ChangedFields = staged.ChangedFields.Count > 0 ? staged.ChangedFields : null
+            },
+            SecurityMasterCreationOutcome.DraftRejected => new(sourceRowNumber, SecurityMasterImportOutcome.DraftRejected) { Message = staged.Message },
+            SecurityMasterCreationOutcome.ApprovalRequired => new(sourceRowNumber, SecurityMasterImportOutcome.ApprovalRequired) { Message = staged.Message },
+            _ => new(sourceRowNumber, SecurityMasterImportOutcome.Refused, requestedId) { Message = staged.Message }
+        };
 
     internal static string NormalizeFileExtension(string fileExtension)
     {

@@ -34,6 +34,24 @@ public sealed class SecurityMasterTermAdmissionTests
         harness.Upserted.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task Create_KeepsTheCouponUnitStagedByTheCreationForm()
+    {
+        // What "Start a similar security" posts for a bond: the unit alone inside the conventions block.
+        var harness = new CanonicalAmendHarness(Store());
+
+        await harness.Service.CreateAsync(Bond(
+            """{"maturity":"2036-06-15","issueDate":"2026-06-15","couponType":"Fixed","couponRate":0.045,"paymentFrequency":"SemiAnnual","dayCount":"30/360","isCallable":false,"subclass":"Corporate","scheduleConventions":{"couponRateUnit":"Fraction"}}"""));
+
+        var stored = harness.Upserted.Should().ContainSingle().Subject;
+        SecurityVersionedTerms.ReadDeclaredScheduleConventions("Bond", stored.AssetSpecificTerms).Block.CouponRateUnit
+            .Should().Be("Fraction");
+        var incomplete = await harness.Service.Invoking(service => service.CreateAsync(Bond(
+            """{"maturity":"2036-06-15","couponRate":0.045,"isCallable":false,"subclass":"Corporate","scheduleConventions":{"couponRateUnit":"Fraction"}}""")))
+            .Should().ThrowAsync<Exception>();
+        incomplete.Which.Message.Should().Contain("issueDate", "the form asks for the issue date first");
+    }
+
     public static TheoryData<string> CatalogClasses()
     {
         var classes = new TheoryData<string>();

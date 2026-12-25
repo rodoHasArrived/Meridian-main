@@ -7,8 +7,10 @@
 import type { SecurityAssetClassDefinition, SecurityAssetTermFieldDefinition } from "@/lib/api/security-master-schema.api";
 import type { ProposeSecurityCreationInput } from "@/lib/api/security-master-workbench.api";
 import type { SecurityMasterDraftProposal } from "@/types";
-import type { SecurityInstrumentTerms } from "@/types/security-instrument-terms";
+import type { SecurityInstrumentTermField, SecurityInstrumentTerms } from "@/types/security-instrument-terms";
 import type { SecurityValidationIssue } from "@/types/security-master-trust";
+import { formatEnumLabel } from "@/lib/display-labels";
+import { toExactJsonNumber } from "@/lib/exact-json";
 import { buildSchemaFieldGroups, validateSchemaFieldValue } from "./security-passport-schema-fields.view-model";
 
 /** The required terms this form has no control for: a list or nested block, such as a swap's legs. */
@@ -39,6 +41,8 @@ export interface CreateDraftForm {
   identifiers: CreateDraftIdentifier[];
   /** Asset-specific term values keyed by term key, as typed. */
   terms: Record<string, string>;
+  /** The unit of the coupon rate, for a class that states it in its schedule conventions. */
+  couponRateUnit?: string;
   effectiveFrom: string;
   justification: string;
   evidenceReference: string;
@@ -78,19 +82,46 @@ export function createDraftFormFromCoverageDraft(draft: SecurityMasterDraftPropo
   };
 }
 
-/** Terms that describe one issue, not its kind: never carried to another security. */
+/**
+ * Terms that describe one contract, holding or deal and not its kind: never carried to another
+ * security. Sizes and valuations belong here as much as dates and prices do.
+ */
 const ISSUE_SPECIFIC_TERMS = new Set([
-  "cusip", "isin", "currentFactor", "inflationBaseIndexValue", "inflationIndexRatio", "currentIndexRate"
+  "cusip", "isin", "contractMonth", "optChainId", "poolId",
+  "currentFactor", "inflationBaseIndexValue", "inflationIndexRatio", "currentIndexRate", "currentCouponRate",
+  "weightedAverageMaturityDays", "weightedAverageMaturityMonths", "weightedAverageLoanAgeMonths", "weightedAverageCoupon",
+  "tranche", "attachmentPoint", "detachmentPoint", "factorSchedule", "isRollTarget",
+  "addressOrMarket", "ownershipPercent", "debtStack", "round", "collateral",
+  "costBasis", "latestValuation", "appraisalValue",
+  "commitment", "committedAmount", "fundedAmount", "unfundedAmount",
+  "originalFace", "principal", "notional", "premiumAmount", "forwardRate", "upfrontPoints"
 ]);
 
 function isIssueSpecific(field: SecurityAssetTermFieldDefinition): boolean {
   return field.editor === "Date" || ISSUE_SPECIFIC_TERMS.has(field.key) || /price$/i.test(field.key);
 }
 
+/** The conventions block that holds a bond's coupon unit, and the units it accepts. */
+const CONVENTIONS_KEY = "scheduleConventions";
+export const COUPON_RATE_UNITS = ["Fraction", "Percent"] as const;
+
+/** True when the class states its coupon unit inside the conventions block, so the form shows a control for it. */
+export function usesCouponRateUnit(schema: SecurityAssetClassDefinition | null): boolean {
+  const keys = new Set(schema?.fields.map((field) => field.key));
+  return keys.has(CONVENTIONS_KEY) && keys.has("couponRate") && !keys.has("rateUnit");
+}
+
+/** Why a creation cannot be started from this record, or null when it can. */
+export function similarSourceRefusal(source: SecurityInstrumentTerms, sourceName: string): string | null {
+  if (source.schema.profileId) return `${sourceName} is defined by an approved profile, not by its asset-class terms, so its terms cannot be copied here.`;
+  return source.status === "Unsupported" ? `The recorded terms of ${sourceName} cannot be interpreted, so they cannot be copied.` : null;
+}
+
 /**
- * Prefills the form from a security of the same kind. The name, identifiers, every date and any price
- * are left blank; each copied value is marked until the operator edits it. Values stay the source's own
- * text, so no number is rounded on the way.
+ * Prefills the form from a security of the same kind. The name, identifiers, every date, any price and
+ * the amounts of one deal are left blank; each copied value is marked until the operator edits it.
+ * Values stay the source's own text, a copied rate brings its declared unit, and every other recorded
+ * term is named as not copied, including the common terms (lot size, exchange) this form has no field for.
  */
 export function createDraftFormFromSimilar(
   source: SecurityInstrumentTerms,
@@ -98,22 +129,48 @@ export function createDraftFormFromSimilar(
   schema: SecurityAssetClassDefinition,
   today?: string
 ): CreateDraftForm {
-  const recorded = new Map(
-    source.fields
-      .filter((field) => field.state === "Present" && field.path === `/assetSpecificTerms/${field.key}`)
-      .map((field) => [field.key, field])
-  );
+  const held = source.fields.filter((field) => field.state !== "Missing" && field.state !== "Null"
+    && (field.children.length > 0 || Boolean(field.valueText?.trim())));
+  const recorded = held.filter((field) => field.path.startsWith("/assetSpecificTerms/") && field.group !== "Envelope");
   const terms: Record<string, string> = {};
   const notCopied: string[] = [];
-  for (const field of [...schema.fields].sort((a, b) => a.order - b.order)) {
-    const value = recorded.get(field.key);
-    if (!value) continue;
-    if (!field.scalarEditable) {
-      if (value.children.length > 0) notCopied.push(field.label);
-    } else if (isIssueSpecific(field) || !value.valueText?.trim()) {
+  const named = new Set<SecurityInstrumentTermField>();
+  const rates: SecurityInstrumentTermField[] = [];
+  const fields = [...schema.fields].sort((a, b) => a.order - b.order);
+  for (const field of fields) {
+    const spellings = new Set([field.key, ...field.aliases].map((key) => key.toLowerCase()));
+    const values = recorded.filter((value) => !named.has(value) && spellings.has(value.key.toLowerCase()));
+    if (values.length === 0) continue;
+    values.forEach((value) => named.add(value));
+    const [value] = values;
+    if (values.length > 1 || value.state !== "Present") {
+      notCopied.push(`${field.label} (recorded value not recognized)`);
+    } else if (!field.scalarEditable || isIssueSpecific(field) || !value.valueText?.trim()) {
       notCopied.push(field.label);
     } else {
       terms[field.key] = value.valueText.trim();
+      if (value.unitStatus === "Explicit" && COUPON_RATE_UNITS.some((unit) => unit === value.unit)) rates.push(value);
+    }
+  }
+  for (const value of recorded) if (!named.has(value)) notCopied.push(value.label);
+  // The currency is copied and the form asks for a new name; nothing else in the common terms reaches the request.
+  for (const value of held) {
+    if (value.path.startsWith("/commonTerms/") && !["displayname", "currency"].includes(value.key.toLowerCase())) notCopied.push(formatEnumLabel(value.label));
+  }
+
+  // A rate means nothing without its unit. Where the class has no such term, the unit is named instead.
+  let couponRateUnit: string | undefined;
+  const rate = rates[0];
+  if (rate?.unit && !terms.rateUnit) {
+    if (fields.some((field) => field.key === "rateUnit" && field.choices.includes(rate.unit!))) {
+      terms.rateUnit = rate.unit;
+    } else if (usesCouponRateUnit(schema)) {
+      couponRateUnit = rate.unit;
+      const block = fields.find((field) => field.key === CONVENTIONS_KEY)!.label;
+      if (notCopied.includes(block)) notCopied[notCopied.indexOf(block)] = `${block} (only the coupon rate unit was copied)`;
+    } else {
+      const label = fields.find((field) => field.key === rate.key)?.label ?? rate.label;
+      notCopied.push(`${label} unit (recorded as ${rate.unit})`);
     }
   }
 
@@ -123,8 +180,9 @@ export function createDraftFormFromSimilar(
     currency: source.currency,
     identifiers: [{ kind: schema.preferredIdentifierKinds?.[0] ?? "Isin", value: "" }],
     terms,
+    ...(couponRateUnit ? { couponRateUnit } : {}),
     justification: `Started from ${sourceName}, version ${source.version}.`,
-    copied: ["currency", ...Object.keys(terms).map((key) => `term:${key}`)],
+    copied: ["currency", ...Object.keys(terms).map((key) => `term:${key}`), ...(couponRateUnit ? ["couponRateUnit"] : [])],
     notCopied,
     startedFrom: sourceName
   };
@@ -140,6 +198,7 @@ export function createDraftFieldKey(affectedField: string, schema: SecurityAsset
   const path = affectedField.replace(/^commonTerms\./, "");
   if (path === "displayName" || path === "currency" || path === "justification" || path === "assetClass" || path === "effectiveFrom") return path;
   if (path === "identifiers" || path.startsWith("identifiers.") || path.startsWith("primaryIdentifier")) return "identifiers";
+  if (path === "assetSpecificTerms.scheduleConventions.couponRateUnit") return usesCouponRateUnit(schema) ? "couponRateUnit" : null;
   const term = /^assetSpecificTerms\.([A-Za-z0-9]+)/.exec(path)?.[1];
   return term && termFields(schema).some((field) => field.key === term) ? `term:${term}` : null;
 }
@@ -183,8 +242,17 @@ export function validateCreateDraftForm(
   for (const field of termFields(schema)) {
     const problem = validateSchemaFieldValue(field, form.terms[field.key] ?? "");
     if (problem) problems[`term:${field.key}`] = problem;
+    // The server reads a declared unit only with the terms that anchor the coupon schedule.
+    else if (statesCouponRateUnit(form, schema) && (field.key === "issueDate" || field.key === "paymentFrequency") && !form.terms[field.key]?.trim()) {
+      problems[`term:${field.key}`] = `${field.label} is required with a coupon rate unit.`;
+    }
   }
   return problems;
+}
+
+/** The unit is a statement about the coupon rate, so it is only sent with one. */
+function statesCouponRateUnit(form: CreateDraftForm, schema: SecurityAssetClassDefinition | null): boolean {
+  return usesCouponRateUnit(schema) && Boolean(form.couponRateUnit) && Boolean(form.terms.couponRate?.trim());
 }
 
 /** A typed term value: numbers and toggles as JSON numbers and booleans, everything else as text. */
@@ -193,7 +261,7 @@ function termValue(field: SecurityAssetTermFieldDefinition | undefined, raw: str
   switch (field?.editor) {
     case "Decimal":
     case "Integer":
-      return Number(trimmed.replace(/,/g, ""));
+      return toExactJsonNumber(trimmed);
     case "Toggle":
       return trimmed === "true";
     default:
@@ -209,6 +277,7 @@ export function buildAssetTerms(form: CreateDraftForm, schema: SecurityAssetClas
     if (raw.trim() === "") continue;
     terms[key] = termValue(fields.get(key), raw);
   }
+  if (statesCouponRateUnit(form, schema)) terms[CONVENTIONS_KEY] = { couponRateUnit: form.couponRateUnit };
   return terms;
 }
 

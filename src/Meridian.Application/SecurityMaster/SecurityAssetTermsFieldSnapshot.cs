@@ -17,6 +17,7 @@ namespace Meridian.Application.SecurityMaster;
 /// <item><description>A top-level declared term: every case variant of its canonical key and of each
 /// declared alias.</description></item>
 /// <item><description>The <c>profileFields</c> envelope: every case variant of that key.</description></item>
+/// <item><description><c>couponStructure</c>: every populated coupon key of the bond.</description></item>
 /// <item><description><c>profileFields.x</c>: every case variant of <c>x</c> inside the envelope.</description></item>
 /// </list>
 /// Keys are sorted with ordinal comparison and values are written as compact JSON, so the snapshot
@@ -70,8 +71,14 @@ public static class SecurityAssetTermsFieldSnapshot
         }
         else
         {
+            var isCouponStructure = SecurityCouponStructureEdit.IsPath(fieldPath);
             var keys = new List<string> { key };
-            if (!isProfileFieldsRoot && SecurityAssetTermsSchema.Field(assetClass, key) is { } field)
+            if (isCouponStructure)
+            {
+                keys = ["couponType", "coupon", .. SecurityCouponStructureEdit.CompanionKeys
+                    .SelectMany(member => (SecurityAssetTermsSchema.Field(assetClass, member)?.Aliases ?? []).Prepend(member))];
+            }
+            else if (!isProfileFieldsRoot && SecurityAssetTermsSchema.Field(assetClass, key) is { } field)
             {
                 keys[0] = field.Key;
                 keys.AddRange(field.Aliases);
@@ -80,6 +87,9 @@ public static class SecurityAssetTermsFieldSnapshot
             foreach (var property in assetSpecificTerms.EnumerateObject()
                 .Where(property => keys.Any(candidate => string.Equals(property.Name, candidate, StringComparison.OrdinalIgnoreCase))))
             {
+                // A coupon term another type owns is written null or left out; both say the same.
+                if (isCouponStructure && !SecurityAssetTermsSchema.IsPopulatedTermValue(property.Value))
+                    continue;
                 captured[property.Name] = JsonNode.Parse(property.Value.GetRawText());
             }
         }

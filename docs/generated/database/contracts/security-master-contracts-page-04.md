@@ -2,7 +2,7 @@
 
 # `security-master-contracts` data objects - page 4 of 10
 
-Objects 241-320 of 722. References crossing pages remain available in the dependency manifest.
+Objects 241-320 of 726. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -365,6 +365,7 @@ classDiagram
         +Guid AgreementId
         +OtcMasterAgreementType AgreementType
         +string Counterparty
+        +Guid? CounterpartyEntityId
         +string? CounterpartyLei
         +string? GoverningLaw
         +string? Notes
@@ -372,7 +373,6 @@ classDiagram
         +Guid? OurEntityId
         +DateTimeOffset UpdatedAt
         +string UpdatedBy
-        +long Version
     }
     class Meridian_Contracts_SecurityMaster_OtcMasterAgreementType["OtcMasterAgreementType"] {
     }

@@ -8,6 +8,7 @@ public sealed partial class SecurityMasterQueryService : ISecurityUniverseReader
     private static readonly string[] UniverseLimitations =
     [
         "Only securities that were loaded into the Security Master appear. A delisted name that was never loaded is absent and is not counted, so survivorship bias is reduced, not removed.",
+        "A bulk import or a provider feed dates a security from its load, not from its listing. Before that day it counts as NotYetActive, however old it is.",
         "A duplicate that was later merged into another security is listed as its own security for the time before the merge.",
         "Name, asset class and currency are the latest recorded by the known-on time. Identifiers are those valid on the active-on date.",
     ];

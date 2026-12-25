@@ -157,6 +157,9 @@ public sealed class StrategyFeatureServiceRegistrationTests : TempDirectoryTestB
         var desktopResult = (await desktop.RunAsync(request, desktopStrategy))!;
         desktop.LastResult.Should().BeSameAs(desktopResult);
         notified.Should().BeSameAs(desktopResult);
+        // Without a connection string the desktop's Security Master reports itself unavailable, so its
+        // preflight stands down and only the engine reads the owner.
+        _ = identity.Received(1).FindTickerOwnersAsync(Symbol, windowStart, windowEnd, Arg.Any<CancellationToken>());
 
         var factory = sharedHost.GetRequiredService<Func<BacktestRequest, BacktestEngine>>();
         var sharedRequest = request with { LedgerJournalScopeId = "shared" };
@@ -179,7 +182,7 @@ public sealed class StrategyFeatureServiceRegistrationTests : TempDirectoryTestB
             journal.EntryCount.Should().BeGreaterThan(0);
         }
 
-        // Both engines check ownership over the replay window, and so does the desktop preflight.
+        // The shared host's preflight applies the engine's ownership rule, so it adds two: preflight and engine.
         _ = identity.Received(3).FindTickerOwnersAsync(Symbol, windowStart, windowEnd, Arg.Any<CancellationToken>());
         _ = identity.Received().GetByIdentifierAsync(SecurityIdentifierKind.Ticker, Symbol, null,
             Arg.Any<CancellationToken>(), Arg.Any<DateTimeOffset?>());

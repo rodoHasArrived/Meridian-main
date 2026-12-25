@@ -38,7 +38,7 @@ internal static class CommandServiceRegistration
 
         var configStore = new ConfigStore(cfgPath);
         var dataRoot = configStore.GetDataRoot(cfg);
-        var storageOptions = cfg.Storage?.ToStorageOptions(dataRoot, cfg.Compress ?? false)
+        var storageOptions = cfg.Storage?.ToStorageOptions(dataRoot, cfg.Compress)
             ?? new StorageOptions { RootPath = dataRoot };
 
         services.TryAddSingleton(cfg);
@@ -188,7 +188,8 @@ internal static class CommandServiceRegistration
             configPath: cfgPath,
             dataRoot: sp.GetRequiredService<CommandServicePaths>().DataRoot,
             corporateActionIngestOrchestrator: sp.GetService<Meridian.Application.SecurityMaster.CorporateActions.CorporateActionIngestOrchestrator>(),
-            securityMasterEventStore: sp.GetService<Meridian.Storage.SecurityMaster.ISecurityMasterEventStore>()));
+            securityMasterEventStore: sp.GetService<Meridian.Storage.SecurityMaster.ISecurityMasterEventStore>(),
+            fileImportAuthority: sp.GetService<ISecurityMasterCliImportAuthority>()));
         services.TryAddSingleton(sp => new CommandDispatcher(
             sp.GetServices<ICliCommand>(),
             sp.GetRequiredService<ILogger>()));

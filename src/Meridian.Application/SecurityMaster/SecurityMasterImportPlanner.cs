@@ -16,7 +16,10 @@ public enum SecurityMasterImportRowDisposition
     /// <summary>One security claims the row and its terms differ; the diff needs a governed amendment.</summary>
     AmendProposal,
 
-    /// <summary>The row's identifiers are claimed by more than one security; nothing is picked.</summary>
+    /// <summary>
+    /// The row's identifiers are claimed by more than one security, or by one that holds a different ISIN,
+    /// CUSIP, SEDOL or FIGI; nothing is picked.
+    /// </summary>
     Ambiguous,
 
     /// <summary>The row carries no usable identifier.</summary>
@@ -52,8 +55,8 @@ public sealed record SecurityMasterImportPlanRow(
     public IReadOnlyList<SecurityValidationIssueDto> Issues { get; init; } = [];
 
     /// <summary>
-    /// The governed creation draft staged for this <c>Create</c> row when the plan was asked to stage
-    /// drafts; null otherwise.
+    /// The governed creation draft staged for this <c>Create</c> row, or one an earlier run left open, when
+    /// the plan was asked to stage drafts; null otherwise.
     /// </summary>
     public Guid? PendingRevisionId { get; init; }
 }
@@ -107,12 +110,41 @@ public sealed class SecurityMasterImportPlanner
     /// staged as a governed creation draft and carries its <c>PendingRevisionId</c>; a draft the staging
     /// refuses turns the row into <c>Refused</c>. Nothing else is written.
     /// </summary>
-    public async Task<SecurityMasterImportPlan> PlanAsync(
+    public Task<SecurityMasterImportPlan> PlanAsync(
         string fileContent,
         string fileExtension,
         string actor,
         Func<CreateSecurityRequest, CancellationToken, Task<Guid>>? stageDraft,
         CancellationToken ct = default)
+        => PlanCoreAsync(fileContent, fileExtension, actor, stageDraft is null
+            ? null
+            : async (row, token) => new SecurityMasterCreationResult(SecurityMasterCreationOutcome.DraftStaged, null)
+            { RevisionId = await stageDraft(row, token).ConfigureAwait(false) }, ct);
+
+    /// <summary>
+    /// Plans the file and stages every <c>Create</c> row through <paramref name="run"/>, which knows every
+    /// open and rejected draft. A row whose draft is still open keeps its <c>Create</c> disposition, carries
+    /// that draft's id and says so; a row a reviewer rejected, or the staging refuses, becomes <c>Refused</c>.
+    /// </summary>
+    public Task<SecurityMasterImportPlan> PlanAsync(
+        string fileContent,
+        string fileExtension,
+        string actor,
+        SecurityMasterCreationRun run,
+        SecurityMasterCreationProposal proposal,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+        ArgumentNullException.ThrowIfNull(proposal);
+        return PlanCoreAsync(fileContent, fileExtension, actor, (row, token) => run.StageAsync(row, proposal, token), ct);
+    }
+
+    private async Task<SecurityMasterImportPlan> PlanCoreAsync(
+        string fileContent,
+        string fileExtension,
+        string actor,
+        Func<CreateSecurityRequest, CancellationToken, Task<SecurityMasterCreationResult>>? stageDraft,
+        CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(actor);
         var now = DateTimeOffset.UtcNow;
@@ -175,7 +207,7 @@ public sealed class SecurityMasterImportPlanner
             int index,
             int sourceRowNumber,
             CreateSecurityRequest request,
-            Func<CreateSecurityRequest, CancellationToken, Task<Guid>>? stageDraft,
+            Func<CreateSecurityRequest, CancellationToken, Task<SecurityMasterCreationResult>>? stageDraft,
             CancellationToken ct)
         {
             var primary = PrimaryOf(request);
@@ -194,7 +226,13 @@ public sealed class SecurityMasterImportPlanner
             {
                 try
                 {
-                    row = row with { PendingRevisionId = await stageDraft(request, ct).ConfigureAwait(false) };
+                    var staged = await stageDraft(request, ct).ConfigureAwait(false);
+                    row = staged.Outcome switch
+                    {
+                        SecurityMasterCreationOutcome.DraftStaged => row with { PendingRevisionId = staged.RevisionId },
+                        SecurityMasterCreationOutcome.DraftPending => row with { PendingRevisionId = staged.RevisionId, Message = staged.Message },
+                        _ => row with { Disposition = SecurityMasterImportRowDisposition.Refused, Message = staged.Message }
+                    };
                 }
                 catch (ArgumentException refusal)
                 {
@@ -252,9 +290,7 @@ public sealed class SecurityMasterImportPlanner
         {
             if (SecurityIdentifierNormalizer.IsExcludedFromAmbiguityPairing(identifier.Kind))
                 continue;
-            claims.AddRange(await _store
-                .FindIdentityClaimsAsync(identifier.Kind, identifier.Value, identifier.Provider, asOf, ignoreValidityWindow: true, ct)
-                .ConfigureAwait(false));
+            claims.AddRange(await SecurityIdentifierOwnership.FindOwnersAsync(_store, identifier, asOf, ct).ConfigureAwait(false));
         }
 
         var byId = request.SecurityId == Guid.Empty ? null : await _store.GetProjectionAsync(request.SecurityId, ct).ConfigureAwait(false);
@@ -264,6 +300,12 @@ public sealed class SecurityMasterImportPlanner
         var candidates = candidateIds.Order().ToArray();
         if (candidates.Length == 0)
         {
+            if (await SecurityIdentifierOwnership.FindFormerPrimaryHolderAsync(_store, primary, asOf, ct).ConfigureAwait(false) is { } former)
+            {
+                return new(index, primary.Value, SecurityMasterImportRowDisposition.Refused, null, [former.SecurityId], [],
+                    former.Describe(primary));
+            }
+
             return await ValidateCreateRowAsync(index, request, primary, ct).ConfigureAwait(false);
         }
 
@@ -286,11 +328,20 @@ public sealed class SecurityMasterImportPlanner
             };
         }
 
+        // A row that names the security by id may correct any identifier. Any other row that shares a ticker
+        // but states another ISIN, CUSIP, SEDOL or FIGI is another security, or a wrong ticker.
+        if (existing.SecurityId != request.SecurityId
+            && SecurityMasterFeedOwnerLookup.ContradictedIdentifier(request.Identifiers, existing.Identifiers) is { } contradicted)
+        {
+            return new(index, primary.Value, SecurityMasterImportRowDisposition.Ambiguous, null, candidates, [],
+                $"Security '{existing.SecurityId:D}' ({existing.DisplayName}) shares an identifier with this row but holds a different {contradicted.Kind} than '{contradicted.Value}'. "
+                + "Decide which of the two the row is; nothing was picked.");
+        }
+
         var changed = new List<string>();
-        if (!string.Equals(existing.AssetClass, request.AssetClass, StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(existing.AssetClass, SecurityAssetClassCatalog.Canonicalize(request.AssetClass), StringComparison.OrdinalIgnoreCase))
             changed.Add("assetClass");
-        changed.AddRange(DiffTopLevel("commonTerms", existing.CommonTerms, request.CommonTerms));
-        changed.AddRange(DiffTopLevel("assetSpecificTerms", existing.AssetSpecificTerms, request.AssetSpecificTerms));
+        changed.AddRange(SecurityStatedTerms.Changed(existing.CommonTerms, existing.AssetSpecificTerms, request));
 
         var identities = ImportIdentifierComparison.Compare(request.Identifiers, existing.Identifiers, asOf);
         if (identities.Missing.Length > 0)
@@ -301,15 +352,19 @@ public sealed class SecurityMasterImportPlanner
         return changed.Count == 0
             ? new(index, primary.Value, SecurityMasterImportRowDisposition.Unchanged, existing.SecurityId, candidates, [], null)
             : new(index, primary.Value, SecurityMasterImportRowDisposition.AmendProposal, existing.SecurityId, candidates, changed,
-                $"Differs from the mastered record on {changed.Count} field(s); stage a governed amendment to apply them.");
+                $"Differs from the mastered record on {changed.Count} field(s); "
+                + (existing.Status == SecurityStatusDto.Active
+                    ? "stage a governed amendment to apply them."
+                    : "the security is inactive and accepts no amendment, so check that the row should still be loaded."));
     }
 
     /// <summary>
     /// Fields the incoming document asserts with a value different from the stored one. A field the
-    /// file omits is not a change (absence is incompleteness, not disagreement), and the stored-only
-    /// reserved keys are ignored.
+    /// file omits is not a change (absence is incompleteness, not disagreement), and the envelope keys that
+    /// describe the payload are ignored. With <paramref name="written"/>, the incoming document as a create
+    /// would store it, a value that differs only in spelling is not a change either.
     /// </summary>
-    internal static IEnumerable<string> DiffTopLevel(string prefix, JsonElement stored, JsonElement incoming)
+    internal static IEnumerable<string> DiffTopLevel(string prefix, JsonElement stored, JsonElement incoming, JsonElement written = default)
     {
         if (incoming.ValueKind != JsonValueKind.Object)
             yield break;
@@ -317,25 +372,28 @@ public sealed class SecurityMasterImportPlanner
         foreach (var property in incoming.EnumerateObject())
         {
             if (property.Value.ValueKind == JsonValueKind.Null
-                || string.Equals(property.Name, "termsFormat", StringComparison.Ordinal)
-                || string.Equals(property.Name, "schemaVersion", StringComparison.Ordinal))
+                || SecurityTermsEnvelope.IsReservedKey(property.Name))
             {
                 continue;
             }
 
-            var storedValue = stored.ValueKind == JsonValueKind.Object
-                ? stored.EnumerateObject().FirstOrDefault(candidate => string.Equals(candidate.Name, property.Name, StringComparison.OrdinalIgnoreCase)).Value
-                : default;
-            if (storedValue.ValueKind == JsonValueKind.Undefined || !JsonElement.DeepEquals(storedValue, property.Value))
-            {
-                if (storedValue.ValueKind == JsonValueKind.Number && property.Value.ValueKind == JsonValueKind.Number
-                    && storedValue.TryGetDecimal(out var left) && property.Value.TryGetDecimal(out var right) && left == right)
-                {
-                    continue;
-                }
-
+            var storedValue = ValueOf(stored, property.Name);
+            if (Same(storedValue, property.Value))
+                continue;
+            var writtenValue = ValueOf(written, property.Name);
+            if (!SecurityAssetTermsSchema.IsPopulatedTermValue(writtenValue) || !Same(storedValue, writtenValue))
                 yield return $"{prefix}.{property.Name}";
-            }
         }
+
+        static JsonElement ValueOf(JsonElement document, string name)
+            => document.ValueKind == JsonValueKind.Object
+                ? document.EnumerateObject().FirstOrDefault(candidate => string.Equals(candidate.Name, name, StringComparison.OrdinalIgnoreCase)).Value
+                : default;
+
+        static bool Same(JsonElement left, JsonElement right)
+            => left.ValueKind != JsonValueKind.Undefined
+                && (JsonElement.DeepEquals(left, right)
+                    || (left.ValueKind == JsonValueKind.Number && right.ValueKind == JsonValueKind.Number
+                        && left.TryGetDecimal(out var one) && right.TryGetDecimal(out var other) && one == other));
     }
 }

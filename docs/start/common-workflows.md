@@ -319,6 +319,11 @@ defaults of `ValuationFreshnessPolicy` (version `mark-freshness-v1`). A fund's p
 sets its own maximum age, an additional quality policy can only tighten it, and confidence below
 medium is never accepted. Any other mark is `ReviewRequired`.
 One rejected mark blocks the whole daily mark-to-market batch, so no draft journal is created.
+A holding the daily mark cannot value, such as a bond, an option, a future or a swap, blocks it too.
+Value it by its own method and add it to the schedule's `exclusions` with a rationale and an evidence
+reference; the rest of the book is then marked. The batch is labelled partial on its drafts, status and
+evidence, and the daily-valuation step of the close stays under review until each excluded holding has a
+[confirmed value](#confirm-a-holding-valued-elsewhere). A holding with a missing or stale mark cannot be excluded.
 Preview a batch with `POST /api/ledger/journal-automation/daily-mark-to-market-preview`.
 
 **Financial semantics:** a missing mark is a gap, not a zero, and position views show no mark
@@ -333,6 +338,17 @@ holds the NAV trend. The desktop has no daily mark-to-market preview; use the ro
 
 **Owners:** [Fail-closed marks blueprint](../engineering/blueprints/w10-mark-001-fail-closed-marks.md)
 (design, not delivery) and [mark acceptance walkthrough](../testing/w10-mark-seam-operator-acceptance.md).
+
+### Confirm a holding valued elsewhere
+
+Send `holdingConfirmations` with the batch approval, or later to the same route,
+`POST /api/ledger/journal-automation/daily-mark-to-market-batch-lifecycle`. Each entry gives the security, the
+account as the run reports it, the valuation date of the run, the total market value, its currency and an
+evidence reference. The server records who confirmed it and when, on the run and in the accounting audit trail.
+The person who excluded a holding cannot confirm its value.
+
+The confirmation supports the close and posts nothing. If the holding's carrying value must change, post that
+through its own method. Every new run needs new confirmations. There is no browser or desktop form for this yet.
 
 ## 11. Find out why two data providers disagree
 

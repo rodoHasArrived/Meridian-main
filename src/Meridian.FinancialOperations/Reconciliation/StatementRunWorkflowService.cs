@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Text.Json.Serialization.Metadata;
+using Meridian.Contracts.Integrations;
 using Meridian.Contracts.Integrity;
 using StatementMatchingPreviewDto = Meridian.Contracts.Workstation.StatementMatchingPreviewDto;
 using Meridian.Domain.Reconciliation;
@@ -107,6 +108,9 @@ public sealed partial class StatementRunWorkflowService(
         var requestFingerprint = ComputeRequestFingerprint(normalizedRequest);
         var inputFingerprint = ComputeInputFingerprint(normalizedRequest);
         var expectedImportId = normalizedRequest.DuplicateKey;
+        await RefuseStoppedMinorUnitRunAsync(normalizedRequest, cancellationToken).ConfigureAwait(false);
+        if (await IsStoppedUnderAnotherDescriptionAsync(normalizedRequest, cancellationToken).ConfigureAwait(false))
+            return await ResumeAsync(expectedImportId, cancellationToken).ConfigureAwait(false);
         var gate = RunGates.GetOrAdd(expectedImportId, static _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -135,6 +139,80 @@ public sealed partial class StatementRunWorkflowService(
         {
             gate.Release();
         }
+    }
+
+    /// <inheritdoc />
+    public async Task<StatementRunWorkflowResult> ResumeAsync(string runId, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(runId);
+        var imported = await importStore.GetImportAsync(runId, ct).ConfigureAwait(false)
+            ?? throw new InvalidDataException($"Statement run '{runId}' has no retained canonical import to resume.");
+        var id = imported.Import.ImportId;
+        var gate = RunGates.GetOrAdd(id, static _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            // The checkpoint already binds the original request and the retained rows; the rows are
+            // verified against it before anything is compared.
+            var checkpoint = await _recoveryRepository.GetAsync(id, ct).ConfigureAwait(false)
+                ?? throw new InvalidDataException($"Statement run '{id}' has no recovery checkpoint to resume.");
+            try
+            {
+                var tolerance = await ResolveToleranceProfileAsync(imported.Import.ToleranceProfileId, ct).ConfigureAwait(false);
+                return await CompleteRetainedAsync(imported, tolerance, checkpoint.RequestFingerprintSha256,
+                    checkpoint.InputFingerprintSha256, null, ct).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                await RetainFailureAsync(id, checkpoint.RequestFingerprintSha256, checkpoint.InputFingerprintSha256, exception, ct)
+                    .ConfigureAwait(false);
+                throw;
+            }
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// A run that stopped before it was compared, and was retained before minor units were refused, holds
+    /// pence read as pounds. Finishing it would be a new comparison with amounts 100 times too large.
+    /// </summary>
+    private async Task RefuseStoppedMinorUnitRunAsync(StatementRunRequest request, CancellationToken ct)
+    {
+        if (!await IsIncompleteAsync(request.DuplicateKey, ct).ConfigureAwait(false)
+            || await _matchArtifactStore.GetAsync(request.DuplicateKey, ct).ConfigureAwait(false) is not null
+            || await importStore.GetImportAsync(request.DuplicateKey, ct).ConfigureAwait(false) is not { } stopped)
+            return;
+        var source = await File.ReadAllBytesAsync(request.EffectiveParsePath, ct).ConfigureAwait(false);
+        if (stopped.Rows.Select(static row => row.Currency).Distinct(StringComparer.Ordinal)
+            .Any(currency => !string.IsNullOrWhiteSpace(currency) && StatementSourceCurrency.StatesMinorUnit(source, currency)))
+            throw new InvalidDataException("An earlier import of this statement stopped before it was compared. It states a minor unit such as pence and its amounts were read as major units, so it was not finished. Ask the sender for a statement in the account currency.");
+    }
+
+    /// <summary>
+    /// Whether this request asks for a stopped run in other words: another operator, institution
+    /// spelling, tolerance profile or file name. The run is finished as it was first described. A
+    /// different account, source kind, mapping or bank receipt is another statement and is refused.
+    /// </summary>
+    private async Task<bool> IsStoppedUnderAnotherDescriptionAsync(StatementRunRequest request, CancellationToken ct)
+    {
+        if (!await IsIncompleteAsync(request.DuplicateKey, ct).ConfigureAwait(false)
+            || await importStore.GetImportAsync(request.DuplicateKey, ct).ConfigureAwait(false) is not { Import: var first } stopped)
+            return false;
+        var asFirstDescribed = request with
+        {
+            ImportedBy = first.ImportedBy,
+            SourceInstitution = first.SourceInstitution,
+            ToleranceProfileId = first.ToleranceProfileId,
+            OriginalFileName = first.OriginalFileName,
+            SourcePath = first.SourcePath
+        };
+        if (asFirstDescribed == request)
+            return false;
+        ValidateRetainedImport(stopped, asFirstDescribed);
+        return true;
     }
 
     private async Task<StatementRunWorkflowResult> CreateOrResumeAsync(
@@ -488,6 +566,9 @@ public sealed partial class StatementRunWorkflowService(
             return null;
         var securities = await StatementSecurityIdentity.ResolveAsync(securityResolver, canonical.Rows, populations, logger, ct)
             .ConfigureAwait(false);
+        // As with an unreadable book: a text comparison made during an outage is not a fresh comparison.
+        if (WasSecurityMasterUnavailable(securities))
+            return null;
         var preview = BuildMatchArtifact(canonical, canonical.Import.ImportedBy, tolerance, populations, securities);
         return new StatementMatchingPreviewDto(preview.MatchCount, preview.Breaks.Count,
             HashMatchArtifact(preview) == retained.MatchArtifactSha256
@@ -535,13 +616,21 @@ public sealed partial class StatementRunWorkflowService(
 
     /// <summary>
     /// A run that already retained its match artifact is verified with the answers it recorded, so a
-    /// later Security Master change cannot make the replay disagree with its own evidence.
+    /// later Security Master change cannot make the replay disagree with its own evidence. Until then
+    /// an unreadable Security Master stops the run: the artifact is never replaced, so retaining it now
+    /// would keep the outage as the statement's permanent comparison.
     /// </summary>
     private async Task<IReadOnlyList<StatementSecurityResolution>?> ReadSecuritiesAsync(
         BrokerStatementImportResult imported, InternalReconciliationPopulations populations, CancellationToken ct)
-        => await _matchArtifactStore.GetAsync(imported.Import.ImportId, ct).ConfigureAwait(false) is { } retained
-            ? retained.SecurityResolutions
-            : await StatementSecurityIdentity.ResolveAsync(securityResolver, imported.Rows, populations, logger, ct).ConfigureAwait(false);
+    {
+        if (await _matchArtifactStore.GetAsync(imported.Import.ImportId, ct).ConfigureAwait(false) is { } retained)
+            return retained.SecurityResolutions;
+        var securities = await StatementSecurityIdentity.ResolveAsync(securityResolver, imported.Rows, populations, logger, ct).ConfigureAwait(false);
+        return WasSecurityMasterUnavailable(securities) ? throw new StatementSecurityMasterUnavailableException() : securities;
+    }
+
+    private static bool WasSecurityMasterUnavailable(IReadOnlyList<StatementSecurityResolution>? securities)
+        => securities?.Any(static item => item.Status == StatementSecurityResolutionStatuses.Unavailable) == true;
 
     private static bool SameSecurities(IReadOnlyList<StatementSecurityResolution>? left, IReadOnlyList<StatementSecurityResolution>? right)
         => left is null || right is null ? ReferenceEquals(left, right)
@@ -568,6 +657,8 @@ public sealed partial class StatementRunWorkflowService(
             imported.Import.ImportedAtUtc,
             matcher);
         matchResult = StatementSecurityIdentity.Explain(matchResult, imported.Rows, populations, securities);
+        if (securities is not null)
+            matchResult = StatementStatedIdentifiers.Restore(matchResult, imported.Import.ImportId, imported.Rows, populations);
         var linkedBreaks = matchResult.Breaks
             .Select(static item => item with
             {
@@ -1035,9 +1126,17 @@ public sealed partial class StatementRunWorkflowService(
             MatchArtifactSha256 = verifiedMatch is null ? null : checkpoint?.MatchArtifact?.Sha256,
             BankReview = await ReadBankReviewAsync(verifiedMatch, import, cancellationToken).ConfigureAwait(false),
             AutoMatchedStatementCount = verifiedMatch?.MatchGroupAllocations?.Values.Sum(group => group.SourceAllocations.Count),
-            CaseMatchEvidence = verifiedMatch?.CaseMatchEvidence
+            CaseMatchEvidence = verifiedMatch?.CaseMatchEvidence,
+            IsIncomplete = IsIncomplete(checkpoint)
         };
     }
+
+    public async Task<bool> IsIncompleteAsync(string runId, CancellationToken ct = default)
+        => IsIncomplete(await _recoveryRepository.GetAsync(runId, ct).ConfigureAwait(false));
+
+    // A run from before checkpoints were kept has none, and is complete.
+    private static bool IsIncomplete(StatementRunRecoveryCheckpoint? checkpoint)
+        => checkpoint is not (null or { Stage: StatementRunRecoveryStage.Completed, Status: StatementRunRecoveryStatus.Completed });
 
     public Task<IReadOnlyList<ReconciliationBreakRecord>> ListOpenBreaksAsync(CancellationToken cancellationToken = default)
         => breakStore.ListOpenAsync(cancellationToken);

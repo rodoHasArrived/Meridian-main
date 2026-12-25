@@ -72,7 +72,9 @@ creates or amends anything to make totals agree.
 
 The import follows its plan: it creates only `Create` rows and reports a known row against its owner,
 so importing a package twice changes nothing the second time. See
-[import recovery](../operators/security-master-import-recovery.md) for the row outcomes.
+[import recovery](../operators/security-master-import-recovery.md) for the row outcomes. Under the
+Institutional governance profile an import creates nothing: plan the package with `stageDrafts=true` so
+that a second person approves each new security.
 
 The import plan checks the supplied Meridian security ID as well as identifier claims. If they
 point to different instruments, the operator sees both candidates. If a claim has no readable

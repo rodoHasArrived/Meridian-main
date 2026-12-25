@@ -2058,6 +2058,10 @@ without endpoint or workstation orchestration. The larger cross-domain workflows
   `StreamConnectionRegistry`, the server side of the workstation quote stream
   (`Endpoints/WorkstationEndpoints.Stream.cs`) and the reporting-run stream
   (`Endpoints/FundStructureEndpoints.ReportingRunStream.cs`).
+  `GET /api/workstation/stream?symbols=AAPL,MSFT&detail=AAPL` adds one symbol's quote, last 200 trades
+  and top 10 book levels to each `quotes` frame as `detail` (`MarketDetailSnapshot`). The three are read
+  one after another from their collectors, not under one lock. Trade and depth changes also wake the
+  stream, through `IQuoteUpdateNotifier`. `detail` is null when the host has no collectors for it.
 - `Workflows/` - `WorkflowRegistry`, `WorkflowLibraryService`, workflow presets and the file-backed
   operator preference, scope, surface-visit and personal-workspace stores.
 - `Evidence/` - besides the statement-reconciliation files below, the evidence graph and packet
@@ -2970,12 +2974,12 @@ human submit/approve lifecycle. Intake is idempotent per event id — draft ids 
 event idempotency key and existing drafts are skipped, never overwritten — and skips are always
 reported back to the caller. Two producers feed it: `CorporateActionDividendEventProducer` turns
 effective (non-cancelled, amendment-collapsed) Security Master dividend actions with an in-window
-ex-date into dividend-declared events priced by the quantity held at the end of the day **before**
-the ex-date (selling on the ex-date keeps the dividend; buying on it does not earn it; snapshot
-freshness counts back from the last weekday). The day is the listing market's own day, so a US
-evening sync counts for the day it describes; without a recorded listing market the UTC day is used.
-When a later snapshot shows the shares may have been bought before the ex-date, the dividend is
-reported for investigation, not as nothing owed. The second producer,
+ex-date into dividend-declared events priced by the quantity held when the ex-date begins to trade on
+the listing market (selling on the ex-date keeps the dividend; buying on it does not earn it; snapshot
+freshness counts back from the last weekday; without a known listing market, snapshots around the
+opening that disagree block the dividend). When the first
+snapshot after the cutoff shows that the last one before it may have missed a trade made before the
+ex-date, the dividend is reported for confirmation (`DividendEntitlementCutoff.DoubtFrom`). The second producer,
 `FeeScheduleAccrualEventProducer`, accrues management/performance fees using the same conventions
 as `PartnershipInvestorAccountingProjector`. The dividend run also settles on pay date:
 `DividendSettlementEventProducer` reads the workbench's posted `corp-act-dividend|…` accruals —
@@ -2984,10 +2988,14 @@ after the run's as-of, drafts `DividendReceived` (Dr Cash / Cr Dividend Receivab
 amount. A posted withholding accrual is treated as retained at source: cash is drafted net and
 `DividendWithholdingSettled` clears the payable against the receivable. Unposted accruals are left
 alone; a cancelled or undated action, a pay date before the window, or a withholding accrual still
-awaiting posting is reported as a skip. A dividend whose latest pre-ex-date position is zero or
-short is reported with `isInformational: true`: the schedule shows it in the run summary and does
-not block on it. Dividends of 25% or more, due bills and payments in lieu follow other entitlement
-rules and need the reviewed corporate-action workflow. `AutomatedJournalIntakeRunner` chains producer →
+awaiting posting is reported as a skip. A dividend whose latest pre-ex-date position is zero is
+reported with `isInformational: true`: the schedule shows it in the run summary and does not block
+on it. A short position is an open skip with `paymentInLieu`: the month needs investigation and does
+not advance until matching short-carry journals exist or the schedule's
+`shortDividendAcknowledgements` accept it (`AutomatedJournalIntakeRunner.PaymentInLieu.cs`, see
+[short carrying charges](../../docs/domain/short-carry-charges.md#short-positions-over-an-ex-date)).
+Dividends of 25% or more and due bills follow other entitlement rules and need the reviewed
+corporate-action workflow. `AutomatedJournalIntakeRunner` chains producer →
 intake and is exposed at `/api/ledger/journal-automation/dividend-intake` and
 `/api/ledger/journal-automation/fee-accrual-intake` (ledger-mutation permission, fund-scoped
 write tenant, mutation rate limit); the dividend lane returns a conflict when the Security Master

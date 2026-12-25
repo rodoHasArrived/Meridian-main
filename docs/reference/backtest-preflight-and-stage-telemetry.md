@@ -98,9 +98,27 @@ A replay of 2020 can use a security that was loaded in 2026. Preflight and the e
 | --- | --- | --- |
 | One owner, recorded by the last day | As recorded by then | Runs |
 | One owner, recorded only later | Those that applied on that day, as known now | Runs. Preflight lists the symbol in `termsRecordedLaterSymbols`, and the run discloses `security-terms-recorded-later` |
-| One owner | None applied yet | Refused |
+| One owner, whose terms all start later | Its earliest recorded definition | Runs, listed and disclosed the same way. The evidence says `EarliestRecorded` |
+| No owner, but only one security was ever recorded with the ticker, from a later day | As for one owner | Runs, listed and disclosed the same way. The evidence also gives `TickerRecordedFrom` |
+| No certain owner, and one of the securities recorded with the ticker is not a share or fund | — | Refused |
+| No certain owner, and all of them are shares or funds | — | Replayed as plain shares, disclosed as `security-owner-unknown` |
 | Several owners | — | Refused |
-| No owner | — | Replayed as plain shares |
+| Never recorded | — | Replayed as plain shares |
+
+The two `EarliestRecorded` rows are the normal case for imported securities. A bulk import and every provider
+feed date a security and its identifiers from the load, so nothing recorded reaches back to the replay. The
+one claimant is not assumed when a rename brought it the ticker, or when it gave the ticker up before the
+replay. To replace an assumption with a record, approve a
+[historical identifier window](../operators/security-master-governed-edit-rollout.md).
+
+A retired security stops owning its ticker on the day it ended. It is still named afterwards while no other
+security is recorded with the ticker past that day. Once another is, the days between the two have no certain
+owner, even if the later record starts only at its load. Duplicates that were merged count as one owner, the
+survivor, and the actions stored under every merged id apply. The run is refused when those ids state different
+terms for one action.
+
+An import knows only a security's present ticker. A stored symbol change to that ticker inside the run then needs
+no event, and the run discloses `symbol-change-not-replayed`.
 
 If the host cannot read dated terms, today's definition is used only when it was already effective on that
 day. The run evidence then says `CurrentDefinition`. Set `RequireTermsRecordedByEnd` to refuse every security

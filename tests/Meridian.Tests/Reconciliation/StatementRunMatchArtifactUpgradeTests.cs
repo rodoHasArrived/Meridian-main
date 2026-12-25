@@ -273,6 +273,58 @@ public sealed class StatementRunMatchArtifactUpgradeTests : IDisposable
             .MatchCount.Should().Be(0, "a fresh comparison shows the difference instead of rewriting the retained run");
     }
 
+    [Theory]
+    [InlineData("ops-user")]
+    [InlineData("second-operator")]
+    public async Task Workflow_PenceRunStoppedBeforeItsComparison_IsNotFinishedAsPounds(string retriedBy)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var path = Path.Combine(_root, "stopped-pence.csv");
+        Directory.CreateDirectory(_root);
+        await File.WriteAllLinesAsync(path, [Header, "EXT-1,,0,0,250,cash,2026-05-28,,GBp,,"], timeout.Token);
+        var stopping = CreateWorkflow(new ThrowOnceFaultInjector(StatementRunWorkflowFaultPoint.ImportedCheckpointRetained),
+            importer: new EarlierImporter(new JsonCanonicalStatementStore(_root, new AtomicFileWriterAdapter()), _root));
+        await stopping.Invoking(item => item.CreateAsync(Request(path), timeout.Token)).Should().ThrowAsync<InvalidOperationException>();
+        var runId = (await stopping.ListImportsAsync(timeout.Token)).Should().ContainSingle().Subject.ImportId;
+
+        var retry = () => CreateWorkflow().CreateAsync(Request(path) with { ImportedBy = retriedBy }, timeout.Token);
+
+        (await retry.Should().ThrowAsync<InvalidDataException>()).WithMessage("*minor unit such as pence*was not finished*");
+        (await new FileStatementRunMatchArtifactStore(_root, new AtomicFileWriterAdapter()).GetAsync(runId, timeout.Token))
+            .Should().BeNull("250 pence must not be compared as 250 pounds");
+    }
+
+    /// <summary>Imports a file as it was read before minor units were refused: GBp became GBP.</summary>
+    private sealed class EarlierImporter(ICanonicalStatementStore store, string root) : IBrokerStatementService
+    {
+        public Task<BrokerStatementValidationResult> ValidateAsync(BrokerStatementImportRequest request, CancellationToken ct = default)
+            => Task.FromResult(new BrokerStatementValidationResult(true, [], 1));
+
+        public async Task<BrokerStatementImportResult> ImportAsync(BrokerStatementImportRequest request, CancellationToken ct = default)
+        {
+            var source = await File.ReadAllBytesAsync(request.SourcePath, ct);
+            var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(source));
+            var key = StatementDuplicateKey.CreateCompatibleKeys(request.FundAccountId, request.StatementPeriodStart,
+                request.StatementPeriodEnd, hash, hash)[0];
+            var folded = Path.Combine(root, "folded.csv");
+            await File.WriteAllTextAsync(folded, (await File.ReadAllTextAsync(request.SourcePath, ct)).Replace("GBp", "GBP"), ct);
+            var read = await new CsvBrokerStatementService(new JsonCanonicalStatementStore(Path.Combine(root, "folded"),
+                new AtomicFileWriterAdapter())).ImportAsync(request with { SourcePath = folded, SourceFileHash = string.Empty, CanonicalArtifactHash = string.Empty }, ct);
+            var import = read.Import with
+            {
+                ImportId = key,
+                DuplicateKey = key,
+                SourcePath = request.SourcePath,
+                SourceChecksum = hash,
+                SourceFileHash = hash,
+                CanonicalArtifactHash = hash
+            };
+            var rows = read.Rows.Select(row => row with { ImportId = key }).ToArray();
+            (await store.TrySaveImportWithSourceAsync(import, rows, source, source, ct)).Should().BeTrue();
+            return new BrokerStatementImportResult(import, rows);
+        }
+    }
+
     [Fact]
     public void PolicyFingerprint_RunWithoutMinorUnits_KeepsTheRetainedV6Value()
     {
@@ -410,14 +462,15 @@ public sealed class StatementRunMatchArtifactUpgradeTests : IDisposable
     }
 
     private StatementRunWorkflowService CreateWorkflow(IStatementRunWorkflowFaultInjector? faultInjector = null,
-        IInternalReconciliationPopulationProvider? populations = null, IReconciliationFxRateProvider? rates = null)
+        IInternalReconciliationPopulationProvider? populations = null, IReconciliationFxRateProvider? rates = null,
+        IBrokerStatementService? importer = null)
     {
         var imports = new JsonCanonicalStatementStore(_root, new AtomicFileWriterAdapter());
         return new StatementRunWorkflowService(
             imports,
             new JsonReconciliationCaseStore(_root, new AtomicFileWriterAdapter()),
             new JsonReconciliationBreakStore(_root, new AtomicFileWriterAdapter()),
-            new CsvBrokerStatementService(imports),
+            importer ?? new CsvBrokerStatementService(imports),
             new StatementReconciliationContextAdapter(new StatementReconciliationService()),
             populations ?? EmptyInternalReconciliationPopulationProvider.Instance,
             rates ?? IdentityReconciliationFxRateProvider.Instance,

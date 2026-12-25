@@ -88,6 +88,23 @@ public sealed class PolygonSecurityMasterIngestProviderTests
     }
 
     [Fact]
+    public async Task AListingStatedInAMinorUnit_IsNotMasteredInTheMajorCurrency()
+    {
+        using var environment = new EnvironmentVariableScope().Set("POLYGON_API_KEY", "test-key");
+        using var client = new HttpClient(new StubHandler((_, _) => Json("""
+            {"status":"OK","results":[
+              {"ticker":"A","type":"CS","currency_name":"GBp"},
+              {"ticker":"B","type":"CS","currency_name":"British Pence","currency_symbol":"GBp"},
+              {"ticker":"C","type":"CS","currency_name":"ZAr"}
+            ]}
+            """)));
+        using var provider = new PolygonSecurityMasterIngestProvider(NullLogger<PolygonSecurityMasterIngestProvider>.Instance, client);
+
+        (await provider.FetchMappingsAsync()).Should().HaveCount(3).And.OnlyContain(row => row.Request == null
+            && row.Currency.Code == null && row.Currency.Reason.Contains("minor currency unit"));
+    }
+
+    [Fact]
     public async Task PolygonCommand_MissingKey_ReturnsConfigurationErrorWithoutWrites()
     {
         using var environment = new EnvironmentVariableScope().Set("POLYGON_API_KEY", null).Set("POLYGON__APIKEY", null);

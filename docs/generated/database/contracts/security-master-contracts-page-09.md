@@ -2,11 +2,28 @@
 
 # `security-master-contracts` data objects - page 9 of 10
 
-Objects 641-720 of 722. References crossing pages remain available in the dependency manifest.
+Objects 641-720 of 726. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_SecurityTermsEvent["SecurityTermsEvent"] {
+        +SecurityEconomicDefinitionRecord Definition
+        +DateTimeOffset RecordedAt
+        +long StreamVersion
+        +DateTimeOffset ValidFrom
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityTermsEventKind["SecurityTermsEventKind"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityTermsEventPlacement["SecurityTermsEventPlacement"] {
+        +SecurityValidTimeAssertion? Assertion
+        +SecurityEconomicDefinitionRecord Definition
+        +SecurityTermsEvent Event
+        +SecurityTermsEventKind Kind
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityTermsFormatUndeclaredException["SecurityTermsFormatUndeclaredException"] {
+        +JsonValueKind PayloadKind
+    }
     class Meridian_Contracts_SecurityMaster_SecurityTermsFormats["SecurityTermsFormats"] {
         +IReadOnlyList~string~ All
     }
@@ -471,62 +488,12 @@ classDiagram
         +Guid? EntitlementId
         +string? ExpectedRefreshCadence
     }
-    class Meridian_Contracts_SecurityMaster_UpsertOtcCollateralAgreementRequest["UpsertOtcCollateralAgreementRequest"] {
-        +Guid? CollateralAgreementId
-        +string Currency
-        +DateOnly EffectiveDate
-        +IReadOnlyList~OtcEligibleCollateralDto~ EligibleCollateral
-        +decimal? IndependentAmount
-        +Guid MasterAgreementId
-        +decimal MinimumTransferAmount
-        +string? Notes
-        +decimal? RoundingAmount
-        +DateOnly? TerminationDate
-        +decimal ThresholdOurs
-        +decimal ThresholdTheirs
-    }
-    class Meridian_Contracts_SecurityMaster_UpsertOtcCollateralBalanceRequest["UpsertOtcCollateralBalanceRequest"] {
-        +Guid? BalanceId
-        +Guid CollateralAgreementId
-        +string Currency
-        +OtcCollateralDirection Direction
-        +string EligibleCollateralDescription
-        +OtcCollateralKind Kind
-        +string? Notes
-        +decimal Quantity
-        +string? Reference
-        +Guid? SecurityId
-        +decimal UnitValue
-        +string? UpdatedBy
-    }
-    class Meridian_Contracts_SecurityMaster_UpsertOtcContractRequest["UpsertOtcContractRequest"] {
-        +string? ConfirmationReference
-        +Guid? ContractId
-        +OtcContractDirection Direction
-        +DateOnly EffectiveDate
-        +string? ExternalTradeId
-        +Guid NettingSetId
-        +string? Notes
-        +decimal Notional
-        +string NotionalCurrency
-        +Guid SecurityId
-        +OtcContractStatus Status
-        +DateOnly? TerminationDate
-    }
-    class Meridian_Contracts_SecurityMaster_UpsertOtcMasterAgreementRequest["UpsertOtcMasterAgreementRequest"] {
-        +DateOnly AgreementDate
-        +Guid? AgreementId
-        +OtcMasterAgreementType AgreementType
-        +string Counterparty
-        +string? CounterpartyLei
-        +string? GoverningLaw
-        +string? Notes
-        +string OurEntity
-        +Guid? OurEntityId
-        +string? UpdatedBy
-    }
+    Meridian_Contracts_SecurityMaster_SecurityTermsEventPlacement --> Meridian_Contracts_SecurityMaster_SecurityTermsEvent
+    Meridian_Contracts_SecurityMaster_SecurityTermsEventPlacement --> Meridian_Contracts_SecurityMaster_SecurityTermsEventKind
+    Meridian_Contracts_SecurityMaster_SecurityTermsEventPlacement --> Meridian_Contracts_SecurityMaster_SecurityValidTimeAssertion
     Meridian_Contracts_SecurityMaster_SecurityTermsProjectionReadDto --> Meridian_Contracts_SecurityMaster_SecurityTermsProjectionChildRowsDto
     Meridian_Contracts_SecurityMaster_SecurityTermsProjectionReadDto --> Meridian_Contracts_SecurityMaster_SecurityTermsProjectionSatelliteRowDto
+    Meridian_Contracts_SecurityMaster_SecurityTermsValidTimeSegment --> Meridian_Contracts_SecurityMaster_SecurityTermsEventKind
     Meridian_Contracts_SecurityMaster_SecurityUnderlyingGraphDto --> Meridian_Contracts_SecurityMaster_SecurityUnderlyingLinkDto
     Meridian_Contracts_SecurityMaster_SecurityUnderlyingLinkDto --> Meridian_Contracts_SecurityMaster_SecurityUnderlyingLinkSource
     Meridian_Contracts_SecurityMaster_SecurityUnderlyingLinkDto --> Meridian_Contracts_SecurityMaster_SecurityUnderlyingRole

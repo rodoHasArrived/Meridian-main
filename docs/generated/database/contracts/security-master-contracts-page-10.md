@@ -2,11 +2,66 @@
 
 # `security-master-contracts` data objects - page 10 of 10
 
-Objects 721-722 of 722. References crossing pages remain available in the dependency manifest.
+Objects 721-726 of 726. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_UpsertOtcCollateralAgreementRequest["UpsertOtcCollateralAgreementRequest"] {
+        +Guid? CollateralAgreementId
+        +string Currency
+        +DateOnly EffectiveDate
+        +IReadOnlyList~OtcEligibleCollateralDto~ EligibleCollateral
+        +decimal? IndependentAmount
+        +Guid MasterAgreementId
+        +decimal MinimumTransferAmount
+        +string? Notes
+        +decimal? RoundingAmount
+        +DateOnly? TerminationDate
+        +decimal ThresholdOurs
+        +decimal ThresholdTheirs
+    }
+    class Meridian_Contracts_SecurityMaster_UpsertOtcCollateralBalanceRequest["UpsertOtcCollateralBalanceRequest"] {
+        +Guid? BalanceId
+        +Guid CollateralAgreementId
+        +string Currency
+        +OtcCollateralDirection Direction
+        +string EligibleCollateralDescription
+        +OtcCollateralKind Kind
+        +string? Notes
+        +decimal Quantity
+        +string? Reference
+        +Guid? SecurityId
+        +decimal UnitValue
+        +string? UpdatedBy
+    }
+    class Meridian_Contracts_SecurityMaster_UpsertOtcContractRequest["UpsertOtcContractRequest"] {
+        +string? ConfirmationReference
+        +Guid? ContractId
+        +OtcContractDirection Direction
+        +DateOnly EffectiveDate
+        +string? ExternalTradeId
+        +Guid NettingSetId
+        +string? Notes
+        +decimal Notional
+        +string NotionalCurrency
+        +Guid SecurityId
+        +OtcContractStatus Status
+        +DateOnly? TerminationDate
+    }
+    class Meridian_Contracts_SecurityMaster_UpsertOtcMasterAgreementRequest["UpsertOtcMasterAgreementRequest"] {
+        +DateOnly AgreementDate
+        +Guid? AgreementId
+        +OtcMasterAgreementType AgreementType
+        +string Counterparty
+        +Guid? CounterpartyEntityId
+        +string? CounterpartyLei
+        +string? GoverningLaw
+        +string? Notes
+        +string OurEntity
+        +Guid? OurEntityId
+        +string? UpdatedBy
+    }
     class Meridian_Contracts_SecurityMaster_UpsertOtcNettingSetRequest["UpsertOtcNettingSetRequest"] {
         +Guid? CollateralAgreementId
         +Guid MasterAgreementId

@@ -1,4 +1,4 @@
--- Migration 081: the currency a retained source price is quoted in.
+-- Migration 082: the currency a retained source price is quoted in.
 --
 -- Additive and nullable. Earlier observations keep null, which means the source did not say; no
 -- currency is inferred or backfilled. GBX (pence sterling) is a quote currency in its own right.

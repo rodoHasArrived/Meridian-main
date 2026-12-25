@@ -1210,7 +1210,7 @@ internal static partial class SecurityMasterMapping
     /// through untouched (the codec's existing posture), and a document that already uses only
     /// canonical spellings comes back unchanged.
     /// </summary>
-    private static JsonElement CanonicalizeDeclaredAliases(string assetClass, JsonElement json)
+    internal static JsonElement CanonicalizeDeclaredAliases(string assetClass, JsonElement json)
     {
         if (json.ValueKind != JsonValueKind.Object || !SecurityAssetTermsSchema.TryGetFields(assetClass, out var fields))
         {

@@ -47,8 +47,8 @@ public sealed record ReplaySecurityInput(
 
     /// <summary>
     /// Set only when nothing about the security had been recorded by <see cref="IdentityAsOf"/>, so the
-    /// run used the terms that applied then as known when it ran. Omitted otherwise, which keeps the
-    /// serialized form and digest of every other run unchanged.
+    /// run used terms recorded later: those that applied then, or else the earliest recorded. Omitted
+    /// otherwise, which keeps the serialized form and digest of every other run unchanged.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ReplayTermsRecordedLater? TermsRecordedLater { get; init; }
@@ -56,7 +56,15 @@ public sealed record ReplaySecurityInput(
 
 /// <summary>Evidence for terms recorded after the replay date. A null recording time means the source could not supply one.</summary>
 public sealed record ReplayTermsRecordedLater(
-    SecurityAppliedTermsBasis Basis, DateTimeOffset AppliesFrom, DateTimeOffset? RecordedAt);
+    SecurityAppliedTermsBasis Basis, DateTimeOffset AppliesFrom, DateTimeOffset? RecordedAt)
+{
+    /// <summary>
+    /// Set when no recorded window says who held the ticker during the run: the security is the only one ever
+    /// recorded with it, and this is the first day it is.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? TickerRecordedFrom { get; init; }
+}
 
 /// <summary>Retains the digest of the complete input when per-symbol detail exceeds the durable snapshot limit.</summary>
 public sealed record OmittedReplaySecurityInputs(string ContentHash, int Instruments, long TickChanges);

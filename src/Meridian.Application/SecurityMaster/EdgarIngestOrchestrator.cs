@@ -85,6 +85,7 @@ public sealed partial class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
         var issuersLinked = 0;
         var draftsStaged = 0;
         var draftsPending = 0;
+        var draftsRejected = 0;
         var creationsRefused = 0;
         IReadOnlyDictionary<string, IssuerFactSnapshot> factSnapshots = new Dictionary<string, IssuerFactSnapshot>(StringComparer.Ordinal);
 
@@ -180,6 +181,10 @@ public sealed partial class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
                         draftsPending++;
                         securitiesSkipped++;
                         break;
+                    case SecurityWriteResult.DraftRejected:
+                        draftsRejected++;
+                        securitiesSkipped++;
+                        break;
                     case SecurityWriteResult.CreationRefused:
                         creationsRefused++;
                         securitiesSkipped++;
@@ -230,6 +235,7 @@ public sealed partial class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
             IssuersLinked = issuersLinked,
             CreationDraftsStaged = draftsStaged,
             CreationDraftsPending = draftsPending,
+            CreationDraftsRejected = draftsRejected,
             CreationsRefused = creationsRefused
         };
     }
@@ -975,6 +981,7 @@ public sealed partial class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
         Skipped,
         DraftStaged,
         DraftPending,
+        DraftRejected,
         CreationRefused
     }
 

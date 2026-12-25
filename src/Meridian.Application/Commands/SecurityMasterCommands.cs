@@ -12,7 +12,8 @@ using Serilog;
 namespace Meridian.Application.Commands;
 
 /// <summary>
-/// Resolves a verified operator or workload identity for a CLI file import or EDGAR ingest. Implementations must
+/// Resolves a verified operator or workload identity for a CLI file import or EDGAR ingest, and for a
+/// Polygon or Nasdaq Trader ingest under the Institutional governance profile. Implementations must
 /// validate credentials or a session; command-line text and the ambient OS username are not
 /// authentication evidence.
 /// </summary>
@@ -32,9 +33,10 @@ public interface ISecurityMasterCliImportAuthority
 ///   --security-master-ingest --provider edgar [--scope all-filers] [--include-xbrl] [--include-filing-documents] [--cik CIK] [--max-filers N] [--dry-run]
 ///   --security-master-ingest --provider corporate-actions [--symbols AAPL,MSFT] [--minimum-sources N] [--dry-run]
 ///   --security-master-normalize-corporate-actions [--apply]
-/// Requires MERIDIAN_SECURITY_MASTER_CONNECTION_STRING to be configured.
+/// Requires MERIDIAN_SECURITY_MASTER_CONNECTION_STRING to be configured. Under the Institutional
+/// governance profile no source creates a security directly: see SecurityMasterCommands.GovernedCreation.cs.
 /// </summary>
-internal sealed class SecurityMasterCommands : ICliCommand
+internal sealed partial class SecurityMasterCommands : ICliCommand
 {
     // NOTE: _importService is null when the Security Master database is not configured at CLI
     // startup (e.g. the env var is absent). The full DI host wires the real service.
@@ -47,6 +49,7 @@ internal sealed class SecurityMasterCommands : ICliCommand
     private readonly ISecurityMasterEventStore? _securityMasterEventStore;
     private readonly ISecurityMasterCliImportAuthority? _fileImportAuthority;
     private readonly ISecurityMasterStore? _securityMasterStore;
+    private readonly ISecurityMasterCreationGate? _creationGate;
     private readonly Serilog.ILogger _log;
 
     private const int ProgressReportInterval = 10;
@@ -62,8 +65,10 @@ internal sealed class SecurityMasterCommands : ICliCommand
         ISecurityMasterCliImportAuthority? fileImportAuthority = null,
         string dataRoot = "data",
         string? configPath = null,
-        ISecurityMasterStore? securityMasterStore = null)
+        ISecurityMasterStore? securityMasterStore = null,
+        ISecurityMasterCreationGate? creationGate = null)
     {
+        _creationGate = creationGate;
         _securityMasterStore = securityMasterStore;
         _importService = importService;
         _log = log;
@@ -250,6 +255,7 @@ internal sealed class SecurityMasterCommands : ICliCommand
         Console.WriteLine($"  Securities created     : {result.SecuritiesCreated}");
         Console.WriteLine($"  Creation drafts staged : {result.CreationDraftsStaged}");
         Console.WriteLine($"  Drafts awaiting review : {result.CreationDraftsPending}");
+        Console.WriteLine($"  Drafts rejected before : {result.CreationDraftsRejected}");
         Console.WriteLine($"  Creations refused      : {result.CreationsRefused}");
         Console.WriteLine($"  Securities amended     : {result.SecuritiesAmended}");
         Console.WriteLine($"  Securities skipped     : {result.SecuritiesSkipped}");
@@ -334,7 +340,8 @@ internal sealed class SecurityMasterCommands : ICliCommand
 
         // The one-shot command graph has no storage services. Start them only for admitted writes.
         await using var host = _securityMasterService is null && _configPath is not null
-            ? await HostStartup.CreateForUtilityAsync(_configPath, ct).ConfigureAwait(false)
+            ? await HostStartup.CreateForUtilityAsync(_configPath,
+                services => services.DeclareSecurityMasterGovernanceProfile(_configPath), ct).ConfigureAwait(false)
             : null;
         var master = _securityMasterService ?? host?.GetRequiredService<ISecurityMasterService>();
         if (master is null or NullSecurityMasterService)
@@ -343,14 +350,19 @@ internal sealed class SecurityMasterCommands : ICliCommand
             return CliResult.Fail(ErrorCode.ConfigurationInvalid);
         }
 
-        var (imported, skipped, failed, errors) = await CreateEachAsync(
-            master, _securityMasterStore ?? host?.GetService<ISecurityMasterStore>(), requests, ct).ConfigureAwait(false);
+        var creation = (_creationGate ?? host?.GetService<ISecurityMasterCreationGate>() ?? SecurityMasterCreationGate.Direct).BeginRun();
+        if (!TryResolveProposer("Polygon", creation, _fileImportAuthority ?? host?.GetService<ISecurityMasterCliImportAuthority>(), out var proposer))
+            return CliResult.Fail(ErrorCode.AuthenticationFailed);
 
-        PrintSummary(imported, skipped, failed, null, errors);
-        _log.Information("Polygon ingest: {Imported} imported, {Skipped} skipped, {Failed} failed",
-            imported, skipped, failed);
+        var tally = await CreateEachAsync(master, _securityMasterStore ?? host?.GetService<ISecurityMasterStore>(), requests, creation,
+            request => new(proposer, request.Reason ?? "Polygon reference-data ingest",
+                $"Polygon reference data {request.SourceRecordId}, retained in {Path.GetFileName(path)}"), ct).ConfigureAwait(false);
 
-        return failed == 0 && referred == 0 ? CliResult.Ok() : CliResult.Fail(ErrorCode.ValidationFailed);
+        PrintFeedSummary(tally, creation);
+        _log.Information("Polygon ingest: {Imported} imported, {Staged} staged, {Skipped} skipped, {Failed} failed",
+            tally.Imported, tally.Staged, tally.Skipped, tally.Failed);
+
+        return tally.Failed == 0 && referred == 0 ? CliResult.Ok() : CliResult.Fail(ErrorCode.ValidationFailed);
     }
 
     private async Task<CliResult> ExecuteNasdaqTraderIngestAsync(string[] args, CancellationToken ct)
@@ -398,16 +410,27 @@ internal sealed class SecurityMasterCommands : ICliCommand
             return CliResult.Ok();
         }
 
-        var (imported, skipped, failed, errors) = await CreateEachAsync(
-            _securityMasterService, _securityMasterStore, batch.Requests, ct).ConfigureAwait(false);
+        return await AdmitNasdaqTraderAsync(_securityMasterService, batch.Requests, ct).ConfigureAwait(false);
+    }
 
-        PrintSummary(imported, skipped, failed, null, errors);
-        Monitoring.PrometheusMetrics.RecordReferenceImport(
-            NasdaqTraderSecurityMasterIngestProvider.SourceSystem, imported, skipped, failed, DateTimeOffset.UtcNow);
-        _log.Information("Nasdaq Trader ingest: {Imported} imported, {Skipped} skipped, {Failed} failed",
-            imported, skipped, failed);
+    internal async Task<CliResult> AdmitNasdaqTraderAsync(
+        ISecurityMasterService master, IReadOnlyList<CreateSecurityRequest> requests, CancellationToken ct)
+    {
+        var creation = (_creationGate ?? SecurityMasterCreationGate.Direct).BeginRun();
+        if (!TryResolveProposer("Nasdaq Trader", creation, _fileImportAuthority, out var proposer))
+            return CliResult.Fail(ErrorCode.AuthenticationFailed);
 
-        return failed == 0 ? CliResult.Ok() : CliResult.Fail(ErrorCode.ValidationFailed);
+        var tally = await CreateEachAsync(master, _securityMasterStore, requests, creation,
+            request => new(proposer, request.Reason ?? "Nasdaq Trader reference-data ingest",
+                $"Nasdaq Trader symbol directory {request.SourceRecordId}"), ct).ConfigureAwait(false);
+
+        PrintFeedSummary(tally, creation);
+        Monitoring.PrometheusMetrics.RecordReferenceImport(NasdaqTraderSecurityMasterIngestProvider.SourceSystem,
+            tally.Imported, tally.Skipped, tally.Failed, DateTimeOffset.UtcNow, tally.Staged);
+        _log.Information("Nasdaq Trader ingest: {Imported} imported, {Staged} staged, {Skipped} skipped, {Failed} failed",
+            tally.Imported, tally.Staged, tally.Skipped, tally.Failed);
+
+        return tally.Failed == 0 ? CliResult.Ok() : CliResult.Fail(ErrorCode.ValidationFailed);
     }
 
     internal static bool TryParseNasdaqTraderScope(string value, out NasdaqTraderIngestScope scope)
@@ -424,69 +447,6 @@ internal sealed class SecurityMasterCommands : ICliCommand
                 scope = default;
                 return false;
         }
-    }
-
-    /// <summary>
-    /// Creates each request in turn. A security one active owner already holds counts as skipped and
-    /// is named with its owner; any other failure is recorded and the ingest continues. Cancellation
-    /// ends the ingest.
-    /// </summary>
-    private static async Task<(int Imported, int Skipped, int Failed, List<string> Errors)> CreateEachAsync(
-        ISecurityMasterService securityMasterService,
-        ISecurityMasterStore? store,
-        IReadOnlyList<CreateSecurityRequest> requests,
-        CancellationToken ct)
-    {
-        int imported = 0, skipped = 0, failed = 0;
-        var errors = new List<string>();
-
-        for (int i = 0; i < requests.Count; i++)
-        {
-            ct.ThrowIfCancellationRequested();
-            var request = requests[i];
-            try
-            {
-                var known = store is null
-                    ? SecurityMasterFeedOwner.None
-                    : await SecurityMasterFeedOwnerLookup.FindAsync(store, request, DateTimeOffset.UtcNow, ct).ConfigureAwait(false);
-                if (known.Conflict is not null)
-                {
-                    failed++;
-                    errors.Add($"{request.Identifiers.FirstOrDefault()?.Value ?? "?"}: {known.Conflict}");
-                }
-                else if (known.OwnerId is { } ownerId)
-                {
-                    skipped++;
-                    if (skipped <= KnownRowsShown)
-                        Console.WriteLine($"  {request.Identifiers.FirstOrDefault()?.Value ?? "?"} is already mastered as {ownerId:D}");
-                }
-                else
-                {
-                    await securityMasterService.CreateAsync(request, ct).ConfigureAwait(false);
-                    imported++;
-                }
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                // Cancellation ends the ingest; it is not a per-ticker outcome.
-                throw;
-            }
-            catch (Exception ex) when (SecurityMasterIngestFailureClassifier.IsAlreadyMastered(ex))
-            {
-                skipped++;
-            }
-            catch (Exception ex)
-            {
-                failed++;
-                var ticker = request.Identifiers.FirstOrDefault()?.Value ?? "?";
-                errors.Add($"{ticker}: {ex.Message}");
-            }
-
-            if ((i + 1) % ProgressReportInterval == 0 || i == requests.Count - 1)
-                Console.WriteLine($"  Progress: {i + 1}/{requests.Count} ({imported} imported, {failed} failed, {skipped} skipped)");
-        }
-
-        return (imported, skipped, failed, errors);
     }
 
     private async Task<CliResult> ExecuteFileIngestAsync(string[] args, CancellationToken ct)
@@ -566,35 +526,20 @@ internal sealed class SecurityMasterCommands : ICliCommand
         }
 
         Console.WriteLine();
-        PrintSummary(result.Imported, result.Skipped, result.Failed, result.ConflictsDetected, result.Errors);
+        PrintSummary(result.Imported, result.Skipped, result.Failed, result.ConflictsDetected, result.Errors,
+            result.DraftsStaged + result.DraftsPending + result.DraftsRejected + result.CreationsRefused > 0
+                ? (result.DraftsStaged, result.DraftsPending, result.DraftsRejected, result.CreationsRefused) : null);
+        foreach (var row in result.Rows.Where(static row => row.PendingRevisionId is not null || row.Outcome == SecurityMasterImportOutcome.DraftRejected).Take(KnownRowsShown))
+            Console.WriteLine($"  Row {row.SourceRowNumber}: {row.Message}");
         foreach (var row in result.Rows.Where(static row => row.Outcome == SecurityMasterImportOutcome.AmendmentRequired).Take(KnownRowsShown))
             Console.WriteLine($"  Row {row.SourceRowNumber}: amend {row.SecurityId:D} ({string.Join(", ", row.ChangedFields ?? [])})");
         if (result.AmendmentsRequired > KnownRowsShown)
             Console.WriteLine($"  ... and {result.AmendmentsRequired - KnownRowsShown} more rows need an amendment");
         _log.Information(
-            "Security Master ingest completed: {Imported} imported, {Skipped} skipped, {Failed} failed",
-            result.Imported, result.Skipped, result.Failed);
+            "Security Master ingest completed: {Imported} imported, {Staged} staged, {Skipped} skipped, {Failed} failed",
+            result.Imported, result.DraftsStaged, result.Skipped, result.Failed);
 
         return result.HasFailures ? CliResult.Fail(ErrorCode.ValidationFailed) : CliResult.Ok();
-    }
-
-    private static void PrintSummary(int imported, int skipped, int failed, int? conflictsDetected, IReadOnlyList<string> errors)
-    {
-        Console.WriteLine();
-        Console.WriteLine("Import complete:");
-        Console.WriteLine($"  Imported  : {imported}");
-        Console.WriteLine($"  Skipped   : {skipped}");
-        Console.WriteLine($"  Failed    : {failed}");
-        Console.WriteLine($"  Conflicts : {conflictsDetected?.ToString() ?? "unknown"}");
-
-        if (errors.Count > 0)
-        {
-            Console.WriteLine($"  Errors ({errors.Count}):");
-            foreach (var error in errors.Take(20))
-                Console.WriteLine($"    - {error}");
-            if (errors.Count > 20)
-                Console.WriteLine($"    ... and {errors.Count - 20} more");
-        }
     }
 
     private static IReadOnlyList<string> ParseSymbols(string[] args)

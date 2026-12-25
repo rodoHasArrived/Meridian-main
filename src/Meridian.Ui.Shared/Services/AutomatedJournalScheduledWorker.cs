@@ -300,7 +300,14 @@ public sealed class AutomatedJournalScheduledWorker
                 WithholdingTaxRate: item.WithholdingTaxRate,
                 AsOf: evaluatedAtUtc,
                 MinimumEvidenceConfidence: item.MinimumCorporateActionConfidence,
-                MaximumPositionAgeDays: item.MaximumPositionAgeDays),
+                MaximumPositionAgeDays: item.MaximumPositionAgeDays)
+            {
+                ShortDividendAcknowledgements = item.ShortDividendAcknowledgements,
+                OtherPeriodJournalEntryIds = item.RunHistory
+                    .Where(history => !string.Equals(history.PeriodId ?? item.PeriodId, item.PeriodId, StringComparison.OrdinalIgnoreCase))
+                    .SelectMany(static history => history.JournalEntryIds)
+                    .ToArray()
+            },
             ct);
 
     private async Task<AutomatedJournalScheduledRunResult> CompleteFromIntakeAsync(
@@ -361,6 +368,7 @@ public sealed class AutomatedJournalScheduledWorker
                     AutomatedJournalDraftIntakeDisposition.ExistingDraftTerminal or
                     AutomatedJournalDraftIntakeDisposition.ExistingDraftReassessmentRequired)
                 .Select(static skip => skip.JournalEntryId))
+            .Concat(run.RecognizedJournalEntryIds)
             .Where(static id => id != Guid.Empty)
             .Distinct()
             .ToArray();
@@ -372,6 +380,8 @@ public sealed class AutomatedJournalScheduledWorker
             ? (AutomatedJournalEvidenceQualityDto?)null
             : run.EvidenceAssessments.Values.Min(static assessment => assessment.Quality);
 
+        // Once a month advances it cannot be re-armed, so an unrecorded payment in lieu holds it.
+        var owesPaymentInLieu = run.ProducerSkips.Any(static skip => skip is { PaymentInLieu: not null, IsInformational: false });
         AutomatedJournalScheduleStateDto state;
         string summary;
         IReadOnlyList<string> blockers;
@@ -435,6 +445,8 @@ public sealed class AutomatedJournalScheduledWorker
             summary = "Monthly dividend capture found no eligible corporate-action evidence; the absence is visible for operator review.";
         }
 
+        if (owesPaymentInLieu)
+            summary = $"{summary} The month stays open until each payment in lieu is recorded or acknowledged.";
         if (producerNotes.Length > 0)
             summary = $"{summary} Notes: {string.Join(" ", producerNotes)}";
 
@@ -449,7 +461,8 @@ public sealed class AutomatedJournalScheduledWorker
             blockers,
             evidenceConfidenceScore,
             evidenceQuality,
-            ct).ConfigureAwait(false);
+            ct,
+            holdPeriod: owesPaymentInLieu).ConfigureAwait(false);
     }
 
     private async Task<AutomatedJournalScheduledRunResult> CompleteAsync(
@@ -463,7 +476,8 @@ public sealed class AutomatedJournalScheduledWorker
         IReadOnlyList<string> blockers,
         decimal? evidenceConfidenceScore,
         AutomatedJournalEvidenceQualityDto? evidenceQuality,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool holdPeriod = false)
     {
         var prior = running.RunHistory.First(history => string.Equals(history.RunKey, runKey, StringComparison.OrdinalIgnoreCase));
         var completedHistory = prior with
@@ -492,7 +506,7 @@ public sealed class AutomatedJournalScheduledWorker
             LastEvidenceQuality = evidenceQuality,
             RunHistory = UpsertHistory(running.RunHistory, completedHistory)
         };
-        var next = ShouldAdvance(completedCycle, state, journalEntryIds)
+        var next = !holdPeriod && ShouldAdvance(completedCycle, state, journalEntryIds)
             ? AdvanceRecurringCycle(completedCycle)
             : completedCycle;
         var persisted = await _store.SaveAsync(next, ct).ConfigureAwait(false);
@@ -581,6 +595,7 @@ public sealed class AutomatedJournalScheduledWorker
             LastSummary = $"Next monthly {completed.Kind} cycle is scheduled for period '{nextPeriodId}'.",
             EvidenceLinks = [],
             Blockers = [],
+            ShortDividendAcknowledgements = [],
             BeginningNav = completed.Kind == AutomatedJournalScheduleKind.FeeAccrual ? null : completed.BeginningNav,
             EndingNavBeforeFees = completed.Kind == AutomatedJournalScheduleKind.FeeAccrual ? null : completed.EndingNavBeforeFees,
             HighWaterMark = completed.Kind == AutomatedJournalScheduleKind.FeeAccrual ? null : completed.HighWaterMark,

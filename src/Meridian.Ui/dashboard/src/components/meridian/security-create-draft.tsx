@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { FilePlus2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -22,10 +22,12 @@ import { buildSchemaFieldGroups, buildSchemaValueEditor } from "./security-passp
 import {
   buildAssetTerms,
   buildCreateDraftRequest,
+  COUPON_RATE_UNITS,
   creatableAssetClasses,
   emptyCreateDraftForm,
   markEdited,
   placeRefusal,
+  usesCouponRateUnit,
   validateCreateDraftForm,
   type CreateDraftForm
 } from "./security-create-draft.view-model";
@@ -201,7 +203,7 @@ export function SecurityCreateDraftPanel({
           <label className="space-y-1 text-sm">
             <span className="text-muted-foreground">Asset class</span>
             <Select className="h-9 w-full text-sm" aria-label="Asset class" value={form.assetClass}
-              onChange={(e) => update({ assetClass: e.target.value, terms: {}, copied: [], notCopied: [], startedFrom: undefined })}>
+              onChange={(e) => update({ assetClass: e.target.value, terms: {}, couponRateUnit: undefined, copied: [], notCopied: [], startedFrom: undefined })}>
               {[...new Set([form.assetClass, ...(creatable ?? [])])].map((assetClass) => (
                 <option key={assetClass} value={assetClass}>{assetClass}</option>
               ))}
@@ -247,7 +249,7 @@ export function SecurityCreateDraftPanel({
                 const editor = buildSchemaValueEditor(field);
                 const value = form.terms[field.key] ?? "";
                 const problem = problems[`term:${field.key}`];
-                return (
+                const control = (
                   <label key={field.key} className="space-y-1 text-sm">
                     <span className="text-muted-foreground">{field.label}{field.required ? " (required)" : ""} {copiedMark(`term:${field.key}`)}</span>
                     {editor.input === "select" ? (
@@ -263,6 +265,21 @@ export function SecurityCreateDraftPanel({
                     {problem && value.trim() !== "" ? <span className="text-xs text-destructive">{problem}</span> : null}
                     <FieldIssues issues={refusal.byField[`term:${field.key}`]} />
                   </label>
+                );
+                if (field.key !== "couponRate" || !usesCouponRateUnit(schema)) return control;
+                return (
+                  <Fragment key={field.key}>
+                    {control}
+                    <label className="space-y-1 text-sm">
+                      <span className="text-muted-foreground">Coupon rate unit {copiedMark("couponRateUnit")}</span>
+                      <Select className="h-9 w-full text-sm" aria-label="Coupon rate unit" value={form.couponRateUnit ?? ""}
+                        onChange={(e) => update({ couponRateUnit: e.target.value || undefined })}>
+                        <option value="">Not stated</option>
+                        {COUPON_RATE_UNITS.map((unit) => <option key={unit} value={unit}>{unit}</option>)}
+                      </Select>
+                      <FieldIssues issues={refusal.byField.couponRateUnit} />
+                    </label>
+                  </Fragment>
                 );
               })}
             </div>

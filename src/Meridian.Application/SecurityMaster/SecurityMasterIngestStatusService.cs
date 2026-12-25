@@ -43,17 +43,21 @@ public sealed record SecurityMasterCompletedImportStatus(
     public string? FileError { get; init; }
     public bool? ConflictComparisonAvailable { get; init; }
     public int UnconfirmedWrites { get; init; }
+    public int DraftsStaged { get; init; }
+    public int CreationsRefused { get; init; }
 
     internal static SecurityMasterCompletedImportStatus FromResult(
         string fileExtension, DateTimeOffset startedAtUtc, SecurityMasterImportResult result)
     {
-        var countedRows = result.Imported + result.Skipped + result.Failed;
+        var countedRows = result.Imported + result.Skipped + result.Failed + result.DraftsStaged;
         return new SecurityMasterCompletedImportStatus(
             fileExtension, countedRows, countedRows, result.Imported, result.Skipped, result.Failed,
             result.ConflictsDetected, result.Errors.Count, startedAtUtc, DateTimeOffset.UtcNow)
         {
             ConflictComparisonAvailable = result.ConflictComparisonAvailable,
             UnconfirmedWrites = result.UnconfirmedWrites,
+            DraftsStaged = result.DraftsStaged,
+            CreationsRefused = result.CreationsRefused,
             FileError = result.FileError is null ? null : "Import file refused. See the import result for details."
         };
     }
