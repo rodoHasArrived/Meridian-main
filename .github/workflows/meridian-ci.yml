@@ -456,8 +456,9 @@ jobs:
           declare -A results=(
             ["verify-dotnet"]="$DOTNET_RESULT"
             ["verify-browser"]="$BROWSER_RESULT"
-            ["verify-docs"]="${DOCS_RESULT:-$DOCS_WORKFLOWS_JOB_RESULT}"
-            ["verify-workflows"]="${WORKFLOWS_RESULT:-$DOCS_WORKFLOWS_JOB_RESULT}"
+            # Never fall back to the job's result: a lane that reported nothing did not pass.
+            ["verify-docs"]="${DOCS_RESULT:-missing}"
+            ["verify-workflows"]="${WORKFLOWS_RESULT:-missing}"
           )
 
           failed=0

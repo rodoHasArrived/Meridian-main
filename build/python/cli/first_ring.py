@@ -128,6 +128,43 @@ def _expand(root: Path, base: Path, spec: str, warnings: list[str], origin: str)
     return found
 
 
+def manifest_items(root: Path, project: Path, within: Path, warnings: list[str]) -> dict[str, set[str]]:
+    """{item name: files} for the source lists a project declares or imports from under WITHIN."""
+    import xml.etree.ElementTree as ET
+    relative = project.relative_to(root).as_posix()
+    documents = [(project, None)]
+    items: dict[str, set[str]] = {}
+    index = 0
+    while index < len(documents):
+        path, _ = documents[index]
+        index += 1
+        try:
+            tree = ET.parse(path)
+        except (ET.ParseError, OSError) as exc:
+            warnings.append(f"Cannot parse {path.relative_to(root).as_posix()}: {exc}; compile ownership unknown.")
+            continue
+        for element in tree.iter():
+            tag = element.tag.split("}")[-1]
+            if tag == "Import":
+                target = (path.parent / element.get("Project", "").replace("\\", "/")).resolve()
+                if target.is_file() and target.is_relative_to(within.resolve()) and \
+                        all(target != doc for doc, _ in documents):
+                    documents.append((target, path))
+                continue
+            include, remove = element.get("Include"), element.get("Remove")
+            if tag in {"Compile", "PackageReference", "ProjectReference", "None", "Content", "Reference",
+                       "EmbeddedResource", "Using", "InternalsVisibleTo", "Folder"} or not (include or remove):
+                continue
+            # Evaluation order matters: a later <Item Remove="..."/> takes files back out of the manifest.
+            if include:
+                files = _expand(root, path.parent, include, warnings, relative)
+                files -= _expand(root, path.parent, element.get("Exclude", ""), warnings, relative)
+                items.setdefault(tag, set()).update(files)
+            if remove and tag in items:
+                items[tag] -= _expand(root, path.parent, remove, warnings, relative)
+    return items
+
+
 def compile_ownership(root: Path) -> tuple[dict[str, set[str]], dict[str, set[str]], list[str]]:
     """Explicit Compile Remove/Include per test project: ({project: removed}, {project: linked-in}, warnings).
 
@@ -145,36 +182,7 @@ def compile_ownership(root: Path) -> tuple[dict[str, set[str]], dict[str, set[st
         return removed, included, warnings
     for project in sorted([*tests.glob("*/*.csproj"), *tests.glob("*/*.fsproj")]):
         relative = project.relative_to(root).as_posix()
-        documents = [(project, None)]
-        items: dict[str, set[str]] = {}
-        index = 0
-        while index < len(documents):
-            path, _ = documents[index]
-            index += 1
-            try:
-                tree = ET.parse(path)
-            except (ET.ParseError, OSError) as exc:
-                warnings.append(f"Cannot parse {path.relative_to(root).as_posix()}: {exc}; compile ownership unknown.")
-                continue
-            for element in tree.iter():
-                tag = element.tag.split("}")[-1]
-                if tag == "Import":
-                    target = (path.parent / element.get("Project", "").replace("\\", "/")).resolve()
-                    if target.is_file() and target.is_relative_to(tests.resolve()) and \
-                            all(target != doc for doc, _ in documents):
-                        documents.append((target, path))
-                    continue
-                include, remove = element.get("Include"), element.get("Remove")
-                if tag in {"Compile", "PackageReference", "ProjectReference", "None", "Content", "Reference",
-                           "EmbeddedResource", "Using", "InternalsVisibleTo", "Folder"} or not (include or remove):
-                    continue
-                # Evaluation order matters: a later <Item Remove="..."/> takes files back out of the manifest.
-                if include:
-                    files = _expand(root, path.parent, include, warnings, relative)
-                    files -= _expand(root, path.parent, element.get("Exclude", ""), warnings, relative)
-                    items.setdefault(tag, set()).update(files)
-                if remove and tag in items:
-                    items[tag] -= _expand(root, path.parent, remove, warnings, relative)
+        items = manifest_items(root, project, tests, warnings)
         try:
             tree = ET.parse(project)
         except (ET.ParseError, OSError):

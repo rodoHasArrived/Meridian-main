@@ -1279,6 +1279,11 @@ Core workstation host. Do not introduce a second listener or independent monitor
   Explicit flush waits for completed consumption, which already includes rejected events.
   Rejected batches cannot be counted twice to acknowledge a later valid event before its
   storage append finishes; gated regression cases cover that ordering across separate batches.
+  Book snapshot keys (`book:v2:`) hash the instant, sequence, stream, venue, market state and every
+  level, because the depth collector numbers an unsequenced feed itself and starts again at 1 after
+  a restart or book reset. Integrity keys (`integrity:v2:`) also hash what the event says, so a
+  resync request is not taken for the failure that caused it. Snapshot and integrity records left
+  uncommitted in a WAL by an older build have no matching key and are stored again on recovery.
   Trade and quote dedup keys retain their existing SHA-256 identity and 128-bit lowercase
   digest suffix. Hashing uses the canonical `Sha256Digest` span overload with a reusable provider
   per thread, primed on each constructor thread. Key construction uses the runtime span-based hex
