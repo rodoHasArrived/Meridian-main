@@ -44,17 +44,36 @@ public static partial class WorkstationEndpoints
         return true;
     }
 
+    /// <summary>
+    /// Whether the caller may read this host's portfolio under this scope at all, whatever state it is
+    /// in. Kept analysis of a book follows the same rule as the book itself.
+    /// </summary>
+    private static async Task<bool> CanReadPortfolioScopeAsync(HttpContext context, Guid? accountId, IOrderManager? oms)
+    {
+        switch (context.RequestServices.GetService<IPortfolioState>())
+        {
+            case null:
+                return false;
+            case BrokeragePortfolioState broker:
+                return accountId.HasValue && await CanReadBrokerPortfolioAsync(broker, accountId, context).ConfigureAwait(false);
+        }
+
+        if (oms is Meridian.Execution.OrderManagementSystem { ScopedPaperBook: { } scoped })
+            return accountId == scoped.FundAccountId
+                && await ExecutionEndpoints.CanAccessScopedPaperBookAsync(context, scoped, UserPermission.ViewTrades).ConfigureAwait(false);
+        return !accountId.HasValue;
+    }
+
     private static async Task<PortfolioBook?> ReadPortfolioBookAsync(
         HttpContext context, Guid? accountId, IOrderManager? oms)
     {
-        var portfolio = context.RequestServices.GetService<IPortfolioState>();
-        if (portfolio is null)
+        if (!await CanReadPortfolioScopeAsync(context, accountId, oms).ConfigureAwait(false))
             return null;
+        var portfolio = context.RequestServices.GetRequiredService<IPortfolioState>();
 
-        if (portfolio is BrokeragePortfolioState broker)
+        if (portfolio is BrokeragePortfolioState)
         {
-            if (accountId is not { } id || !await CanReadBrokerPortfolioAsync(broker, id, context).ConfigureAwait(false))
-                return null;
+            var id = accountId!.Value;
 
             // Read one authorized retained observation. The mutable singleton's cash and
             // symbol index could otherwise change accounts between successive reads.
@@ -78,17 +97,6 @@ public static partial class WorkstationEndpoints
             return new(positions, snapshot.Balance.Cash, snapshot.Balance.Equity,
                 null, snapshot.Positions.Sum(static p => p.UnrealizedPnl), snapshot.Balance.Currency, id,
                 snapshot.AccountSnapshot?.AsOf, prices);
-        }
-
-        if (oms is Meridian.Execution.OrderManagementSystem { ScopedPaperBook: { } scoped })
-        {
-            if (accountId != scoped.FundAccountId ||
-                !await ExecutionEndpoints.CanAccessScopedPaperBookAsync(context, scoped, UserPermission.ViewTrades).ConfigureAwait(false))
-                return null;
-        }
-        else if (accountId.HasValue)
-        {
-            return null;
         }
 
         if (portfolio is PaperTradingPortfolio paper)
