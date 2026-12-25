@@ -1,14 +1,14 @@
 {
-  "health_score": 86,
+  "health_score": 87,
   "rating": "Good",
   "components": {
     "orphans": {
       "weight_points": 30,
-      "orphaned_percent": 26
+      "orphaned_percent": 24
     },
     "headings": {
       "weight_points": 25,
-      "without_heading_percent": 19
+      "without_heading_percent": 18
     },
     "freshness": {
       "weight_points": 20,
