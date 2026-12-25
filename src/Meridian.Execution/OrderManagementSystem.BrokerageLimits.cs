@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Meridian.Execution.OrderManagement;
 using Meridian.Execution.Sdk;
 
@@ -5,10 +6,48 @@ namespace Meridian.Execution;
 
 public sealed partial class OrderManagementSystem
 {
+    // Longest a broker snapshot may age while its order waits for the gate.
+    private static readonly TimeSpan BrokerSnapshotMaxAge = TimeSpan.FromSeconds(2);
+
+    private sealed record BrokerOrderSnapshot(IReadOnlyList<BrokerOrder> Orders, long ReadAt);
+
+    /// <summary>
+    /// Reads the broker's open orders before the order queues for _preTradeReservationGate, so that one
+    /// slow broker call does not hold up every other submission. Null when no limit needs it, or when the
+    /// read failed; the check under the gate then reads for itself.
+    /// </summary>
+    private async Task<BrokerOrderSnapshot?> ReadBrokerOrdersAheadAsync(CancellationToken ct)
+    {
+        if (_brokerageConfiguration is not { MaxOpenOrders: > 0 } || _gateway is not IBrokerageGateway brokerage)
+            return null;
+
+        try
+        {
+            var readAt = Stopwatch.GetTimestamp();
+            return await brokerage.GetOpenOrdersAsync(ct).ConfigureAwait(false) is { } orders ? new(orders, readAt) : null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
+
     // Runs under _preTradeReservationGate, before registering PendingNew. The registration
     // reserves a slot before the next admission, even while the broker has not acknowledged
-    // this order or its open-order endpoint still returns an older snapshot.
-    internal async Task<string?> EvaluateBrokerageAdmissionLimitsAsync(GatewayResolvedOrder order, CancellationToken ct)
+    // this order or its open-order endpoint still returns an older snapshot. Local orders are counted
+    // here, so one sent after the snapshot is still charged. A snapshot can also list an order that has
+    // finished since, so it may admit an order but never refuse one: a refusal needs a read made now.
+    private async Task<string?> EvaluateBrokerageAdmissionLimitsAsync(
+        GatewayResolvedOrder order, BrokerOrderSnapshot? ahead, CancellationToken ct)
+    {
+        if (ahead is not null && Stopwatch.GetElapsedTime(ahead.ReadAt) <= BrokerSnapshotMaxAge
+            && await EvaluateBrokerageAdmissionLimitsAsync(order, ct, ahead.Orders).ConfigureAwait(false) is null)
+            return null;
+        return await EvaluateBrokerageAdmissionLimitsAsync(order, ct).ConfigureAwait(false);
+    }
+
+    internal async Task<string?> EvaluateBrokerageAdmissionLimitsAsync(
+        GatewayResolvedOrder order, CancellationToken ct, IReadOnlyList<BrokerOrder>? knownBrokerOrders = null)
     {
         var notionalRefusal = _admissionPolicy.EvaluateBrokerageNotionalLimit(order);
         if (notionalRefusal is not null)
@@ -28,7 +67,7 @@ public sealed partial class OrderManagementSystem
             IReadOnlyList<BrokerOrder> brokerOrders;
             try
             {
-                brokerOrders = await brokerage.GetOpenOrdersAsync(ct).ConfigureAwait(false)
+                brokerOrders = knownBrokerOrders ?? await brokerage.GetOpenOrdersAsync(ct).ConfigureAwait(false)
                     ?? throw new InvalidOperationException("Broker returned no open-order snapshot.");
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)

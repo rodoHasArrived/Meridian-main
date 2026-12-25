@@ -314,6 +314,8 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
         // waits for the acknowledgement instead of racing it. Disposed on every exit path.
         using var dispatchLease = _dispatchRegistry.CreateLease();
 
+        var brokerOrdersAhead = await ReadBrokerOrdersAheadAsync(ct).ConfigureAwait(false);
+
         // Pre-trade risk check. Validation and the registration that reserves this order's
         // exposure happen under one gate so a concurrent order cannot slip through against
         // the same pre-order snapshot.
@@ -326,7 +328,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                 return await RejectDuplicateClientOrderIdAsync(orderId, safeRequest, actor, brokerName, runId,
                     correlationId, ct, journalAttemptId).ConfigureAwait(false);
 
-            var brokerageLimitRefusal = await EvaluateBrokerageAdmissionLimitsAsync(resolvedOrder, ct).ConfigureAwait(false);
+            var brokerageLimitRefusal = await EvaluateBrokerageAdmissionLimitsAsync(resolvedOrder, brokerOrdersAhead, ct).ConfigureAwait(false);
             if (brokerageLimitRefusal is not null)
             {
                 return await RejectOrderAsync(

@@ -13,7 +13,8 @@ ledger summary benchmark fixture ids (2026-12-20);
 Security Master universe and validation reads (2026-12-22);
 backtest retained input history (2026-12-23);
 fund unit register views and statements, and symbol profit-and-loss in the ledger export (2026-12-23);
-ledger posting audit check (2026-12-24)
+ledger posting audit check (2026-12-24);
+stored-data reads, dedup ledger memory and compaction (2026-12-24)
 
 ---
 
@@ -83,6 +84,35 @@ empty one, or below 2,000 events/s. Method, crash check and limits:
   damaged line and an in-place append can leave one after a crash.
 - An accepted order still makes about six journal and audit flushes, one inside the pre-trade gate.
 - Stored-data queries still find files by listing directories and parse each file from its start.
+
+---
+
+## Stored-Data Reads and the Dedup Ledger (2026-12-24)
+
+| Finding | Cause | Fix |
+|---|---|---|
+| A chart of one busy day took 4.6 s and allocated 1.7 GB | Every request parsed whole day files into strings and JSON documents, including quote and depth files | Trades are read as bytes into minutes. Files named as another event type are skipped. Minutes of closed days are kept in memory |
+| The data-quality dashboard read the whole archive again every five minutes, or without pause once a scan took longer | Every file was scored on every refresh, and the result expired five minutes after the scan *started* | Scores are kept while a file is unchanged, and the refresh runs behind the previous report |
+| Compressed files scored 0.77 where the same data scored 0.97 plain | They were read as text | They are decompressed first |
+| A dedup commit paused 1.8 s at 2 million entries | Compaction rewrote every entry under the commit lock | It runs beside commits and holds the lock only for the last lines and the rename |
+| 269 bytes of memory per event for 24 hours | The readable key was the dictionary key | 128 bits of its hash are; the file keeps the key |
+
+| Measurement | Before | After |
+|---|---:|---:|
+| Day of 1.6M trades (676 MB), first read | 4,556 ms, 1,741 MB | 1,719 ms, under 1 MB |
+| Day of 400,000 trades, first read | 1,299 ms, 432 MB | 524 ms, under 1 MB |
+| 20 gzip days × 100,000 trades, first read | 4,954 ms, 2,107 MB | 2,249 ms, 8 MB |
+| Any closed day again | as above | 1–2 ms |
+| Quality report, 200 gzip files: first / unchanged | 5,301 / 5,301 ms | 1,796 / 1 ms |
+| Dedup ledger, bytes per entry | 269 | 77 |
+| Worst dedup commit at 2M entries | 1,816 ms | 210–357 ms, the same with compaction off |
+
+The commit pause that remains is the in-memory table growing. Live ingest speed is unchanged within
+noise. Method, kill test and limits:
+[results/stored-data-reads-2026-12-24](results/stored-data-reads-2026-12-24/README.md).
+
+**Still open, not changed here.** The first chart of a long range after a start still parses every day in
+it, because minutes are not kept on disk. A composite sink with Parquet still flushes every batch.
 
 ---
 
@@ -1028,20 +1058,20 @@ flush shown in the historical snippet above.
 
 | Priority | Fix | Est. Effort | Impact | Status |
 |----------|-----|-------------|--------|--------|
-| P0 | Cache dedup key prefix; use `Span<byte>` SHA256 | Medium | -5 allocs/event | 🔴 Open |
+| P0 | Cache dedup key prefix; use `Span<byte>` SHA256 | Medium | -5 allocs/event | ✅ Applied for events without a provider `Origin`; Alpaca and Polygon trades and quotes still build a string |
 | P0 | WAL: `IncrementalHash` + cache file creation time | Medium | -5 allocs/event + remove syscall | ✅ Applied |
-| P0 | WAL: Replace sync `fsync` with async flush | Low | Eliminates ms-level blocks | 🔴 Open |
+| P0 | WAL: Replace sync `fsync` with async flush | Low | – | Withdrawn 2026-12-24: `FlushAsync` does not reach the disk |
 | P0 | Fix `GetOrAdd` file handle leak in JsonlStorageSink | Low | Prevents resource leak | ✅ Applied |
-| P1 | Combine TradeDataCollector lock acquisitions | Low | -1 lock/trade | 🔴 Open |
-| P1 | Move depth snapshot ToArray outside write lock | Low | Reduces lock hold time ~50% | 🔴 Open |
+| P1 | Combine TradeDataCollector lock acquisitions | Low | -1 lock/trade | ✅ Applied |
+| P1 | Move depth snapshot ToArray outside write lock | Low | Reduces lock hold time ~50% | ✅ Applied |
 | P1 | Cache `Enum.ToString()` for MarketEventType | Trivial | -1 alloc/event | ✅ Applied (partial) |
 | P1 | Parallelize CompositeSink fan-out | Low | -50% append latency | ✅ Applied |
 | P2 | Use `TryGetValue` before `GetOrAdd` in hot paths | Low | -2-3 closure allocs/event | 🔴 Open |
-| P2 | Serialize JSON to pooled buffer, not string | Medium | -1 alloc/event | 🔴 Open |
+| P2 | Serialize JSON to pooled buffer, not string | Medium | -1 alloc/event | ✅ Applied in `JsonlStorageSink`; the WAL still serializes to a string |
 | P2 | Sample Reader.Count instead of per-publish | Trivial | Reduces per-publish overhead | ✅ Applied |
 | P2 | Remove redundant stream flush in WriteBatchAsync | Trivial | -1 syscall/batch | ✅ Applied |
 | P2 | Offset dual flush timer intervals | Trivial | Eliminates periodic stalls | ✅ Applied |
-| P3 | Move dedup EvictExpired to background timer | Low | Prevents latency spikes | 🔴 Open |
+| P3 | Move dedup EvictExpired to background timer | Low | Prevents latency spikes | ✅ Applied |
 | P3 | Batch CanonicalizingPublisher Interlocked counters | Low | Reduces cache-line bouncing | 🔴 Open |
 
 ---

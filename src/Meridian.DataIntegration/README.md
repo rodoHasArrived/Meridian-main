@@ -251,6 +251,10 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
 - `AccountingSystem/QuickBooks/QuickBooksOnlineProviderCredentialConnectionStore.cs` - QuickBooks Online connection metadata, refresh-token, and verification-state adapter backed by the provider credential vault.
 - `Filters/MarketEventFilter.cs` - provider-ingestion market-event filter for symbol,
   event-type, and processing-tier matching.
+- `Historical/TradeMinuteScanner.cs`, `Historical/TradeMinuteCache.cs` - the trades of a stored file as
+  minutes, from which every bar interval is built. Files the `{symbol}/{type}` layout names as another
+  event type are not opened. Files dated two or more UTC days ago are kept in memory until their length or
+  write time changes.
 - `Historical/HistoricalDataQueryService.cs` - JSONL-backed historical market-data query and
   OHLCV bar aggregation service used by CLI, diagnostics, simulation, and shared-data access
   adapters. File-date filtering and date-range discovery inspect paths relative to the configured
