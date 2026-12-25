@@ -276,7 +276,7 @@ EOF
 copy_sample_config() {
     if [[ "$COPY_SAMPLE_CONFIG" -eq 1 ]] && [[ -f config/appsettings.sample.json ]] && [[ ! -f config/appsettings.json ]]; then
         log "Creating local config from sample"
-        cp config/appsettings.sample.json config/appsettings.json
+        bash build/scripts/install/create-config.sh config/appsettings.sample.json config/appsettings.json
     fi
 }
 

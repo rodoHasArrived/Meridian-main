@@ -34,10 +34,18 @@ Consumers on this contract:
 | `AccountingConfigurationService` posting-rule dry run | `PercentageOfSourceAmount` formula lines and weighted allocation slices. The last slice takes the residual. |
 | `SecurityMasterAccountingEventService` | Expected fixed-coupon accrual and coupon cash, which reconciliation compares against custodian cash |
 | `AccountCashForecastEngine` | Projected and FX-converted forecast cash, the exactness check on observed cash and balances, and the receipt-stress magnitude and reserve checks |
-| `LedgerTaxLotReliefProjector` and long tax-lot disposals | Sale proceeds, their split over lots, and wash-sale amounts. Each disposal retains its decimals (`proceeds_decimals`; none means 2), so history replays under the rule it was posted with. |
+| `ShortLotJournalProjector` and `ShortCarryProjector` | Short cover cost, borrow fees and payments in lieu |
 | `Bai2StatementConnector` | Balances and transactions converted from BAI2 minor units |
+| `LedgerTaxLotReliefProjector` and long tax-lot disposals | Sale proceeds, their split over lots, and wash-sale amounts. Each disposal retains its decimals (`proceeds_decimals`; none means 2), so history replays under the rule it was posted with. |
 | `FinancialArrangementBuilder` and `FinancialArrangementReamortization` | The regular repayment of an interest-only-then-equal-principal loan, and of equal principal recast after an amendment. The last repayment takes the residual. |
 | `FinancialArrangementBreakEvenSolver` | The solved upfront fee, and the bound on the solve's residual: one minor unit per cash date |
+
+Direct lending rounds one-off amounts, which are prepayment penalties and projected interest payments,
+to the loan currency's own unit. Daily interest, PIK and commitment-fee accruals keep 2 decimals in every
+currency, including yen. This is deliberate (owner decision, 2026-12-25): rounding every day to whole yen
+repeats the same error daily. A 1,000,000 yen loan at 1.63% would accrue 16,425 yen a year instead of
+16,300. A payment in whole yen can therefore leave less than one yen of interest outstanding. Loans support
+USD, EUR, GBP, JPY and Other, so the `numeric(24,2)` columns hold every amount.
 
 A weight resolved from a percentage formula is a ratio, not money. It keeps the historical
 2-decimal rounding.
@@ -173,9 +181,6 @@ These were found but not changed in this batch. Each needs a methodology or migr
 - **Legacy bond coupons.** `AssetOperationsProjectionBuilder.LegacyBond` treats an undeclared
   `FixedCouponRate` as percent, but stored bonds hold both 4.25 and 0.0425. Refusing the projection
   would blank coupons for every bond without a declared unit, so it needs a reviewed cutover.
-- **Direct lending precision.** Daily accruals in `ServicingAggregate.fs` round to 2 decimals, and
-  the direct-lending tables store `numeric(24,2)`. Fixing this needs a schema migration and a
-  versioned servicing formula.
 - **Fee drafts.** `FeeScheduleAccrualRequest` and `FundEconomics.fs` carry no currency, so fee
   drafts still round to 2 decimals.
 - **Bank-cash reconciliation.** `ReconciliationCashMovementInput` drops `BankTransactionDto.Currency`.
@@ -184,8 +189,8 @@ These were found but not changed in this batch. Each needs a methodology or migr
 - **Balance history without a securities value.** Brokerage performance measures such a snapshot as
   cash-only equity, and a test pins that choice. If the account did hold securities, the first full
   valuation appears as a gain. The owner should decide whether a missing value may still mean none.
-- **Minor units in ledger kernels.** Daily mark-to-market, recurring fees, depreciation, distribution
-  waterfalls, short-lot covers and short carry round to 2 decimals although the book currency is known.
+- **Minor units in ledger kernels.** Unless the table above lists them, daily mark-to-market, recurring fees, depreciation, distribution
+  waterfalls and explicit disposal prices round to 2 decimals although the book currency is known.
 - **Posting-rule line currency.** `GeneratedPostingLineDto.Currency` defaults to `USD`. A rule
   line that omits its currency is labelled USD even when the dry-run event is in another currency.
   Changing the default changes the serialized contract, so it needs a compatibility decision.

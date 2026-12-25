@@ -108,6 +108,24 @@ public sealed class SecurityMasterRateEndpointsTests
         return provider;
     }
 
+    [Theory]
+    [InlineData(typeof(InvalidDataException))]
+    [InlineData(typeof(TimeoutException))]
+    public async Task Read_WhenThePublisherRefusesOrTimesOut_ReturnsAConflictNotAnUnhandledError(Type failure)
+    {
+        // A configured rate source refuses an untrustworthy response with InvalidDataException and a slow one with TimeoutException.
+        var provider = Substitute.For<ISecurityRateObservationProvider>();
+        provider.Name.Returns("acme-rates");
+        provider.GetRateObservationsAsync("SONIA", Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
+            .Returns<Task<IReadOnlyList<SecurityRateObservationDto>>>(_ => throw (Exception)Activator.CreateInstance(failure, "publisher detail")!);
+        await using var app = await CreateAppAsync(Substitute.For<ISecurityCurveStore>(), provider);
+
+        using var response = await app.GetTestClient().GetAsync("/api/security-master/rates/observations?provider=acme-rates&seriesId=SONIA&from=2026-01-01&to=2026-01-01");
+
+        response.StatusCode.Should().Be(System.Net.HttpStatusCode.Conflict);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("could not verify the selected evidence");
+    }
+
     private static async Task<WebApplication> CreateAppAsync(ISecurityCurveStore store, ISecurityRateObservationProvider provider,
         UserPermission permissions = UserPermission.ModifySecurityMaster)
     {

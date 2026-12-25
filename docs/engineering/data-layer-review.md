@@ -58,13 +58,14 @@ the same event identities during recovery.
 
 ## Progress
 
-As of `main` `a9599a0f5`, 2026-12-24 21:00 UTC. "Open" means a pull request exists, not that it was reviewed here.
+As of `main` `a9599a0f5`, 2026-12-24 21:00 UTC. "Open" means a pull request exists, not that it was reviewed here. The DL-01, DL-02, DL-04 and
+DL-34 rows were updated at `main` `9f501e3da`, 2026-12-25.
 
 | Finding | State |
 | --- | --- |
 | DL-06, DL-07 | **Merged** in #4769 |
-| DL-01, DL-34 | Open: #4762 |
-| DL-04, then DL-02 | Open: #4765, then #4784 (stacked on #4762) |
+| DL-01, DL-34 | **Merged** in #4762 |
+| DL-04, DL-02 | **Merged** in #4762, which carried #4765 and #4784 |
 | DL-05, DL-15 | Open: #4755, also carried by #4770; #4785 follows |
 | DL-03, DL-20 | #4730 **merged**; #4732 open |
 | DL-11 | Open: #4759 |
@@ -136,12 +137,12 @@ Effort: S under a day, M a few days, L longer. Migration risk covers stored data
 | ID | Severity | Location | Evidence | Fix | Effort | Migration risk |
 | --- | --- | --- | --- | --- | --- | --- |
 | DL-20 | High, **Confirmed**; **fix open in #4730 and #4732** | `src/Meridian.Application/Pipeline/EventPipeline.cs:1324-1331` | Every batch forces a sink flush, so the sinks' own batch sizes are rarely reached. #4730 still flushes per batch when Parquet is on | Choose #4730's version, after DL-01 and DL-02 | L | Medium: recovery behavior |
-| DL-36 | Medium, **Confirmed**; impact **Needs measurement** | `PostgresLedgerJournalStore.cs:291,432,446`; `src/Meridian.Execution/Events/AutomatedTradeFillAccountingService.cs:259` | Journal reads have no limit. An automated fill loads the account's whole cash history to compute one balance. Reconciliation (`PostgresFundAccountService.cs:259`) and cash-transfer tracing load every bank line an account ever had | `EXISTS` and SQL sums first, then keyset paging. Never cut an accounting read short silently. Bank lines need a query that keeps superseding statements: a plain date window would drop corrections (`WorkstationEndpoints.CashTransfers.cs:202`) | M | None |
+| DL-36 | Medium, **Confirmed**; **fill cash check and account reconciliation fixed** ([measured](../../benchmarks/results/bounded-reads-2026-12-25/README.md)), the rest **Needs measurement** | `PostgresLedgerJournalStore.cs:291,432,446`; `src/Meridian.Execution/Events/AutomatedTradeFillAccountingService.cs:259` | Journal reads have no limit. An automated fill loaded the account's whole cash history to compute one balance, and reconciliation loaded every bank line an account ever had; both now read only what they use. Cash-transfer tracing still loads every bank line | `EXISTS` and SQL sums first, then keyset paging. Never cut an accounting read short silently. Bank lines need a query that keeps superseding statements: a plain date window would drop corrections (`WorkstationEndpoints.CashTransfers.cs:202`) | M | None |
 | DL-37 | Medium, **Confirmed**; **statement lines fixed**, the rest **Needs measurement** | `PostgresFundAccountStore.StatementLines.cs` (fixed); `PostgresLedgerJournalStore.cs:1197-1320`; lending `Operations.cs:213,927,980` | One insert per row; `COPY` is never used | Statement lines now take one command per 1,000 ([measured](../../benchmarks/results/bank-statement-storage-2026-12-24/README.md)); `COPY` cannot apply their conflict rules. `NpgsqlBatch` for journal legs, which are too few for `COPY` | M | None |
 | DL-38 | Medium, **Confirmed**, measured here | `V_ledger_030__journal_immutability.sql:156` | The balance trigger re-adds the whole journal for every leg: 100 legs took 5 ms, 1,000 took 210 ms, 4,000 took 3,222 ms. The seal trigger checks the same total once | Make it run once per journal. Do not simply drop it | S | Medium: a posting guard |
 | DL-39 | Medium, **Confirmed** | `PostgresLedgerJournalStore.Serialization.cs:203-216`; also `Consolidation.cs:60,82` and `OpeningCutover.cs:64,90` | The effective date is filtered through a JSON expression that cannot be indexed | See [JSON columns](#json-columns) | M | Medium: journals are immutable |
 | DL-43 | Medium, **Fixed** by `022_bank_statement_line_batch_index.sql` ([measured](../../benchmarks/results/bank-statement-storage-2026-12-24/README.md)) | `PostgresFundAccountStore.cs` (membership check in `InsertBankStatementBatchAsync`); `PostgresFundAccountStore.BankReconciliation.cs:70` | These read `bank_statement_line` by `batch_id` alone. The only index on it is partial (`line_sequence IS NOT NULL`), which PostgreSQL cannot use here. With 200,000 synthetic rows the plan was a sequential scan of 2,858 buffers; with a plain index, 4 | Plain index on `batch_id` | S | Low. Building it blocks writes to the table |
-| DL-44 | Medium, **Confirmed** pattern; cost **Needs measurement** | `SecurityMasterClassificationDriftReportService.cs:57`; `SecurityMasterRebuildOrchestrator.cs:151,263`; `PostgresFundAccountService.cs:518`; `LedgerAmountProvenanceService.cs:64` | One query per active security, per replayed event, per account, and a full break-queue read per evidence pointer | Batch reads by ID list. The drift report first: it grows with the whole security universe | M | None |
+| DL-44 | Medium, **Confirmed** pattern; **drift report fixed** ([measured](../../benchmarks/results/bounded-reads-2026-12-25/README.md)), other costs **Needs measurement** | `SecurityMasterClassificationDriftReportService.cs:57`; `SecurityMasterRebuildOrchestrator.cs:151,263`; `PostgresFundAccountService.cs:518`; `LedgerAmountProvenanceService.cs:64` | One query per active security (now one per 256), per replayed event, per account, and a full break-queue read per evidence pointer | Batch reads by ID list | M | None |
 | DL-40 | Low, **Confirmed** | About 12 exact-duplicate and 6 prefix-duplicate indexes, mostly in lending, reporting and Security Master | Slower writes for no benefit | Drop exact duplicates in one migration per set | S | Low. Recreate to roll back |
 | DL-41 | **Needs measurement** | `L3OrderBookCollector.cs:285-345`; `PersistentDedupLedger.cs:126,1035`; `PostgresReportingScheduleStore.cs` | The L3 book is rebuilt for each snapshot. The dedup "maximum" is not a limit: every key from 24 hours stays in memory. The reporting schedule store blocks threads on database calls | Measure first | M | None |
 

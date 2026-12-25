@@ -5,17 +5,33 @@
 This is an explicit module association, not a claim that a DTO is identical to a table.
 
 Mapped physical schemas: `ledger`.
-Catalogued objects: 756.
 
-The catalog is split into 10 reviewable diagrams; no objects are omitted.
+The catalog is split into diagrams by the first letters of each contract's name; no objects are omitted.
 
-- [Page 1: objects 1-80](ledger-contracts-page-01.md)
-- [Page 2: objects 81-160](ledger-contracts-page-02.md)
-- [Page 3: objects 161-240](ledger-contracts-page-03.md)
-- [Page 4: objects 241-320](ledger-contracts-page-04.md)
-- [Page 5: objects 321-400](ledger-contracts-page-05.md)
-- [Page 6: objects 401-480](ledger-contracts-page-06.md)
-- [Page 7: objects 481-560](ledger-contracts-page-07.md)
-- [Page 8: objects 561-640](ledger-contracts-page-08.md)
-- [Page 9: objects 641-720](ledger-contracts-page-09.md)
-- [Page 10: objects 721-756](ledger-contracts-page-10.md)
+- [acca-accm](ledger-contracts-acca-accm.md)
+- [accountinga-accountingm](ledger-contracts-accountinga-accountingm.md)
+- [accountingn-accountingq](ledger-contracts-accountingn-accountingq.md)
+- [accountingr-accountingt](ledger-contracts-accountingr-accountingt.md)
+- [accountingu-accountingz](ledger-contracts-accountingu-accountingz.md)
+- [acn-acz](ledger-contracts-acn-acz.md)
+- [ah-am](ledger-contracts-ah-am.md)
+- [an-az](ledger-contracts-an-az.md)
+- [b](ledger-contracts-b.md)
+- [ca-cm](ledger-contracts-ca-cm.md)
+- [cn-cz](ledger-contracts-cn-cz.md)
+- [d](ledger-contracts-d.md)
+- [e-g](ledger-contracts-e-g.md)
+- [ia-im](ledger-contracts-ia-im.md)
+- [inr-ins](ledger-contracts-inr-ins.md)
+- [intercompanya-intercompanym](ledger-contracts-intercompanya-intercompanym.md)
+- [intercompanyn-intercompanyz](ledger-contracts-intercompanyn-intercompanyz.md)
+- [inu-inz](ledger-contracts-inu-inz.md)
+- [ip-iq](ledger-contracts-ip-iq.md)
+- [j](ledger-contracts-j.md)
+- [k-l](ledger-contracts-k-l.md)
+- [m](ledger-contracts-m.md)
+- [n-o](ledger-contracts-n-o.md)
+- [pa-pm](ledger-contracts-pa-pm.md)
+- [pn-pz](ledger-contracts-pn-pz.md)
+- [r-t](ledger-contracts-r-t.md)
+- [u-z](ledger-contracts-u-z.md)

@@ -39,20 +39,27 @@ public static class StrategyRunCostBenchmark
     public const string BacktestDecisionCost = "backtest-decision-cost";
 
     /// <summary>
-    /// The retained flat slippage, used when the parent's fills carry no decision prices. Under
-    /// next-bar fills it leaves out the move from the decision bar to the fill bar.
+    /// The average slippage the backtest charged its market fills after scaling the stated figure by
+    /// each bar's range (backtesting-012), used when no decision cost is retained. Under next-bar
+    /// fills it leaves out the move from the decision bar to the fill bar.
+    /// </summary>
+    public const string EffectiveSlippage = "effective-slippage";
+
+    /// <summary>
+    /// The stated slippage, used when neither figure above is retained. It also leaves out any
+    /// scaling by bar range.
     /// </summary>
     public const string FlatSlippage = "flat-slippage";
 }
 
 /// <summary>
-/// The flat slippage a run's research assumed, beside what its retained orders cost in price.
+/// The slippage a run's research stated and charged, beside what its retained orders cost in price.
 /// Both are basis points of traded value and exclude commissions and fees. The comparison is
 /// evidence for review: it changes no assumption, limit, approval or order.
 /// </summary>
 /// <param name="AssumptionRunId">The run whose retained execution assumptions are quoted.</param>
 /// <param name="AssumptionSource"><c>parent-run</c> or <c>run</c>.</param>
-/// <param name="AssumedSlippageBasisPoints">Flat slippage the backtest applied to each fill off its bar price.</param>
+/// <param name="AssumedSlippageBasisPoints">Slippage the request stated. Bar fills scale it by each bar's range; see <see cref="SlippageVolatilityMultiplier"/>.</param>
 /// <param name="AssumedMarketImpactCoefficient">Non-zero when the backtest also modelled size-dependent impact, which the flat figure leaves out.</param>
 /// <param name="FilledOrders">The run's retained orders with a fill.</param>
 /// <param name="MeasuredOrders">Of those, orders measured against their dispatch quote.</param>
@@ -65,7 +72,8 @@ public static class StrategyRunCostBenchmark
 /// <param name="ExplicitSlippageIncluded">False when any of those orders does not report a separate slippage charge, so none is added.</param>
 /// <param name="FromDecisionLessAssumedBasisPoints">
 /// Observed cost less the benchmark: the parent backtest's own cost from its decision prices when
-/// retained (<see cref="StrategyRunCostComparison.Benchmark"/>), otherwise the flat slippage. Positive when the observed cost is higher.
+/// retained (<see cref="StrategyRunCostComparison.Benchmark"/>), otherwise the average slippage it
+/// charged, otherwise the stated slippage. Positive when the observed cost is higher.
 /// </param>
 /// <param name="Status">One of <see cref="StrategyRunCostComparisonStatus"/>.</param>
 public sealed record StrategyRunCostComparison(
@@ -86,6 +94,18 @@ public sealed record StrategyRunCostComparison(
 
     /// <summary>Parent backtest fills measured from a decision price.</summary>
     public int BacktestMeasuredFills { get; init; }
+
+    /// <summary>
+    /// How strongly the assumptions scale the stated slippage with each bar's range; zero when bar
+    /// fills were charged the stated figure, or the run's fill model does not scale it.
+    /// </summary>
+    public decimal SlippageVolatilityMultiplier { get; init; }
+
+    /// <summary>
+    /// Average slippage the assumption run charged its market fills, in basis points. Null when its
+    /// result did not retain it.
+    /// </summary>
+    public decimal? EffectiveSlippageBasisPoints { get; init; }
 }
 
 /// <summary>Compares retained operands/results; agreement never grants promotion or live authority.</summary>
@@ -153,8 +173,8 @@ public sealed class StrategyRunParityService(IStrategyRepository repository)
         { Cost = cost, Fills = fills };
     }
 
-    // A backtest applies its flat slippage to each fill off the bar price the strategy saw, so the
-    // observed figure it can be set beside is fills against decision prices, never dispatch quotes.
+    // A backtest applies its slippage to market fills off the fill bar's price, so the observed
+    // figure it can be set beside is fills against decision prices, never dispatch quotes.
     private static async Task<StrategyRunCostComparison?> CompareCostAsync(ExecutionJournal journal, string? scope, Guid account,
         StrategyRunEntry run, StrategyRunEntry? baseline, List<OrderCheck> checks, CancellationToken ct)
     {
@@ -185,26 +205,36 @@ public sealed class StrategyRunParityService(IStrategyRepository repository)
             : Math.Round((decision.DecisionShortfall + (decision.ExplicitSlippageCost ?? 0m)) / decision.DecisionValue * 10_000m, 2);
         // Like for like (backtesting-005): the parent backtest's own fills measured from the prices
         // its strategy acted on. Under next-bar fills that includes the move from the decision bar's
-        // close to the fill bar, which the flat slippage figure leaves out.
+        // close to the fill bar, which a slippage figure leaves out. A recorded research run drops its
+        // fills but keeps the same measure in its cost report.
         var simulated = source == "parent-run" && assumptionRun.Metrics is { } parentResult
-            ? TcaDecisionShortfall.Measure(parentResult.Fills)
+            ? TcaDecisionShortfall.Measure(parentResult.Fills) ?? parentResult.TcaReport?.DecisionShortfall
             : null;
-        var benchmark = simulated?.ShortfallBasisPoints ?? realism.SlippageBasisPoints;
+        // Only bar-midpoint fills scale the stated figure (backtesting-012).
+        var multiplier = realism.DefaultExecutionModel is ExecutionModel.Auto or ExecutionModel.BarMidpoint
+            ? realism.SlippageVolatilityMultiplier ?? BacktestDefaults.SlippageVolatilityMultiplier
+            : 0m;
+        var scaled = multiplier != 0m && realism.SlippageBasisPoints != 0m;
+        var effective = assumptionRun.Metrics?.TcaReport?.EffectiveSlippage?.AverageBasisPoints;
+        var benchmark = simulated?.ShortfallBasisPoints ?? effective ?? realism.SlippageBasisPoints;
         var excess = observed - benchmark;
         var status = excess is not { } difference ? StrategyRunCostComparisonStatus.NoObservedCost
             : difference > 0m ? StrategyRunCostComparisonStatus.AboveAssumption
             : StrategyRunCostComparisonStatus.WithinAssumption;
         var decided = decision?.MeasuredOrders ?? 0;
         var assumed = realism.SlippageBasisPoints.ToString("0.##", CultureInfo.InvariantCulture);
-        var opening = $"The retained execution assumptions of {(source == "parent-run" ? "the parent run" : "this run")} give {assumed} bp of slippage.";
+        var opening = $"The retained execution assumptions of {(source == "parent-run" ? "the parent run" : "this run")} give {assumed} bp of slippage."
+            + (scaled ? string.Create(CultureInfo.InvariantCulture, $" Bar fills scale it up with each bar's range (multiplier {multiplier:0.####}).") : "")
+            + (effective is { } average ? string.Create(CultureInfo.InvariantCulture, $" Its market fills were charged {average:0.##} bp on average.") : "");
         var reference = simulated is { } backtestCost
             ? string.Create(CultureInfo.InvariantCulture,
                 $" The parent backtest's {backtestCost.MeasuredFills} fills with a decision price cost {backtestCost.ShortfallBasisPoints:0.##} bp against it, including the move from the decision bar to the fill; that is the figure compared.")
             : source == "parent-run"
-                ? " The parent backtest's fills carry no decision prices, so the flat figure stands in for its cost. Under next-bar fills it leaves out the move from the decision bar to the fill bar."
+                ? $" The parent backtest retains no cost measured from decision prices, so {(effective is null ? "the stated figure" : "that average")} stands in for its cost. Under next-bar fills it leaves out the move from the decision bar to the fill bar."
+                    + (effective is null && scaled ? " The average it charged after scaling was not retained, so the stated figure understates it." : "")
                 : "";
-        var against = simulated is null ? "the assumption" : "the backtest";
-        var impact = realism.MarketImpactCoefficient != 0m ? " They also model size-dependent impact, which this flat figure leaves out." : "";
+        var against = simulated is not null ? "the backtest" : effective is not null ? "the average slippage charged" : "the assumption";
+        var impact = realism.MarketImpactCoefficient != 0m ? " They also model size-dependent impact, which this figure leaves out." : "";
         var charges = explicitIncluded
             ? " The observed figure includes slippage charged as separate cash."
             : " Not every one of those orders reports a separate slippage charge, so none is added to the observed figure.";
@@ -216,7 +246,11 @@ public sealed class StrategyRunParityService(IStrategyRepository repository)
         return new(assumptionRun.RunId, source, realism.SlippageBasisPoints, realism.MarketImpactCoefficient,
             total.FilledOrders, total.MeasuredOrders, total.PriceShortfallBasisPoints, decided, observed, excess, status, explicitIncluded)
         {
-            Benchmark = simulated is null ? StrategyRunCostBenchmark.FlatSlippage : StrategyRunCostBenchmark.BacktestDecisionCost,
+            Benchmark = simulated is not null ? StrategyRunCostBenchmark.BacktestDecisionCost
+                : effective is not null ? StrategyRunCostBenchmark.EffectiveSlippage
+                : StrategyRunCostBenchmark.FlatSlippage,
+            SlippageVolatilityMultiplier = multiplier,
+            EffectiveSlippageBasisPoints = effective,
             BacktestFromDecisionBasisPoints = simulated?.ShortfallBasisPoints,
             BacktestMeasuredFills = simulated?.MeasuredFills ?? 0
         };

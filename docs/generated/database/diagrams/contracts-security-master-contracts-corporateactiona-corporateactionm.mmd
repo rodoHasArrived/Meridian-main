@@ -1,0 +1,573 @@
+classDiagram
+    %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_CorporateActionAccountingApprovalResultDto["CorporateActionAccountingApprovalResultDto"] {
+        +CorporateActionCaseAccountingApprovalDto Approval
+        +CorporateActionProcessingCaseDto Case
+        +bool Replayed
+        +CorporateActionCaseTransitionDto Transition
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionAccountingDecisionAuthorityDto["CorporateActionAccountingDecisionAuthorityDto"] {
+        +bool CanApproveAccounting
+        +bool CanPostAccounting
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionAccountingPostingResultDto["CorporateActionAccountingPostingResultDto"] {
+        +CorporateActionProcessingCaseDto Case
+        +CorporateActionCaseAccountingPostingDto Posting
+        +bool Replayed
+        +CorporateActionCaseTransitionDto Transition
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionAccountingProjectionMutationResultDto["CorporateActionAccountingProjectionMutationResultDto"] {
+        +CorporateActionProcessingCaseDto Case
+        +CorporateActionCaseAccountingProjectionDto Projection
+        +bool Replayed
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionAdjustmentBehavior["CorporateActionAdjustmentBehavior"] {
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionCalendarCaseReferenceDto["CorporateActionCalendarCaseReferenceDto"] {
+        +Guid CaseId
+        +CorporateActionCaseScopeDto Scope
+        +string State
+        +long Version
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionCalendarEventDto["CorporateActionCalendarEventDto"] {
+        +string ActionType
+        +DateTimeOffset? At
+        +IReadOnlyList~CorporateActionCalendarCaseReferenceDto~ Cases
+        +DateOnly Date
+        +string DateKind
+        +CorporateActionDeadlineHistoryDto? Deadline
+        +string EventId
+        +Guid ProposalId
+        +string ProposalState
+        +Guid SecurityId
+        +CorporateActionProviderEventIdentityDto Source
+        +CorporateActionElectionCutoffDto? SourceCutoff
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionCalendarPageDto["CorporateActionCalendarPageDto"] {
+        +string Coverage
+        +DateOnly From
+        +DateTimeOffset GeneratedAtUtc
+        +IReadOnlyList~CorporateActionCalendarEventDto~ Items
+        +string? NextCursor
+        +string Revision
+        +DateOnly To
+        +int TotalCount
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionCaseAccountingApprovalDto["CorporateActionCaseAccountingApprovalDto"] {
+        +Guid ApprovalId
+        +DateTimeOffset ApprovedAtUtc
+        +string ApprovedBy
+        +long BoundCaseVersion
+        +Guid CaseId
+        +string EvidenceHash
+        +string EvidenceReference
+        +Guid ProjectionId
+        +string Reason
+        +DateTimeOffset? VoidedAtUtc
+        +string? VoidedBy
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionCaseAccountingPolicy["CorporateActionCaseAccountingPolicy"] {
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionCaseAccountingPostingDto["CorporateActionCaseAccountingPostingDto"] {
+        +string AccountingBasis
+        +Guid ApprovalId
+        +Guid CaseId
+        +string Currency
+        +Guid JournalEntryId
+        +Guid LedgerBookId
+        +Guid PeriodId
+        +DateTimeOffset PostedAtUtc
+        +string PostedBy
+        +Guid PostingId
+        +string PostingStatus
+        +Guid ProjectionId
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionCaseAccountingProjectionDto["CorporateActionCaseAccountingProjectionDto"] {
+        +string AccountingBasis
+        +Guid AccountingEventId
+        +long AccountingEventVersion
+        +long BoundCaseVersion
+        +Guid CaseId
+        +string Currency
+        +string DraftedCandidateFingerprint
+        +DateOnly EffectiveDate
+        +long ExpectedPeriodVersion
+        +string FundProfileId
+        +bool HasAuthoritativeLotResolution
+        +bool IsCurrent
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionCaseAccountingStatusDto["CorporateActionCaseAccountingStatusDto"] {
+        +Guid? ApprovalId
+        +string? ApprovedBy
+        +string? AttestedBy
+        +Guid? CashDividendAttestationId
+        +string? DecisionKind
+        +DateTimeOffset? PostedAtUtc
+        +Guid? PostedJournalEntryId
+        +bool ProjectionBalanced
+        +long? ProjectionBoundCaseVersion
+        +Guid? ProjectionId
+        +string? ProjectionPreparedBy
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionCaseActionAvailabilityDto["CorporateActionCaseActionAvailabilityDto"] {
+        +IReadOnlyList~string~ AllowedTransitionTargets
+        +IReadOnlyList~string~ Blockers
+        +bool CanAddEvidence
+        +bool CanApproveAccounting
+        +bool CanManageOptions
+        +bool CanPostAccounting
+        +bool CanRecordConflict
+        +bool CanResolveConflict
+        +bool CanTransition
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionCaseDeadlinesDto["CorporateActionCaseDeadlinesDto"] {
+        +string? Blocker
+        +bool CanRecord
+        +CorporateActionProcessingCaseDto Case
+        +IReadOnlyList~CorporateActionDeadlineHistoryDto~ History
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionCaseScopeDto["CorporateActionCaseScopeDto"] {
+        +string? AccountingBasis
+        +string CompanyId
+        +string? CustodyAccountId
+        +string? FinancialAccountId
+        +string? FunctionalCurrency
+        +string? FundProfileId
+        +string? Jurisdiction
+        +string? LedgerBookId
+        +string? PeriodId
+        +string? PortfolioId
+        +string? StructureNodeId
+        +string TenantId
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionCaseSourceSnapshotDto["CorporateActionCaseSourceSnapshotDto"] {
+        +CorporateActionSourceDisplayMetadataDto? DisplayMetadata
+        +CorporateActionDto ProposedAction
+        +CorporateActionProviderEventIdentityDto ProviderIdentity
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionCaseStates["CorporateActionCaseStates"] {
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionCaseTransitionAuthorityDto["CorporateActionCaseTransitionAuthorityDto"] {
+        +bool CanOverridePolicy
+        +bool CanPrepareAccounting
+        +bool CanRecordElection
+        +bool CanReopenCase
+        +bool CanResolveTerms
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionCaseTransitionAuthorization["CorporateActionCaseTransitionAuthorization"] {
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionCaseTransitionDto["CorporateActionCaseTransitionDto"] {
+        +string Actor
+        +Guid CaseId
+        +string? CorrelationId
+        +long ExpectedVersion
+        +string? FromState
+        +string IdempotencyKey
+        +DateTimeOffset OccurredAtUtc
+        +bool PolicyOverrideApplied
+        +string Reason
+        +long ResultingVersion
+        +string ToState
+        +Guid TransitionId
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionCaseTransitionResultDto["CorporateActionCaseTransitionResultDto"] {
+        +CorporateActionProcessingCaseDto Case
+        +bool Replayed
+        +CorporateActionCaseTransitionDto Transition
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionCashDividendAttestationDto["CorporateActionCashDividendAttestationDto"] {
+        +CashDividendAccountRoleBindingDto? AccountRoleBinding
+        +Guid AttestationId
+        +DateTimeOffset AttestedAtUtc
+        +string AttestedBy
+        +long BoundCaseVersion
+        +DateOnly BudgetMonth
+        +Guid BudgetReservationId
+        +Guid CaseId
+        +string Confirmation
+        +Guid DeclarationId
+        +long DeclarationRevision
+        +string Disclosure
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionCashDividendAttestationPolicy["CorporateActionCashDividendAttestationPolicy"] {
+        +string PolicyHash
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionCashDividendAttestationResultDto["CorporateActionCashDividendAttestationResultDto"] {
+        +CorporateActionCashDividendAttestationDto Attestation
+        +CorporateActionProcessingCaseDto Case
+        +bool Replayed
+        +CorporateActionCaseTransitionDto Transition
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionCashDividendAttestationValidation["CorporateActionCashDividendAttestationValidation"] {
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionCashDividendCaseFactsDto["CorporateActionCashDividendCaseFactsDto"] {
+        +Guid CaseId
+        +long CaseVersion
+        +IReadOnlyList~CorporateActionEvidenceDto~ Evidence
+        +IReadOnlyList~CorporateActionProcessingOptionDto~ Options
+        +string SnapshotHash
+        +string SnapshotJson
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionCashDividendDecisionAuthorityDto["CorporateActionCashDividendDecisionAuthorityDto"] {
+        +bool CanAttestAccounting
+        +bool CanPostAccounting
+        +OperationsActionOriginDto Origin
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionCashDividendEligibilityDto["CorporateActionCashDividendEligibilityDto"] {
+        +CashDividendAccountRoleBindingDto? AccountRoleBinding
+        +DateOnly BudgetMonth
+        +decimal DividendPerShare
+        +string EntitlementSnapshotHash
+        +string EntitlementSnapshotJson
+        +DateOnly ExDate
+        +decimal GrossImpactUsd
+        +string ProviderId
+        +string RelatedEventKey
+        +Guid SecurityId
+        +string SourceEventId
+        +string SourceEventVersion
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionCashDividendPostedProofDto["CorporateActionCashDividendPostedProofDto"] {
+        +CorporateActionCashDividendAttestationDto Attestation
+        +CashDividendAttestationDeclarationDto Declaration
+        +CorporateActionCashDividendPostingDto Posting
+        +CorporateActionCaseAccountingProjectionDto Projection
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionCashDividendPostingDto["CorporateActionCashDividendPostingDto"] {
+        +string AccountingBasis
+        +Guid AttestationId
+        +Guid CaseId
+        +string Currency
+        +Guid JournalEntryId
+        +Guid LedgerBookId
+        +Guid PeriodId
+        +DateTimeOffset PostedAtUtc
+        +string PostedBy
+        +Guid PostingId
+        +string PostingStatus
+        +Guid ProjectionId
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionCashDividendPostingResultDto["CorporateActionCashDividendPostingResultDto"] {
+        +CorporateActionProcessingCaseDto Case
+        +CorporateActionCashDividendPostingDto Posting
+        +bool Replayed
+        +CorporateActionCaseTransitionDto Transition
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionCashDividendPreviewDto["CorporateActionCashDividendPreviewDto"] {
+        +CorporateActionProcessingCaseDto Case
+        +string Confirmation
+        +string Disclosure
+        +CorporateActionCashDividendEligibilityDto Eligibility
+        +CorporateActionCaseAccountingProjectionDto Projection
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionCashDividendWorkspaceDto["CorporateActionCashDividendWorkspaceDto"] {
+        +string Actor
+        +CorporateActionCashDividendAttestationDto? Attestation
+        +string Availability
+        +IReadOnlyList~string~ Blockers
+        +decimal BookCalendarMonthGrossLimitUsd
+        +bool CanAdministerDeclaration
+        +bool CanAttestAccounting
+        +bool CanBindAccountingRoles
+        +bool CanPostAttestedAccounting
+        +CorporateActionProcessingCaseDto Case
+        +string Confirmation
+        +CashDividendAttestationDeclarationDto? Declaration
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionConflictCandidateDto["CorporateActionConflictCandidateDto"] {
+        +string? EvidenceReference
+        +string Source
+        +JsonElement Value
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionConflictDto["CorporateActionConflictDto"] {
+        +IReadOnlyList~CorporateActionConflictCandidateDto~ Candidates
+        +Guid CaseId
+        +long CaseVersion
+        +Guid ConflictId
+        +string Description
+        +string Field
+        +DateTimeOffset RecordedAtUtc
+        +string RecordedBy
+        +string? Resolution
+        +string? ResolutionEvidenceHash
+        +string? ResolutionEvidenceReference
+        +DateTimeOffset? ResolvedAtUtc
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionConflictMutationResultDto["CorporateActionConflictMutationResultDto"] {
+        +CorporateActionProcessingCaseDto Case
+        +CorporateActionConflictDto Conflict
+        +bool Replayed
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionConflictResolutionResultDto["CorporateActionConflictResolutionResultDto"] {
+        +CorporateActionProcessingCaseDto Case
+        +CorporateActionConflictDto Conflict
+        +bool Replayed
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionConflictStates["CorporateActionConflictStates"] {
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionDeadlineEvidenceDto["CorporateActionDeadlineEvidenceDto"] {
+        +CorporateActionElectionDeadlineDto Deadline
+        +int SchemaVersion
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionDeadlineHistoryDto["CorporateActionDeadlineHistoryDto"] {
+        +long CaseVersion
+        +CorporateActionElectionDeadlineDto Deadline
+        +string EvidenceAssurance
+        +string? EvidenceHash
+        +Guid EvidenceId
+        +string EvidenceReference
+        +bool IsCurrent
+        +string? Rationale
+        +DateTimeOffset RecordedAtUtc
+        +string RecordedBy
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionDeadlineImportPreviewDto["CorporateActionDeadlineImportPreviewDto"] {
+        +IReadOnlyList~string~ Errors
+        +long ExpectedVersion
+        +string PreviewHash
+        +IReadOnlyList~CorporateActionDeadlineImportRowDto~ Rows
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionDeadlineImportRequestDto["CorporateActionDeadlineImportRequestDto"] {
+        +Guid CaseId
+        +string CompanyId
+        +string Csv
+        +long ExpectedVersion
+        +string IdempotencyKey
+        +string? PreviewHash
+        +CorporateActionCaseScopeDto? ScopeAssertion
+        +string TenantId
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionDeadlineImportResultDto["CorporateActionDeadlineImportResultDto"] {
+        +int CommittedCount
+        +bool Complete
+        +string? Error
+        +int? FailedRow
+        +IReadOnlyList~CorporateActionEvidenceMutationResultDto~ Results
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionDeadlineImportRowDto["CorporateActionDeadlineImportRowDto"] {
+        +CorporateActionElectionDeadlineDto Deadline
+        +string EvidenceHash
+        +string EvidenceReference
+        +string Rationale
+        +int Row
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionDeadlineInstantConverter["CorporateActionDeadlineInstantConverter"] {
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionDeadlinePolicy["CorporateActionDeadlinePolicy"] {
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionDissentEvidencePolicy["CorporateActionDissentEvidencePolicy"] {
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionDissentFieldDto["CorporateActionDissentFieldDto"] {
+        +IReadOnlyList~CorporateActionConflictCandidateDto~ Candidates
+        +string Field
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionDownstreamAuthorityRequiredException["CorporateActionDownstreamAuthorityRequiredException"] {
+        +string TargetState
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionDto["CorporateActionDto"] {
+        +Guid? AcquirerSecurityId
+        +Guid CorpActId
+        +string? Currency
+        +decimal? DistributionRatio
+        +decimal? DividendPerShare
+        +string EventType
+        +decimal? ExchangeRatio
+        +DateOnly ExDate
+        +string? LifecycleState
+        +Guid? NewSecurityId
+        +DateOnly? PayDate
+        +JsonElement? Payload
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionDurableInboxDto["CorporateActionDurableInboxDto"] {
+        +int AppliedLastRun
+        +IReadOnlyList~CorporateActionProcessingCaseDto~ Cases
+        +int DuplicatesSkippedLastRun
+        +IReadOnlyList~string~ Errors
+        +DateTimeOffset? LastIngestAt
+        +IReadOnlyList~CorporateActionDurableInboxEntryDto~ Staged
+        +int StagedCount
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionDurableInboxEntryDto["CorporateActionDurableInboxEntryDto"] {
+        +CorporateActionCaseScopeDto AcceptanceScope
+        +CorporateActionSourceProposalActionAvailabilityDto ActionAvailability
+        +string ActionType
+        +IReadOnlyList~string~ AgreeingSources
+        +decimal? Amount
+        +bool AutoApplied
+        +string? Currency
+        +IReadOnlyList~string~ DissentingSources
+        +CorporateActionElectionCalendarDto? ElectionCalendar
+        +DateOnly ExDate
+        +DateOnly? PayableDate
+        +Guid ProposalId
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionEconomicFingerprint["CorporateActionEconomicFingerprint"] {
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionEffectiveState["CorporateActionEffectiveState"] {
+        +CorporateActionDto Effective
+        +bool IsCancelled
+        +string LifecycleState
+        +IReadOnlyList~CorporateActionDto~ Timeline
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionEffectiveStateProjector["CorporateActionEffectiveStateProjector"] {
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionElectionCalendar["CorporateActionElectionCalendar"] {
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionElectionCalendarDto["CorporateActionElectionCalendarDto"] {
+        +IReadOnlyList~CorporateActionElectionCutoffDto~ Cutoffs
+        +string EvidenceState
+        +IReadOnlyList~string~ Messages
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionElectionCutoffDto["CorporateActionElectionCutoffDto"] {
+        +DateTimeOffset DeadlineAt
+        +string EvidenceReference
+        +string Id
+        +string Label
+        +string Source
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionElectionDeadlineDto["CorporateActionElectionDeadlineDto"] {
+        +DateTimeOffset? At
+        +string? CustodyAccountId
+        +DateOnly? Date
+        +string? FinancialAccountId
+        +string Kind
+        +Guid SeriesId
+        +string SourceParty
+        +string? SourceText
+        +Guid? SupersedesEvidenceId
+        +string? TimeZoneId
+        +bool Withdrawn
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionEventTypeCount["CorporateActionEventTypeCount"] {
+        +int RowCount
+        +string StoredValue
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionEventTypeNormalizationResult["CorporateActionEventTypeNormalizationResult"] {
+        +bool Applied
+        +CorporateActionEventTypeNormalizationResult Empty
+        +IReadOnlyList~CorporateActionEventTypeRename~ Renames
+        +IReadOnlyList~CorporateActionEventTypeCount~ UnmappedValues
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionEventTypeRename["CorporateActionEventTypeRename"] {
+        +string CanonicalName
+        +int RowCount
+        +string StoredValue
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionEventTypes["CorporateActionEventTypes"] {
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionEvidenceDto["CorporateActionEvidenceDto"] {
+        +Guid CaseId
+        +long CaseVersion
+        +string? Description
+        +string? EvidenceHash
+        +Guid EvidenceId
+        +string EvidenceKind
+        +string EvidenceReference
+        +JsonElement? Metadata
+        +DateTimeOffset RecordedAtUtc
+        +string RecordedBy
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionEvidenceKinds["CorporateActionEvidenceKinds"] {
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionEvidenceMutationResultDto["CorporateActionEvidenceMutationResultDto"] {
+        +CorporateActionProcessingCaseDto Case
+        +CorporateActionEvidenceDto Evidence
+        +bool Replayed
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionField["CorporateActionField"] {
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionIdempotencyConflictException["CorporateActionIdempotencyConflictException"] {
+        +string IdempotencyKey
+        +Guid ResourceId
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionLedgerPostingKind["CorporateActionLedgerPostingKind"] {
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionLifecycleStates["CorporateActionLifecycleStates"] {
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionLotPlanLineDto["CorporateActionLotPlanLineDto"] {
+        +Guid BookPositionId
+        +string FunctionalCurrency
+        +IReadOnlyList~string~ Issues
+        +decimal OpenFunctionalCostBasis
+        +decimal OpenQuantity
+        +string PredecessorLotId
+        +Guid PredecessorTaxLotRecordId
+        +long PredecessorVersion
+        +IReadOnlyList~CorporateActionLotPlanSuccessorDto~ Successors
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionLotPlanProposalDto["CorporateActionLotPlanProposalDto"] {
+        +string ActionType
+        +Guid CaseId
+        +Guid CorporateActionId
+        +DateOnly ExDate
+        +DateOnly HoldingsAsOf
+        +Guid LedgerBookId
+        +IReadOnlyList~CorporateActionLotPlanLineDto~ Lines
+        +decimal? Ratio
+        +IReadOnlyList~string~ ReviewNotes
+        +int SchemaVersion
+        +Guid SecurityId
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionLotPlanProposalResultDto["CorporateActionLotPlanProposalResultDto"] {
+        +Guid CaseId
+        +string Outcome
+        +CorporateActionLotPlanProposalDto? Plan
+        +string? PlanHashSha256
+        +string? Reason
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionLotPlanSuccessorDto["CorporateActionLotPlanSuccessorDto"] {
+        +decimal? BasisAllocationPercent
+        +decimal? FunctionalCostBasis
+        +string ProposedLotId
+        +decimal? Quantity
+        +string Role
+        +Guid SecurityId
+    }
+    Meridian_Contracts_SecurityMaster_CorporateActionAccountingApprovalResultDto --> Meridian_Contracts_SecurityMaster_CorporateActionCaseAccountingApprovalDto
+    Meridian_Contracts_SecurityMaster_CorporateActionAccountingApprovalResultDto --> Meridian_Contracts_SecurityMaster_CorporateActionCaseTransitionDto
+    Meridian_Contracts_SecurityMaster_CorporateActionAccountingPostingResultDto --> Meridian_Contracts_SecurityMaster_CorporateActionCaseAccountingPostingDto
+    Meridian_Contracts_SecurityMaster_CorporateActionAccountingPostingResultDto --> Meridian_Contracts_SecurityMaster_CorporateActionCaseTransitionDto
+    Meridian_Contracts_SecurityMaster_CorporateActionAccountingProjectionMutationResultDto --> Meridian_Contracts_SecurityMaster_CorporateActionCaseAccountingProjectionDto
+    Meridian_Contracts_SecurityMaster_CorporateActionCalendarCaseReferenceDto --> Meridian_Contracts_SecurityMaster_CorporateActionCaseScopeDto
+    Meridian_Contracts_SecurityMaster_CorporateActionCalendarEventDto --> Meridian_Contracts_SecurityMaster_CorporateActionCalendarCaseReferenceDto
+    Meridian_Contracts_SecurityMaster_CorporateActionCalendarEventDto --> Meridian_Contracts_SecurityMaster_CorporateActionDeadlineHistoryDto
+    Meridian_Contracts_SecurityMaster_CorporateActionCalendarEventDto --> Meridian_Contracts_SecurityMaster_CorporateActionElectionCutoffDto
+    Meridian_Contracts_SecurityMaster_CorporateActionCalendarPageDto --> Meridian_Contracts_SecurityMaster_CorporateActionCalendarEventDto
+    Meridian_Contracts_SecurityMaster_CorporateActionCaseDeadlinesDto --> Meridian_Contracts_SecurityMaster_CorporateActionDeadlineHistoryDto
+    Meridian_Contracts_SecurityMaster_CorporateActionCaseSourceSnapshotDto --> Meridian_Contracts_SecurityMaster_CorporateActionDto
+    Meridian_Contracts_SecurityMaster_CorporateActionCaseTransitionResultDto --> Meridian_Contracts_SecurityMaster_CorporateActionCaseTransitionDto
+    Meridian_Contracts_SecurityMaster_CorporateActionCashDividendAttestationResultDto --> Meridian_Contracts_SecurityMaster_CorporateActionCaseTransitionDto
+    Meridian_Contracts_SecurityMaster_CorporateActionCashDividendAttestationResultDto --> Meridian_Contracts_SecurityMaster_CorporateActionCashDividendAttestationDto
+    Meridian_Contracts_SecurityMaster_CorporateActionCashDividendCaseFactsDto --> Meridian_Contracts_SecurityMaster_CorporateActionEvidenceDto
+    Meridian_Contracts_SecurityMaster_CorporateActionCashDividendPostedProofDto --> Meridian_Contracts_SecurityMaster_CorporateActionCaseAccountingProjectionDto
+    Meridian_Contracts_SecurityMaster_CorporateActionCashDividendPostedProofDto --> Meridian_Contracts_SecurityMaster_CorporateActionCashDividendAttestationDto
+    Meridian_Contracts_SecurityMaster_CorporateActionCashDividendPostedProofDto --> Meridian_Contracts_SecurityMaster_CorporateActionCashDividendPostingDto
+    Meridian_Contracts_SecurityMaster_CorporateActionCashDividendPostingResultDto --> Meridian_Contracts_SecurityMaster_CorporateActionCaseTransitionDto
+    Meridian_Contracts_SecurityMaster_CorporateActionCashDividendPostingResultDto --> Meridian_Contracts_SecurityMaster_CorporateActionCashDividendPostingDto
+    Meridian_Contracts_SecurityMaster_CorporateActionCashDividendPreviewDto --> Meridian_Contracts_SecurityMaster_CorporateActionCaseAccountingProjectionDto
+    Meridian_Contracts_SecurityMaster_CorporateActionCashDividendPreviewDto --> Meridian_Contracts_SecurityMaster_CorporateActionCashDividendEligibilityDto
+    Meridian_Contracts_SecurityMaster_CorporateActionCashDividendWorkspaceDto --> Meridian_Contracts_SecurityMaster_CorporateActionCaseScopeDto
+    Meridian_Contracts_SecurityMaster_CorporateActionCashDividendWorkspaceDto --> Meridian_Contracts_SecurityMaster_CorporateActionCashDividendAttestationDto
+    Meridian_Contracts_SecurityMaster_CorporateActionCashDividendWorkspaceDto --> Meridian_Contracts_SecurityMaster_CorporateActionCashDividendPostingDto
+    Meridian_Contracts_SecurityMaster_CorporateActionCashDividendWorkspaceDto --> Meridian_Contracts_SecurityMaster_CorporateActionCashDividendPreviewDto
+    Meridian_Contracts_SecurityMaster_CorporateActionConflictDto --> Meridian_Contracts_SecurityMaster_CorporateActionConflictCandidateDto
+    Meridian_Contracts_SecurityMaster_CorporateActionConflictMutationResultDto --> Meridian_Contracts_SecurityMaster_CorporateActionConflictDto
+    Meridian_Contracts_SecurityMaster_CorporateActionConflictResolutionResultDto --> Meridian_Contracts_SecurityMaster_CorporateActionConflictDto
+    Meridian_Contracts_SecurityMaster_CorporateActionDeadlineEvidenceDto --> Meridian_Contracts_SecurityMaster_CorporateActionElectionDeadlineDto
+    Meridian_Contracts_SecurityMaster_CorporateActionDeadlineHistoryDto --> Meridian_Contracts_SecurityMaster_CorporateActionElectionDeadlineDto
+    Meridian_Contracts_SecurityMaster_CorporateActionDeadlineImportPreviewDto --> Meridian_Contracts_SecurityMaster_CorporateActionDeadlineImportRowDto
+    Meridian_Contracts_SecurityMaster_CorporateActionDeadlineImportRequestDto --> Meridian_Contracts_SecurityMaster_CorporateActionCaseScopeDto
+    Meridian_Contracts_SecurityMaster_CorporateActionDeadlineImportResultDto --> Meridian_Contracts_SecurityMaster_CorporateActionEvidenceMutationResultDto
+    Meridian_Contracts_SecurityMaster_CorporateActionDeadlineImportRowDto --> Meridian_Contracts_SecurityMaster_CorporateActionElectionDeadlineDto
+    Meridian_Contracts_SecurityMaster_CorporateActionDissentFieldDto --> Meridian_Contracts_SecurityMaster_CorporateActionConflictCandidateDto
+    Meridian_Contracts_SecurityMaster_CorporateActionDurableInboxDto --> Meridian_Contracts_SecurityMaster_CorporateActionDurableInboxEntryDto
+    Meridian_Contracts_SecurityMaster_CorporateActionDurableInboxEntryDto --> Meridian_Contracts_SecurityMaster_CorporateActionCaseScopeDto
+    Meridian_Contracts_SecurityMaster_CorporateActionDurableInboxEntryDto --> Meridian_Contracts_SecurityMaster_CorporateActionElectionCalendarDto
+    Meridian_Contracts_SecurityMaster_CorporateActionEffectiveState --> Meridian_Contracts_SecurityMaster_CorporateActionDto
+    Meridian_Contracts_SecurityMaster_CorporateActionElectionCalendarDto --> Meridian_Contracts_SecurityMaster_CorporateActionElectionCutoffDto
+    Meridian_Contracts_SecurityMaster_CorporateActionEventTypeNormalizationResult --> Meridian_Contracts_SecurityMaster_CorporateActionEventTypeCount
+    Meridian_Contracts_SecurityMaster_CorporateActionEventTypeNormalizationResult --> Meridian_Contracts_SecurityMaster_CorporateActionEventTypeRename
+    Meridian_Contracts_SecurityMaster_CorporateActionEvidenceMutationResultDto --> Meridian_Contracts_SecurityMaster_CorporateActionEvidenceDto
+    Meridian_Contracts_SecurityMaster_CorporateActionLotPlanLineDto --> Meridian_Contracts_SecurityMaster_CorporateActionLotPlanSuccessorDto
+    Meridian_Contracts_SecurityMaster_CorporateActionLotPlanProposalDto --> Meridian_Contracts_SecurityMaster_CorporateActionLotPlanLineDto
+    Meridian_Contracts_SecurityMaster_CorporateActionLotPlanProposalResultDto --> Meridian_Contracts_SecurityMaster_CorporateActionLotPlanProposalDto

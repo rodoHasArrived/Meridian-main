@@ -42,7 +42,7 @@ class ContractGenerationTests(unittest.TestCase):
 
     def write_contracts(self, count: int) -> None:
         self.write("src/Contracts/Items.cs", "namespace Meridian.Contracts;\n" + "\n".join(
-            f"public record Item{number:03d}(decimal Amount);" for number in range(count)))
+            f"public record {'AZ'[number % 2]}Item{number:03d}(decimal Amount);" for number in range(count)))
 
     def snapshot(self) -> dict[str, bytes]:
         return {path.relative_to(self.root).as_posix(): path.read_bytes()
@@ -90,7 +90,7 @@ class ContractGenerationTests(unittest.TestCase):
     def test_shrinking_contract_set_removes_obsolete_diagram_pages(self) -> None:
         self.write_contracts(81)
         generation.generate(self.root)
-        page = "docs/generated/database/diagrams/contracts-ledger-contracts-page-02.mmd"
+        page = "docs/generated/database/diagrams/contracts-ledger-contracts-n-z.mmd"
         self.assertTrue((self.root / page).is_file())
         self.write_contracts(2)
         changed = generation.generate(self.root)

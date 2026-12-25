@@ -289,6 +289,12 @@ public sealed record ProviderConnectionCapabilityReportDto(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<ProviderConnectionAccountDto>? Accounts { get; init; }
 
+    /// <summary>Whether anything is routed to the connection. Null for a manifest connection, which the router never selects.</summary>
+    public ProviderConnectionRoutingDto? Routing { get; init; }
+
+    /// <summary>The bindings retained for the connection, turned on or off. Empty for a manifest connection, which has none.</summary>
+    public IReadOnlyList<ProviderConnectionBindingDto> Bindings { get; init; } = [];
+
     /// <summary>For a manifest connection, the routed connection an operator linked it to; null when there is none.</summary>
     public string? RoutingConnectionId { get; init; }
 
@@ -357,7 +363,39 @@ public sealed record ProviderConnectionCapabilityRowDto(
     bool RequiresExplicitBinding,
     bool RequiresProductionReady,
     bool PolicyIsDefault,
-    string? DeclaredBy = null);
+    string? DeclaredBy = null)
+{
+    /// <summary>True when connection setup may add the missing binding for this capability.</summary>
+    public bool CanBind { get; init; }
+
+    /// <summary>For a capability with no binding, what adding one would do, or why setup does not offer it. Null otherwise.</summary>
+    public string? BindNote { get; init; }
+}
+
+/// <summary>
+/// Whether the router can select a saved connection. A connection is saved without a binding, so it can
+/// be tested and complete while nothing is ever routed to it.
+/// </summary>
+/// <param name="State">Bound, BackupOnly, Blocked, NotRouted, NothingToRoute or Disabled.</param>
+public sealed record ProviderConnectionRoutingDto(string State, string Summary);
+
+/// <summary>One binding retained for a connection.</summary>
+/// <param name="Limit">What requests it is limited to, in words. Null when it has no limit.</param>
+/// <param name="Notes">The note retained with it, which names who added it when connection setup did.</param>
+/// <param name="CanRemove">False for order bindings, which connection setup neither adds nor removes.</param>
+/// <param name="RemoveNote">What removing it would do, or why it is not removed here.</param>
+public sealed record ProviderConnectionBindingDto(
+    string BindingId,
+    string Capability,
+    bool Enabled,
+    int Priority,
+    string? Limit,
+    string? Notes,
+    bool CanRemove,
+    string RemoveNote);
+
+/// <summary>Adds a binding for each named capability of one connection.</summary>
+public sealed record BindProviderConnectionCapabilitiesRequest(IReadOnlyList<string> Capabilities);
 
 /// <summary>
 /// One connection's configuration set beside what the institution last reported about the accounts

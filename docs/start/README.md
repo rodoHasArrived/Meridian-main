@@ -149,7 +149,9 @@ does not bypass this. Any of these counts as an existing installation:
 - a saved provider credential vault;
 - a backup, last-known-good, set-aside or revision file beside the configuration path;
 - a record that a host started with a file: `appsettings.json.host-started` beside it, or
-  `.started-with-configuration` in the data root when that directory is read-only;
+  `.started-with-configuration` in the default data root or `MDC_DATA_ROOT`. The second one names each
+  file used with that data root. It is written when the data root is outside the file's directory, so
+  losing the whole directory is noticed, or when the directory is read-only. The seeded demo leaves none;
 - saved data under the default data root or `MDC_DATA_ROOT`, unless a host that was itself running
   without a file saved it (`.started-without-configuration` in that data root). Host logs, the seeded
   demo workspace and the lifecycle supervisor's own files are ignored;

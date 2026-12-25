@@ -70,6 +70,19 @@ export function formatParticipation(rate: number): string {
   return rate > 0 ? `Up to ${plain.format(rate * 100)}% of each bar's volume` : "No volume cap";
 }
 
+/** Only bar-midpoint fills (the Auto default for bar data) scale slippage with the bar's range. */
+function formatSlippage(assumptions: StrategyRunExecutionAssumptions): string {
+  const stated = formatBasisPoints(assumptions.slippageBasisPoints);
+  const multiplier = assumptions.slippageVolatilityMultiplier;
+  const scales = assumptions.executionModel === "Auto" || assumptions.executionModel === "BarMidpoint";
+  if (multiplier == null || !scales || assumptions.slippageBasisPoints === 0) {
+    return stated;
+  }
+  return multiplier === 0
+    ? `${stated}, not scaled by bar range`
+    : `${stated} stated; ${formatBasisPoints(assumptions.slippageBasisPoints * (1 + 0.02 * multiplier))} on a bar with a 2% range (multiplier ${plain.format(multiplier)})`;
+}
+
 function formatDelisting(assumptions: StrategyRunExecutionAssumptions): string {
   const policy = humanizeEnumName(assumptions.delistingPolicy);
   const haircut = assumptions.delistingHaircutPercent > 0
@@ -82,7 +95,7 @@ function formatDelisting(assumptions: StrategyRunExecutionAssumptions): string {
 export function buildExecutionAssumptionRows(assumptions: StrategyRunExecutionAssumptions): ExecutionAssumptionRow[] {
   return [
     { id: "commission", label: "Commission", value: formatCommission(assumptions) },
-    { id: "slippage", label: "Slippage", value: formatBasisPoints(assumptions.slippageBasisPoints) },
+    { id: "slippage", label: "Slippage", value: formatSlippage(assumptions) },
     {
       id: "fill-timing",
       label: "Fill timing",

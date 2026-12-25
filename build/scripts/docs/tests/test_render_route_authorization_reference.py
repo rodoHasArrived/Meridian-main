@@ -237,6 +237,13 @@ class RouteAuthorizationReferenceTests(unittest.TestCase):
         self.assertNotEqual(regenerated, rendered)
         self.assertIn("Nobody, Viewer", regenerated)
 
+    def test_code_added_above_a_route_does_not_change_its_row(self):
+        before = reference.render(SURFACE, reference.collect(self.root, SURFACE))
+        source = self.root / "src/Endpoints/WorkstationEndpoints.Items.cs"
+        source.write_text("// a new comment\n\n" + ENDPOINTS, encoding="utf-8")
+        self.assertEqual(before, reference.render(SURFACE, reference.collect(self.root, SURFACE)))
+        self.assertIn("(../../src/Endpoints/WorkstationEndpoints.Items.cs)", before)
+
     def test_markers_must_be_present_once(self):
         with self.assertRaises(ValueError):
             reference.update_document("# no markers\n", "generated", SURFACE)

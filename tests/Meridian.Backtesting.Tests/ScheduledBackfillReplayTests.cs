@@ -66,6 +66,38 @@ public sealed class ScheduledBackfillReplayTests : IDisposable
         Snapshot(retired).Should().Equal(before);
     }
 
+    [Theory]
+    [InlineData(HistoricalPriceBasis.Raw, true)]
+    [InlineData(HistoricalPriceBasis.SplitAdjusted, false)]
+    [InlineData(HistoricalPriceBasis.Unknown, false)]
+    public async Task Backtest_OverSessionsDownloadedAgain_UsesOneVersionOfEachBar(HistoricalPriceBasis basis, bool usesLatest)
+    {
+        // The second download restates the last ten sessions at half the price, as a vendor does to
+        // adjusted history after a split. Mixing the two scales would show a 50% fall.
+        var original = Bars().Select(bar => Restate(bar, basis, 1m)).ToArray();
+        var again = original.Skip(Sessions - 10).Select(bar => Restate(bar, basis, 0.5m)).ToArray();
+        var root = Root("versions");
+        await WriteScheduledAsync(root, original);
+        await WriteScheduledAsync(root, again);
+        var expectedRoot = Root("expected");
+        await WriteScheduledAsync(expectedRoot, usesLatest ? [.. original.Take(Sessions - 10), .. again] : original);
+
+        var actual = await RunAsync(root);
+
+        var expected = await RunAsync(expectedRoot);
+        actual.Error.Should().Be(expected.Error);
+        actual.Summary.Should().Be(expected.Summary);
+        actual.Fills.Should().Equal(expected.Fills);
+        actual.DataSources.Should().Equal(new StrategyBuilderDataSource("SPY", "STOOQ", Sessions));
+        actual.RepeatedSessions.Should().BeFalse();
+        actual.Warnings.Should().ContainSingle(warning => warning.Contains("were set aside", StringComparison.Ordinal))
+            .Which.Should().StartWith(usesLatest ? "10 stored bars for SPY" : "10 later versions of stored bars for SPY");
+    }
+
+    private static HistoricalBar Restate(HistoricalBar bar, HistoricalPriceBasis basis, decimal scale) =>
+        new(bar.Symbol, bar.SessionDate, bar.Open * scale, bar.High * scale, bar.Low * scale, bar.Close * scale,
+            bar.Volume, bar.Source, bar.SequenceNumber, PriceBasis: basis);
+
     [Fact]
     public async Task ScheduledFiles_InEitherForm_DoNotBreakAnInstrumentReadFromTheSharedRoot()
     {
@@ -135,15 +167,13 @@ public sealed class ScheduledBackfillReplayTests : IDisposable
         response.RepeatedSessions.Should().BeFalse();
     }
 
-    [Theory]
-    [InlineData("alpaca", 0)]
-    [InlineData("stooq", 1)]
-    public async Task SessionsThatDifferBySourceOrValue_AreBothKept_AndDisclosed(string source, int priceChange)
+    [Fact]
+    public async Task SessionsFromTwoSources_AreBothKept_AndDisclosed()
     {
         var root = Root("different");
         await WriteScheduledAsync(root, Bars());
         await WriteWorkstationAsync(root, Bars().Take(5).Select(bar => new HistoricalBar(bar.Symbol, bar.SessionDate,
-            bar.Open + priceChange, bar.High + priceChange, bar.Low + priceChange, bar.Close + priceChange, bar.Volume, source)));
+            bar.Open, bar.High, bar.Low, bar.Close, bar.Volume, "alpaca")));
 
         var response = await RunAsync(root);
 
