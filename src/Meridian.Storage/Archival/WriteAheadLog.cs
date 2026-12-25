@@ -249,13 +249,11 @@ public sealed partial class WriteAheadLog : IAsyncDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(recordType);
         ct.ThrowIfCancellationRequested();
 
-        var payload = data is MarketEvent marketEvent
-            ? JsonSerializer.Serialize(marketEvent, MarketDataJsonContext.Default.MarketEvent)
-            : JsonSerializer.Serialize(data, MarketDataJsonContext.HighPerformanceOptions);
-        return AppendSerializedPayloadAsync(payload, recordType, ct);
+        return AppendSerializedPayloadAsync(SerializePayload(data), recordType, deferFlush: false, ct);
     }
 
-    private async Task<WalRecord> AppendSerializedPayloadAsync(string payload, string recordType, CancellationToken ct)
+    private async Task<WalRecord> AppendSerializedPayloadAsync(
+        string payload, string recordType, bool deferFlush, CancellationToken ct)
     {
         // Records are stored one per line as pipe-separated fields; the record type is a middle
         // field and the payload the last. A separator or line break there would be written but
@@ -300,9 +298,10 @@ public sealed partial class WriteAheadLog : IAsyncDisposable
             _uncommittedRecords++;
 
             // Check if we should flush (use internal method since we already hold _writeLock)
-            if (_options.SyncMode == WalSyncMode.EveryWrite ||
-                (_options.SyncMode == WalSyncMode.BatchedSync && _uncommittedRecords >= _options.SyncBatchSize) ||
-                (DateTime.UtcNow - _lastFlushTime) >= _options.MaxFlushDelay)
+            if (!deferFlush &&
+                (_options.SyncMode == WalSyncMode.EveryWrite ||
+                 (_options.SyncMode == WalSyncMode.BatchedSync && _uncommittedRecords >= _options.SyncBatchSize) ||
+                 (DateTime.UtcNow - _lastFlushTime) >= _options.MaxFlushDelay))
             {
                 try
                 {
@@ -411,10 +410,11 @@ public sealed partial class WriteAheadLog : IAsyncDisposable
                 // relies on this: a flushed record is durable before its event reaches storage.
                 await _currentWalFile.FlushAsync(ct).ConfigureAwait(false);
 
-                if (_options.SyncMode == WalSyncMode.EveryWrite)
+                if (_options.SyncMode == WalSyncMode.EveryWrite &&
+                    NeedsFsyncAfterWrite(ActiveSegmentOptions, OperatingSystem.IsLinux()))
                 {
-                    // EveryWrite is documented as the "most durable" mode, so it must force contents to
-                    // physical disk (fsync) rather than trusting WriteThrough + async flush. There is no
+                    // EveryWrite is documented as the "most durable" mode, so where write-through is
+                    // weaker than an fsync it must force contents to physical disk itself. There is no
                     // async flush-to-disk API, so this synchronous call is intentional: it is the cost
                     // callers accept when they opt into the strongest durability guarantee.
                     _currentWalFile.Flush(flushToDisk: true);
@@ -922,7 +922,7 @@ public sealed partial class WriteAheadLog : IAsyncDisposable
             FileAccess.Write,
             FileShare.Read,
             bufferSize: 64 * 1024,
-            FileOptions.WriteThrough | FileOptions.Asynchronous);
+            ActiveSegmentOptions);
 
         _currentWriter = new StreamWriter(_currentWalFile, Encoding.UTF8, bufferSize: 32 * 1024);
 

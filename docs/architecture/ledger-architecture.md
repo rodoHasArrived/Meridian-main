@@ -209,7 +209,8 @@ the journal predates references. A retry that names a different node or code is 
 
 `FileLedgerJournalLog` is an append-only, hash-chained journal of posted entries.
 
-- **Storage.** Records live in a `WriteAheadLog` (fsync on every write, `CorruptionMode.Halt`).
+- **Storage.** Records live in a `WriteAheadLog` (`EveryWrite`, `CorruptionMode.Halt`). Each append
+  is on disk before it returns: one `O_SYNC` write on Linux, write-through plus fsync elsewhere.
   Record 1 is a header (schema, scope id, functional currency, genesis hash).
 - **Chaining.** Each later record stores the entry's exact JSON and
   `SHA-256(previousHash + sequence + entryJson)`.
