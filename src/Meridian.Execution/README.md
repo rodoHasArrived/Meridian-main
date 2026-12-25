@@ -621,6 +621,13 @@ Otherwise each routes on its own. With netting off, routing is unchanged.
   An order the controls no longer admit is refused unsent (`NETTING_OPERATOR_CONTROLS_REFUSED`).
   Because the order is registered by then, a close-only reduction is measured with its own
   quantity, so this check can refuse more than the original one but never admits more.
+- After the control recheck and the dispatch market checks, and before the routing plan is
+  journaled, the operator's order-connection setting is consulted once for the window, as a direct
+  dispatch does before its gateway call. A refusal stops every order still routable in the window,
+  combined or individual, unsent. Each order fails with the direct dispatch's own message, and the
+  journal records the refusal under the connection's reason code (`NETTING_ORDER_CONNECTION_REFUSED`
+  when the refusal carries none). A check that throws refuses with
+  `NETTING_ORDER_CONNECTION_UNAVAILABLE`.
 - The combined order is never tracked as an order of its own. Each of its reports is turned into a
   report per originating order (`NettedOrderGroup`). Quantity is split in proportion to the
   requested quantities, including partial fills. Each order's share never decreases and never

@@ -213,6 +213,30 @@ describe("ExecutionJournalPanel", () => {
       .toHaveTextContent("Provider disagreement at dispatch, which the strategy decision did not record: alpaca and polygon disagreed");
   });
 
+  it("shows a dispatch dispute on another field or provider pair on its own, even when the decision was disputed", async () => {
+    const dispute = {
+      symbol: "SPY", field: "BidPrice", provider1: "alpaca", provider2: "iex", magnitudeBasisPoints: 300, tolerancePercent: 0.5,
+      assetClass: "Equity", observedAt: "2026-11-10T14:59:57Z", asOf: recordedAt, windowSeconds: 60, disagreementCount: 1,
+    };
+    vi.mocked(getJournal).mockResolvedValue([{
+      ...fill, providerDispute: dispute, providerDisputeMonitored: true,
+      strategyDecision: {
+        decisionId: "sd-disputed", runId: "run-1", activationId: "a", sequence: 1, trigger: "trade", triggeredAt: recordedAt,
+        data: { source: "ALPACA", contentSha256: "d".repeat(64), agreement: { status: "disputed" as const,
+          dispute: { field: "Price", sourceValue: "100", otherProvider: "POLYGON", otherValue: "102", differencePercent: 1.960784, tolerancePercent: 0.5 } } },
+      },
+    }]);
+    render(<ExecutionJournalPanel accountId={accountId} />);
+
+    const row = await screen.findByRole("row", { name: /reused SPY/i });
+    expect(within(row).getByText("Disputed · 300 bps")).toBeVisible();
+    expect(within(row).queryByText("Disputed at decision")).not.toBeInTheDocument();
+    fireEvent.click(within(row).getByRole("button", { name: "reused" }));
+    expect(screen.queryByText("Still disputed at dispatch.")).not.toBeInTheDocument();
+    expect(screen.getByRole("note", { name: "Provider disagreement at dispatch" }))
+      .toHaveTextContent("Provider disagreement at dispatch, other than the one the strategy decision recorded: alpaca and iex disagreed on the bid by 300 bps");
+  });
+
   it.each([
     [{ status: "disputed" as const, dispute: { field: "Price", sourceValue: "100", otherProvider: "POLYGON", otherValue: "102", differencePercent: 1.960784, tolerancePercent: 0.5 } },
       /price disputed: 100, but POLYGON reported 102, 1.960784% apart against a 0.5% tolerance/],
