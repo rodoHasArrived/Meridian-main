@@ -71,7 +71,7 @@ public static partial class BankJournalProposalPolicy
         var amount = Math.Abs(signed);
         var bookEntity = BookEntity(book.FundStructureNodeKind, book.FundStructureNodeId);
         if (PayableSettlements.FindPossiblePayment(posted, amount, movement.BookingDate, accountEntityId?.ToString("D")) is { } recorded)
-            return BankJournalReview.Block(PossiblePaymentReason(recorded));
+            return BankJournalReview.Block(PossiblePaymentReason(recorded)) with { PossibleDuplicate = true };
         var open = PayableSettlements.FindOpen(posted).Where(payable => payable.AccruedOn <= movement.BookingDate && payable.OpenAmount >= amount &&
             payable.Account is { Symbol: null, SecurityId: null }).ToArray();
         if (open.Length > 0 && !open.Any(payable => SharesEntity(payable, bookEntity, accountEntityId)))

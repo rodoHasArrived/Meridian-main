@@ -276,6 +276,7 @@ public sealed partial class PostgresLedgerJournalStore :
         await ValidateCurrentConsolidationSourcesAsync(connection, transaction, entry, ct).ConfigureAwait(false);
         await ValidateAndRecordCapitalPostingAsync(connection, transaction, entry, period, ct).ConfigureAwait(false);
         await ValidatePayableSettlementAsync(connection, transaction, entry, period, ct).ConfigureAwait(false);
+        await ValidateLoanCashSettlementAsync(connection, transaction, entry, period, ct).ConfigureAwait(false);
         try
         {
             await InsertJournalEntryAsync(connection, transaction, entry, ct).ConfigureAwait(false);
@@ -423,6 +424,18 @@ public sealed partial class PostgresLedgerJournalStore :
         {
             command.CommandText += " and jl_filter.account_name = @account_name";
             command.Parameters.AddWithValue("account_name", query.AccountName.Trim());
+        }
+
+        if (query.FinancialAccountIds is { } financialAccountIds)
+        {
+            command.CommandText += " and jl_filter.financial_account_id = any(@financial_account_ids)";
+            command.Parameters.AddWithValue("financial_account_ids", financialAccountIds.ToArray());
+        }
+
+        if (query.RuleIds is { } ruleIds)
+        {
+            command.CommandText += " and je_filter.rule_id = any(@rule_ids)";
+            command.Parameters.AddWithValue("rule_ids", ruleIds.ToArray());
         }
 
         if (query.OccurredFrom.HasValue)

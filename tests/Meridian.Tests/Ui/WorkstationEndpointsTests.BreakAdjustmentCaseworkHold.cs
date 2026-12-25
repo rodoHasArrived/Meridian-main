@@ -1,12 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
 using FluentAssertions;
-using Meridian.Ledger;
-using Meridian.Storage.Ledger;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Workstation;
 using Meridian.Identity.Auth;
+using Meridian.Ledger;
+using Meridian.Storage.Ledger;
 using Meridian.Strategies.Services;
 using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.TestHost;
@@ -375,14 +375,17 @@ public sealed partial class WorkstationEndpointsTests
     }
 
     // Paying an accrual is ordinary journal work, so it needs no capital access.
-    [Fact]
-    public async Task PaymentProposal_IsShownAndSavedWithJournalAccessOnly()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PaymentProposal_IsShownAndSavedWithJournalAccessOnly_WhileLoanCashNeedsLoanAccess(bool loanAccess)
     {
         var h = new BankProposalHarness("Payment", "-40");
         h.Chart = h.Chart with { ChartOfAccounts = [.. h.Chart.ChartOfAccounts, new("accrued", "Liabilities:Accrued", "Accrued Expenses Payable", "Liability")] };
         var (id, at) = (Guid.NewGuid(), DateTimeOffset.UnixEpoch);
+        var loan = LoanDrawdown(h);
         var ledger = Substitute.For<ILedgerJournalStore>();
-        ledger.QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>()).Returns([new LedgerJournalEntryRecord(new(id, at, "Audit fee",
+        ledger.QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>()).Returns([loan, new LedgerJournalEntryRecord(new(id, at, "Audit fee",
             [new(Guid.NewGuid(), id, at, LedgerAccounts.FundOperatingExpenseFor("fund"), 40m, 0m, "Audit fee"),
              new(Guid.NewGuid(), id, at, LedgerAccounts.AccruedExpensesPayableFor("fund"), 0m, 40m, "Audit fee")]), Guid.NewGuid(), Guid.NewGuid(), null, null, 1, at)]);
         var journals = new AdjustmentJournalFixture();
@@ -394,20 +397,38 @@ public sealed partial class WorkstationEndpointsTests
                 return h.Service;
             });
             journals.Register(services);
-        }, currentUserPermissions: UserPermission.ModifySecurityMaster | UserPermission.ManageLedgerReports, currentUserTenantId: h.Item.TenantId, currentUserCompanyId: h.Item.CompanyId);
+        }, currentUserPermissions: UserPermission.ModifySecurityMaster | UserPermission.ManageLedgerReports |
+            (loanAccess ? UserPermission.ManageDirectLending : UserPermission.None), currentUserTenantId: h.Item.TenantId, currentUserCompanyId: h.Item.CompanyId);
         (await app.Services.GetRequiredService<IReconciliationBreakQueueRepository>().CreateIfMissingAsync(new(h.Item.TenantId!, h.Item.CompanyId!), h.Item)).Should().BeTrue();
         var client = app.GetTestClient();
         var detail = (await client.GetFromJsonAsync<ReconciliationBreakQueueItem>(
             UiApiRoutes.ReconciliationBreakQueueById.Replace("{breakId}", h.Item.BreakId), ServerJsonOptions))!;
         var proposal = detail.BankProposal!;
-
-        var response = await client.PostAsJsonAsync(AdjustingJournalRoute(detail.BreakId), new PrepareReconciliationBreakAdjustmentRequest(
+        proposal.Settlements!.Select(option => option.Kind).Should().Equal(loanAccess ? ["Payable", "Loan"] : ["Payable"]);
+        proposal.OffsetAccountPaths.Should().Equal(loanAccess ? ["Liabilities:Accrued", "Assets:Cash"] : ["Liabilities:Accrued"]);
+        var request = new PrepareReconciliationBreakAdjustmentRequest(
             detail.BreakId, detail.Version, proposal.AccountingDate, detail.AccountingPeriodId!, proposal.Currency, proposal.OffsetAccountPaths[0],
-            proposal.CashAccountPath, "Reviewed invoice.", ProposalFingerprint: proposal.Fingerprint, SettlementId: proposal.Settlements![0].Id), ServerJsonOptions);
+            proposal.CashAccountPath, "Reviewed invoice.", ProposalFingerprint: proposal.Fingerprint, SettlementId: proposal.Settlements![0].Id);
+        if (!loanAccess)
+            (await client.PostAsJsonAsync(AdjustingJournalRoute(detail.BreakId), request with { SettlementId = $"loan:{Guid.NewGuid():D}" }, ServerJsonOptions))
+                .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        var response = await client.PostAsJsonAsync(AdjustingJournalRoute(detail.BreakId), request, ServerJsonOptions);
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var saved = (await response.Content.ReadFromJsonAsync<ReconciliationBreakAdjustmentResult>(ServerJsonOptions))!;
         saved.Draft.BankMovement!.Payable!.AccrualJournalEntryId.Should().Be(id);
+    }
+
+    private static LedgerJournalEntryRecord LoanDrawdown(BankProposalHarness h)
+    {
+        var (id, loan) = (Guid.NewGuid(), Guid.NewGuid().ToString("D"));
+        var at = new DateTimeOffset(h.Booking.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        return new(new(id, at, "Loan drawdown funding",
+            [new(Guid.NewGuid(), id, at, new LedgerAccount("Loan Principal", LedgerAccountType.Asset, FinancialAccountId: loan), 40m, 0m, "Loan drawdown funding"),
+             new(Guid.NewGuid(), id, at, new LedgerAccount("Cash", LedgerAccountType.Asset, FinancialAccountId: loan), 0m, 40m, "Loan drawdown funding")],
+            new JournalEntryMetadata(ActivityType: "loan.drawdown-booked", EffectiveDate: h.Booking,
+                Tags: new Dictionary<string, string> { ["loanId"] = loan })), Guid.Parse(loan), Guid.NewGuid(), null, null, 1, at);
     }
 
     // The general queue fixture has no comparable values. A bank fee needs verified USD evidence.

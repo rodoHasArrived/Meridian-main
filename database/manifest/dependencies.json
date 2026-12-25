@@ -17950,6 +17950,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.BankLoanCashSource"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Reconciliation.BankMovementCategoryCount"
     },
     {
@@ -64690,6 +64696,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Reconciliation.BankMovementJournalSource",
+      "target": "contract:Meridian.Contracts.Reconciliation.BankLoanCashSource"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.BankMovementJournalSource",
       "target": "contract:Meridian.Contracts.Reconciliation.BankPayableSource"
     },
     {
@@ -110916,6 +110928,12 @@
       "id": "contract:Meridian.Contracts.Reconciliation.BankJournalProposal",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Reconciliation.BankJournalProposal"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Reconciliation.BankLoanCashSource",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.BankLoanCashSource"
     },
     {
       "classification": "record",
