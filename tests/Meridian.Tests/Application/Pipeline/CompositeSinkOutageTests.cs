@@ -106,13 +106,16 @@ public sealed class CompositeSinkOutageTests : IDisposable
             await Task.Delay(20, timeout.Token);
     }
 
-    private sealed class OutageSink(IStorageSink inner, bool down, bool acceptsAppends = false) : IStorageSink
+    private sealed class OutageSink(ParquetStorageSink inner, bool down, bool acceptsAppends = false) : IReclaimableStorageSink
     {
         public ValueTask AppendAsync(MarketEvent evt, CancellationToken ct = default) =>
             down && !acceptsAppends ? ValueTask.FromException(new IOException("synthetic outage")) : inner.AppendAsync(evt, ct);
 
         public Task FlushAsync(CancellationToken ct = default) =>
             down && acceptsAppends ? Task.FromException(new IOException("synthetic flush outage")) : inner.FlushAsync(ct);
+
+        public Task ReclaimUnflushedAsync(Func<MarketEvent, CancellationToken, Task> takeOver, CancellationToken ct = default) =>
+            inner.ReclaimUnflushedAsync(takeOver, ct);
 
         public ValueTask DisposeAsync() => inner.DisposeAsync();
     }
