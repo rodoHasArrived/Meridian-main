@@ -3,6 +3,7 @@
 // adjusts or restates a journal. Reads never fall back to development fixtures.
 import { apiGetJson, apiPostJson, type ApiRequestOptions } from "@/lib/api/http-client";
 import { queryString } from "@/lib/endpoint-query-string";
+import type { LedgerFileLayout } from "@/lib/journal-file-import-api";
 import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
 import type { AccountingSystemReconciliationSummary, ExternalGlMappingProfile } from "@/types";
 
@@ -15,6 +16,8 @@ export type TrialBalanceClassification = "New" | "Unchanged" | "Revision";
 export interface TrialBalanceFileRequest {
   fileName: string;
   content: string;
+  /** An Excel workbook's bytes, sent instead of `content`. */
+  workbookBase64?: string;
   fundProfileId: string;
   ledgerBookId: string;
   periodStart: string;
@@ -134,6 +137,11 @@ export interface TrialBalanceScope {
 
 const live = (options: ApiRequestOptions): ApiRequestOptions => ({ ...options, allowDevelopmentFallback: false });
 const scoped = (scope: TrialBalanceScope) => ({ fundProfileId: scope.fundProfileId, ledgerBookId: scope.ledgerBookId });
+
+/** Reads a file's column names on the server, which is needed for a workbook. Nothing is kept. */
+export function inspectTrialBalanceFile(contentBase64: string, options: ApiRequestOptions = {}) {
+  return apiPostJson<LedgerFileLayout>(UI_API_ROUTES.AccountingSystemTrialBalanceFileInspect, { contentBase64, delimiter: null }, live(options));
+}
 
 export function previewTrialBalanceFile(request: TrialBalanceFileRequest, options: ApiRequestOptions = {}) {
   return apiPostJson<TrialBalanceFilePreview>(UI_API_ROUTES.AccountingSystemTrialBalanceFilePreview, request, live(options));

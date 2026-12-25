@@ -201,6 +201,7 @@ public static class UiApiRoutes
     public const string AccountingSystemImportLatest = "/api/accounting-system/import/latest";
     public const string AccountingSystemReconciliationLatest = "/api/accounting-system/reconciliation/latest";
     public const string AccountingSystemTrialBalanceFilePreview = "/api/accounting-system/trial-balance-files/preview";
+    public const string AccountingSystemTrialBalanceFileInspect = "/api/accounting-system/trial-balance-files/inspect";
     public const string AccountingSystemTrialBalanceFileAccept = "/api/accounting-system/trial-balance-files/accept";
     public const string AccountingSystemTrialBalanceFileReceipts = "/api/accounting-system/trial-balance-files/receipts";
     public const string AccountingSystemTrialBalanceFileExport = "/api/accounting-system/trial-balance-files/export";
@@ -1461,6 +1462,10 @@ public static class UiApiRoutes
     public const string LedgerJournalFileImportPreview = "/api/ledger/journal-file-import/preview";
     public const string LedgerJournalFileImportAccept = "/api/ledger/journal-file-import/accept";
     public const string LedgerJournalFileImportGeneralLedgerProfile = "/api/ledger/journal-file-import/profiles/general-ledger-v1";
+    public const string LedgerJournalFileImportProfiles = "/api/ledger/journal-file-import/profiles";
+    public const string LedgerJournalFileImportProfile = "/api/ledger/journal-file-import/profiles/{profileId}";
+    public const string LedgerJournalFileImportInspect = "/api/ledger/journal-file-import/inspect";
+    public const string LedgerJournalFileImportReceipts = "/api/ledger/journal-file-import/receipts";
     public const string LedgerJournalAutomationDividendIntake = "/api/ledger/journal-automation/dividend-intake";
     public const string LedgerOpenLotBackfillExceptions = "/api/ledger/books/{ledgerBookId:guid}/open-lots/backfill/exceptions";
     public const string LedgerOpenLotBackfillSurvey = "/api/ledger/books/{ledgerBookId:guid}/open-lots/backfill/survey";
