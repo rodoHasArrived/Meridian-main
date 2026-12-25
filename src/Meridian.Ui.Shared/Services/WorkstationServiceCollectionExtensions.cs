@@ -251,9 +251,8 @@ public static partial class WorkstationServiceCollectionExtensions
             sp.GetRequiredService<ConfigStore>().CoreStore,
             sp,
             brokerage: () => sp.GetService<Meridian.Execution.Sdk.BrokerageConfiguration>() is { } brokerage
-                ? new Meridian.Application.Setup.SetupBrokerageEvidence(
-                    string.IsNullOrWhiteSpace(brokerage.Gateway) ? "paper" : brokerage.Gateway.Trim(),
-                    brokerage.LiveExecutionEnabled)
+                ? Meridian.Application.Setup.SetupBrokerageEvidence.FromGateway(
+                    brokerage, sp.GetService<Meridian.Execution.Sdk.IExecutionGateway>())
                 : null,
             completedStarterKit: async (username, ct) =>
             {
@@ -291,6 +290,10 @@ public static partial class WorkstationServiceCollectionExtensions
             sp.GetRequiredService<ConfigStore>().CoreStore,
             () => sp.GetService<StorageOptions>()?.RootPath,
             Meridian.Ui.Shared.Endpoints.PathValidation.SanitizeDataRoot));
+        services.TryAddSingleton(sp => new Meridian.Application.Setup.SetupGeneratedPricesService(
+            sp.GetRequiredService<ConfigStore>().CoreStore,
+            () => sp.GetService<Meridian.Application.Backfill.BackfillRoutingRuntime>()?.Current,
+            () => sp.GetService<Meridian.Application.Backfill.BackfillRoutingRuntime>()?.SyntheticSetOutsideFile == true));
         services.TryAddSingleton(sp => new Meridian.Application.Setup.SetupUpgradeReadinessService(
             sp.GetRequiredService<ConfigStore>().CoreStore,
             sp));
@@ -642,6 +645,10 @@ public static partial class WorkstationServiceCollectionExtensions
             // link-local (cloud metadata) hosts — including via a host name that resolves there.
             .ConfigurePrimaryHttpMessageHandler(() =>
                 Meridian.Application.Integrations.ProviderIntegrationHttpClientTransport.CreatePublicOnlyHandler());
+        services.TryAddSingleton<Meridian.Execution.Sdk.IOrderConnectionAuthority>(sp =>
+            new Meridian.Application.ProviderRouting.ConfiguredOrderConnectionAuthority(
+                sp.GetRequiredService<ConfigStore>().CoreStore,
+                sp.GetRequiredService<ILogger<Meridian.Application.ProviderRouting.ConfiguredOrderConnectionAuthority>>()));
         services.TryAddSingleton<Meridian.Execution.Sdk.IOrderAccountPermissionSource>(sp => sp.GetRequiredService<LiveBrokeragePortfolioSyncService>());
         services.TryAddSingleton(sp => new LiveBrokeragePortfolioSyncService(
             () => sp.GetService<Meridian.Execution.Sdk.IExecutionGateway>() as Meridian.Execution.Sdk.IBrokerageGateway,
@@ -1482,6 +1489,16 @@ public static partial class WorkstationServiceCollectionExtensions
                 ? new Meridian.FinancialOperations.Intercompany.IntercompanyConfirmationAdjustmentDraftService(adjustmentConfirmations,
                     adjustmentJournals, adjustmentBindings, sp.GetRequiredService<IAccountingConfigurationService>(),
                     sp.GetRequiredService<IManualJournalEntryDraftStore>(), sp.GetRequiredService<TimeProvider>()) : null!);
+        // Settlement drafts are prepared in FinancialOperations after both sides approve and saved by the endpoint as
+        // ordinary workbench drafts (ADR-039); without the settlement service or binding store they are unavailable.
+        services.TryAddSingleton<Meridian.FinancialOperations.Intercompany.IntercompanySettlementDraftService>(sp =>
+            sp.GetService<Meridian.FinancialOperations.Intercompany.IntercompanySettlementService>() is { } settlementService &&
+            sp.GetService<Meridian.FinancialOperations.Intercompany.IntercompanyBalanceConfirmationService>() is { } settlementConfirmations &&
+            sp.GetService<ILedgerJournalStore>() is { } settlementJournals &&
+            sp.GetService<IIntercompanyAccountBindingStore>() is { } settlementBindings
+                ? new Meridian.FinancialOperations.Intercompany.IntercompanySettlementDraftService(settlementService, settlementConfirmations,
+                    settlementJournals, settlementBindings, sp.GetRequiredService<IAccountingConfigurationService>(),
+                    sp.GetRequiredService<IManualJournalEntryDraftStore>(), sp.GetRequiredService<TimeProvider>()) : null!);
         // Opt-in accrual schedules draft through the same interest drafting service, so they exist only beside it.
         services.TryAddSingleton<IntercompanyAccrualScheduleService>(sp =>
             sp.GetService<IIntercompanyAccrualScheduleStore>() is { } schedules &&
@@ -1566,6 +1583,7 @@ public static partial class WorkstationServiceCollectionExtensions
         services.TryAddSingleton<DailyValuationScheduledWorker>();
         services.TryAddEnumerable(
             ServiceDescriptor.Singleton<IHostedService, DailyValuationSchedulerHostedService>());
+        Meridian.Application.SecurityMaster.AccountingClosePriceFeedServiceCollectionExtensions.AddAccountingClosePriceFeed(services);
         services.TryAddSingleton<Meridian.FinancialOperations.FundAdministration.FileRecurringJournalStore>(sp =>
             new Meridian.FinancialOperations.FundAdministration.FileRecurringJournalStore(
                 Path.Combine(ResolveWorkstationDataDirectory(sp), "accounting", "recurring-journals")));

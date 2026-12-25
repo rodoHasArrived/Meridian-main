@@ -71,6 +71,59 @@ public sealed class CompositeSinkBacklogTests : IDisposable
     }
 
     [Fact]
+    public async Task ChildThatAcceptsButCannotFlush_OpensItsCircuit_AndIsRepairedWhenItRecovers()
+    {
+        var healthy = new MemorySink();
+        var stuck = new OutageSink { FlushDown = true };
+        await using var composite = Create(healthy, stuck, maxConsecutiveFailures: 3);
+
+        for (var i = 1; i <= 2; i++)
+        {
+            await AppendAsync(composite, i, i);
+            var early = () => composite.FlushAsync();
+            await early.Should().ThrowAsync<AggregateException>("the circuit is still closed and nothing is recorded yet");
+        }
+
+        // The appends in between succeeded, and must not have hidden the failing flushes.
+        await AppendAsync(composite, 3, 3);
+        await composite.FlushAsync();
+        composite.GetSinkHealthReport()[1].State.Should().Be(SinkHealthState.Failed);
+        composite.GetSinkHealthReport()[1].UndeliveredEvents.Should().Be(3);
+
+        await AppendAsync(composite, 4, 5);
+        await composite.FlushAsync();
+        healthy.Flushed.Should().Equal(1, 2, 3, 4, 5);
+
+        // A probe that still cannot flush opens the circuit again at once.
+        _clock.Advance(CircuitReset);
+        await AppendAsync(composite, 6, 6);
+        composite.GetSinkHealthReport()[1].State.Should().Be(SinkHealthState.Degraded, "an accepted append proves nothing");
+        await composite.FlushAsync();
+        composite.GetSinkHealthReport()[1].State.Should().Be(SinkHealthState.Failed);
+
+        stuck.FlushDown = false;
+        _clock.Advance(CircuitReset + CircuitReset);
+        await composite.FlushAsync();
+        composite.GetSinkHealthReport()[1].State.Should().Be(SinkHealthState.Healthy);
+        composite.GetSinkHealthReport()[1].UndeliveredEvents.Should().Be(0);
+        stuck.Flushed.Should().BeEquivalentTo([1, 2, 3, 4, 5, 6]);
+    }
+
+    [Fact]
+    public async Task WithoutABacklog_AFailingFlushNeverStopsBeingReported()
+    {
+        await using var composite = new CompositeSink(
+            [new MemorySink(), new OutageSink { FlushDown = true }], maxConsecutiveFailures: 1, timeProvider: _clock);
+        await AppendAsync(composite, 1, 1);
+
+        for (var i = 0; i < 3; i++)
+        {
+            var flush = () => composite.FlushAsync();
+            await flush.Should().ThrowAsync<AggregateException>("success would let the caller discard the only copy");
+        }
+    }
+
+    [Fact]
     public async Task EventsAcceptedButNotFlushedWhenTheCircuitOpens_SurviveARestart()
     {
         await using (var composite = Create(new MemorySink(), new OutageSink { DownFrom = 3 }))
@@ -207,6 +260,8 @@ public sealed class CompositeSinkBacklogTests : IDisposable
 
         public bool Down { get; set; }
 
+        public bool FlushDown { get; set; }
+
         public long DownFrom { get; set; } = long.MaxValue;
 
         public long Refuses { get; init; }
@@ -220,7 +275,8 @@ public sealed class CompositeSinkBacklogTests : IDisposable
             await _memory.AppendAsync(evt, ct);
         }
 
-        public Task FlushAsync(CancellationToken ct = default) => _memory.FlushAsync(ct);
+        public Task FlushAsync(CancellationToken ct = default) =>
+            FlushDown ? Task.FromException(new IOException("synthetic flush outage")) : _memory.FlushAsync(ct);
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }

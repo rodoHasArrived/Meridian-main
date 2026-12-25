@@ -59,7 +59,7 @@ export function buildManualJournalLifecycleCommands(
         : null;
 
   // These bank drafts can no longer be submitted or posted, so the server accepts a rejection where they stand.
-  const isRejectableBankDraft = ["Draft", "NeedsFix", "Approved"].includes(draft.status) &&
+  const isRejectableBankDraft = Boolean(draft.bankMovement) && ["Draft", "NeedsFix", "Approved"].includes(draft.status) &&
     draft.validationIssues.some((issue) => REJECTABLE_BANK_ISSUES.has(issue.code));
 
   return [

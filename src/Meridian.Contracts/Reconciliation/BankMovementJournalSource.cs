@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json.Serialization;
 using Meridian.Contracts.Ledger;
+using Meridian.Contracts.Text;
 
 namespace Meridian.Contracts.Reconciliation;
 
@@ -110,11 +111,9 @@ public sealed record BankMovementJournalSource(
             return "The offset lines must equal the bank movement and use another account.";
         if (Payable is { } payable && !(signed < 0m && offsets is [var offset] && offset.AccountPath == payable.AccountPath &&
                 string.IsNullOrWhiteSpace(offset.LedgerAccountSymbol) && offset.LedgerAccountSecurityId is null &&
-                string.Equals(NullIfBlank(offset.LedgerAccountFinancialAccountId), payable.FinancialAccountId, StringComparison.Ordinal)))
+                string.Equals(TextPrimitives.NormalizeOptional(offset.LedgerAccountFinancialAccountId), payable.FinancialAccountId, StringComparison.Ordinal)))
             return "The payment must debit the payable account of the accrual it settles.";
         return null;
-
-        static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
     }
 
     private static bool IsCashLine(ManualJournalEntryDraftDto draft, BankMovementJournalSource movement, decimal signed)

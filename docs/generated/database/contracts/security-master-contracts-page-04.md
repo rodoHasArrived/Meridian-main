@@ -354,6 +354,7 @@ classDiagram
         +Guid AgreementId
         +OtcMasterAgreementType AgreementType
         +string Counterparty
+        +Guid? CounterpartyEntityId
         +string? CounterpartyLei
         +string? GoverningLaw
         +string? Notes
@@ -361,7 +362,6 @@ classDiagram
         +Guid? OurEntityId
         +DateTimeOffset UpdatedAt
         +string UpdatedBy
-        +long Version
     }
     class Meridian_Contracts_SecurityMaster_OtcMasterAgreementType["OtcMasterAgreementType"] {
     }

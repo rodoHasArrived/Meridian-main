@@ -47,6 +47,9 @@ public sealed partial class PostgresLedgerJournalStore
         }
         foreach (var group in groups)
         {
+            // Each side of a settlement already has its own approved draft; a mirrored one would clear the balance twice.
+            if (IntercompanySettlementIdentity.InstructionIdOf(group.Key.IntercompanyTransactionId) is not null)
+                continue;
             if (!Guid.TryParse(group.Key.AccountingArrangementId, out var agreementId)
                 || !Guid.TryParse(group.Key.AccountingArrangementRevisionId, out var revisionId)
                 || !Guid.TryParse(group.Key.EntityId, out var entityId)

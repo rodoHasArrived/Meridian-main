@@ -592,6 +592,8 @@ account in the fund, book and period**. An undeclared selected account blocks cl
 3. POST `snapshotId` and `exceptionId` as JSON to `/backfill` for a scheduled activity gap.
    This requires ledger management and reconciliation mutation authority. The server reauthorizes
    the bound schedule and requests its exact ledger period. Exact retries reuse the import.
+   A refused backfill returns HTTP 409 with the reason in plain words: the period is closed, the account
+   or period could not be authorized, the provider returned nothing usable, or the import did not finish.
    Changed documents with overlapping or ambiguous provider event IDs are refused as a whole.
    Resolve those against the original run. For file sources, use governed statement intake.
 4. Refresh the snapshot. To accept a remaining exception, a ledger manager posts the current
