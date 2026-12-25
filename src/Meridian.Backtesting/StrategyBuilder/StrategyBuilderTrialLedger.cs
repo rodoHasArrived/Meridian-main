@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Meridian.Backtesting.Sdk.Strategies.Composed;
 using Meridian.Contracts.Integrity;
 using Meridian.Core.IO;
@@ -9,7 +10,7 @@ namespace Meridian.Backtesting.StrategyBuilder;
 /// <summary>
 /// Counts the distinct variants that have been backtested against a saved strategy definition, so
 /// the selection evidence of a later sweep can allow for them without the researcher keeping the
-/// tally. One file per definition, replaced atomically; it holds hashes and times, never results.
+/// tally. One file per definition, replaced atomically; it holds hashes, times and the windows used, never results.
 /// </summary>
 /// <remarks>
 /// A variant is the economic content of a definition (its rules and parameter values, not its
@@ -21,7 +22,7 @@ namespace Meridian.Backtesting.StrategyBuilder;
 /// A file that cannot be read is reported as unreadable and left as it is. It is never treated as
 /// an empty count and never overwritten.
 /// </remarks>
-public sealed class StrategyBuilderTrialLedger
+public sealed partial class StrategyBuilderTrialLedger
 {
     /// <summary>Most distinct variants remembered for one definition. Later ones are counted without being remembered.</summary>
     public const int MaxRememberedTrials = 20_000;
@@ -121,7 +122,8 @@ public sealed class StrategyBuilderTrialLedger
         string definitionId,
         StrategyBuilderTrialSource source,
         IReadOnlyCollection<string> keys,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        StrategyBuilderTrialUse? use = null)
     {
         ArgumentNullException.ThrowIfNull(keys);
         var path = FilePath(tenantId, companyId, definitionId);
@@ -139,26 +141,29 @@ public sealed class StrategyBuilderTrialLedger
             var trials = existing?.Trials.ToList() ?? [];
             var known = new HashSet<string>(trials.Select(trial => trial.Key), StringComparer.Ordinal);
             var unremembered = existing?.Unremembered ?? 0;
-            var added = false;
+            var added = 0;
             foreach (var key in keys)
             {
                 if (!known.Add(key))
                     continue;
-                added = true;
+                added++;
                 if (trials.Count < MaxRememberedTrials)
                     trials.Add(new StrategyBuilderTrialEntry(key, now, source));
                 else
                     unremembered = unremembered == int.MaxValue ? unremembered : unremembered + 1;
             }
 
-            if (!added)
+            if (added == 0)
                 return true;
 
             var directory = Path.GetDirectoryName(path)!;
             _paths.EnsurePath(directory);
             Directory.CreateDirectory(directory);
             _paths.EnsurePath(path);
-            var file = new StrategyBuilderTrialLedgerFile(FileVersion, definitionId, trials, unremembered, now);
+            var file = new StrategyBuilderTrialLedgerFile(FileVersion, definitionId, trials, unremembered, now)
+            {
+                Uses = AddUse(existing?.Uses, use, added)
+            };
             await AtomicFileWriter.WriteAsync(
                 path, JsonSerializer.Serialize(file, StrategyBuilderJsonContext.Default.StrategyBuilderTrialLedgerFile), ct).ConfigureAwait(false);
             return true;
@@ -199,7 +204,8 @@ public sealed class StrategyBuilderTrialLedger
                 StrategyBuilderJsonContext.Default.StrategyBuilderTrialLedgerFile);
             var usable = file is { Version: FileVersion, Trials: not null, Unremembered: >= 0 }
                 && string.Equals(file.DefinitionId, definitionId, StringComparison.Ordinal)
-                && file.Trials.All(static trial => trial is { Key.Length: KeyLength });
+                && file.Trials.All(static trial => trial is { Key.Length: KeyLength })
+                && (file.Uses is null || file.Uses.All(static use => use is { Symbols: not null, Variants: >= 0 }));
             return usable ? (file, true) : (null, false);
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or NotSupportedException)
@@ -242,7 +248,12 @@ public sealed record StrategyBuilderTrialLedgerFile(
     string DefinitionId,
     IReadOnlyList<StrategyBuilderTrialEntry> Trials,
     int Unremembered,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt)
+{
+    /// <summary>Instruments and dates the variants were run over; null when none were noted. Variants counted before this was kept have no entry.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<StrategyBuilderTrialUse>? Uses { get; init; }
+}
 
 /// <summary>What has been counted for one saved definition.</summary>
 /// <param name="DefinitionId">The definition.</param>
@@ -266,7 +277,7 @@ public sealed record StrategyBuilderTrialSummary(
     [
         "Counted: each distinct variant backtested or swept against this saved definition that produced a result. A variant is the rules and parameter values with the window, capital, costs and data selection used; running one again adds nothing.",
         "Edits to the definition are counted as further variants of the same idea, and the count is kept when the definition is deleted.",
-        "Not counted: runs made before the definition was saved, walk-forward training runs, cost and source comparisons, and anything tried outside Meridian. Declare those with the study.",
+        "Not counted: runs made before the definition was saved, walk-forward training runs, cost and source comparisons, variants of another saved definition, including one this was copied from or to, and anything tried outside Meridian. Declare those with the study.",
         "The count is a tally of what was tried. It is not evidence about any variant and grants no authority to trade."
     ];
 }

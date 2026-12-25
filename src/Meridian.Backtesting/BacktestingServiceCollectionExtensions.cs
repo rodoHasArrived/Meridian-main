@@ -193,6 +193,17 @@ public static class BacktestingServiceCollectionExtensions
             sp.GetService<TimeProvider>(),
             sp.GetRequiredService<StrategyArtifactRegistry>(),
             sp.GetRequiredService<StrategyBuilder.StrategyBuilderTrialService>()));
+        services.TryAddSingleton<Meridian.Strategies.Interfaces.IStrategyBuilderTrialCounts>(sp =>
+            sp.GetRequiredService<StrategyBuilder.StrategyBuilderTrialLedger>());
+        // Needs the host's strategy-run repository. A factory keeps a host without run history valid at build.
+        services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderRunPublisher(
+            sp.GetRequiredService<StrategyBuilder.StrategyDefinitionStore>(),
+            sp.GetRequiredService<StrategyBuilder.StrategyBuilderEvidenceStore>(),
+            sp.GetRequiredService<StrategyBuilder.StrategyBuilderEvidenceService>(),
+            sp.GetRequiredService<StrategyBuilder.StrategyBuilderTrialLedger>(),
+            sp.GetRequiredService<StrategyArtifactRegistry>(),
+            sp.GetRequiredService<Meridian.Strategies.Interfaces.IStrategyRepository>(),
+            sp.GetRequiredService<ILogger<StrategyBuilder.StrategyBuilderRunPublisher>>()));
         return services;
     }
 

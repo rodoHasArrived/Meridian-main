@@ -75,7 +75,10 @@ function useBuilderEditorValue(builder: StrategyBuilderState): BuilderEditorCont
   ]);
 }
 
-export function StrategyBuilderScreen() {
+export function StrategyBuilderScreen({ onRunAdded }: {
+  /** Called when a backtest enters strategy history, so the strategy pages read their runs again. */
+  onRunAdded?: () => unknown;
+} = {}) {
   const builder = useStrategyBuilder();
   useLinkedDefinition(builder.openSaved);
   const studies = useStrategyBuilderStudies(builder);
@@ -170,7 +173,7 @@ export function StrategyBuilderScreen() {
       <StrategyBuilderDiscoveryPanel discovery={discovery} />
 
       <StrategyBuilderScansPanel scans={scans} definition={builder.definition} onUseInstruments={builder.applyInstrumentSymbols} />
-      <StrategyBuilderEvidencePanel evidence={evidence} />
+      <StrategyBuilderEvidencePanel evidence={evidence} onRunAdded={onRunAdded} />
 
       <StrategyBuilderDividendsPanel dividends={dividends} />
     </div>

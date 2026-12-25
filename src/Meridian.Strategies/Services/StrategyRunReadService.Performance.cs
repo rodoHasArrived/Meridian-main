@@ -17,8 +17,8 @@ public sealed partial class StrategyRunReadService
 
     /// <summary>
     /// Decides the figures of a run whose retained metrics are not its own measurement: an
-    /// account-bound paper session (whole-account figures, all withheld) or a Lean import (only
-    /// what the report supplied). Returns false for every other run, whose metrics are read as
+    /// account-bound paper session (whole-account figures, all withheld), a Lean import (only
+    /// what the report supplied) or a copy of Strategy Builder evidence (only what it kept). Returns false for every other run, whose metrics are read as
     /// measured. Every read model that shows a run's return or drawdown applies this decision.
     /// </summary>
     internal static bool TryReadAccountOrImportedPerformance(StrategyRunEntry run, out RunPerformance performance)
@@ -39,8 +39,20 @@ public sealed partial class StrategyRunReadService
             return true;
         }
 
+        // The record kept the engine's headline figures and the drawdown percentage, not its amount.
+        if (run.IsStrategyBuilderEvidence)
+        {
+            var hasSharpe = result.EngineMetadata?.ImportedMetrics?.SharpeRatio == true && result.Metrics.SharpeRatio != 0d;
+            performance = new RunPerformance(
+                result.Metrics.NetPnl, result.Metrics.TotalReturn, result.Metrics.FinalEquity, MaxDrawdown: null,
+                hasSharpe ? result.Metrics.SharpeRatio : null, hasSharpe ? NativeSharpeMethodology : null);
+            return true;
+        }
+
         return false;
     }
+
+    private const string NativeSharpeMethodology = "Meridian · mean daily excess return over sample volatility (365 days)";
 
     private static bool IsLiveFeed(StrategyRunEntry run, BacktestResult result) =>
         run.RunType is RunType.Live or RunType.Paper && result.Request.DataRoot == "live-feed";
@@ -78,7 +90,7 @@ public sealed partial class StrategyRunReadService
             { } when metrics.InitialCapital <= 0m => null,
             { } => "Covered call · CAGR less risk-free rate over annualized volatility (252 days)",
             _ when live => "Live tracker · mean daily return over sample volatility (252 days, zero risk-free rate)",
-            _ when MapEngine(run) == StrategyRunEngine.MeridianNative => "Meridian · mean daily excess return over sample volatility (365 days)",
+            _ when MapEngine(run) == StrategyRunEngine.MeridianNative => NativeSharpeMethodology,
             _ => null
         };
 

@@ -198,6 +198,11 @@ export function useStrategyBuilderEvidence(builder: BuilderSeam, studies: Studie
       "The backtest could not be run again.");
   }, [busy, definitionId, write]);
 
+  /** Reads the file again after something outside this hook added to it. */
+  const refresh = useCallback(() => {
+    if (definitionId) void load(definitionId);
+  }, [definitionId, load]);
+
   const current = definitionId !== null && loadedFor === definitionId;
   return {
     /** Null until a definition is saved. */
@@ -213,7 +218,7 @@ export function useStrategyBuilderEvidence(builder: BuilderSeam, studies: Studie
     /** The evidence write in flight, if any. */
     active: busy === "studying" ? active : null,
     notice,
-    record, reproduce
+    record, reproduce, refresh
   };
 }
 

@@ -128,35 +128,15 @@ public sealed class StrategyBuilderBacktestService(
                 Description: "Strategy builder cash event"))
             .ToArray();
 
-        var engineRequest = new BacktestRequest(
-            request.From,
-            request.To,
-            Symbols: strategy.Symbols,
-            InitialCash: request.InitialCash,
-            DataRoot: dataRoot,
-            AssetEvents: cashEvents.Length > 0 ? cashEvents : null,
-            FailOnUnknownSymbols: request.RequireSecurityMaster,
-            SlippageBasisPoints: request.SlippageBasisPoints,
-            CommissionKind: request.CommissionPerShare > 0m ? BacktestCommissionKind.PerShare : BacktestCommissionKind.Free,
-            CommissionRate: request.CommissionPerShare,
-            CommissionMinimum: request.CommissionMinimum,
-            // Actions applied to positions and cash are only correct against unadjusted prices:
-            // adjusted prices already contain them, and applying both would count income twice.
-            AdjustForCorporateActions: request.CorporateActions == StrategyBuilderCorporateActionSource.AdjustedPrices,
-            MaxParticipationRate: request.MaxParticipationRate,
-            // Thin instruments have multi-day gaps; a gap is not a delisting. A name the Security
-            // Master records as inactive did stop trading, so it is liquidated when its data ends.
-            DelistingPolicy: DelistingPolicy.Hold)
-        {
-            DelistedSymbols = reference.Instruments
+        var engineRequest = EngineRequest(
+            request,
+            strategy.Symbols,
+            dataRoot,
+            cashEvents,
+            reference.Instruments
                 .Where(static card => card.Status == StrategyBuilderInstrumentStatus.Inactive)
                 .Select(static card => card.Symbol)
-                .ToArray() is { Length: > 0 } inactive ? inactive : null,
-            ApplyStoredCorporateActions = request.CorporateActions == StrategyBuilderCorporateActionSource.SecurityMaster,
-            BarSources = request.BarSources,
-            ResearchWorkingSetId = string.IsNullOrWhiteSpace(request.WorkingSetId) ? null : request.WorkingSetId.Trim(),
-            WarmupFrom = request.WarmupFrom
-        };
+                .ToArray());
 
         // The run and its rules-off baseline read the same bars, so even a single backtest shares them.
         if (request.Definition.Rules.Count > 0)
@@ -309,6 +289,42 @@ public sealed class StrategyBuilderBacktestService(
             BiasWarnings = BiasWarnings(result.BiasDisclosure)
         };
     }
+
+    /// <summary>
+    /// The engine settings a builder request stands for. A run copied into strategy history states its
+    /// costs through this too, so the two cannot drift apart.
+    /// </summary>
+    internal static BacktestRequest EngineRequest(
+        StrategyBuilderBacktestRequest request,
+        IReadOnlyList<string> symbols,
+        string dataRoot,
+        IReadOnlyList<AssetEvent> cashEvents,
+        IReadOnlyList<string> inactiveSymbols) => new(
+            request.From,
+            request.To,
+            Symbols: symbols,
+            InitialCash: request.InitialCash,
+            DataRoot: dataRoot,
+            AssetEvents: cashEvents.Count > 0 ? cashEvents : null,
+            FailOnUnknownSymbols: request.RequireSecurityMaster,
+            SlippageBasisPoints: request.SlippageBasisPoints,
+            CommissionKind: request.CommissionPerShare > 0m ? BacktestCommissionKind.PerShare : BacktestCommissionKind.Free,
+            CommissionRate: request.CommissionPerShare,
+            CommissionMinimum: request.CommissionMinimum,
+            // Actions applied to positions and cash are only correct against unadjusted prices:
+            // adjusted prices already contain them, and applying both would count income twice.
+            AdjustForCorporateActions: request.CorporateActions == StrategyBuilderCorporateActionSource.AdjustedPrices,
+            MaxParticipationRate: request.MaxParticipationRate,
+            // Thin instruments have multi-day gaps; a gap is not a delisting. A name the Security
+            // Master records as inactive did stop trading, so it is liquidated when its data ends.
+            DelistingPolicy: DelistingPolicy.Hold)
+        {
+            DelistedSymbols = inactiveSymbols.Count > 0 ? inactiveSymbols : null,
+            ApplyStoredCorporateActions = request.CorporateActions == StrategyBuilderCorporateActionSource.SecurityMaster,
+            BarSources = request.BarSources,
+            ResearchWorkingSetId = string.IsNullOrWhiteSpace(request.WorkingSetId) ? null : request.WorkingSetId.Trim(),
+            WarmupFrom = request.WarmupFrom
+        };
 
     // Engine bias items the Builder reports itself or that hold for every Builder run: an explicit
     // universe, the single-period caveat (the review has its own out-of-sample requirement), the
