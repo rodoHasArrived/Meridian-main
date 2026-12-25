@@ -2,11 +2,14 @@
 
 # `security-master-contracts` data objects - page 8 of 9
 
-Objects 561-640 of 717. References crossing pages remain available in the dependency manifest.
+Objects 561-640 of 718. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_SecurityMasterExchangeReconcileRequest["SecurityMasterExchangeReconcileRequest"] {
+        +string PackageContent
+    }
     class Meridian_Contracts_SecurityMaster_SecurityMasterExchangeReconciliation["SecurityMasterExchangeReconciliation"] {
         +IReadOnlyList~SecurityMasterExchangeControlTotalComparison~ ControlTotals
         +int OmissionsCarried
@@ -382,8 +385,6 @@ classDiagram
     class Meridian_Contracts_SecurityMaster_SecurityTermsProjectionChildRowsDto["SecurityTermsProjectionChildRowsDto"] {
         +IReadOnlyList~IReadOnlyDictionary~string__JsonElement~~ Rows
         +string TableName
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityTermsProjectionKind["SecurityTermsProjectionKind"] {
     }
     Meridian_Contracts_SecurityMaster_SecurityMasterExchangeReconciliation --> Meridian_Contracts_SecurityMaster_SecurityMasterExchangeReconciliationRow
     Meridian_Contracts_SecurityMaster_SecurityMasterProfilePromotionCandidateDto --> Meridian_Contracts_SecurityMaster_SecurityMasterProfilePromotionBlockerDto

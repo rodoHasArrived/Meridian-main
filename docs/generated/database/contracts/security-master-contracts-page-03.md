@@ -2,7 +2,7 @@
 
 # `security-master-contracts` data objects - page 3 of 9
 
-Objects 161-240 of 717. References crossing pages remain available in the dependency manifest.
+Objects 161-240 of 718. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -215,11 +215,16 @@ classDiagram
         +bool DryRun
         +bool IncludeFilingDocuments
         +bool IncludeXbrl
+        +string? InitiatedBy
         +int? MaxFilers
         +string Scope
     }
     class Meridian_Contracts_SecurityMaster_EdgarIngestResult["EdgarIngestResult"] {
         +int ConflictsDetected
+        +int CreationDraftsPending
+        +int CreationDraftsRejected
+        +int CreationDraftsStaged
+        +int CreationsRefused
         +bool DryRun
         +IReadOnlyList~string~ Errors
         +int FactsStored
@@ -227,9 +232,6 @@ classDiagram
         +int IssuersLinked
         +int SecuritiesAmended
         +int SecuritiesCreated
-        +int SecuritiesSkipped
-        +int SecurityDataStored
-        +int TickerAssociationsStored
     }
     class Meridian_Contracts_SecurityMaster_EdgarReferenceDataManifest["EdgarReferenceDataManifest"] {
         +int FactPartitionCount

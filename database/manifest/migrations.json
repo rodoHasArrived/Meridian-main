@@ -703,6 +703,15 @@
       "sha256": "2a04ec94d79ba6c34bc5621e0cff99ead6f441e680c781fede3d4b5e7f689a00"
     },
     {
+      "filename": "081_security_cashflow_source_history.sql",
+      "immutable": true,
+      "migration_set_id": "security-master",
+      "ordinal": 81,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/081_security_cashflow_source_history.sql",
+      "schema": "security_master",
+      "sha256": "2bba5882ca38c80f9c0a1cadfa2c53ae4bcd0896ae975e0a32f5d7ddff6434d3"
+    },
+    {
       "filename": "001_direct_lending.sql",
       "immutable": true,
       "migration_set_id": "direct-lending",
@@ -2180,7 +2189,7 @@
     }
   ],
   "findings": [],
-  "fingerprint": "ba6fc8a81a7c89fd2840798967bcc7471b689f829e96114ebb16bf28849c0b2b",
+  "fingerprint": "1f43694304d169ee740bcf959abcb4347debe38cbd36022cbde98ec0eda3db48",
   "format": "meridian.migration-manifest.v1",
   "migration_sets": [
     {
@@ -2488,9 +2497,9 @@
   ],
   "summary": {
     "errors": 0,
-    "files": 242,
+    "files": 243,
     "migration_sets": 13,
-    "waivers": 70,
+    "waivers": 71,
     "warnings": 0
   },
   "waivers": [
@@ -2975,6 +2984,13 @@
       "path": "src/Meridian.Storage/SecurityMaster/Migrations/074_corporate_actions_append_only_guard.sql",
       "reason": "Requires human schema/storage review. The lexical TRUNCATE match declares a BEFORE TRUNCATE trigger that rejects truncation of the append-only Security Master economic event log (security_events); no data is truncated. PostgreSQL regression coverage attempts update, delete and truncate and verifies refusal.",
       "review_after": "2027-05-01",
+      "rule_id": "migration-truncate"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/081_security_cashflow_source_history.sql",
+      "reason": "Requires human schema/storage review. The lexical TRUNCATE match declares only a BEFORE TRUNCATE rejection trigger protecting the new append-only security_cashflow_source_history table. The migration executes no TRUNCATE command and removes no table, column, row or retained fact. PostgreSQL regression coverage (SecurityCashFlowSourceRecorderTests) attempts update, delete and truncate and verifies refusal. Preserve this rejection trigger and the UPDATE/DELETE protection. This exact path/rule exception is technical review, not a claim of independent human approval.",
+      "review_after": "2027-06-14",
       "rule_id": "migration-truncate"
     },
     {

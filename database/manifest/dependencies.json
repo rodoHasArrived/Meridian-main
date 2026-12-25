@@ -21208,6 +21208,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityCouponStructureEdit"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityCurveDefinitionDto"
     },
     {
@@ -43931,6 +43937,12 @@
       "label": "",
       "source": "contract-set:security-master-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityCouponRateUnit"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityCouponStructureEdit"
     },
     {
       "kind": "contract-set-member",
@@ -92297,6 +92309,18 @@
       "kind": "contains",
       "label": "",
       "source": "schema:security_master",
+      "target": "database:security_master.security_cashflow_source_history"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:security_master",
+      "target": "database:security_master.security_cashflow_source_history_history_id_seq"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:security_master",
       "target": "database:security_master.security_close_price_approvals"
     },
     {
@@ -113888,6 +113912,12 @@
       "label": "Meridian.Contracts.SecurityMaster.SecurityCouponRateUnit"
     },
     {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.SecurityMaster.SecurityCouponStructureEdit",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.SecurityCouponStructureEdit"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.SecurityMaster.SecurityCurveDefinitionDto",
       "kind": "contract-type",
@@ -135129,6 +135159,18 @@
       "id": "database:security_master.security_cashflow_source_assignments_security_id_fkey on security_master.security_cashflow_source_assignments",
       "kind": "database-object",
       "label": "security_master.security_cashflow_source_assignments_security_id_fkey on security_master.security_cashflow_source_assignments"
+    },
+    {
+      "id": "database:security_master.security_cashflow_source_history",
+      "kind": "database-table",
+      "label": "security_master.security_cashflow_source_history",
+      "schema": "security_master"
+    },
+    {
+      "id": "database:security_master.security_cashflow_source_history_history_id_seq",
+      "kind": "database-sequence",
+      "label": "security_master.security_cashflow_source_history_history_id_seq",
+      "schema": "security_master"
     },
     {
       "id": "database:security_master.security_close_price_approvals",

@@ -2,7 +2,7 @@
 
 # `security-master-contracts` data objects - page 5 of 9
 
-Objects 321-400 of 717. References crossing pages remain available in the dependency manifest.
+Objects 321-400 of 718. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram

@@ -2,11 +2,25 @@
 
 # `security-master-contracts` data objects - page 7 of 9
 
-Objects 481-560 of 717. References crossing pages remain available in the dependency manifest.
+Objects 481-560 of 718. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_SecurityDetailDto["SecurityDetailDto"] {
+        +IReadOnlyList~SecurityAliasDto~ Aliases
+        +string AssetClass
+        +JsonElement AssetSpecificTerms
+        +JsonElement CommonTerms
+        +string Currency
+        +string DisplayName
+        +DateTimeOffset EffectiveFrom
+        +DateTimeOffset? EffectiveTo
+        +IReadOnlyList~SecurityIdentifierDto~ Identifiers
+        +Guid SecurityId
+        +SecurityStatusDto Status
+        +long Version
+    }
     class Meridian_Contracts_SecurityMaster_SecurityDistributionCorporateActionTerms["SecurityDistributionCorporateActionTerms"] {
         +Guid? DistributedSecurityId
         +string EventType
@@ -429,9 +443,7 @@ classDiagram
         +SecurityMasterExchangeScope Scope
         +IReadOnlyList~CreateSecurityRequest~ Securities
     }
-    class Meridian_Contracts_SecurityMaster_SecurityMasterExchangeReconcileRequest["SecurityMasterExchangeReconcileRequest"] {
-        +string PackageContent
-    }
+    Meridian_Contracts_SecurityMaster_SecurityDetailDto --> Meridian_Contracts_SecurityMaster_SecurityIdentifierDto
     Meridian_Contracts_SecurityMaster_SecurityEconomicDefinitionRecord --> Meridian_Contracts_SecurityMaster_SecurityIdentifierDto
     Meridian_Contracts_SecurityMaster_SecurityEconomicDisposition --> Meridian_Contracts_SecurityMaster_SecurityEconomicDispositionKind
     Meridian_Contracts_SecurityMaster_SecurityFactorComparison --> Meridian_Contracts_SecurityMaster_SecurityFactorHistoryPoint
