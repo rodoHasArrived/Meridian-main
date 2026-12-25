@@ -1095,48 +1095,6 @@ with no new integration failure attributable to concurrency or database isolatio
 change if a companion suite fails only when run concurrently, if PostgreSQL connection limits
 are reached, or if the Meridian processes slow by more than the companion lane saves.
 
-### Storage tests in their own integration process — December 24, 2026 (experiment, slow-tests follow-up)
-
-**Measured problem.** In Meridian CI run 51503806742 (main 92094f44) the integration test step
-took 371 s, and `meridian-integrations-remainder` was its critical path at 370 s. The companion
-lane took 346 s and `tax-lot-journal` 299 s. Remainder ran 1,831 tests (450 test-seconds) after
-about 69 s of start-up, at a steady concurrency of about 1.9, the shared
-`tests/xunit.runner.json` cap of two threads. `Meridian.Tests.Storage` (without the tax-lot class)
-was 204 of those 450 test-seconds.
-
-**Change.** `integration_evidence.MERIDIAN_PROCESSES` declares a third process, `storage`
-(`FullyQualifiedName~Meridian.Tests.Storage.` without the tax-lot class), against its own
-database, `meridian_storage`. The remainder now excludes the whole Storage namespace. The three
-terms partition the suite, because the tax-lot class lies inside the namespace.
-`meridian_process()` mirrors the filters, and the receipt routes every result through it, using the
-name before any theory arguments. The action creates and captures the new database and requires
-the new TRX prefix. The contract tests keep these lists equal to `integration_evidence.DATABASES`.
-
-**Local evidence (one four-vCPU container, PostgreSQL 16, warm templates; not hosted evidence).**
-A serial `integration-env run --external --suite meridian` ran 198 + 463 + 1,371 results with
-none failed and none misrouted. The 13 skips were the Testcontainers-only Banking tests, because
-there is no Docker daemon. The set matched the CI remainder plus tax-lot set, apart from three
-tests added since and two whose display names embed the checkout path. Running
-`run-service-backed-integrations.py` end to end, old contract then new:
-
-| Process | Old | New |
-| --- | --- | --- |
-| remainder | 462 s | 422 s |
-| storage | — | 326 s |
-| tax-lot-journal | 294 s | 343 s |
-| companion lane | 485 s | 546 s |
-| step wall | 485 s | 546 s |
-
-Locally the split was slower. The new process repeats about a minute of coverage instrumentation,
-and four test processes compete for four vCPUs, so the other lanes lost more than the remainder
-gained. On this machine the companion lane, not remainder, was already the floor.
-
-**Acceptance and rollback.** Accept only if hosted `integration-gate` runs show the integration
-test step at least 20 s faster than the 371 s baseline, with no lane slower than the old
-remainder. Otherwise revert. CI already runs near the runner's four vCPUs, so more promising
-next steps keep the process count. One is to cut per-process start-up, which is mostly coverage
-instrumentation. Another is to move test time between the existing lanes.
-
 ### Nightly commit secret scan within its timeout — December 6, 2026 (cicd-optimization-005, ci-health-014)
 
 **Measured problem.** Every nightly CI run from 2026-11-23 to 2026-12-06 was red because of
