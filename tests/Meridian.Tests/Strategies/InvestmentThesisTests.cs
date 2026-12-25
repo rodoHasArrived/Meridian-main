@@ -15,7 +15,7 @@ namespace Meridian.Tests.Strategies;
 /// A thesis reads its stated criteria on retained runs. Every expected reading below is worked by
 /// hand from the fixture figures named beside it; none is taken from the service under test.
 /// </summary>
-public sealed class InvestmentThesisTests : IDisposable
+public sealed partial class InvestmentThesisTests : IDisposable
 {
     private static readonly StrategyRunReadScope Scope = new("tenant-a", "company-a");
     private static readonly StrategyRunReadScope OtherScope = new("tenant-b", "company-b");

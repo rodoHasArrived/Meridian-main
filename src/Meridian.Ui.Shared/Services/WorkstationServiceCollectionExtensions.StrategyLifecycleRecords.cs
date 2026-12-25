@@ -1,3 +1,6 @@
+using Meridian.Execution.Sdk;
+using Meridian.Execution.Services;
+using Meridian.Storage.Ledger;
 using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Services;
 using Meridian.Strategies.Storage;
@@ -12,14 +15,19 @@ public static partial class WorkstationServiceCollectionExtensions
     {
         AddGovernanceRecords(services);
 
-        // Retained investment theses. A research record only: the promotion review shows the
-        // theses a run was researched under, but no gate, live authorization or order admission
-        // decides on them.
+        // Retained investment theses. Promotion reads which versions were retired and shows the
+        // theses a run was researched under; no live authorization or order admission decides on them.
         services.TryAddSingleton<IInvestmentThesisStore>(sp => new JsonlInvestmentThesisStore(ResolveConfigDataRoot(sp)));
         services.TryAddSingleton(sp => new InvestmentThesisService(
             sp.GetRequiredService<IStrategyRepository>(),
             sp.GetRequiredService<IInvestmentThesisStore>(),
-            sp.GetService<TimeProvider>()));
+            sp.GetService<TimeProvider>(),
+            new StrategyRetirementChecks(
+                sp.GetService<IOrderManager>(),
+                sp.GetService<RiskEscalationQueueService>() is { } queue ? queue.GetUnresolved : null,
+                sp.GetService<StrategyLiveAuthorizationService>(),
+                sp.GetService<ILedgerJournalLogFactory>(),
+                sp.GetService<IStrategyIdleRunCloser>())));
 
         // Cross-engine reconciliations linked to runs. The promotion review shows the latest as a
         // reproduction badge; no gate, approval or order admission reads it.

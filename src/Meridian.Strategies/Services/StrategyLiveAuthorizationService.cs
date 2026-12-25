@@ -173,7 +173,7 @@ public sealed class StrategyLiveAuthorizationService(
         if (await GetWithdrawalAsync(promotion, ct).ConfigureAwait(false) is { } withdrawal)
             return withdrawal;
         if (run is not { RunType: RunType.Live, EndedAt: null, StrategyArtifactId: { } artifactId } ||
-            run.FundAccountId != grant.FundAccountId ||
+            run.FundAccountId != grant.FundAccountId || run.Budget != promotion.RunBudget ||
             !string.Equals(run.AuditReference, promotion.AuditReference, StringComparison.Ordinal) ||
             !string.Equals(run.ParentRunId, promotion.SourceRunId, StringComparison.Ordinal) ||
             !string.Equals(artifactId, promotion.StrategyArtifactId, StringComparison.Ordinal) ||
@@ -226,6 +226,15 @@ public sealed class StrategyLiveAuthorizationService(
             // The order is refused either way; a failed pause request must not change that.
         }
     }
+
+    /// <summary>
+    /// Whether the run's grant could still be used: None, Revoked, Expired or Outstanding. Unlike
+    /// <see cref="CheckRunAsync"/>, a grant is Outstanding even after its run has ended.
+    /// </summary>
+    internal async Task<string> ReadGrantStateAsync(string runId, CancellationToken ct) =>
+        await FindPromotionAsync(runId, ct).ConfigureAwait(false) is not { LiveAuthorization: not null } promotion
+            ? "None"
+            : (await GetWithdrawalAsync(promotion, ct).ConfigureAwait(false))?.State ?? "Outstanding";
 
     private async Task<StrategyPromotionRecord?> FindPromotionAsync(string runId, CancellationToken ct) =>
         (await promotions.LoadAllAsync(ct).ConfigureAwait(false)).LastOrDefault(record =>

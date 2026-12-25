@@ -88,7 +88,7 @@ public sealed partial class PromotionServiceTests
         var promotions = new JsonlPromotionRecordStore(
             Path.Combine(root, "promotion-history"), NullLogger<JsonlPromotionRecordStore>.Instance);
         var service = new PromotionService(store, new BacktestToLivePromoter(), promotions,
-            NullLogger<PromotionService>.Instance, theses: theses);
+            NullLogger<PromotionService>.Instance, thesisService: theses);
         var plain = new PromotionService(store, new BacktestToLivePromoter(), promotions, NullLogger<PromotionService>.Instance);
         var run = await RecordPromotableBacktestAsync(store, BuildPassingResult(),
             static unscoped => WithScope(unscoped, "tenant-a", "company-a"));

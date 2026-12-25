@@ -307,6 +307,13 @@ backtest input hashes with a dedicated paper session. A live grant sets no per-r
 or loss limit: per-run limits, including the run loss limit, are follow-up work for the run budget
 (`StrategyRunBudget`, PR #4808).
 
+An approval may also set a `StrategyRunBudget` for the new paper or live run. It is retained on the
+promotion and on the run, and is part of the run's input hash, so a changed budget is refused at launch.
+`LiveRunJournal` feeds the run's fills to its `StrategyRunBudgetTracker`, on restart as well, and
+`StrategyRunBudgetRegistry` lets the risk gate read the usage. A host without the registry defers a budgeted
+run instead of trading it without the limit. Designer paper runs cannot have a budget. The limits are
+described under [strategy run budgets](../Meridian.Risk/README.md#strategy-run-budgets).
+
 A decision made on a trade or quote also keeps whether other providers agreed with that price: disputed
 (with the largest difference), within tolerance, or not compared. The price itself is judged against each
 other provider's latest one, because the live comparison may not have reached it yet. It never blocks an order.

@@ -338,6 +338,10 @@ public static partial class WorkstationServiceCollectionExtensions
                 sp.GetRequiredService<ILogger<JsonlPromotionRecordStore>>()));
         // Read-only run/promotion authority for typed strategy-run orders in the OMS.
         services.TryAddSingleton<IStrategyRunAuthoritySource, StrategyRunAuthoritySource>();
+        services.TryAddSingleton<Meridian.Strategies.Live.StrategyRunBudgetRegistry>();
+        // The pre-trade budget rule is composed by Meridian.Execution, which reads budgets through the SDK seam.
+        services.TryAddSingleton<Meridian.Execution.Sdk.IStrategyRunBudgetSource>(sp =>
+            sp.GetRequiredService<Meridian.Strategies.Live.StrategyRunBudgetRegistry>());
         services.TryAddSingleton(sp => new StrategyLiveAuthorizationService(
             ResolveConfigDataRoot(sp), sp.GetRequiredService<IStrategyRepository>(),
             sp.GetRequiredService<IPromotionRecordStore>(),
@@ -825,6 +829,8 @@ public static partial class WorkstationServiceCollectionExtensions
         services.TryAddSingleton<ISecurityMasterImpactScopeAccessor, WorkstationImpactScopeAccessor>();
         services.TryAddSingleton<ISecurityMasterImpactPreviewStore>(sp =>
             new FileSecurityMasterImpactPreviewStore(Path.Combine(ResolveWorkstationDataDirectory(sp), "security-master", "impact-previews")));
+        services.TryAddSingleton<Meridian.Application.Accounting.IPostedPriceReviewStore>(sp =>
+            new Meridian.Application.Accounting.FilePostedPriceReviewStore(Path.Combine(ResolveWorkstationDataDirectory(sp), "accounting", "posted-price-reviews")));
         services.TryAddScoped<ISecurityMasterImpactPreviewService>(sp =>
             sp.GetService<Meridian.Storage.SecurityMaster.ISecurityMasterStore>() is { } securityStore
                 ? new SecurityMasterImpactPreviewService(sp.GetRequiredService<ISecurityMasterRevisionStore>(), securityStore,

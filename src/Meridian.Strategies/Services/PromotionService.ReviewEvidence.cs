@@ -65,20 +65,20 @@ public sealed partial class PromotionService
         StrategyRunReadScope? scope,
         CancellationToken ct)
     {
-        if (_theses is null)
+        if (_thesisService is null)
             return [];
 
         try
         {
             var readScope = scope ?? StrategyRunRepositoryVisibility.RetainedScopeOf(run);
-            var linked = await _theses.GetForRunAsync(run.RunId, readScope, ct).ConfigureAwait(false);
+            var linked = await _thesisService.GetForRunAsync(run.RunId, readScope, ct).ConfigureAwait(false);
             if (linked is null || linked.Theses.Count == 0)
                 return [];
 
             var links = new List<PromotionThesisLink>(linked.Theses.Count);
             foreach (var link in linked.Theses)
             {
-                var thesis = await _theses.GetAsync(link.ThesisId, readScope, ct).ConfigureAwait(false);
+                var thesis = await _thesisService.GetAsync(link.ThesisId, readScope, ct).ConfigureAwait(false);
                 if (thesis is null)
                     continue;
                 links.Add(new PromotionThesisLink(

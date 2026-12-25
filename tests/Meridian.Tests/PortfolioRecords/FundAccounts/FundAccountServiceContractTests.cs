@@ -521,6 +521,36 @@ public abstract class FundAccountServiceContractTests
             .Which.Status.Should().Be(AccountOperationalStatusDto.Closed);
     }
 
+    protected async Task IngestBankStatementAsync_AmountFinerThanTheColumn_IsRefusedNotRounded_Core()
+    {
+        var service = CreateService();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var account = await service.CreateAccountAsync(MakeBankRequest(), cts.Token);
+        var batchId = Guid.NewGuid();
+        var exact = MakeBankLine(batchId, account.AccountId, Today(), amount: 0.123456m) with
+        {
+            ClosingBalance = 999999999999999999.999999m
+        };
+        Task Ingest(BankStatementLineDto line) => service.IngestBankStatementAsync(new IngestBankStatementRequest(
+            batchId, account.AccountId, Today(), "JPM", Notes: null, Lines: [line], LoadedBy: "ops"), cts.Token);
+
+        foreach (var refused in new[]
+        {
+            exact with { Amount = 0.1234567m },
+            exact with { Amount = 1000000000000000000m },
+            exact with { ClosingBalance = 0.1234567m }
+        })
+        {
+            await FluentActions.Awaiting(() => Ingest(refused)).Should().ThrowAsync<ArgumentException>();
+        }
+        (await service.GetBankStatementLinesAsync(account.AccountId, ct: cts.Token)).Should().BeEmpty();
+
+        await Ingest(exact);
+        var stored = (await service.GetBankStatementLinesAsync(account.AccountId, ct: cts.Token)).Should().ContainSingle().Which;
+        stored.Amount.Should().Be(0.123456m);
+        stored.ClosingBalance.Should().Be(999999999999999999.999999m);
+    }
+
     protected async Task IngestBankStatementAsync_ActiveAccount_RoundTripsStatementLines_Core()
     {
         var service = CreateService();

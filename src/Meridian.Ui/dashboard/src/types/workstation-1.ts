@@ -1051,6 +1051,7 @@ export interface PromotionDecisionResult {
 export interface PromotionRecord {
   strategyArtifactId?: string | null;
   liveAuthorizationStatus?: { state: string; reason?: string | null } | null;
+  runBudget?: { maxGrossNotional: number; maxLoss: number; maxCumulativeNotional?: number | null } | null;
   liveAuthorization?: {
     fundAccountId: string;
     allowedSymbols: string[];

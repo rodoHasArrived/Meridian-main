@@ -208,6 +208,16 @@ public static class PreTradeRiskServiceCollectionExtensions
             () => runtime.EscalateOrderNotional,
             sp.GetRequiredService<ILogger<OrderNotionalRule>>()));
 
+        // Each run's own share of the account, beside the account-wide limits above.
+        if (sp.GetService<Meridian.Execution.Sdk.IStrategyRunBudgetSource>() is { } runBudgets)
+        {
+            rules.Add(new StrategyRunBudgetRule(
+                runBudgets,
+                exposureProvider,
+                sp.GetService<Meridian.Execution.Sdk.IOrderManager>,
+                sp.GetRequiredService<ILogger<StrategyRunBudgetRule>>()));
+        }
+
         rules.AddRange(sp.GetServices<IRiskRule>());
         return rules;
     }

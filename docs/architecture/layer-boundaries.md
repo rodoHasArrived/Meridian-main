@@ -12,6 +12,7 @@ foundation is complete, and the upper layers name only the edges that matter for
 
 ```
 Meridian.Contracts          (no project dependencies)
+Meridian.Contracts.Workflows  →  Contracts (accounting, reporting, application and UI only)
        ↑
 Meridian.ProviderSdk   →  Contracts
        ↑

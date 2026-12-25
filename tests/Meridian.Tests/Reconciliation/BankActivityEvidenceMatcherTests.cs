@@ -38,14 +38,16 @@ public sealed class BankActivityEvidenceMatcherTests
 
     private static StatementRunMatchResult Match(StatementBankActivity bank, InternalLedgerTransaction[] ledger,
         StatementToleranceProfile? policy = null, CanonicalStatementImport? import = null,
-        IReconciliationFxRateProvider? rates = null, string activity = "Deposit")
+        IReconciliationFxRateProvider? rates = null, string activity = "Deposit",
+        StatementMatcherRevision revision = StatementMatcherRevision.Current)
     {
         var rows = bank.Movements.Select(m => new CanonicalStatementRow("run", m.Ordinal, "account", "", 0m, 0m, m.Amount,
             activity, m.Date, "raw")
         { SettlementDate = m.ValueDate, ExternalTransactionId = m.ExternalId }).ToArray();
         return StatementRunMatcher.Match(import ?? Import, rows,
             new InternalReconciliationPopulations([], [], ledger) { BankActivity = bank },
-            policy ?? StatementToleranceProfile.Default, rates ?? IdentityReconciliationFxRateProvider.Instance, "USD", DateTimeOffset.UnixEpoch);
+            policy ?? StatementToleranceProfile.Default, rates ?? IdentityReconciliationFxRateProvider.Instance, "USD", DateTimeOffset.UnixEpoch,
+            revision);
     }
 
     [Theory]
@@ -162,7 +164,7 @@ public sealed class BankActivityEvidenceMatcherTests
         var movements = Enumerable.Range(1, 5000).Select(i => Movement(i, 10)).ToArray();
         var booked = Enumerable.Range(1, 5000).Select(i => Booked(i.ToString(), 10)).ToArray();
         var claims = new BankActivityAssignment(Bank(movements, booked), StatementToleranceProfile.Default,
-            Import.StatementPeriodStart, Import.StatementPeriodEnd);
+            Import.StatementPeriodStart, Import.StatementPeriodEnd, BusinessDayAccountingCalendar.Default);
         claims.For(movements[0]).Status.Should().Be("Ambiguous");
         claims.For(movements[^1]).Count.Should().Be(5000);
         claims.Unallocated().Should().HaveCount(5000);
@@ -238,6 +240,48 @@ public sealed class BankActivityEvidenceMatcherTests
             TransactionRules = [new("one-day", 0m, TimeSpan.FromDays(1), 0m)]
         };
         Match(shifted, books, policy).MatchCount.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(null)] // found by amount and date
+    [InlineData("wire")] // found by reference, then checked against the window
+    public void AFridayLineMatchesAMondayFeedMovementWithinOneBusinessDay(string? reference)
+    {
+        var friday = Date.AddDays(1);
+        var source = Movement(1, 50, reference: reference) with { Date = friday, ValueDate = friday };
+        var books = new[] { Journal("a", 50) with { TradeDate = friday, SettlementDate = friday } };
+        var policy = StatementToleranceProfile.Default with
+        {
+            TransactionRules = [new("one-day", 0m, TimeSpan.FromDays(1), 0m)]
+        };
+        StatementBankActivity Paid(int days) => Bank([source], Booked("WIRE", 50) with { Date = friday.AddDays(days) });
+
+        friday.DayOfWeek.Should().Be(DayOfWeek.Friday);
+        Match(Paid(3), books, policy).MatchCount.Should().Be(1);
+        Match(Paid(4), books, policy).MatchCount.Should().Be(0, "Tuesday is two business days later");
+        Match(Paid(-2), books, policy).MatchCount.Should().Be(0, "Wednesday is two business days earlier");
+        Match(Paid(3), books).MatchCount.Should().Be(0, "the default profile allows no other date");
+        Match(Paid(3), books, policy, revision: StatementMatcherRevision.V6).MatchCount
+            .Should().Be(0, "runs retained under v6 replay with calendar-day windows");
+    }
+
+    [Fact]
+    public void DateIndexSelectsExactlyTheRowsInsideTheWindow()
+    {
+        var start = Import.StatementPeriodStart;
+        var rows = Enumerable.Range(0, 15).Select(day => Booked($"d{day}", 10) with { Date = start.AddDays(day) }).ToArray();
+        var index = new BankActivityDateIndex(rows);
+        foreach (var calendar in new IAccountingCalendar?[] { null, BusinessDayAccountingCalendar.Default })
+            foreach (var days in new[] { 0, 1, 2, 4 })
+                foreach (var booked in rows)
+                    foreach (var valued in rows)
+                    {
+                        var window = new BankActivityWindow(days, calendar);
+                        var movement = Movement(1, 10) with { Date = booked.Date, ValueDate = valued.Date };
+                        index.Candidates(movement, window, rows.Length, out var count).Should().Equal(rows.Where(row =>
+                            window.Contains(movement.Date, row.Date) || window.Contains(movement.ValueDate, row.Date)));
+                        count.Should().BePositive();
+                    }
     }
 
     [Fact]

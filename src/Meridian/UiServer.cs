@@ -148,6 +148,9 @@ public sealed class UiServer : IAsyncDisposable
         {
             var serverBuildStopwatch = Stopwatch.StartNew();
 
+            // Before anything is composed or written: a lost file must not become a local workstation.
+            MissingConfigurationGuard.EnsureCanStart(configPath);
+
             // Unified persistence config must resolve before service composition and the
             // ledger/readiness gates below read the per-domain connection-string variables.
             Meridian.Storage.MeridianDatabaseEnvironment.ApplyUnifiedDatabaseUrl();

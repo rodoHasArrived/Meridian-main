@@ -58,7 +58,7 @@ Reporting or UI project; those are reached through `Meridian.Ui.Shared` and the 
 | Host | `src/Meridian` | Compose services, expose CLI/API modes, and host workstation endpoints |
 | Installed runtime | `src/Meridian.Launcher`, `src/Meridian.LifecycleSupervisor`, `src/Meridian.Setup` | Setup installs the payload; the launcher verifies the request-bound startup outcome; the supervisor owns host/database processes, readiness, and browser opening |
 | Application | `src/Meridian.Application` | Coordinate workflows; keep UI and provider specifics out |
-| Domain/Core/Contracts | `src/Meridian.Domain`, `src/Meridian.Core`, `src/Meridian.Contracts` | Keep business and contract types UI-independent, including workstation, private-capital, reporting, and identity payloads consumed by multiple surfaces |
+| Domain/Core/Contracts | `src/Meridian.Domain`, `src/Meridian.Core`, `src/Meridian.Contracts`, `src/Meridian.Contracts.Workflows` | Keep business and contract types UI-independent, including workstation, private-capital, reporting, and identity payloads consumed by multiple surfaces |
 | Providers/Infrastructure | `src/Meridian.Infrastructure*`, `src/Meridian.ProviderSdk` | Isolate external API integration behind provider contracts |
 | Storage | `src/Meridian.Storage`, `src/Meridian.Storage.Accounting` | Preserve WAL and atomic-write durability expectations |
 | Execution/Risk | `src/Meridian.Execution*`, `src/Meridian.Risk`, `src/Meridian.Connectivity.Fix` | Own order lifecycle and broker gateways, paper/live controls, execution recovery, and pre-trade validation within their published contracts; `Connectivity.Fix` is a read-only QuickFIX/n drop copy that references only `Execution.Sdk` and never sends application messages |
@@ -94,6 +94,9 @@ writes and grants no posting, approval, publication, or close authority.
   to `Meridian.LifecycleSupervisor.exe`; keep process ownership and readiness checks in the supervisor.
 - Domain, core, storage, providers, execution, strategy, and backtesting projects
   must not depend on UI projects.
+- `Meridian.Contracts`, `ProviderSdk`, `Domain`, `Core`, `Storage`, `Infrastructure`, `Ledger`,
+  `Execution.Sdk` and the F# libraries must not reach `Meridian.Contracts.Workflows`, so a workflow
+  contract can change without recompiling them.
 - Browser workstation logic should prefer view-model/read-model seams instead of
   hardcoding workflow state in React components.
 - Browser workstation work and WPF desktop workstation work are two active co-equal operator UI lanes over shared contracts; WPF's current focus is web-UI parity (`W8-WPF-PARITY-001`).
