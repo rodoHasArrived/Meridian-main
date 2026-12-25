@@ -257,7 +257,9 @@ function SampleWorkspacePanel({ workspace, onOpen }: { workspace: SampleWorkspac
               ]}
             />
           </div>
-          <p className="mt-2 text-xs text-muted-foreground">Illustrative holdings. Open the Portfolio desk to inspect its account data.</p>
+          <p className="mt-2 text-xs text-muted-foreground">{workspace.highlights.some((item) => item.route === "/portfolio")
+            ? "These sample holdings are loaded in the Portfolio desk. Prices are fixed sample prices, not today's market."
+            : "Illustrative holdings. Open the Portfolio desk to inspect its account data."}</p>
           <p className="mt-1 text-xs text-muted-foreground">Watchlist: {workspace.watchlist.join(", ")} · {workspace.marketHistory.sessions} sessions of sample history for {workspace.marketHistory.symbols.join(", ")}</p>
         </div>
 

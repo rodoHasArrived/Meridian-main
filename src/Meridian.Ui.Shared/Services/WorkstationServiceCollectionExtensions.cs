@@ -246,7 +246,8 @@ public static partial class WorkstationServiceCollectionExtensions
         services.TryAddSingleton(sp => new FirstRunExperienceService(
             sp.GetRequiredService<ConfigStore>(),
             sp.GetService<DemoTenantProvisioner>(),
-            () => sp.GetService<StorageOptions>()?.RootPath));
+            () => sp.GetService<StorageOptions>()?.RootPath,
+            () => sp.GetService<Meridian.Execution.Services.PaperTradingPortfolio>()?.SampleMarks is not null));
         services.TryAddSingleton(sp => new Meridian.Application.Setup.SetupAssistantService(
             sp.GetRequiredService<ConfigStore>().CoreStore,
             sp,

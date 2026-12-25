@@ -203,7 +203,7 @@ public static partial class ExecutionEndpoints
             IsLive: false,
             Source: "Paper Trading",
             StatusMessage: paperStatus,
-            AsOf: DateTimeOffset.UtcNow);
+            AsOf: PaperTradingPortfolio.ValuationTime(portfolio, DateTimeOffset.UtcNow));
     }
 
     /// <summary>

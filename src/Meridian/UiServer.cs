@@ -512,6 +512,11 @@ public sealed class UiServer : IAsyncDisposable
                         sp.GetService<Meridian.Contracts.Services.IOperationalTradingCalendar>()
                             ?? new Meridian.Platform.Scheduling.TradingCalendar()));
                 }
+                // A demo that also runs canonical accounting keeps the recovered book as it is.
+                else if (DemoWorkspaceLayout.IsDemoModeRequested(Array.Empty<string>()))
+                {
+                    builder.Services.AddHostedService<DemoPaperBookHostedService>();
+                }
                 builder.Services.AddSingleton<IPortfolioState>(sp => sp.GetRequiredService<PaperTradingPortfolio>());
                 // Production IPositionTracker projection over the live portfolio state. Gives the
                 // safety-critical risk rules (PositionLimitRule and other IPositionTracker consumers) a real backing

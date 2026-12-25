@@ -567,21 +567,8 @@ public static class EndpointAuthorization
         builder.AddEndpointFilter((context, next) =>
         {
             var httpContext = context.HttpContext;
-            var isApiKey = httpContext.Items.ContainsKey(ApiKeyMiddleware.ApiKeyPrincipalKey);
-            var isAnonymous = httpContext.Items.ContainsKey(LoginSessionMiddleware.AnonymousPrincipalKey);
-            var isValidatedSession = !isApiKey && !isAnonymous;
-            var carriesLocalScope =
-                httpContext.Items.TryGetValue(LoginSessionMiddleware.CurrentTenantIdKey, out var rawTenant) &&
-                rawTenant is string tenant &&
-                !string.IsNullOrWhiteSpace(tenant) &&
-                httpContext.Items.TryGetValue(LoginSessionMiddleware.CurrentUserCompanyIdKey, out var rawCompany) &&
-                rawCompany is string company &&
-                !string.IsNullOrWhiteSpace(company);
-            var isScopedLocalOperatorRead =
-                !isApiKey &&
-                isAnonymous &&
-                (httpContext.Items.ContainsKey(LoginSessionMiddleware.DemoLocalOperatorPrincipalKey) || carriesLocalScope) &&
-                (HttpMethods.IsGet(httpContext.Request.Method) || HttpMethods.IsHead(httpContext.Request.Method));
+            var isValidatedSession = !IsNonSessionPrincipal(httpContext);
+            var isScopedLocalOperatorRead = IsScopedLocalOperatorRead(httpContext);
 
             return TryResolveActor(httpContext, out _) &&
                    TryGetPermissions(httpContext, out _) &&
@@ -592,6 +579,56 @@ public static class EndpointAuthorization
         builder.WithMetadata(new EndpointAuthorizationMetadata(Array.Empty<UserPermission>(), requireAll: false));
         return builder;
     }
+
+    /// <summary>
+    /// Requires a validated workstation session, except that the seeded demo's own local operator may
+    /// also read. For operator-owned state such as triage, worklists and saved views: the demo host
+    /// binds to loopback and has no accounts, so nothing of anyone else's can be read there. An
+    /// optional-mode host outside the demo is refused even when it names a tenant, because an
+    /// anonymous caller there may be anyone who can reach the host.
+    /// </summary>
+    public static TBuilder RequireAuthenticatedSessionOrDemoOperatorRead<TBuilder>(this TBuilder builder)
+        where TBuilder : IEndpointConventionBuilder
+    {
+        builder.AddEndpointFilter((context, next) =>
+        {
+            var httpContext = context.HttpContext;
+            var isDemoRead = IsDemoLocalOperator(httpContext) &&
+                (HttpMethods.IsGet(httpContext.Request.Method) || HttpMethods.IsHead(httpContext.Request.Method));
+
+            return TryResolveActor(httpContext, out _) &&
+                   TryGetPermissions(httpContext, out _) &&
+                   (!IsNonSessionPrincipal(httpContext) || isDemoRead)
+                ? next(context)
+                : ValueTask.FromResult<object?>(ApiProblemDetails.Unauthorized(httpContext));
+        });
+        builder.WithMetadata(new EndpointAuthorizationMetadata(Array.Empty<UserPermission>(), requireAll: false));
+        return builder;
+    }
+
+    /// <summary>
+    /// True for a safe read by the anonymous local operator of a deployment that named that operator's
+    /// tenant, or of the seeded demo. Never true for an API key or for a write.
+    /// </summary>
+    private static bool IsScopedLocalOperatorRead(HttpContext httpContext)
+        => httpContext.Items.ContainsKey(LoginSessionMiddleware.AnonymousPrincipalKey) &&
+           !httpContext.Items.ContainsKey(ApiKeyMiddleware.ApiKeyPrincipalKey) &&
+           (HttpMethods.IsGet(httpContext.Request.Method) || HttpMethods.IsHead(httpContext.Request.Method)) &&
+           (httpContext.Items.ContainsKey(LoginSessionMiddleware.DemoLocalOperatorPrincipalKey) ||
+            HasNonBlankItem(httpContext, LoginSessionMiddleware.CurrentTenantIdKey) &&
+            HasNonBlankItem(httpContext, LoginSessionMiddleware.CurrentUserCompanyIdKey));
+
+    private static bool HasNonBlankItem(HttpContext httpContext, string key)
+        => httpContext.Items.TryGetValue(key, out var raw) && raw is string text && !string.IsNullOrWhiteSpace(text);
+
+    /// <summary>
+    /// True only for the seeded demo's own local operator, on its own loopback-bound host. The demo
+    /// has no accounts, so nothing about a real deployment's people or roles can be read this way.
+    /// </summary>
+    internal static bool IsDemoLocalOperator(HttpContext httpContext)
+        => httpContext.Items.ContainsKey(LoginSessionMiddleware.AnonymousPrincipalKey) &&
+           httpContext.Items.ContainsKey(LoginSessionMiddleware.DemoLocalOperatorPrincipalKey) &&
+           !httpContext.Items.ContainsKey(ApiKeyMiddleware.ApiKeyPrincipalKey);
 
     /// <summary>
     /// Requires only that the caller is an established principal -- a validated workstation session,
@@ -612,20 +649,10 @@ public static class EndpointAuthorization
         {
             var httpContext = context.HttpContext;
             var isAnonymous = httpContext.Items.ContainsKey(LoginSessionMiddleware.AnonymousPrincipalKey);
-            var carriesLocalScope =
-                httpContext.Items.TryGetValue(LoginSessionMiddleware.CurrentTenantIdKey, out var rawTenant) &&
-                rawTenant is string tenant &&
-                !string.IsNullOrWhiteSpace(tenant) &&
-                httpContext.Items.TryGetValue(LoginSessionMiddleware.CurrentUserCompanyIdKey, out var rawCompany) &&
-                rawCompany is string company &&
-                !string.IsNullOrWhiteSpace(company);
 
             // An anonymous principal still has to be a scoped local operator making a safe read; the
             // widening here is for API keys, which are validated before they reach any route.
-            var isScopedLocalOperatorRead =
-                isAnonymous &&
-                (httpContext.Items.ContainsKey(LoginSessionMiddleware.DemoLocalOperatorPrincipalKey) || carriesLocalScope) &&
-                (HttpMethods.IsGet(httpContext.Request.Method) || HttpMethods.IsHead(httpContext.Request.Method));
+            var isScopedLocalOperatorRead = IsScopedLocalOperatorRead(httpContext);
 
             return TryResolveActor(httpContext, out _) &&
                    TryGetPermissions(httpContext, out _) &&

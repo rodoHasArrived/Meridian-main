@@ -160,6 +160,33 @@ public sealed class AccountPortfolioEndpointTests
         ]);
     }
 
+    [Theory]
+    [InlineData("account", true)]
+    [InlineData("portfolio", true)]
+    [InlineData("positions/blotter", true)]
+    [InlineData("account", false)]
+    public async Task ExecutionValues_CarryTheSamplePriceDate_OnlyWhileTheBookHoldsSamplePositions(string route, bool sample)
+    {
+        var sampleDate = new DateTimeOffset(2026, 1, 2, 21, 0, 0, TimeSpan.Zero);
+        var portfolio = new PaperTradingPortfolio(100_000m);
+        if (sample)
+        {
+            portfolio.TryOpenSampleHoldings(new Meridian.Contracts.Domain.AccountSnapshotRecord(
+                "run", "account", "Sample", "Paper", Cash: 1_000m, MarginBalance: 0m, UnrealisedPnl: 200m, RealisedPnl: 0m,
+                Positions: [new("SPY", 10m, 100m, 200m, 0m)], sampleDate), "USD").Should().BeTrue();
+        }
+
+        await using var app = await CreateAppAsync(services => services.AddSingleton<IPortfolioState>(portfolio));
+        var before = DateTimeOffset.UtcNow;
+        using var body = JsonDocument.Parse(await app.GetTestClient().GetStringAsync($"/api/execution/{route}"));
+
+        var asOf = body.RootElement.GetProperty("asOf").GetDateTimeOffset();
+        if (sample)
+            asOf.Should().Be(sampleDate, "a value of sample prices is only as current as those prices");
+        else
+            asOf.Should().BeOnOrAfter(before);
+    }
+
     private static async Task<WebApplication> CreateAppAsync(Action<IServiceCollection>? configure = null)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
