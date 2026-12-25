@@ -106,6 +106,9 @@ public sealed partial class OrderManagementSystem
                 || GetPendingAmendmentForRecovery(order.OrderId) is not null)
             .ToList();
 
+        // An order is listed before its dispatch flush, and every incident record below can name one.
+        await EnsureJournalDurableBeforeSweepAsync().ConfigureAwait(false);
+
         // A submission the settle window did not resolve is working as far as this sweep can
         // tell: its dispatch may reach the broker after every cancellation below has been sent.
         // One already registered in the book is swept like any other order and its cancellation

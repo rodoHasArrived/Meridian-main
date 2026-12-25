@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading;
@@ -219,12 +220,10 @@ public sealed class TickerStripViewModel : BindableBase, IDisposable
         {
             var ct = _cts?.Token ?? CancellationToken.None;
             var symbols = System.Windows.Application.Current?.Dispatcher.Invoke(() => Items.Select(i => i.Symbol).ToList())
-                          ?? new System.Collections.Generic.List<string>();
-            foreach (var symbol in symbols)
+                          ?? [];
+            if (symbols.Count > 0)
             {
-                if (ct.IsCancellationRequested)
-                    break;
-                await PollSymbolAsync(symbol, ct);
+                await PollSymbolsAsync(symbols, ct);
             }
         }
         finally
@@ -233,32 +232,30 @@ public sealed class TickerStripViewModel : BindableBase, IDisposable
         }
     }
 
-    internal async Task PollSymbolAsync(string symbol, CancellationToken ct = default)
+    /// <summary>
+    /// Reads every displayed symbol in one request and applies the quotes in one dispatcher call.
+    /// A symbol without a quote keeps its current display.
+    /// </summary>
+    internal async Task PollSymbolsAsync(IReadOnlyCollection<string> symbols, CancellationToken ct)
     {
         try
         {
-            var endpoint = UiApiRoutes.WithParam(UiApiRoutes.DataQuotes, "symbol", symbol);
-            var response = await _remoteClient.GetWithResponseAsync<QuotesResponse>(endpoint, ct)
+            var endpoint = UiApiRoutes.WithQuery(
+                UiApiRoutes.DataQuotesSnapshot,
+                $"symbols={Uri.EscapeDataString(string.Join(',', symbols))}");
+            var response = await _remoteClient.GetWithResponseAsync<QuotesSnapshotResponse>(endpoint, ct)
                 .ConfigureAwait(false);
 
-            // The quotes endpoint answers 200 with a null quote until the collector has a BBO.
-            if (!response.Success || response.Data?.Quote is not { } quote)
+            // The snapshot leaves out a symbol until the collector has a BBO for it.
+            if (!response.Success || response.Data?.Quotes is not { Count: > 0 } quotes)
             {
                 return;
             }
 
-            // Last trade price comes from the session statistics; fall back to the quote
-            // midpoint when no trade has been observed for the symbol yet.
-            var bid = quote.BidPrice;
-            var ask = quote.AskPrice;
-            var last = quote.Session is { Last: not 0m } session
-                ? session.Last
-                : quote.MidPrice ?? 0m;
-
-            var prevLast = _lastPrices.TryGetValue(symbol, out var prev) ? prev : 0m;
-            var uptick = last >= prevLast;
-
-            System.Windows.Application.Current?.Dispatcher.Invoke(() => UpdateSymbol(symbol, bid, ask, last, uptick));
+            if (System.Windows.Application.Current?.Dispatcher is { } dispatcher)
+            {
+                await dispatcher.InvokeAsync(() => ApplyQuotes(quotes), DispatcherPriority.Normal, ct);
+            }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -266,7 +263,34 @@ public sealed class TickerStripViewModel : BindableBase, IDisposable
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"[TickerStripViewModel] Remote quote polling failed for {symbol}: {ex.Message}");
+            System.Diagnostics.Debug.WriteLine($"[TickerStripViewModel] Remote quote polling failed: {ex.Message}");
+        }
+    }
+
+    private void ApplyQuotes(IReadOnlyList<QuotesSnapshotItem> quotes)
+    {
+        var bySymbol = new Dictionary<string, QuotesSnapshotItem>(quotes.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (var quote in quotes)
+        {
+            bySymbol[quote.Symbol] = quote;
+        }
+
+        // Only symbols still on the strip: one removed during the read must not come back.
+        foreach (var item in Items)
+        {
+            if (!bySymbol.TryGetValue(item.Symbol.Trim(), out var quote))
+            {
+                continue;
+            }
+
+            // Last trade price comes from the session statistics; fall back to the quote
+            // midpoint when no trade has been observed for the symbol yet.
+            var last = quote.Session is { Last: not 0m } session
+                ? session.Last
+                : quote.MidPrice ?? 0m;
+            var previous = _lastPrices.GetValueOrDefault(item.Symbol);
+
+            UpdateSymbol(item.Symbol, quote.BidPrice, quote.AskPrice, last, uptick: last >= previous);
         }
     }
 

@@ -320,6 +320,62 @@ is open, and states "no market session active" otherwise. A separate `flush` che
 `degraded` when the periodic flusher has not completed for 60 seconds, which points at storage
 rather than the feed.
 
+## Feed Down
+
+Alert: `MeridianFeedDown` — severity warning, priority P2, objective
+[SLO-PC-001](./service-level-objectives.md#slo-pc-001).
+
+A streaming connection that was started has not been up for two minutes
+(`mdc_provider_connection_expected` is 1 and `mdc_provider_connection_up` is 0 for that `provider`).
+Standby, disabled and never-started providers have `expected` 0 and do not alert.
+
+A lost connection is retried without an end, with at most 30 seconds between attempts (60 for NYSE, two
+minutes for Interactive Brokers), until it connects or someone stops it. Rejected credentials or configuration end
+the retries; a maintenance page or an unreadable answer does not. After 10 failed attempts (NYSE and Robinhood 5) the provider reads `failed`, and failover
+starts if it is configured. `failed` with `isReconnecting: true` means that it is down and still being
+retried.
+
+**Probable causes:** provider outage; network or proxy failure; TWS or Gateway not running;
+credentials rejected; connection limit reached.
+
+**Immediate actions**
+
+1. Read `lastFailureKind` and `isReconnecting` for the provider on `GET /api/providers/status`.
+2. If `isReconnecting` is false, fix the credentials or configuration — see
+   [Provider Credentials and Access](./provider-credentials.md) — and restart the collector.
+3. Otherwise check the provider's status page and the network path. No restart is needed: the feed
+   comes back by itself. The log shows the first ten attempts and then one every hour or two.
+4. If a backup is configured and has not taken over, fail over to it.
+
+After failover, an Alpaca or Polygon primary keeps reconnecting without subscriptions, also when the
+collector started on a backup because the primary's first connection failed. Once it has been back for the
+rule's `RecoveryThreshold` consecutive health checks, streaming moves back to it. A primary that rejected
+the credentials or configuration is disconnected at failover instead, and this alert does not fire for it:
+correct the cause and restart the collector. NYSE, Interactive Brokers and Robinhood primaries are
+disconnected at failover. They cannot confirm subscriptions, so a switch back is refused while symbols are
+subscribed: restart the collector to return.
+
+The collector allows 30 seconds for the first connection, backups included. A primary whose server refuses
+the connection is retried for about that long before a backup is tried, so the collector can exit with a
+connection timeout instead of starting on the backup. To start during such an outage, disable the primary's
+source first.
+
+If the backup was down as well, it is tried again after one to five minutes for as long as the primary is
+down.
+
+To give up after a number of attempts, set `DataSources.MaxReconnectAttempts` and restart the collector. It
+applies to every streaming provider; -1 or no value is no limit, and 0 never reconnects. A limit in
+`DataSources:Sources:nyse:NYSE:MaxReconnectAttempts` takes precedence for NYSE. The
+`Settings.MaxReconnectAttempts` value belongs to the desktop client and does not affect the feeds.
+
+Related series, all by `provider`: `mdc_provider_disconnected_seconds`,
+`mdc_provider_seconds_since_last_message`, `mdc_provider_parse_failures_total` and
+`mdc_provider_oversized_messages_total`. With failover, `provider` is the configured source ID (for example
+`alpaca-primary`).
+
+**Resolved when:** `mdc_provider_connection_up` is 1 for the provider and the reconnection gap has been
+backfilled.
+
 ## Provider Disconnected
 
 Alert: `MeridianProviderDisconnected` — severity warning, priority P2, objective
@@ -328,7 +384,7 @@ Alert: `MeridianProviderDisconnected` — severity warning, priority P2, objecti
 The global provider circuit breaker is open: depth resubscription after integrity failures has
 failed repeatedly and the client has backed off. The breaker exists only in collector and desktop
 modes, so this alert cannot fire for a workstation-mode host, and a plain disconnect that never
-produces a depth integrity event does not trip it.
+produces a depth integrity event does not trip it; [Feed Down](#feed-down) covers that.
 
 **Probable causes:** API key expired or invalid; provider service outage; network connectivity;
 rate limit exceeded.
@@ -796,7 +852,7 @@ applies these changes when the file changes, but the UI cannot see that process 
 | `MeridianDown`, `MeridianHostCrashLoop`, `MeridianUnhealthy` | Runtime Host |
 | `MeridianHighDropRate`, `MeridianPipelineBackpressure`, `MeridianHighProviderLatency` | Provider Platform |
 | `MeridianNoEventsPublished`, `MeridianLowDataQuality`, `MeridianDataFreshnessViolation`, `MeridianSlaComplianceLow` | Provider Platform |
-| `MeridianProviderDisconnected`, `MeridianBackfillFailing` | Provider Platform |
+| `MeridianProviderDisconnected`, `MeridianFeedDown`, `MeridianBackfillFailing` | Provider Platform |
 | `MeridianReconciliationUnbookedFills`, `MeridianReconciliationDegraded`, `MeridianReconciliationBreaksOpen` | Accounting |
 | `MeridianStorageWriteErrors`, `MeridianDirectoryFsyncFailures` | Storage |
 

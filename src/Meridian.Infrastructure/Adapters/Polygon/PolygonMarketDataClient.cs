@@ -1,3 +1,4 @@
+using System.Security.Authentication;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -80,10 +81,11 @@ public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISu
         QuoteCollector quoteCollector,
         PolygonOptions? options = null,
         IReconnectionMetrics? reconnectionMetrics = null,
-        ProviderValidationProfile? validationProfile = null)
+        ProviderValidationProfile? validationProfile = null,
+        int maxReconnectAttempts = ProviderConnectionSupervisor.UnlimitedReconnectAttempts)
         : base(
             providerName: "Polygon",
-            config: WebSocketConnectionConfig.Default,
+            config: WebSocketConnectionConfig.Default with { MaxReconnectAttempts = maxReconnectAttempts },
             subscriptionStartId: ProviderSubscriptionRanges.PolygonStart)
     {
         _ = reconnectionMetrics; // kept for backward-compatible constructor signature
@@ -231,7 +233,7 @@ public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISu
         }
 
         // Step 1 – read the initial connection confirmation from Polygon
-        var connectedMsg = await ReadOneMessageAsync(ct).ConfigureAwait(false);
+        var connectedMsg = await ReadHandshakeMessageAsync(ct).ConfigureAwait(false);
         if (connectedMsg != null)
         {
             Log.Debug("Received Polygon connection message: {Message}", RuntimeDiagnosticRedactor.SanitizeText(connectedMsg));
@@ -265,7 +267,7 @@ public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISu
         Log.Debug("Sent Polygon authentication message, waiting for response");
 
         // Step 3 – read auth response
-        var authResponse = await ReadOneMessageAsync(ct).ConfigureAwait(false);
+        var authResponse = await ReadHandshakeMessageAsync(ct).ConfigureAwait(false);
         if (authResponse != null)
         {
             Log.Debug("Received Polygon auth response: {Response}", RuntimeDiagnosticRedactor.SanitizeText(authResponse));
@@ -273,7 +275,13 @@ public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISu
             {
                 using var doc = JsonDocument.Parse(authResponse);
                 if (doc.RootElement.ValueKind == JsonValueKind.Array && doc.RootElement.EnumerateArray().Any(IsNegativeStatus))
+                {
+                    // A refused key stays refused, so it must stop the reconnect; "max_connections" and
+                    // "error" can clear by themselves and stay retryable.
+                    if (doc.RootElement.EnumerateArray().Any(IsCredentialRejection))
+                        throw new AuthenticationException("Polygon rejected the API key.");
                     throw new ConnectionException("Polygon authentication rejected.", provider: "Polygon");
+                }
                 if (doc.RootElement.ValueKind == JsonValueKind.Array)
                 {
                     foreach (var elem in doc.RootElement.EnumerateArray())
@@ -310,6 +318,24 @@ public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISu
         throw new ConnectionException(
             "Did not receive valid authentication response from Polygon",
             provider: "Polygon");
+    }
+
+    private static readonly TimeSpan HandshakeTimeout = TimeSpan.FromSeconds(30);
+
+    // A server that accepts the socket and then stays silent would otherwise hold the reconnect
+    // on one attempt for as long as the socket stays open.
+    private async Task<string?> ReadHandshakeMessageAsync(CancellationToken ct)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(HandshakeTimeout);
+        try
+        {
+            return await ReadOneMessageAsync(timeout.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new TimeoutException("Polygon did not answer the WebSocket handshake in time.");
+        }
     }
 
     /// <inheritdoc/>
@@ -684,6 +710,7 @@ public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISu
         }
         catch (JsonException ex)
         {
+            RecordParseFailure();
             Log.Warning(ex, "Failed to parse Polygon message, length: {Length}", message.Length);
         }
     }
@@ -780,6 +807,7 @@ public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISu
         }
         catch (Exception ex)
         {
+            RecordParseFailure();
             Log.Warning(ex, "Failed to process Polygon trade message");
         }
     }
@@ -849,6 +877,7 @@ public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISu
         }
         catch (Exception ex)
         {
+            RecordParseFailure();
             Log.Warning(ex, "Failed to process Polygon quote message");
         }
     }
@@ -943,6 +972,7 @@ public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISu
         {
             _tradeCollector.RejectObservation(MarketDataSources.Polygon, "aggregate",
                 elem.TryGetProperty("sym", out var rejected) && rejected.ValueKind == JsonValueKind.String ? rejected.GetString() : null);
+            RecordParseFailure();
             Log.Warning("Rejected Polygon aggregate ({Reason})", ex.GetType().Name);
         }
     }
@@ -954,6 +984,7 @@ public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISu
             value.ValueKind != JsonValueKind.Number ||
             !value.TryGetInt64(out var milliseconds) || milliseconds <= 0)
         {
+            RecordParseFailure();
             Log.Warning("Rejected Polygon event for {Symbol}: source timestamp field {Field} must be a positive Unix millisecond integer",
                 symbol, fieldName);
             return false;
@@ -966,6 +997,7 @@ public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISu
         }
         catch (ArgumentOutOfRangeException)
         {
+            RecordParseFailure();
             Log.Warning("Rejected Polygon event for {Symbol}: source timestamp field {Field} is outside the supported range",
                 symbol, fieldName);
             return false;
@@ -984,6 +1016,11 @@ public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISu
         element.TryGetProperty("ev", out var type) && type.ValueKind == JsonValueKind.String && type.ValueEquals("status") &&
         (!element.TryGetProperty("status", out var status) || status.ValueKind != JsonValueKind.String ||
          status.GetString() is "error" or "auth_failed" or "not_authorized" or "max_connections");
+
+    internal static bool IsCredentialRejection(JsonElement element) =>
+        IsNegativeStatus(element) &&
+        element.TryGetProperty("status", out var status) && status.ValueKind == JsonValueKind.String &&
+        status.GetString() is "auth_failed" or "not_authorized";
 
     private void ProcessStatus(JsonElement elem)
     {

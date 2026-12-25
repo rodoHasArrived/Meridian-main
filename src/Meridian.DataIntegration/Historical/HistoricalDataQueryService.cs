@@ -71,32 +71,38 @@ public sealed class HistoricalDataQueryService
         var records = new List<HistoricalDataRecord>();
         var failures = new List<HistoricalFileFailure>();
         var filesProcessed = 0;
+        var skip = Math.Max(query.Skip ?? 0, 0);
+        var limit = Math.Max(query.Limit ?? int.MaxValue, 0);
 
         foreach (var file in files)
         {
             ct.ThrowIfCancellationRequested();
 
-            try
+            if (records.Count == limit)
             {
-                var fileRecords = await ReadDataFileAsync(file, query, ct);
-                records.AddRange(fileRecords);
-                filesProcessed++;
+                // Most of the files left may be other symbols' (a search for A also finds BA_Trade_...), so do
+                // not read them all to look for one more record. A name does not rule a file out either:
+                // files are named for the canonical symbol, and records are matched on the provider's own.
+                result.HasMore = true;
+                break;
+            }
 
-                if (query.Limit.HasValue && records.Count >= query.Limit.Value)
-                {
-                    records = records.Take(query.Limit.Value).ToList();
-                    break;
-                }
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            var read = await ReadDataFileAsync(file, query, skip, limit - records.Count, ct);
+            records.AddRange(read.Records);
+            skip -= read.Skipped;
+            result.HasMore = read.HasMore;
+            if (read.Failure is { } failure)
             {
-                throw;
+                _log.LogWarning(failure, "Failed to read file {File}", file);
+                failures.Add(new HistoricalFileFailure(Path.GetRelativePath(_dataRoot, file), failure.Message));
             }
-            catch (Exception ex)
+            else
             {
-                _log.LogWarning(ex, "Failed to read file {File}", file);
-                failures.Add(new HistoricalFileFailure(Path.GetRelativePath(_dataRoot, file), ex.Message));
+                filesProcessed++;
             }
+
+            if (read.HasMore)
+                break;
         }
 
         ct.ThrowIfCancellationRequested();
@@ -794,12 +800,21 @@ public sealed class HistoricalDataQueryService
         return fullPath.Length > prefix.Length && fullPath.StartsWith(prefix, comparison);
     }
 
-    private async Task<List<HistoricalDataRecord>> ReadDataFileAsync(
+    /// <summary>
+    /// Reads up to <paramref name="room"/> matching records after passing over <paramref name="skip"/> of
+    /// them, then looks for one more in this file to tell whether the page is the last. When the file fails
+    /// partway, the records before that point still count and are returned, so that an offset means the same
+    /// on every page.
+    /// </summary>
+    private async Task<(List<HistoricalDataRecord> Records, int Skipped, bool HasMore, Exception? Failure)> ReadDataFileAsync(
         string filePath,
         HistoricalDataQuery query,
+        int skip,
+        int room,
         CancellationToken ct)
     {
         var records = new List<HistoricalDataRecord>();
+        var skipped = 0;
         Stream? stream = null;
 
         try
@@ -813,29 +828,25 @@ public sealed class HistoricalDataQueryService
             using var reader = new StreamReader(stream);
             string? line;
             var lineNumber = 0;
-            var skipCount = query.Skip ?? 0;
-            var maxRecords = query.Limit ?? int.MaxValue;
 
-            while ((line = await reader.ReadLineAsync(ct)) != null && records.Count < maxRecords)
+            while ((line = await reader.ReadLineAsync(ct)) != null)
             {
                 lineNumber++;
 
                 if (string.IsNullOrWhiteSpace(line))
                     continue;
 
-                if (skipCount > 0)
-                {
-                    skipCount--;
-                    continue;
-                }
-
                 try
                 {
                     var record = ParseRecord(line, filePath, lineNumber);
-                    if (record != null && MatchesQuery(record, query))
-                    {
+                    if (record == null || !MatchesQuery(record, query))
+                        continue;
+                    if (skipped < skip)
+                        skipped++;
+                    else if (records.Count < room)
                         records.Add(record);
-                    }
+                    else
+                        return (records, skipped, true, null);
                 }
                 catch (JsonException)
                 {
@@ -843,12 +854,21 @@ public sealed class HistoricalDataQueryService
                 }
             }
         }
+        catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))
+        {
+            if (records.Count < room || skipped < skip)
+                return (records, skipped, false, ex);
+
+            // The page is complete. There is more here that cannot be read, and the next page reports it.
+            _log.LogDebug(ex, "Could not read past a complete page in file {File}", filePath);
+            return (records, skipped, true, null);
+        }
         finally
         {
             stream?.Dispose();
         }
 
-        return records;
+        return (records, skipped, false, null);
     }
 
     private HistoricalDataRecord? ParseRecord(string line, string filePath, int lineNumber)
@@ -1048,7 +1068,14 @@ public sealed class HistoricalDataQueryResult
     public DateOnly? From { get; set; }
     public DateOnly? To { get; set; }
     public string? DataType { get; set; }
+    /// <summary>Records in this page, not in the whole range.</summary>
     public int TotalRecords { get; set; }
+    /// <summary>
+    /// More records may follow this page. Ask again with <c>Skip</c> raised by <see cref="TotalRecords"/>.
+    /// When the page became full at the end of a file, the files after it are not read, so the next page
+    /// can be empty. When false, no more follow.
+    /// </summary>
+    public bool HasMore { get; set; }
     public int FilesProcessed { get; set; }
     public int TotalFiles { get; set; }
     public long QueryTimeMs { get; set; }

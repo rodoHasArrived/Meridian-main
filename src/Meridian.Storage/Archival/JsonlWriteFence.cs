@@ -94,6 +94,17 @@ internal static class JsonlWriteFence
         }
     }
 
+    /// <summary>Who holds <paramref name="path"/> in this process right now; other processes are not seen.</summary>
+    public static JsonlSourceHolder HolderOf(string path)
+    {
+        lock (Gate)
+        {
+            return !Entries.TryGetValue(Path.GetFullPath(path), out var entry) ? JsonlSourceHolder.None
+                : entry.Exclusive ? JsonlSourceHolder.Maintenance
+                : entry.Writers > 0 ? JsonlSourceHolder.Writer : JsonlSourceHolder.None;
+        }
+    }
+
     private static Entry GetOrAdd(string key)
     {
         if (!Entries.TryGetValue(key, out var entry))
@@ -155,4 +166,16 @@ internal static class JsonlWriteFence
                 ReleaseAppendGate(key, gate, entered: true);
         }
     }
+}
+
+/// <summary>What currently holds a plain JSONL source.</summary>
+internal enum JsonlSourceHolder : byte
+{
+    None,
+
+    /// <summary>A sink has the file open and may be part-way through a line.</summary>
+    Writer,
+
+    /// <summary>Compression or tier migration has excluded every writer, so the file cannot grow.</summary>
+    Maintenance
 }

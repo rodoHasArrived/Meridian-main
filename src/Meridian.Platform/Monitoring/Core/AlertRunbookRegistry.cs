@@ -247,6 +247,31 @@ public sealed class AlertRunbookRegistry
         // Provider alerts
         Register(new AlertRunbookEntry
         {
+            AlertName = "MeridianFeedDown",
+            Severity = "warning",
+            IncidentPriority = "P2",
+            Summary = "Streaming feed down",
+            RunbookUrl = "docs/operators/operator-runbook.md#feed-down",
+            SloId = "SLO-PC-001",
+            ProbableCauses = new[]
+            {
+                "Provider outage",
+                "Network or proxy failure",
+                "TWS or Gateway not running",
+                "Credentials rejected",
+                "Connection limit reached"
+            },
+            ImmediateActions = new[]
+            {
+                "Read lastFailureKind and isReconnecting on /api/providers/status",
+                "If isReconnecting is false, fix the credentials or configuration and restart",
+                "Otherwise check the provider status page and network path",
+                "Fail over if a backup is configured and has not taken over"
+            }
+        });
+
+        Register(new AlertRunbookEntry
+        {
             AlertName = "MeridianProviderDisconnected",
             Severity = "warning",
             IncidentPriority = "P2",

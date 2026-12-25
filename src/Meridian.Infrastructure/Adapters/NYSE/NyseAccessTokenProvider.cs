@@ -81,8 +81,10 @@ internal sealed class NyseAccessTokenProvider : IDisposable
             var json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             var tokenResponse = JsonSerializer.Deserialize<NYSETokenResponse>(json);
 
+            // Not a credential problem: refused credentials get an error status. A maintenance page or
+            // a changed response ends up here, and a later try can succeed.
             _accessToken = tokenResponse?.AccessToken
-                ?? throw new InvalidOperationException("Failed to obtain NYSE access token");
+                ?? throw new JsonException("The NYSE OAuth response held no access token.");
             _tokenExpiry = DateTimeOffset.UtcNow.AddSeconds(tokenResponse.ExpiresIn);
 
             _log.Debug("Obtained NYSE access token, expires at {Expiry}", _tokenExpiry);
@@ -92,6 +94,9 @@ internal sealed class NyseAccessTokenProvider : IDisposable
             _authLock.Release();
         }
     }
+
+    /// <summary>Makes the next <see cref="EnsureAuthenticatedAsync"/> obtain a new token.</summary>
+    public void DiscardToken() => _tokenExpiry = DateTimeOffset.UnixEpoch;
 
     /// <summary>Applies the cached bearer token to the given request, if a token is available.</summary>
     public void AddAuthHeader(HttpRequestMessage request)

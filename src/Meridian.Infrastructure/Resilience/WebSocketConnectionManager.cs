@@ -7,6 +7,7 @@ using System.Threading;
 using Meridian.Core.Logging;
 using Polly;
 using Serilog;
+using Serilog.Events;
 
 namespace Meridian.Infrastructure.Resilience;
 
@@ -53,8 +54,25 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
     // Transport activity complements the supervisor's lifecycle diagnostics.
     private DateTimeOffset? _lastMessageReceivedAt;
     private DateTimeOffset? _lastHeartbeatReceivedAt;
+    private long _parseFailures;
+    private long _oversizedMessages;
     private int _lastPublishedLifecycleState = (int)ProviderConnectionLifecycleState.Configured;
     private int _disposed;
+
+    /// <summary>
+    /// Whether the server is expected to send anything at the moment. A client without subscriptions
+    /// may hear nothing for hours, so the silence of a connection that expects no data is not treated
+    /// as a lost connection. Unset means that data is always expected.
+    /// </summary>
+    internal Func<bool>? ExpectsData { get; init; }
+
+    /// <summary>
+    /// Set by a provider that sends its credentials in the WebSocket handshake. When the server
+    /// answers 401 or 403 this drops the cached credentials, and the connection is tried once more
+    /// after preparing fresh ones; a second refusal is an authentication failure, which ends the retries.
+    /// Without it such an answer stays a transient failure: it can come from a proxy or an edge server.
+    /// </summary>
+    internal Action? DiscardRefusedCredentials { get; init; }
 
     /// <summary>
     /// Event raised when connection is lost (heartbeat timeout or WebSocket close).
@@ -132,7 +150,9 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
             LastError: supervisor.LastError,
             LastFailureKind: supervisor.LastFailureKind,
             ConnectionAge: supervisor.ConnectionAge,
-            IdleDuration: lastActivity.HasValue ? now - lastActivity.Value : null);
+            IdleDuration: lastActivity.HasValue ? now - lastActivity.Value : null,
+            ParseFailures: Interlocked.Read(ref _parseFailures),
+            OversizedMessages: Interlocked.Read(ref _oversizedMessages));
     }
 
     /// <summary>
@@ -167,7 +187,8 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
             _config.MaxReconnectAttempts,
             _config.RetryBaseDelay,
             _config.MaxRetryDelay,
-            _log);
+            _log,
+            _config.ReconnectAttemptsBeforeFailed);
         _supervisor.StateChanged += OnSupervisorStateChanged;
 
         // Create resilience pipeline using centralized configuration
@@ -246,29 +267,21 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
             if (prepareConnection != null)
                 await prepareConnection(ct).ConfigureAwait(false);
 
-            await _resiliencePipeline.ExecuteAsync(async token =>
+            try
             {
-                await CleanupConnectionAsync(CancellationToken.None).ConfigureAwait(false);
+                await OpenSocketAsync(uri, configureSocket, ct).ConfigureAwait(false);
+            }
+            catch (AuthenticationException) when (DiscardRefusedCredentials is not null)
+            {
+                _log.Information("{Provider} refused the cached credentials; trying once with fresh ones", _providerName);
+                DiscardRefusedCredentials();
+                if (prepareConnection != null)
+                    await prepareConnection(ct).ConfigureAwait(false);
+                await OpenSocketAsync(uri, configureSocket, ct).ConfigureAwait(false);
+            }
 
-                _connectionCts = CancellationTokenSource.CreateLinkedTokenSource(
-                    _supervisor.ConnectionLifetimeToken);
-                _webSocket = new ClientWebSocket();
-                _transportAttemptId = _supervisor.ConnectionAttemptId;
-                Volatile.Write(ref _sendSession, new WebSocketSendSession(_webSocket, _connectionCts.Token));
-                configureSocket?.Invoke(_webSocket);
-
-                try
-                {
-                    await _webSocket.ConnectAsync(uri, token).ConfigureAwait(false);
-                }
-                catch
-                {
-                    await CleanupConnectionAsync(CancellationToken.None).ConfigureAwait(false);
-                    throw;
-                }
-            }, ct).ConfigureAwait(false);
-
-            _log.Information(
+            _log.Write(
+                _supervisor.ShouldLogConnectionFailure ? LogEventLevel.Information : LogEventLevel.Debug,
                 "{Provider} WebSocket transport connected; completing provider initialization",
                 _providerName);
 
@@ -292,7 +305,8 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
         catch (Exception ex)
         {
             _supervisor.RecordFailure(ex);
-            _log.Warning(
+            _log.Write(
+                _supervisor.ShouldLogConnectionFailure ? LogEventLevel.Warning : LogEventLevel.Debug,
                 ex,
                 "Complete connection attempt to {Provider} failed. Will retry when policy permits.",
                 _providerName);
@@ -300,6 +314,33 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
             throw;
         }
     }
+
+    private async Task OpenSocketAsync(Uri uri, Action<ClientWebSocket>? configureSocket, CancellationToken ct)
+        => await _resiliencePipeline.ExecuteAsync(async token =>
+        {
+            await CleanupConnectionAsync(CancellationToken.None).ConfigureAwait(false);
+
+            _connectionCts = CancellationTokenSource.CreateLinkedTokenSource(
+                _supervisor.ConnectionLifetimeToken);
+            var socket = _webSocket = new ClientWebSocket();
+            _transportAttemptId = _supervisor.ConnectionAttemptId;
+            Volatile.Write(ref _sendSession, new WebSocketSendSession(socket, _connectionCts.Token));
+            socket.Options.CollectHttpResponseDetails = DiscardRefusedCredentials is not null;
+            configureSocket?.Invoke(socket);
+
+            try
+            {
+                await socket.ConnectAsync(uri, token).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                var status = socket.HttpStatusCode;
+                await CleanupConnectionAsync(CancellationToken.None).ConfigureAwait(false);
+                if (ex is WebSocketException && status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+                    throw new AuthenticationException($"{_providerName} refused the WebSocket credentials (HTTP {(int)status}).", ex);
+                throw;
+            }
+        }, ct).ConfigureAwait(false);
 
     private void StartHeartbeat()
     {
@@ -310,7 +351,8 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
             _webSocket,
             _config.HeartbeatInterval,
             _config.HeartbeatTimeout,
-            _sendSession!.SendAsync);
+            _sendSession!.SendAsync,
+            ExpectsData);
         _lastHeartbeatReceivedAt = _heartbeat.LastPongReceived;
         _heartbeat.ConnectionLost += OnConnectionLostAsync;
     }
@@ -624,6 +666,12 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
         _lastHeartbeatReceivedAt = DateTimeOffset.UtcNow;
     }
 
+    /// <summary>
+    /// Counts a received message that the provider could not parse. Providers that handle a parse
+    /// error themselves call this; one that reaches the receive loop is counted there.
+    /// </summary>
+    internal void RecordParseFailure() => Interlocked.Increment(ref _parseFailures);
+
     /// <inheritdoc />
     public ValueTask DisposeAsync()
     {
@@ -776,6 +824,7 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
                         }
                         else
                         {
+                            Interlocked.Increment(ref _oversizedMessages);
                             _log.Warning(
                                 "{Provider} WebSocket message exceeds max size {MaxBytes} bytes — discarding",
                                 _providerName, _config.MaxMessageSizeBytes);
@@ -805,6 +854,8 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
                     }
                     catch (Exception ex)
                     {
+                        if (ex is System.Text.Json.JsonException or FormatException)
+                            RecordParseFailure();
                         _supervisor.RecordFailure(ex);
                         _log.Warning(ex, "{Provider} error processing message", _providerName);
                     }
@@ -860,13 +911,27 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
 
     private Task RaiseConnectionLostIfActiveAsync(Exception? error = null, long? expectedAttemptId = null)
     {
-        if (!_supervisor.MarkConnectionLost(error, expectedAttemptId))
-            return Task.CompletedTask;
+        if (_supervisor.MarkConnectionLost(error, expectedAttemptId) && ConnectionLost is { } handler)
+            QueueConnectionLostHandler(handler);
 
-        var handler = ConnectionLost;
-        if (handler == null)
-            return Task.CompletedTask;
+        return Task.CompletedTask;
+    }
 
+    /// <summary>
+    /// Starts the automatic reconnect for a first connection that failed, as if it had been up and was
+    /// lost. Returns false when it did not fail or when a retry cannot fix the failure.
+    /// </summary>
+    internal bool TryReconnectAfterFailedConnect()
+    {
+        if (ConnectionLost is not { } handler || !_supervisor.AllowReconnectAfterFailedConnect())
+            return false;
+
+        QueueConnectionLostHandler(handler);
+        return true;
+    }
+
+    private void QueueConnectionLostHandler(Func<Task> handler)
+    {
         // Do not execute reconnect cleanup on the receive or heartbeat task that
         // detected the loss. The supervisor tracks and gates the reconnect itself.
         _ = Task.Run(async () =>
@@ -887,8 +952,6 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
                 _log.Error(ex, "{Provider} connection-lost handler failed", _providerName);
             }
         });
-
-        return Task.CompletedTask;
     }
 
     private void OnSupervisorStateChanged(ProviderConnectionSupervisorSnapshot snapshot)
@@ -904,13 +967,21 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
                 _providerName,
                 snapshot.LifecycleState);
 
-            if (snapshot.LifecycleState == ProviderConnectionLifecycleState.Connected &&
-                _webSocket?.State == WebSocketState.Open)
+            if (snapshot.LifecycleState == ProviderConnectionLifecycleState.Connected && _webSocket is { } socket)
             {
-                StateChanged?.Invoke(WebSocketState.Open);
+                if (socket.State == WebSocketState.Open)
+                    StateChanged?.Invoke(WebSocketState.Open);
 
-                if (previousState == ProviderConnectionLifecycleState.Reconnecting)
+                // A long outage is reported as Failed while it keeps retrying; a new explicit
+                // connection passes through Connecting, so both states here mean a reconnect.
+                if (previousState is ProviderConnectionLifecycleState.Reconnecting or ProviderConnectionLifecycleState.Failed)
                     PublishReconnectCompletion(snapshot);
+
+                // The server can close the socket after the last check of the connection attempt. The
+                // receive loop then reports it before the connection counts as established, so that
+                // report is dropped, and nothing repeats it.
+                if (socket.State != WebSocketState.Open)
+                    _ = RaiseConnectionLostIfActiveAsync();
             }
             else if (snapshot.LifecycleState == ProviderConnectionLifecycleState.Disconnected)
             {
@@ -1065,11 +1136,16 @@ public static class ProviderFailureClassifier
         };
     }
 
+    /// <summary>
+    /// Whether trying again can help. A response that cannot be parsed is retryable: a maintenance page
+    /// or a captive portal answers that way for a while.
+    /// </summary>
     public static bool IsRetryable(ProviderFailureKind failureKind)
         => failureKind is
             ProviderFailureKind.TransientNetworkFailure or
             ProviderFailureKind.ProviderRateLimit or
             ProviderFailureKind.ProviderOutage or
+            ProviderFailureKind.MalformedProviderResponse or
             ProviderFailureKind.Unknown;
 
     private static bool LooksLikeCredentialOrConfigFailure(string? message)

@@ -7,6 +7,8 @@ using Meridian.Contracts.Domain.Models;
 using Meridian.Contracts.Store;
 using Meridian.Core.Serialization;
 using Meridian.Domain.Events;
+using Meridian.Storage.Archival;
+using Meridian.Storage.Replay;
 using Meridian.Storage.Store;
 using Meridian.Tests.Infrastructure;
 using Xunit;
@@ -91,6 +93,87 @@ public sealed class JsonlMarketDataStoreCorruptionTests : TempDirectoryTestBase
             .Which.Sequence.Should().Be(1);
         store.TruncatedTailsDetected.Should().Be(1,
             "a torn tail means events past the tear were lost and must be disclosed, not treated as clean EOF");
+    }
+
+    [Fact]
+    public async Task ReadersSideBySide_NeverMistakeEachOtherForASink()
+    {
+        // Closed file, no sink, last line cut short: every query must report it and strict replay must refuse it.
+        var path = Path.Combine(TestDataRoot, "AAPL_trade_data.jsonl");
+        await File.WriteAllTextAsync(path, SerializeEvent(CreateTrade("AAPL", sequence: 1)) + "\n" + SerializeEvent(CreateTrade("AAPL", sequence: 2))[..40]);
+        // A sink wrote it once, so its lock file exists.
+        await (await JsonlWriterLock.AcquireSharedAsync(path, TimeSpan.FromSeconds(5), CancellationToken.None)).DisposeAsync();
+        var store = new JsonlMarketDataStore(TestDataRoot);
+        const int readers = 8, reads = 300;
+        var completedReplays = 0;
+        var queries = Enumerable.Range(0, readers).Select(_ => Task.Run(async () =>
+        {
+            for (var read = 0; read < reads;)
+            {
+                try
+                {
+                    (await QueryAllAsync(store)).Should().ContainSingle();
+                    read++;
+                }
+                catch (IOException)
+                {
+                    // Not read at all: the replay below leases a closed file for itself while it opens it.
+                }
+            }
+        })).ToArray();
+        var replaying = Task.Run(async () =>
+        {
+            while (!queries.All(static query => query.IsCompleted))
+            {
+                try
+                {
+                    await foreach (var _ in new JsonlReplayer(TestDataRoot).ReadEventsAsync())
+                    {
+                    }
+                    completedReplays++;
+                }
+                catch (Exception exception) when (exception is IOException or InvalidDataException)
+                {
+                    // Refused because a query has the file open, or because of the damage: both are honest.
+                }
+            }
+        });
+        await Task.WhenAll(queries);
+        await replaying;
+
+        store.MalformedLinesSkipped.Should().Be(readers * reads);
+        completedReplays.Should().Be(0, "a damaged closed file must never replay as if it were complete");
+        var alone = async () =>
+        {
+            await foreach (var _ in new JsonlReplayer(TestDataRoot).ReadEventsAsync())
+            {
+            }
+        };
+        await alone.Should().ThrowAsync<InvalidDataException>();
+    }
+
+    [Fact]
+    public async Task LineCutShortInAFileUnderMaintenance_IsStillReported()
+    {
+        var path = Path.Combine(TestDataRoot, "AAPL_trade_data.jsonl");
+        await File.WriteAllTextAsync(path, SerializeEvent(CreateTrade("AAPL", sequence: 1)) + "\n{\"cut");
+        JsonlWriteFence.TryEnterExclusive(path, out var fence).Should().BeTrue();
+        using var _ = fence;
+        JsonlWriterLock.TryAcquireExclusive(path, out var writers).Should().BeTrue();
+        await using var __ = writers;
+        // Compression keeps the source open for reading, so the strict reader cannot lease it.
+        await using var compressing = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+        var store = new JsonlMarketDataStore(TestDataRoot);
+
+        (await QueryAllAsync(store)).Should().ContainSingle();
+        store.MalformedLinesSkipped.Should().Be(1);
+        var replay = async () =>
+        {
+            await foreach (var _ in new JsonlReplayer(TestDataRoot).ReadEventsAsync())
+            {
+            }
+        };
+        await replay.Should().ThrowAsync<InvalidDataException>();
     }
 
     private static string SerializeEvent(MarketEvent evt)

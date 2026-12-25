@@ -119,6 +119,37 @@ public sealed class DiagnosticsEndpointsTests : IDisposable
     }
 
     [Theory]
+    [InlineData(ProviderConnectionLifecycleState.Reconnecting, "yellow", "reconnecting")]
+    [InlineData(ProviderConnectionLifecycleState.Failed, "red", "failed")]
+    public async Task ProviderDashboard_ShowsAFailedFeedRed_EvenWhileItIsRetried(
+        ProviderConnectionLifecycleState state, string trafficLight, string connectionState)
+    {
+        Directory.CreateDirectory(_tempRoot);
+        var configPath = Path.Combine(_tempRoot, "appsettings.json");
+        await File.WriteAllTextAsync(configPath, """{"DataRoot":"."}""");
+        using var registry = new ProviderRegistry();
+        registry.Register(new DiagnosticProvider("alpaca", "Alpaca", new WebSocketConnectionDiagnostics(
+            ProviderName: "alpaca", LifecycleState: state, WebSocketState: WebSocketState.None,
+            IsConnected: false, IsReconnecting: true, ReconnectAttempts: 24, LastConnectedAt: null,
+            LastDisconnectedAt: null, LastHeartbeatReceivedAt: null, LastMessageReceivedAt: null,
+            LastReconnectAttemptAt: null, LastError: null, LastFailureKind: null, ConnectionAge: null, IdleDuration: null)));
+        await using var app = await CreateAppAsync(services =>
+        {
+            services.AddSingleton(registry);
+            services.AddSingleton(new UiConfigStore(configPath));
+        }, app => app.MapProviderExtendedEndpoints(JsonOptions));
+        using var client = app.GetTestClient();
+
+        using var response = await client.GetAsync(UiApiRoutes.ProvidersDashboard);
+
+        using var dashboard = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var summary = dashboard.RootElement.GetProperty("providers").EnumerateArray().Should().ContainSingle().Subject;
+        summary.GetProperty("trafficLight").GetString().Should().Be(trafficLight);
+        summary.GetProperty("connectionState").GetString().Should().Be(connectionState);
+        summary.GetProperty("reconnectAttempts").GetInt32().Should().Be(24);
+    }
+
+    [Theory]
     [InlineData("GET", "/api/health/providers/interactive-brokers/diagnostics")]
     [InlineData("POST", "/api/health/providers/interactive-brokers/test")]
     [InlineData("POST", "/api/diagnostics/providers/interactive-brokers/test")]

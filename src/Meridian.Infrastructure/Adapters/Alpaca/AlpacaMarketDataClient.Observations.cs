@@ -64,6 +64,7 @@ public partial class AlpacaMarketDataClient
         catch (Exception error) when (error is JsonException or FormatException or InvalidOperationException or
             ArgumentException or KeyNotFoundException or OverflowException)
         {
+            RecordParseFailure();
             var safeKind = kind is "t" or "q" or "c" or "x" or "b" or "u" or "d" ? kind : "unknown";
             Log.Warning("Rejected Alpaca {Kind} element ({Reason}). Coverage uncertain", safeKind, error.GetType().Name);
             _tradeCollector.RejectObservation(MarketDataSources.Alpaca, safeKind, symbol);

@@ -162,12 +162,19 @@ public sealed class NYSEDataSource : DataSourceBase, IRealtimeDataSource, IHisto
             config: WebSocketConnectionConfig.Resilient with
             {
                 MaxReconnectAttempts = _options.MaxReconnectAttempts,
+                ReconnectAttemptsBeforeFailed = _options.ReconnectAttemptsBeforeFailed,
                 RetryBaseDelay = TimeSpan.FromSeconds(_options.ReconnectDelaySeconds),
                 MaxRetryDelay = TimeSpan.FromSeconds(60)
             },
-            logger: logger ?? LoggingSetup.ForContext<NYSEDataSource>());
+            logger: logger ?? LoggingSetup.ForContext<NYSEDataSource>())
+        {
+            ExpectsData = () => !_subscriptions.IsEmpty,
+            // The bearer token travels in the handshake and can be revoked before it expires.
+            DiscardRefusedCredentials = _auth.DiscardToken
+        };
 
         _wsManager.ConnectionLost += OnWsConnectionLostAsync;
+        _wsManager.DiagnosticsChanged += OnWsDiagnosticsChanged;
 
         _streamingRateLimits = new ProviderRateLimitTracker(
             logger ?? LoggingSetup.ForContext<NYSEDataSource>());
@@ -238,6 +245,7 @@ public sealed class NYSEDataSource : DataSourceBase, IRealtimeDataSource, IHisto
         await DisconnectAsync().ConfigureAwait(false);
 
         _wsManager.ConnectionLost -= OnWsConnectionLostAsync;
+        _wsManager.DiagnosticsChanged -= OnWsDiagnosticsChanged;
         await _wsManager.DisposeAsync().ConfigureAwait(false);
 
         _trades.OnCompleted();
@@ -538,6 +546,14 @@ public sealed class NYSEDataSource : DataSourceBase, IRealtimeDataSource, IHisto
 
 
 
+    // A reconnect has no end during a long outage, so the source is reported unavailable as soon as
+    // the connection is marked failed rather than when the reconnect returns.
+    private void OnWsDiagnosticsChanged(WebSocketConnectionDiagnostics diagnostics)
+    {
+        if (diagnostics is { LifecycleState: ProviderConnectionLifecycleState.Failed, IsReconnecting: true })
+            Status = DataSourceStatus.Unavailable;
+    }
+
     private async Task OnWsConnectionLostAsync()
     {
         Status = DataSourceStatus.Disconnected;
@@ -560,7 +576,9 @@ public sealed class NYSEDataSource : DataSourceBase, IRealtimeDataSource, IHisto
 
         if (success)
         {
-            Status = DataSourceStatus.Connected;
+            // Lost again already: the handler of that loss owns the status now.
+            if (_wsManager.IsConnected)
+                Status = DataSourceStatus.Connected;
             MigrationDiagnostics.IncReconnectSuccess(Id);
             return;
         }
@@ -568,8 +586,8 @@ public sealed class NYSEDataSource : DataSourceBase, IRealtimeDataSource, IHisto
         Status = DataSourceStatus.Unavailable;
         MigrationDiagnostics.IncReconnectFailure(Id);
         Log.Error(
-            "NYSE failed to complete its connection transaction after {Max} attempts",
-            _options.MaxReconnectAttempts);
+            "NYSE stopped reconnecting after {Attempts} attempts",
+            _wsManager.GetDiagnosticsSnapshot().ReconnectAttempts);
     }
 
     /// <summary>
@@ -615,6 +633,7 @@ public sealed class NYSEDataSource : DataSourceBase, IRealtimeDataSource, IHisto
         }
         catch (Exception ex)
         {
+            _wsManager.RecordParseFailure();
             Log.Warning(ex, "Failed to process NYSE WebSocket message ({Length} characters)", message.Length);
         }
     }

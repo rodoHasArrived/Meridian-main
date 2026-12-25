@@ -64,6 +64,8 @@ public sealed record ProviderStreamDiagnostics(
 /// <remarks>
 /// The retained <see cref="WebSocketState"/> field is <see cref="WebSocketState.None"/> for
 /// polling, raw-socket, simulated, and default contract diagnostics.
+/// <para><see cref="ProviderConnectionLifecycleState.Failed"/> with <c>IsReconnecting</c> true means
+/// the feed has been down for the configured number of attempts and is still being retried.</para>
 /// </remarks>
 public sealed record WebSocketConnectionDiagnostics(
     string ProviderName,
@@ -85,4 +87,6 @@ public sealed record WebSocketConnectionDiagnostics(
     int FailedSubscriptions = 0,
     int RecoveringSubscriptions = 0,
     DateTimeOffset? LastSubscriptionMessageAt = null,
-    IReadOnlyList<ProviderStreamDiagnostics>? Streams = null);
+    IReadOnlyList<ProviderStreamDiagnostics>? Streams = null,
+    long ParseFailures = 0,
+    long OversizedMessages = 0);

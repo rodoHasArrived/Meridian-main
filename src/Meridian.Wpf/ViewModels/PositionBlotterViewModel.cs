@@ -15,7 +15,7 @@ namespace Meridian.Wpf.ViewModels;
 /// Displays live execution positions grouped by underlying symbol, with
 /// inline filtering, multi-row selection, and a status bar summarising market times.
 /// </summary>
-public sealed class PositionBlotterViewModel : BindableBase, IDisposable
+public sealed partial class PositionBlotterViewModel : BindableBase, IDisposable
 {
     private const int MaxSelectionPreviewRows = 6;
 
@@ -90,13 +90,8 @@ public sealed class PositionBlotterViewModel : BindableBase, IDisposable
         {
             if (SetProperty(ref _isAllSelected, value))
             {
-                foreach (var g in Groups)
-                {
-                    g.IsSelected = value;
-                }
-
-                UpdateSelectionSummary();
-                NotifyCommandsChanged();
+                SetSelection(Groups.SelectMany(group => group.Entries), value);
+                AnnounceSelection();
             }
         }
     }
@@ -323,44 +318,22 @@ public sealed class PositionBlotterViewModel : BindableBase, IDisposable
         {
             Interval = TimeSpan.FromSeconds(5)
         };
-        _refreshTimer.Tick += (_, _) =>
-        {
-            if (_isDisposed)
-            {
-                return;
-            }
-
-            CancellationToken ct;
-            try
-            {
-                ct = _cts.Token;
-            }
-            catch (ObjectDisposedException)
-            {
-                return;
-            }
-
-            _ = RefreshAsync(ct).ContinueWith(
-                t => { /* exceptions are already handled inside RefreshAsync */ },
-                TaskContinuationOptions.OnlyOnFaulted);
-        };
+        _refreshTimer.Tick += OnRefreshTimerTick;
     }
 
     // ── Lifecycle ─────────────────────────────────────────────────────────────
-
-    public async Task InitializeAsync(CancellationToken ct = default)
-    {
-        await RefreshAsync(ct);
-        _refreshTimer.Start();
-    }
 
     internal void LoadEntriesForTests(IEnumerable<BlotterEntry> entries, string snapshotSource = "test fixture")
     {
         ArgumentNullException.ThrowIfNull(entries);
 
-        UnsubscribeEntrySelectionChanged();
-        _allEntries.Clear();
-        _allEntries.AddRange(entries);
+        HasStaleRows = false;
+        MergeEntries([]);
+        foreach (var entry in entries)
+        {
+            entry.PropertyChanged += OnEntryPropertyChanged;
+            _allEntries.Add(entry);
+        }
 
         _lastSnapshotSource = snapshotSource;
         _lastSnapshotStatus = _allEntries.Count == 0
@@ -385,7 +358,7 @@ public sealed class PositionBlotterViewModel : BindableBase, IDisposable
         }
 
         _isDisposed = true;
-        _refreshTimer.Stop();
+        Deactivate();
 
         try
         {
@@ -397,43 +370,6 @@ public sealed class PositionBlotterViewModel : BindableBase, IDisposable
         }
 
         _cts.Dispose();
-    }
-
-    // ── Data loading ──────────────────────────────────────────────────────────
-
-    private async Task RefreshAsync(CancellationToken ct = default)
-    {
-        StatusText = "Loading positions…";
-
-        var response = await _apiClient.GetWithResponseAsync<ExecutionBlotterSnapshotResponse>(
-            UiApiRoutes.ExecutionBlotterPositions,
-            ct);
-
-        UnsubscribeEntrySelectionChanged();
-        _allEntries.Clear();
-
-        if (response.Success && response.Data is not null)
-        {
-            _lastSnapshotStatus = response.Data.StatusMessage;
-            _lastSnapshotSource = response.Data.Source;
-
-            foreach (var pos in response.Data.Positions)
-            {
-                _allEntries.Add(MapToEntry(pos));
-            }
-        }
-        else
-        {
-            _lastSnapshotSource = "execution service";
-            _lastSnapshotStatus = response.IsConnectionError
-                ? "Unable to reach the execution service."
-                : string.IsNullOrWhiteSpace(response.ErrorMessage)
-                    ? "Unable to load positions."
-                    : response.ErrorMessage;
-        }
-
-        ApplyFilters();
-        TradeTimeText = DateTime.Now.ToString("HH:mm:ss");
     }
 
     // ── Filtering ─────────────────────────────────────────────────────────────
@@ -495,27 +431,14 @@ public sealed class PositionBlotterViewModel : BindableBase, IDisposable
                 e.TradeId.Contains(q, StringComparison.OrdinalIgnoreCase));
         }
 
-        // Rebuild grouped observable
-        UnsubscribeEntrySelectionChanged();
-        Groups.Clear();
-        var byGroup = filtered.GroupBy(e => e.Group, StringComparer.OrdinalIgnoreCase);
-        foreach (var g in byGroup.OrderBy(g => g.Key))
-        {
-            var group = new BlotterGroup { Name = g.Key };
-            foreach (var entry in g.OrderByDescending(e => e.Expiry))
-            {
-                entry.PropertyChanged += OnEntryPropertyChanged;
-                group.Entries.Add(entry);
-            }
-
-            Groups.Add(group);
-        }
+        SyncGroups(filtered.ToList());
 
         RowCount = Groups.Sum(g => g.Entries.Count);
         GroupCount = Groups.Count;
         UpdateFilterSummary();
         UpdateStatusBar();
         UpdateSelectionSummary();
+        NotifyCommandsChanged();
     }
 
     private void RemoveFilterChip(BlotterFilterChip? chip)
@@ -572,10 +495,10 @@ public sealed class PositionBlotterViewModel : BindableBase, IDisposable
         Groups.Any(g => g.Entries.Any(e => e.IsSelected));
 
     private bool HasClosableEntries() =>
-        Groups.Any(g => g.Entries.Any(e => e.IsSelected && e.SupportsClose));
+        !HasStaleRows && Groups.Any(g => g.Entries.Any(e => e.IsSelected && e.SupportsClose));
 
     private bool HasUpsizeableEntries() =>
-        Groups.Any(g => g.Entries.Any(e => e.IsSelected && e.SupportsUpsize));
+        !HasStaleRows && Groups.Any(g => g.Entries.Any(e => e.IsSelected && e.SupportsUpsize));
 
     private void NotifyCommandsChanged()
     {
@@ -613,6 +536,7 @@ public sealed class PositionBlotterViewModel : BindableBase, IDisposable
                 ? "No positions are loaded yet. Start a paper or live run, or import positions to unlock the blotter."
                 : _lastSnapshotStatus,
             0 => "No positions match the current filters. Clear or relax the filter set to restore the blotter.",
+            _ when HasStaleRows => $"{_lastSnapshotStatus} Showing the positions last read at {TradeTimeText}.",
             _ => $"{RowCount} row{(RowCount == 1 ? string.Empty : "s")} across {GroupCount} group{(GroupCount == 1 ? string.Empty : "s")} displayed from {_lastSnapshotSource}."
         };
 
@@ -720,6 +644,7 @@ public sealed class PositionBlotterViewModel : BindableBase, IDisposable
         SelectionActionStateText = selectedEntries.Count switch
         {
             0 => "Increase Selected Size and Flatten Selected Positions unlock only after you choose supported rows.",
+            _ when HasStaleRows => "Batch actions are disabled until the positions can be read again.",
             _ when closableCount == 0 && upsizeableCount == 0 => "The current selection is review-only. Choose supported execution rows to unlock batch actions.",
             _ => $"Flatten available on {closableCount} row{(closableCount == 1 ? string.Empty : "s")} • increase size available on {upsizeableCount} row{(upsizeableCount == 1 ? string.Empty : "s")}."
         };
@@ -734,24 +659,22 @@ public sealed class PositionBlotterViewModel : BindableBase, IDisposable
 
     private void RefreshSelectedPositionPreviews(IReadOnlyList<BlotterEntry> selectedEntries)
     {
-        SelectedPositionPreviews.Clear();
-
-        foreach (var entry in selectedEntries.Take(MaxSelectionPreviewRows))
-        {
-            SelectedPositionPreviews.Add(new BlotterSelectionPreview(
+        var previews = selectedEntries
+            .Take(MaxSelectionPreviewRows)
+            .Select(entry => new BlotterSelectionPreview(
                 entry.Group,
                 entry.ProductDescription,
                 entry.QuantityText,
                 entry.UnrealisedPnlText,
                 entry.PnlBrush,
                 ResolveEligibilityLabel(entry),
-                ResolveEligibilityTone(entry)));
-        }
+                ResolveEligibilityTone(entry)))
+            .ToList();
 
         var remainingCount = selectedEntries.Count - MaxSelectionPreviewRows;
         if (remainingCount > 0)
         {
-            SelectedPositionPreviews.Add(new BlotterSelectionPreview(
+            previews.Add(new BlotterSelectionPreview(
                 $"+{remainingCount} more",
                 "Additional selected positions",
                 string.Empty,
@@ -759,6 +682,18 @@ public sealed class PositionBlotterViewModel : BindableBase, IDisposable
                 SelectionNeutralBrush,
                 "Open rows to review",
                 WorkspaceTone.Neutral));
+        }
+
+        // The previews compare by value, so an unchanged selection leaves the rail alone.
+        if (previews.SequenceEqual(SelectedPositionPreviews))
+        {
+            return;
+        }
+
+        SelectedPositionPreviews.Clear();
+        foreach (var preview in previews)
+        {
+            SelectedPositionPreviews.Add(preview);
         }
 
         RaisePropertyChanged(nameof(HasSelectedPositionPreviews));
@@ -838,10 +773,11 @@ public sealed class PositionBlotterViewModel : BindableBase, IDisposable
 
     // ── Mapping ───────────────────────────────────────────────────────────────
 
-    internal static BlotterEntry MapToEntry(ExecutionPositionDetailResponse pos)
+    internal static BlotterEntry MapToEntry(ExecutionPositionDetailResponse pos, string rowKey = "")
     {
         return new BlotterEntry
         {
+            RowKey = rowKey,
             PositionKey = pos.PositionKey,
             Group = pos.UnderlyingSymbol,
             ProductDescription = pos.ProductDescription,
@@ -887,9 +823,12 @@ public sealed class PositionBlotterViewModel : BindableBase, IDisposable
             _ => $"{lowerAction}d"
         };
 
+        // Copied before the first request: a refresh during the batch updates the rows in place, and
+        // each request must carry the key of the position the operator confirmed.
         var selectedEntries = Groups
             .SelectMany(group => group.Entries)
             .Where(entry => entry.IsSelected && canExecute(entry))
+            .Select(entry => (entry.PositionKey, entry.ProductDescription))
             .ToArray();
 
         if (selectedEntries.Length == 0)
@@ -940,6 +879,7 @@ public sealed class PositionBlotterViewModel : BindableBase, IDisposable
             }
         }
 
+        ClearSelection();
         await RefreshAsync(_cts.Token);
 
         StatusText = ComposeActionStatus(actionLabel, lowerAction, successes, pendingApprovals, failures);
@@ -986,7 +926,7 @@ public sealed class PositionBlotterViewModel : BindableBase, IDisposable
 
     private void OnEntryPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(BlotterEntry.IsSelected))
+        if (e.PropertyName == nameof(BlotterEntry.IsSelected) && !_isChangingManyRows)
         {
             if (sender is BlotterEntry entry)
             {
@@ -996,17 +936,6 @@ public sealed class PositionBlotterViewModel : BindableBase, IDisposable
 
             UpdateSelectionSummary();
             NotifyCommandsChanged();
-        }
-    }
-
-    private void UnsubscribeEntrySelectionChanged()
-    {
-        foreach (var group in Groups)
-        {
-            foreach (var entry in group.Entries)
-            {
-                entry.PropertyChanged -= OnEntryPropertyChanged;
-            }
         }
     }
 

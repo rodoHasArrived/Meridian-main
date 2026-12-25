@@ -20,21 +20,56 @@ public sealed class BlotterEntry : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
 
     private bool _isSelected;
+    private string _group = string.Empty;
+    private string _productDescription = string.Empty;
+    private string _tradeId = string.Empty;
+    private decimal _unitPrice;
+    private decimal? _marketValue;
+    private decimal _quantity;
+    private string _side = string.Empty;
+    private string _status = string.Empty;
+    private DateOnly? _expiry;
+    private decimal _unrealisedPnl;
+
+    /// <summary>
+    /// Identifies this position from one poll to the next. Unlike <see cref="PositionKey"/>, it does
+    /// not change when the broker is read again.
+    /// </summary>
+    public string RowKey { get; init; } = string.Empty;
 
     /// <summary>Underlying asset group (e.g., "AAPL", "SPY").</summary>
-    public string Group { get; set; } = string.Empty;
+    public string Group
+    {
+        get => _group;
+        set => SetValue(ref _group, value);
+    }
 
     /// <summary>Human-readable product description (e.g., "AAPL 150 Call 17Sep25").</summary>
-    public string ProductDescription { get; set; } = string.Empty;
+    public string ProductDescription
+    {
+        get => _productDescription;
+        set => SetValue(ref _productDescription, value);
+    }
 
     /// <summary>Unique trade/order identifier.</summary>
-    public string TradeId { get; set; } = string.Empty;
+    public string TradeId
+    {
+        get => _tradeId;
+        set => SetValue(ref _tradeId, value);
+    }
 
-    /// <summary>Stable key used for broker-aware position actions.</summary>
+    /// <summary>
+    /// Key sent with broker-aware position actions. For a brokerage book it names one observation of
+    /// the position, so every refresh must replace it. The row does not display it.
+    /// </summary>
     public string PositionKey { get; set; } = string.Empty;
 
     /// <summary>Average cost per unit of the position, as reported by the execution source.</summary>
-    public decimal UnitPrice { get; set; }
+    public decimal UnitPrice
+    {
+        get => _unitPrice;
+        set => SetValue(ref _unitPrice, value, nameof(UnitPriceText));
+    }
 
     /// <summary>Formatted average cost for display.</summary>
     public string UnitPriceText => UnitPrice > 0 ? UnitPrice.ToString("N4") : "—";
@@ -43,25 +78,45 @@ public sealed class BlotterEntry : INotifyPropertyChanged
     /// Market value reported by the execution source, or null when it supplied none. The row shows
     /// this value so it can be reconciled with the account's exposure totals.
     /// </summary>
-    public decimal? MarketValue { get; set; }
+    public decimal? MarketValue
+    {
+        get => _marketValue;
+        set => SetValue(ref _marketValue, value, nameof(MarketValueText));
+    }
 
     /// <summary>Formatted market value; a dash when the source supplied no value.</summary>
     public string MarketValueText => MarketValue is { } value ? value.ToString("#,0.00;-#,0.00;0.00") : "—";
 
     /// <summary>Signed quantity (positive = long, negative = short).</summary>
-    public decimal Quantity { get; set; }
+    public decimal Quantity
+    {
+        get => _quantity;
+        set => SetValue(ref _quantity, value, nameof(QuantityText));
+    }
 
     /// <summary>Formatted quantity for display.</summary>
     public string QuantityText => Quantity.ToString("+#,0.####;-#,0.####;0");
 
     /// <summary>Side of the trade ("Buy" or "Sell").</summary>
-    public string Side { get; set; } = string.Empty;
+    public string Side
+    {
+        get => _side;
+        set => SetValue(ref _side, value);
+    }
 
     /// <summary>Current order/position status.</summary>
-    public string Status { get; set; } = string.Empty;
+    public string Status
+    {
+        get => _status;
+        set => SetValue(ref _status, value);
+    }
 
     /// <summary>Expiry date for options positions.</summary>
-    public DateOnly? Expiry { get; set; }
+    public DateOnly? Expiry
+    {
+        get => _expiry;
+        set => SetValue(ref _expiry, value, nameof(ExpiryText));
+    }
 
     /// <summary>Asset class reported by the execution source.</summary>
     public string AssetClass { get; set; } = "equity";
@@ -82,7 +137,19 @@ public sealed class BlotterEntry : INotifyPropertyChanged
     public TimeOnly? MarketTime { get; set; }
 
     /// <summary>Unrealised P&amp;L for this position.</summary>
-    public decimal UnrealisedPnl { get; set; }
+    public decimal UnrealisedPnl
+    {
+        get => _unrealisedPnl;
+        set
+        {
+            var previousBrush = PnlBrush;
+            if (SetValue(ref _unrealisedPnl, value, nameof(UnrealisedPnlText))
+                && !ReferenceEquals(previousBrush, PnlBrush))
+            {
+                Raise(nameof(PnlBrush));
+            }
+        }
+    }
 
     /// <summary>Formatted unrealised P&amp;L for display.</summary>
     public string UnrealisedPnlText => UnrealisedPnl.ToString("+#,0.00;-#,0.00;0.00");
@@ -94,14 +161,58 @@ public sealed class BlotterEntry : INotifyPropertyChanged
     public bool IsSelected
     {
         get => _isSelected;
-        set
-        {
-            if (_isSelected == value)
-                return;
-            _isSelected = value;
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsSelected)));
-        }
+        set => SetValue(ref _isSelected, value);
     }
+
+    /// <summary>
+    /// Copies a newer snapshot of the same position into this row, and raises a notification only
+    /// for the displayed values that changed. The selection stays as the operator left it.
+    /// </summary>
+    public void UpdateFrom(BlotterEntry snapshot)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+
+        Group = snapshot.Group;
+        ProductDescription = snapshot.ProductDescription;
+        TradeId = snapshot.TradeId;
+        PositionKey = snapshot.PositionKey;
+        UnitPrice = snapshot.UnitPrice;
+        MarketValue = snapshot.MarketValue;
+        Quantity = snapshot.Quantity;
+        Side = snapshot.Side;
+        Status = snapshot.Status;
+        Expiry = snapshot.Expiry;
+        AssetClass = snapshot.AssetClass;
+        Metadata = snapshot.Metadata;
+        SupportsClose = snapshot.SupportsClose;
+        SupportsUpsize = snapshot.SupportsUpsize;
+        MarketTime = snapshot.MarketTime;
+        UnrealisedPnl = snapshot.UnrealisedPnl;
+    }
+
+    private bool SetValue<T>(
+        ref T field,
+        T value,
+        string? displayProperty = null,
+        [CallerMemberName] string? propertyName = null)
+    {
+        if (EqualityComparer<T>.Default.Equals(field, value))
+        {
+            return false;
+        }
+
+        field = value;
+        Raise(propertyName);
+        if (displayProperty is not null)
+        {
+            Raise(displayProperty);
+        }
+
+        return true;
+    }
+
+    private void Raise(string? propertyName) =>
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
 }
 
 /// <summary>
@@ -118,9 +229,25 @@ public sealed class BlotterGroup : INotifyPropertyChanged
 
     private bool _isExpanded = true;
     private bool _isSelected;
+    private string _name = string.Empty;
+
+    // The totals the header last announced, so an unchanged total raises nothing.
+    private int _announcedCount;
+    private decimal _announcedNetQuantity;
+    private decimal _announcedTotalPnl;
 
     /// <summary>Group name (underlying symbol).</summary>
-    public string Name { get; set; } = string.Empty;
+    public string Name
+    {
+        get => _name;
+        set
+        {
+            if (_name == value)
+                return;
+            _name = value;
+            Raise(nameof(Name));
+        }
+    }
 
     /// <summary>Number of positions in this group.</summary>
     public int Count => Entries.Count;
@@ -189,6 +316,42 @@ public sealed class BlotterGroup : INotifyPropertyChanged
         _isSelected = shouldBeSelected;
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsSelected)));
     }
+
+    /// <summary>
+    /// Announces the header totals that differ from the last ones announced. Call it after
+    /// <see cref="Entries"/> or the values of its rows change.
+    /// </summary>
+    public void RefreshTotalsFromEntries()
+    {
+        if (_announcedCount != Count)
+        {
+            _announcedCount = Count;
+            Raise(nameof(Count));
+        }
+
+        var netQuantity = NetQuantity;
+        if (_announcedNetQuantity != netQuantity)
+        {
+            _announcedNetQuantity = netQuantity;
+            Raise(nameof(NetQuantity));
+        }
+
+        var totalPnl = TotalPnl;
+        if (_announcedTotalPnl != totalPnl)
+        {
+            var signChanged = _announcedTotalPnl >= 0 != totalPnl >= 0;
+            _announcedTotalPnl = totalPnl;
+            Raise(nameof(TotalPnl));
+            Raise(nameof(TotalPnlText));
+            if (signChanged)
+            {
+                Raise(nameof(TotalPnlBrush));
+            }
+        }
+    }
+
+    private void Raise(string propertyName) =>
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
 }
 
 /// <summary>

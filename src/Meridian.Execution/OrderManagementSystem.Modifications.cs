@@ -46,6 +46,9 @@ public sealed partial class OrderManagementSystem
                 ErrorMessage = "The order is terminal or an earlier amendment requires broker reconciliation."
             };
 
+        // The order is listed before its dispatch flush, and every outcome below names it in the audit trail.
+        await EnsureJournalDurableAsync(state.JournalAttemptId, ct).ConfigureAwait(false);
+
         // Malformed terms must be refused before a pending amendment is created and persisted:
         // a retained zero quantity would poison the recovery store and every later restart.
         if (DescribeInvalidModification(state, modification) is { } invalid)

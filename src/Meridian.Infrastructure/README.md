@@ -456,7 +456,9 @@ before confirming replay or live subscription changes; rejected or timed-out cha
 readiness. Transient provider control errors remain retryable instead of becoming credential failures.
 Acknowledgments allow Alpaca's automatic correction and cancel/error channels only for requested
 trade symbols. Invalid syntax, symbol-limit, and unsupported-channel errors remain non-retryable
-configuration failures, so reconnect attempts cannot exhaust their budgets on a permanent request.
+configuration failures, so a permanent rejection stops the reconnect. Other failures are retried at the
+capped delay until the feed is back; see
+[Streaming Lifecycle Diagnostics](../../docs/architecture/provider-management.md#streaming-lifecycle-diagnostics).
 Alpaca reconciles subscriptions against the current transport,
 sends explicit unsubscribe frames after the last local reference is removed, and replays only
 remaining subscriptions. WebSocket application messages, heartbeats, and close frames share a

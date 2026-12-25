@@ -12,7 +12,7 @@ public sealed partial class OrderManagementSystem
         OrderRequest request, Guid attemptId, OrderSubmissionAuthorityRecord authority, CancellationToken ct)
     {
         var id = request.ClientOrderId!;
-        var retained = await ClaimPaperIntentAsync(request, attemptId, authority, ct).ConfigureAwait(false);
+        var retained = await ClaimPaperIntentAsync(request, attemptId, authority, deferFlush: false, ct).ConfigureAwait(false);
         if (retained is null)
             return null;
 
@@ -68,10 +68,10 @@ public sealed partial class OrderManagementSystem
     }
 
     private Task<IReadOnlyList<ExecutionJournalEntry>?> ClaimPaperIntentAsync(
-        OrderRequest request, Guid attemptId, OrderSubmissionAuthorityRecord? authority, CancellationToken ct) =>
+        OrderRequest request, Guid attemptId, OrderSubmissionAuthorityRecord? authority, bool deferFlush, CancellationToken ct) =>
         _journal!.ClaimPaperSubmissionAsync(new ExecutionJournalEntry(1, $"intent:{attemptId:N}", JournalScope,
             request.FundAccountId, request.ClientOrderId!, "Intent", DateTimeOffset.UtcNow,
-            Request: request, AttemptId: attemptId, Authority: authority), ct);
+            Request: request, AttemptId: attemptId, Authority: authority), deferFlush, ct);
 
     private static string TicketTerms(OrderRequest request)
     {
@@ -108,7 +108,8 @@ public sealed partial class OrderManagementSystem
         string kind,
         Guid? attemptId,
         CancellationToken ct,
-        OrderSubmissionAuthorityRecord? authority = null)
+        OrderSubmissionAuthorityRecord? authority = null,
+        bool deferFlush = false)
     {
         if (_journal is null)
             return;
@@ -116,10 +117,11 @@ public sealed partial class OrderManagementSystem
         var hash = Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(request, ExecutionJsonContext.Default.OrderRequest));
         var reportingAssetClass = kind == "Dispatch" && _instrumentCoverage is not null
             && await _instrumentCoverage.IsUsdEquityAsync(request, ct).ConfigureAwait(false) ? ExecutionReportingAssetClasses.UsdUsEquity : null;
-        await _journal.AppendAsync(new ExecutionJournalEntry(1, JournalEventId($"{kind}:{id}:{hash}", attemptId), JournalScope,
+        var entry = new ExecutionJournalEntry(1, JournalEventId($"{kind}:{id}:{hash}", attemptId), JournalScope,
             request.FundAccountId, id, kind, DateTimeOffset.UtcNow, Request: request,
             Reference: kind == "Dispatch" ? _marketReferences?.GetReference(request.Symbol, request.Side) : null,
-            ReportingAssetClass: reportingAssetClass, AttemptId: attemptId, Authority: authority), ct).ConfigureAwait(false);
+            ReportingAssetClass: reportingAssetClass, AttemptId: attemptId, Authority: authority);
+        await (deferFlush ? _journal.AppendDeferredAsync(entry, ct) : _journal.AppendAsync(entry, ct)).ConfigureAwait(false);
     }
 
     // A false result identifies an exact replay already retained for an earlier local attempt.

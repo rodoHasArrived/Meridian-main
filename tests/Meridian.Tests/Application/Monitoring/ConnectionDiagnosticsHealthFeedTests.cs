@@ -67,6 +67,25 @@ public sealed class ConnectionDiagnosticsHealthFeedTests
     }
 
     [Fact]
+    public void TheMetricsScrape_ReadsTheCollectorsClients_UntilItStops()
+    {
+        var client = new DiagnosticsClient(ProviderConnectionLifecycleState.Reconnecting);
+        var configPath = Path.Combine(Path.GetTempPath(), $"feed-{Guid.NewGuid():N}.json");
+        var id = $"feedtest-{Guid.NewGuid():N}";
+
+        using (new Meridian.Application.Composition.Startup.StreamingProviderActivation(
+            configPath, new Dictionary<string, IMarketDataClient> { [id] = client }, [], null, null))
+        {
+            Meridian.Application.Composition.Startup.StreamingProviderActivation.ReadFeeds()
+                .Should().ContainSingle(feed => feed.ProviderId == id)
+                .Which.Diagnostics.LifecycleState.Should().Be(ProviderConnectionLifecycleState.Reconnecting);
+        }
+
+        Meridian.Application.Composition.Startup.StreamingProviderActivation.ReadFeeds()
+            .Should().NotContain(feed => feed.ProviderId == id);
+    }
+
+    [Fact]
     public void DisposingTheFeed_StopsFollowingTheClient()
     {
         using var monitor = new ConnectionHealthMonitor();

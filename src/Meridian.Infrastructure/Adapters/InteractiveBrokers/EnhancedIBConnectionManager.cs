@@ -29,8 +29,10 @@ public sealed partial class EnhancedIBConnectionManager : IIBBrokerageClient, II
         int port = 7497,
         int clientId = 1,
         bool enableAutoReconnect = true,
-        bool enableHeartbeat = true)
+        bool enableHeartbeat = true,
+        int maxReconnectAttempts = Resilience.ProviderConnectionSupervisor.UnlimitedReconnectAttempts)
     {
+        _ = maxReconnectAttempts; // The simulation keeps no connection.
         _router = router;
         Host = host;
         Port = port;

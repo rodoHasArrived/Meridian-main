@@ -260,7 +260,12 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
   is reached through a symbolic link below it is refused. The configured root itself may be a link.
   File read failures return `Success=false` with relative source paths in `FileFailures`;
   `IsPartial` identifies recovered records/bars that are incomplete. Caller cancellation propagates
-  during the only or final source file as well as between files.
+  during the only or final source file as well as between files. `Skip` and `Limit` count matching
+  records over all files. `HasMore` is false only when no records follow the page: a page that becomes
+  full at the end of a file reports true without opening the files after it, so the next page can be
+  empty. Files are read in order of path. When one fails partway, the records before that point are
+  returned and counted, with `Success=false`. Without a `Limit` every record is returned, so the HTTP
+  endpoint always sets one.
 - `Monitoring/BadTickFilter.cs`, `Monitoring/TickSizeValidator.cs`,
   `Monitoring/TimestampMonotonicityChecker.cs`, `Monitoring/ValidationMetrics.cs`,
   `Monitoring/ClockSkewEstimator.cs`, `Monitoring/SpreadMonitor.cs`,

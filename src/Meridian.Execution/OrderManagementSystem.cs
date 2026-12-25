@@ -244,6 +244,9 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
         var correlationId = prepared.CorrelationId;
         var runId = prepared.RunId;
         var sessionId = BindNativePaperSessions ? null : prepared.SessionId;
+        // Whatever this attempt still has waiting in the journal is on disk before the caller hears back.
+        await using var journalAttempt = new JournalAttempt(this, orderId, journalAttemptId);
+        var deferIntent = CanDeferIntent(prepared);
         var usePaperClaim = journalAttemptId.HasValue && _gateway is PaperTradingGateway;
         var claimedTicket = usePaperClaim && prepared.Authority.Origin == OrderCommandOrigin.OperatorTicket;
         if (claimedTicket && await ClaimPaperTicketAsync(safeRequest, journalAttemptId!.Value,
@@ -272,12 +275,12 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
 
         if (usePaperClaim && !claimedTicket)
         {
-            if (await ClaimPaperIntentAsync(safeRequest, journalAttemptId!.Value, RetainedAuthority(prepared), ct).ConfigureAwait(false) is not null)
+            if (await ClaimPaperIntentAsync(safeRequest, journalAttemptId!.Value, RetainedAuthority(prepared), deferIntent, ct).ConfigureAwait(false) is not null)
                 return await RejectDuplicateClientOrderIdAsync(orderId, safeRequest, actor, brokerName, runId,
                     correlationId, ct, journalAttemptId).ConfigureAwait(false);
         }
         else if (!claimedTicket)
-            await RecordJournalIntentAsync(safeRequest, "Intent", journalAttemptId, ct, RetainedAuthority(prepared)).ConfigureAwait(false);
+            await RecordJournalIntentAsync(safeRequest, "Intent", journalAttemptId, ct, RetainedAuthority(prepared), deferIntent).ConfigureAwait(false);
         var admission = await _admissionPolicy.EvaluatePreflightAsync(prepared, ct,
             allowPermissionEscalation: _escalationQueue is not null).ConfigureAwait(false);
         if (admission.Refusal is { } refusal)
@@ -345,7 +348,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                 using var stagedAuthority = RetainedAuthority(prepared) is { } authorityToStage && _escalationQueue is not null
                     ? _escalationQueue.StageAuthority(orderId, authorityToStage)
                     : null;
-                var riskResult = await _riskValidator.ValidateResolvedOrderAsync(resolvedOrder, ct).ConfigureAwait(false);
+                var riskResult = await ValidateRiskAsync(_riskValidator, resolvedOrder, journalAttemptId, ct).ConfigureAwait(false);
                 riskDecision = riskResult;
                 if (!riskResult.IsApproved)
                 {
@@ -401,6 +404,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                 if (riskResult.Warnings.Count > 0)
                 {
                     riskWarnings = riskWarnings is null ? riskResult.Warnings : [.. riskWarnings, .. riskResult.Warnings];
+                    await EnsureJournalDurableAsync(journalAttemptId, ct).ConfigureAwait(false);
                     await RecordRiskWarningsAsync(
                         orderId,
                         safeRequest,
@@ -440,6 +444,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                     }
                     else if (authorityRefusal is { Reason: { } reason } && !queue.CarriesPermissionApproval(safeRequest))
                     {
+                        await EnsureJournalDurableAsync(journalAttemptId, ct).ConfigureAwait(false);
                         using var staged = queue.StageAuthority(orderId, prepared.Authority.ToRecord());
                         var parked = queue.ParkPermissionException(safeRequest, reason, prepared.Authority.Actor, runId, correlationId, scope);
                         SettleRiskReservations(riskDecision, commit: false, orderId);
@@ -582,7 +587,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                 }
             }
 
-            await RecordJournalIntentAsync(safeRequest, "OpeningCheckpoint", journalAttemptId, ct, RetainedAuthority(prepared)).ConfigureAwait(false);
+            await RecordJournalIntentAsync(safeRequest, "OpeningCheckpoint", journalAttemptId, ct, RetainedAuthority(prepared), deferFlush: true).ConfigureAwait(false);
             if (!TryRegisterOrder(orderId, orderState, out var incarnation))
             {
                 // Lost a race with a concurrent submission that claimed the same client order id
@@ -613,6 +618,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                     var boundOrder = _orders.TryBindPaperSession(orderId, incarnation, sessionId);
                     if (boundOrder is null)
                     {
+                        await EnsureJournalDurableAsync(journalAttemptId, CancellationToken.None).ConfigureAwait(false);
                         await RecordSessionOrderUpdateAsync(sessionId, orderState with { Status = OrderStatus.Rejected },
                             CancellationToken.None).ConfigureAwait(false);
                         throw new InvalidOperationException("The tracked order changed before its paper session could be bound.");
@@ -670,7 +676,11 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
             // Retain the identity before the network boundary. A lost acknowledgement or
             // process exit must never make an already accepted client id available again.
             if (_gateway is IBrokerageGateway || _recoveryJournal.HasStore)
+            {
+                await EnsureJournalDurableAsync(journalAttemptId, ct).ConfigureAwait(false);
                 RetainBrokerageDispatch(orderState);
+            }
+            // Flushes this attempt's intent and opening checkpoint with it; if that fails, nothing is routed.
             await RecordJournalIntentAsync(safeRequest, "Dispatch", journalAttemptId, ct, RetainedAuthority(prepared)).ConfigureAwait(false);
             var recoveryVersion = _recoveryJournal.CaptureVersion(orderId);
             if (await _admissionPolicy.EvaluateDispatchMarketChecksAsync(safeRequest, ct).ConfigureAwait(false) is { } marketRefusal)
@@ -928,6 +938,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                 (_, current) => outcomeUncertain
                     ? current
                     : current with { Status = OrderStatus.Rejected, LastUpdatedAt = DateTimeOffset.UtcNow });
+            await CompleteJournalAttemptAsync(orderId, journalAttemptId).ConfigureAwait(false);
             if (!outcomeUncertain && ex is BrokerageRequestNotSentException)
             {
                 await RecordJournalOperationAsync(rejectedState, "Rejected", CancellationToken.None, detail: ex.Message).ConfigureAwait(false);
@@ -1430,6 +1441,8 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
             TrimRetainedOrdersIfNeeded();
         }
 
+        if (_sessionPersistence is not null && !string.IsNullOrWhiteSpace(sessionId))
+            await EnsureJournalDurableAsync(journalAttemptId, ct).ConfigureAwait(false);
         await RecordSessionOrderUpdateAsync(sessionId, rejectedState, ct).ConfigureAwait(false);
         await RecordOrderRejectionAsync(
             orderId,

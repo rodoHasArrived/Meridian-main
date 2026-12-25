@@ -356,7 +356,8 @@ public static class ProviderExtendedEndpoints
                     ? "red"
                     : diagnostics is null
                         ? "unknown"
-                        : diagnostics.IsReconnecting
+                        // A failed connection stays red while it is still being retried.
+                        : diagnostics.IsReconnecting && connectionState != "failed"
                             ? "yellow"
                             : diagnostics.IsConnected ? "green" : "red";
 
