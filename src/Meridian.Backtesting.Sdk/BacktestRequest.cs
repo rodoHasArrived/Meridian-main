@@ -53,6 +53,7 @@ public enum BacktestCommissionKind
 /// <param name="SlippageBasisPoints">
 /// Bid-ask slippage applied by the <see cref="BacktestCommissionKind.PerShare"/> and
 /// <see cref="ExecutionModel.BarMidpoint"/> fill models. Expressed in basis points (default: 5 = 0.05%).
+/// Bar-midpoint fills scale it by each bar's range; see <see cref="SlippageVolatilityMultiplier"/>.
 /// </param>
 /// <param name="CommissionKind">Selects how execution commissions are calculated. Defaults to per-share.</param>
 /// <param name="CommissionRate">
@@ -291,6 +292,37 @@ public sealed record BacktestRequest(
     public int? RandomSeed { get; init; }
 
     /// <summary>
+    /// How strongly bar-midpoint fills scale <see cref="SlippageBasisPoints"/> with the bar's range:
+    /// a market execution pays <c>stated x (1 + (high - low) / price x multiplier)</c>. The default,
+    /// <see cref="BacktestDefaults.SlippageVolatilityMultiplier"/> (50), doubles the stated figure on
+    /// a bar with a 2% range. Zero charges exactly the stated basis points. Market-impact and
+    /// order-book fills do not use it. The average charged is reported in
+    /// <see cref="TcaReport.EffectiveSlippage"/> and the bias disclosure. The default is omitted from
+    /// serialized request identity and the realism fingerprint, so existing hashes stay unchanged.
+    /// </summary>
+    [JsonIgnore]
+    public decimal SlippageVolatilityMultiplier
+    {
+        get => _slippageVolatilityMultiplier ?? BacktestDefaults.SlippageVolatilityMultiplier;
+        init => SerializedSlippageVolatilityMultiplier = value;
+    }
+
+    /// <summary>
+    /// Serialized form of <see cref="SlippageVolatilityMultiplier"/>: null for the default.
+    /// Public only so source-generated serializers in other assemblies can read and write it.
+    /// </summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    [JsonPropertyName(nameof(SlippageVolatilityMultiplier))]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? SerializedSlippageVolatilityMultiplier
+    {
+        get => _slippageVolatilityMultiplier;
+        init => _slippageVolatilityMultiplier = value == BacktestDefaults.SlippageVolatilityMultiplier ? null : value;
+    }
+
+    private readonly decimal? _slippageVolatilityMultiplier;
+
+    /// <summary>
     /// Problems with <see cref="WarmupFrom"/>: it must be earlier than <see cref="BacktestRequest.From"/>,
     /// and canonical corporate-action replay does not support it. Empty when the request has none.
     /// </summary>
@@ -359,6 +391,7 @@ public sealed record BacktestRequest(
         CommissionScheduleVersion = CommissionScheduleVersion,
         WarmupFrom = WarmupFrom,
         RandomSeed = RandomSeed,
+        SlippageVolatilityMultiplier = SerializedSlippageVolatilityMultiplier,
         DelistedSymbolsCanonical = DelistedSymbols is { Count: > 0 } delisted
             ? string.Join(",", delisted.Select(static symbol => symbol.Trim().ToUpperInvariant())
                 .Where(static symbol => symbol.Length > 0).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))

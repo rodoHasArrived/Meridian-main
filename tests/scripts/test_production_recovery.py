@@ -54,8 +54,16 @@ class ProductionRecoveryReceiptTests(unittest.TestCase):
             "    if args[args.index('--dbname') + 1] == 'failed_restore':\n"
             "        sys.exit(17)\n"
             "    assert pathlib.Path(args[-1]).read_bytes() == b'controlled-database-state'\n"
+            "elif '--command' in args:\n"
+            "    print('1')\n"
             "else:\n"
-            "    print('1')\n",
+            "    # The fingerprint session: hand out a snapshot, then describe one table.\n"
+            "    for line in sys.stdin:\n"
+            "        if 'pg_export_snapshot' in line:\n"
+            "            print(json.dumps(['snapshot', 'controlled-snapshot']), flush=True)\n"
+            "    print(json.dumps(['server', 'version', '160016']))\n"
+            "    print(json.dumps(['table', 'public.probe', '1', '42']))\n"
+            "    print(json.dumps(['complete', '']))\n",
             encoding="utf-8",
         )
         self.pg_tool.chmod(0o755)
@@ -674,7 +682,8 @@ class ProductionRecoveryReceiptTests(unittest.TestCase):
             release.touch()
             stdout, stderr = process.communicate(timeout=25)
         self.assertEqual(0, process.returncode, stdout + stderr)
-        self.assertEqual(1, len(self.calls.read_text().splitlines()))
+        # One backup is one fingerprint session and one dump; the rejected writer adds neither.
+        self.assertEqual([False, True], ["--file" in call for call in self.postgres_calls()])
         self.assertEqual("passed", json.loads((self.root / "receipt.json").read_bytes())["status"])
 
     def test_operator_completion_can_validate_the_actual_produced_receipt(self):

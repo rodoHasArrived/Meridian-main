@@ -86,6 +86,12 @@ public sealed class ConfigJsonSchemaGenerator
             ["description"] = "Logging levels and sink switches: MinimumLevel (a level, or Default plus Override by source prefix) and JsonFile (bool, adds _logs/meridian-.json). Sinks are configured in code; WriteTo is ignored. MDC_DEBUG and MDC_LOG_LEVEL override the default level."
         };
 
+        properties["Execution"] = new JsonObject
+        {
+            ["type"] = new JsonArray("object", "null"),
+            ["description"] = "Order gateway, paper and live order switches, order management and margin settings the host binds at startup. Brokerage:BrokerFlows:paper:PaperOrderFlowEnabled lets the paper gateway accept simulated orders. Requires restart."
+        };
+
         properties["TenantScopeEnforcement"] = new JsonObject
         {
             ["type"] = new JsonArray("string", "null"),

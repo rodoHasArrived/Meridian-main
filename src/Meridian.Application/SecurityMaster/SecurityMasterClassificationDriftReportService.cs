@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Storage.SecurityMaster;
@@ -44,25 +45,14 @@ public sealed class SecurityMasterClassificationDriftReportService : ISecurityMa
         var unreadable = 0;
         var withoutClassification = 0;
 
-        foreach (var projection in securities)
+        await foreach (var (securityId, events) in ReadStreamsAsync(
+            securities.Where(static projection => projection.Status == SecurityStatusDto.Active)
+                .Select(static projection => projection.SecurityId), ct).ConfigureAwait(false))
         {
-            ct.ThrowIfCancellationRequested();
-            if (projection.Status != SecurityStatusDto.Active)
-                continue;
-
             scanned++;
-            IReadOnlyList<SecurityMasterEventEnvelope> events;
-            try
-            {
-                events = await _eventStore.LoadAsync(projection.SecurityId, ct).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is InvalidOperationException or JsonException)
+            if (events is null)
             {
                 unreadable++;
-                _logger.LogWarning(
-                    ex,
-                    "Classification drift report skipped security {SecurityId}: its event stream could not be read.",
-                    projection.SecurityId);
                 continue;
             }
 
@@ -80,7 +70,7 @@ public sealed class SecurityMasterClassificationDriftReportService : ISecurityMa
                 continue;
             }
 
-            drifted.Add((typeName, stored, current, projection.SecurityId));
+            drifted.Add((typeName, stored, current, securityId));
         }
 
         var entries = drifted
@@ -124,11 +114,66 @@ public sealed class SecurityMasterClassificationDriftReportService : ISecurityMa
     }
 
     /// <summary>
+    /// Each security's retained events in the order given, or <see langword="null"/> when they cannot be
+    /// read. A store that can batch is asked once per group, so only one group's history is held at a time.
+    /// </summary>
+    private async IAsyncEnumerable<(Guid SecurityId, IEnumerable<SecurityMasterEventEnvelope>? Events)> ReadStreamsAsync(
+        IEnumerable<Guid> securityIds, [EnumeratorCancellation] CancellationToken ct)
+    {
+        foreach (var group in securityIds.Chunk(ICurrentSecurityBatchReader.MaxBatchSize))
+        {
+            var streams = await TryReadGroupAsync(group, ct).ConfigureAwait(false);
+            foreach (var securityId in group)
+            {
+                ct.ThrowIfCancellationRequested();
+                yield return (securityId, streams is null
+                    ? await TryReadOneAsync(securityId, ct).ConfigureAwait(false)
+                    : streams[securityId]);
+            }
+        }
+    }
+
+    // One unreadable stream fails its whole group. The group is then read one security at a time, so the
+    // report still names and counts exactly the streams that cannot be read.
+    private async Task<ILookup<Guid, SecurityMasterEventEnvelope>?> TryReadGroupAsync(Guid[] group, CancellationToken ct)
+    {
+        if (_eventStore is not ISecurityEventTailBatchReader reader)
+            return null;
+
+        try
+        {
+            return await reader.LoadTailsAsync(
+                group.Distinct().ToDictionary(static id => id, static _ => (long?)null), ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or JsonException)
+        {
+            _logger.LogDebug(ex, "Classification drift report is reading {SecurityCount} event streams one at a time.", group.Length);
+            return null;
+        }
+    }
+
+    private async Task<IEnumerable<SecurityMasterEventEnvelope>?> TryReadOneAsync(Guid securityId, CancellationToken ct)
+    {
+        try
+        {
+            return await _eventStore.LoadAsync(securityId, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or JsonException)
+        {
+            _logger.LogWarning(
+                ex,
+                "Classification drift report skipped security {SecurityId}: its event stream could not be read.",
+                securityId);
+            return null;
+        }
+    }
+
+    /// <summary>
     /// The newest event in the stream whose payload decodes to a definition that names its asset
     /// class and classification. Events that carry no definition (aliases, corporate actions) are
     /// skipped rather than read as an empty classification.
     /// </summary>
-    private static SecurityEconomicDefinitionRecord? LatestRetainedClassification(IReadOnlyList<SecurityMasterEventEnvelope> events)
+    private static SecurityEconomicDefinitionRecord? LatestRetainedClassification(IEnumerable<SecurityMasterEventEnvelope> events)
     {
         foreach (var envelope in events.OrderByDescending(static e => e.StreamVersion))
         {

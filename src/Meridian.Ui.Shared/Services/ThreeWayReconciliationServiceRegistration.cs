@@ -75,7 +75,7 @@ public sealed class ThreeWayReconciliationScheduleRunner(
                         scope.AccountingPeriodId, ct).ConfigureAwait(false) is { } latest)
                     metrics.RestoreRun(latest);
                 var intraday = IntradayBucket(schedule.FinancialAccountId, nowUtc);
-                await RefreshBrokerIfDueAsync(schedule.FinancialAccountId, nowUtc, intraday is not null, ct).ConfigureAwait(false);
+                await RefreshBrokerIfDueAsync(scope, nowUtc, intraday is not null, ct).ConfigureAwait(false);
                 // Retain independent current observations on every shared minute tick so yesterday's
                 // cutoff can select its own operands instead of using tomorrow's newest projection.
                 await sources.CaptureAsync(scope, ct).ConfigureAwait(false);
@@ -170,8 +170,9 @@ public sealed class ThreeWayReconciliationScheduleRunner(
     /// refresh is not compared around: the retained broker observation simply stays old, and the
     /// comparison's source-age check then blocks the daily run instead of reading stale evidence.
     /// </summary>
-    private async Task RefreshBrokerIfDueAsync(Guid accountId, DateTimeOffset nowUtc, bool force, CancellationToken ct)
+    private async Task RefreshBrokerIfDueAsync(ThreeWayReconciliationScopeDto scope, DateTimeOffset nowUtc, bool force, CancellationToken ct)
     {
+        var accountId = scope.FinancialAccountId;
         if (brokerage is null || (options.BrokerRefreshInterval is null && !force))
             return;
         if (!force && options.BrokerRefreshInterval is { } interval
@@ -180,8 +181,15 @@ public sealed class ThreeWayReconciliationScheduleRunner(
         _lastBrokerRefresh[accountId] = nowUtc;
         try
         {
-            await brokerage.RunSyncAsync(accountId, new WorkstationBrokerageSyncRunRequestDto(
-                RequestedBy: "three-way-reconciliation-schedule"), ct).ConfigureAwait(false);
+            // An owned connection is read only for its owner, and the sync compares the owner exactly, so
+            // this passes the retained spelling the authorization returned, not the schedule's.
+            var status = await brokerage.RunSyncAsync(accountId, new WorkstationBrokerageSyncRunRequestDto(
+                RequestedBy: "three-way-reconciliation-schedule"), ct, scope.TenantId, scope.CompanyId).ConfigureAwait(false);
+            // A refused or failed read returns a status instead of throwing. Its text can carry the
+            // broker account number, so only the outcome is logged, as for the failure below.
+            if (status.Health is not WorkstationBrokerageSyncHealth.Healthy)
+                logger.LogWarning("Scheduled broker refresh ended {Health}; portfolio received: {PortfolioReceived}, activity received: {ActivityReceived}. Review the linked accounts' sync status.",
+                    status.Health, status.PortfolioReceived, status.ActivityReceived);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {

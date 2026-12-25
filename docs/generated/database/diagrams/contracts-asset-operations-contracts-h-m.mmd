@@ -1,0 +1,50 @@
+classDiagram
+    %% asset-operations-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_AssetOperations_IAccountBondHoldingsSource["IAccountBondHoldingsSource"] {
+    }
+    class Meridian_Contracts_AssetOperations_IAccountCashForecastService["IAccountCashForecastService"] {
+    }
+    class Meridian_Contracts_AssetOperations_IAccountCashForecastStore["IAccountCashForecastStore"] {
+    }
+    class Meridian_Contracts_AssetOperations_IAssetOperationsCommandService["IAssetOperationsCommandService"] {
+    }
+    class Meridian_Contracts_AssetOperations_IAssetOperationsQueryService["IAssetOperationsQueryService"] {
+    }
+    class Meridian_Contracts_AssetOperations_IBookReceiptQueueService["IBookReceiptQueueService"] {
+    }
+    class Meridian_Contracts_AssetOperations_IBookReceiptSource["IBookReceiptSource"] {
+    }
+    class Meridian_Contracts_AssetOperations_ICorporateActionRuleProfile["ICorporateActionRuleProfile"] {
+    }
+    class Meridian_Contracts_AssetOperations_IPortfolioCapitalScheduleProvider["IPortfolioCapitalScheduleProvider"] {
+    }
+    class Meridian_Contracts_AssetOperations_IPortfolioCashBalanceHistoryProvider["IPortfolioCashBalanceHistoryProvider"] {
+    }
+    class Meridian_Contracts_AssetOperations_IPortfolioCashBalanceProvider["IPortfolioCashBalanceProvider"] {
+    }
+    class Meridian_Contracts_AssetOperations_IPortfolioCashLadderQueryService["IPortfolioCashLadderQueryService"] {
+    }
+    class Meridian_Contracts_AssetOperations_IPortfolioHoldingsSource["IPortfolioHoldingsSource"] {
+    }
+    class Meridian_Contracts_AssetOperations_InstrumentAccountingSides["InstrumentAccountingSides"] {
+    }
+    class Meridian_Contracts_AssetOperations_InstrumentEconomicSides["InstrumentEconomicSides"] {
+    }
+    class Meridian_Contracts_AssetOperations_InstrumentRoleDto["InstrumentRoleDto"] {
+        +string AccountingSide
+        +string? CounterpartyId
+        +string? DefaultAccountId
+        +string EconomicSide
+        +DateOnly EffectiveFrom
+        +DateOnly? EffectiveTo
+        +IReadOnlyList~string~ EvidenceLinks
+        +JsonElement? ExtensionPayload
+        +EconomicEventReferenceDto? OriginEvent
+        +string OwnerScopeId
+        +string OwnerScopeKind
+        +IReadOnlyList~RetainedEvidenceIdentityDto~ RetainedEvidence
+    }
+    class Meridian_Contracts_AssetOperations_InstrumentRoleKinds["InstrumentRoleKinds"] {
+    }
+    class Meridian_Contracts_AssetOperations_JournalPostingStatusDto["JournalPostingStatusDto"] {
+    }

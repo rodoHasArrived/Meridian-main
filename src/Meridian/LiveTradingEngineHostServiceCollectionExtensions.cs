@@ -104,9 +104,11 @@ internal static class LiveTradingEngineHostServiceCollectionExtensions
                 ? Meridian.Strategies.Models.PaperFillPricing.InProcess(gateway.ObservationMaxAge, gateway.AllowsScaffoldMarketFills)
                 : Meridian.Strategies.Models.PaperFillPricing.BrokerPaper,
             observations: sp.GetService<IStrategyRunObservationStore>(),
+            observationSignal: sp.GetRequiredService<StrategyRunObservationSignal>(),
             decisionAgreement: sp.GetService<Meridian.DataIntegration.Monitoring.DataQuality.DataQualityMonitoringService>() is { } quality
                 ? new CrossProviderDecisionAgreementSource(quality.CrossProvider) : null,
             runBudgets: sp.GetService<StrategyRunBudgetRegistry>()));
+        services.TryAddSingleton<StrategyRunObservationSignal>();
         // What this host's engine is doing with a run, for the monitoring reading. Read-only.
         services.TryAddSingleton<IStrategyRunActivitySource>(static sp => sp.GetRequiredService<LiveTradingEngine>());
         services.TryAddSingleton<IStrategyIdleRunCloser>(static sp => sp.GetRequiredService<LiveTradingEngine>());
@@ -114,6 +116,15 @@ internal static class LiveTradingEngineHostServiceCollectionExtensions
         services.TryAddSingleton<DesignerPaperExecution>();
         services.TryAddSingleton<IPromotedRunLauncher>(static sp => sp.GetRequiredService<LiveTradingEngine>());
         services.AddHostedService<LiveTradingEngineHostedService>();
+        // Pauses a run past its loss tolerance when the draft it was approved under asks for that.
+        // Registered after the engine, so it finishes a pause under way before the engine stops.
+        services.AddHostedService(static sp => new StrategyLossTolerancePauseWorker(
+            sp.GetRequiredService<StrategyRunObservationSignal>(),
+            sp.GetRequiredService<IStrategyRepository>(),
+            sp.GetService<Meridian.Strategies.Services.StrategyRunMonitoringService>(),
+            sp.GetService<StrategyLifecycleManager>(),
+            sp.GetRequiredService<ILogger<StrategyLossTolerancePauseWorker>>(),
+            sp.GetService<TimeProvider>()));
 
         AddLiveTradingMarketEventTap(services);
         return services;

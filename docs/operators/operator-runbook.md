@@ -355,7 +355,9 @@ Alert: `MeridianHighProviderLatency` — severity warning, priority P3, objectiv
 The alert fires when the P99 of `mdc_processing_latency_microseconds` stays above 5000 µs for
 5 minutes, while at least 0.1 samples per second arrive. The histogram measures the pipeline
 itself: from an event's publish to the end of its batch's WAL append, sink append and flush,
-sampled one event in eight. Provider-side delay before publish is not included. The P99 is
+sampled one event in eight. Provider-side delay before publish is not included; see
+`mdc_provider_receive_lag_seconds`, which compares the exchange's clock with this host's, and
+`mdc_provider_receive_lag_negative_total`, which rises when the two disagree. The P99 is
 `histogram_quantile(0.99, sum by (le) (rate(mdc_processing_latency_microseconds_bucket[5m])))`;
 `mdc_average_latency_microseconds` is the mean of the same samples. Treat sustained latency as a
 leading indicator for drops.

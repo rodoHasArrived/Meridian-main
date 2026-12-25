@@ -116,6 +116,7 @@ public sealed class QualityMonitoringPublisher : IMarketEventPublisher, IAsyncDi
     private void RecordDroppedSample()
     {
         var dropped = Interlocked.Increment(ref _samplesDropped);
+        Meridian.Application.Monitoring.ProviderReceiveMetrics.CountDroppedSample();
         if (dropped == 1 || dropped % DropLogInterval == 0)
         {
             _logger.LogWarning(
@@ -188,11 +189,10 @@ public sealed class QualityMonitoringPublisher : IMarketEventPublisher, IAsyncDi
         }
 
         // Runs on the single sample consumer, never on the publish path.
-        if (_latency is not null
-            && evt.EstimatedLatencyMs is { } latencyMs
-            && ++_latencyCandidates % LatencySampleStride == 0)
+        if (evt.EstimatedLatencyMs is { } latencyMs && ++_latencyCandidates % LatencySampleStride == 0)
         {
-            _latency.RecordLatency(evt.Source, latencyMs, evt.EffectiveSymbol);
+            Meridian.Application.Monitoring.ProviderReceiveMetrics.ObserveLag(evt.Source, latencyMs);
+            _latency?.RecordLatency(evt.Source, latencyMs, evt.EffectiveSymbol);
         }
     }
 

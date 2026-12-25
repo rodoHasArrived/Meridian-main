@@ -12,6 +12,7 @@ import {
   type ProviderConnectionTemplateOption, type ProviderTemplateSetupDraft, type ProviderTemplateSetupResult,
   type SavedTemplateConnection
 } from "@/lib/api/provider-connection-templates.api";
+import { ConnectionRoutingStatus } from "@/components/data/connection-routing-status";
 import { ProviderAccountLookup } from "@/components/data/provider-account-lookup";
 import { supportsAccountLookup } from "@/lib/provider-credential-scope";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
@@ -282,7 +283,8 @@ export function ProviderConnectionTemplatesDialog({ connections, onClose, onManu
 
         {saved ? <div className="grid gap-3">
           <h3 ref={stageHeading} tabIndex={-1} className="font-semibold">{saved.displayName} saved</h3>
-          <p className="text-sm text-muted-foreground">Connection ID {saved.connectionId}. Routing and runtime activation require a separate binding.</p>
+          <p className="text-sm text-muted-foreground">Connection ID {saved.connectionId}. Saving routes nothing to it and does not change what the running host uses.</p>
+          <ConnectionRoutingStatus connectionId={saved.connectionId} />
           <div className={buttonRow}>
             <Button variant="outline" onClick={onClose}>Done</Button>
             <Button onClick={() => { setSaved(null); setDraft(null); setReviewed(null); setTest(null); setAcknowledged(false); }}>Add another connection</Button>

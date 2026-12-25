@@ -38,9 +38,17 @@ internal sealed class BacktestInputEvidence(string dataRoot, HistoricalSessionSc
     private JournalEvidenceReference? _currentEvidence;
 
     /// <summary>One sentence per instrument and granularity of stored bars the replay left out.</summary>
-    public IReadOnlyList<string> ExclusionWarnings => _exclusions;
+    public IReadOnlyList<string> ExclusionWarnings => _otherVersions.Count == 0 ? _exclusions :
+    [
+        .. _exclusions,
+        .. _otherVersions.OrderBy(static row => row.Key.Symbol, StringComparer.Ordinal).ThenBy(static row => row.Key.Latest)
+            .Select(static row => row.Key.Latest
+                ? FormattableString.Invariant($"{row.Value} stored bars for {row.Key.Symbol} were set aside: the source later reported other values, and the latest were used.")
+                : FormattableString.Invariant($"{row.Value} later versions of stored bars for {row.Key.Symbol} were set aside: adjusted or undeclared prices keep their original version, so that one series does not mix two price scales."))
+    ];
 
     private readonly List<string> _exclusions = [];
+    private readonly Dictionary<(string Symbol, bool Latest), long> _otherVersions = [];
     private readonly SortedSet<string> _excludedSymbols = new(StringComparer.OrdinalIgnoreCase);
 
     public void RecordExcluded(IEnumerable<NonDailyBarExclusion> exclusions)
@@ -79,6 +87,11 @@ internal sealed class BacktestInputEvidence(string dataRoot, HistoricalSessionSc
     private async IAsyncEnumerable<MarketEvent> VerifyWindowAsync(IReadOnlyList<MarketEvent> window,
         [EnumeratorCancellation] CancellationToken ct)
     {
+        window = HistoricalBarVersions.Select(window, item =>
+        {
+            var key = (item.EffectiveSymbol.ToUpperInvariant(), ((HistoricalBar)item.Payload).PriceBasis == HistoricalPriceBasis.Raw);
+            _otherVersions[key] = _otherVersions.GetValueOrDefault(key) + 1;
+        });
         var selected = new Dictionary<(string Source, string Feed, string Instrument, string Hash), MarketEvent>();
         var order = new List<(MarketEvent Item, (string Source, string Feed, string Instrument, string Hash)? Key)>();
         var streaming = window.Where(AggregateRevision.IsStreaming).ToArray();
@@ -118,8 +131,8 @@ internal sealed class BacktestInputEvidence(string dataRoot, HistoricalSessionSc
                 order.Add((item with { BackfillRevisionId = null }, null));
         }
         // The same bar can be stored by a scheduled backfill and by another load of the same source.
-        // An identical copy is one observation; different values or sources stay separate, because
-        // choosing between them is the caller's decision.
+        // An identical copy is one observation; different sources stay separate, because choosing
+        // between them is the caller's decision. Versions of one bar were resolved above.
         var resolved = order.Select(item => item.Key is { } key ? selected[key] : item.Item).ToArray();
         var seen = resolved.Length > 1
             ? resolved.Where(static item => item.BackfillRevisionId is not null).Select(BarContent).OfType<BarIdentity>().ToHashSet()

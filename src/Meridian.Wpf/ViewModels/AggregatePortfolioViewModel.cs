@@ -132,6 +132,19 @@ public sealed class AggregatePortfolioViewModel : BindableBase, IDisposable
     /// <summary>Losses these holdings would have had on past market days. Runs only when asked.</summary>
     public HoldingsLossStudyViewModel LossStudy { get; }
 
+    /// <summary>What these holdings would gain or lose if conditions changed. Runs only when asked.</summary>
+    public HoldingsScenarioViewModel Scenario { get; }
+
+    /// <summary>What these holdings would do if a past period happened again. Runs only when asked.</summary>
+    public HoldingsPeriodReplayViewModel PeriodReplay { get; }
+
+    /// <summary>The account every study is about, or null for the whole book.</summary>
+    public string? StudyAccountId
+    {
+        get => LossStudy.FundAccountId;
+        set => LossStudy.FundAccountId = Scenario.FundAccountId = PeriodReplay.FundAccountId = value;
+    }
+
     public IAsyncRelayCommand RefreshCommand { get; }
     public IRelayCommand OpenSelectedSecurityCommand { get; }
 
@@ -142,6 +155,8 @@ public sealed class AggregatePortfolioViewModel : BindableBase, IDisposable
         _apiClient = apiClient ?? throw new ArgumentNullException(nameof(apiClient));
         _authenticationSession = authenticationSession;
         LossStudy = new HoldingsLossStudyViewModel(_apiClient);
+        Scenario = new HoldingsScenarioViewModel(_apiClient);
+        PeriodReplay = new HoldingsPeriodReplayViewModel(_apiClient);
 
         PositionsTable = new WorkstationTableModel<AggregatedPositionRow>(
             Positions,
@@ -195,6 +210,8 @@ public sealed class AggregatePortfolioViewModel : BindableBase, IDisposable
 
         _isDisposed = true;
         LossStudy.Dispose();
+        Scenario.Dispose();
+        PeriodReplay.Dispose();
         _apiClient.ServiceUrlChanged -= OnServiceUrlChanged;
         if (_authenticationSession is not null)
             _authenticationSession.SignedOut -= OnSignedOut;

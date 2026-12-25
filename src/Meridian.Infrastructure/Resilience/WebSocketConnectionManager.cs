@@ -5,6 +5,7 @@ using System.Security.Authentication;
 using System.Text;
 using System.Threading;
 using Meridian.Core.Logging;
+using Meridian.Domain.Events;
 using Polly;
 using Serilog;
 
@@ -785,6 +786,8 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
                     }
                 }
                 while (!result.EndOfMessage);
+
+                using var received = ReceiveTimeScope.Begin();
 
                 if (oversized)
                     continue;

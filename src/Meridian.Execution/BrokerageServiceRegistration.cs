@@ -202,7 +202,8 @@ public static class BrokerageServiceRegistration
                 failedPostingRetryInterval: options.FailedPostingRetryInterval,
                 automatedAccounting: postingContext.AccountingProtocolVersion == 2
                     ? sp.GetRequiredService<IAutomatedTradeFillAccountingService>() : null,
-                lotEvidence: sp.GetService<ITradeFillLotEvidenceSource>());
+                lotEvidence: sp.GetService<ITradeFillLotEvidenceSource>(),
+                ownerTenant: options.OwnerTenantSource is { } ownerTenant ? ct => ownerTenant(sp, ct) : null);
         });
         services.AddSingleton<ITradeEventPublisher>(sp =>
             sp.GetRequiredService<LedgerPostingConsumer>());
@@ -291,6 +292,12 @@ public sealed class TradeFillLedgerPostingOptions
     /// <see cref="TimeSpan.Zero"/> restores restart-only replay.
     /// </summary>
     public TimeSpan? FailedPostingRetryInterval { get; set; }
+
+    /// <summary>
+    /// Reads the tenant that owns the posting ledger book, for stores that refuse a caller without
+    /// one. Null, or a null result, posts without declaring a tenant.
+    /// </summary>
+    public Func<IServiceProvider, CancellationToken, Task<string?>>? OwnerTenantSource { get; set; }
 }
 
 /// <summary>Authoritative journal store for execution trade-fill postings.</summary>

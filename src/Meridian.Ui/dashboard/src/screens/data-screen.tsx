@@ -13,8 +13,7 @@ import {
   Plus,
   RadioTower,
   RefreshCcw,
-  ShieldCheck,
-  TimerReset, type LucideIcon
+  ShieldCheck
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
@@ -91,6 +90,7 @@ import {
   DATA_PROVIDER_DETAIL_PANEL_ID,
   useDataViewModel
 } from "@/screens/data-screen.view-model";
+import { ProviderSetupElsewhere, ProviderSetupNextAction } from "@/screens/data-screen.provider-setup.sections";
 import type { DataWorkspaceResponse } from "@/types";
 import type {
   BackfillLiveProgressState,
@@ -103,8 +103,7 @@ import type {
   DataOperationsProviderRow,
   DataOperationsProviderSummaryCardState,
   ProviderSetupInstitutionSearchState,
-  ProviderSetupWorkflowStepState,
-  ProviderSetupNextActionState
+  ProviderSetupWorkflowStepState
 } from "@/screens/data-screen.view-model";
 import type { DataUploadWorkbookReviewState } from "@/screens/data-screen.workbook-review";
 import { ProviderConnectionTemplatesDialog } from "@/components/data/provider-connection-templates-dialog";
@@ -1373,6 +1372,8 @@ function ProviderSetupDialog({ vm }: { vm: DataOperationsVm }) {
                 />
               </label>
 
+              <ProviderSetupElsewhere />
+
               <div
                 className="rounded-lg border border-border/70 bg-secondary/25 px-3 py-3"
                 role="region"
@@ -1820,34 +1821,6 @@ function ProviderSetupWorkflowSteps({ steps }: { steps: ProviderSetupWorkflowSte
     </div>
   );
 }
-
-function ProviderSetupNextAction({
-  action,
-  onNavigate
-}: {
-  action: ProviderSetupNextActionState;
-  onNavigate: () => void;
-}) {
-  const Icon = providerSetupNextActionIcons[action.id];
-
-  return (
-    <Button asChild variant={action.variant} size="sm" className="justify-start">
-      <Link to={action.href} aria-label={action.ariaLabel} onClick={onNavigate}>
-        <Icon className="h-4 w-4" aria-hidden="true" />
-        {action.label}
-      </Link>
-    </Button>
-  );
-}
-
-const providerSetupNextActionIcons: Record<ProviderSetupNextActionState["id"], LucideIcon> = {
-  "live-quotes": RadioTower,
-  backfill: TimerReset,
-  readiness: ShieldCheck,
-  "security-master": DatabaseZap,
-  "plaid-link": KeyRound,
-  "plaid-transfers": RefreshCcw
-};
 
 function BackfillTriggerDialog({ vm, onBackfillCompleted }: { vm: DataOperationsVm; onBackfillCompleted: () => void }) {
   const providerField = useRef<HTMLSelectElement>(null);

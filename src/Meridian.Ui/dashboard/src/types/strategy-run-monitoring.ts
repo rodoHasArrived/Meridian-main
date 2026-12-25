@@ -1,3 +1,4 @@
+import type { LossToleranceAction } from "./strategy-deployment-draft";
 import type { StrategyRunBehaviourMeasure, StrategyRunBehaviourWindow } from "./strategy-lifecycle";
 
 export type StrategyRunActivityStatus = "active" | "paused" | "not-loaded" | "ended" | "unknown";
@@ -65,6 +66,8 @@ export interface StrategyRunToleranceReading {
   runCapital: number | null;
   maxDrawdown: number | null;
   exceeded: boolean | null;
+  /** What the cited draft chose for a passed tolerance. Null when no tolerance is stated. */
+  onExceeded?: LossToleranceAction | null;
 }
 
 /** A paper or live run as its retained observations describe it. Reading it changes nothing. */
