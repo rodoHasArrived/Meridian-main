@@ -1,3 +1,4 @@
+import { requestConfirmation } from "@/lib/request-confirmation";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
@@ -30,6 +31,7 @@ import type {
 import { CONFLICT_TITLE, RESEARCH_BACKTEST_NOTICE } from "./strategy-builder-screen.copy";
 import { StrategyBuilderScreen } from "./strategy-builder-screen";
 
+vi.mock("@/lib/request-confirmation", () => ({ requestConfirmation: vi.fn() }));
 vi.mock("@/lib/api", async () => {
   const actual = await vi.importActual<typeof import("@/lib/api/strategy-builder.api")>("@/lib/api/strategy-builder.api");
   return {
@@ -258,7 +260,7 @@ beforeEach(() => {
   vi.mocked(getStrategyBuilderDividends).mockResolvedValue([]);
   vi.mocked(getStrategyBuilderSavedScans).mockResolvedValue([]);
   vi.mocked(validateStrategyBuilderDefinition).mockImplementation(async (definition) => validate(definition));
-  vi.spyOn(window, "confirm").mockReturnValue(true);
+  vi.mocked(requestConfirmation).mockResolvedValue(true);
   vi.mocked(getResearchWorkingSets).mockResolvedValue({ complete: true, problems: [], workingSets: [] });
 });
 
@@ -582,6 +584,13 @@ describe("StrategyBuilderScreen", () => {
     });
   });
 
+  it("opens the saved definition a link names", async () => {
+    vi.mocked(getStrategyBuilderDefinition).mockResolvedValue({ ...savedSummary, definition: { ...exampleDefinition, name: "Linked study" } });
+    render(<MemoryRouter initialEntries={["/strategy/builder?definitionId=pair"]}><StrategyBuilderScreen /></MemoryRouter>);
+    await waitFor(() => expect(nameField()).toHaveValue("Linked study"));
+    expect(getStrategyBuilderDefinition).toHaveBeenCalledExactlyOnceWith("pair", expect.anything());
+  });
+
   it("opens a saved definition, refuses to overwrite a newer revision, and offers to reload it", async () => {
     const user = userEvent.setup();
     vi.mocked(getStrategyBuilderDefinition).mockResolvedValue({
@@ -660,7 +669,7 @@ describe("StrategyBuilderScreen", () => {
     vi.mocked(deleteStrategyBuilderDefinition).mockResolvedValue(undefined);
     renderScreen();
 
-    vi.mocked(window.confirm).mockReturnValueOnce(false);
+    vi.mocked(requestConfirmation).mockResolvedValueOnce(false);
     await user.click(await screen.findByRole("button", { name: "Delete Pair rotation" }));
     expect(deleteStrategyBuilderDefinition).not.toHaveBeenCalled();
 
@@ -674,16 +683,16 @@ describe("StrategyBuilderScreen", () => {
     const user = userEvent.setup();
     renderScreen();
     await loadExample(user);
-    expect(window.confirm).not.toHaveBeenCalled();
+    expect(requestConfirmation).not.toHaveBeenCalled();
 
     await user.type(screen.getByLabelText("Description"), " Mine.");
-    vi.mocked(window.confirm).mockReturnValueOnce(false);
+    vi.mocked(requestConfirmation).mockResolvedValueOnce(false);
     await user.click(screen.getByRole("button", { name: "Load example: Pair rotation" }));
-    expect(window.confirm).toHaveBeenCalledTimes(1);
+    expect(requestConfirmation).toHaveBeenCalledTimes(1);
     expect(screen.getByLabelText("Description")).toHaveValue(`${exampleDefinition.description} Mine.`);
 
     await user.click(screen.getByRole("button", { name: "New blank definition" }));
-    expect(window.confirm).toHaveBeenCalledTimes(2);
+    expect(requestConfirmation).toHaveBeenCalledTimes(2);
     expect(screen.getByLabelText("Description")).toHaveValue("");
   });
 

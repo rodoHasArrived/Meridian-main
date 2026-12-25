@@ -1915,8 +1915,11 @@ describe("PortfolioScreen", () => {
     while (!within(distributionCard).queryByText("Daily return distribution")) distributionCard = distributionCard.parentElement!;
     expect(within(distributionCard).getByText("Daily return distribution")).toBeDefined();
     expect(within(distributionCard).getByText("+0.38%")).toBeDefined();
-    expect(within(distributionCard).getByText("+2.00%")).toBeDefined();
-    expect(within(distributionCard).getByText("-0.80%")).toBeDefined();
+    expect(within(distributionCard).getByText("+2.00%", { selector: "dd" })).toBeDefined();
+    expect(within(distributionCard).getByText("-0.80%", { selector: "dd" })).toBeDefined();
+    // The bars are readable without the picture.
+    const buckets = within(distributionCard).getByRole("table", { name: "Daily return distribution for Mean Reversion data" });
+    expect(within(buckets).getAllByRole("row").slice(1).reduce((days, row) => days + Number(within(row).getAllByRole("cell").at(-1)!.textContent), 0)).toBe(5);
   });
 });
 

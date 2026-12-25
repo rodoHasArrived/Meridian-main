@@ -27,6 +27,8 @@ export interface WorkspaceNavSubItemViewModel {
   /** Catalog identity without operator scope or record selectors. */
   destination: string;
   label: string;
+  /** One line on what the page is for, shown as the link's tooltip. */
+  description?: string;
   route: string;
   active: boolean;
   ariaCurrent: "page" | undefined;
@@ -164,6 +166,7 @@ export function buildWorkspaceNavViewModel(
       return {
         destination: sub.route,
         label: sub.label,
+        ...("description" in sub ? { description: sub.description } : {}),
         route: subRoute,
         active: subActive,
         ariaCurrent: subActive ? "page" : undefined,

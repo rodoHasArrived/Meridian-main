@@ -68,12 +68,18 @@ const accountLabel = (row: NavMovementBridge["accounts"][number]) => {
 /** Why the book's net assets moved between two closes: capital apart from performance, by category and account. */
 export function NavBridge({ view }: { view: UnitRegisterView }) {
   const strikes = view.activities.filter(item => item.status === "Approved" && item.dealing).map(item => item.dealing!.input.valuationDate).sort();
-  const [from, setFrom] = useState(strikes.at(-2) ?? "");
-  const [to, setTo] = useState(strikes.at(-1) ?? "");
+  return <BookNavBridge ledgerBookId={view.scope.ledgerBookId} currency={view.scope.currency} initialFrom={strikes.at(-2)} initialTo={strikes.at(-1)} />;
+}
+
+/** The same explanation for one ledger book, wherever the book and dates come from. */
+export function BookNavBridge({ ledgerBookId, currency, initialFrom = "", initialTo = "" }: {
+  ledgerBookId: string; currency: string; initialFrom?: string; initialTo?: string;
+}) {
+  const [from, setFrom] = useState(initialFrom);
+  const [to, setTo] = useState(initialTo);
   const [requested, setRequested] = useState<{ from: string; to: string } | null>(null);
-  const currency = view.scope.currency;
   const load = useEntityData<NavMovementBridge>(requested
-    ? `${UI_API_ROUTES.LedgerPrivateCapitalNavBridge}?${new URLSearchParams({ ledgerBookId: view.scope.ledgerBookId, ...requested })}` : null);
+    ? `${UI_API_ROUTES.LedgerPrivateCapitalNavBridge}?${new URLSearchParams({ ledgerBookId, ...requested })}` : null);
   const bridge = load.data;
   return <section className="space-y-3" aria-label="Why net assets moved">
     <FormGrid columns={2}>

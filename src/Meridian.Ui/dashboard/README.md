@@ -155,6 +155,11 @@ The browser provides read-only investigation views alongside existing records an
   applied chain filters. The returned chain remains a snapshot, not point-in-time backtest data.
   Live Quotes provides a separate displayed-depth illustration for an illustrative order size;
   book coverage and staleness remain explicit and no order is submitted by the illustration.
+- Live Quotes takes the selected symbol's quote, trades and order book from one frame of the quote
+  stream. It polls every two seconds when a frame carries no detail for that symbol, and when no frame
+  has arrived for five seconds: heartbeats alone do not vouch for a price. Pop-out
+  panes receive quotes alone and keep polling. `live-quotes-screen.market.ts` builds each market panel
+  separately, and `reuseUnchanged` keeps unchanged data identical so memoized panels are not redrawn.
 - Loan Book renders server-supplied principal by contractual maturity quarter and currency, with facility
   drilldown. This display aggregation is not an amortization or cash-repayment forecast. Bond
   analytics visualizes supplied exercise yields, notice dates and per-100 projected payments;
@@ -982,7 +987,7 @@ Yield is not discount margin. Model changes clear pending/results state; incompa
 inputs remain typed refusals with no metrics, payments or model fallback. See the
 [synthetic SOFR walkthrough](../../../docs/engineering/plans/bond-capability-expansion.md#workstation-floating-analytics).
 
-**Data > Providers > Add provider** opens the connection template catalog. The review shows the settings,
+**Data > Provider health > Add provider** opens the connection template catalog. The review shows the settings,
 required capabilities, and verification checklist before opening the credential vault. **Manage connection
 templates** imports and exports versioned JSON and saves portable settings from an owned connection.
 See [provider connection templates](../../Meridian.Ui.Shared/README.md#provider-connection-templates).
@@ -1069,7 +1074,8 @@ sleeve targets, holdings, prices, working orders and settled cash to
 `POST /api/fund-structure/sleeves/rebalance/preview` and shows the host's netted proposal, what
 settled cash covers and the findings to read first. The browser parses text and does no sizing.
 Empty cash is sent as unknown, never zero. Loading from the execution account copies outright
-equity rows and reported cash only, and says what it left out. The panel has no submit action;
+equity rows and says what it left out. Settled cash comes only from the broker's own settled figure for
+that account and currency; otherwise the field stays empty with a reason. The panel has no submit action;
 editing any input clears a prepared plan.
 
 Every registered figure also has a fixed population and comparison basis (`KPI_DEFINITIONS`),
@@ -1115,6 +1121,13 @@ to reach the full tree in a drawer. Zooming back restores the desktop choice.
 - The command palette lists pinned and recent pages first (`lib/recent-pages.ts`). They are kept
   in this browser's storage as a per-viewer convenience; every read and write is guarded.
   "Pin {page}" and "Unpin {page}" are palette actions.
+- Everyday questions such as "what do I owe" or "where did this number come from" find the page
+  that answers them. The phrases live in `lib/workstation-task-words.ts`; their pages are added
+  after the direct matches. Record search covers instruments, positions, orders, accounts, strategy
+  runs, journals, report runs, reconciliation cases, statement runs and close workflows.
+- Ask for confirmation with `requestConfirmation` (`lib/request-confirmation.ts`), never
+  `window.confirm`. The shell mounts one `ConfirmationHost`; Cancel has the first focus, and
+  Escape or leaving the page answers no. Consequential decisions keep `DecisionReviewDialog`.
 - Screens add their own palette actions while mounted through `useScreenPaletteActions`
   (`components/meridian/command-palette.actions.ts`). Today offers bulk Acknowledge and Snooze,
   Reconciliation offers "Assign selected breaks to me", Approvals and Reporting offer refresh.
@@ -1153,6 +1166,11 @@ Workflow features (UX Phase E):
   `components/meridian/variance-columns.tsx` adds Prior, Variance and Variance % with materiality
   flags; `components/meridian/period-comparison-panel.tsx` renders any `PeriodComparisonDto`
   (NAV at `/portfolio/nav`, run attribution, cash ladder) from `lib/api/period-comparison.api.ts`.
+- `/portfolio/nav` explains the change (`nav-comparison-screen.movement.tsx`) when the fund has exactly
+  one legal-entity ledger book. With none or several it says so and links to the unit register.
+- Portfolio → Brokerage sync reviews returns by method (`portfolio-screen.return-figures.tsx`) and what
+  moved an account's value (`portfolio-screen.value-bridge.tsx`). The server does the arithmetic.
+- `cash-forecast-guide.tsx` says which question each of the four cash forecasts answers and links them.
 - At `/portfolio/nav` the ledger comparison precedes observed account snapshots and history.
   Choose a prior date or use **Compare from** in ledger history to select an available earlier
   observation. The request uses the last tick of the UTC date. Both windows, the source note,
@@ -1490,7 +1508,7 @@ payloads are unchanged; the narrowing is client-side. Current screens (`FUND_SCO
   Late postings can change this figure. It does not certify investment return or settlement.
   See [brokerage sync](../../../docs/operators/brokerage-account-sync.md#review-the-selected-account).
 - Accounting > Close calendar (`/accounting/close-calendar`): the close-workflow queue and its counts.
-- Accounting > Close (`/accounting/close`): the workflow list and
+- Accounting > Period close (`/accounting/close`): the workflow list and
   its count, keyed by each workflow's fund account. The selected workflow, its detail and its close
   reads follow the kept workflows. The route also applies `entityId` to its close-readiness read,
   as before; with the graph loaded, Fund is applied alongside it.
@@ -2173,9 +2191,19 @@ After setup the masthead `Getting started n/m` chip opens the activation checkli
 every outcome the host tracks and routes to the surface that completes the next one. Completion is
 reported by the surface that did the work -- statement import commit, reconciliation break
 resolution, report run, and analysis export each call `recordActivationOutcome` in
-`src/lib/first-run/activation.ts` -- so the count never advances on a page visit alone. Once every
+`src/lib/first-run/activation.ts` -- so the count never advances on a page visit alone. The first
+sync is the exception: the host records it from a sync it retained, and refuses a browser that
+reports it. A checklist finished before that step existed stays finished, and a sample workspace
+does not show it. Once every
 outcome is complete the chip leaves the masthead (it stays while its checklist sheet is open); the
 host keeps the completion record, and the sample-workspace badge and desktop launch remain.
+
+`/settings/providers` opens with **Your connections** (`src/screens/settings-your-connections.tsx`):
+one row for each broker, bank, market data source, accounting system and scheduled statement fetch
+someone set up. It is read-only and joins existing reads. Reading data and permission to trade are
+separate columns, a source that did not load is named, and access that ends within 14 days or has
+ended shows on the row. "Synced" means data arrived, not that it was reconciled. **+ Connect** links
+to the existing setup for each kind; `/data/providers?setup=bank` opens the bank form.
 
 Strategy Lab displays analytical results only for the matching study with retained evidence.
 When observations are missing, both PlotTool tabs explain the limitation and preserve access to run
@@ -2486,18 +2514,18 @@ Strategy equity-path comparison is composed by `strategy-screen.equity-paths.tsx
 `strategy-screen.equity-paths.view-model.ts`; the run-library view model retains its existing
 exports. The chart set remains separate from Compare, Diff and Promote selection.
 
-The SVG charts in `src/components/charts/` (`CandleChart`, `EquityCurve`, `DrawdownChart`,
-`Histogram`, `DepthChart`) render through the shared `ChartSvg` frame in `chart-a11y.tsx`, draw at
-their measured size (`useChartSize`) so text is not stretched, and accept three optional props:
+The SVG charts in `src/components/charts/` (`EquityCurve`, `TimeSeriesChart`,
+`Histogram`, `DepthChart` and the bar charts) render through the shared `ChartSvg` frame in `chart-a11y.tsx`, draw at
+their measured size (`useChartSize`) so text is not stretched, and share these props:
 
 - `ariaLabel` names the graphic. Each chart defaults to a generic type label, so screens should
   pass a specific one (run, symbol, or study) and must not wrap the chart in their own
   `role="img"` element.
 - `ariaDescription` carries the takeaway (range, extremes, final values) as the accessible
   description.
-- `accessibleData` (`{ caption?, columns, rows }`) renders a visually hidden table beside the
-  graphic. Pass a memoized reference for long series; skip it when the same values are already
-  on screen as a table or list.
+- `accessibleData` (`{ caption?, columns, rows }`) is required and renders a visually hidden table
+  beside the graphic. Pass a memoized reference for long series. Pass `"shown-in-page"` instead
+  when the same values are already on screen as a table or list.
 
 Charts with crosshair callbacks render the keyboard slider from `chart-interaction.tsx` as a
 sibling of the image inside a `role="group"` svg, never inside `role="img"`, and the slider shows
@@ -2553,7 +2581,7 @@ lists all five selectors and explicit HTTP statuses, strict test behavior, and s
 Changing the first reconciliation queue row's `strategyName` in `src/scenarios/accounting-payload.ts`
 updates the preview, production-component Vitest expectations, and screenshot readiness from one edit.
 Screenshot scenario selection keeps the selected route's headings and selector checks; populated
-Approval Inbox captures keep approval readiness instead of waiting for reconciliation strategy names.
+Close plan approvals captures keep approval readiness instead of waiting for reconciliation strategy names.
 
 The browser workstation exposes `/accounting/entity-setup` for the shared fund-structure setup wizard. The feature posts drafts to `/api/fund-structure/setup-drafts/validate` for validation and preview, then `/api/fund-structure/setup-drafts/create` for review-and-create instead of reimplementing setup orchestration in React.
 
@@ -3734,8 +3762,17 @@ items is marked current (the pinned sidebar `Today` entry is), the breadcrumb he
 `Today`, and the operating-context copy identifies the Daily Control Tower instead
 of falling back to Trading. It lists one queue grid (`buildTodayQueueRows`) that interleaves the
 workspace signals (the items the sidebar badges count) with the operator triage inbox from the
-shared host. Rows sort by severity, then oldest first (rows with no observed time go after dated
-rows), then each source's own rank, with workspace signals first on a tie. A Source column and a
+shared host. Rows are grouped by what they ask for (`lib/attention-groups.ts`): Decide, Waiting for
+approval, then Not working. Inside a group, overdue rows come first, then severity, then oldest
+first. In Decide, breaks of one severity whose amounts share a currency are put largest first among
+themselves; currencies are never compared, and a break with no complete amount in a declared currency
+says "Amount not known" and keeps its place by age. `lib/today-queue-order.ts` holds both the order
+and the "Why ranked here" sentence. Providers the server marks `setupNotStarted` (no credentials, no
+attempt, no enabled source or connection in the configuration) sit in a closed "Setup you have not
+started" list and are left out of every count, the Data overview and the record release source step; a provider that was set up and then failed stays in Not working. A readiness gate is dropped
+when a work item from the same check is listed. Orders parked by a risk check appear under Waiting
+for approval for operators who may approve them, and link to the Trading approvals panel; the row
+itself approves nothing. A Source column and a
 Source filter with per-source counts keep the two populations distinct. The inbox's read, filters,
 bulk selection and in-flight or unconfirmed command live in `useOperatorTriageInbox`, above the
 filter, so filtering inbox rows out never drops a pending command or its "Retry same command".
@@ -3744,9 +3781,8 @@ now prioritizes the finance sequence Today, Exceptions, Close, Reconciliation, L
 Evidence, and Data Health before non-finance surfaces. Decision drivers emphasize the finance
 queue, trust posture, linked context, and evidence events before the queued work, so the first screen
 explains why the operator should act, who owns the issue, what output is affected, which action is
-next, and which retained evidence supports it. The queue is listed finance-first, but the headline
-and the default evidence pane follow the worst queued decision, which is the one the masthead
-attention pill names on every route. Below the headline, the `Workstation status` row lists the
+next, and which retained evidence supports it. The evidence pane opens on the first row. The headline
+follows the worst queued item, which is the one the masthead attention pill names on every route. Below the headline, the `Workstation status` row lists the
 shell attention signals (decisions, providers, provenance, workspace data, and host posture when
 degraded); each signal's recovery action is in its tile behind `Details`.
 Queue evidence association is fail-closed on the stable item/evidence identifier. Similar route,
@@ -3754,6 +3790,9 @@ workspace, severity, or list position never attaches an unrelated proof event; m
 is displayed as unavailable evidence and timestamp posture.
 Legacy `/overview` links redirect to that root while suffixed overview routes continue through the
 retained workspace alias path.
+When the host simulates market data or runs without persistence, one strip under the masthead keeps
+`SIMULATED MARKET DATA` and `PERSISTENCE: NONE` in view; "What this means" opens the explanation. Page
+setup notices are one line each until opened.
 The app shell exposes the active route as a named workbench landmark and marks that landmark busy
 during bootstrap or refresh, so skip-link and screen-reader users land on the current operator
 workspace with explicit loading posture.

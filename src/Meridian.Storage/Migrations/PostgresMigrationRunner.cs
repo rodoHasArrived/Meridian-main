@@ -45,8 +45,10 @@ public sealed class PostgresMigrationRunner
         }
 
         await EnsureMigrationLedgerAsync(connection, transaction, ct).ConfigureAwait(false);
-        var isUpgrade = _options.BeforeScriptAsync is not null
-                        && await HasAppliedMigrationsAsync(connection, transaction, ct).ConfigureAwait(false);
+        // One read for the whole run. The advisory lock above keeps other starters out, and this run
+        // records each script only once, so the rows cannot change under it.
+        var appliedChecksums = await GetAppliedChecksumsAsync(connection, transaction, ct).ConfigureAwait(false);
+        var isUpgrade = _options.BeforeScriptAsync is not null && appliedChecksums.Count > 0;
 
         if (_options.TrackOrdinals)
         {
@@ -66,13 +68,10 @@ public sealed class PostgresMigrationRunner
             var sql = await File.ReadAllTextAsync(script.Path, ct).ConfigureAwait(false);
             var checksum = Sha256Digest.ComputeUtf8(sql);
 
-            var applied = await GetAppliedChecksumAsync(connection, transaction, script.FileName, ct)
-                .ConfigureAwait(false);
-
-            if (applied.IsApplied)
+            if (appliedChecksums.TryGetValue(script.FileName, out var appliedChecksum))
             {
                 var action = ResolveAppliedMigrationAction(
-                    applied.Checksum,
+                    appliedChecksum,
                     checksum,
                     _options.DriftPolicy,
                     _options.RepeatableMigrationFileNames.Contains(script.FileName));
@@ -263,15 +262,6 @@ public sealed class PostgresMigrationRunner
         => _options.BeforeScriptAsync?.Invoke(fileName, connection, transaction, isUpgrade, ct)
            ?? Task.CompletedTask;
 
-    private async Task<bool> HasAppliedMigrationsAsync(NpgsqlConnection connection,
-        NpgsqlTransaction transaction, CancellationToken ct)
-    {
-        await using var command = connection.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = $"select exists(select 1 from {LedgerTable});";
-        return (bool)(await command.ExecuteScalarAsync(ct).ConfigureAwait(false))!;
-    }
-
     private async Task<IReadOnlyDictionary<string, int>> GetAppliedOrdinalsAsync(
         NpgsqlConnection connection,
         NpgsqlTransaction transaction,
@@ -370,25 +360,24 @@ public sealed class PostgresMigrationRunner
         await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
-    private async Task<(bool IsApplied, string? Checksum)> GetAppliedChecksumAsync(
+    /// <summary>The recorded checksum of every applied script; null where none was recorded.</summary>
+    private async Task<IReadOnlyDictionary<string, string?>> GetAppliedChecksumsAsync(
         NpgsqlConnection connection,
         NpgsqlTransaction transaction,
-        string fileName,
         CancellationToken ct)
     {
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText =
-            $"select checksum from {LedgerTable} where {_options.LedgerKeyColumn} = @key;";
-        command.Parameters.AddWithValue("key", fileName);
+        command.CommandText = $"select {_options.LedgerKeyColumn}, checksum from {LedgerTable};";
 
+        var applied = new Dictionary<string, string?>(StringComparer.Ordinal);
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        if (!await reader.ReadAsync(ct).ConfigureAwait(false))
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
-            return (false, null);
+            applied[reader.GetString(0)] = reader.IsDBNull(1) ? null : reader.GetString(1);
         }
 
-        return (true, reader.IsDBNull(0) ? null : reader.GetString(0));
+        return applied;
     }
 
     private async Task ExecuteScriptAsync(

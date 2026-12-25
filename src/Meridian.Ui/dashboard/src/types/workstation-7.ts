@@ -1,3 +1,4 @@
+import type { BackfillStorageCheck } from "./operations-visibility";
 import type { SecurityMasterChangeHistoryItem } from "@/lib/api/security-master-workbench.api";
 import type { SecurityMasterTrustPosture, SecurityMasterTrustSnapshotEconomicDefinition } from "./security-master-trust";
 import type { ProviderConnectionAccount } from "./provider-ownership.types";
@@ -1342,6 +1343,7 @@ export interface BackfillPreviewResult {
   notes: string[];
   quota?: BackfillQuotaEstimate;
   approvedAlternatives?: BackfillProviderAlternative[];
+  storage?: BackfillStorageCheck | null;
 }
 
 export interface BackfillProgressEntry {
@@ -1450,6 +1452,8 @@ export interface BackfillExecutionHistoryRow {
   quotaReceipt?: BackfillQuotaReceipt | null;
   batchReceipts?: BackfillBatchReceiptSummary[] | null;
   routingAttempts?: BackfillRoutingAttempt[] | null;
+  /** True when the host stopped while this job was running. */
+  interruptedByRestart?: boolean;
 }
 
 export interface BackfillExecutionHistoryResponse {

@@ -77,6 +77,50 @@ public sealed class FundUnitRegisterLedgerValuationTests : IDisposable
 
         // The first quarter is untouched by the correction and can still be stated.
         (await _fund.Service.PreviewStatementAsync(_fund.Scope, Class, new(Inception, SecondDealing))).RetentionBlockers.Should().BeEmpty();
+        // Later periods open with the units priced in June, so they wait for the correction too.
+        (await _fund.Service.PreviewStatementAsync(_fund.Scope, Class, new(new(2026, 7, 1), new(2026, 7, 31), 11m, 11m)))
+            .RetentionBlockers.Should().ContainSingle(static blocker => blocker.Contains("2026-06-30"));
+    }
+
+    [Theory]
+    [InlineData(1_200_000, FundLedgerValuationCheckStatus.Agrees)]
+    [InlineData(1_000_000, FundLedgerValuationCheckStatus.Differs)]
+    public async Task SecondDealingAtTheSameValuation_IsComparedAsBeforeTheFirst_NotAddedToIt(int secondValuation, FundLedgerValuationCheckStatus expected)
+    {
+        // 31 March values the class at 1,000,000. 200,000 comes in that day and more on 1 April at the
+        // same valuation, which by then holds 1,200,000; leaving the 200,000 out is a real difference.
+        await _fund.OpenAsync();
+        await _fund.DealAsync(Dealing(Inception, 0m, Subscribe("sub-a", "investor-a", 1_000_000m)));
+        await _fund.DealAsync(Dealing(SecondDealing, 1_000_000m, Subscribe("sub-b", "investor-b", 200_000m)));
+        var april = SecondDealing.AddDays(1);
+        await _fund.DealAsync(Dealing(april, secondValuation, Subscribe("sub-c", "investor-c", 120_000m)) with { ValuationDate = SecondDealing });
+        _posted.Add(Capital("sub-a", "investor-a", Inception, 1_000_000m));
+        _posted.Add(Capital("sub-b", "investor-b", SecondDealing, 200_000m));
+        _posted.Add(Capital("sub-c", "investor-c", april, 120_000m));
+
+        var march = (await _fund.Service.CheckLedgerValuationsAsync(_fund.Scope)).Rows.Single(row => row.ValuationDate == SecondDealing);
+
+        march.Status.Should().Be(expected);
+        march.LedgerNetAssets.Should().Be(1_000_000m);
+        march.StruckNetAssets.Should().Be(secondValuation - 200_000m);
+        march.ActivityIds.Should().HaveCount(2);
+        (await _fund.Service.PreviewStatementAsync(_fund.Scope, Class, new(Inception, april))).RetentionBlockers
+            .Should().HaveCount(expected == FundLedgerValuationCheckStatus.Differs ? 1 : 0);
+    }
+
+    [Fact]
+    public async Task DifferingDealing_DealtAfterThePeriod_DoesNotBlockTheStatement()
+    {
+        // Priced on 31 March but dealt on 1 April, so its units are not in a statement to 31 March.
+        await _fund.OpenAsync();
+        await _fund.DealAsync(Dealing(Inception, 0m, Subscribe("sub-a", "investor-a", 1_000_000m)));
+        _posted.Add(Capital("sub-a", "investor-a", Inception, 1_000_000m));
+        var april = SecondDealing.AddDays(1);
+        await _fund.DealAsync(Dealing(april, 1_050_000m, Subscribe("sub-b", "investor-b", 105_000m)) with { ValuationDate = SecondDealing });
+        _posted.Add(Capital("sub-b", "investor-b", april, 105_000m));
+
+        (await _fund.Service.PreviewStatementAsync(_fund.Scope, Class, new(Inception, SecondDealing, ClosingNavPerUnit: 10m))).RetentionBlockers.Should().BeEmpty();
+        (await _fund.Service.PreviewStatementAsync(_fund.Scope, Class, new(Inception, april))).RetentionBlockers.Should().ContainSingle();
     }
 
     [Fact]

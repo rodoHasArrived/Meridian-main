@@ -23,14 +23,16 @@ const goals = [
  */
 const dataChoiceDescriptions: Record<string, string> = {
   upload: "Meridian opens statement import right after setup so you can bring in your file.",
-  provider: "Meridian opens provider setup right after setup. Paper and read-only options come first.",
+  broker: "Bring in accounts, positions and activity. Permission to trade is set separately.",
+  "market-data": "Bring in prices and price history. This does not connect an account.",
   sample: "Works offline and needs no provider credentials.",
   skip: "You can add data later from your desk."
 };
 
 const dataChoices = [
   ["upload", "Upload a statement or holdings file"],
-  ["provider", "Connect a provider"],
+  ["broker", "Connect a broker"],
+  ["market-data", "Connect market data"],
   ["sample", "Use sample data"],
   ["skip", "Skip for now"]
 ] as const;
@@ -158,7 +160,10 @@ export function FirstRunScreen({ initialStatus, onStatusChange }: { initialStatu
             <Button variant="outline" className="mt-6 self-start" onClick={() => {
               setGoal(status.goal ?? "monitor-investments");
               setStarterKitId(status.starterKitId ?? "personal-portfolio");
-              setDataChoice(status.dataChoice ?? "skip");
+              // Setup once saved a single "provider" choice; the goal says which kind was meant.
+              setDataChoice(status.dataChoice === "provider"
+                ? status.goal === "collect-market-data" ? "market-data" : "broker"
+                : status.dataChoice ?? "skip");
               setError(null);
               setStep(1);
             }}>Review setup choices</Button>

@@ -658,6 +658,26 @@ public static partial class FundAccountEndpoints
         .Produces(StatusCodes.Status400BadRequest)
         .Produces(StatusCodes.Status501NotImplemented);
 
+        group.MapGet("/{accountId:guid}/value-bridge", async (Guid accountId, HttpContext context) =>
+        {
+            if (!await CanAccessFundAccountBrokerageSyncAsync(accountId, context).ConfigureAwait(false))
+                return EndpointHelpers.Forbidden();
+
+            var sync = ResolveBrokerageSyncService(context);
+            if (sync is null)
+                return BrokerageSyncUnavailable();
+
+            if (!TryReadCashWindow(context.Request.Query, out var from, out var to))
+                return Results.BadRequest("Use ordered UTC dates in yyyy-MM-dd format with a representable following day.");
+            var bridge = await sync.GetValueBridgeAsync(accountId, from, to, context.RequestAborted).ConfigureAwait(false);
+            return Results.Json(bridge, jsonOptions);
+        })
+        .WithName("GetAccountBrokerageValueBridge").RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageDirectLending)
+        .WithDescription("Explains the change in a linked account's value between two recorded balance dates from retained cash activity. No broker is contacted.")
+        .Produces<BrokerageValueBridgeDto>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status400BadRequest)
+        .Produces(StatusCodes.Status501NotImplemented);
+
         group.MapGet("/{accountId:guid}/cash-flow", async (Guid accountId, HttpContext context) =>
         {
             if (!await CanAccessFundAccountBrokerageSyncAsync(accountId, context).ConfigureAwait(false))

@@ -179,6 +179,10 @@ public static class BacktestingServiceCollectionExtensions
         // Retained Strategy Builder research re-runs against stored market data: retention preserves it.
         services.TryAddEnumerable(ServiceDescriptor.Singleton<Meridian.Storage.Lifecycle.IMarketDataDependencySource,
             StrategyBuilder.StrategyBuilderResearchMarketDataDependencySource>());
+        services.TryAddSingleton(sp => new PriceChanges.ResearchUsingPriceService(
+            sp.GetServices<Meridian.Storage.Lifecycle.IMarketDataDependencySource>(),
+            sp.GetRequiredService<StrategyBuilder.StrategyBuilderEvidenceStore>(),
+            sp.GetService<Meridian.Strategies.Services.StrategyRunReadService>()));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderEvidenceService(
             sp.GetRequiredService<StrategyBuilder.StrategyDefinitionStore>(),
             sp.GetRequiredService<StrategyBuilder.StrategyBuilderEvidenceStore>(),
@@ -187,6 +191,17 @@ public static class BacktestingServiceCollectionExtensions
             sp.GetService<TimeProvider>(),
             sp.GetRequiredService<StrategyArtifactRegistry>(),
             sp.GetRequiredService<StrategyBuilder.StrategyBuilderTrialService>()));
+        services.TryAddSingleton<Meridian.Strategies.Interfaces.IStrategyBuilderTrialCounts>(sp =>
+            sp.GetRequiredService<StrategyBuilder.StrategyBuilderTrialLedger>());
+        // Needs the host's strategy-run repository. A factory keeps a host without run history valid at build.
+        services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderRunPublisher(
+            sp.GetRequiredService<StrategyBuilder.StrategyDefinitionStore>(),
+            sp.GetRequiredService<StrategyBuilder.StrategyBuilderEvidenceStore>(),
+            sp.GetRequiredService<StrategyBuilder.StrategyBuilderEvidenceService>(),
+            sp.GetRequiredService<StrategyBuilder.StrategyBuilderTrialLedger>(),
+            sp.GetRequiredService<StrategyArtifactRegistry>(),
+            sp.GetRequiredService<Meridian.Strategies.Interfaces.IStrategyRepository>(),
+            sp.GetRequiredService<ILogger<StrategyBuilder.StrategyBuilderRunPublisher>>()));
         return services;
     }
 

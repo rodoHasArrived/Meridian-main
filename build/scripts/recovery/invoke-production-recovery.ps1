@@ -73,7 +73,11 @@ param(
 
     [string]$PsqlPath = "psql",
 
-    [string]$ReceiptPath
+    [string]$ReceiptPath,
+
+    # After the operation, also write a short copy of the receipt, without paths or error text,
+    # to _recovery-receipts under DataRoot so the workstation can show when it last ran.
+    [switch]$PublishReceiptSummary
 )
 
 Set-StrictMode -Version Latest
@@ -692,6 +696,23 @@ function Invoke-Restore([string]$SelectedBackup, [string]$TargetConnection, [str
     }
 }
 
+function Publish-RecoveryReceiptSummary($Receipt, [string]$Root) {
+    if (-not [IO.Directory]::Exists($Root)) { throw "The data root does not exist." }
+    $summary = [ordered]@{}
+    foreach ($field in @("schemaVersion", "mode", "status", "startedAtUtc", "completedAtUtc", "backupCompletedAtUtc",
+            "restoreCompletedAtUtc", "objectiveStatus", "rpoStatus", "rtoStatus", "measuredRpoSeconds", "measuredRtoSeconds",
+            "effectiveMaximumRpoSeconds", "effectiveMaximumRtoSeconds")) {
+        $summary[$field] = $Receipt[$field]
+    }
+    $directory = Join-Path $Root "_recovery-receipts"
+    [IO.Directory]::CreateDirectory($directory) | Out-Null
+    $name = "recovery-$($Receipt.mode.ToLowerInvariant())-$([DateTimeOffset]::UtcNow.ToString('yyyyMMddTHHmmssZ'))-$([Guid]::NewGuid().ToString('N')).json"
+    $destination = Join-Path $directory $name
+    $temporary = "$destination.tmp"
+    [IO.File]::WriteAllText($temporary, ($summary | ConvertTo-Json -Depth 4), [Text.UTF8Encoding]::new($false))
+    [IO.File]::Move($temporary, $destination)
+}
+
 # Validate explicit and default receipt locations before creating any files or
 # directories. DataRoot also covers Restore's default target when none is supplied.
 if ([string]::IsNullOrWhiteSpace($ReceiptPath)) {
@@ -843,6 +864,12 @@ finally {
         $receiptStream.Flush($true)
     }
     finally { $receiptStream.Dispose() }
+}
+
+# The full receipt is already saved, so a failed copy is only a warning and never changes the outcome.
+if ($PublishReceiptSummary) {
+    try { Publish-RecoveryReceiptSummary -Receipt $receipt -Root (Resolve-FullPath $DataRoot) }
+    catch { Write-Warning "[recovery] The receipt summary could not be written for the workstation: $($_.Exception.Message)" }
 }
 
 if ($null -ne $operationError) { throw $operationError }

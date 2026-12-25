@@ -33,6 +33,9 @@ function JournalReview({ item }: { item: ReconciliationBreakQueueItem }) {
     </li>)}</ul>
     <p>{review.projectedCashResidual == null ? "Cash residual after adjustment unavailable." :
       `Projected cash residual ${formatReconciliationValue(review.projectedCashResidual, review.currency, true)} ${review.currency}`}</p>
+    {review.transferBreakId ? <p>This journal records both sides of the transfer. It also corrects <Link className="underline underline-offset-4"
+      to={`/accounting/reconciliation?${new URLSearchParams({ reconciliationBreak: review.transferBreakId,
+        ledgerBookId: item.ledgerBookId ?? "", fundProfileId: item.fundProfileId ?? "" })}`}>case {review.transferBreakId}</Link>.</p> : null}
     {review.blockedReason ? <p>{review.blockedReason}</p> : null}
   </div>;
 }
@@ -52,7 +55,9 @@ export function CaseFinancialImpact({ item }: { item: ReconciliationBreakQueueIt
 
 async function saveLinkedDraft(item: ReconciliationBreakQueueItem, request: Parameters<typeof prepareReconciliationAdjustment>[0]) {
   const result = await prepareReconciliationAdjustment(request);
-  if (result.break.breakId !== item.breakId || result.draft.reconciliationBreakId !== item.breakId ||
+  // A transfer journal belongs to the sending case and names the receiving case as its counterpart.
+  const cases = [result.draft.reconciliationBreakId, result.draft.bankMovement?.counterpart?.reconciliationBreakId];
+  if (result.break.breakId !== item.breakId || !cases.includes(item.breakId) ||
     result.draft.ledgerBookId !== item.ledgerBookId || result.draft.fundProfileId !== item.fundProfileId)
     throw new Error("Journal identity could not be confirmed. Reload the case before continuing.");
   return result.break;
@@ -69,6 +74,7 @@ function BankProposalForm({ item, proposal, disabled, onUpdated }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const amount = formatReconciliationValue(proposal.amount, proposal.currency);
+  const other = proposal.counterpart;
   const ready = !disabled && !busy && item.version != null && !!item.accountingPeriodId && offset && reason.trim();
   async function save() {
     if (!ready || item.version == null || !item.accountingPeriodId) return;
@@ -87,11 +93,13 @@ function BankProposalForm({ item, proposal, disabled, onUpdated }: {
   return <form aria-label="Suggested bank journal" className="space-y-2 rounded border border-border p-3 text-sm"
     onSubmit={(event) => { event.preventDefault(); void save(); }}>
     <h4 className="font-semibold">{proposal.category} · {formatAccountingDate(proposal.accountingDate)}</h4>
-    <p>The statement and bank agree. The ledger has no matching cash entry.</p>
+    <p>{other ? "Both banks confirm this transfer. The ledger has neither side." : "The statement and bank agree. The ledger has no matching cash entry."}</p>
+    {other ? <p>{proposal.cashSide === "Credit" ? "To" : "From"} {other.accountName} · bank transaction {other.externalTransactionId}</p> : null}
     <fieldset disabled={busy || disabled} className="grid gap-2 sm:grid-cols-2">
       {(["Debit", "Credit"] as const).map(side => <div key={side}>
         <p className="font-medium tabular-nums">{side} {amount} {proposal.currency}</p>
-        {side === proposal.cashSide ? <p>{proposal.cashAccountPath}</p> :
+        {side === proposal.cashSide ? <p>{proposal.cashAccountPath}{other ? " · this account" : ""}</p> :
+          other ? <p>{offset} · {other.accountName}</p> :
           <label>Offset account<Select required value={offset} onChange={(event) => setOffset(event.target.value)}>
             <option value="">Select an account</option>
             {proposal.offsetAccountPaths.map(path => <option key={path} value={path}>{path}</option>)}
@@ -100,7 +108,8 @@ function BankProposalForm({ item, proposal, disabled, onUpdated }: {
       <label className="sm:col-span-2">Adjustment rationale<Input required value={reason} onChange={(event) => setReason(event.target.value)} /></label>
     </fieldset>
     {error ? <p role="alert">{error}</p> : null}
-    <p>Compare the offset account with the source. Approval and posting happen separately in Journal Entries. This case stays open.</p>
+    <p>{other ? "Check both accounts against their statements. One journal records both sides, and both cases stay open until it is posted." :
+      "Compare the offset account with the source. This case stays open."} Approval and posting happen separately in Journal Entries.</p>
     <Button size="sm" type="submit" disabled={!ready}>{busy ? "Saving…" : "Save linked draft"}</Button>
   </form>;
 }

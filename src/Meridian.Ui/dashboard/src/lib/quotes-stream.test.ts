@@ -164,7 +164,7 @@ describe("quotes stream client", () => {
 
     const source = FakeEventSource.instances[0]!;
     source.emit("quotes", JSON.stringify(snapshot));
-    expect(onSnapshot).toHaveBeenCalledWith(snapshot);
+    expect(onSnapshot).toHaveBeenCalledWith(snapshot, expect.any(Number));
     expect(onHealthChange).toHaveBeenLastCalledWith(true);
 
     source.emit("error");
@@ -297,7 +297,7 @@ describe("quotes stream client", () => {
     const again = subscribeQuotesStream(["SPY"], { onSnapshot: vi.fn() });
     expect(FakeEventSource.instances).toHaveLength(7);
     FakeEventSource.instances[6]!.emit("quotes", JSON.stringify(snapshot));
-    expect(onSnapshot).toHaveBeenCalledWith(snapshot);
+    expect(onSnapshot).toHaveBeenCalledWith(snapshot, expect.any(Number));
 
     again();
     unsubscribe();
@@ -309,7 +309,7 @@ describe("quotes stream client", () => {
 
     const onSnapshot = vi.fn();
     const late = subscribeQuotesStream(["SPY"], { onSnapshot });
-    expect(onSnapshot).toHaveBeenCalledWith(snapshot);
+    expect(onSnapshot).toHaveBeenCalledWith(snapshot, expect.any(Number));
 
     early();
     late();
@@ -328,6 +328,50 @@ describe("quotes stream client", () => {
     expect(fakeChannel.posted).toContainEqual({ type: "quotes", symbolsKey: "SPY", snapshot });
 
     unsubscribe();
+  });
+
+  it("asks for a selected symbol's detail and replaces that connection at once when it changes", () => {
+    expect(buildQuotesStreamUrl(["msft", "AAPL"], " aapl ")).toBe("/api/workstation/stream?symbols=AAPL%2CMSFT&detail=AAPL");
+    expect(buildQuotesStreamUrl(["AAPL"], " ")).toBe(buildQuotesStreamUrl(["AAPL"]));
+
+    // The alerts service follows the same symbols without detail; it keeps its own connection.
+    const stopQuotes = subscribeQuotesStream(["AAPL", "MSFT"], { onSnapshot: vi.fn() });
+    const stopFirst = subscribeQuotesStream(["AAPL", "MSFT"], { onSnapshot: vi.fn() }, "AAPL");
+    const [quotesOnly, first] = FakeEventSource.instances;
+    stopFirst();
+    expect(first!.closed).toBe(false);
+
+    const stopSecond = subscribeQuotesStream(["AAPL", "MSFT"], { onSnapshot: vi.fn() }, "MSFT");
+    expect(first!.closed).toBe(true);
+    expect(quotesOnly!.closed).toBe(false);
+    expect(FakeEventSource.instances.at(-1)!.url).toContain("detail=MSFT");
+    stopSecond();
+    stopQuotes();
+  });
+
+  it("keeps the selected symbol's detail out of the companion channel", () => {
+    const onSnapshot = vi.fn();
+    const stop = subscribeQuotesStream(["AAPL"], { onSnapshot }, "AAPL");
+    const detail = { symbol: "AAPL", timestamp: "t", quote: {}, trades: {}, orderBook: {} };
+    FakeEventSource.instances.at(-1)!.emit("quotes", JSON.stringify({ timestamp: "t", count: 0, quotes: [], detail }));
+
+    expect(onSnapshot).toHaveBeenLastCalledWith(expect.objectContaining({ detail }), expect.any(Number));
+    expect(fakeChannel.posted.at(-1)).toMatchObject({ type: "quotes", symbolsKey: "AAPL", snapshot: { detail: null } });
+    stop();
+  });
+
+  it("reuses unchanged rows of the previous snapshot", () => {
+    const received: QuotesSnapshotResponse[] = [];
+    const stop = subscribeQuotesStream(["AAPL", "MSFT"], { onSnapshot: (snapshot) => received.push(snapshot) });
+    const push = (timestamp: string, bid: number) => FakeEventSource.instances.at(-1)!.emit("quotes", JSON.stringify({
+      timestamp, count: 2, quotes: [{ symbol: "AAPL", bidPrice: bid }, { symbol: "MSFT", bidPrice: 1 }]
+    }));
+    push("1", 10);
+    push("2", 11);
+
+    expect(received[1]!.quotes[0]).not.toBe(received[0]!.quotes[0]);
+    expect(received[1]!.quotes[1]).toBe(received[0]!.quotes[1]);
+    stop();
   });
 
   it("reports unsupported environments as unhealthy without subscribing", () => {
@@ -357,7 +401,7 @@ describe("quotes stream client", () => {
 
       // An inbound snapshot from the opener drives the follower healthy.
       fakeChannel.emit({ type: "quotes", symbolsKey: "SPY", snapshot });
-      expect(onSnapshot).toHaveBeenCalledWith(snapshot);
+      expect(onSnapshot).toHaveBeenCalledWith(snapshot, expect.any(Number));
       expect(onHealthChange).toHaveBeenLastCalledWith(true);
 
       // Opener gone (session-expired) → unhealthy → polling resumes.

@@ -6,10 +6,12 @@ import { axe } from "jest-axe";
 import { vi } from "vitest";
 import * as api from "@/lib/api";
 import * as authApi from "@/lib/api/auth.api";
+import * as ownershipApi from "@/lib/api/provider-ownership.api";
 import * as templateApi from "@/lib/api/provider-connection-templates.api";
 import * as dataOpsApi from "@/lib/api/data-operations-assurance.api";
 import * as plaidLink from "@/lib/plaid-link";
 import * as tableApi from "@/lib/table-workbench";
+import { CrossScreenCountsProvider } from "@/lib/cross-screen-counts-context";
 import { DataScreen } from "@/screens/data-screen";
 import {
   DATA_BACKFILL_DETAIL_PANEL_ID,
@@ -524,6 +526,30 @@ describe("DataScreen", () => {
     previewDataUpload.mockRestore();
   });
 
+  it("counts the providers somebody set up, as the shared count does", async () => {
+    const untouched = { ...data.providers[0], providerId: "xero", displayName: "Xero", provider: "Xero", status: "Warning" as const, setupNotStarted: true };
+    const missing: ProviderConnectionRow = { ...polygonConnection, providerId: "xero", displayName: "Xero", credentialState: "Missing",
+      verificationState: "NotVerified", health: "Warning", lastVerifiedAt: null, lastSuccessfulAt: null };
+    const counts = (total: number) => ({ asOf: "2026-05-20T18:30:00Z", openOrders: null, openBreaks: null,
+      providers: { healthy: 1, total, definition: "" } });
+    const page = (total: number, connections: ProviderConnectionRow[]) => (
+      <CrossScreenCountsProvider counts={counts(total)}>
+        <DataScreen data={{ ...data, providers: [data.providers[0], untouched] }} providerConnections={connections} />
+      </CrossScreenCountsProvider>
+    );
+
+    const first = renderWithRouter(page(1, [missing]), { initialEntries: ["/data"] });
+    expect(await screen.findByRole("article", { name: "Polygon.io health" })).toBeInTheDocument();
+    expect(screen.queryByRole("article", { name: "Xero health" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Providers healthy counts every provider in use/)).not.toBeInTheDocument();
+    first.unmount();
+
+    // Credentials saved after the list was read put it in use before the server count catches up.
+    renderWithRouter(page(1, [{ ...missing, credentialState: "Configured" }]), { initialEntries: ["/data"] });
+    expect(await screen.findByRole("article", { name: "Xero health" })).toBeInTheDocument();
+    expect(screen.getByText(/Providers healthy counts every provider in use/)).toBeInTheDocument();
+  });
+
   it("renders shared provider readiness and the next action for each provider", async () => {
     const user = userEvent.setup();
     const { container } = renderWithRouter(
@@ -733,10 +759,10 @@ describe("DataScreen", () => {
     };
     const catalogue = vi.spyOn(templateApi, "listConnectionTemplates").mockResolvedValue([
       {
-        template: { name: "Historical equities", connectionMode: "ReadOnly" }, revision: "example-revision",
+        template: { name: "Historical equities", providerKind: "tiingo", environment: "production", connectionMode: "ReadOnly" }, revision: "example-revision",
         isBuiltIn: true, requiresExternalAccount: false,
         reviewRows: [{ field: "Required capabilities", value: "Historical Bars" }],
-        verificationChecks: ["Check sample price adjustments."]
+        verificationChecks: ["Check sample price adjustments."], credentialFields: draft.credentialFields
       }
     ]);
     const begin = vi.spyOn(templateApi, "beginTemplateSetup").mockResolvedValue(draft);
@@ -772,6 +798,39 @@ describe("DataScreen", () => {
       expect(await within(dialog).findByRole("heading", { name: "Historical equities saved" })).toBeVisible();
     } finally {
       for (const mock of [catalogue, begin, vault, test, saved]) mock.mockRestore();
+    }
+  });
+
+  it("finds the account from credentials during template setup and asks for them only once", async () => {
+    const user = userEvent.setup();
+    const field = { name: "KeyId", label: "Key ID", required: true, inputKind: "Password" as const };
+    const draft = { setupId: "synthetic-draft", providerKind: "alpaca", environment: "paper", credentialFields: [field] };
+    const mocks = [
+      vi.spyOn(templateApi, "listConnectionTemplates").mockResolvedValue([{
+        template: { name: "Paper brokerage", providerKind: "alpaca", environment: "paper", connectionMode: "Paper" }, revision: "example-revision",
+        isBuiltIn: true, requiresExternalAccount: true, reviewRows: [], verificationChecks: [], credentialFields: [field]
+      }]),
+      vi.spyOn(ownershipApi, "lookUpProviderAccount").mockResolvedValue({
+        providerId: "alpaca", status: "Verified", message: "Belongs to PA-9.", environment: "paper", externalAccountId: "PA-9" })
+    ];
+    const begin = vi.spyOn(templateApi, "beginTemplateSetup").mockResolvedValue(draft);
+
+    try {
+      renderWithRouter(<DataScreen data={data} />, { initialEntries: ["/data/providers"] });
+      await user.click(screen.getByRole("button", { name: "Add a provider connection" }));
+      const dialog = screen.getByRole("dialog", { name: "Add provider connection" });
+      await waitFor(() => expect(within(dialog).getByRole("button", { name: "Use template" })).toBeEnabled());
+      await user.click(within(dialog).getByRole("button", { name: "Use template" }));
+      expect(within(dialog).getByRole("button", { name: "Continue to vault" })).toBeDisabled();
+      await user.click(within(dialog).getByText("Find the account number from its credentials"));
+      await user.type(within(dialog).getByLabelText("Account lookup Key ID"), "synthetic-key");
+      await user.click(within(dialog).getByRole("button", { name: "Find account" }));
+      await waitFor(() => expect(within(dialog).getByLabelText(/Provider account ID/)).toHaveValue("PA-9"));
+      await user.click(within(dialog).getByRole("button", { name: "Continue to vault" }));
+      expect(await within(dialog).findByLabelText("Key ID (required)")).toHaveValue("synthetic-key");
+      expect(begin).toHaveBeenCalledWith(expect.objectContaining({ externalAccountId: "PA-9" }), expect.any(AbortSignal));
+    } finally {
+      for (const mock of [...mocks, begin]) mock.mockRestore();
     }
   });
 

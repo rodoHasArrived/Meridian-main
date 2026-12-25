@@ -70,6 +70,11 @@ public static partial class WorkstationEndpoints
             await AddExerciseNoticeWorkItemsAsync(context, workItems, asOf).ConfigureAwait(false);
         }
 
+        if (EndpointAuthorization.HasPermission(context, UserPermission.ManageOrders))
+        {
+            await AddRiskEscalationWorkItemsAsync(context, workItems).ConfigureAwait(false);
+        }
+
         var operatorInbox = context.RequestServices.GetService<IOperatorInboxService>();
         if (operatorInbox is not null && HasContributedInboxPermission(context))
         {
@@ -489,9 +494,7 @@ public static partial class WorkstationEndpoints
         return new OperatorWorkItemDto(
             WorkItemId: BuildOperatorInboxScopedId("reconciliation-break", item.BreakId),
             Kind: OperatorWorkItemKindDto.ReconciliationBreak,
-            Label: item.Status == ReconciliationBreakQueueStatus.InReview
-                ? "Reconciliation break in review"
-                : "Reconciliation break requires review",
+            Label: ReconciliationBreakHeadline.Title(item),
             Detail: $"{item.StrategyName}: {item.Reason} The break is {status} and {assignment}. {routeDetail}",
             Tone: tone,
             CreatedAt: item.DetectedAt,
@@ -499,7 +502,10 @@ public static partial class WorkstationEndpoints
             AuditReference: item.BreakId,
             Workspace: "Accounting",
             TargetRoute: UiApiRoutes.ReconciliationBreakQueue,
-            TargetPageTag: "AccountingShell");
+            TargetPageTag: "AccountingShell")
+        {
+            Amount = ReconciliationBreakHeadline.KnownDifference(item)
+        };
     }
 
     private static string BuildReconciliationRoutingDetail(ReconciliationBreakQueueItem item)

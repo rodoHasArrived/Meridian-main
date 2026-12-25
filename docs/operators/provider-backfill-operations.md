@@ -72,9 +72,16 @@ cannot verify it, the summary remains available. Files above the interactive ver
 limit require inspection on the host. Reading a receipt consumes no provider quota.
 
 The workstation queue is retained on the single host that owns the data root. Pending jobs survive
-a restart. Jobs interrupted during execution are marked failed so operators can inspect partial
-coverage before submitting again. Provider request counts cover observed adapter attempts.
+a restart. Jobs interrupted during execution are marked failed. Open the job under **Workstation
+backfill receipts** and choose **Show missing dates** to compare it with stored coverage. If dates are
+missing, **Submit only these dates** queues them once, with the normal quota checks. It does not
+download stored dates again. If coverage cannot be read, nothing is offered. Provider request counts cover observed adapter attempts.
 Receipts show unavailable counts when an adapter cannot expose its individual requests.
+
+The preview also shows free space on the data volume and warns below 2 GB, the same level the host's
+readiness check uses. It never blocks a job. Meridian keeps one free-space reading a day when someone
+previews; after three days of shrinking space it adds an estimate of when the volume fills. It does
+not estimate the size of the download.
 
 ### Provider administrator budgets
 

@@ -7,11 +7,11 @@ import type {
   AppShellWorkflowContinuityStatusTone,
   AppShellWorkflowContinuityViewModel
 } from "@/app-shell.view-model";
-import { describeDue } from "@/lib/due-urgency";
+import { describeTodayQueueRank, isTodayRowOverdue, rankTodayRows } from "@/lib/today-queue-order";
 import { latestInstant, type SinceLastVisitTimes } from "@/lib/since-last-visit";
 import {
   ATTENTION_SOURCE_LABELS, attentionItemKey,
-  attentionSeverityRank, buildAttentionItems, countAttention,
+  buildAttentionItems, countAttention,
   type AttentionCounts, type AttentionItem, type AttentionItemSource
 } from "@/lib/attention-items";
 import type { OperatorTriageItem } from "@/lib/operator-inbox-triage";
@@ -82,7 +82,8 @@ export function selectDailyControlTowerQueueItems(viewModel: AppShellWorkflowCon
  * Control Tower's headline both read this, so they name the same decision on every route.
  */
 export function selectLeadingDecisionItem(viewModel: AppShellWorkflowContinuityViewModel): AppShellOperatorFocusItem | null {
-  const queue = selectDailyControlTowerQueueItems(viewModel);
+  // Setup nobody has started is never the decision a status surface leads with.
+  const queue = selectDailyControlTowerQueueItems(viewModel).filter((item) => !item.setupNotStarted);
   const worst = summarizeStatusSignals(queue).worst ?? queue[0] ?? null;
   if (!worst) {
     return null;
@@ -150,9 +151,8 @@ export type TodayQueueRow =
 export const todayQueueRowKey = attentionItemKey;
 
 /**
- * Interleaves workspace signals and shared-inbox items into one queue. Order: severity
- * (blocked first), then age (oldest first; rows without an observed time after those with one),
- * then each source's own ranking, workspace signals before inbox items on a tie.
+ * Interleaves workspace signals and shared-inbox items into one queue, in the order
+ * `rankTodayRows` defines; on a tie each source keeps its own ranking, workspace signals first.
  *
  * A workspace signal that is also a shared-inbox item is one work item and gets one row, the
  * inbox one. `loadedInboxItems` is the whole loaded inbox, which decides that even when
@@ -170,24 +170,13 @@ export function buildTodayQueueRows(
   for (const entry of buildAttentionItems(focusRows.map((focus) => focus.item), loadedInboxItems ?? inboxItems, nowMs)) {
     if (entry.source === "workspace") {
       const focus = focusById.get(entry.id)!;
-      rows.push({ ...entry, source: "workspace", observedAt: focus.proof?.timestampIso ?? null, focus });
+      rows.push({ ...entry, source: "workspace", observedAt: focus.item.reconciliationBreak?.detectedAt ?? focus.proof?.timestampIso ?? null, focus });
     } else {
       const item = inboxById.get(entry.id);
       if (item) rows.push({ ...entry, source: "inbox", item, focus: entry.workspaceSignalId ? focusById.get(entry.workspaceSignalId) : undefined });
     }
   }
-  const observedMs = (row: TodayQueueRow) => {
-    const value = Date.parse(row.observedAt ?? "");
-    return Number.isFinite(value) ? value : Number.POSITIVE_INFINITY;
-  };
-  // Overdue work ranks first (UX Phase E); within each group, severity then oldest first.
-  return rows
-    .map((row, index) => ({ row, index, observed: observedMs(row), overdue: isTodayRowOverdue(row, nowMs) }))
-    .sort((left, right) => Number(right.overdue) - Number(left.overdue)
-      || attentionSeverityRank(left.row.severity) - attentionSeverityRank(right.row.severity)
-      || (left.observed === right.observed ? 0 : left.observed < right.observed ? -1 : 1)
-      || left.index - right.index)
-    .map(({ row }) => row);
+  return rankTodayRows(rows, nowMs);
 }
 
 /**
@@ -201,10 +190,7 @@ export function todayRowVisitTimes(row: TodayQueueRow): SinceLastVisitTimes {
     : { detectedAt: row.observedAt, lastUpdatedAt: null };
 }
 
-/** A queue row is overdue when its due date is before today (calendar days, UTC). */
-export function isTodayRowOverdue(row: Pick<TodayQueueRow, "dueAt">, nowMs: number = Date.now()): boolean {
-  return describeDue(row.dueAt, nowMs).state === "overdue";
-}
+export { describeTodayQueueRank, isTodayRowOverdue };
 
 export function dailyControlTowerProofPassportLabels(): string[] {
   return [...proofPassportLabels];
@@ -373,38 +359,4 @@ function outputLabelForRoute(route: string, workspaceLabel: string): string {
   }
 
   return `${workspaceLabel} output`;
-}
-
-const SEVERITY_WORDS: Record<TodayQueueRow["severity"], string> = { blocked: "blocked", action: "needs action", info: "informational", clear: "clear" };
-
-/**
- * Why a row sits where it does in the queue, in the order `buildTodayQueueRows` sorts by:
- * severity first, then the oldest observed time, then the source's own order. `rows` is the
- * queue as shown, so the position matches what the operator sees.
- */
-export function describeTodayQueueRank(rows: readonly TodayQueueRow[], key: string, nowMs: number = Date.now()): string | null {
-  const index = rows.findIndex((row) => row.key === key);
-  if (index < 0) return null;
-  const row = rows[index]!;
-  const overdue = isTodayRowOverdue(row, nowMs);
-  const overdueCount = rows.filter((candidate) => isTodayRowOverdue(candidate, nowMs)).length;
-  const peers = rows.filter((candidate) => candidate.severity === row.severity && isTodayRowOverdue(candidate, nowMs) === overdue);
-  const position = peers.indexOf(row) + 1;
-  const observed = Number.isFinite(Date.parse(row.observedAt ?? ""));
-  const word = SEVERITY_WORDS[row.severity];
-  const order = !observed
-    ? "no observed time, so it follows timed items in its source's order"
-    : peers.length === 1
-      ? `the only ${word} item`
-      : position === 1
-        ? `the oldest of ${peers.length} ${word} items`
-        : `${ordinal(position)} oldest of ${peers.length} ${word} items`;
-  const group = overdue ? `${describeDue(row.dueAt, nowMs).label}; overdue items rank first, then ` : overdueCount > 0 ? "After the overdue items, sorted " : "Sorted ";
-  return `Ranked ${index + 1} of ${rows.length}. ${group}by severity (${word}), then oldest first: ${order}.`;
-}
-
-function ordinal(value: number): string {
-  const tens = value % 100;
-  const suffix = tens >= 11 && tens <= 13 ? "th" : ({ 1: "st", 2: "nd", 3: "rd" } as Record<number, string>)[value % 10] ?? "th";
-  return `${value}${suffix}`;
 }

@@ -21,9 +21,11 @@ export interface ChartA11yProps {
   ariaDescription?: string;
   /**
    * Data alternative rendered as a visually hidden table next to the chart. Pass a stable
-   * (memoized) reference for large series so the table is not re-rendered on hover.
+   * (memoized) reference for large series so the table is not re-rendered on hover. Use
+   * `"shown-in-page"` only when the same values are already on screen as a table or list, so a
+   * screen reader does not meet them twice.
    */
-  accessibleData?: ChartAccessibleData;
+  accessibleData: ChartAccessibleData | "shown-in-page";
 }
 
 const VISUALLY_HIDDEN: CSSProperties = {
@@ -112,7 +114,7 @@ export function ChartSvg({ viewBox, style, ariaLabel, ariaDescription, accessibl
           {ariaDescription}
         </p>
       ) : null}
-      {accessibleData ? <ChartDataTable data={accessibleData} label={ariaLabel} /> : null}
+      {accessibleData !== "shown-in-page" ? <ChartDataTable data={accessibleData} label={ariaLabel} /> : null}
     </>
   );
 }

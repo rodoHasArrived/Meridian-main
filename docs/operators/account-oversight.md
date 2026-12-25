@@ -125,6 +125,31 @@ cutoffs to retain it for review. The routes are `POST /api/security-master/{secu
 `GET .../price-comparison` and `GET .../price-golden-copy?accountId=&asOf=&knownAt=` (or
 `&receiptId=` to replay).
 
+Daily closes can be recorded for you. In **Maintain pricing sources**, add a source ID of the form
+`<provider>-<feed>-close` to the security's hierarchy, for example `alpaca-iex-close` or
+`alpaca-sip-close`. That entry is the opt-in: securities without one are never fetched. From four
+hours after each US session closes, the workstation host checks every hour and records the raw,
+unadjusted close at the session's closing time. It also fills gaps in the last five sessions, for
+example after downtime. The IEX feed is one exchange, so its close can differ from the official
+close; the source ID keeps the two feeds apart.
+
+The feed records a price only for active equities and investment funds in USD, and only when the
+provider and feed that answered match the hierarchy's source ID. Other asset classes, and securities
+whose recorded listing market is outside the US, are skipped. A simulated price, or
+a close that an independent provider contradicts, is not recorded either; the host log gives the
+reason and the source evidence reference.
+
+Each close is fetched by the ticker that was valid at that close, using the security's current record.
+Enter ticker changes with their true effective date: a security with no ticker valid at the close, or
+whose ticker another security also held then, is skipped. A change entered after the close was already
+recorded does not correct it, and neither does a correction the provider publishes later. Prices belong
+to the security, not to one account. A close recorded because one account's hierarchy names the source
+is therefore also compared in other accounts' close-price sets, and can take them over their dispersion
+limit and hold up approval.
+
+The feed never prepares or approves a close-price set, and
+never replaces a recorded price. A manual entry under the same source ID and time therefore wins.
+
 Use **Cash forecast** to import a scoped forecast handoff, inspect its opening/closing cash,
 expected and actual flows, three dates, declared FX, source reviews and factor revisions, then
 capture it explicitly. The downloadable template leaves required amounts and reviewed evidence

@@ -7,13 +7,16 @@ import { EmptyState as ConcreteEmptyState } from "@/components/data/empty-state"
 import { GateRail, SeverityBadge } from "@/components/operations";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { Link, useSearchParams } from "react-router-dom";
 import { Select } from "@/components/ui/select";
 import { evidenceWorkbenchPath } from "@/lib/workspace";
-import { designerHostDefaultPresetLabel, useHostedDesigner, type HostedDesigner } from "@/screens/strategy-designer-hosted";
+import { requestConfirmation } from "@/lib/request-confirmation";
+import { DISCARD_DRAFT_CONFIRMATION, designerHostDefaultPresetLabel, useHostedDesigner, type HostedDesigner } from "@/screens/strategy-designer-hosted";
+import { DESIGNER_PROMOTION_NOTICE } from "@/screens/strategy-designer-screen.copy";
 import {
   buildDesignerRetainedRunsViewModel,
   useDesignerRetainedRuns,
@@ -140,19 +143,32 @@ export function StrategyDesignerScreen({ fundAccountId }: { fundAccountId?: stri
  * Keeps the open saved draft in the URL so a reload, a bookmark or a link from elsewhere reopens
  * it. Restoring only reads the saved draft; the operator still chooses when to run a backtest.
  */
-function useDesignerDraftLink(savedDocumentId: string | null, openDraft: (documentId: string) => boolean, busy: boolean) {
+function useDesignerDraftLink(savedDocumentId: string | null, openDraft: (documentId: string) => boolean | Promise<boolean>, busy: boolean) {
   const [searchParams, setSearchParams] = useSearchParams();
   const requested = searchParams.get(DESIGNER_DRAFT_QUERY_KEY)?.trim() || null;
   const lastRequest = useRef<string | null>(null);
   const opening = useRef<string | null>(null);
+  const deciding = useRef(false);
+  const [, setDeclined] = useState(0);
 
   useEffect(() => {
-    if (busy) return;
+    if (busy || deciding.current) return;
     if (requested !== lastRequest.current) {
       lastRequest.current = requested;
       opening.current = null;
-      if (requested && requested !== savedDocumentId && openDraft(requested)) {
+      const opened = requested && requested !== savedDocumentId ? openDraft(requested) : false;
+      if (opened) {
         opening.current = requested;
+        if (opened !== true) {
+          deciding.current = true;
+          void opened.then((confirmed) => {
+            deciding.current = false;
+            if (confirmed) return;
+            // Kept the current draft: run this effect again so the URL names it.
+            opening.current = null;
+            setDeclined((count) => count + 1);
+          });
+        }
         return;
       }
     }
@@ -594,7 +610,8 @@ function TemplateGallery({ vm, hosted }: { vm: StrategyBuilderWorkbenchViewModel
         {vm.templates.map((template) => (
           <TemplateCard key={template.templateId} template={template} disabled={hosted.busy !== null}
             onLoad={templateId => {
-              if (!vm.document.dirty || window.confirm("Discard unsaved changes to this draft?")) vm.loadTemplate(templateId);
+              if (!vm.document.dirty) vm.loadTemplate(templateId);
+              else void requestConfirmation(DISCARD_DRAFT_CONFIRMATION).then(confirmed => { if (confirmed) vm.loadTemplate(templateId); });
             }} />
         ))}
       </CardContent>
@@ -650,6 +667,7 @@ function BacktestProofPanel({ vm, hosted }: { vm: StrategyBuilderWorkbenchViewMo
         <CardDescription>{run ? "Retained native replay" : hosted.blocker ?? "Ready to run"}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
+        <Callout tone="info" title="Runs made here cannot be promoted to paper today">{DESIGNER_PROMOTION_NOTICE}</Callout>
         {hosted.supportedTemplate ? (
           <fieldset disabled={hosted.busy !== null} className="grid gap-3 sm:grid-cols-2">
             <label className="grid gap-1 text-sm">

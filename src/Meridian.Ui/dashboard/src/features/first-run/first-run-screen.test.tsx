@@ -130,3 +130,15 @@ describe("saved workspace setup", () => {
     expect(screen.getByText(/no saved setup confirmation/)).not.toHaveTextContent("paper strategy run");
   });
 });
+
+describe("FirstRunScreen connection choices", () => {
+  it("asks for a broker and market data separately", async () => {
+    const user = userEvent.setup();
+    renderWithRouter(<FirstRunScreen initialStatus={{ ...status, isComplete: true, dataChoice: "provider", goal: "collect-market-data" }} />);
+    await user.click(screen.getByRole("button", { name: "Review setup choices" }));
+    await user.click(screen.getByRole("button", { name: /Continue/ }));
+    expect(screen.getByRole("button", { name: /^Connect a broker/ })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("button", { name: /^Connect market data/ })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("button", { name: /Connect a provider/ })).not.toBeInTheDocument();
+  });
+});

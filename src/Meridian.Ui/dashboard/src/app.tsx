@@ -31,6 +31,7 @@ import {
 } from "@/app-shell.operating-scope";
 import { CommandPalette } from "@/components/meridian/command-palette";
 import { KeyboardShortcutsSheet } from "@/components/meridian/keyboard-shortcuts-sheet";
+import { ConfirmationHost } from "@/components/meridian/confirmation-host";
 import { InvestigationsDialog } from "@/components/meridian/investigations-dialog";
 import { GlobalRefreshProvider } from "@/lib/global-refresh";
 import { normalizeFundAccountGuid } from "@/lib/fund-account-scope";
@@ -183,6 +184,7 @@ const EvidenceWorkbenchScreen = lazy(() => import("@/screens/evidence-workbench-
 const AccountingScreen = lazy(() => import("@/screens/accounting-screen").then((module) => ({ default: memo(module.AccountingScreen) })));
 const AccountingTrialBalanceFileScreen = lazy(() => import("@/screens/accounting-trial-balance-file-screen").then((module) => ({ default: module.AccountingTrialBalanceFileScreen })));
 const FundFeesScreen = lazy(() => import("@/screens/fund-fees-screen").then((module) => ({ default: module.FundFeesScreen })));
+const PostedPriceChangesScreen = lazy(() => import("@/screens/posted-price-changes-screen").then((module) => ({ default: module.PostedPriceChangesScreen })));
 const FixedAssetsScreen = lazy(() => import("@/screens/fixed-assets-screen").then((module) => ({ default: module.FixedAssetsScreen })));
 const FamilyOfficeScreen = lazy(() => import("@/screens/family-office-screen").then((module) => ({ default: module.FamilyOfficeScreen })));
 const PortfolioHoldingsMigrationScreen = lazy(() => import("@/screens/portfolio-holdings-migration-screen").then((module) => ({ default: module.PortfolioHoldingsMigrationScreen })));
@@ -1338,6 +1340,7 @@ function AppShell({
                   <Route path="/accounting/factor-paydown" element={<FactorPaydownScreen />} />
                   <Route path="/accounting/consolidation" element={<ConsolidationWorkflowScreen />} />
                   <Route path="/accounting/fund-fees" element={<FundFeesScreen />} />
+                  <Route path="/accounting/price-changes" element={<PostedPriceChangesScreen />} />
                   <Route path="/accounting/fixed-assets" element={<FixedAssetsScreen />} />
                   <Route path="/accounting/trial-balance" element={<LegacyWorkspaceRedirect />} />
                   <Route path="/accounting/accounts/detail" element={<AccountDetailScreen data={accounting} />} />
@@ -1364,7 +1367,7 @@ function AppShell({
                   <Route path="/reporting/evidence" element={<EvidenceWorkbenchScreen />} />
                   <Route path="/reporting/*" element={<ReportingScreen data={reporting} accounting={accounting} onRefreshLivePortfolioViews={refreshPortfolio} />} />
                   <Route path="/strategy/covered-call" element={<CoveredCallScreen />} />
-                  <Route path="/strategy/builder" element={<StrategyBuilderScreen />} />
+                  <Route path="/strategy/builder" element={<StrategyBuilderScreen onRunAdded={refreshWorkspace} />} />
                   <Route path="/strategy/designer" element={<StrategyDesignerScreen fundAccountId={operatingScopeInput.fundAccountId} />} />
                   <Route path="/strategy/formula-workbench" element={<LegacyWorkspaceRedirect />} />
                   <Route path="/strategy/quant-lab" element={<QuantLabScreen />} />
@@ -1436,6 +1439,7 @@ function AppShell({
         operatingScope={operatingScopeInput}
         onPresetUsed={handleWorkflowPresetUsed}
       />
+      <ConfirmationHost />
       <OnboardingCoachMark controller={onboardingTour} />
       <ScopePicker
         scopeApplicability={scopeApplicability}

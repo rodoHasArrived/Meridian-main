@@ -1,3 +1,4 @@
+import { requestConfirmation } from "@/lib/request-confirmation";
 import { StrictMode } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -26,6 +27,7 @@ import {
 } from "./strategy-builder-drafts.store";
 
 const host = vi.hoisted(() => ({ current: null as unknown }));
+vi.mock("@/lib/request-confirmation", () => ({ requestConfirmation: vi.fn() }));
 vi.mock("@/lib/workspace-sync-remote", () => ({
   apiWorkspaceSyncRemote: {
     getHostIdentity: () => (host.current as SyntheticHost).getHostIdentity(),
@@ -109,7 +111,7 @@ beforeEach(() => {
   vi.mocked(getStrategyBuilderDefinition).mockResolvedValue({
     definitionId: "pair-rotation", revision: "rev-1", updatedAt: "2026-12-20T15:04:00Z", updatedBy: "alice", definition: saved
   });
-  vi.spyOn(window, "confirm").mockReturnValue(true);
+  vi.mocked(requestConfirmation).mockResolvedValue(true);
 });
 
 afterEach(() => vi.restoreAllMocks());

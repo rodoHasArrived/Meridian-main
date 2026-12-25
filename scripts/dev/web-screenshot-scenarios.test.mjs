@@ -220,7 +220,7 @@ test("scenario selection retains selectors and stale-state checks from the selec
   const capture = {
     name: "accounting-inbox",
     path: "/accounting/approvals/inbox",
-    waitForText: "Approval Inbox",
+    waitForText: "Close plan approvals",
     waitForTexts: ["Reviewer checklist"],
     waitForSelectors: ["[data-approval-ready]"],
     waitForAbsentTexts: ["Loading approvals"]
