@@ -291,6 +291,72 @@ public sealed class MissingConfigurationGuardTests : IDisposable
     }
 
     [Fact]
+    public void ConfigurationDirectoryLostWithItsData_Refuses()
+    {
+        // The data went under the configuration directory, so the environment data root holds only the record.
+        var shared = Path.Combine(_artifacts.RootPath, "mounted");
+        Environment.SetEnvironmentVariable(DataRootVariable, shared);
+        var used = Path.Combine(_artifacts.RootPath, "app", "appsettings.json");
+        WriteData(_artifacts.RootPath, "app/appsettings.json");
+        MissingConfigurationGuard.EnsureCanStart(used);
+        Directory.Delete(Path.Combine(_artifacts.RootPath, "app"), recursive: true);
+
+        var start = () => MissingConfigurationGuard.EnsureCanStart(used);
+
+        start.Should().Throw<LostConfigurationException>().Which.Message.Should().Contain(shared);
+    }
+
+    [Fact]
+    public void DirectoryLostAfterAFreshStartElsewhere_Refuses_ButNotForTheFreshStart()
+    {
+        var shared = Path.Combine(_artifacts.RootPath, "mounted");
+        Environment.SetEnvironmentVariable(DataRootVariable, shared);
+        Start().Should().NotThrow();
+        WriteData(shared, "governance/user-accounts.json");
+        string[] used = [Path.Combine(_artifacts.RootPath, "one", "appsettings.json"), Path.Combine(_artifacts.RootPath, "two", "appsettings.json")];
+        foreach (var path in used)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, "{}");
+            MissingConfigurationGuard.EnsureCanStart(path);
+            MissingConfigurationGuard.EnsureCanStart(path);
+            Directory.Delete(Path.GetDirectoryName(path)!, recursive: true);
+        }
+
+        foreach (var path in used)
+        {
+            var start = () => MissingConfigurationGuard.EnsureCanStart(path);
+            start.Should().Throw<LostConfigurationException>("each file used with this data root is remembered");
+        }
+
+        Start().Should().NotThrow("nothing was lost from the path that never had a file");
+    }
+
+    [Fact]
+    public void ConfigDirectoryLostBesideItsDataRoot_Refuses()
+    {
+        var used = Path.Combine(_artifacts.RootPath, "config", "appsettings.json");
+        WriteData(_artifacts.RootPath, "config/appsettings.json");
+        MissingConfigurationGuard.EnsureCanStart(used);
+        Directory.Delete(Path.GetDirectoryName(used)!, recursive: true);
+
+        var start = () => MissingConfigurationGuard.EnsureCanStart(used);
+
+        start.Should().Throw<LostConfigurationException>();
+    }
+
+    [Fact]
+    public void DemoSharingTheDataRoot_DoesNotStopAFirstStart()
+    {
+        var shared = Path.Combine(_artifacts.RootPath, "mounted");
+        Environment.SetEnvironmentVariable(DataRootVariable, shared);
+        WriteData(shared, "demo-workspace/appsettings.demo.json");
+        MissingConfigurationGuard.EnsureCanStart(Path.Combine(shared, "demo-workspace", "appsettings.demo.json"));
+
+        Start().Should().NotThrow();
+    }
+
+    [Fact]
     public void Command_LeavesARecordOnlyWhenItSavedData()
     {
         var record = Path.Combine(DataRoot, MissingConfigurationGuard.StartedWithoutFileName);

@@ -2722,7 +2722,6 @@
   "enums": [],
   "exists": true,
   "extensions": [],
-  "fingerprint": "fd01385871bc70096891ee9f15cc510c431fc88d6f33113c90a5b0be542fe6a8",
   "foreign_tables": [],
   "functions": [
     {

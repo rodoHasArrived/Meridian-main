@@ -14,10 +14,13 @@ files or their owning setup surface.
 
 This page names every `MERIDIAN_*` and `MDC_*` variable that `src/` reads by its literal name.
 `build/scripts/docs/check-config-reference-coverage.py` fails when one is missing or when a listed
-name no longer exists. Three kinds of name are not listed one by one:
+name no longer exists. Four kinds of name are not listed one by one:
 
 - declarative connector secrets, whose names are built from the connector
   (`MERIDIAN_CONNECTOR_SECRET__*`; see [Declarative connectors](../development/declarative-connectors.md));
+- REST integration secrets, with the origin each may be sent to (`..._ORIGIN`) and the one tenant that
+  may use it (`..._TENANT`), both required (`MERIDIAN_INTEGRATION_SECRET__*`; see
+  [Signing in to a custom REST source](../operators/provider-credentials.md#signing-in-to-a-custom-rest-source));
 - alternative spellings of provider credentials, summarized under
   [Historical Data Provider API Keys](#historical-data-provider-api-keys);
 - `Section__Key` overrides of host configuration sections, listed in
@@ -339,6 +342,9 @@ change. Treat each one as an accounting control: record who approved it and why.
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `MERIDIAN_LEDGER_CHART_ENFORCEMENT` | What happens when a journal line uses an account that neither the book's configured chart nor the standard posting chart knows. `Report` logs a warning and **accepts** the journal. `Enforce` refuses it. `Off` skips the check. An unknown value means `Report`. | `Report` |
+| `MERIDIAN_LEDGER_POSTING_AUDIT_CHECK` | How much of the ledger audit chain each posting checks. `NewestLink` checks the newest audit event and relies on full checks, so an older row edited directly in the database is found by the next full check. `WholeLedger` checks everything on every posting, which gets slower as the ledger grows. An unknown value means `NewestLink`. | `NewestLink` |
+| `MERIDIAN_LEDGER_AUDIT_CHECK_INTERVAL_HOURS` | The longest time between two full ledger checks, in whole hours. Full checks cannot be turned off: a value below `1` means the default. Period changes always run one as well. | `24` |
+| `MERIDIAN_LEDGER_AUDIT_CHECK_NEW_JOURNALS` | How many new journals start a full ledger check before the interval ends. `0` turns this trigger off. | `1000` |
 | `MERIDIAN_LEDGER_ENABLE_PERIOD_LOCKING` | Whether the store takes a database row lock on the accounting period while it saves. This is not the open, soft-closed or hard-closed state of a period, and `false` does not reopen anything. With `false`, a hard close is refused. Leave it on. | `true` |
 | `MERIDIAN_FUND_SCOPED_WRITE_TENANT_REQUIRED` | `true` refuses a fund-scoped write from a session with no tenant (`403`). It matters only in the `deployment-boundary` compatibility mode, where such a write is otherwise logged and allowed. Under the default `fail-closed` tenant scope it is always enforced. | unset |
 | `MERIDIAN_INTERCOMPANY_REFERENCE_AUTHORING_ENABLED` | `true` lets operators attach intercompany agreement references to journals in the browser, when the posting authority is also registered. References that are supplied are validated either way. See [Intercompany agreements](../domain/intercompany-agreements.md). | unset (off) |

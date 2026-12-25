@@ -1,4 +1,5 @@
 import { isApiError } from "@/lib/api-errors";
+import type { LossToleranceAction } from "@/types";
 
 export const DRAFT_READINESS: Record<string, { label: string; severity: "ready" | "review" | "info" }> = {
   citable: { label: "Can be cited", severity: "ready" },
@@ -14,11 +15,22 @@ export const DRAFT_SEVERITY: Record<string, { label: string; severity: "ready" |
   information: { label: "Note", severity: "info" }
 };
 
+/** What is done when the deployed run passes its loss tolerance, as the draft states it. */
+export const LOSS_TOLERANCE_ACTION: Record<LossToleranceAction, string> = {
+  warn: "Warn only",
+  pause: "Pause the run"
+};
+
+export function lossToleranceActionLabel(revision: { lossTolerance: number | null; lossToleranceAction?: LossToleranceAction | null }): string {
+  return revision.lossTolerance === null ? "No tolerance stated" : LOSS_TOLERANCE_ACTION[revision.lossToleranceAction ?? "warn"];
+}
+
 export interface DeploymentDraftForm {
   name: string;
   plannedCapital: string;
   currency: string;
   lossTolerance: string;
+  lossToleranceAction: LossToleranceAction;
   feedReference: string;
   evaluationSchedule: string;
   parameterChanges: string;
@@ -30,6 +42,7 @@ export interface BuiltDeploymentDraft {
   plannedCapital: number;
   currency: string | null;
   lossTolerance: number | null;
+  lossToleranceAction: LossToleranceAction;
   feedReference: string | null;
   evaluationSchedule: string | null;
   parameterOverrides: Record<string, string>;
@@ -60,6 +73,7 @@ export function buildDeploymentDraft(form: DeploymentDraftForm): { draft: BuiltD
   if (plannedCapital === null && !errors.some((error) => error.startsWith("Planned capital"))) errors.push("State the planned capital.");
   if (plannedCapital !== null && plannedCapital <= 0) errors.push("Planned capital must be greater than zero.");
   const lossTolerance = readAmount(form.lossTolerance, "Loss tolerance", errors);
+  if (form.lossToleranceAction === "pause" && !form.lossTolerance.trim()) errors.push("State the loss tolerance at which the run is to be paused.");
 
   const parameterOverrides: Record<string, string> = {};
   for (const line of form.parameterChanges.split("\n").map((item) => item.trim()).filter(Boolean)) {
@@ -78,6 +92,7 @@ export function buildDeploymentDraft(form: DeploymentDraftForm): { draft: BuiltD
       plannedCapital,
       currency: form.currency.trim().toUpperCase() || null,
       lossTolerance,
+      lossToleranceAction: form.lossToleranceAction,
       feedReference: form.feedReference.trim() || null,
       evaluationSchedule: form.evaluationSchedule.trim() || null,
       parameterOverrides,

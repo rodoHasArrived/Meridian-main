@@ -62,6 +62,32 @@ public sealed class ThreeWayAdjustmentDraftTests : IDisposable
     }
 
     [Fact]
+    public async Task FeeFromAnEarlierPeriod_IsDraftedIntoThisOneWithItsOriginalDate()
+    {
+        var sources = Sources();
+        sources[0] = sources[0] with { AccountingPeriodStart = new DateOnly(2026, 11, 1) };
+        sources[2] = sources[2] with
+        {
+            Cash = 997m,
+            CashActivities = [new("fee-october", "FEE", -1m, "USD", new(2026, 10, 30, 0, 0, 0, TimeSpan.Zero), "urn:synthetic:october"),
+                new("fee-november", "FEE", -2m, "USD", Cutoff.AddDays(-1), "urn:synthetic:november")]
+        };
+        var fixture = await FixtureAsync(sources);
+
+        var draft = await fixture.Drafts.PrepareAsync(Scope.FinancialAccountId, Access(), fixture.Request, "operator");
+
+        draft.AccountingDate.Should().Be(new DateOnly(2026, 11, 1));
+        draft.Memo.Should().Contain("fee-october").And.Contain("Charged 2026-10-30");
+        draft.ThreeWayFeeCorrection!.LaterPeriodPostingDate.Should().Be(new DateOnly(2026, 11, 1));
+        draft.ThreeWayFeeCorrection.FeePostedAtUtc.Should().Be(new DateTimeOffset(2026, 10, 30, 0, 0, 0, TimeSpan.Zero));
+        Proposals(sources).Single(proposal => proposal.Status == "Ready").Description.Should().Contain("2026-10-30, in an earlier period");
+
+        // Once it posts, this period's own fee follows, on its own date.
+        sources[0] = sources[0] with { Cash = 999m, PostedExternalTransactionIds = ["fee-october"] };
+        Proposals(sources).Single(proposal => proposal.Status == "Ready").EvidenceIds.Should().Equal("fee-november");
+    }
+
+    [Fact]
     public async Task TwoCompletedRunsForSameFee_PrepareOneEconomicDraftIdentity()
     {
         var fixture = await FixtureAsync();
@@ -139,14 +165,15 @@ public sealed class ThreeWayAdjustmentDraftTests : IDisposable
         options.Schedules[0].Enabled.Should().BeTrue();
     }
 
-    private async Task<Fixture> FixtureAsync()
+    private async Task<Fixture> FixtureAsync(ThreeWaySourceSnapshotDto[]? sources = null)
     {
+        sources ??= Sources();
         var options = new ThreeWayReconciliationOptions { RootDirectory = _root, CashAccountPath = "Assets:Cash", FeeExpenseAccountPath = "Expenses:Fees" };
         var store = new FileThreeWayReconciliationEvidenceStore(options);
         var reader = Substitute.For<IThreeWayReconciliationSourceReader>();
         reader.AuthorizeAsync(Scope.FinancialAccountId, Arg.Any<ReconciliationBreakQueueScope>(), Scope.LedgerBookId,
             Scope.AccountingPeriodId, Arg.Any<CancellationToken>()).Returns(Scope);
-        reader.ReadAsync(Scope, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>()).Returns(Sources());
+        reader.ReadAsync(Scope, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>()).Returns(sources);
         var queue = new FileReconciliationBreakQueueRepository(_root, NullLogger<FileReconciliationBreakQueueRepository>.Instance);
         var comparison = new ThreeWayReconciliationService(reader, store, queue, options, new Clock());
         var run = await comparison.RunAsync(Scope.FinancialAccountId, Access(), new(Scope.LedgerBookId, Scope.AccountingPeriodId, "run-1", Cutoff));

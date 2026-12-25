@@ -133,6 +133,7 @@ public sealed partial class WorkstationEndpointsTests
     [Theory]
     [InlineData(-1)]
     [InlineData(int.MaxValue)]
+    [InlineData((int)JournalEntryLifecycleActionDto.Relink)] // history only
     public async Task ManualJournalLifecycle_UnknownActionFailsClosedBeforeDispatch(int action)
     {
         var service = new LifecycleBoundaryCaptureService();

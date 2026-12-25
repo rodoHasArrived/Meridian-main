@@ -100,7 +100,7 @@ items:
     health: yellow
     priority: low
     evidence_posture: planned_evidence
-    status_note: The desktop scheduled-maintenance service defines a Deduplication task type, but the server archive-maintenance API has no deduplication task, so the task always reports that nothing was executed. No operator surface currently schedules it.
+    status_note: The server archive-maintenance API has no deduplication task. The desktop scheduled-maintenance service whose Deduplication task type always reported that nothing was executed was used by no screen and was removed on 2026-12-25, so no surface offers the task.
     decision_ids: []
     pr_references: []
     exit_criteria:
@@ -110,17 +110,14 @@ items:
     source_modules:
       - SRC-STORAGE
       - SRC-UI-SHARED
-      - SRC-UI-SERVICES
     diagrams:
       - DIA-ASSURANCE-LOOP
     evidence:
       - type: source
-        path: src/Meridian.Ui.Services/Services/ScheduledMaintenanceService.cs
-      - type: source
         path: src/Meridian.Storage/Maintenance/ArchiveMaintenanceModels.cs
       - type: test
-        path: tests/Meridian.Ui.Tests/Services/ScheduledMaintenanceServiceTests.cs
-    last_reviewed: 2026-11-19
+        path: tests/Meridian.Tests/Storage/MaintenancePersistenceTests.cs
+    last_reviewed: 2026-12-25
 
   - id: W2-TRD-001
     title: Paper trading cockpit reliability
@@ -4286,7 +4283,7 @@ items:
       - A recorded merger produces an entity-master link proposal that someone other than its proposer confirms (an independent reviewer under the Institutional profile); nothing is applied automatically, and confirmation is refused when the merger or either link changed.
       - A divergence report lists funds whose linked entities resolve to more than one ultimate parent and entities owned by more than one fund.
       - No ledger, posting, consolidation or intercompany path references the entity master, enforced by an architecture test.
-      - Browser and WPF entity views under Data show identity, hierarchy and links from a shared read model (stage 3).
+      - Browser and WPF entity views under Accounting, beside Security Master, show identity, hierarchy and links from a shared read model and find entities by id, LEI, CIK or a browse-only name prefix (stage 3; placement and name search by owner decision of 2026-12-25).
     source_modules:
       - SRC-CONTRACTS
       - SRC-APP

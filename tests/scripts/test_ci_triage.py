@@ -98,6 +98,15 @@ class DiagnosticTests(unittest.TestCase):
         self.assertEqual(triage.step_section(text, SIZE_STEP, known), ["ok"])
         self.assertEqual(triage.step_section(text, SIZE_STEP, known, failed_only=True), [])
 
+    def test_overlapped_steps_are_judged_by_their_own_exit_code(self):
+        text = log("##[group]Build", "src/a.ts is wrong", "Overlapped step finished with exit code 1.", "##[endgroup]",
+                   "##[group]Lint", "clean", "Overlapped step finished with exit code 0.", "##[endgroup]",
+                   "##[error]Process completed with exit code 1.")
+        known = {"Build", "Lint"}
+        self.assertEqual(triage.step_section(text, "Build", known, failed_only=True), ["src/a.ts is wrong"])
+        self.assertEqual(triage.step_section(text, "Lint", known), ["clean"])
+        self.assertEqual(triage.step_section(text, "Lint", known, failed_only=True), [])
+
 
 class ComparisonTests(unittest.TestCase):
     TEST = {"kind": "dotnet", "className": "Ledger.AccrualTests", "method": "Accrues", "testName": "Ledger.AccrualTests.Accrues",

@@ -96,6 +96,27 @@ hosted workflow supplies a fresh database and still uses these lower-level comma
 `--database-url` and `--candidate-root`. For local work, prefer the owned `local` wrapper.
 Do not point either lower-level command at a shared or production database.
 
+### Waivers
+
+A reviewed waiver lives in one file per migration script under `database/policies/migration-waivers/`.
+The script `src/Meridian.Storage/Ledger/Migrations/V_ledger_030__x.sql` is waived in
+`Ledger/V_ledger_030__x.json`, with the same `version`, `destructive_changes` and
+`removed_migrations` fields as before. A file in the wrong place, a repeated waiver and an unknown
+field are errors.
+
+The waivers used to be one list, `migration-waivers.json`, and any two pull requests with a waiver
+conflicted there. A branch that still edits it conflicts once, because `main` deleted it. Git keeps
+the branch's version of the file, so convert it and continue the merge:
+
+```powershell
+python build/scripts/schema-control.py split-waivers
+git add --all database/policies
+```
+
+`split-waivers` moves the entries that have no file yet and deletes the list. If a text differs from
+the reviewed one, it stops and changes nothing. Review every file it writes as a new waiver: an old
+list also holds waivers that `main` may have withdrawn since.
+
 ### Migration authoring and reservations
 
 [Migration reservations](../../database/migration-reservations.json) is the machine-readable
@@ -107,6 +128,11 @@ is generated from that register and the SQL files on disk.
 highest file ordinal, skips reservations, writes a SQL scaffold, and refreshes the documentation
 table. Add `--ordinal N` to request a particular free number. Occupied, reserved, and retired numbers
 are always refused, including the historical duplicate Ledger ordinal `008`.
+It also reads the migration directory of current `main` and of every open pull request, skips the
+numbers they use, reserve or retire, and lists the ones only pull requests hold. It asks the remote named `origin` and
+fetches Git objects but no refs. If it cannot read all of them it creates nothing and exits 2. `--local-only` skips that check, for work
+offline or for a number you share on purpose; then run `python build/python/cli/buildctl.py landing`
+before you push. Two people who scaffold before either opens a pull request can still pick the same number.
 Generated repository-relative paths use forward slashes on Windows and Unix. Externally supplied
 reservation-register and blueprint paths still reject backslashes, parent traversal, and paths
 outside the repository.

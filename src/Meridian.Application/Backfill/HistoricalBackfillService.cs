@@ -655,9 +655,11 @@ public sealed class HistoricalBackfillService : IDisposable
                             if (receipt is null)
                             {
                                 var before = pipeline.GetStatistics();
+                                // The receipt time orders versions when a source reports a session again.
+                                var receivedAt = DateTimeOffset.UtcNow;
                                 foreach (var (item, _) in batchRows)
                                 {
-                                    var versionedRow = item with { BackfillRevisionId = batch?.Receipt.RevisionId };
+                                    var versionedRow = item with { BackfillRevisionId = batch?.Receipt.RevisionId, ReceivedAtUtc = receivedAt };
                                     if (batch is not null && await pipeline.HasDurableBackfillRowAsync(versionedRow, ct).ConfigureAwait(false))
                                         continue;
                                     await pipeline.PublishAsync(versionedRow, ct).ConfigureAwait(false);

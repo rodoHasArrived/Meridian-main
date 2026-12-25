@@ -69,6 +69,7 @@
        replacement and transient sharing retries. The same source suite runs in Meridian.Tests
        on other platforms; linking it here avoids a separate copy or a CI policy change. -->
   <ItemGroup Condition="'$(IsWindows)' == 'true' AND '$(EnableFullWpfBuild)' == 'true'">
+    <Compile Include="..\Shared\Configuration\*.cs" Link="Shared\Configuration\%(Filename)%(Extension)" />
     <Compile Include="..\Meridian.Tests\Storage\AtomicFileWriterTests.cs" Link="SharedStorage\AtomicFileWriterTests.cs" />
     <Compile Include="..\Meridian.Tests\Infrastructure\Shared\TempDirectoryFixture.cs" Link="SharedStorage\TempDirectoryFixture.cs" />
   </ItemGroup>

@@ -28,6 +28,7 @@ public sealed class BacktestProxy
     private decimal _commissionMinimum = 1.00m;
     private decimal _commissionMaximum = decimal.MaxValue;
     private decimal _slippageBasisPoints = 5m;
+    private decimal _slippageVolatilityMultiplier = BacktestDefaults.SlippageVolatilityMultiplier;
     private decimal _maxParticipationRate = BacktestDefaults.MaxParticipationRate;
     private decimal _marketImpactCoefficient = 0.1m;
     private decimal _orderBookQueueAheadFraction;
@@ -141,6 +142,17 @@ public sealed class BacktestProxy
     {
         ArgumentOutOfRangeException.ThrowIfNegative(basisPoints);
         _slippageBasisPoints = basisPoints;
+        return this;
+    }
+
+    /// <summary>
+    /// Sets how strongly bar fills scale the stated slippage with each bar's range (default 50: a 2%
+    /// range doubles it). Zero charges exactly the stated basis points.
+    /// </summary>
+    public BacktestProxy WithSlippageVolatilityMultiplier(decimal multiplier)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(multiplier);
+        _slippageVolatilityMultiplier = multiplier;
         return this;
     }
 
@@ -340,7 +352,8 @@ public sealed class BacktestProxy
         CorporateActions = _corporateActions ?? CorporateActionInformation.EndOfPeriodRestated,
         ApplyStoredCorporateActions = _corporateActions is null,
         OrderBookReplay = _orderBookReplay,
-        CorporateActionMode = _corporateActionMode
+        CorporateActionMode = _corporateActionMode,
+        SlippageVolatilityMultiplier = _slippageVolatilityMultiplier
     };
 
     /// <summary>

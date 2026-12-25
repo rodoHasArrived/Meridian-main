@@ -29,6 +29,15 @@ public sealed record FixedAssetRegisterEntry(
     /// </summary>
     public DateOnly? DepreciatedThrough { get; init; }
 
+    /// <summary>
+    /// Decimals each period charge rounds to. The register sets it from the asset's currency at the
+    /// first registration and never changes it; callers cannot set it. Null marks an asset registered
+    /// before December 2026, whose charges stay at 2 decimals because earlier ones are already posted.
+    /// </summary>
+    public int? ChargeDecimals { get; init; }
+
+    internal int EffectiveChargeDecimals => ChargeDecimals ?? 2;
+
     /// <summary>Earlier states of this entry, oldest first. The register maintains it; callers cannot set it.</summary>
     public IReadOnlyList<FixedAssetRegisterRevision> Revisions { get; init; } = [];
 }
@@ -140,6 +149,7 @@ public sealed class FileFixedAssetRegister(string directory)
             EvidenceUri = FundAdministrationRegisterJson.Require(entry.EvidenceUri, nameof(entry.EvidenceUri)),
             RegisteredAtUtc = entry.RegisteredAtUtc.ToUniversalTime(),
             DepreciatedThrough = NormalizeDepreciatedThrough(entry),
+            ChargeDecimals = Meridian.Contracts.Ledger.CurrencyMinorUnits.GetPrecision(entry.Asset.Currency),
             Revisions = []
         };
         return UpdateSnapshotAsync(snapshot =>
@@ -159,7 +169,11 @@ public sealed class FileFixedAssetRegister(string directory)
                 if (owner.DepreciatedThrough is { } settled && normalized.DepreciatedThrough is { } changed && changed != settled)
                     throw new InvalidOperationException(
                         "The date an asset is already depreciated through cannot be changed once it is recorded.");
-                saved = normalized with { DepreciatedThrough = owner.DepreciatedThrough ?? normalized.DepreciatedThrough };
+                saved = normalized with
+                {
+                    DepreciatedThrough = owner.DepreciatedThrough ?? normalized.DepreciatedThrough,
+                    ChargeDecimals = owner.ChargeDecimals
+                };
                 // A retry that changes nothing keeps the first author, time and evidence.
                 if (saved with { RegisteredBy = owner.RegisteredBy, RegisteredAtUtc = owner.RegisteredAtUtc, Revisions = owner.Revisions } == owner)
                     return (snapshot, owner);

@@ -11,3 +11,5 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("Meridian.Storage.Tests")]
 [assembly: InternalsVisibleTo("Meridian.Execution.Tests")]
 [assembly: InternalsVisibleTo("Meridian.Benchmarks")]
+[assembly: InternalsVisibleTo("Meridian.Ui.Tests")]
+[assembly: InternalsVisibleTo("Meridian.Wpf.Tests")]

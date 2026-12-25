@@ -840,7 +840,7 @@ opening lots declared for each account in `Execution:TradeFillLedgerPosting:Brok
 and belongs to the ledger book, so lots carry across a period rollover. Its write-ahead log retains
 each fill's evidence and the lots left after it before anything posts; a retry reads that answer back
 instead of relieving the lots again. A fill it cannot resolve is recorded as held, and later fills in
-the same account and symbol wait for it. It applies Security Master splits and refuses other corporate
+the same account and security wait for it. It applies Security Master splits and refuses other corporate
 actions that may change quantity or basis, short sales, sales larger than the known lots, and fills
 older than a sale that already took its lots. Amounts are stated at the ledger's ten decimals, which
 fractional-share values can exceed. The accepted event is never rewritten: the evidence and realized
