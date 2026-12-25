@@ -98,7 +98,7 @@ class DatabaseRestoreVerificationTests(unittest.TestCase):
         ).stdout.strip()
 
     def setUp(self) -> None:
-        temporary = tempfile.TemporaryDirectory()
+        temporary = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
         (self.root / "data").mkdir()
