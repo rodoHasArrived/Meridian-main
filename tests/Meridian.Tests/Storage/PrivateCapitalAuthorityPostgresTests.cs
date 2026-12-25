@@ -443,6 +443,107 @@ public sealed class PrivateCapitalAuthorityPostgresTests
     }
 
     [LedgerDatabaseFact]
+    public async Task Issuance_AcceptsOnlyACurrencyRecordThatRepeatsTheLine()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.ApproveAsync("a", 100m);
+        var call = fixture.Call("call-currency", ("a", 80m, 100m));
+        await fixture.Capital.SaveCallAsync(call);
+        var write = fixture.Issuance(call, "a");
+        foreach (var (transaction, functional, rate) in new[] { ("EUR", "USD", 1m), ("EUR", "EUR", 1m), ("EUR", "USD", 2m) })
+        {
+            var post = () => PostWithCurrencyAsync(transaction, functional, rate);
+            await post.Should().ThrowAsync<LedgerValidationException>();
+        }
+        (await fixture.Capital.ListPostingReceiptsAsync(fixture.Scope)).Should().BeEmpty();
+
+        await PostWithCurrencyAsync("USD", "USD", 1m);
+        (await fixture.Capital.ListPostingReceiptsAsync(fixture.Scope)).Should().ContainSingle();
+
+        async Task PostWithCurrencyAsync(string transaction, string functional, decimal rate)
+        {
+            var lines = write.Entry.Lines.Select(line => new LedgerEntry(line.EntryId, line.JournalEntryId, line.Timestamp, line.Account,
+                line.Debit, line.Credit, line.Description, line.Dimensions,
+                new LedgerEntryCurrency(transaction, functional, line.Debit / rate, line.Credit / rate, rate))).ToArray();
+            await fixture.PostAsync(write with
+            { Entry = new JournalEntry(write.Entry.JournalEntryId, write.Entry.Timestamp, write.Entry.Description, lines, write.Entry.Metadata) });
+        }
+    }
+
+    [LedgerDatabaseFact]
+    public async Task PartialDeposit_PostedThroughEitherEvidenceRoute_CannotFundAgainThroughTheOther()
+    {
+        foreach (var observationFirst in new[] { true, false })
+        {
+            await using var fixture = await Fixture.CreateAsync();
+            await fixture.ApproveAsync("a", 100m);
+            await fixture.ApproveAsync("b", 100m);
+            var call = fixture.Call("call-a", ("a", 100m, 100m), ("b", 100m, 100m));
+            await fixture.Capital.SaveCallAsync(call);
+            await fixture.PostAsync(fixture.Issuance(call, "a"));
+            await fixture.PostAsync(fixture.Issuance(call, "b"));
+            var observation = await fixture.BankAsync(40m);
+            var statement = await fixture.StatementLineAsync(40m);
+            var (first, second) = observationFirst ? (observation, statement) : (statement, observation);
+
+            await fixture.PostAsync(fixture.Funding(call, "a", "receipt-1", first));
+            foreach (var investor in new[] { "a", "b" })
+            {
+                var again = () => fixture.PostAsync(fixture.Funding(call, investor, "receipt-2", second));
+                await again.Should().ThrowAsync<LedgerValidationException>().WithMessage("*may already be recorded*");
+            }
+
+            // A separate equal deposit stays recordable through the first route; other cash through either.
+            var separate = observationFirst ? await fixture.BankAsync(40m) : await fixture.StatementLineAsync(40m);
+            await fixture.PostAsync(fixture.Funding(call, "b", "receipt-3", separate));
+            await fixture.PostAsync(fixture.Funding(call, "a", "receipt-4",
+                observationFirst ? await fixture.StatementLineAsync(10m) : await fixture.BankAsync(10m)));
+            await fixture.PostAsync(fixture.Funding(call, "a", "receipt-5", await fixture.StatementLineAsync(40m, daysLater: observationFirst ? 1 : 0)));
+            (await fixture.Capital.GetCallAsync(fixture.Scope, "call-a"))!.Lines.Select(line => line.OutstandingAmount).Should().Equal(10m, 60m);
+        }
+    }
+
+    [LedgerDatabaseFact]
+    public async Task Deposit_ObservedADayBeforeItSettles_CannotFundAgainFromItsBankLine()
+    {
+        foreach (var observationFirst in new[] { true, false })
+        {
+            await using var fixture = await Fixture.CreateAsync();
+            await fixture.ApproveAsync("a", 100m);
+            var call = fixture.Call("call-a", ("a", 100m, 100m));
+            await fixture.Capital.SaveCallAsync(call);
+            await fixture.PostAsync(fixture.Issuance(call, "a"));
+            var observation = await fixture.BankAsync(40m, settlesLater: 1);
+            var statement = await fixture.StatementLineAsync(40m);
+            var (first, second) = observationFirst ? (observation, statement) : (statement, observation);
+
+            await fixture.PostAsync(fixture.Funding(call, "a", "receipt-1", first));
+            var again = () => fixture.PostAsync(fixture.Funding(call, "a", "receipt-2", second));
+
+            await again.Should().ThrowAsync<LedgerValidationException>().WithMessage("*may already be recorded*");
+        }
+    }
+
+    [LedgerDatabaseFact]
+    public async Task ConcurrentFunding_OfOneDepositThroughBothRoutes_PostsOnce()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.ApproveAsync("a", 100m);
+        await fixture.ApproveAsync("b", 100m);
+        var call = fixture.Call("call-a", ("a", 100m, 100m), ("b", 100m, 100m));
+        await fixture.Capital.SaveCallAsync(call);
+        await fixture.PostAsync(fixture.Issuance(call, "a"));
+        await fixture.PostAsync(fixture.Issuance(call, "b"));
+        var observed = fixture.Funding(call, "a", "receipt-1", await fixture.BankAsync(40m));
+        var stated = fixture.Funding(call, "b", "receipt-2", await fixture.StatementLineAsync(40m));
+
+        var outcomes = await Task.WhenAll(AttemptAsync(() => fixture.PostAsync(observed)), AttemptAsync(() => fixture.PostAsync(stated)));
+
+        outcomes.Count(error => error is null).Should().Be(1);
+        (await fixture.Capital.ListPostingReceiptsAsync(fixture.Scope)).Count(receipt => receipt.Kind == "Funding").Should().Be(1);
+    }
+
+    [LedgerDatabaseFact]
     public async Task SupersededReductionAtSameEffectiveDate_DoesNotConstrainBackdatedCall()
     {
         await using var fixture = await Fixture.CreateAsync();
@@ -662,10 +763,20 @@ public sealed class PrivateCapitalAuthorityPostgresTests
         public LedgerJournalEntryWrite Issuance(PrivateCapitalCallDto call, string commitment)
             => Write(call, commitment, "Issuance", call.Lines.Single(x => x.CommitmentId == commitment).Amount);
 
-        public async Task<BankTransactionDto> BankAsync(decimal amount)
+        public async Task<BankTransactionDto> BankAsync(decimal amount, int settlesLater = 0)
         {
-            var source = new BankTransactionDto(Guid.NewGuid(), Guid.Parse(Scope.EntityId), "CapitalCallFunding", NoticeDate,
-                NoticeDate, NoticeDate, amount, Scope.Currency, $"bank-{Guid.NewGuid():N}", Now, false, "operator");
+            var source = new BankTransactionDto(Guid.NewGuid(), Guid.Parse(Scope.EntityId), "CapitalCallFunding", NoticeDate.AddDays(settlesLater),
+                NoticeDate, NoticeDate.AddDays(settlesLater), amount, Scope.Currency, $"bank-{Guid.NewGuid():N}", Now, false, "operator");
+            await Banking.InsertBankTransactionAsync(source);
+            return source;
+        }
+
+        /// <summary>The same kind of cash, evidenced by a bank line instead of an uploaded observation.</summary>
+        public async Task<BankTransactionDto> StatementLineAsync(decimal amount, int daysLater = 0)
+        {
+            var source = new BankTransactionDto(Guid.NewGuid(), Guid.Parse(Scope.EntityId), "CapitalCallFunding", NoticeDate.AddDays(daysLater),
+                NoticeDate.AddDays(daysLater), NoticeDate.AddDays(daysLater), amount, Scope.Currency,
+                $$"""{"kind":"{{PrivateCapitalPostingAuthority.StatementEvidenceKind}}","financialAccountId":"{{Guid.NewGuid():D}}"}""", Now, false, "operator");
             await Banking.InsertBankTransactionAsync(source);
             return source;
         }
@@ -683,7 +794,8 @@ public sealed class PrivateCapitalAuthorityPostgresTests
             var effectiveDate = kind == "Issuance" ? call.NoticeDate : bank?.EffectiveDate ?? call.NoticeDate;
             var authority = new PrivateCapitalPostingAuthorityDto(Scope, call.CallId, commitmentId, line.CommitmentRevision,
                 call.PlanHash, kind, amount, effectiveDate, receipt, bank?.BankTransactionId.ToString("D"),
-                bank is null ? null : PrivateCapitalPostingAuthority.BankTransactionHash(bank));
+                bank is null ? null : PrivateCapitalPostingAuthority.BankTransactionHash(bank))
+            { CashFinancialAccountId = bank is null ? null : PrivateCapitalPostingAuthority.StatementAccount(bank) };
             var journalId = Guid.NewGuid();
             var key = kind == "Issuance" ? $"capital-call:{commitmentId}:{line.InstallmentId}"
                 : $"capital-call-funding:{commitmentId}:{line.InstallmentId}:receipt:{Uri.EscapeDataString(receipt!)}";
@@ -711,7 +823,7 @@ public sealed class PrivateCapitalAuthorityPostgresTests
                     [PrivateCapitalPostingAuthority.MetadataTag] = PrivateCapitalPostingAuthority.Serialize(authority)
                 });
             var debit = kind == "Issuance" ? LedgerAccounts.CapitalCallReceivableFor(line.InvestorId)
-                : LedgerAccounts.CashAccount(Scope.FundProfileId);
+                : LedgerAccounts.CashAccount(PrivateCapitalPostingAuthority.CashAccountId(authority));
             var credit = kind == "Issuance" ? LedgerAccounts.InvestorCapitalFor(line.InvestorId)
                 : LedgerAccounts.CapitalCallReceivableFor(line.InvestorId);
             var entry = new JournalEntry(journalId, Now, "Synthetic capital activity",

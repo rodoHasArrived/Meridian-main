@@ -3,6 +3,7 @@ using Meridian.Contracts.Domain.Models;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Store;
 using Meridian.Domain.Events;
+using Meridian.Storage.Backfill;
 using Meridian.Storage.Store;
 
 namespace Meridian.QuantScript.Api;
@@ -38,7 +39,10 @@ public sealed class QuantDataContext(
         // A scheduled backfill and another load can both have stored one source's bar. An identical
         // copy is one observation; anything else is returned as stored.
         var seen = new HashSet<(string Source, HistoricalPriceBasis Basis, PriceBar Bar)>();
+        var stored = new List<MarketEvent>();
         await foreach (var evt in store.QueryAsync(query, ct))
+            stored.Add(evt);
+        foreach (var evt in HistoricalBarVersions.Select(stored))
         {
             if (evt.Payload is HistoricalBar bar &&
                 bar.SessionDate >= from && bar.SessionDate <= to)

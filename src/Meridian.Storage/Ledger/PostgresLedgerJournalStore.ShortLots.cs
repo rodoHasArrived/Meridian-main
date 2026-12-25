@@ -22,7 +22,8 @@ public sealed partial class PostgresLedgerJournalStore
             {
                 if (command.DisposalSalePrice is not { } coverPrice)
                     throw new LedgerValidationException("Short covers require the explicit functional-currency execution price.");
-                var cost = ShortLotJournalProjector.CoverCost(command.DisposalSelections!.Sum(selection => selection.Quantity), coverPrice);
+                var cost = ShortLotJournalProjector.CoverCost(command.DisposalSelections!.Sum(selection => selection.Quantity), coverPrice,
+                    ResolveAtomicFunctionalCurrency(command.Journal));
                 expected = ShortLotJournalProjector.Cover(account, basis, cost);
             }
             // Storage admits the journal; the expected lines and cost arithmetic are Ledger rules.

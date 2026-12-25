@@ -30,14 +30,22 @@ Consumers on this contract:
 | Consumer | Amount |
 |----------|--------|
 | `CapitalCallPlanBuilder` | Per-investor capital-call notices. The last open investor takes the residual. A call amount finer than the currency's minor unit is rejected. |
+| `FeeScheduleAccrualEventProducer` and `FundEconomicsJournalFactory` | Management fee, performance fee and expense accrual drafts, in the fund's currency |
 | `CorporateActionDividendEventProducer` | Declared dividend and withholding-tax drafts |
 | `AccountingConfigurationService` posting-rule dry run | `PercentageOfSourceAmount` formula lines and weighted allocation slices. The last slice takes the residual. |
 | `SecurityMasterAccountingEventService` | Expected fixed-coupon accrual and coupon cash, which reconciliation compares against custodian cash |
 | `AccountCashForecastEngine` | Projected and FX-converted forecast cash, the exactness check on observed cash and balances, and the receipt-stress magnitude and reserve checks |
-| `FeeScheduleAccrualEventProducer` and `FundEconomicsJournalFactory` | Management fee, performance fee and expense accrual drafts, in the fund's currency |
+| `ShortLotJournalProjector` and `ShortCarryProjector` | Short cover cost, borrow fees and payments in lieu |
 | `Bai2StatementConnector` | Balances and transactions converted from BAI2 minor units |
 | `FinancialArrangementBuilder` and `FinancialArrangementReamortization` | The regular repayment of an interest-only-then-equal-principal loan, and of equal principal recast after an amendment. The last repayment takes the residual. |
 | `FinancialArrangementBreakEvenSolver` | The solved upfront fee, and the bound on the solve's residual: one minor unit per cash date |
+
+Direct lending rounds one-off amounts, which are prepayment penalties and projected interest payments,
+to the loan currency's own unit. Daily interest, PIK and commitment-fee accruals keep 2 decimals in every
+currency, including yen. This is deliberate (owner decision, 2026-12-25): rounding every day to whole yen
+repeats the same error daily. A 1,000,000 yen loan at 1.63% would accrue 16,425 yen a year instead of
+16,300. A payment in whole yen can therefore leave less than one yen of interest outstanding. Loans support
+USD, EUR, GBP, JPY and Other, so the `numeric(24,2)` columns hold every amount.
 
 A weight resolved from a percentage formula is a ratio, not money. It keeps the historical
 2-decimal rounding.
@@ -173,16 +181,13 @@ These were found but not changed in this batch. Each needs a methodology or migr
 - **Legacy bond coupons.** `AssetOperationsProjectionBuilder.LegacyBond` treats an undeclared
   `FixedCouponRate` as percent, but stored bonds hold both 4.25 and 0.0425. Refusing the projection
   would blank coupons for every bond without a declared unit, so it needs a reviewed cutover.
-- **Direct lending precision.** Daily accruals in `ServicingAggregate.fs` round to 2 decimals, and
-  the direct-lending tables store `numeric(24,2)`. Fixing this needs a schema migration and a
-  versioned servicing formula.
 - **Bank-cash reconciliation.** `ReconciliationCashMovementInput` drops `BankTransactionDto.Currency`.
 - **Retained report cuts.** `ReportPackRunReadService` labels every retained cut `USD` and adds them
   across funds. Retained report lines carry no currency, so a fix needs a contract field.
 - **Balance history without a securities value.** Brokerage performance measures such a snapshot as
   cash-only equity, and a test pins that choice. If the account did hold securities, the first full
   valuation appears as a gain. The owner should decide whether a missing value may still mean none.
-- **Minor units in ledger kernels.** Daily mark-to-market, depreciation, distribution
+- **Minor units in ledger kernels.** Unless the table above lists them, daily mark-to-market, recurring fees, depreciation, distribution
   waterfalls and explicit disposal prices round to 2 decimals although the book currency is known.
 - **Tax-lot relief rounding.** `LedgerTaxLotReliefProjector` rounds proceeds, cost basis and
   wash-sale amounts with the one-argument `RoundCurrency`, which is always 2 decimals. JPY, KRW, KWD

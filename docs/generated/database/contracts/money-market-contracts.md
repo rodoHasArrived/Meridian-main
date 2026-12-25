@@ -5,7 +5,6 @@
 This is an explicit module association, not a claim that a DTO is identical to a table.
 
 Mapped physical schemas: `money_market`.
-Catalogued objects: 1.
 
 ```mermaid
 classDiagram

@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { TimeText } from "@/components/ui/time-text";
+import { BondMarketCsvImport } from "@/components/meridian/bond-market-csv-import";
 import { BondProviderIntakePanel } from "@/components/meridian/bond-provider-intake-panel";
 import { getBondConnectionReadiness, importBondMarketObservations, queryBondMarketObservations } from "@/lib/api/bond-workflow.api";
 import { describeApiError } from "@/lib/api-errors";
@@ -76,6 +77,7 @@ export function BondMarketInputsPanel({ securityId, accountId, onQuoteSelected, 
         { id: "use", label: "Use", render: row => row.input.quote ? <Button type="button" size="sm" variant="outline" onClick={() => onQuoteSelected(row)}>Use retained quote</Button> : "Input evidence" }
       ]}
     /></div> : null}
+    <BondMarketCsvImport onStored={() => void run(false)} />
     <details><summary className="cursor-pointer text-sm">Import market-observation evidence</summary><label htmlFor={`${id}-handoff`} className="mt-2 block text-xs text-muted-foreground">JSON observations with provider record/revision, category, economic date, units, source evidence reference and SHA-256. Reference indices use their contractual series identity.</label><textarea id={`${id}-handoff`} className="mt-2 min-h-28 w-full rounded border border-border bg-background p-2 font-mono text-xs" value={handoff} onChange={(e) => { active.current?.abort(); setPending(false); setError(null); setHandoff(e.target.value); }} /><Button type="button" variant="outline" disabled={pending || !handoff.trim()} onClick={() => void run(true)}>Import retained market observations</Button></details>
   </div></details>;
 }

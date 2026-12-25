@@ -153,6 +153,16 @@ export interface BondMarketObservation {
   input: { observationKey: string; revision: number; kind: string; providerId: string; seriesKey: string; economicDate: string; unit: string; value: BondDecimal | null; sourceName: string; securityId?: string | null; currency?: string | null; rating?: string | null; ratingAgency?: string | null;
     quote?: { category: string; priceBasis: string; settlementDate: string; observedAtUtc?: string | null; availableFace?: BondDecimal | null; providerYield?: BondDecimal | null; providerYieldConvention?: string | null } | null };
 }
+export interface BondMarketCsvIssue { row: number | null; message: string }
+export interface BondMarketCsvRow {
+  row: number; status: "New" | "Correction" | "AlreadyRetained"; kind: string; seriesKey: string; economicDate: string; unit: string;
+  value: BondDecimal | null; rating: string | null; securityId: string | null; currency: string | null; observationKey: string; revision: number;
+}
+export interface BondMarketCsvImportRequest { csv: string; providerId: string; sourceName: string; evidenceReference: string; commit: boolean; expectedFileSha256?: string }
+export interface BondMarketCsvImportResult {
+  accepted: boolean; committed: boolean; rows: number; newCount: number; correctionCount: number; alreadyRetainedCount: number; appendedCount: number;
+  fileSha256: string | null; errors: BondMarketCsvIssue[]; warnings: BondMarketCsvIssue[]; previewRows: BondMarketCsvRow[]; previewRowsOmitted: number;
+}
 export interface BondConnectionCapability {
   connectionId: string; providerId: string; capability: string; implemented: boolean; configured: boolean;
   entitled: boolean | null; evidenceStatus: string; verifiedAtUtc: string | null;

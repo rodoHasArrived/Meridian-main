@@ -105,21 +105,16 @@ public sealed partial class PostgresLedgerJournalStore
         }
         // Establish coverage against the entire as-of journal population, including opening activity
         // outside the selected report period. A detached empty lot table never proves zero positions.
-        var population = await QueryAsync(connection, transaction,
-            new LedgerJournalEntryQuery(LedgerBookId: bookId, EffectiveTo: asOf, OccurredTo: cutoffUtc), null, ct).ConfigureAwait(false);
         var lotAccounts = histories.Values.SelectMany(versions => versions.Select(version => version.After.Account)).ToHashSet();
+        var (carrying, unknown) = await ReadInventoryBalancesAsync(connection, transaction, bookId, asOf, cutoffUtc,
+            lotAccounts, ct).ConfigureAwait(false);
         var coverageBlockers = new List<LedgerReportingInventoryCoverageBlocker>();
-        var classified = population.SelectMany(record => record.Entry.Lines.Select(line =>
-            (Line: line, Role: LedgerInventoryAccountRoleClassifier.Classify(line, record.Entry.Metadata, lotAccounts)))).ToArray();
-        foreach (var unknown in classified.Where(row => row.Role == LedgerInventoryAccountRole.UnknownInstrumentAsset)
-                     .GroupBy(row => row.Line.Account).Where(group => group.Sum(row => row.Line.Debit - row.Line.Credit) != 0m))
-            coverageBlockers.Add(new(unknown.Key, "An instrument asset has no source-proven non-lot role or canonical acquisition carrying account; inventory coverage is unavailable."));
-        var carrying = classified.Where(row => row.Role == LedgerInventoryAccountRole.LotCarrying)
-            .GroupBy(row => row.Line.Account).ToDictionary(group => group.Key,
-                group => group.Sum(row => row.Line.Debit - row.Line.Credit));
+        foreach (var (account, held) in unknown)
+            if (held.Balance != 0m)
+                coverageBlockers.Add(new(account, "An instrument asset has no source-proven non-lot role or canonical acquisition carrying account; inventory coverage is unavailable."));
         foreach (var account in carrying.Keys.Union(lotAccounts))
         {
-            var balance = carrying.GetValueOrDefault(account);
+            var balance = carrying.GetValueOrDefault(account)?.Balance ?? 0m;
             var scopedLots = lots.Where(lot => lot.Account == account).ToArray();
             var basis = scopedLots.Sum(lot => lot.ToOpenLot().OpenFunctionalCostBasis);
             if (balance != basis)
