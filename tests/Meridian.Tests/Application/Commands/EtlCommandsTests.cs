@@ -46,6 +46,32 @@ public sealed class EtlCommandsTests
         result.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData("--etl-from", "01/02/2026")]
+    [InlineData("--etl-from", "2026-02-30")]
+    [InlineData("--etl-to", "2026-1-5")]
+    [InlineData("--etl-to", "yesterday")]
+    [InlineData("--etl-to", null)]
+    public void TryBuildDefinition_WithUnreadableDateLimit_ReturnsFalseAndNamesTheFlag(string flag, string? value)
+    {
+        string[] args = ["--etl-import", "--etl-source-kind", "local", "--etl-source-path", "input", flag];
+        var error = CommandTestConsole.CaptureErrorText(() =>
+            EtlCommands.TryBuildDefinition(value is null ? args : [.. args, value], out _).Should().BeFalse());
+
+        error.Should().Contain(flag);
+    }
+
+    [Fact]
+    public void TryBuildDefinition_WithDateLimits_KeepsThem()
+    {
+        EtlCommands.TryBuildDefinition(
+            ["--etl-import", "--etl-source-kind", "local", "--etl-source-path", "input", "--etl-from", "2026-01-31"],
+            out var definition).Should().BeTrue();
+
+        definition.FromDateUtc.Should().Be(new DateTime(2026, 1, 31));
+        definition.ToDateUtc.Should().BeNull();
+    }
+
     [Fact]
     public void TryBuildDefinition_WithExportArgs_BuildsTypedDefinition()
     {
