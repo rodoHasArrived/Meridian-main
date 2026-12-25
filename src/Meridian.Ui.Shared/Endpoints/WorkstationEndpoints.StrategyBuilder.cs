@@ -422,6 +422,7 @@ public static partial class WorkstationEndpoints
 
         MapStrategyBuilderDiscoveryEndpoints(group, jsonOptions);
         MapStrategyBuilderEvidenceEndpoints(group, jsonOptions);
+        MapResearchUsingPriceEndpoint(group);
         MapStrategyBuilderTrialEndpoints(group, jsonOptions);
     }
 

@@ -4,11 +4,11 @@
   "components": {
     "orphans": {
       "weight_points": 30,
-      "orphaned_percent": 22
+      "orphaned_percent": 23
     },
     "headings": {
       "weight_points": 25,
-      "without_heading_percent": 16
+      "without_heading_percent": 17
     },
     "freshness": {
       "weight_points": 20,

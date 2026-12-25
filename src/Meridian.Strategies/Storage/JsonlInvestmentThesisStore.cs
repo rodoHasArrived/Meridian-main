@@ -80,6 +80,8 @@ public sealed class JsonlInvestmentThesisStore : IInvestmentThesisStore
             InvestmentThesisEventKinds.CandidateWithdrawn => stored.WithdrawnCandidateId is { Length: > 0 },
             InvestmentThesisEventKinds.Concluded =>
                 stored.Conclusion is { Conclusion.Length: > 0, EvidenceFingerprint.Length: > 0 },
+            InvestmentThesisEventKinds.Retired =>
+                stored.Retirement is { StrategyArtifactId.Length: > 0, Conclusion: not null, Runs: not null },
             _ => false
         };
 
@@ -89,7 +91,7 @@ public sealed class JsonlInvestmentThesisStore : IInvestmentThesisStore
             return new InvestmentThesisLoad([], 0);
 
         var events = new List<StoredInvestmentThesisEvent>();
-        var unreadable = 0;
+        var unreadable = new List<string>();
         await using var stream = new FileStream(
             _historyPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 4096, FileOptions.Asynchronous);
         using var reader = new StreamReader(stream, Encoding.UTF8);
@@ -103,14 +105,14 @@ public sealed class JsonlInvestmentThesisStore : IInvestmentThesisStore
                 if (stored is not null && IsComplete(stored))
                     events.Add(stored);
                 else
-                    unreadable++;
+                    unreadable.Add(line);
             }
             catch (JsonException)
             {
-                unreadable++;
+                unreadable.Add(line);
             }
         }
 
-        return new InvestmentThesisLoad(events, unreadable);
+        return new InvestmentThesisLoad(events, unreadable.Count) { UnreadableText = unreadable };
     }
 }

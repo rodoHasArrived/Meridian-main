@@ -808,7 +808,10 @@
       "csharp_file": "src/Meridian.Contracts/Reconciliation/StatementToleranceProfileDtos.cs",
       "csharp_record": "StatementPositionToleranceRuleDto",
       "typescript_file": "src/Meridian.Ui/dashboard/src/types/statement-tolerance-profiles.ts",
-      "typescript_interface": "StatementPositionToleranceRule"
+      "typescript_interface": "StatementPositionToleranceRule",
+      "ignore_members": [
+        "basisPointMarketValueTolerance"
+      ]
     },
     {
       "csharp_file": "src/Meridian.Contracts/Reconciliation/StatementToleranceProfileDtos.cs",
@@ -820,19 +823,31 @@
       "csharp_file": "src/Meridian.Contracts/Reconciliation/StatementToleranceProfileDtos.cs",
       "csharp_record": "StatementToleranceRulesDto",
       "typescript_file": "src/Meridian.Ui/dashboard/src/types/statement-tolerance-profiles.ts",
-      "typescript_interface": "StatementToleranceRules"
+      "typescript_interface": "StatementToleranceRules",
+      "ignore_members": [
+        "candidateDateWindowDays",
+        "absorbedVarianceCap"
+      ]
     },
     {
       "csharp_file": "src/Meridian.Contracts/Reconciliation/StatementToleranceProfileDtos.cs",
       "csharp_record": "StatementToleranceProfileVersionDto",
       "typescript_file": "src/Meridian.Ui/dashboard/src/types/statement-tolerance-profiles.ts",
-      "typescript_interface": "StatementToleranceProfileVersion"
+      "typescript_interface": "StatementToleranceProfileVersion",
+      "ignore_members": [
+        "approvedBy",
+        "approvedAtUtc",
+        "effectiveFrom"
+      ]
     },
     {
       "csharp_file": "src/Meridian.Contracts/Reconciliation/StatementToleranceProfileDtos.cs",
       "csharp_record": "StatementToleranceProfileDto",
       "typescript_file": "src/Meridian.Ui/dashboard/src/types/statement-tolerance-profiles.ts",
-      "typescript_interface": "StatementToleranceProfile"
+      "typescript_interface": "StatementToleranceProfile",
+      "ignore_members": [
+        "pending"
+      ]
     },
     {
       "csharp_file": "src/Meridian.Contracts/Reconciliation/StatementToleranceProfileDtos.cs",
