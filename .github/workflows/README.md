@@ -28,12 +28,11 @@ Meridian CI's `integration-gate` job runs the PostgreSQL-backed suites itself on
 The one exception uses the .NET lane's change classification (the same steps, verbatim): a pull
 request that changes only recognized documentation skips the suites, and the gate passes only for
 that explicit, successfully classified skip.
-The Meridian suite runs as the three processes declared in
-`integration_evidence.MERIDIAN_PROCESSES`, which partition its tests: the serial
-`AtomicTaxLotJournalStoreTests` class against its own `meridian_tax_lot` database, the rest of
-`Meridian.Tests.Storage` against `meridian_storage`, and every other test against `meridian`.
-Direct Lending, Demo and the acceptance rehearsal run one after another in a fourth concurrent lane
-against `meridian_companion`. `run-service-backed-integrations.py` starts one lane per database from
+The Meridian suite runs as the two complementary processes declared in
+`integration_evidence.MERIDIAN_PROCESSES` (the serial `AtomicTaxLotJournalStoreTests` class
+against its own `meridian_tax_lot` database, every other test against `meridian`), and Direct
+Lending, Demo and the acceptance rehearsal run one after another in a third concurrent lane against
+`meridian_companion`. `run-service-backed-integrations.py` starts one lane per database from
 builds made beforehand, with isolated outputs. The four canonical `scripts/ci.sh` lanes and
 their `quality-gate` remain unchanged. Production Certification runs the same action through
 `service-backed-integrations.yml`.
@@ -169,7 +168,8 @@ into the lane jobs. The `.NET` lane went from five queued hops before `quality-g
 
 `verify-dotnet` sets `MERIDIAN_CI_DOTNET_SHARD=1/1` and runs the complete
 `bash scripts/ci.sh --lane verify-dotnet`, which builds and validates the workstation bundle from
-the lockfile (`ensure-workstation-assets.py`) before MSBuild evaluates the host. The same job then
+the lockfile (`ensure-workstation-assets.py`) before MSBuild evaluates the host. That script only
+bundles; `verify-browser` type-checks the same source. The same job then
 runs `merge-dotnet-shard-summaries.py --expected-shards 1` over its own summary, which rejects the
 run unless the lane reported for one commit, ran every default roster entry exactly once, and no
 entry failed. It publishes `meridian-ci-dotnet-<run>-<attempt>`: results once under
