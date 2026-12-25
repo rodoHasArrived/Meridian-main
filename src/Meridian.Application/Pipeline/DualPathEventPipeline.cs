@@ -44,18 +44,19 @@ public sealed record DualPathPipelineStopOutcome(
 /// <summary>
 /// A dual-path event pipeline that routes high-volume <see cref="MarketEventType.Trade"/>
 /// and <see cref="MarketEventType.BboQuote"/> events through a zero-allocation hot path
-/// (struct ring buffer), while routing all other event types through the standard
+/// (ring buffer), while routing all other event types through the standard
 /// record-based <see cref="EventPipeline"/>.
 /// </summary>
 /// <remarks>
 /// <para>
 /// <b>Hot path (Trade / BboQuote):</b>
-/// The producer extracts the essential fields into a <see cref="RawTradeEvent"/> or
-/// <see cref="RawQuoteEvent"/> struct and writes it into a pre-allocated
-/// <see cref="SpscRingBuffer{T}"/>.  No heap allocation occurs on the producer thread.
-/// A dedicated background consumer drains the ring buffer in batches, reconstructs
-/// <see cref="MarketEvent"/> objects, and forwards them to the <see cref="EventPipeline"/>
-/// slow path for storage.
+/// The producer writes a <see cref="HotPathSlot{TRaw}"/> into a pre-allocated
+/// <see cref="SpscRingBuffer{T}"/>. A published <see cref="MarketEvent"/> travels by reference, so
+/// the slow path receives the same event, with all of its evidence, and nothing is allocated or
+/// rebuilt. A <see cref="RawTradeEvent"/> or <see cref="RawQuoteEvent"/> from a struct-only
+/// producer travels as the struct, and only those are reconstructed.
+/// A dedicated background consumer drains the ring buffer in batches and forwards the events to
+/// the <see cref="EventPipeline"/> slow path for storage, in ring order.
 /// </para>
 /// <para>
 /// <b>Slow path (all other event types):</b>
@@ -78,16 +79,16 @@ public sealed record DualPathPipelineStopOutcome(
 public sealed class DualPathEventPipeline : IMarketEventPublisher, IBackpressureSignal, IAsyncDisposable
 {
     private readonly EventPipeline _slowPath;
-    private readonly SpscRingBuffer<RawTradeEvent> _tradeBuffer;
-    private readonly SpscRingBuffer<RawQuoteEvent> _quoteBuffer;
+    private readonly SpscRingBuffer<HotPathSlot<RawTradeEvent>> _tradeBuffer;
+    private readonly SpscRingBuffer<HotPathSlot<RawQuoteEvent>> _quoteBuffer;
     private readonly object _tradeProducerSync = new();
     private readonly object _quoteProducerSync = new();
     private readonly SymbolTable _symbolTable;
 
-    // data-pipeline-007: the frozen struct layout has no room for provenance, so every live trade
-    // and quote used to be rebuilt as source UNKNOWN, without its canonical identity. Provenance is
-    // fixed per symbol (and per path) by the first event routed through it and restored on
-    // reconstitution; an event whose provenance differs takes the slow path, which keeps it whole.
+    // data-pipeline-007: the raw struct layout has no room for provenance. It is fixed per symbol
+    // (and per path) by the first event routed through it and restored when a struct-only producer's
+    // event is reconstituted. An event whose provenance differs takes the slow path. Published
+    // MarketEvents no longer depend on this: they cross the ring whole, in their slot.
     private readonly ConcurrentDictionary<int, HotPathProvenance> _tradeProvenance = new();
     private readonly ConcurrentDictionary<int, HotPathProvenance> _quoteProvenance = new();
     private readonly ILogger<DualPathEventPipeline> _logger;
@@ -98,8 +99,8 @@ public sealed class DualPathEventPipeline : IMarketEventPublisher, IBackpressure
     private readonly CancellationTokenSource _cts = new();
 
     // Pre-allocated batch arrays — drained on the consumer thread, never shared.
-    private readonly RawTradeEvent[] _tradeBatch;
-    private readonly RawQuoteEvent[] _quoteBatch;
+    private readonly HotPathSlot<RawTradeEvent>[] _tradeBatch;
+    private readonly HotPathSlot<RawQuoteEvent>[] _quoteBatch;
     private readonly int _batchDrainSize;
 
     // Hot-path counters (updated on the producer thread or consumer thread only
@@ -191,12 +192,12 @@ public sealed class DualPathEventPipeline : IMarketEventPublisher, IBackpressure
             throw new ArgumentOutOfRangeException(nameof(shutdownTimeout), "Shutdown timeout must be greater than zero.");
 
         _batchDrainSize = batchDrainSize;
-        _tradeBuffer = new SpscRingBuffer<RawTradeEvent>(ringBufferCapacity);
-        _quoteBuffer = new SpscRingBuffer<RawQuoteEvent>(ringBufferCapacity);
+        _tradeBuffer = new SpscRingBuffer<HotPathSlot<RawTradeEvent>>(ringBufferCapacity);
+        _quoteBuffer = new SpscRingBuffer<HotPathSlot<RawQuoteEvent>>(ringBufferCapacity);
 
         // Pre-allocate batch drain arrays (consumer thread only).
-        _tradeBatch = new RawTradeEvent[batchDrainSize];
-        _quoteBatch = new RawQuoteEvent[batchDrainSize];
+        _tradeBatch = new HotPathSlot<RawTradeEvent>[batchDrainSize];
+        _quoteBatch = new HotPathSlot<RawQuoteEvent>[batchDrainSize];
 
         if (startConsumers)
         {
@@ -275,7 +276,7 @@ public sealed class DualPathEventPipeline : IMarketEventPublisher, IBackpressure
 
         try
         {
-            if (TryWriteTrade(in trade))
+            if (TryWriteTrade(new HotPathSlot<RawTradeEvent>(in trade)))
                 return true;
 
             Interlocked.Increment(ref _hotTradeFallbacks);
@@ -303,7 +304,7 @@ public sealed class DualPathEventPipeline : IMarketEventPublisher, IBackpressure
 
         try
         {
-            if (TryWriteQuote(in quote))
+            if (TryWriteQuote(new HotPathSlot<RawQuoteEvent>(in quote)))
                 return true;
 
             Interlocked.Increment(ref _hotQuoteFallbacks);
@@ -677,11 +678,11 @@ public sealed class DualPathEventPipeline : IMarketEventPublisher, IBackpressure
     // -------------------------------------------------------------------------
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private bool TryWriteTrade(in RawTradeEvent trade)
+    private bool TryWriteTrade(in HotPathSlot<RawTradeEvent> slot)
     {
         lock (_tradeProducerSync)
         {
-            if (!_tradeBuffer.TryWrite(in trade))
+            if (!_tradeBuffer.TryWrite(in slot))
                 return false;
 
             Interlocked.Increment(ref _hotTradePublished);
@@ -690,11 +691,11 @@ public sealed class DualPathEventPipeline : IMarketEventPublisher, IBackpressure
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private bool TryWriteQuote(in RawQuoteEvent quote)
+    private bool TryWriteQuote(in HotPathSlot<RawQuoteEvent> slot)
     {
         lock (_quoteProducerSync)
         {
-            if (!_quoteBuffer.TryWrite(in quote))
+            if (!_quoteBuffer.TryWrite(in slot))
                 return false;
 
             Interlocked.Increment(ref _hotQuotePublished);
@@ -705,8 +706,9 @@ public sealed class DualPathEventPipeline : IMarketEventPublisher, IBackpressure
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool TryRouteTrade(in MarketEvent evt)
     {
-        // A raw hot-path struct cannot reproduce native or arrival identity, fractional shares or venue evidence.
-        if (evt.Payload is Trade { Origin: null, ExactSize: null, ArrivalId: null } trade)
+        // Routing by origin and provenance is unchanged from when the ring could only carry the raw
+        // struct; the ring itself no longer loses anything.
+        if (evt.Payload is Trade { Origin: null, ExactSize: null, ArrivalId: null })
         {
             var symbolHash = _symbolTable.GetOrAdd(evt.Symbol);
             if (!HotPathProvenance.Bind(_tradeProvenance, symbolHash, in evt))
@@ -715,15 +717,7 @@ public sealed class DualPathEventPipeline : IMarketEventPublisher, IBackpressure
                 return _slowPath.TryPublish(in evt);
             }
 
-            var raw = new RawTradeEvent(
-                evt.Timestamp.UtcTicks,
-                symbolHash,
-                trade.Price,
-                trade.Size,
-                (byte)trade.Aggressor,
-                evt.Sequence);
-
-            if (TryWriteTrade(in raw))
+            if (TryWriteTrade(new HotPathSlot<RawTradeEvent>(PrepareForHandoff(evt))))
                 return true;
         }
 
@@ -734,7 +728,7 @@ public sealed class DualPathEventPipeline : IMarketEventPublisher, IBackpressure
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool TryRouteQuote(in MarketEvent evt)
     {
-        if (evt.Payload is BboQuotePayload { Origin: null, IsTwoSided: true } quote)
+        if (evt.Payload is BboQuotePayload { Origin: null, IsTwoSided: true })
         {
             var symbolHash = _symbolTable.GetOrAdd(evt.Symbol);
             if (!HotPathProvenance.Bind(_quoteProvenance, symbolHash, in evt))
@@ -743,16 +737,7 @@ public sealed class DualPathEventPipeline : IMarketEventPublisher, IBackpressure
                 return _slowPath.TryPublish(in evt);
             }
 
-            var raw = new RawQuoteEvent(
-                evt.Timestamp.UtcTicks,
-                symbolHash,
-                quote.BidPrice,
-                quote.BidSize,
-                quote.AskPrice,
-                quote.AskSize,
-                evt.Sequence);
-
-            if (TryWriteQuote(in raw))
+            if (TryWriteQuote(new HotPathSlot<RawQuoteEvent>(PrepareForHandoff(evt))))
                 return true;
         }
 
@@ -760,6 +745,13 @@ public sealed class DualPathEventPipeline : IMarketEventPublisher, IBackpressure
         return _slowPath.TryPublish(in evt);
     }
 
+    /// <summary>
+    /// Stamps the publisher's trace context, which the slow path would otherwise capture on entry
+    /// and which the consumer thread does not have. Allocates only while an activity is current.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static MarketEvent PrepareForHandoff(MarketEvent evt)
+        => Activity.Current is { } activity ? evt.StampTraceContext(activity.Context) : evt;
 
     // -------------------------------------------------------------------------
     // Consumer loops
@@ -767,6 +759,8 @@ public sealed class DualPathEventPipeline : IMarketEventPublisher, IBackpressure
 
     private async Task ConsumeTradesAsync(CancellationToken ct = default)
     {
+        // Do not stamp the activity that was current at construction on every handed-off event.
+        Activity.Current = null;
         ThreadingUtilities.SetAboveNormalPriority();
 
         try
@@ -797,8 +791,8 @@ public sealed class DualPathEventPipeline : IMarketEventPublisher, IBackpressure
                 {
                     for (var i = 0; i < drained; i++)
                     {
-                        ref readonly var raw = ref _tradeBatch[i];
-                        var evt = ReconstituteTrade(in raw);
+                        ref readonly var slot = ref _tradeBatch[i];
+                        var evt = slot.Event ?? ReconstituteTrade(in slot.Raw);
 
                         // Wait for slow-path capacity instead of retrying TryPublish().
                         // Repeated TryPublish() calls in Wait mode distort drop metrics and
@@ -831,6 +825,8 @@ public sealed class DualPathEventPipeline : IMarketEventPublisher, IBackpressure
 
     private async Task ConsumeQuotesAsync(CancellationToken ct = default)
     {
+        // Do not stamp the activity that was current at construction on every handed-off event.
+        Activity.Current = null;
         ThreadingUtilities.SetAboveNormalPriority();
 
         try
@@ -861,8 +857,8 @@ public sealed class DualPathEventPipeline : IMarketEventPublisher, IBackpressure
                 {
                     for (var i = 0; i < drained; i++)
                     {
-                        ref readonly var raw = ref _quoteBatch[i];
-                        var evt = ReconstituteQuote(in raw);
+                        ref readonly var slot = ref _quoteBatch[i];
+                        var evt = slot.Event ?? ReconstituteQuote(in slot.Raw);
 
                         await _slowPath.PublishAsync(evt, ct).ConfigureAwait(false);
                         handedOff++;
@@ -907,9 +903,8 @@ public sealed class DualPathEventPipeline : IMarketEventPublisher, IBackpressure
             Aggressor: (AggressorSide)raw.Aggressor,
             SequenceNumber: raw.Sequence);
 
-        // The hot-path struct does not carry provenance (its binary layout is frozen by the
-        // batch serializer); it is restored from the symbol's bound provenance. A struct written
-        // directly by a raw producer has none and is honestly UNKNOWN.
+        // The raw struct does not carry provenance; it is restored from the symbol's bound
+        // provenance. A symbol with none bound is honestly UNKNOWN.
         return HotPathProvenance.Apply(
             _tradeProvenance, raw.SymbolHash,
             MarketEvent.Trade(ts, symbol, trade, Meridian.Contracts.Domain.MarketDataSources.Unknown, raw.Sequence));
@@ -1010,12 +1005,14 @@ public sealed class DualPathEventPipeline : IMarketEventPublisher, IBackpressure
     // during disposal (after consumers have stopped).
     private async Task<Exception?> DrainRemainingTradesAsync(CancellationToken ct = default)
     {
-        while (_tradeBuffer.TryRead(out var raw))
+        Activity.Current = null; // The stopping caller's trace is not these events' trace.
+
+        while (_tradeBuffer.TryRead(out var slot))
         {
             Interlocked.Increment(ref _hotTradeInFlight);
             try
             {
-                var evt = ReconstituteTrade(in raw);
+                var evt = slot.Event ?? ReconstituteTrade(in slot.Raw);
                 await _slowPath.PublishAsync(evt, ct).ConfigureAwait(false);
                 Interlocked.Increment(ref _hotTradeConsumed);
                 Interlocked.Decrement(ref _hotTradeInFlight);
@@ -1033,12 +1030,14 @@ public sealed class DualPathEventPipeline : IMarketEventPublisher, IBackpressure
 
     private async Task<Exception?> DrainRemainingQuotesAsync(CancellationToken ct = default)
     {
-        while (_quoteBuffer.TryRead(out var raw))
+        Activity.Current = null; // The stopping caller's trace is not these events' trace.
+
+        while (_quoteBuffer.TryRead(out var slot))
         {
             Interlocked.Increment(ref _hotQuoteInFlight);
             try
             {
-                var evt = ReconstituteQuote(in raw);
+                var evt = slot.Event ?? ReconstituteQuote(in slot.Raw);
                 await _slowPath.PublishAsync(evt, ct).ConfigureAwait(false);
                 Interlocked.Increment(ref _hotQuoteConsumed);
                 Interlocked.Decrement(ref _hotQuoteInFlight);
@@ -1072,6 +1071,22 @@ public sealed class DualPathEventPipeline : IMarketEventPublisher, IBackpressure
 
         if (dropped > 0)
             Interlocked.Add(ref _hotQuoteDropped, dropped);
+    }
+
+    /// <summary>
+    /// One ring entry: either a published event, carried whole, or a struct-only producer's raw
+    /// event. The raw structs keep their public layout; holding both kinds in the one ring keeps
+    /// their publication order.
+    /// </summary>
+    private readonly struct HotPathSlot<TRaw>
+        where TRaw : struct
+    {
+        public readonly MarketEvent? Event;
+        public readonly TRaw Raw;
+
+        public HotPathSlot(MarketEvent evt) => Event = evt;
+
+        public HotPathSlot(in TRaw raw) => Raw = raw;
     }
 
     /// <summary>
