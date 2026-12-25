@@ -4225,6 +4225,11 @@ edits a strategy definition as data and is a sibling of the Strategy Designer. I
   currency, so amounts are grouped decimals without a symbol. The run records nothing and grants no
   authority to trade.
 
+- **Background walk-forward studies.** `strategy-builder-study-runs.tsx` lists them above the study
+  tabs and polls every 2 seconds while one is outstanding, every 30 seconds otherwise. Null progress
+  is worded as unknown, a failed list read never reads as empty, and `?studyRun=<id>` opens one
+  study. A retry after a lost response sends the same submission identifier. The page has no
+  permission source, so the controls are shown and the server's 403 is rendered.
 - **Security Master.** The symbol field searches the Security Master through the existing
   `searchSecurities` client and fills the symbol (and an empty alias); typing any symbol always
   works, and a refused search (401/403) is reported once and not retried. Each instrument shows the

@@ -28,7 +28,7 @@ export function LabeledInput({ id, label, hint, error, value, onChange, placehol
 }
 
 /** The run button with what the study will run and, when it cannot start, why. */
-export function StudyRunRow({ label, busyLabel, running, blocker, plan, runningStatus = STUDY_RUNNING_STATUS }: {
+export function StudyRunRow({ label, busyLabel, running, blocker, plan, runningStatus = STUDY_RUNNING_STATUS, secondary }: {
   label: string;
   busyLabel: string;
   running: boolean;
@@ -37,6 +37,8 @@ export function StudyRunRow({ label, busyLabel, running, blocker, plan, runningS
   plan: string | null;
   /** Announced while it runs. */
   runningStatus?: string;
+  /** Another way to run the same study, beside the main button. */
+  secondary?: ReactNode;
 }) {
   return (
     <div className="space-y-1">
@@ -46,6 +48,7 @@ export function StudyRunRow({ label, busyLabel, running, blocker, plan, runningS
           <PlayCircle className="h-4 w-4" aria-hidden="true" />
           <span className="ml-1.5">{label}</span>
         </Button>
+        {secondary}
         {blocker && !running ? <span className="text-xs text-muted-foreground">{blocker}</span> : null}
       </div>
       <div aria-live="polite">

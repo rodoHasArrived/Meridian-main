@@ -25,6 +25,7 @@ import type {
   StrategyBuilderPlaceboResponse,
   StrategyBuilderProviderSensitivityResponse,
   StrategyBuilderSweepResponse,
+  StrategyBuilderWalkForwardRequest,
   StrategyBuilderWalkForwardResponse
 } from "@/types";
 import { STUDY_SETTINGS_INVALID } from "@/screens/strategy-builder-screen.copy";
@@ -220,20 +221,35 @@ export function useStrategyBuilderStudies(builder: BuilderSeam) {
     );
   }, [countedDefinitionId, parameterPlan.ranges, priorTrials.value, sharedBlocker, start, sweepObjective, sweepPlan.blocker]);
 
+  /** The walk-forward study as entered. The page's own run and a background run send the same one. */
+  const walkForwardRequest = useCallback(
+    (backtest: StrategyBuilderBacktestRequest, settings: NonNullable<ReturnType<typeof planWalkForward>["settings"]>): StrategyBuilderWalkForwardRequest =>
+      ({ backtest, parameters: parameterPlan.ranges, ...settings, objective: walkForwardObjective }),
+    [parameterPlan.ranges, walkForwardObjective]
+  );
+
+  /** The study for a background run, or null while it cannot run. Leaves this page's own study and busy state alone. */
+  const prepareBackgroundWalkForward = useCallback(() => {
+    if (sharedBlocker || walkForwardPlan.blocker || !walkForwardPlan.settings) return null;
+    const backtest = checkedBacktestRequest();
+    if (!backtest) {
+      setWalkForward({ outcome: null, error: STUDY_SETTINGS_INVALID });
+      return null;
+    }
+    return walkForwardRequest(backtest, walkForwardPlan.settings);
+  }, [checkedBacktestRequest, sharedBlocker, walkForwardPlan.blocker, walkForwardPlan.settings, walkForwardRequest]);
+
   const runWalkForward = useCallback(() => {
+    if (sharedBlocker || walkForwardPlan.blocker || !walkForwardPlan.settings) return;
     const settings = walkForwardPlan.settings;
-    if (sharedBlocker || walkForwardPlan.blocker || !settings) return;
     start(
       "walkForward",
       setWalkForward,
-      (backtest, signal) => runStrategyBuilderWalkForward(
-        { backtest, parameters: parameterPlan.ranges, ...settings, objective: walkForwardObjective },
-        { signal }
-      ),
+      (backtest, signal) => runStrategyBuilderWalkForward(walkForwardRequest(backtest, settings), { signal }),
       "The walk-forward study could not be run.",
       walkInputs
     );
-  }, [parameterPlan.ranges, sharedBlocker, start, walkInputs, walkForwardObjective, walkForwardPlan.blocker, walkForwardPlan.settings]);
+  }, [sharedBlocker, start, walkForwardPlan.blocker, walkForwardPlan.settings, walkForwardRequest, walkInputs]);
 
   const runCostSensitivity = useCallback(() => {
     if (sharedBlocker || slippagePlan.error) return;
@@ -351,7 +367,7 @@ export function useStrategyBuilderStudies(builder: BuilderSeam) {
     combination: viewSlot(combination, fingerprint + combinationInputs),
     placeboDrawsText, setPlaceboDrawsText, placeboDraws, placeboSeedText, setPlaceboSeedText, placeboSeed,
     placebo: viewSlot(placebo, fingerprint + placeboInputs),
-    runSweep, runWalkForward, runCostSensitivity, runProviderSensitivity, runDecisiveDays, runPeriods, runCombination, runPlacebo
+    runSweep, runWalkForward, prepareBackgroundWalkForward, runCostSensitivity, runProviderSensitivity, runDecisiveDays, runPeriods, runCombination, runPlacebo
   };
 }
 
