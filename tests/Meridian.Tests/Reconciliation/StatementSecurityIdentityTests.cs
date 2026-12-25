@@ -139,6 +139,23 @@ public sealed partial class StatementSecurityIdentityTests : IDisposable
     }
 
     [Fact]
+    public async Task ResumedRun_UsesTheToleranceVersionInForceForItsPeriod_NotTheNewestOne()
+    {
+        var master = Master();
+        master.Fail = true;
+        var tolerances = new DatedTolerances();
+        var request = Request(await WriteAsync("resumed-period.csv", Position("037833100")));
+        await Workflow(Book("AAPL"), master, tolerances: tolerances).Invoking(workflow => workflow.CreateAsync(request))
+            .Should().ThrowAsync<StatementSecurityMasterUnavailableException>();
+        var runId = (await new JsonCanonicalStatementStore(_root, new AtomicFileWriterAdapter()).ListImportsAsync()).Single().ImportId;
+        master.Fail = false;
+
+        var resumed = await Workflow(Book("AAPL"), master, tolerances: tolerances).ResumeAsync(runId);
+
+        (await ArtifactAsync(resumed)).ExecutedTolerancePolicy!.Version.Should().Be(1, "version 2 starts in June and this statement ends in May");
+    }
+
+    [Fact]
     public async Task RunRetainedWithUnreadableAnswers_StillReplaysWithThem()
     {
         var request = Request(await WriteAsync("retained-outage.csv", Position("AAPL")));
@@ -324,14 +341,14 @@ public sealed partial class StatementSecurityIdentityTests : IDisposable
         System.Text.Json.JsonSerializer.Serialize(artifact, StatementRunRecoveryJsonContext.Default.StatementRunMatchArtifact));
 
     private StatementRunWorkflowService Workflow(InternalReconciliationPopulations book, ISecurityResolver? securities,
-        IStatementRunWorkflowFaultInjector? fault = null)
+        IStatementRunWorkflowFaultInjector? fault = null, IStatementToleranceProfileProvider? tolerances = null)
     {
         var writer = new AtomicFileWriterAdapter();
         var imports = new JsonCanonicalStatementStore(_root, writer);
         return new StatementRunWorkflowService(imports, new JsonReconciliationCaseStore(_root, writer),
             new JsonReconciliationBreakStore(_root, writer), new CsvBrokerStatementService(imports),
             new StatementReconciliationContextAdapter(new StatementReconciliationService()), new FixedBook(book),
-            recoveryRepository: new FileStatementRunRecoveryRepository(_root),
+            toleranceProfileProvider: tolerances, recoveryRepository: new FileStatementRunRecoveryRepository(_root),
             matchArtifactStore: new FileStatementRunMatchArtifactStore(_root, writer), faultInjector: fault,
             caseworkCommitStore: new FileStatementCaseworkCommitStore(_root, writer), securityResolver: securities);
     }
@@ -358,6 +375,16 @@ public sealed partial class StatementSecurityIdentityTests : IDisposable
     {
         public Task<InternalReconciliationPopulations> GetPopulationsAsync(InternalReconciliationPopulationContext context,
             CancellationToken ct = default) => Task.FromResult(book);
+    }
+
+    /// <summary>Version 2 of the default profile applies to periods that end in June 2026 or later.</summary>
+    private sealed class DatedTolerances : IStatementToleranceProfileProvider
+    {
+        public ValueTask<StatementToleranceProfile> GetProfileAsync(string profileId, CancellationToken ct = default)
+            => ValueTask.FromResult(StatementToleranceProfile.Default with { Version = 2 });
+
+        public ValueTask<StatementToleranceProfile> GetProfileAsync(string profileId, DateOnly periodEnd, CancellationToken ct = default)
+            => ValueTask.FromResult(StatementToleranceProfile.Default with { Version = periodEnd < new DateOnly(2026, 6, 1) ? 1 : 2 });
     }
 
     private sealed class FailOnce : IStatementRunWorkflowFaultInjector

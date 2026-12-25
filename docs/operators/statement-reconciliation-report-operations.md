@@ -549,7 +549,8 @@ as `Failed`, and the report workflow is `Failed` with the reason. When the Secur
 the workflow or import the same file again; the run then compares the statement for the first time. A coverage
 backfill does the same, even when the provider's refetched file differs only in its envelope. The run is finished as it
 was first imported: the first operator, institution spelling and tolerance profile are kept, whoever retries it, and the
-result says so when another tolerance profile was requested. Until then its evidence is `Blocked`, and a report workflow
+result says so when another tolerance profile was requested. It is compared under that profile's version in force for
+the statement period when it is resumed. Until then its evidence is `Blocked`, and a report workflow
 over it waits instead of certifying a reconciliation.
 **Re-run matching** also gives no result while the Security Master cannot be read.
 

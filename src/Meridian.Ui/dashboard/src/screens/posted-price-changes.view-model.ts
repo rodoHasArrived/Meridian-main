@@ -47,7 +47,7 @@ export function correctionPath(change: PostedPriceChange, report: PostedPriceCha
     case "DateLocked":
       return { label: "Open period work", href, note: "The period is open, but another locked period of this book covers the same date, so the ledger refuses new postings on it. Ask a controller to resolve the overlapping periods." };
     case "Open":
-      return { label: "Open period work", href, note: `The period is open, but no page here can value ${change.valuationDate} again. Ask an administrator to rerun the daily valuation for that date. It drafts an adjustment for approval.` };
+      return { label: "Open period work", href, note: `The period is open, but no page here can value ${change.valuationDate} again. Ask an administrator to rerun the daily valuation for that date. It drafts an adjustment for approval. Bonds and most contracts cannot be valued this way.` };
     default:
       return { label: "Open period work", href, note: "The period state could not be read. Treat it as closed until it is confirmed." };
   }
