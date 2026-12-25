@@ -34,6 +34,7 @@ Consumers on this contract:
 | `AccountingConfigurationService` posting-rule dry run | `PercentageOfSourceAmount` formula lines and weighted allocation slices. The last slice takes the residual. |
 | `SecurityMasterAccountingEventService` | Expected fixed-coupon accrual and coupon cash, which reconciliation compares against custodian cash |
 | `AccountCashForecastEngine` | Projected and FX-converted forecast cash, the exactness check on observed cash and balances, and the receipt-stress magnitude and reserve checks |
+| `FeeScheduleAccrualEventProducer` and `FundEconomicsJournalFactory` | Management fee, performance fee and expense accrual drafts, in the fund's currency |
 | `Bai2StatementConnector` | Balances and transactions converted from BAI2 minor units |
 | `FinancialArrangementBuilder` and `FinancialArrangementReamortization` | The regular repayment of an interest-only-then-equal-principal loan, and of equal principal recast after an amendment. The last repayment takes the residual. |
 | `FinancialArrangementBreakEvenSolver` | The solved upfront fee, and the bound on the solve's residual: one minor unit per cash date |
@@ -175,15 +176,13 @@ These were found but not changed in this batch. Each needs a methodology or migr
 - **Direct lending precision.** Daily accruals in `ServicingAggregate.fs` round to 2 decimals, and
   the direct-lending tables store `numeric(24,2)`. Fixing this needs a schema migration and a
   versioned servicing formula.
-- **Fee drafts.** `FeeScheduleAccrualRequest` and `FundEconomics.fs` carry no currency, so fee
-  drafts still round to 2 decimals.
 - **Bank-cash reconciliation.** `ReconciliationCashMovementInput` drops `BankTransactionDto.Currency`.
 - **Retained report cuts.** `ReportPackRunReadService` labels every retained cut `USD` and adds them
   across funds. Retained report lines carry no currency, so a fix needs a contract field.
 - **Balance history without a securities value.** Brokerage performance measures such a snapshot as
   cash-only equity, and a test pins that choice. If the account did hold securities, the first full
   valuation appears as a gain. The owner should decide whether a missing value may still mean none.
-- **Minor units in ledger kernels.** Daily mark-to-market, recurring fees, depreciation, distribution
+- **Minor units in ledger kernels.** Daily mark-to-market, depreciation, distribution
   waterfalls and explicit disposal prices round to 2 decimals although the book currency is known.
 - **Tax-lot relief rounding.** `LedgerTaxLotReliefProjector` rounds proceeds, cost basis and
   wash-sale amounts with the one-argument `RoundCurrency`, which is always 2 decimals. JPY, KRW, KWD
