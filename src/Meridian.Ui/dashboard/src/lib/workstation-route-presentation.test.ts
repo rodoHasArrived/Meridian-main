@@ -146,7 +146,7 @@ describe("mounted route page titles", () => {
       expect(presentation.pageTitle, path).not.toContain(" / ");
     }
     expect(resolveWorkstationRoutePresentation("/accounting/journal-entries/detail").pageTitle).toBe("Journal entry");
-    expect(resolveWorkstationRoutePresentation("/accounting/approvals/inbox").pageTitle).toBe("Approvals inbox");
+    expect(resolveWorkstationRoutePresentation("/accounting/approvals/inbox").pageTitle).toBe("Close plan approvals");
     expect(resolveWorkstationRoutePresentation("/accounting/reconciliation/match").pageTitle).toBe("Match reconciliation");
     expect(resolveWorkstationRoutePresentation("/accounting/accounts/detail").pageTitle).toBe("Account detail");
     expect(resolveWorkstationRoutePresentation("/accounting/security-master/detail").pageTitle).toBe("Security detail");

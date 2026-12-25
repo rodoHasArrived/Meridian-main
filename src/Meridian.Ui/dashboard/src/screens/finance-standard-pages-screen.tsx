@@ -1232,8 +1232,8 @@ export function ApprovalInboxScreen({ data }: FinanceStandardScreenProps) {
     <div className="space-y-4">
       <Card className="panel-surface">
         <CardHeader>
-          <CardTitle>Approval Inbox</CardTitle>
-          <CardDescription>Approvals show what is being approved, why it is ready, what changed, supporting evidence, downstream effects, and risk.</CardDescription>
+          <CardTitle>Close plan approvals</CardTitle>
+          <CardDescription>Approvals attached to close plans only. Open approvals for every other kind of decision.</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-3 md:grid-cols-3">
           <FinanceFact label="Pending approvals" value={pendingApprovalCount} />

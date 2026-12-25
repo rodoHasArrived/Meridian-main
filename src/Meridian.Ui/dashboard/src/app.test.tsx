@@ -984,7 +984,7 @@ describe("App", () => {
 
     expect(document.querySelector('[data-design-system-component="Masthead"]')).toHaveClass("mds-masthead");
     expect(screen.queryByText("Data", { selector: ".sub" })).not.toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Providers");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Provider health");
     const strip = screen.getByRole("region", { name: "Workstation build, environment, provenance, and provider health" });
     await userEvent.click(strip.querySelector("summary") as HTMLElement);
     const trustDetails = within(strip).getByRole("group", {

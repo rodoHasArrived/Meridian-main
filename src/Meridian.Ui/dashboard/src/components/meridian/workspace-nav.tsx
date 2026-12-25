@@ -134,7 +134,7 @@ export function WorkspaceNav({
             to={sub.route}
             aria-current={sub.ariaCurrent ?? (sub.active ? "location" : undefined)}
             aria-label={sub.ariaLabel}
-            title={sub.label}
+            title={sub.description ? `${sub.label}: ${sub.description}` : sub.label}
             className={cn(
               designSystemNavRailClasses.subItem,
               FOCUS_VISIBLE_RING_CLASS,

@@ -987,7 +987,7 @@ Yield is not discount margin. Model changes clear pending/results state; incompa
 inputs remain typed refusals with no metrics, payments or model fallback. See the
 [synthetic SOFR walkthrough](../../../docs/engineering/plans/bond-capability-expansion.md#workstation-floating-analytics).
 
-**Data > Providers > Add provider** opens the connection template catalog. The review shows the settings,
+**Data > Provider health > Add provider** opens the connection template catalog. The review shows the settings,
 required capabilities, and verification checklist before opening the credential vault. **Manage connection
 templates** imports and exports versioned JSON and saves portable settings from an owned connection.
 See [provider connection templates](../../Meridian.Ui.Shared/README.md#provider-connection-templates).
@@ -1129,6 +1129,13 @@ to reach the full tree in a drawer. Zooming back restores the desktop choice.
 - The command palette lists pinned and recent pages first (`lib/recent-pages.ts`). They are kept
   in this browser's storage as a per-viewer convenience; every read and write is guarded.
   "Pin {page}" and "Unpin {page}" are palette actions.
+- Everyday questions such as "what do I owe" or "where did this number come from" find the page
+  that answers them. The phrases live in `lib/workstation-task-words.ts`; their pages are added
+  after the direct matches. Record search covers instruments, positions, orders, accounts, strategy
+  runs, journals, report runs, reconciliation cases, statement runs and close workflows.
+- Ask for confirmation with `requestConfirmation` (`lib/request-confirmation.ts`), never
+  `window.confirm`. The shell mounts one `ConfirmationHost`; Cancel has the first focus, and
+  Escape or leaving the page answers no. Consequential decisions keep `DecisionReviewDialog`.
 - Screens add their own palette actions while mounted through `useScreenPaletteActions`
   (`components/meridian/command-palette.actions.ts`). Today offers bulk Acknowledge and Snooze,
   Reconciliation offers "Assign selected breaks to me", Approvals and Reporting offer refresh.
@@ -1509,7 +1516,7 @@ payloads are unchanged; the narrowing is client-side. Current screens (`FUND_SCO
   Late postings can change this figure. It does not certify investment return or settlement.
   See [brokerage sync](../../../docs/operators/brokerage-account-sync.md#review-the-selected-account).
 - Accounting > Close calendar (`/accounting/close-calendar`): the close-workflow queue and its counts.
-- Accounting > Close (`/accounting/close`): the workflow list and
+- Accounting > Period close (`/accounting/close`): the workflow list and
   its count, keyed by each workflow's fund account. The selected workflow, its detail and its close
   reads follow the kept workflows. The route also applies `entityId` to its close-readiness read,
   as before; with the graph loaded, Fund is applied alongside it.
@@ -2521,18 +2528,18 @@ Strategy equity-path comparison is composed by `strategy-screen.equity-paths.tsx
 `strategy-screen.equity-paths.view-model.ts`; the run-library view model retains its existing
 exports. The chart set remains separate from Compare, Diff and Promote selection.
 
-The SVG charts in `src/components/charts/` (`CandleChart`, `EquityCurve`, `DrawdownChart`,
-`Histogram`, `DepthChart`) render through the shared `ChartSvg` frame in `chart-a11y.tsx`, draw at
-their measured size (`useChartSize`) so text is not stretched, and accept three optional props:
+The SVG charts in `src/components/charts/` (`EquityCurve`, `TimeSeriesChart`,
+`Histogram`, `DepthChart` and the bar charts) render through the shared `ChartSvg` frame in `chart-a11y.tsx`, draw at
+their measured size (`useChartSize`) so text is not stretched, and share these props:
 
 - `ariaLabel` names the graphic. Each chart defaults to a generic type label, so screens should
   pass a specific one (run, symbol, or study) and must not wrap the chart in their own
   `role="img"` element.
 - `ariaDescription` carries the takeaway (range, extremes, final values) as the accessible
   description.
-- `accessibleData` (`{ caption?, columns, rows }`) renders a visually hidden table beside the
-  graphic. Pass a memoized reference for long series; skip it when the same values are already
-  on screen as a table or list.
+- `accessibleData` (`{ caption?, columns, rows }`) is required and renders a visually hidden table
+  beside the graphic. Pass a memoized reference for long series. Pass `"shown-in-page"` instead
+  when the same values are already on screen as a table or list.
 
 Charts with crosshair callbacks render the keyboard slider from `chart-interaction.tsx` as a
 sibling of the image inside a `role="group"` svg, never inside `role="img"`, and the slider shows
@@ -2588,7 +2595,7 @@ lists all five selectors and explicit HTTP statuses, strict test behavior, and s
 Changing the first reconciliation queue row's `strategyName` in `src/scenarios/accounting-payload.ts`
 updates the preview, production-component Vitest expectations, and screenshot readiness from one edit.
 Screenshot scenario selection keeps the selected route's headings and selector checks; populated
-Approval Inbox captures keep approval readiness instead of waiting for reconciliation strategy names.
+Close plan approvals captures keep approval readiness instead of waiting for reconciliation strategy names.
 
 The browser workstation exposes `/accounting/entity-setup` for the shared fund-structure setup wizard. The feature posts drafts to `/api/fund-structure/setup-drafts/validate` for validation and preview, then `/api/fund-structure/setup-drafts/create` for review-and-create instead of reimplementing setup orchestration in React.
 

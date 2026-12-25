@@ -689,38 +689,45 @@ const tradingExecutionDetailId = "trading-execution-detail";
 const tradingOrderDetailId = tradingExecutionDetailId;
 const tradingFillDetailId = tradingExecutionDetailId;
 
-export function useTradingBlotterViewModel(data: TradingWorkspaceResponse | null, requestedPositionRef: string | null = null): TradingBlotterViewModel {
+interface TradingExecutionSelection {
+  requested: string | null;
+  orderId: string | null;
+  fillId: string | null;
+  kind: TradingExecutionDetailKind | null;
+}
+
+const emptyExecutionSelection: TradingExecutionSelection = { requested: null, orderId: null, fillId: null, kind: null };
+
+export function useTradingBlotterViewModel(data: TradingWorkspaceResponse | null, requestedPositionRef: string | null = null, requestedOrderId: string | null = null): TradingBlotterViewModel {
   const [positionSelection, setPositionSelection] = useState<{ id: string; requested: string | null } | null>(null);
   const setSelectedPositionId = useCallback((id: string) => setPositionSelection({ id, requested: requestedPositionRef }), [requestedPositionRef]);
   const selectedPositionId = positionSelection?.requested === requestedPositionRef ? positionSelection.id : null;
   if (positionSelection && !readTradingPositions(data)?.some((row, i) => positionRowId(row, i) === selectedPositionId)) {
     setPositionSelection(null);
   }
-  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
-  const [selectedFillId, setSelectedFillId] = useState<string | null>(null);
-  const [lastExecutionKind, setLastExecutionKind] = useState<TradingExecutionDetailKind | null>(null);
+  // Like the position selection, a row choice holds only under the link it was made under.
+  const [executionSelection, setExecutionSelection] = useState<TradingExecutionSelection>(emptyExecutionSelection);
   const ordersAvailable = hasTradingOrders(data);
-  if (selectedOrderId && (!ordersAvailable || !data?.openOrders.some((row, i) => orderRowId(row, i) === selectedOrderId))) {
-    setSelectedOrderId(null);
+  const currentSelection = ordersAvailable && executionSelection.requested === requestedOrderId ? executionSelection : emptyExecutionSelection;
+  const selectedOrderId = data?.openOrders?.some((row, i) => orderRowId(row, i) === currentSelection.orderId) ? currentSelection.orderId : null;
+  const selectedFillId = data?.fills?.some((row, i) => fillRowId(row, i) === currentSelection.fillId) ? currentSelection.fillId : null;
+  const lastExecutionKind = currentSelection.kind;
+  if (executionSelection.orderId !== selectedOrderId || executionSelection.fillId !== selectedFillId || executionSelection.kind !== lastExecutionKind) {
+    setExecutionSelection({ requested: requestedOrderId, orderId: selectedOrderId, fillId: selectedFillId, kind: lastExecutionKind });
   }
-  if (selectedFillId && (!ordersAvailable || !data?.fills?.some((row, i) => fillRowId(row, i) === selectedFillId))) {
-    setSelectedFillId(null);
-  }
-  if (!ordersAvailable && lastExecutionKind) setLastExecutionKind(null);
-  const selectOrder = useCallback((id: string) => {
-    setSelectedOrderId(id);
-    setLastExecutionKind("order");
-  }, []);
-  const selectFill = useCallback((id: string) => {
-    setSelectedFillId(id);
-    setLastExecutionKind("fill");
-  }, []);
+  const selectOrder = useCallback((id: string) => setExecutionSelection((current) => ({
+    requested: requestedOrderId, orderId: id, fillId: current.requested === requestedOrderId ? current.fillId : null, kind: "order"
+  })), [requestedOrderId]);
+  const selectFill = useCallback((id: string) => setExecutionSelection((current) => ({
+    requested: requestedOrderId, orderId: current.requested === requestedOrderId ? current.orderId : null, fillId: id, kind: "fill"
+  })), [requestedOrderId]);
 
   return useMemo(
     () => buildTradingBlotterViewModel({
       data,
       selectedPositionId,
       requestedPositionRef,
+      requestedOrderId,
       selectedOrderId,
       selectedFillId,
       lastExecutionKind,
@@ -728,7 +735,7 @@ export function useTradingBlotterViewModel(data: TradingWorkspaceResponse | null
       selectOrder,
       selectFill
     }),
-    [data, lastExecutionKind, requestedPositionRef, selectFill, selectOrder, selectedFillId, selectedOrderId, selectedPositionId, setSelectedPositionId]
+    [data, lastExecutionKind, requestedOrderId, requestedPositionRef, selectFill, selectOrder, selectedFillId, selectedOrderId, selectedPositionId, setSelectedPositionId]
   );
 }
 
@@ -736,6 +743,7 @@ export function buildTradingBlotterViewModel({
   data,
   selectedPositionId = null,
   requestedPositionRef = null,
+  requestedOrderId = null,
   selectedOrderId = null,
   selectedFillId = null,
   lastExecutionKind = null,
@@ -746,6 +754,8 @@ export function buildTradingBlotterViewModel({
   data: TradingWorkspaceResponse | null;
   selectedPositionId?: string | null;
   requestedPositionRef?: string | null;
+  /** The order an `orderId` link names. It selects nothing when the page does not list that order. */
+  requestedOrderId?: string | null;
   selectedOrderId?: string | null;
   selectedFillId?: string | null;
   /** The execution table selected last; defaults to orders when there are any, else fills. */
@@ -764,13 +774,27 @@ export function buildTradingBlotterViewModel({
     ? findUniqueRecord(positionKeys, (entry) => entry.ref === requestedPositionRef)
     : positionKeys[0]);
   const effectivePositionId = selectedPositionKey?.id ?? null;
-  const effectiveOrderId = resolveSelectedId(orders, selectedOrderId, orderRowId);
-  const effectiveFillId = resolveSelectedId(fills, selectedFillId, fillRowId);
+  // Never fall back to another order under a link that names one: this pane offers Cancel.
+  const linkedOrderIndex = requestedOrderId ? orders.findIndex((order) => order.orderId === requestedOrderId) : -1;
+  const linkedFillIndex = requestedOrderId ? fills.findIndex((fill) => fill.orderId === requestedOrderId) : -1;
+  const linkedOrderMissing = Boolean(requestedOrderId) && linkedOrderIndex < 0 && linkedFillIndex < 0;
+  // The link decides the pane until the operator picks a row, and again once that row is gone.
+  const pickedRowId = lastExecutionKind === "order" ? selectedOrderId
+    : lastExecutionKind === "fill" ? selectedFillId
+      : selectedOrderId ?? selectedFillId;
+  const followsLink = Boolean(requestedOrderId) && !pickedRowId;
+  const effectiveOrderId = requestedOrderId && (followsLink || !selectedOrderId)
+    ? linkedOrderIndex < 0 ? null : orderRowId(orders[linkedOrderIndex], linkedOrderIndex)
+    : resolveSelectedId(orders, selectedOrderId, orderRowId);
+  const effectiveFillId = requestedOrderId && (followsLink || !selectedFillId)
+    ? linkedFillIndex < 0 ? null : fillRowId(fills[linkedFillIndex], linkedFillIndex)
+    : resolveSelectedId(fills, selectedFillId, fillRowId);
 
   // The shared pane shows the table selected last; with no selection yet it shows an open order
   // when there is one (orders are what an operator acts on), otherwise the latest fill.
-  const selectedExecutionKind: TradingExecutionDetailKind =
-    lastExecutionKind === "fill" && fills.length > 0
+  const selectedExecutionKind: TradingExecutionDetailKind = followsLink
+    ? linkedOrderIndex < 0 && linkedFillIndex >= 0 ? "fill" : "order"
+    : lastExecutionKind === "fill" && fills.length > 0
       ? "fill"
       : lastExecutionKind === "order" && orders.length > 0
         ? "order"
@@ -806,6 +830,7 @@ export function buildTradingBlotterViewModel({
     executionEmptyText: !data
       ? "Trading workspace data unavailable."
       : !ordersAvailable ? "Order and fill evidence unavailable."
+      : followsLink && linkedOrderMissing ? "The linked order is not listed among open orders or recent fills."
       : orders.length === 0 && fills.length === 0
         ? "No open orders or recent fills in this session."
         : selectedExecutionKind === "fill" ? fillEmptyText : orderEmptyText,

@@ -84,7 +84,7 @@ export function scenarioCapture(capture, scenario, module) {
       ? ["Reconciliation break queue", "No reconciliation breaks in the current queue."]
       : ["Reconciliation run", "Reconciliation break queue", payload?.breakQueue?.[0]?.strategyName, payload?.breakQueue?.[0]?.reason];
   // Scenario readiness describes its preview route. Other routes (for example the
-  // Approval Inbox) have their own headings, payload rows and selector checks.
+  // close plan approvals) have their own headings, payload rows and selector checks.
   const populated = sharedResponse?.status < 400 && !scenario.id.endsWith(".empty");
   const captureTexts = isPreviewRoute && (!populated || scenario.replaceCaptureTexts) ? [] : capture.waitForTexts ?? [];
   const previewTexts = scenario.waitForTexts ?? fallbackTexts.filter(Boolean);

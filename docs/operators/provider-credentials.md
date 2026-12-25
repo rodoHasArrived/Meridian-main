@@ -293,7 +293,7 @@ connection before saving SIP. Feed changes take effect when the host restarts.
 Use a connection template to create a **new** owned connection with reviewed settings. Credential
 editing for an existing connection still starts from the explicit connection selection above.
 
-- **Browser:** **Data > Providers > Add provider** opens the template catalog.
+- **Browser:** **Data > Provider health > Add provider** opens the template catalog.
 - **WPF:** the **Add Provider** wizard starts with the same tenant-owned catalog.
 
 Both clients call the shared `/api/provider-routing/templates` routes, which require
