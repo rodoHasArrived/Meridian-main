@@ -1067,7 +1067,9 @@ class ExtractedUnitProjectTests(unittest.TestCase):
                 xml = ET.parse(self.REPO / project_path).getroot()
                 references = [item.get("Include", "").replace("\\", "/") for item in xml.iter("ProjectReference")]
                 source_name = name.removesuffix(".UnitTests")
-                self.assertEqual(references, [f"../../src/{source_name}/{source_name}.csproj"])
+                # The contracts compile into two assemblies; the second references only the first.
+                sources = [source_name, "Meridian.Contracts.Workflows"] if source_name == "Meridian.Contracts" else [source_name]
+                self.assertEqual(references, [f"../../src/{name}/{name}.csproj" for name in sources])
                 self.assertFalse(list(xml.iter("EnableDefaultCompileItems")))
                 self.assertFalse(any(item.get("Remove") for item in xml.iter("Compile")))
                 self.assertTrue(any(item.text == "true" for item in xml.iter("IsTestProject")))

@@ -300,6 +300,41 @@ public sealed class SharedStartupBootstrapperTests : IDisposable
     }
 
     [Fact]
+    public async Task RunAsync_ImportWithoutAConfigurationFile_DoesNotStopTheFirstHostStart()
+    {
+        var originalDataRoot = Environment.GetEnvironmentVariable("MDC_DATA_ROOT");
+        Environment.SetEnvironmentVariable("MDC_DATA_ROOT", null);
+        try
+        {
+            var root = CreateTempDirectory();
+            var configPath = Path.Combine(root, "appsettings.json");
+            var csv = Path.Combine(root, "bars.csv");
+            await File.WriteAllTextAsync(csv, "Date,Open,High,Low,Close,Volume\n2024-01-02,10,11,9,10.5,1000\n");
+            var dataRoot = Path.Combine(root, "data");
+            await using var configService = new ConfigurationService(_log);
+            var orchestrator = new HostModeOrchestrator(
+                _log,
+                (_, _, _) => throw new InvalidOperationException("An import should not start the dashboard server."));
+
+            var exitCode = await orchestrator.RunAsync(
+                CliArguments.Parse(["--import-bars-csv", csv, "--import-bars-symbol", "SPY", "--import-bars-price-basis", "raw"]),
+                new AppConfig { DataRoot = dataRoot },
+                configPath,
+                configService,
+                DeploymentContext.ForCommand("import-bars-csv", configPath));
+
+            exitCode.Should().Be(0);
+            Directory.EnumerateFiles(dataRoot, "*", SearchOption.AllDirectories).Should().Contain(file => file.Contains("SPY"));
+            var start = () => MissingConfigurationGuard.EnsureCanStart(configPath);
+            start.Should().NotThrow("the import ran on a new installation, so no file was lost");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("MDC_DATA_ROOT", originalDataRoot);
+        }
+    }
+
+    [Fact]
     public async Task RunAsync_EmitsCorrelatedStartupPhaseDiagnostics()
     {
         var cfg = new AppConfig { DataRoot = CreateTempDirectory() };

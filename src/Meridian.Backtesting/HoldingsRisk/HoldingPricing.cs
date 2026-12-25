@@ -208,10 +208,16 @@ internal static partial class HoldingPricing
         var extreme = included.Where(static line => line.Volatility is > 2d or < 0.03d).ToArray();
         if (extreme.Length > 0)
             checks.Add($"Check the marks of {string.Join(", ", extreme.Select(line => string.Create(CultureInfo.InvariantCulture, $"{line.Symbol} (implied volatility {line.Volatility * 100d:0.#}%)")))}. A stale or one-sided quote can cause this.");
-        var assumed = included.Where(static line => line is { IsOption: false, Identified: false }).Select(static line => line.Symbol).ToArray();
-        if (assumed.Length > 0)
-            checks.Add($"{string.Join(", ", assumed)}: not found in the Security Master, so taken to be a share in the book's currency.");
+        if (Unidentified(included) is { } assumed)
+            checks.Add(assumed);
         return checks;
+    }
+
+    /// <summary>Names what is only assumed to be a share; null when everything is identified.</summary>
+    internal static string? Unidentified(IEnumerable<PricedHolding> included)
+    {
+        var assumed = included.Where(static line => line is { IsOption: false, Identified: false }).Select(static line => line.Symbol).Distinct(StringComparer.Ordinal).ToArray();
+        return assumed.Length == 0 ? null : $"{string.Join(", ", assumed)}: not found in the Security Master, so taken to be a share in the book's currency.";
     }
 
     // Some brokers pad an option's root with spaces. Only an option symbol is compacted.

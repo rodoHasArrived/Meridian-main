@@ -51,7 +51,7 @@ export function Callout({ tone = "info", title, icon, children, className }: Cal
       </span>
       <div className="min-w-0 flex-1">
         {title ? <p className="font-semibold leading-5 text-foreground">{title}</p> : null}
-        {children ? <p className="leading-5 text-muted-foreground">{children}</p> : null}
+        {children ? <div className="leading-5 text-muted-foreground">{children}</div> : null}
       </div>
     </div>
   );

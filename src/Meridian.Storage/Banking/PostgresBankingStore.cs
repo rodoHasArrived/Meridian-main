@@ -14,7 +14,7 @@ public sealed class PostgresBankingStore : IBankingStore
         "pending_payment_id, entity_id, amount, effective_date, external_ref, notes, " +
         "status, reviewed_by, review_notes, initiated_at, reviewed_at, currency, " +
         "currency_remediated_by, currency_remediation_reason, currency_remediated_at, " +
-        "tenant_id, company_id, ledger_book_id, initiated_by";
+        "tenant_id, company_id, ledger_book_id, initiated_by, direction, external_bank_account_id";
 
     private const string BankTransactionColumns =
         "bank_transaction_id, entity_id, transaction_type, effective_date, transaction_date, " +
@@ -57,12 +57,12 @@ public sealed class PostgresBankingStore : IBankingStore
                 (pending_payment_id, entity_id, amount, effective_date, external_ref, notes,
                  status, reviewed_by, review_notes, initiated_at, reviewed_at, currency,
                  currency_remediated_by, currency_remediation_reason, currency_remediated_at,
-                 tenant_id, company_id, ledger_book_id, initiated_by)
+                 tenant_id, company_id, ledger_book_id, initiated_by, direction, external_bank_account_id)
             VALUES
                 (@id, @eid, @amount, @eff, @xref, @notes,
                  @status, @reviewed_by, @review_notes, @initiated_at, @reviewed_at, @currency,
                  @currency_remediated_by, @currency_remediation_reason, @currency_remediated_at,
-                 @tenant_id, @company_id, @ledger_book_id, @initiated_by)
+                 @tenant_id, @company_id, @ledger_book_id, @initiated_by, @direction, @external_bank_account_id)
             ON CONFLICT (pending_payment_id) DO NOTHING
             RETURNING pending_payment_id;
             """;
@@ -122,7 +122,9 @@ public sealed class PostgresBankingStore : IBankingStore
            && string.Equals(retained.TenantId, candidate.TenantId, StringComparison.Ordinal)
            && string.Equals(retained.CompanyId, candidate.CompanyId, StringComparison.Ordinal)
            && retained.LedgerBookId == candidate.LedgerBookId
-           && string.Equals(retained.InitiatedBy, candidate.InitiatedBy, StringComparison.Ordinal);
+           && string.Equals(retained.InitiatedBy, candidate.InitiatedBy, StringComparison.Ordinal)
+           && retained.Direction == candidate.Direction
+           && string.Equals(retained.ExternalBankAccountId, candidate.ExternalBankAccountId, StringComparison.Ordinal);
 
     private static long ToPostgresMicroseconds(DateTimeOffset value)
         => value.UtcTicks / TimeSpan.TicksPerMicrosecond;
@@ -505,6 +507,8 @@ public sealed class PostgresBankingStore : IBankingStore
         cmd.Parameters.AddWithValue("company_id", (object?)payment.CompanyId ?? DBNull.Value);
         cmd.Parameters.AddWithValue("ledger_book_id", (object?)payment.LedgerBookId ?? DBNull.Value);
         cmd.Parameters.AddWithValue("initiated_by", (object?)payment.InitiatedBy ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("direction", (object?)payment.Direction?.ToString() ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("external_bank_account_id", (object?)payment.ExternalBankAccountId ?? DBNull.Value);
     }
 
     private static void AddBankTransactionParameters(NpgsqlCommand cmd, BankTransactionDto transaction)
@@ -543,7 +547,9 @@ public sealed class PostgresBankingStore : IBankingStore
             TenantId: reader.IsDBNull(15) ? null : reader.GetString(15),
             CompanyId: reader.IsDBNull(16) ? null : reader.GetString(16),
             LedgerBookId: reader.IsDBNull(17) ? null : reader.GetGuid(17),
-            InitiatedBy: reader.IsDBNull(18) ? null : reader.GetString(18));
+            InitiatedBy: reader.IsDBNull(18) ? null : reader.GetString(18),
+            Direction: reader.IsDBNull(19) ? null : Enum.Parse<PaymentDirection>(reader.GetString(19)),
+            ExternalBankAccountId: reader.IsDBNull(20) ? null : reader.GetString(20));
 
     private static BankTransactionDto ReadBankTransaction(NpgsqlDataReader reader)
         => new(

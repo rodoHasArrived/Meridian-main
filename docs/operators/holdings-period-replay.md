@@ -2,12 +2,12 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-23
+**Reviewed:** 2026-12-25
 
 Portfolio → **What could these holdings lose?** → **A past period** answers: if a past stretch of market
 history happened again from today, how low would the holdings you have now go, where would they end, and
-which of them would cause it? Options are included. It reads only. It saves nothing, creates no order,
-and no risk limit uses the result. Every figure is hypothetical.
+which of them would cause it? Options are included. It creates no order, saves a result only when you keep
+it, and no risk limit uses the result. Every figure is hypothetical.
 
 ## Run a replay
 
@@ -23,7 +23,8 @@ and no risk limit uses the result. Every figure is hypothetical.
 6. Select **Replay holdings**.
 
 You need permission to view trades. The address keeps your inputs, so you can bookmark a replay. Reopening
-runs it again on the holdings and prices you have then.
+runs it again on the holdings and prices you have then. To have today's result later,
+[keep it](#keep-a-replay-and-see-what-changed).
 
 ## Read the result
 
@@ -41,6 +42,29 @@ With trades, each figure is shown for the holdings now and after the trades. A t
 To see each cause, or change one move, follow the link under the chart to
 [Moves I choose](holdings-scenario.md). It is not offered when a holding lacks history or an option
 expires on the way, because the scenario would then answer a different question.
+
+## Keep a replay and see what changed
+
+Give the replay a name and select **Keep this replay**. Meridian replays the period again at that moment and
+keeps the result with the holdings, prices and closes it used. Kept replays follow the rules of
+[kept scenarios](holdings-scenario.md#keep-a-result-and-see-what-changed): one account or the whole book, for
+people who can view that portfolio, never edited, and deleted only when you say so.
+
+**Compare with today** carries the holdings you have now through the same dates and explains the difference by
+the end of the period in the same parts as a kept scenario. The lowest points are shown but not explained,
+because the two can fall on different days.
+
+- If the replay came from **Find the costliest stretch**, today's holdings go through that same stretch. It is
+  not searched for again, and another one may now cost them more. Select **Run again** to search.
+- Both sides use the closes that were kept. If your stored history has been corrected since, the page names
+  the symbol and shows both moves, so a correction is not mistaken for a change in risk.
+- A holding with no closes kept, such as one you bought since, is read from your stored history. It is left
+  out, with the reason, if it lacks a close on any date replayed. A share is left out of a period kept for a
+  coin when the dates include weekends.
+
+For example, 100 AAA at 200 would have lost 4,000 in a period that took AAA down 20%. You now hold 150 at 160,
+which would lose 4,800. Buying 50 added 2,000 to the loss, the lower price took off 800, and the overlap took
+off another 400: 800 more in all.
 
 ## What is left out, and why
 

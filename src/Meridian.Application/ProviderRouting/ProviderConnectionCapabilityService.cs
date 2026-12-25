@@ -122,6 +122,9 @@ public sealed class ProviderConnectionCapabilityService
                 .Where(binding => binding.Capability == capability &&
                     string.Equals(binding.ConnectionId, connection.ConnectionId, StringComparison.OrdinalIgnoreCase))
                 .ToArray();
+            // The router skips a binding that names an account this connection cannot serve.
+            var usable = bound.Where(binding => ProviderBindingAccounts.RefusalFor(binding, connection) is null).ToArray();
+            var accountRefusal = bound.Length > 0 && usable.Length == 0 ? ProviderBindingAccounts.RefusalFor(bound[0], connection) : null;
             // The router checks Enabled before it asks what a connection offers. Asking as if enabled
             // keeps a disabled connection's rows, each then reported as disabled.
             var support = ProviderConnectionCapabilitySupport.Evaluate(connection with { Enabled = true }, adapter, capability);
@@ -141,8 +144,10 @@ public sealed class ProviderConnectionCapabilityService
             var policy = policies.TryGetValue(capability, out var configured)
                 ? configured
                 : ProviderSafetyPolicy.DefaultFor(capability);
-            var accountScoped = bound.Count(binding => binding.Target?.AccountId is not null);
-            var (state, reason) = Describe(connection, capability, support, bound.Length, accountScoped, policy);
+            var accountScoped = usable.Count(binding => binding.Target?.AccountId is not null);
+            var (state, reason) = Describe(connection, capability, support, usable.Length, accountScoped, policy, accountRefusal);
+            if (usable.Length > 0 && usable.Length < bound.Length)
+                reason += $" {bound.Length - usable.Length} more name an account the connection cannot use for this, and are skipped.";
             rows.Add(new ProviderConnectionCapabilityRowDto(
                 Capability: capability.ToString(),
                 Support: support.Basis.ToString(),
@@ -197,10 +202,11 @@ public sealed class ProviderConnectionCapabilityService
         ProviderCapabilitySupportEvaluation support,
         int boundCount,
         int accountScopedCount,
-        ProviderSafetyPolicy policy)
+        ProviderSafetyPolicy policy,
+        string? accountRefusal)
     {
         // What the provider's adapters never read stays not offered when the connection is enabled.
-        var reportedOnly = boundCount == 0 && ProviderSafetyModes.IsReportedOnly(capability);
+        var reportedOnly = boundCount == 0 && accountRefusal is null && ProviderSafetyModes.IsReportedOnly(capability);
         if (reportedOnly && !support.IsSupported)
             return (NotOfferedState, support.Reason!);
 
@@ -219,6 +225,9 @@ public sealed class ProviderConnectionCapabilityService
             return ("BoundButNotSupported",
                 $"A binding sends '{capability}' to this connection, but {LowerFirst(support.Reason!)} The binding is skipped.");
         }
+
+        if (accountRefusal is not null)
+            return ("BoundToUnavailableAccount", $"{accountRefusal} The binding is skipped.");
 
         if (boundCount == 0)
         {

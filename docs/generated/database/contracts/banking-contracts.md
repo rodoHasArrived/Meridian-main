@@ -5,7 +5,7 @@
 This is an explicit module association, not a claim that a DTO is identical to a table.
 
 Mapped physical schemas: `banking`.
-Catalogued objects: 12.
+Catalogued objects: 22.
 
 ```mermaid
 classDiagram
@@ -40,6 +40,54 @@ classDiagram
         +IReadOnlyList~Guid~ ProcessedEntityIds
         +int TransactionsSeeded
     }
+    class Meridian_Contracts_Banking_ExternalFacilityKind["ExternalFacilityKind"] {
+    }
+    class Meridian_Contracts_Banking_ExternalLiabilityCurrencyTotalDto["ExternalLiabilityCurrencyTotalDto"] {
+        +decimal? AccruedInterest
+        +string Currency
+        +int FacilitiesWithUnknownAccruedInterest
+        +int FacilitiesWithUnknownPrincipal
+        +int FacilityCount
+        +DateOnly LatestAsOfDate
+        +DateOnly OldestAsOfDate
+        +decimal? PrincipalOutstanding
+    }
+    class Meridian_Contracts_Banking_ExternalLiabilityFacilityDto["ExternalLiabilityFacilityDto"] {
+        +ExternalLiabilityObservationDto Current
+        +Guid FacilityId
+        +IReadOnlyList~ExternalLiabilityObservationDto~ History
+    }
+    class Meridian_Contracts_Banking_ExternalLiabilityListDto["ExternalLiabilityListDto"] {
+        +IReadOnlyList~ExternalLiabilityFacilityDto~ Facilities
+        +string FundProfileId
+        +DateTimeOffset GeneratedAt
+    }
+    class Meridian_Contracts_Banking_ExternalLiabilityObservationDto["ExternalLiabilityObservationDto"] {
+        +decimal? AccruedInterest
+        +DateOnly AsOfDate
+        +string? CollateralDescription
+        +decimal? CollateralValue
+        +decimal? CommittedLimit
+        +string Currency
+        +string? EvidenceReference
+        +Guid FacilityId
+        +ExternalFacilityKind FacilityKind
+        +decimal? FixedRatePercent
+        +string? FloatingIndex
+        +string FundProfileId
+    }
+    class Meridian_Contracts_Banking_ExternalLiabilitySource["ExternalLiabilitySource"] {
+    }
+    class Meridian_Contracts_Banking_ExternalLiabilityTotalsDto["ExternalLiabilityTotalsDto"] {
+        +IReadOnlyList~BrokerFinancingCurrencyDto~? BrokerMargin
+        +int? BrokerMarginAccountsNotReported
+        +IReadOnlyList~ExternalLiabilityCurrencyTotalDto~ ExternalLiabilities
+        +string FundProfileId
+        +DateTimeOffset GeneratedAt
+        +IReadOnlyList~string~ Notes
+    }
+    class Meridian_Contracts_Banking_ExternalRateBasis["ExternalRateBasis"] {
+    }
     class Meridian_Contracts_Banking_IBankTransactionSource["IBankTransactionSource"] {
     }
     class Meridian_Contracts_Banking_InitiatePaymentRequest["InitiatePaymentRequest"] {
@@ -48,7 +96,9 @@ classDiagram
         +string? BoundInitiatedBy
         +string? BoundTenantId
         +string? Currency
+        +PaymentDirection? Direction
         +DateOnly EffectiveDate
+        +string? ExternalBankAccountId
         +string? ExternalRef
         +Guid? LedgerBookId
         +string? Notes
@@ -60,6 +110,8 @@ classDiagram
         +bool CanApprove
         +string? Reason
     }
+    class Meridian_Contracts_Banking_PaymentDirection["PaymentDirection"] {
+    }
     class Meridian_Contracts_Banking_PendingPaymentDto["PendingPaymentDto"] {
         +decimal Amount
         +PaymentApproverSeparationDto? ApproverSeparation
@@ -68,11 +120,25 @@ classDiagram
         +DateTimeOffset? CurrencyRemediatedAt
         +string? CurrencyRemediatedBy
         +string? CurrencyRemediationReason
+        +PaymentDirection? Direction
         +DateOnly EffectiveDate
         +Guid EntityId
+        +string? ExternalBankAccountId
         +string? ExternalRef
-        +DateTimeOffset InitiatedAt
-        +string? InitiatedBy
+    }
+    class Meridian_Contracts_Banking_RecordExternalLiabilityRequest["RecordExternalLiabilityRequest"] {
+        +decimal? AccruedInterest
+        +DateOnly AsOfDate
+        +string? CollateralDescription
+        +decimal? CollateralValue
+        +decimal? CommittedLimit
+        +string Currency
+        +string? EvidenceReference
+        +Guid? FacilityId
+        +ExternalFacilityKind FacilityKind
+        +decimal? FixedRatePercent
+        +string? FloatingIndex
+        +string LenderName
     }
     class Meridian_Contracts_Banking_RecordPaymentBankEvidenceRequest["RecordPaymentBankEvidenceRequest"] {
         +OperationsActionOriginDto ActionOrigin
@@ -96,6 +162,17 @@ classDiagram
         +string Reason
         +string? RemediatedBy
     }
+    Meridian_Contracts_Banking_ExternalLiabilityFacilityDto --> Meridian_Contracts_Banking_ExternalLiabilityObservationDto
+    Meridian_Contracts_Banking_ExternalLiabilityListDto --> Meridian_Contracts_Banking_ExternalLiabilityFacilityDto
+    Meridian_Contracts_Banking_ExternalLiabilityObservationDto --> Meridian_Contracts_Banking_ExternalFacilityKind
+    Meridian_Contracts_Banking_ExternalLiabilityObservationDto --> Meridian_Contracts_Banking_ExternalLiabilitySource
+    Meridian_Contracts_Banking_ExternalLiabilityObservationDto --> Meridian_Contracts_Banking_ExternalRateBasis
+    Meridian_Contracts_Banking_ExternalLiabilityTotalsDto --> Meridian_Contracts_Banking_ExternalLiabilityCurrencyTotalDto
+    Meridian_Contracts_Banking_InitiatePaymentRequest --> Meridian_Contracts_Banking_PaymentDirection
     Meridian_Contracts_Banking_PendingPaymentDto --> Meridian_Contracts_Banking_PaymentApprovalStatus
     Meridian_Contracts_Banking_PendingPaymentDto --> Meridian_Contracts_Banking_PaymentApproverSeparationDto
+    Meridian_Contracts_Banking_PendingPaymentDto --> Meridian_Contracts_Banking_PaymentDirection
+    Meridian_Contracts_Banking_RecordExternalLiabilityRequest --> Meridian_Contracts_Banking_ExternalFacilityKind
+    Meridian_Contracts_Banking_RecordExternalLiabilityRequest --> Meridian_Contracts_Banking_ExternalLiabilitySource
+    Meridian_Contracts_Banking_RecordExternalLiabilityRequest --> Meridian_Contracts_Banking_ExternalRateBasis
 ```

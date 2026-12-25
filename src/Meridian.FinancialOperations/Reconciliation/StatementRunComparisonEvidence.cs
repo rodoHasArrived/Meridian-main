@@ -10,6 +10,7 @@ namespace Meridian.FinancialOperations.Reconciliation;
 internal enum StatementMatcherRevision
 {
     Current,
+    V6,
     V5,
     V4
 }
@@ -19,7 +20,10 @@ internal static class StatementRunComparisonEvidence
 {
     // Changes to matching/normalization semantics must advance this token before comparisons can
     // be used to establish clearing across runs produced by the new implementation.
-    private const string CurrentMatcherRevision = "statement-run-matcher-v6";
+    private const string CurrentMatcherRevision = "statement-run-matcher-v7";
+    // v6 measured settlement and candidate windows in calendar days and set no limit on the total
+    // accepted inside tolerance.
+    private const string CalendarDayWindowsRevision = "statement-run-matcher-v6";
     // v5 sent every unconverted position to review, even when the book stated no value to compare.
     private const string UnconditionalReviewRevision = "statement-run-matcher-v5";
     // v4 accepted a position on quantity alone when its value had no FX rate, and retained no rates.
@@ -35,23 +39,34 @@ internal static class StatementRunComparisonEvidence
             {
                 StatementMatcherRevision.V4 => BeforeFxEvidenceRevision,
                 StatementMatcherRevision.V5 => UnconditionalReviewRevision,
+                StatementMatcherRevision.V6 => CalendarDayWindowsRevision,
                 _ => CurrentMatcherRevision
             };
         if (bankFeed.HasValue)
             revision += bankFeed.Value ? "+booked-bank-v1" : "+statement-bank-v1";
+        // Earlier revisions fingerprinted the profile before it carried a candidate window or a limit on
+        // absorbed differences. Their fingerprints keep that shape so retained runs still verify.
+        object policy = !legacy && matcher == StatementMatcherRevision.Current
+            ? tolerance
+            : new { tolerance.ProfileId, tolerance.Version, tolerance.CashRules, tolerance.PositionRules, tolerance.TransactionRules };
         return mapping is null
-            ? Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(new { MatcherRevision = revision, Tolerance = tolerance }))
+            ? Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(new { MatcherRevision = revision, Tolerance = policy }))
             : Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(new
-            { MatcherRevision = revision, Tolerance = tolerance, ExecutedMappingFingerprint = mapping }));
+            { MatcherRevision = revision, Tolerance = policy, ExecutedMappingFingerprint = mapping }));
     }
 
     /// <summary>The rules an artifact was retained under. Anything older than v5 is verified as v4.</summary>
     internal static StatementMatcherRevision EarlierRevisionOf(StatementRunMatchArtifact retained,
-        StatementToleranceProfile tolerance, InternalReconciliationPopulations populations) =>
-        retained.SourceComparisonPolicyFingerprint == PolicyFingerprint(tolerance, retained.SourceComparisonMappingFingerprint,
-            bankFeed: populations.BankActivity?.FeedConnected, matcher: StatementMatcherRevision.V5)
-            ? StatementMatcherRevision.V5
+        StatementToleranceProfile tolerance, InternalReconciliationPopulations populations)
+    {
+        bool RetainedUnder(StatementMatcherRevision matcher) =>
+            retained.SourceComparisonPolicyFingerprint == PolicyFingerprint(tolerance, retained.SourceComparisonMappingFingerprint,
+                bankFeed: populations.BankActivity?.FeedConnected, matcher: matcher);
+
+        return RetainedUnder(StatementMatcherRevision.V6) ? StatementMatcherRevision.V6
+            : RetainedUnder(StatementMatcherRevision.V5) ? StatementMatcherRevision.V5
             : StatementMatcherRevision.V4;
+    }
 
     // This is a fingerprint of the executed population, independent of query ordering and
     // unrelated new deliveries outside the accounting period. Details stay in their own stores.

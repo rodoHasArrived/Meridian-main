@@ -1330,6 +1330,26 @@ lines. Each event is still deserialized, re-serialized into its run and deserial
 
 ---
 
+## Historical Replay Spool as Ordered Segments (`JsonlReplayer`, 2026-12-24)
+
+Sorted runs are now ordered segments of one spool file, merged while pages are read. A source already in
+order produces about one segment and needs no sort or merge pass. This replaces the separate run files
+described above; larger segment counts still go through the 16-way merge first.
+
+`JsonlReplayerBenchmarks`, four alternating pairs on a busy 4-vCPU host, mean and range:
+
+| Events | Before | After |
+|---|---|---|
+| 100,000 | 1.04 s (0.88–1.18) | 0.83 s (0.76–0.91) |
+| 400,000 | 4.10 s (3.62–4.38) | 3.30 s (3.12–3.46) |
+
+Allocation is unchanged. `JsonlReplayerSpoolEquivalenceTests` holds the result to an independent oracle.
+
+**Rejected:** replaying ordered sources without a spool. A replay must finish with the original data when a
+source file is replaced midway, and the JSON round trip normalizes some events, such as `"source":null`.
+
+---
+
 ## Backtest Retained Input History (2026-12-23)
 
 **Scope:** memory held by a finished `BacktestEngine.RunAsync` result, and fill-journal tagging.
