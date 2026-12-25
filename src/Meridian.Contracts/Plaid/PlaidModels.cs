@@ -92,6 +92,10 @@ public sealed record PlaidClientCredentials(
     string Secret,
     PlaidEnvironmentDto Environment);
 
+/// <param name="UpdateItemId">
+/// The linked item to renew. Plaid Link then opens in update mode for that item, which keeps its id,
+/// access token and accounts, instead of linking a new one. The server supplies the access token.
+/// </param>
 public sealed record PlaidLinkTokenRequest(
     // Optional client hint only: the endpoint always rewrites this with the authenticated
     // session actor (PlaidEndpoints.ResolveActor), so browsers may omit it entirely.
@@ -103,14 +107,8 @@ public sealed record PlaidLinkTokenRequest(
     string? Language = "en",
     IReadOnlyList<string>? CountryCodes = null,
     string? InstitutionId = null,
-    string? InstitutionName = null)
-{
-    /// <summary>
-    /// The linked item to renew. Plaid Link then opens in update mode for that item, which keeps its id,
-    /// access token and accounts, instead of linking a new one. The server supplies the access token.
-    /// </summary>
-    public string? UpdateItemId { get; init; }
-}
+    string? InstitutionName = null,
+    string? UpdateItemId = null);
 
 public sealed record PlaidLinkTokenResponse(
     string LinkToken,
@@ -179,6 +177,12 @@ public sealed record PlaidItemDto(
     // Retained in the connection repository. Workstation responses strip this marker and credential fields.
     public string? FinancialOwnerKey { get; init; }
 }
+
+/// <summary>
+/// The public token Plaid Link returned when it closed in update mode, if it was used. The server checks
+/// with Plaid that the sign-in was for the same item. The token is not retained.
+/// </summary>
+public sealed record PlaidRestoreAccessRequest(string? PublicToken = null);
 
 /// <summary>What Plaid says about one item's access. A null error means Plaid can reach the bank.</summary>
 public sealed record PlaidItemAccessState(string? ErrorCode, DateTimeOffset? ConsentExpiresAt);
@@ -386,15 +390,26 @@ public interface IPlaidClient
         PlaidLinkTokenRequest request,
         CancellationToken ct = default);
 
-    /// <summary>Creates a Link token that renews the item behind <paramref name="accessToken"/>.</summary>
+    /// <summary>
+    /// Creates a Link token that renews the item behind <paramref name="accessToken"/>. With
+    /// <paramref name="selectAccounts"/>, the user can share an account again after withdrawing it.
+    /// </summary>
     Task<PlaidLinkTokenResponse> CreateUpdateLinkTokenAsync(
         PlaidClientCredentials credentials,
         string accessToken,
         PlaidLinkTokenRequest request,
+        bool selectAccounts,
         CancellationToken ct = default);
 
     /// <summary>Reads the item's access state. Throws when the answer is about a different item.</summary>
     Task<PlaidItemAccessState> GetItemAccessAsync(
+        PlaidClientCredentials credentials,
+        string accessToken,
+        string itemId,
+        CancellationToken ct = default);
+
+    /// <summary>The accounts the bank still shares for the item. Reads no balances.</summary>
+    Task<IReadOnlyList<string>> GetSharedAccountIdsAsync(
         PlaidClientCredentials credentials,
         string accessToken,
         string itemId,
@@ -541,9 +556,10 @@ public interface IPlaidIngestionService
 
     /// <summary>
     /// Asks Plaid whether the item's access works again and, only if it does, retains that. Used after
-    /// Link closes in update mode, and when consent was renewed at the bank.
+    /// Link closes in update mode, and when consent was renewed at the bank. <paramref name="publicToken"/>
+    /// proves a finished sign-in where the item's state alone cannot.
     /// </summary>
-    Task<PlaidItemDto> RestoreItemAccessAsync(string itemId, CancellationToken ct = default);
+    Task<PlaidItemDto> RestoreItemAccessAsync(string itemId, string? publicToken = null, CancellationToken ct = default);
 
     Task<PlaidWebhookEventDto> RecordWebhookAsync(PlaidWebhookEventDto webhook, CancellationToken ct = default);
 }

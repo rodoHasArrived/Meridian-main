@@ -133,13 +133,17 @@ describe("buildYourConnections", () => {
     expect(build({ bankItems: ok([bank(state)]) })[0]).toMatchObject({ status, tone: status === "Synced" ? "success" : "warning" });
   });
 
-  it("does not say a broker whose sign-in ended may read or trade", () => {
+  it("says an ended read-only sign-in stops reading, and never that live orders are off", () => {
     const live = broker({ providerFamilyId: "robinhood", connectionMode: "Live",
       capabilities: [capability("AccountBalances", "Configured"), capability("OrderExecution", "Configured", true)] });
-    const row = (expiresAt: string) => build({ capabilities: ok([live]), entitlements: ok([entitlement(["2026-12-24T10:00:00Z"], "ReportedAllowed")]),
+    const row = (expiresAt: string, saved: Partial<ProviderConnectionRow> = {}) => build({ connectionCredentials: new Map([[live.connectionId, ok([credential("robinhood", saved)])]]),
+      capabilities: ok([live]), entitlements: ok([entitlement(["2026-12-24T10:00:00Z"], "ReportedAllowed")]),
       robinhood: ok({ state: "Connected", expiresAt } as BrokerageConnectionStatus) })[0];
-    expect(row("2026-12-24T11:00:00Z")).toMatchObject({ status: "Access has ended",
-      read: { allowed: "No, sign in again first" }, trade: { allowed: "No, sign in again first" } });
+    const ended = row("2026-12-24T11:00:00Z");
+    expect(ended).toMatchObject({ status: "Read-only sign-in has ended", tone: "danger", read: { allowed: "No, sign in again first" },
+      ifItLapses: "Stops: account, holding and transaction sync. Orders use a separate access token." });
+    expect(ended.trade.allowed).toBe("Set up for live orders. The broker reports no block. The read-only sign-in has ended, so this broker status may be out of date.");
+    expect(row("2026-12-24T11:00:00Z", { credentialState: "Missing" }).trade.allowed).toContain("Credentials missing.");
     expect(row("2027-06-01T00:00:00Z").trade.allowed).toContain("Set up for live orders");
   });
 
@@ -168,7 +172,7 @@ describe("buildYourConnections", () => {
       credentials: ok([credential("robinhood", { capability: "DataAndBrokerage", credentialState: "Invalid" })]),
       robinhood: ok({ state: "Connected", expiresAt: "2026-12-01T00:00:00Z" } as BrokerageConnectionStatus)
     });
-    expect(row).toMatchObject({ status: "Access has ended", tone: "danger" });
+    expect(row).toMatchObject({ status: "Read-only sign-in has ended", tone: "danger" });
   });
 
   it("keeps the last good statement when the latest attempt failed", () => {
@@ -204,9 +208,12 @@ describe("SettingsYourConnections", () => {
   });
 
   it("offers to renew a bank whose consent has ended", async () => {
-    const lapsed = sources({ bankItems: ok([bank({ consentExpiresAt: "2026-12-20T00:00:00Z" }), bank({ itemId: "item-2", institutionName: "Second Bank" })]) });
+    const lapsed = sources({ bankItems: ok([bank({ consentExpiresAt: "2026-12-20T00:00:00Z" }), bank({ itemId: "item-2", institutionName: "Second Bank" }),
+      bank({ itemId: "item-3", institutionName: "Third Bank", status: "RequiresUpdate", transactionsSyncIncomplete: true })]) });
     const { container } = render(<MemoryRouter><SettingsYourConnections load={async () => lapsed} now={() => NOW} /></MemoryRouter>);
     expect(await screen.findByRole("button", { name: "Sign in to bank again: First Bank" })).toBeEnabled();
+    // The host marks this one when a sync is refused, with or without a webhook.
+    expect(screen.getByRole("button", { name: "Sign in to bank again: Third Bank" })).toBeEnabled();
     expect(screen.queryByRole("button", { name: /Second Bank/ })).not.toBeInTheDocument();
     await waitFor(async () => expect((await axe(container)).violations).toEqual([]));
   });

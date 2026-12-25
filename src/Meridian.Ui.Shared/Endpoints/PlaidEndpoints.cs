@@ -181,7 +181,8 @@ public static class PlaidEndpoints
         .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
         .Produces<PlaidSyncResult>(StatusCodes.Status200OK);
 
-        group.MapPost(UiApiRoutes.PlaidItemRestoreAccess, async (string itemId, HttpContext context, IPlaidIngestionService service) =>
+        group.MapPost(UiApiRoutes.PlaidItemRestoreAccess, async (string itemId, PlaidRestoreAccessRequest? request, HttpContext context,
+            IPlaidIngestionService service) =>
         {
             if (!HasPlaidMutationAccess(context))
             {
@@ -190,7 +191,7 @@ public static class PlaidEndpoints
 
             try
             {
-                var item = await service.RestoreItemAccessAsync(itemId, context.RequestAborted).ConfigureAwait(false);
+                var item = await service.RestoreItemAccessAsync(itemId, request?.PublicToken, context.RequestAborted).ConfigureAwait(false);
                 return Results.Json(PublicItem(item), jsonOptions);
             }
             catch (Exception ex) when (ex is InvalidDataException or JsonException or HttpRequestException)

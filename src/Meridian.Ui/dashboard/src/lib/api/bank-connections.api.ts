@@ -13,14 +13,14 @@ export function getBankConnectionAccounts(options: ApiRequestOptions = {}) {
   return apiGetJson<BankConnectionAccount[]>(UI_API_ROUTES.PlaidAccounts, { ...options, allowDevelopmentFallback: false });
 }
 
-/** Asks the host to check the bank's access with Plaid. It succeeds only when Plaid says access works. */
-export function confirmBankAccess(itemId: string) {
-  return apiPostJson<BankConnectionItem>(routeWithParam(UI_API_ROUTES.PlaidItemRestoreAccess, "itemId", itemId), {});
+/** Asks the host to check the bank's access with Plaid. It succeeds only when Plaid confirms it. */
+export function confirmBankAccess(itemId: string, publicToken?: string) {
+  return apiPostJson<BankConnectionItem>(routeWithParam(UI_API_ROUTES.PlaidItemRestoreAccess, "itemId", itemId), publicToken ? { publicToken } : {});
 }
 
-/** Signs in again to a bank that is already linked. The public token Link returns is not needed: the bank keeps its access. */
+/** Signs in again to a bank that is already linked. The public token only proves the sign-in finished; the bank keeps its access token. */
 export async function renewBankAccess(itemId: string) {
   const { linkToken } = await createPlaidLinkToken({ updateItemId: itemId });
-  await openPlaidLink(linkToken);
-  return confirmBankAccess(itemId);
+  const { publicToken } = await openPlaidLink(linkToken);
+  return confirmBankAccess(itemId, publicToken);
 }

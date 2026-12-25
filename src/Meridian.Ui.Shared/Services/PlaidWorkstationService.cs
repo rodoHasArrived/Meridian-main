@@ -263,6 +263,19 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
         if (_scopes?.Governed == true)
             return await SyncGovernedAsync(request, false, null, ct).ConfigureAwait(false);
         await using var lease = await _repository.AcquireItemSyncLeaseAsync(request.ItemId, ct).ConfigureAwait(false);
+        try
+        {
+            return await SyncLinkedItemAsync(request, ct).ConfigureAwait(false);
+        }
+        catch (PlaidProviderException ex) when (ex.ItemAccessLost)
+        {
+            await RecordAccessLostAsync(request.ItemId, ct).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    private async Task<PlaidSyncResult> SyncLinkedItemAsync(PlaidSyncRequest request, CancellationToken ct)
+    {
         var item = await _repository.GetItemAsync(request.ItemId, ct).ConfigureAwait(false)
                    ?? throw new InvalidOperationException($"Plaid item '{request.ItemId}' is not linked.");
         if (!string.Equals(item.ItemId, request.ItemId, StringComparison.Ordinal))
@@ -357,11 +370,9 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
                 return webhook;
             await using var lease = await _repository.AcquireItemSyncLeaseAsync(binding.ItemId, ct).ConfigureAwait(false);
             var item = await _repository.GetItemAsync(binding.ItemId, ct).ConfigureAwait(false);
-            if (item is null || item.Status != PlaidItemStatusDto.Linked)
+            if (item is null || !FilePlaidConnectionRepository.IsNewAccessLoss(item, webhook))
                 return webhook with { Duplicate = true };
-            var status = webhook.WebhookCode.Contains("REVOKED", StringComparison.Ordinal)
-                ? PlaidItemStatusDto.Revoked : PlaidItemStatusDto.RequiresUpdate;
-            await _repository.UpdateItemStatusAsync(binding.ItemId, status, webhook.WebhookType, webhook.WebhookCode, null, ct)
+            await _repository.UpdateItemStatusAsync(binding.ItemId, FilePlaidConnectionRepository.LossStatus(webhook.WebhookCode), webhook.WebhookType, webhook.WebhookCode, null, ct)
                 .ConfigureAwait(false);
             return webhook;
         }

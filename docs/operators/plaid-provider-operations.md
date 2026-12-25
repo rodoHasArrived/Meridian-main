@@ -135,17 +135,27 @@ mapped.
 
 1. In **Settings → Your connections**, or in **Data → Providers → Bank activity sync**, choose **Sign
    in to bank again**. The button shows when consent has ended or ends within 14 days, and when the
-   bank needs a new sign-in. Bank activity sync shows it only once access has lapsed.
+   bank needs a new sign-in. Meridian learns of a needed sign-in from a webhook, or from the next sync
+   that Plaid refuses for that reason, so a host with no webhook URL shows it after that sync. Bank
+   activity sync shows the button only once access has lapsed.
 2. Finish signing in. Plaid Link opens in update mode for the same item. Meridian supplies the access
    token to Plaid from the server; the browser never receives it.
 3. Meridian then asks Plaid for the item. If Plaid reports no error and consent has not ended, sync is
-   allowed again and the new consent date is kept. After a notice that access was about to end, the
-   new date must also be more than seven days away. The item, its account mappings, its owner and its
-   transaction checkpoint stay as they were.
+   allowed again and the new consent date is kept. Some notices need more, because the bank still works
+   when they arrive:
+   - After `PENDING_EXPIRATION`, the new date must be more than seven days away. If Plaid states no
+     date, the sign-in in step 2 must have finished for this bank.
+   - After `PENDING_DISCONNECT`, the sign-in in step 2 must have finished for this bank. A stated date
+     must also be more than seven days away.
+   - After `USER_ACCOUNT_REVOKED`, the bank must still share every mapped account. Plaid Link lets you
+     choose accounts; select each mapped one.
 
-If you already renewed access at the bank, choose **Check access**, which does step 3 only. Until
-Plaid confirms the renewal, sync stays refused. Both actions need the same permission as linking a
-bank, and on a governed connection the same company and account access.
+   The item, its account mappings, its owner and its transaction checkpoint stay as they were.
+
+If you already renewed access at the bank, choose **Check access**, which does step 3 only. It cannot
+replace a sign-in where one is needed. Until Plaid confirms the renewal, sync stays refused. No webhook
+restores access. Both actions need the same permission as linking a bank, and on a governed connection
+the same company and account access.
 
 If you withdrew access, Plaid may not be able to reopen the item. Link the bank again as a new
 connection. On a governed connection, first change its host binding to the new item and account IDs.

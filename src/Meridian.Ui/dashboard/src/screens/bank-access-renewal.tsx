@@ -29,7 +29,7 @@ export function BankAccessRenewal({ itemId, name, onRenewed, api = services }: {
     <div className="flex flex-wrap gap-2">
       <Button size="sm" variant="outline" disabled={state.busy} aria-label={`Sign in to bank again: ${name}`} onClick={() => void run(api.renew)}>Sign in to bank again</Button>
       <Button size="sm" variant="ghost" disabled={state.busy} aria-label={`Check access: ${name}`} title="Use this if you already renewed access at the bank"
-        onClick={() => void run(api.confirm)}>Check access</Button>
+        onClick={() => void run(id => api.confirm(id))}>Check access</Button>
     </div>
     {state.failure ? <p role="alert" className="text-xs text-danger">{state.failure}</p> : null}
   </div>;

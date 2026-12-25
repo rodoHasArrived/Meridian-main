@@ -1152,10 +1152,17 @@ public sealed partial class PlaidWorkstationServiceTests
 
         public string? LastRenewalToken { get; private set; }
         public PlaidItemAccessState NextAccess { get; set; } = new(null, null);
+        public bool LastSelectedAccounts { get; private set; }
+        public IReadOnlyList<string> SharedAccounts { get; set; } = ["plaid-account-1"];
+        public string SignedInItemId { get; set; } = "item-1";
 
-        public Task<PlaidLinkTokenResponse> CreateUpdateLinkTokenAsync(PlaidClientCredentials credentials, string accessToken, PlaidLinkTokenRequest request, CancellationToken ct = default)
+        public Task<IReadOnlyList<string>> GetSharedAccountIdsAsync(PlaidClientCredentials credentials, string accessToken, string itemId, CancellationToken ct = default)
+            => Task.FromResult(SharedAccounts);
+
+        public Task<PlaidLinkTokenResponse> CreateUpdateLinkTokenAsync(PlaidClientCredentials credentials, string accessToken, PlaidLinkTokenRequest request, bool selectAccounts, CancellationToken ct = default)
         {
             LastRenewalToken = accessToken;
+            LastSelectedAccounts = selectAccounts;
             return CreateLinkTokenAsync(credentials, request, ct);
         }
 
@@ -1191,7 +1198,7 @@ public sealed partial class PlaidWorkstationServiceTests
         }
 
         public Task<(string ItemId, string AccessToken, string? RequestId)> ExchangePublicTokenAsync(PlaidClientCredentials credentials, string publicToken, CancellationToken ct = default)
-            => Task.FromResult<(string ItemId, string AccessToken, string? RequestId)>(("item-1", "access-token-1", "req-exchange"));
+            => Task.FromResult<(string ItemId, string AccessToken, string? RequestId)>((SignedInItemId, "access-token-1", "req-exchange"));
 
         public IReadOnlyList<PlaidBalanceDto>? NextBalances { get; set; }
 

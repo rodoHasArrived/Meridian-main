@@ -14,14 +14,14 @@ beforeEach(() => vi.resetAllMocks());
 describe("BankAccessRenewal", () => {
   it("opens Link for the linked bank, then asks the host to confirm it, and never exchanges a new bank", async () => {
     vi.mocked(workstation.createPlaidLinkToken).mockResolvedValue({ linkToken: "link-1", products: [] });
-    vi.mocked(openPlaidLink).mockResolvedValue({ publicToken: "unused", metadata: {} });
+    vi.mocked(openPlaidLink).mockResolvedValue({ publicToken: "public-1", metadata: {} });
     const onRenewed = vi.fn();
     render(<BankAccessRenewal itemId="item/1" name="First Bank" onRenewed={onRenewed} />);
     fireEvent.click(screen.getByRole("button", { name: "Sign in to bank again: First Bank" }));
     await waitFor(() => expect(onRenewed).toHaveBeenCalledTimes(1));
     expect(workstation.createPlaidLinkToken).toHaveBeenCalledWith({ updateItemId: "item/1" });
     expect(openPlaidLink).toHaveBeenCalledWith("link-1");
-    expect(vi.mocked(workstation.apiPostJson).mock.calls).toEqual([["/api/plaid/items/item%2F1/restore-access", {}]]);
+    expect(vi.mocked(workstation.apiPostJson).mock.calls).toEqual([["/api/plaid/items/item%2F1/restore-access", { publicToken: "public-1" }]]);
   });
 
   it("does not confirm access when the sign-in is closed early", async () => {
@@ -38,6 +38,7 @@ describe("BankAccessRenewal", () => {
     fireEvent.click(screen.getByRole("button", { name: "Check access: First Bank" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("The bank has not renewed access yet.");
     expect(openPlaidLink).not.toHaveBeenCalled();
+    expect(workstation.apiPostJson).toHaveBeenCalledWith("/api/plaid/items/item-1/restore-access", {});
     expect(onRenewed).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Check access: First Bank" })).toBeEnabled();
   });
