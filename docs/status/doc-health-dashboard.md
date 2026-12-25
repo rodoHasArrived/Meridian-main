@@ -11,7 +11,7 @@ Data sources: `repo markdown (*.md)`, `file modification metadata`
 ## Overall Health Score
 
 ```text
-  [##########################----] 87/100
+  [##########################----] 88/100
   Rating: Good
 ```
 
@@ -24,7 +24,7 @@ Data sources: `repo markdown (*.md)`, `file modification metadata`
 
 ### Files without headings
 
-- Value: **17%**
+- Value: **16%**
 - Weight: 25 pts. All files should have at least one heading.
 
 ### Stale files (>90 days)

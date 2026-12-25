@@ -1,5 +1,5 @@
 {
-  "health_score": 87,
+  "health_score": 88,
   "rating": "Good",
   "components": {
     "orphans": {
@@ -8,7 +8,7 @@
     },
     "headings": {
       "weight_points": 25,
-      "without_heading_percent": 17
+      "without_heading_percent": 16
     },
     "freshness": {
       "weight_points": 20,
