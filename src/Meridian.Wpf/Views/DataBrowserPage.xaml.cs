@@ -1,4 +1,6 @@
 using System;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using Meridian.Wpf.ViewModels;
@@ -7,12 +9,14 @@ using WpfServices = Meridian.Wpf.Services;
 namespace Meridian.Wpf.Views;
 
 /// <summary>
-/// Hosts paged market-record browsing and filtering.
+/// Hosts the list of stored market-data files.
 /// </summary>
 public partial class DataBrowserPage : Page
 {
     private const string PageTag = "DataBrowser";
     private readonly DataBrowserViewModel _viewModel = new();
+    private CancellationTokenSource? _pageLifetime;
+    private bool _filtersRestored;
 
     public DataBrowserPage()
     {
@@ -23,7 +27,10 @@ public partial class DataBrowserPage : Page
 
     private void OnPageUnloaded(object sender, RoutedEventArgs e)
     {
-        SavePageFilterState();
+        _pageLifetime?.Cancel();
+        // Leaving before the first list arrives must not overwrite the saved filters with defaults.
+        if (_filtersRestored)
+            SavePageFilterState();
     }
 
     private void SavePageFilterState()
@@ -31,7 +38,7 @@ public partial class DataBrowserPage : Page
         var ws = WpfServices.WorkspaceService.Instance;
         ws.UpdatePageFilterState(PageTag, "SymbolFilter", _viewModel.SymbolFilter);
         ws.UpdatePageFilterState(PageTag, "SelectedDataType", _viewModel.SelectedDataType);
-        ws.UpdatePageFilterState(PageTag, "SelectedVenue", _viewModel.SelectedVenue);
+        ws.UpdatePageFilterState(PageTag, "SelectedSource", _viewModel.SelectedSource);
         ws.UpdatePageFilterState(PageTag, "SortField", _viewModel.SortField);
         ws.UpdatePageFilterState(PageTag, "PageSize", _viewModel.PageSize.ToString());
         ws.UpdatePageFilterState(PageTag, "SelectedTimePeriodKey", _viewModel.SelectedTimePeriodKey);
@@ -47,13 +54,14 @@ public partial class DataBrowserPage : Page
         if (symbolFilter is not null)
             _viewModel.SymbolFilter = symbolFilter;
 
+        // The choices come from the loaded files, so a saved choice that no longer exists is skipped.
         var dataType = ws.GetPageFilterState(PageTag, "SelectedDataType");
-        if (dataType is not null)
+        if (dataType is not null && _viewModel.DataTypes.Contains(dataType))
             _viewModel.SelectedDataType = dataType;
 
-        var venue = ws.GetPageFilterState(PageTag, "SelectedVenue");
-        if (venue is not null)
-            _viewModel.SelectedVenue = venue;
+        var source = ws.GetPageFilterState(PageTag, "SelectedSource");
+        if (source is not null && _viewModel.Sources.Contains(source))
+            _viewModel.SelectedSource = source;
 
         var sortField = ws.GetPageFilterState(PageTag, "SortField");
         if (sortField is not null)
@@ -80,15 +88,37 @@ public partial class DataBrowserPage : Page
             _viewModel.SelectedTimePeriodKey = DataBrowserTimePeriodOption.CustomKey;
     }
 
-    private void OnPageLoaded(object sender, RoutedEventArgs e)
+    private async void OnPageLoaded(object sender, RoutedEventArgs e)
+        => await WpfServices.AsyncHandlerGuard.RunAsync(LoadPageAsync, nameof(OnPageLoaded)).ConfigureAwait(true);
+
+    private async void Refresh_Click(object sender, RoutedEventArgs e)
+        => await WpfServices.AsyncHandlerGuard.RunAsync(LoadFilesAsync, nameof(Refresh_Click)).ConfigureAwait(true);
+
+    private async Task LoadPageAsync()
     {
-        RestorePageFilterState();
-        _viewModel.RefreshResults();
+        _pageLifetime?.Dispose();
+        _pageLifetime = new CancellationTokenSource();
+        await LoadFilesAsync().ConfigureAwait(true);
     }
 
-    private void ApplyFilters_Click(object sender, RoutedEventArgs e)
+    private async Task LoadFilesAsync()
     {
-        _viewModel.RefreshResults();
+        var ct = _pageLifetime?.Token ?? CancellationToken.None;
+        try
+        {
+            await _viewModel.LoadAsync(ct).ConfigureAwait(true);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return;
+        }
+
+        if (!_filtersRestored && _viewModel.HasLoaded && !ct.IsCancellationRequested)
+        {
+            _filtersRestored = true;
+            RestorePageFilterState();
+            _viewModel.RefreshResults();
+        }
     }
 
     private void PreviousPage_Click(object sender, RoutedEventArgs e)
