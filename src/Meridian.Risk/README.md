@@ -264,6 +264,9 @@ own share. `StrategyRunBudgetRule` measures the run's own fills and orders, not 
 - A refusal affects that order only. It does not trip the circuit breaker, stop the run or close positions.
 - The loss limit is checked on each order. If prices recover, the run may add risk again.
 - Broker fees reported apart from a fill's commission, and financing charges, are not in the loss figure.
+- A run that stopped, or could not start, stays under its budget for any order it left behind, until the host restarts.
+- Amounts are added in the account's currency. An order that states another one is refused, but prices carry no
+  currency, so an order that states none is not caught.
 - A run without a budget, and an order that no run placed, are held only to the account-wide limits.
 
 ## Diagrams

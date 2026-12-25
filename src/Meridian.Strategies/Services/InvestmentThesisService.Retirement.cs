@@ -73,6 +73,9 @@ public sealed partial class InvestmentThesisService
                 return InvestmentThesisResult.Invalid("This host cannot check the version's orders and positions, so it cannot retire it.");
             var found = await retirementChecks.ReadAsync(evidence.Candidate.StrategyId, deployed, ct).ConfigureAwait(false);
             var refusals = found.Blocking.ToList();
+            if (!request.EndIdleRuns)
+                refusals.AddRange(found.Idle.Select(static runId =>
+                    $"Run {runId} is not running, but could start again. Confirm that it is ended for good."));
             if (holdingsNote is null)
                 refusals.AddRange(found.Runs.Where(static run => run.Flat != true).Select(static run =>
                     $"{run.Holdings} Close the position, or state what became of it."));

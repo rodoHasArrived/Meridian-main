@@ -46,7 +46,14 @@ public sealed partial class LiveTradingEngineTests
             (usage.NetCash, usage.TradedNotional).Should().Be((-200m, 200m));
 
             (await engine.StopRunAsync(run.RunId)).Should().BeTrue();
-            budgets.Read(run.RunId).Should().BeNull("the run no longer trades");
+            budgets.Read(run.RunId)!.Holdings["AAPL"].Quantity.Should().Be(2m, "an order it left behind can still be amended");
+
+            // A budgeted run that could not start is known, but nothing shows what it used.
+            var waiting = CreatePaperRun("no-such-strategy", new Dictionary<string, string> { ["symbols"] = "AAPL" }) with { Budget = run.Budget };
+            waiting = waiting with { InputHashSha256 = StrategyRunEntry.ComputeBoundInputHash(waiting) };
+            await repository.RecordRunAsync(waiting);
+            (await engine.TryLaunchAsync(waiting)).Launched.Should().BeFalse();
+            budgets.Read(waiting.RunId)!.Should().Match<ExecutionSdk.StrategyRunBudgetUsage>(idle => idle.Unavailable != null && !idle.HoldingsKnown);
         }
         finally
         {

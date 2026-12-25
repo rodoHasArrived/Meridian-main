@@ -22,6 +22,7 @@ public sealed partial class InvestmentThesisTests
     private const string Lessons = "Costs took the premium.";
 
     private readonly List<OrderState> _open = [];
+    private readonly List<OrderState> _completed = [];
     private readonly List<RiskEscalationEntry> _held = [];
     private readonly List<StrategyPromotionRecord> _promotions = [];
 
@@ -84,7 +85,7 @@ public sealed partial class InvestmentThesisTests
 
         (await RetireAsync(thesis)).Errors.Should().BeEquivalentTo(
             "Run paper-a still holds 3 AAPL by its own fills. Close the position, or state what became of it.",
-            "Run paper-old has no complete record of its own fills, so its positions are unknown. Close the position, or state what became of it.");
+            "The record of run paper-old's own fills is missing or incomplete, so its positions are unknown. Close the position, or state what became of it.");
 
         var retired = await RetireAsync(thesis, "Closed at the broker.");
         var record = retired.Thesis!.Retirements.Single();
@@ -127,19 +128,38 @@ public sealed partial class InvestmentThesisTests
         (await service.RetireAsync(thesis.ThesisId, Request(thesis, "Closed."), Scope, Analyst)).Errors.Should().Equal("Paper run paper-idle has not ended. Stop it first.");
 
         idle.IsExecuting("paper-idle").Returns(false);
-        (await service.RetireAsync(thesis.ThesisId, Request(thesis, null), Scope, Analyst)).Errors.Should().ContainSingle()
-            .Which.Should().Contain("positions are unknown");
+        (await service.RetireAsync(thesis.ThesisId, Request(thesis, null), Scope, Analyst)).Errors.Should().BeEquivalentTo(
+            "Run paper-idle is not running, but could start again. Confirm that it is ended for good.",
+            "The record of run paper-idle's own fills is missing or incomplete, so its positions are unknown. Close the position, or state what became of it.");
         await idle.DidNotReceiveWithAnyArgs().EndIdleRunAsync(default!, default!, default!);
 
-        var retired = await service.RetireAsync(thesis.ThesisId, Request(thesis, "Closed."), Scope, Analyst);
+        var confirmed = Request(thesis, "Closed.") with { EndIdleRuns = true };
+        var retired = await service.RetireAsync(thesis.ThesisId, confirmed, Scope, Analyst);
         retired.Outcome.Should().Be(InvestmentThesisOutcome.Ok, string.Join("; ", retired.Errors));
         retired.Thesis!.Retirements.Single().Runs.Single().EndedAt.Should().Be(endedAt);
+    }
+
+    [Fact]
+    public async Task AFillTheRunNeverHeardAbout_MakesItsPositionUnknown()
+    {
+        await JournalAsync("paper-a", sold: 10m);
+        _completed.Add(Order("paper-a") with { OrderId = "order-1", Quantity = 10m, FilledQuantity = 10m, Status = OrderStatus.Filled });
+        var thesis = await ConcludedAsync(Paper("paper-a", Version('a'), 0.03m, 0.02m, "bt-a"));
+
+        // Filled while the host was down: the order knows, the run's journal does not.
+        _completed.Add(Order("paper-a") with { OrderId = "while-down", Quantity = 100m, FilledQuantity = 100m, Status = OrderStatus.Filled });
+        (await RetireAsync(thesis)).Errors.Should().ContainSingle().Which.Should().Contain("its positions are unknown");
+
+        _completed.RemoveAt(1);
+        (await RetireAsync(thesis)).Outcome.Should().Be(InvestmentThesisOutcome.Ok);
     }
 
     private InvestmentThesisService Service(IStrategyIdleRunCloser idleRuns)
     {
         var orders = Substitute.For<IOrderManager>();
         orders.GetOpenOrders().Returns([]);
+        orders.GetUnitReservingOrders().Returns([]);
+        orders.GetCompletedOrders(Arg.Any<int>()).Returns([]);
         return Service(new StrategyRetirementChecks(orders, () => [], null, Journals(), idleRuns));
     }
 
@@ -147,6 +167,8 @@ public sealed partial class InvestmentThesisTests
     {
         var orders = Substitute.For<IOrderManager>();
         orders.GetOpenOrders().Returns(_ => _open);
+        orders.GetUnitReservingOrders().Returns(_ => _open);
+        orders.GetCompletedOrders(Arg.Any<int>()).Returns(_ => _completed);
         var promotions = Substitute.For<IPromotionRecordStore>();
         promotions.LoadAllAsync(Arg.Any<CancellationToken>()).Returns(_ => _promotions);
         var authorizations = new StrategyLiveAuthorizationService(

@@ -301,10 +301,10 @@ Limits a reader should keep in mind:
 A retirement keeps the thesis conclusion, the latest paper or live run read beside its backtest, and what was learned. It is refused unless:
 
 - the thesis has a conclusion on its current figures;
-- no paper or live run of the version is executing. A run whose restart was deferred cannot be stopped, so it is ended as cancelled when the version is retired, and does not start again;
+- no paper or live run of the version is executing. A run whose restart was deferred cannot be stopped, so the caller must confirm (`endIdleRuns`) that it is ended as cancelled. It then does not start again. It stays ended if saving the retirement fails, and the caller can retry;
 - no order of the version is open or held for risk approval;
 - any live authorization is revoked or expired;
-- each run is flat by its own fills. When a run's record shows a position, or is incomplete, the caller must state what became of it. The note is kept beside the reading. Without it, a position closed at the broker would block retirement for good, because the run never sees that trade.
+- each run is flat by its own fills. When a run's record shows a position, or is incomplete, the caller must state what became of it. The note is kept beside the reading. Without it, a position closed at the broker would block retirement for good, because the run never sees that trade. A fill made while the host was down counts as incomplete when the order history shows it and the run's record does not.
 
 Orders, runs, authorizations and stored thesis records that cannot be read count against retiring, and no note overrides them. A version is retired once. The record closes no position and revokes nothing, and promotion does not read it, so a retired version can still be promoted.
 

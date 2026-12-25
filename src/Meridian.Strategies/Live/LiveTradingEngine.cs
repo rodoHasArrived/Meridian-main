@@ -466,8 +466,6 @@ public sealed partial class LiveTradingEngine : IPromotedRunLauncher, IStrategyR
                             }
 
                             _activeRuns.TryRemove(run.RunId, out _);
-                            if (budget is not null)
-                                _runBudgets!.Release(run.RunId, budget);
                             _lifecycleManager?.MarkSessionEnded(run.StrategyId, run.RunId);
                             _portfolioRegistry?.Deregister(run.RunId);
                         }
@@ -478,8 +476,6 @@ public sealed partial class LiveTradingEngine : IPromotedRunLauncher, IStrategyR
             catch (Exception ex)
             {
                 _activeRuns.TryRemove(run.RunId, out _);
-                if (budget is not null)
-                    _runBudgets!.Release(run.RunId, budget);
                 _lifecycleManager?.MarkSessionEnded(run.StrategyId, run.RunId);
                 _portfolioRegistry?.Deregister(run.RunId);
                 activeRun.CompleteReportAdmission();
@@ -1256,6 +1252,9 @@ public sealed partial class LiveTradingEngine : IPromotedRunLauncher, IStrategyR
                 run.RunId,
                 reason);
         }
+
+        if (run.Budget is { } unused)
+            _runBudgets?.TrackIdle(run.RunId, unused);
 
         await RecordAuditAsync(run, "LiveRunActivationDeferred", "Deferred", reason, ct).ConfigureAwait(false);
         return RunLaunchResult.Deferred(reason);

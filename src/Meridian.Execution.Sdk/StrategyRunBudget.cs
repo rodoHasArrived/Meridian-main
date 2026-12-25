@@ -39,9 +39,9 @@ public sealed record StrategyRunBudgetUsage(
 /// <param name="ValueFactor">Money per unit of quantity per unit of price.</param>
 public sealed record StrategyRunHolding(decimal Quantity, decimal ValueFactor);
 
-/// <summary>Reads the budget usage of the runs this host is executing.</summary>
+/// <summary>Reads the budget usage of the runs this host is executing, executed, or could not start.</summary>
 public interface IStrategyRunBudgetSource
 {
-    /// <summary>Null when the run is not executing here or was approved without a budget.</summary>
+    /// <summary>Null when this host does not know the run, or it was approved without a budget.</summary>
     StrategyRunBudgetUsage? Read(string runId);
 }

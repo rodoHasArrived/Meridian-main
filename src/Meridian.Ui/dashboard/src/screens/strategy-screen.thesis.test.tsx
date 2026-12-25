@@ -163,11 +163,12 @@ it("offers retirement only on a current conclusion, sends it, and shows the reta
     research: null, deployed: null, comparison: null, holdingsNote: "Moved to account B.", retiredBy: "analyst-1", retiredAt: "2026-12-03T09:00:00+00:00",
     runs: [{ runId: "live-a", runMode: "Live", endedAt: "2026-12-01T00:00:00Z", flat: false, holdings: "Run live-a still holds 3 AAPL by its own fills.", liveAuthorization: "Revoked" }]
   }] } });
+  await user.click(screen.getByLabelText("End its paused or waiting runs for good"));
   await user.click(screen.getByRole("button", { name: "Retire version" }));
 
   const record = await screen.findByRole("listitem", { name: "Retired 20/50 crossover" });
   expect(apiPostJson.mock.calls[1]).toEqual(["/api/workstation/theses/thesis-1/retirements",
-    { candidateId: "cand-2", lessons: "Costs were too high.", holdingsNote: null, expectedFingerprint: "fp-1" }, { allowDevelopmentFallback: false }]);
+    { candidateId: "cand-2", lessons: "Costs were too high.", holdingsNote: null, expectedFingerprint: "fp-1", endIdleRuns: true }, { allowDevelopmentFallback: false }]);
   expect(record).toHaveTextContent("Thesis outcome: Not supported");
   expect(record).toHaveTextContent("Run live-a still holds 3 AAPL by its own fills. Live authorization: revoked.");
   expect(record).toHaveTextContent("Remaining positions: Moved to account B.");

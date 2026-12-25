@@ -3,7 +3,10 @@ using Meridian.Execution.Sdk;
 
 namespace Meridian.Strategies.Live;
 
-/// <summary>The budgets of the runs the live trading engine is executing.</summary>
+/// <summary>
+/// The budgets of the runs the live trading engine knows. A run that stopped keeps its budget here,
+/// because an order it left behind can still be amended.
+/// </summary>
 public sealed class StrategyRunBudgetRegistry : IStrategyRunBudgetSource
 {
     private readonly ConcurrentDictionary<string, StrategyRunBudgetTracker> _runs = new(StringComparer.Ordinal);
@@ -13,8 +16,8 @@ public sealed class StrategyRunBudgetRegistry : IStrategyRunBudgetSource
 
     internal void Track(string runId, StrategyRunBudgetTracker tracker) => _runs[runId] = tracker;
 
-    internal void Release(string runId, StrategyRunBudgetTracker tracker) =>
-        _runs.TryRemove(new KeyValuePair<string, StrategyRunBudgetTracker>(runId, tracker));
+    /// <summary>A budgeted run that is not executing. Its usage reads as unavailable unless it ran here before.</summary>
+    internal void TrackIdle(string runId, StrategyRunBudget budget) => _runs.TryAdd(runId, new StrategyRunBudgetTracker(budget));
 }
 
 /// <summary>

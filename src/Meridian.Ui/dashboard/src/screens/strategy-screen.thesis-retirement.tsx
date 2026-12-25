@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { TextArea } from "@/components/ui/text-area";
 import { Select } from "@/components/ui/select";
 import { apiPostJson } from "@/lib/api";
@@ -46,6 +47,7 @@ export function ThesisRetirements({ thesis, onChanged }: { thesis: InvestmentThe
   const [chosen, setChosen] = useState("");
   const [lessons, setLessons] = useState("");
   const [holdingsNote, setHoldingsNote] = useState("");
+  const [endIdleRuns, setEndIdleRuns] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
   const candidateId = open.some((candidate) => candidate.candidateId === chosen) ? chosen : open[0]?.candidateId;
@@ -55,9 +57,9 @@ export function ThesisRetirements({ thesis, onChanged }: { thesis: InvestmentThe
     setBusy(true); setErrors([]);
     try {
       await apiPostJson<unknown>(investmentThesisRetirementsEndpoint(thesis.thesisId), {
-        candidateId, lessons, holdingsNote: holdingsNote.trim() || null, expectedFingerprint: thesis.evidenceFingerprint
+        candidateId, lessons, holdingsNote: holdingsNote.trim() || null, expectedFingerprint: thesis.evidenceFingerprint, endIdleRuns
       }, { allowDevelopmentFallback: false });
-      setLessons(""); setHoldingsNote("");
+      setLessons(""); setHoldingsNote(""); setEndIdleRuns(false);
       onChanged();
     } catch (error) {
       setErrors(thesisErrorMessages(error, "The version was not retired."));
@@ -92,9 +94,9 @@ export function ThesisRetirements({ thesis, onChanged }: { thesis: InvestmentThe
               <TextArea aria-label="What became of any remaining positions" value={holdingsNote} maxLength={2000}
                 onChange={(event) => setHoldingsNote(event.target.value)} />
             </label>
+            <Checkbox checked={endIdleRuns} onCheckedChange={setEndIdleRuns} label="End its paused or waiting runs for good" />
             <p className="text-xs text-muted-foreground">
-              None of its runs may be trading, with no open or held order and any live authorization revoked or expired. A run that could
-              not restart is ended for good. This record cannot be undone.
+              None of its runs may be trading, with no open or held order and any live authorization revoked or expired. This record cannot be undone.
               It closes no position and does not stop the version from being promoted again.
             </p>
             <Button type="submit" size="sm" disabled={busy || !lessons.trim()}>{busy ? "Retiring…" : "Retire version"}</Button>

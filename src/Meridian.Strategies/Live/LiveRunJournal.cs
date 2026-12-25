@@ -126,9 +126,10 @@ internal sealed class LiveRunJournal : IAsyncDisposable
     /// open (negative when short). Empty when it is flat; null when the journal cannot say, because
     /// there is none or it starts after the run was already active. Read-only.
     /// </summary>
+    /// <param name="bookedByOrder">When given, receives the filled quantity booked for each client order id.</param>
     /// <exception cref="InvalidDataException">The journal fails verification or has no usable position evidence.</exception>
     public static async Task<IReadOnlyDictionary<string, decimal>?> ReadOpenQuantitiesAsync(
-        ILedgerJournalLogFactory journals, string runId, CancellationToken ct = default)
+        ILedgerJournalLogFactory journals, string runId, CancellationToken ct = default, IDictionary<string, decimal>? bookedByOrder = null)
     {
         ArgumentNullException.ThrowIfNull(journals);
         var open = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
@@ -144,7 +145,10 @@ internal sealed class LiveRunJournal : IAsyncDisposable
                 throw new InvalidDataException($"Journal entry '{entry.JournalEntryId:D}' of run '{runId}' is not a run posting.");
             if (!SecurityTradePositionEvidence.TryRead(entry, out var effect, out var failure, LedgerPolicy.Trading().Chart))
                 throw new InvalidDataException($"Journal entry '{entry.JournalEntryId:D}' of run '{runId}' has no usable position evidence: {failure}");
-            open[symbol] = open.GetValueOrDefault(symbol) + effect!.LongQuantityChange - effect.ShortQuantityChange;
+            var change = effect!.LongQuantityChange - effect.ShortQuantityChange;
+            open[symbol] = open.GetValueOrDefault(symbol) + change;
+            if (bookedByOrder is not null && entry.Metadata.Tags?.GetValueOrDefault("orderId") is { Length: > 0 } orderId)
+                bookedByOrder[orderId] = (bookedByOrder.TryGetValue(orderId, out var booked) ? booked : 0m) + Math.Abs(change);
         }
 
         foreach (var symbol in open.Where(static pair => pair.Value == 0m).Select(static pair => pair.Key).ToArray())

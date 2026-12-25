@@ -25,7 +25,7 @@ public sealed class StrategyRetirementChecks(
     /// <summary>Ends a run that was not executing. Null when it is executing after all.</summary>
     public async Task<DateTimeOffset?> EndIdleRunAsync(string runId, string actor, CancellationToken ct) =>
         idleRuns is null ? null
-            : (await idleRuns.EndIdleRunAsync(runId, "Ended because its strategy version was retired.", actor, ct).ConfigureAwait(false))?.EndedAt;
+            : (await idleRuns.EndIdleRunAsync(runId, "Ended by a request to retire its strategy version.", actor, ct).ConfigureAwait(false))?.EndedAt;
 
     /// <returns>Why the version cannot be retired, its runs, and which of them are idle and still have to be ended.</returns>
     public async Task<(IReadOnlyList<string> Blocking, IReadOnlyList<StrategyRetirementRunDto> Runs, IReadOnlyList<string> Idle)> ReadAsync(
@@ -83,7 +83,7 @@ public sealed class StrategyRetirementChecks(
                 run.RunId, run.RunType.ToString(), run.EndedAt ?? default, holdings is null ? null : holdings.Count == 0,
                 holdings switch
                 {
-                    null => $"Run {run.RunId} has no complete record of its own fills, so its positions are unknown.",
+                    null => $"The record of run {run.RunId}'s own fills is missing or incomplete, so its positions are unknown.",
                     { Count: 0 } => $"Run {run.RunId} holds no position by its own fills.",
                     _ => $"Run {run.RunId} still holds {string.Join(", ", holdings.OrderBy(static item => item.Key, StringComparer.OrdinalIgnoreCase)
                         .Select(static item => string.Create(CultureInfo.InvariantCulture, $"{item.Value:G29} {item.Key}")))} by its own fills."
@@ -122,7 +122,14 @@ public sealed class StrategyRetirementChecks(
     {
         try
         {
-            return journals is null ? null : await LiveRunJournal.ReadOpenQuantitiesAsync(journals, runId, ct).ConfigureAwait(false);
+            if (journals is null || orders is null)
+                return null;
+            var booked = new Dictionary<string, decimal>(StringComparer.Ordinal);
+            var held = await LiveRunJournal.ReadOpenQuantitiesAsync(journals, runId, ct, booked).ConfigureAwait(false);
+            // A fill made while the host was down reaches the order, but not a run that never restarted.
+            return orders.GetUnitReservingOrders().Concat(orders.GetCompletedOrders(int.MaxValue)).Any(order =>
+                string.Equals(order.RunId, runId, StringComparison.Ordinal) &&
+                Math.Abs(order.FilledQuantity) > booked.GetValueOrDefault(order.OrderId)) ? null : held;
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {

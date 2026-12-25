@@ -323,5 +323,6 @@ public sealed record ConcludeInvestmentThesisRequest(string? Conclusion, string?
 /// matches <paramref name="ExpectedFingerprint"/>, or while a run of the version can still trade.
 /// </summary>
 /// <param name="HoldingsNote">Required when a run's own record does not show its positions closed.</param>
+/// <param name="EndIdleRuns">Confirms that runs of the version that are open but not running are ended for good.</param>
 public sealed record RetireStrategyVersionRequest(
-    string? CandidateId, string? Lessons, string? ExpectedFingerprint, string? HoldingsNote = null);
+    string? CandidateId, string? Lessons, string? ExpectedFingerprint, string? HoldingsNote = null, bool EndIdleRuns = false);
