@@ -136,6 +136,128 @@ public sealed partial class BrokerStatementCashEndpointTests
     }
 
     [Fact]
+    public async Task CreateCase_WhenTheMissingBrokerEntryArrives_KeepsOneOpenCaseUntilItIsClosed()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var ct = timeout.Token;
+        var run = await ImportAsync(ct);
+        var path = UiApiRoutes.WithParam(UiApiRoutes.ReconciliationStatementRunBrokerCash, "runId", run.RunId);
+        _clock.OmitFee = true;
+        await using var host = await HostAsync();
+        using var client = host.GetTestClient();
+        await SyncAsync(host.Services, ct, expectedCash: 3);
+        var first = (await PostAsync(client, path, new { }, ct)).Selected!;
+        var missing = first.Rows.Single(row => row.Classification == "StatementOnly");
+        var opened = (await PostAsync(client, path + "/cases", new BrokerStatementCashCaseRequestDto(first.Summary.ReviewId, missing.RowId), ct))
+            .Selected!.Rows.Single(row => row.RowId == missing.RowId).Case!;
+        opened.FindingDiffers.Should().BeFalse();
+
+        _clock.OmitFee = false;
+        _clock.Now = _clock.Now.AddHours(1);
+        await host.Services.GetRequiredService<BrokeragePortfolioSyncService>().RunSyncAsync(_account, null, ct, Tenant, Company);
+        var second = (await PostAsync(client, path, new { }, ct)).Selected!;
+        var paired = second.Rows.Single(row => row.Classification == "FeeDiscrepancy");
+        paired.RowId.Should().NotBe(missing.RowId);
+        paired.Case.Should().Be(new BrokerStatementCashCaseDto(opened.CaseId, "Open", FindingDiffers: true));
+        var request = new BrokerStatementCashCaseRequestDto(second.Summary.ReviewId, paired.RowId);
+        await PostAsync(client, path + "/cases", request, ct);
+        var item = (await Cases().GetAllAsync(CaseScope, ct: ct)).Should().ContainSingle("the same statement line has one open case").Which;
+
+        // Closing it answers the old reading only. The new difference can then be raised, once.
+        ReconciliationCaseworkCommand Command(ReconciliationBreakQueueItem current, ReconciliationCaseworkAction action, string id) =>
+            new(current.BreakId, action, Actor, id, id, "unit-test", current.Version, Reason: "The broker entry arrived.");
+        item = (await Cases().ApplyCaseworkCommandAsync(CaseScope, Command(item, ReconciliationCaseworkAction.Assign, "assign") with { Assignee = Actor }, ct)).Item!;
+        item = (await Cases().ApplyCaseworkCommandAsync(CaseScope, Command(item, ReconciliationCaseworkAction.TransitionStatus, "investigate") with
+        { Status = ReconciliationCaseLifecycleState.Investigating }, ct)).Item!;
+        var resolved = await Cases().ApplyCaseworkCommandAsync(CaseScope, Command(item, ReconciliationCaseworkAction.Resolve, "resolve") with
+        {
+            RootCauseCode = "BrokerCashTiming",
+            ResolutionCode = "EvidenceAccepted",
+            Note = "The broker entry arrived.",
+            EvidenceLinks = ["evidence:second-broker-delivery"]
+        }, ct);
+        resolved.Status.Should().Be(ReconciliationBreakQueueTransitionStatus.Success);
+
+        (await client.GetFromJsonAsync<BrokerStatementCashQueueDto>(path, ct))!.Selected!.Rows
+            .Single(row => row.RowId == paired.RowId).Case.Should().BeNull();
+        await PostAsync(client, path + "/cases", request, ct);
+        var again = (await PostAsync(client, path + "/cases", request, ct)).Selected!.Rows.Single(row => row.RowId == paired.RowId).Case!;
+        (again.CaseId == opened.CaseId, again.FindingDiffers).Should().Be((false, false));
+        (await Cases().GetAllAsync(CaseScope, ct: ct)).Should().HaveCount(2);
+        (await Cases().GetByIdAsync(CaseScope, again.CaseId, ct))!.Variance.Should().Be(-1.25m);
+    }
+
+    [Fact]
+    public void FindCase_KeepsEntriesSharingAReferenceApartAndFollowsThemWhenTheyPair()
+    {
+        BrokerStatementCashLegDto Leg(decimal amount, int? sourceRow = null) => new("BRK-1", "FEE", "USD", amount, End, SourceRow: sourceRow);
+        BrokerStatementCashRowDto Row(string id, string kind, BrokerStatementCashLegDto? statement, BrokerStatementCashLegDto? broker) =>
+            new(id, kind, "External transaction ID", statement, broker, null, "Check.");
+        var statement = Row("s", "Ambiguous", Leg(-1m, 3), null);
+        var original = Row("a", "Ambiguous", null, Leg(-1m));
+        var correction = Row("b", "Ambiguous", null, Leg(-2m));
+        var ambiguous = Review(statement, original, correction);
+        var cases = new List<ReconciliationBreakQueueItem>();
+        foreach (var row in ambiguous.Rows)
+        {
+            BrokerStatementCashCaseFactory.FindCase(cases, "run-1", ambiguous, row).Should().BeNull("each entry can have its own case");
+            cases.Add(BrokerStatementCashCaseFactory.Create(CaseFactoryScope, ambiguous, row, _clock.Now, Actor,
+                id => cases.Any(item => item.BreakId == id))!);
+        }
+        cases.Select(item => item.BreakId).Should().OnlyHaveUniqueItems();
+        ambiguous.Rows.Select(row => BrokerStatementCashCaseFactory.FindCase(cases, "run-1", ambiguous, row))
+            .Should().Equal(cases);
+
+        // A pair that later splits still leads each of its entries back to the case raised from the pair.
+        var paired = Review(Row("p", "AmountDifference", Leg(-1m, 3), Leg(-2m)));
+        var pairCase = BrokerStatementCashCaseFactory.Create(CaseFactoryScope, paired, paired.Rows[0], _clock.Now, Actor)!;
+        ambiguous.Rows.Select(row => BrokerStatementCashCaseFactory.FindCase([pairCase], "run-1", ambiguous, row))
+            .Should().OnlyContain(item => item == pairCase);
+        BrokerStatementCashCaseFactory.FindCase([pairCase], "run-2", ambiguous, statement).Should().BeNull("another statement run has its own cases");
+    }
+
+    [Theory]
+    [InlineData("StatementOnly", 1, ReconciliationBreakCategory.MissingCashCoverage, "broker reported no matching entry")]
+    [InlineData("BrokerOnly", 2, ReconciliationBreakCategory.MissingExternalStatementCoverage, "statement has no matching entry")]
+    [InlineData("Ambiguous", 1, ReconciliationBreakCategory.PartialMatch, "More than one entry")]
+    [InlineData("Ambiguous", 2, ReconciliationBreakCategory.PartialMatch, "More than one entry")]
+    [InlineData("OutsidePeriod", 1, ReconciliationBreakCategory.TimingMismatch, "outside the statement period")]
+    [InlineData("Unsupported", 1, ReconciliationBreakCategory.ClassificationGap, "not enough to compare")]
+    [InlineData("Unsupported", 2, ReconciliationBreakCategory.ClassificationGap, "not enough to compare")]
+    [InlineData("Unsupported", 3, ReconciliationBreakCategory.ClassificationGap, "not enough to compare")]
+    [InlineData("IdentityConflict", 3, ReconciliationBreakCategory.ClassificationGap, "differ in type or symbol")]
+    [InlineData("UnverifiedAmount", 3, ReconciliationBreakCategory.ClassificationGap, "zero was reported")]
+    [InlineData("UnverifiedFee", 3, ReconciliationBreakCategory.ClassificationGap, "amounts and dates agree")]
+    [InlineData("UnverifiedType", 3, ReconciliationBreakCategory.ClassificationGap, "amounts and dates agree")]
+    [InlineData("TimingDifference", 3, ReconciliationBreakCategory.TimingMismatch, "dates differ")]
+    [InlineData("AmountDifference", 3, ReconciliationBreakCategory.CashMismatch, "Broker minus statement is -1 USD")]
+    public void CaseFactory_StatesOnlyWhatTheClassificationSupports(string classification, int sides, ReconciliationBreakCategory category, string finding)
+    {
+        decimal? difference = classification switch { "AmountDifference" => -1m, "UnverifiedFee" or "UnverifiedType" or "TimingDifference" => 0m, _ => null };
+        var row = new BrokerStatementCashRowDto("row-1", classification, "Basis",
+            (sides & 1) == 0 ? null : new("tx-1", "FEE", "USD", -10m, End, SourceRow: 3),
+            (sides & 2) == 0 ? null : new("tx-1", "FEE", "USD", -10m + (difference ?? 0m), End), difference, "Check.");
+
+        var item = BrokerStatementCashCaseFactory.Create(CaseFactoryScope, Review(row), row, _clock.Now, Actor)!;
+
+        item.Category.Should().Be(category);
+        item.Reason.Should().Contain(finding);
+        if (!classification.EndsWith("Only", StringComparison.Ordinal))
+            item.Reason.Should().NotContain("no matching entry");
+        var measure = item.Measures.Should().ContainSingle().Which;
+        measure.Variance.Should().Be(difference);
+        if (difference is null)
+            measure.UnavailableReason.Should().Contain(finding);
+        (ReconciliationBreakAdjustmentService.AdjustmentUnavailableReason(item) is null).Should().Be(classification == "AmountDifference");
+    }
+
+    private static readonly BrokerCashScope CaseFactoryScope = new(Tenant, Company,
+        new("run-1", Guid.NewGuid(), "fund-1", Guid.NewGuid(), Guid.NewGuid(), End, Start, End));
+
+    private BrokerStatementCashReviewDto Review(params BrokerStatementCashRowDto[] rows) =>
+        new(new("review-1", _clock.Now, _clock.Now, 0, rows.Length), Provider, Guid.NewGuid(), "a", "b", _clock.Now, [], rows);
+
+    [Fact]
     public void CaseFactory_KeepsAmountsInDifferentCurrenciesApart()
     {
         var run = new StatementReconciliationRunAuthorization("run-1", Guid.NewGuid(), "fund-1", Guid.NewGuid(), Guid.NewGuid(), End, Start, End);

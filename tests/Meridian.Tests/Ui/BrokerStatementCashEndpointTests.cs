@@ -409,6 +409,7 @@ public sealed partial class BrokerStatementCashEndpointTests : IDisposable
         public DateTimeOffset Now { get; set; } = new(2026, 4, 30, 12, 0, 0, TimeSpan.Zero);
         public decimal Fee { get; set; } = -3.25m;
         public bool IncludeRebate { get; set; }
+        public bool OmitFee { get; set; }
         public override DateTimeOffset GetUtcNow() => Now;
         public string ProviderId => Provider;
 
@@ -426,11 +427,13 @@ public sealed partial class BrokerStatementCashEndpointTests : IDisposable
             ct.ThrowIfCancellationRequested();
             BrokerageCashTransactionDto[] rebates = IncludeRebate
                 ? [new("may-rebate", "FEE", 1.25m, "USD", new(2026, 5, 31, 14, 0, 0, TimeSpan.Zero))] : [];
+            BrokerageCashTransactionDto[] fees = OmitFee
+                ? [] : [new("may-fee", "FEE", Fee, "USD", new(2026, 5, 15, 14, 0, 0, TimeSpan.Zero))];
             return Task.FromResult(new BrokerageActivitySnapshotDto(Provider, externalAccountId, Now, [], [],
             [
                 .. rebates,
                 new("may-income", "DIV", 12.50m, "USD", new(2026, 5, 1, 14, 0, 0, TimeSpan.Zero), "XYZ"),
-                new("may-fee", "FEE", Fee, "USD", new(2026, 5, 15, 14, 0, 0, TimeSpan.Zero)),
+                .. fees,
                 new("may-late", "DIV", 18m, "USD", new(2026, 5, 28, 14, 0, 0, TimeSpan.Zero), "XYZ"),
                 new("june-only", "DIV", 25m, "USD", new(2026, 6, 2, 14, 0, 0, TimeSpan.Zero), "XYZ")
             ]));

@@ -31,8 +31,9 @@ public sealed record BrokerStatementCashRowDto(
     public BrokerStatementCashCaseDto? Case { get; init; }
 }
 
-/// <summary>The reconciliation case opened from one finding, and where it stands now.</summary>
-public sealed record BrokerStatementCashCaseDto(string CaseId, string Status);
+/// <summary>The reconciliation case opened for one entry, and where it stands now.</summary>
+/// <param name="FindingDiffers">True when the case was opened from another review's reading, so its amounts may not be the ones shown.</param>
+public sealed record BrokerStatementCashCaseDto(string CaseId, string Status, bool FindingDiffers = false);
 
 public sealed record BrokerStatementCashReviewSummaryDto(
     string ReviewId,

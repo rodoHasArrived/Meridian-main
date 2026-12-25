@@ -35,8 +35,11 @@ A case you create from a finding is an ordinary reconciliation case, so it can h
    debit on the statement and a USD 3.25 broker debit produce a difference of USD −1.25.
    **Claim investigation** records the signed-in operator and time. The difference stays open.
    **Create case** opens one reconciliation case with the amounts, currency, account, dates and a link
-   to the finding. Choosing it again, or from a later review, returns the same case. It creates no
-   journal. A difference between two amounts in one currency can then take a linked draft journal.
+   to the finding. Each statement row has one open case, and so does each broker entry with no
+   statement row. A later review shows that case even when the other side has arrived or changed, and
+   says that the case keeps the earlier amounts. Close it before you create a case for the new
+   difference. Creating a case creates no journal. A difference between two amounts in one currency
+   can then take a linked draft journal.
    A finding with one side missing, or in two currencies, records the difference as unavailable.
    **Prepare a question for the broker or bank** previews the entry as text and CSV to copy or save.
 5. For missing or stale activity, verify the range and refresh the scoped sync separately.

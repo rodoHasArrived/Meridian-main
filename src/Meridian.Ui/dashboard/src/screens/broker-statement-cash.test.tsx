@@ -109,6 +109,16 @@ describe("Broker cash in the statement run Cash tab", () => {
     expect(fetchMock.mock.calls[1]).toEqual([`${path}/cases`, expect.objectContaining({ method: "POST", body: JSON.stringify({ reviewId: "review-now", rowId: "fee" }) })]);
   });
 
+  it("says when the open case was raised from another reading, and offers no second case", async () => {
+    const opened = { ...review, rows: review.rows.map(row => row.rowId === "fee"
+      ? { ...row, case: { caseId: "case-9", status: "Open", findingDiffers: true } } : row) };
+    fetchMock.mockResolvedValueOnce(response({ ...queue(opened), canCreateCase: true }));
+    render(<MemoryRouter>{detail()}</MemoryRouter>);
+    await userEvent.click(screen.getByRole("tab", { name: "cash" }));
+    expect(await screen.findByText(/keeps the amounts from then/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Create case for Fee/ })).toBeNull();
+  });
+
   it("offers no case where the host or role does not allow one, and never confirms a case it was not given", async () => {
     fetchMock.mockResolvedValueOnce(response(queue()));
     const view = await openCash();

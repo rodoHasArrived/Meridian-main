@@ -15,6 +15,8 @@ export interface InquiryEntry {
   settlementDate: string | null;
   type: string | null;
   instrument: string | null;
+  /** Undefined when the comparison is not about a holding. Null when it is and this side gave no quantity. */
+  quantity?: string | null;
   amount: string | null;
   currency: string | null;
   /** The other party's own reference. Never set for our records. */
@@ -30,13 +32,17 @@ export interface InquiryPack {
 }
 
 const NOT_GIVEN = "not given";
+/** The host's unit for a quantity difference. Every other unit is a currency. */
+const QUANTITY_UNIT = "units";
 
 function maskedAccount(account: string | null | undefined): string | null {
   // The shared mask shows a short identifier whole, which would disclose it here.
   return (account?.trim().length ?? 0) > 4 ? maskAccountRef(account) : null;
 }
 
-function allocationEntry(row: StatementMatchAllocation, theirs: boolean): InquiryEntry {
+const isNonZero = (value: string | null | undefined) => /[1-9]/.test(value ?? "");
+
+function allocationEntry(row: StatementMatchAllocation, theirs: boolean, withQuantity: boolean): InquiryEntry {
   // An amount converted for our comparison is not what their statement shows.
   const conversion = row.fxConversion;
   return {
@@ -45,6 +51,7 @@ function allocationEntry(row: StatementMatchAllocation, theirs: boolean): Inquir
     settlementDate: row.settlementDate,
     type: row.transactionType ?? null,
     instrument: row.instrument,
+    ...(withQuantity ? { quantity: row.quantity } : {}),
     amount: conversion ? conversion.sourceAmount : row.amount,
     currency: conversion ? conversion.fromCurrency : row.currency,
     reference: theirs ? row.externalTransactionId ?? null : null
@@ -55,13 +62,19 @@ function allocationEntry(row: StatementMatchAllocation, theirs: boolean): Inquir
 export function inquiryFromCase(item: ReconciliationBreakQueueItem): InquiryPack | null {
   const match = item.statementEvidence?.match;
   if (!match || (!match.sourceAllocations.length && !match.ledgerAllocations.length)) return null;
-  const theirs = match.sourceAllocations.map(row => allocationEntry(row, true));
-  const ours = match.ledgerAllocations.map(row => allocationEntry(row, false));
-  const converted = [...match.sourceAllocations, ...match.ledgerAllocations].some(row => row.fxConversion);
+  const all = [...match.sourceAllocations, ...match.ledgerAllocations];
+  // Cash records carry a zero quantity, which says nothing to the other party.
+  const withQuantity = all.some(row => isNonZero(row.quantity));
+  const theirs = match.sourceAllocations.map(row => allocationEntry(row, true, withQuantity));
+  const ours = match.ledgerAllocations.map(row => allocationEntry(row, false, withQuantity));
+  // A conversion changes amounts, not units, so only a difference in a currency is withheld.
+  const converted = all.some(row => row.fxConversion);
+  const residuals = theirs.length && ours.length
+    ? match.residuals.filter(({ unit, residual }) => unit === QUANTITY_UNIT ? isNonZero(residual) : !converted) : [];
   return {
     account: maskedAccount(item.externalAccountId),
     entries: [...theirs, ...ours],
-    differences: converted || !theirs.length || !ours.length ? [] : match.residuals.map(({ measure, residual, unit }) =>
+    differences: residuals.map(({ measure, residual, unit }) =>
       ({ label: `${measure}: your statement minus our records`, amount: residual, unit })),
     question: !ours.length
       ? "Our records have no entry that matches yours. Please confirm what this entry is for and send the supporting detail."
@@ -78,18 +91,47 @@ function legEntry(leg: BrokerStatementCashLeg, source: InquirySource): InquiryEn
   };
 }
 
+/** Asks only what the review supports: one entry alone does not mean the other source lacks it. */
+function brokerCashQuestion({ classification, statement, broker }: BrokerStatementCashRow): string {
+  switch (classification) {
+    case "StatementOnly":
+      return "This entry is on your statement, but we did not receive it in your account activity. Please confirm it and send the supporting detail.";
+    case "BrokerOnly":
+      return "This entry is in your account activity, but not on your statement. Please confirm it, and say which statement it belongs to.";
+    case "Ambiguous":
+      return "More than one entry shares this reference or these details, so we cannot tell which one applies. Please confirm which entries are valid, and whether any of them corrects or reverses another.";
+    case "OutsidePeriod":
+      return "This entry is dated outside the period of the statement, so we did not compare it. Please confirm its date and which statement it belongs to.";
+    case "CurrencyMismatch":
+      return "Your statement and your account activity show this entry in different currencies. Please confirm the correct currency and amount.";
+    case "IdentityConflict":
+      return "Your statement and your account activity use this reference for entries of a different type or instrument. Please confirm what the reference is for.";
+    case "UnverifiedAmount":
+      return "An amount of zero is shown for this entry. Please confirm the actual amount.";
+    case "UnverifiedFee":
+      return "The amounts agree, but your statement shows a separate fee for this entry. Please confirm the fee, and whether the amount already includes it.";
+    case "UnverifiedType":
+      return "The amounts agree, but your statement does not say what kind of transaction this is. Please confirm its type.";
+    case "TimingDifference":
+      return "The amounts agree, but the dates differ. Please confirm the trade, settlement and posting dates.";
+    case "AmountDifference":
+    case "FeeDiscrepancy":
+      return "Your statement and your account activity show different amounts for this entry. Please confirm which is correct, and send any correction.";
+    default:
+      return statement && broker
+        ? "We could not compare these two entries. Please confirm the type, currency, amount and date of each."
+        : "We could not compare this entry with your other records. Please confirm its type, currency, amount, date and reference.";
+  }
+}
+
 export function inquiryFromBrokerCash(row: BrokerStatementCashRow, account?: string | null): InquiryPack {
   const { statement, broker, brokerMinusStatement } = row;
-  const comparable = statement && broker && statement.currency && statement.currency === broker.currency && brokerMinusStatement != null;
+  const comparable = statement && broker && statement.currency && statement.currency === broker.currency && isNonZero(brokerMinusStatement);
   return {
     account: maskedAccount(account),
     entries: [...(statement ? [legEntry(statement, "Your statement")] : []), ...(broker ? [legEntry(broker, "Your account activity")] : [])],
     differences: comparable ? [{ label: "Your account activity minus your statement", amount: brokerMinusStatement, unit: statement.currency }] : [],
-    question: !broker
-      ? "This entry is on your statement, but we did not receive it in your account activity. Please confirm it and send the supporting detail."
-      : !statement
-        ? "This entry is in your account activity, but not on your statement. Please confirm it, and say which statement it belongs to."
-        : "Your statement and your account activity show this entry differently. Please confirm which is correct, and send any correction."
+    question: brokerCashQuestion(row)
   };
 }
 
@@ -100,6 +142,7 @@ function entryLines(entry: InquiryEntry, number: number): string[] {
     ...(entry.settlementDate ? [`   Settlement date: ${entry.settlementDate}`] : []),
     ...(entry.type ? [`   Type: ${entry.type}`] : []),
     ...(entry.instrument ? [`   Instrument: ${entry.instrument}`] : []),
+    ...(entry.quantity === undefined ? [] : [`   Quantity: ${entry.quantity ?? NOT_GIVEN}`]),
     `   Amount: ${entry.amount ?? NOT_GIVEN}${entry.amount && entry.currency ? ` ${entry.currency}` : ""}${entry.amount && !entry.currency ? " (currency not given)" : ""}`,
     ...(entry.source === "Our records" ? [] : [`   Your reference: ${entry.reference ?? NOT_GIVEN}`])
   ];
@@ -129,11 +172,13 @@ function amountCell(value: string | null): ExactDecimalCsvCell | string | null {
 
 export function inquiryCsv(pack: InquiryPack): string {
   return safeTableCsv(
-    ["Item", "Date", "Settlement date", "Type", "Instrument", "Amount", "Currency or unit", "Your reference"],
+    ["Item", "Date", "Settlement date", "Type", "Instrument", "Quantity", "Amount", "Currency or unit", "Your reference"],
     [
       ...pack.entries.map(entry => [entry.source, entry.date, entry.settlementDate, entry.type, entry.instrument,
-        amountCell(entry.amount), entry.currency, entry.reference]),
-      ...pack.differences.map(({ label, amount, unit }) => [label, null, null, null, null, amountCell(amount), unit, null]),
-      [`Question: ${pack.question}`, null, null, null, null, null, null, null]
+        amountCell(entry.quantity ?? null), amountCell(entry.amount), entry.currency, entry.reference]),
+      ...pack.differences.map(({ label, amount, unit }) => unit === QUANTITY_UNIT
+        ? [label, null, null, null, null, amountCell(amount), null, unit, null]
+        : [label, null, null, null, null, null, amountCell(amount), unit, null]),
+      [`Question: ${pack.question}`, null, null, null, null, null, null, null, null]
     ]);
 }

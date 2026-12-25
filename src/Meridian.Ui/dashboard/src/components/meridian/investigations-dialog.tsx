@@ -35,21 +35,23 @@ function freshnessLabel(freshness: InvestigationPageFreshness) {
 }
 
 /**
- * What the last check found. A page that is not tracked, could not be read or was not covered was not
- * checked, and must not read as unchanged. The desktop's InvestigationPresentation.Summarize says the same.
+ * What the last check found. A page or figure that is not tracked, could not be read or was not covered
+ * was not checked, and must not read as unchanged. The desktop's InvestigationPresentation.Summarize
+ * says the same for pages.
  */
-function describeFindings(statuses: (string | undefined)[]): string {
+function describeFindings(statuses: (string | undefined)[], one: "page" | "figure"): string {
+  const many = `${one}s`;
   const attention = statuses.filter((status) => status === "Changed" || status === "NoLongerAvailable").length;
   const unchanged = statuses.filter((status) => status === "Unchanged").length;
   const notChecked = statuses.length - attention - unchanged;
-  const notCheckedText = `${notChecked} ${notChecked === 1 ? "page was" : "pages were"} not checked`;
+  const notCheckedText = `${notChecked} ${notChecked === 1 ? `${one} was` : `${many} were`} not checked`;
   if (attention > 0) {
-    return `${attention} ${attention === 1 ? "page needs" : "pages need"} a second look${notChecked > 0 ? `; ${notCheckedText}` : ""}`;
+    return `${attention} ${attention === 1 ? `${one} needs` : `${many} need`} a second look${notChecked > 0 ? `; ${notCheckedText}` : ""}`;
   }
-  if (notChecked === 0) return "No page's record has changed";
+  if (notChecked === 0) return one === "page" ? "No page's record has changed" : "No figure has changed";
   return unchanged === 0
     ? `${notCheckedText}, so whether anything changed is not known`
-    : `No change in the ${unchanged} ${unchanged === 1 ? "page" : "pages"} checked; ${notCheckedText}`;
+    : `No change in the ${unchanged} ${unchanged === 1 ? one : many} checked; ${notCheckedText}`;
 }
 
 function FreshnessNote({ freshness }: { freshness: InvestigationPageFreshness | undefined }) {
@@ -190,10 +192,16 @@ export function InvestigationsDialog({ open, onOpenChange, currentPage, source }
           ? "For you only, in this browser, because this host does not keep investigations."
           : "Saved in this browser for you only, because this host does not keep investigations.";
 
+  const findings = active && freshness ? [
+    active.pages.length ? describeFindings(active.pages.map((page) => freshnessByRoute.get(page.route)?.status), "page") : null,
+    active.figures.length
+      ? describeFindings(active.figures.map((figure) => freshness.figures?.find((item) => item.figureId === figure.figureId)?.status), "figure")
+      : null
+  ].filter((text) => text !== null).join(". ") : "";
   const freshnessSummary = source.freshnessError
     ? `Changes could not be checked: ${source.freshnessError}`
     : freshness
-      ? `${active?.pages.length ? describeFindings(active.pages.map((page) => freshnessByRoute.get(page.route)?.status)) : "Figures checked"} · last check ${formatInvestigationTimestamp(freshness.checkedAt)}`
+      ? `${findings} · last check ${formatInvestigationTimestamp(freshness.checkedAt)}`
       : "Checking whether records changed…";
 
   return (

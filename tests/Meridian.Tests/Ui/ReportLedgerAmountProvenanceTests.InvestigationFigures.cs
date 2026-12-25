@@ -25,7 +25,9 @@ public sealed partial class ReportLedgerAmountProvenanceTests
 
         var figure = await InvestigationFigures.CaptureAsync(Caller(app, permissions), source, CancellationToken.None);
         figure.ExactValue.Should().Be("100");
-        (await CheckAsync(app, permissions)).Status.Should().Be("Unchanged");
+        var unchanged = await CheckAsync(app, permissions);
+        unchanged.Status.Should().Be("Unchanged");
+        unchanged.Detail.Should().Contain("revisions you can read", "a restatement this caller may not read is not listed");
 
         await using var restated = await fixture.CreateAppAsync(permissions, includeRestatement: true);
         var after = await CheckAsync(restated, permissions);
@@ -34,6 +36,16 @@ public sealed partial class ReportLedgerAmountProvenanceTests
         after.CurrentValue.Should().BeNull();
 
         (await CheckAsync(app, UserPermission.ViewLedgerReports)).Status.Should().Be("NoLongerAvailable");
+
+        // Altered retained evidence is reported as such, never as a change of currency.
+        var retained = fixture.Manifest.AuthoritativeSource!;
+        fixture.Manifest = fixture.Manifest with
+        {
+            AuthoritativeSource = retained with { LedgerPopulation = retained.LedgerPopulation! with { PayloadJson = "{}" } }
+        };
+        var broken = await CheckAsync(app, permissions);
+        (broken.Status, broken.CurrentValue).Should().Be(("NotCheckable", (string?)null));
+        broken.Detail.Should().Contain("could not state a verified amount").And.NotContain("currency");
 
         async Task<InvestigationFigureFreshnessDto> CheckAsync(WebApplication host, UserPermission permission) =>
             InvestigationFigures.Compare(figure, await InvestigationFigures.ReadCurrentAsync(Caller(host, permission), source, CancellationToken.None));

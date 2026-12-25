@@ -107,6 +107,22 @@ describe("figures kept with an investigation", () => {
     expect(api.removeInvestigationFigureOnHost).toHaveBeenCalledWith("inv-1", 1, "Changed");
   });
 
+  it.each([
+    ["an unread figure", [check("one", "Unavailable")], [], /^1 figure was not checked, so whether anything changed is not known · /],
+    ["a changed figure beside unchanged pages", [check("one", "Changed", "250.00")], ["Unchanged", "Unchanged"],
+      /^No page's record has changed\. 1 figure needs a second look · /],
+    ["an unchanged figure", [check("one", "Unchanged", "125.50")], [], /^No figure has changed · /]
+  ] as const)("announces %s in the summary", async (_, figures, pageStatuses, expected) => {
+    const pages = pageStatuses.map((status, index) => ({ route: `/page-${index}`, label: `Page ${index}`, addedAt: "2026-12-24T10:00:00Z", status, detail: "" }));
+    api.listInvestigations.mockResolvedValue([{ ...kept([figure("one", "Cash")]), pages }]);
+    api.getInvestigationFreshness.mockResolvedValue({ investigationId: "inv-1", revision: 1, checkedAt: "2026-12-24T11:00:00Z", pages, figures });
+    render(<TestMemoryRouter><Shell /></TestMemoryRouter>);
+    await userEvent.click(screen.getByRole("button", { name: "Investigations" }));
+    const summary = await screen.findByText(/· last check/);
+    expect(summary).toHaveAttribute("aria-live", "polite");
+    expect(summary.textContent).toMatch(expected);
+  });
+
   it("does not claim a result when the check itself fails", async () => {
     api.listInvestigations.mockResolvedValue([kept([figure("one", "Cash")])]);
     api.getInvestigationFreshness.mockRejectedValue(new ApiError({ path: "/freshness", status: 503 }));

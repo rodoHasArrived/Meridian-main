@@ -201,7 +201,15 @@ function ReviewRows({ review, blocked, claim, createCase, caseHref }: {
           </Button>
         ) : <p>Unclaimed</p>)}
         {row.classification === "Matched" ? null : row.case ? (
-          <Link className="block underline underline-offset-4" to={caseHref(row.case.caseId)}>Open case · {formatEnumLabel(row.case.status)}</Link>
+          <>
+            <Link className="block underline underline-offset-4" to={caseHref(row.case.caseId)}>Open case · {formatEnumLabel(row.case.status)}</Link>
+            {row.case.findingDiffers ? (
+              <p className="text-muted-foreground">
+                This case was opened when this entry read differently, and keeps the amounts from then. To work on the
+                figures shown here, close that case first. You can then create a new one.
+              </p>
+            ) : null}
+          </>
         ) : createCase ? (
           <Button size="sm" variant="outline" disabled={!!blocked} disabledReason={blocked} onClick={() => createCase(row.rowId)}
             aria-label={`Create case for ${describeRow(row)}`}>Create case</Button>

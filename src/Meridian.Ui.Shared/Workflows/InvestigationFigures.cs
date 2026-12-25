@@ -108,6 +108,11 @@ public static class InvestigationFigures
             return Result("NotCheckable", read.Note ?? "The source states no amount that can be compared.");
         }
 
+        if (string.IsNullOrEmpty(current.Currency) || !TryDecimal(current.ExactValue, out var now) || !TryDecimal(figure.ExactValue, out var then))
+        {
+            return Result("NotCheckable", "The source could not state a verified amount for this figure now. Open the figure to see why.");
+        }
+
         if (!string.Equals(current.Currency, figure.Currency, StringComparison.Ordinal))
         {
             return Result("NotCheckable", "The source now states this figure in another currency, so the amounts are not compared.");
@@ -116,11 +121,6 @@ public static class InvestigationFigures
         if (current.Unit != AmountPassportFacts.CurrencyUnit || current.Identity.Scope != figure.Source.Scope)
         {
             return Result("NotCheckable", "The source now states this figure for another scope or accounting basis, so the amounts are not compared.");
-        }
-
-        if (!TryDecimal(figure.ExactValue, out var then) || !TryDecimal(current.ExactValue, out var now))
-        {
-            return Result("NotCheckable", "The source states no exact amount to compare.");
         }
 
         var note = read.Note is null ? string.Empty : $" {read.Note}";
@@ -161,14 +161,20 @@ public static class InvestigationFigures
             var (read, passport) = await ReadPassportAsync(context, identity, ct).ConfigureAwait(false);
             if (passport is null)
             {
-                // The kept report is gone, or a later release exists that this caller cannot read.
+                // The kept report is gone, or a release the caller may read could not be read now. A release
+                // the caller may not read is not listed at all, so the note below never claims to cover it.
                 return step == 0 ? read : Superseded("its amount could not be read");
             }
 
             var successors = passport.History.Where(static item => item.Kind == "successor").ToArray();
             if (successors.Length == 0)
             {
-                return step == 0 ? read : read with { Note = "Read from the latest released restatement." };
+                return read with
+                {
+                    Note = step == 0
+                        ? "Only report revisions you can read were checked, and none of them restates it."
+                        : "Read from the latest released restatement you can read."
+                };
             }
 
             if (successors.Length > 1 || EvidenceEndpoints.FindReportAmount(context, successors[0].Id, identity.SubjectId) is not { } next)

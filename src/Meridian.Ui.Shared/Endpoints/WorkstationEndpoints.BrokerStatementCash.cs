@@ -138,16 +138,19 @@ public static partial class WorkstationEndpoints
     }
 
     /// <summary>
-    /// Opens the finding's case, or leaves the one already open as casework has it. Repeating the request
-    /// never creates a second case and never replays a changed create.
+    /// Opens the finding's case, or leaves the one already open for the same entry as casework has it.
+    /// Repeating the request never creates a second case and never replays a changed create.
     /// </summary>
     private static async Task OpenBrokerCashCaseAsync(IReconciliationBreakQueueRepository cases, ReconciliationBreakQueueScope access,
         BrokerCashScope scope, BrokerStatementCashQueueDto reviewed, string rowId, string actor, DateTimeOffset now, CancellationToken ct)
     {
         var row = reviewed.Selected?.Rows.SingleOrDefault(candidate => candidate.RowId == rowId) ?? throw new KeyNotFoundException();
-        var item = BrokerStatementCashCaseFactory.Create(scope, reviewed.Selected!, row, now, actor) ?? throw new KeyNotFoundException();
-        if (await cases.GetByIdAsync(access, item.BreakId, ct).ConfigureAwait(false) is not null)
+        var retained = await cases.GetAllAsync(access, ct: ct).ConfigureAwait(false);
+        if (BrokerStatementCashCaseFactory.FindCase(retained, scope.Run.RunId, reviewed.Selected!, row) is not null)
             return;
+        var used = retained.Select(static candidate => candidate.BreakId).ToHashSet(StringComparer.Ordinal);
+        var item = BrokerStatementCashCaseFactory.Create(scope, reviewed.Selected!, row, now, actor, used.Contains)
+            ?? throw new KeyNotFoundException();
         try
         {
             await cases.CreateIfMissingAsync(access, item, ct).ConfigureAwait(false);
@@ -168,17 +171,17 @@ public static partial class WorkstationEndpoints
         if (cases is null || queue.Selected is not { } review)
             return queue with { CanCreateCase = canCreateCase };
         var opened = (await cases.GetAllAsync(access, ct: ct).ConfigureAwait(false))
-            .Where(item => item.SourceType == BrokerStatementCashCaseFactory.SourceType && item.SourceImportId == queue.RunId
-                && item.SourceBreakId is not null)
-            .GroupBy(item => item.SourceBreakId!, StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+            .Where(static item => item.SourceType == BrokerStatementCashCaseFactory.SourceType).ToArray();
         return queue with
         {
             CanCreateCase = canCreateCase,
             Selected = review with
             {
-                Rows = review.Rows.Select(row => opened.TryGetValue(row.RowId, out var item)
-                    ? row with { Case = new(item.BreakId, item.Status.ToString()) } : row).ToArray()
+                Rows = review.Rows.Select(row => BrokerStatementCashCaseFactory.FindCase(opened, queue.RunId, review, row) is { } item
+                    ? row with
+                    {
+                        Case = new(item.BreakId, item.Status.ToString(), !BrokerStatementCashCaseFactory.IsRaisedFrom(item, row))
+                    } : row).ToArray()
             }
         };
     }

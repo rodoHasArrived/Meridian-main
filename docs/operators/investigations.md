@@ -80,11 +80,12 @@ Each time you open the investigation, the host reads the source again with your 
 | **Changed** | "Was" and "now" show both amounts, compared exactly. |
 | **Unchanged** | The same amount in the same currency and scope. |
 | **No longer available** | Not found, or no longer visible to you. |
-| **Not checkable** | Read, but the two cannot be compared: another currency, scope or accounting basis, or a restated report in which the figure could not be found. |
+| **Not checkable** | Read, but the two cannot be compared: another currency, scope or accounting basis, a restated report in which the figure could not be found, or retained evidence that no longer verifies. |
 | **Could not check** | The source could not be read now. Nothing is known. |
 
 A trial-balance row is read over every journal posted so far. A report amount follows released
-restatements. A posted line never changes; the check says when a later journal refers to it.
+restatements you can read; the check does not mention a restatement you cannot read. A posted line
+never changes; the check says when a later journal refers to it.
 The desktop does not show kept figures.
 
 ## Moving investigations to the host
