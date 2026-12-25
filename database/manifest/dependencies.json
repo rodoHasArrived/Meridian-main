@@ -83019,6 +83019,18 @@
     {
       "kind": "normal",
       "label": "",
+      "source": "database:ledger.ck_atomic_tax_lot_batch_proceeds_decimals on ledger.atomic_tax_lot_posting_batches",
+      "target": "database:ledger.atomic_tax_lot_posting_batches.mutation_kind"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ck_atomic_tax_lot_batch_proceeds_decimals on ledger.atomic_tax_lot_posting_batches",
+      "target": "database:ledger.atomic_tax_lot_posting_batches.proceeds_decimals"
+    },
+    {
+      "kind": "normal",
+      "label": "",
       "source": "database:ledger.ck_atomic_tax_lot_capital_return_instruction on ledger.atomic_tax_lot_posting_batches",
       "target": "database:ledger.atomic_tax_lot_posting_batches.capital_return_instruction"
     },
@@ -128312,6 +128324,11 @@
       "label": "ledger.atomic_tax_lot_posting_batches.proceeds_allocation_version"
     },
     {
+      "id": "database:ledger.atomic_tax_lot_posting_batches.proceeds_decimals",
+      "kind": "database-object",
+      "label": "ledger.atomic_tax_lot_posting_batches.proceeds_decimals"
+    },
+    {
       "id": "database:ledger.atomic_tax_lot_posting_batches.retained_evidence",
       "kind": "database-object",
       "label": "ledger.atomic_tax_lot_posting_batches.retained_evidence"
@@ -128675,6 +128692,11 @@
       "id": "database:ledger.ck_atomic_tax_lot_batch_proceeds_allocation on ledger.atomic_tax_lot_posting_batches",
       "kind": "database-object",
       "label": "ledger.ck_atomic_tax_lot_batch_proceeds_allocation on ledger.atomic_tax_lot_posting_batches"
+    },
+    {
+      "id": "database:ledger.ck_atomic_tax_lot_batch_proceeds_decimals on ledger.atomic_tax_lot_posting_batches",
+      "kind": "database-object",
+      "label": "ledger.ck_atomic_tax_lot_batch_proceeds_decimals on ledger.atomic_tax_lot_posting_batches"
     },
     {
       "id": "database:ledger.ck_atomic_tax_lot_capital_return_instruction on ledger.atomic_tax_lot_posting_batches",

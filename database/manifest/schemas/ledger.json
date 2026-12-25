@@ -16,6 +16,12 @@
   "comment": null,
   "comments": [
     {
+      "comment": "Decimals the disposal proceeds were rounded to; null means 2.",
+      "fingerprint": "6e1646a139ffa15f394c7a70259c8595d3b0b2d868c4a90979849777a7b6d5e6",
+      "object": "ledger.atomic_tax_lot_posting_batches.proceeds_decimals",
+      "object_type": "column"
+    },
+    {
       "comment": "Security Master identity keying a per-security account. When present, symbol is display-only and does not participate in account identity.",
       "fingerprint": "6ff5cb2bccc2dd101fc9ac83d8174f3d1d06e3c0dcbcf0fc502de427ba1886bf",
       "object": "ledger.journal_legs.account_security_id",
@@ -1238,6 +1244,30 @@
       "source_name": null,
       "source_schema": "ledger",
       "target": "ledger.atomic_tax_lot_posting_batches.proceeds_allocation_version",
+      "target_kind": "table column",
+      "target_name": "atomic_tax_lot_posting_batches",
+      "target_schema": "ledger"
+    },
+    {
+      "fingerprint": "cf08bdb17282a07a9ea38946cca5205a0914433cb3060e60615b4920ef31f4ac",
+      "kind": "normal",
+      "source": "ledger.ck_atomic_tax_lot_batch_proceeds_decimals on ledger.atomic_tax_lot_posting_batches",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.atomic_tax_lot_posting_batches.mutation_kind",
+      "target_kind": "table column",
+      "target_name": "atomic_tax_lot_posting_batches",
+      "target_schema": "ledger"
+    },
+    {
+      "fingerprint": "ef64867a9072f2f5fa9c6cae5b98046c03c9afc1fd4f3450f7bc11a4be36329b",
+      "kind": "normal",
+      "source": "ledger.ck_atomic_tax_lot_batch_proceeds_decimals on ledger.atomic_tax_lot_posting_batches",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.atomic_tax_lot_posting_batches.proceeds_decimals",
       "target_kind": "table column",
       "target_name": "atomic_tax_lot_posting_batches",
       "target_schema": "ledger"
@@ -6179,7 +6209,7 @@
   "enums": [],
   "exists": true,
   "extensions": [],
-  "fingerprint": "e9227f3d063338d3d2038af70fae9d2507f80199b250d0345e0de4453a911798",
+  "fingerprint": "0e8460a1008d11543ddf7793d093d8a830e30f9d571abad2b7cdbbf735df54d2",
   "foreign_tables": [],
   "functions": [
     {
@@ -11832,6 +11862,22 @@
           "security_labels": [],
           "type_name": "jsonb",
           "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": "Decimals the disposal proceeds were rounded to; null means 2.",
+          "data_type": "smallint",
+          "default": null,
+          "fingerprint": "3582563cd6d4d55fd65fe14228fbef6b6501c8744eb9c193a8ff4251420e5387",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "proceeds_decimals",
+          "nullable": true,
+          "ordinal_position": 23,
+          "security_labels": [],
+          "type_name": "int2",
+          "type_schema": "pg_catalog"
         }
       ],
       "comment": null,
@@ -11992,6 +12038,27 @@
           "initially_deferred": false,
           "match_type": null,
           "name": "ck_atomic_tax_lot_batch_proceeds_allocation",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "proceeds_decimals",
+            "mutation_kind"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (proceeds_decimals IS NULL OR proceeds_decimals >= 0 AND proceeds_decimals <= 4 AND mutation_kind = 'Disposal'::text)",
+          "delete_action": null,
+          "fingerprint": "1cf614e049d6b6a4d9e8132bf4f629fbc2f71fa0e4ab2666c7a0db13d9fd1652",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "ck_atomic_tax_lot_batch_proceeds_decimals",
           "no_inherit": false,
           "referenced_columns": [],
           "referenced_schema": null,
@@ -12174,7 +12241,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "e2f6c0e8c7219f1d0294a35ce608c09d42b89c8b91d9898a9726bff27fa554ed",
+      "fingerprint": "47b04092b548170c8e0324a12ae522a4ff75da669b88f25795ca880b1cea53fa",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -46797,6 +46864,22 @@
           "security_labels": [],
           "type_name": "jsonb",
           "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": "Decimals the disposal proceeds were rounded to; null means 2.",
+          "data_type": "smallint",
+          "default": null,
+          "fingerprint": "3582563cd6d4d55fd65fe14228fbef6b6501c8744eb9c193a8ff4251420e5387",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "proceeds_decimals",
+          "nullable": true,
+          "ordinal_position": 23,
+          "security_labels": [],
+          "type_name": "int2",
+          "type_schema": "pg_catalog"
         }
       ],
       "comment": null,
@@ -46957,6 +47040,27 @@
           "initially_deferred": false,
           "match_type": null,
           "name": "ck_atomic_tax_lot_batch_proceeds_allocation",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "proceeds_decimals",
+            "mutation_kind"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (proceeds_decimals IS NULL OR proceeds_decimals >= 0 AND proceeds_decimals <= 4 AND mutation_kind = 'Disposal'::text)",
+          "delete_action": null,
+          "fingerprint": "1cf614e049d6b6a4d9e8132bf4f629fbc2f71fa0e4ab2666c7a0db13d9fd1652",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "ck_atomic_tax_lot_batch_proceeds_decimals",
           "no_inherit": false,
           "referenced_columns": [],
           "referenced_schema": null,
@@ -47139,7 +47243,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "e2f6c0e8c7219f1d0294a35ce608c09d42b89c8b91d9898a9726bff27fa554ed",
+      "fingerprint": "47b04092b548170c8e0324a12ae522a4ff75da669b88f25795ca880b1cea53fa",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [

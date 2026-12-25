@@ -34,6 +34,7 @@ Consumers on this contract:
 | `AccountingConfigurationService` posting-rule dry run | `PercentageOfSourceAmount` formula lines and weighted allocation slices. The last slice takes the residual. |
 | `SecurityMasterAccountingEventService` | Expected fixed-coupon accrual and coupon cash, which reconciliation compares against custodian cash |
 | `AccountCashForecastEngine` | Projected and FX-converted forecast cash, the exactness check on observed cash and balances, and the receipt-stress magnitude and reserve checks |
+| `LedgerTaxLotReliefProjector` and long tax-lot disposals | Sale proceeds, their split over lots, and wash-sale amounts. Each disposal retains its decimals (`proceeds_decimals`; none means 2), so history replays under the rule it was posted with. |
 | `Bai2StatementConnector` | Balances and transactions converted from BAI2 minor units |
 | `FinancialArrangementBuilder` and `FinancialArrangementReamortization` | The regular repayment of an interest-only-then-equal-principal loan, and of equal principal recast after an amendment. The last repayment takes the residual. |
 | `FinancialArrangementBreakEvenSolver` | The solved upfront fee, and the bound on the solve's residual: one minor unit per cash date |
@@ -184,12 +185,7 @@ These were found but not changed in this batch. Each needs a methodology or migr
   cash-only equity, and a test pins that choice. If the account did hold securities, the first full
   valuation appears as a gain. The owner should decide whether a missing value may still mean none.
 - **Minor units in ledger kernels.** Daily mark-to-market, recurring fees, depreciation, distribution
-  waterfalls and explicit disposal prices round to 2 decimals although the book currency is known.
-- **Tax-lot relief rounding.** `LedgerTaxLotReliefProjector` rounds proceeds, cost basis and
-  wash-sale amounts with the one-argument `RoundCurrency`, which is always 2 decimals. JPY, KRW, KWD
-  and BHD lots therefore get 2-decimal amounts. (Added 2026-12-08; the bond-exposure gap formerly
-  listed here was fixed in #4022 — `AggregatePortfolioExposureProvider` now converts marks through
-  `PositionPriceQuotations`.)
+  waterfalls, short-lot covers and short carry round to 2 decimals although the book currency is known.
 - **Posting-rule line currency.** `GeneratedPostingLineDto.Currency` defaults to `USD`. A rule
   line that omits its currency is labelled USD even when the dry-run event is in another currency.
   Changing the default changes the serialized contract, so it needs a compatibility decision.
