@@ -186,6 +186,48 @@ class ServiceBackedIntegrationsWorkflowTests(unittest.TestCase):
         self.assertEqual(codes["demo-integrations"], runner.PREPARATION_FAILED)
         self.assertEqual(set(codes), {process["name"] for process in processes})
 
+    def test_runner_removes_only_identical_trx_coverage_copies(self):
+        runner = load_script("run-service-backed-integrations.py")
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
+            root = Path(temporary)
+            suite = root / "meridian-integrations"
+            first, second = b"<coverage line-rate='0.5'/>", b"<coverage line-rate='0.6'/>"
+            (suite / "1111").mkdir(parents=True)
+            (suite / "1111/coverage.cobertura.xml").write_bytes(first)
+            (suite / "2222").mkdir()
+            (suite / "2222/coverage.cobertura.xml").write_bytes(second)
+            attachments = suite / "_runner_2026-12-22_20_25_56/In/runner"
+            attachments.mkdir(parents=True)
+            (attachments / "coverage.cobertura.xml").write_bytes(first)
+            (attachments / "coverage.cobertura[1].xml").write_bytes(second)
+            (suite / "meridian-integrations-remainder_net10.0.trx").write_text("<TestRun/>")
+            # A copy with no identical original is the only record of that report: keep it.
+            orphan_dir = root / "demo-integrations/_runner_2026-12-22_20_27_39/In/runner"
+            orphan_dir.mkdir(parents=True)
+            (orphan_dir / "coverage.cobertura.xml").write_bytes(b"<coverage line-rate='0.7'/>")
+            rehearsal = root / "rehearsal-integrations/acceptance-rehearsal"
+            rehearsal.mkdir(parents=True)
+            (rehearsal / "manifest.json").write_text("{}")
+
+            freed = runner.remove_trx_coverage_copies(root)
+
+            self.assertEqual(freed, len(first) + len(second))
+            self.assertFalse((suite / "_runner_2026-12-22_20_25_56").exists())
+            self.assertEqual((suite / "1111/coverage.cobertura.xml").read_bytes(), first)
+            self.assertEqual((suite / "2222/coverage.cobertura.xml").read_bytes(), second)
+            self.assertTrue((suite / "meridian-integrations-remainder_net10.0.trx").is_file())
+            self.assertTrue((orphan_dir / "coverage.cobertura.xml").is_file())
+            self.assertTrue((rehearsal / "manifest.json").is_file())
+            self.assertEqual(runner.remove_trx_coverage_copies(root / "missing"), 0)
+
+    def test_runner_removes_coverage_copies_after_every_process_finishes(self):
+        source = (ROOT / "build/scripts/ci/run-service-backed-integrations.py").read_text(encoding="utf-8")
+        main = source[source.index("def main()"):]
+        # Removal runs after all lanes join and before the exit code is chosen, so it also
+        # runs when a process failed, and the receipt step never hashes the copies.
+        self.assertLess(main.index("thread.join()"), main.index("remove_trx_coverage_copies(args.results_dir)"))
+        self.assertLess(main.index("remove_trx_coverage_copies(args.results_dir)"), main.index("failed = ["))
+
     def test_suites_run_as_declared_processes_one_lane_per_database(self):
         by_id = {step["id"]: step for step in self.steps if "id" in step}
         run = by_id["test-integrations"]["run"]
