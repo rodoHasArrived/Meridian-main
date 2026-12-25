@@ -814,6 +814,42 @@ describe("accounting-screen journal-entry view model", () => {
     expect(result.current.available).toBe(false);
   });
 
+  it("adds line amounts exactly, so 0.10 + 0.20 balances 0.30", async () => {
+    const [debit, credit] = manualJournalDraft.lines;
+    const draft: ManualJournalEntryDraft = {
+      ...manualJournalDraft,
+      evidenceLinks: ["evidence://manual-je/source-support"],
+      validationIssues: [],
+      lines: [
+        { ...debit, amount: 0.1 },
+        { ...debit, lineId: "line-debit-2", amount: 0.2 },
+        { ...credit, amount: 0.3 }
+      ]
+    };
+    const services: ManualJournalEntryWorkbenchServices = {
+      getWorkbench: vi.fn().mockResolvedValue({ ...manualJournalWorkbench, drafts: [draft] }),
+      searchSecurities: vi.fn().mockResolvedValue([]),
+      saveDraft: vi.fn((request) => Promise.resolve(request.draft)),
+      validateDraft: vi.fn((request) => Promise.resolve(request.draft)),
+      submitApproval: vi.fn(),
+      attachEvidence: vi.fn().mockResolvedValue(draft),
+      applyLifecycleAction: vi.fn()
+    };
+    const { result } = renderHook(() => useManualJournalEntryWorkbenchViewModel(true, services));
+    await waitFor(() => expect(result.current.draft.journalEntryId).toBe("manual-je-1"));
+    await act(async () => {
+      await result.current.validate();
+    });
+
+    expect(result.current.balanceStatusLabel).toBe("Balanced");
+    expect(result.current.canSubmit).toBe(true);
+
+    // A real difference of one cent still blocks it.
+    act(() => result.current.updateLine(credit.lineId, { amount: 0.31 }));
+    expect(result.current.balanceStatusLabel).toContain("Out by");
+    expect(result.current.canSubmit).toBe(false);
+  });
+
   it("keeps approval submission fail-closed until the current draft has completed validation", async () => {
     const readyDraft: ManualJournalEntryDraft = {
       ...manualJournalDraft,

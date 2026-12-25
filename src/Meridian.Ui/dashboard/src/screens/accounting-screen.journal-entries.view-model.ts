@@ -70,6 +70,7 @@ import type {
   PrivateCapitalReportOutput,
   SecurityMasterEntry,
 } from "@/types";
+import { sumAmounts } from "@/lib/exact-decimal";
 import { formatCount, formatCurrencyAmount, formatCurrencyWithCode, VALUE_STATE_LABELS } from "@/lib/format";
 
 const defaultManualJournalEntryWorkbenchServices: ManualJournalEntryWorkbenchServices = {
@@ -1693,18 +1694,18 @@ function createManualJournalEntryDraft(
 }
 
 function withManualJournalTotals(draft: ManualJournalEntryDraft): ManualJournalEntryDraft {
-  const totalDebits = draft.lines
-    .filter((line) => line.side === "Debit")
-    .reduce((sum, line) => sum + (Number.isFinite(line.amount) ? line.amount : 0), 0);
-  const totalCredits = draft.lines
-    .filter((line) => line.side === "Credit")
-    .reduce((sum, line) => sum + (Number.isFinite(line.amount) ? line.amount : 0), 0);
+  // Exact decimal sums: with floating point, 0.10 + 0.20 is not 0.30 and the draft looks unbalanced.
+  const amounts = (side: "Debit" | "Credit") => draft.lines
+    .filter((line) => line.side === side && Number.isFinite(line.amount))
+    .map((line) => line.amount);
+  const debits = amounts("Debit");
+  const credits = amounts("Credit");
 
   return {
     ...draft,
-    totalDebits,
-    totalCredits,
-    imbalance: totalDebits - totalCredits
+    totalDebits: sumAmounts(debits),
+    totalCredits: sumAmounts(credits),
+    imbalance: sumAmounts([...debits, ...credits.map((amount) => -amount)])
   };
 }
 
