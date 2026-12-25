@@ -310,7 +310,8 @@ class MeridianCiWorkflowTests(unittest.TestCase):
         self.assertIn("run typecheck:strict", between[0])
         self.assertIn("npm --prefix src/Meridian.Ui/dashboard run test", between[1])
         self.assertIn('-- --shard ${MERIDIAN_CI_BROWSER_SHARD}', between[1])
-        self.assertIn("run build", guarded[2])
+        self.assertIn("run build", between[0])
+        self.assertIn("check-workstation-assets.py", guarded[2])
         self.assertIn("check-workstation-assets.py", guarded[2])
         self.assertIn('browser_shard_index="$(parse_lane_shard MERIDIAN_CI_BROWSER_SHARD verify-browser)" || exit 2', ci_script)
         # The runner and the verdict share one definition of the test-file roster.

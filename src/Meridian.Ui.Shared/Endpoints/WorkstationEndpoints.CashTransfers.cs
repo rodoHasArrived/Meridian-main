@@ -7,6 +7,7 @@ using Meridian.FinancialOperations.Reconciliation.CashTransfers;
 using Meridian.Identity.Auth;
 using Meridian.PortfolioRecords.Accounts;
 using Meridian.PortfolioRecords.FundAccounts;
+using Meridian.Storage.FundAccounts;
 using Meridian.Strategies.Services;
 using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Builder;
@@ -199,9 +200,10 @@ public static partial class WorkstationEndpoints
             }
 
             DateOnly? observedThrough = retained.ObservedThrough.TryGetValue(account.AccountId, out var seen) ? seen : null;
-            // Both stores filter by booking date. Slicing there would lose corrections outside
-            // the window and the start of complete statements that supersede feed deliveries.
-            var retainedLines = await accountQuery.GetBankStatementLinesAsync(account.AccountId, null, null, ct).ConfigureAwait(false);
+            // A plain booking-date filter would lose corrections outside the window and the start of
+            // complete statements that supersede feed deliveries. This read keeps both.
+            var retainedLines = (await accountQuery.GetBankStatementEvidenceAsync(account.AccountId,
+                new BankStatementEvidenceScope.Booked(firstDate, lastDate), ct).ConfigureAwait(false)).Lines;
             if (retainedLines.Any(line => line.AccountId != account.AccountId))
                 return null;
 

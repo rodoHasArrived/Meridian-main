@@ -19,6 +19,9 @@ README = "src/Example/README.md"
 COVERAGE = "docs/status/coverage-report.md"
 HASHES = "docs/source/generated/source-hashes"
 MARKER = "<!-- auto-sync:coverage -->"
+REFERENCE = "docs/reference/api-reference.md"
+BLOCK_BEGIN = "<!-- BEGIN GENERATED HTTP DECLARATION REFERENCE -->"
+BLOCK_END = "<!-- END GENERATED HTTP DECLARATION REFERENCE -->"
 
 
 class GeneratedMergeRecoveryTests(unittest.TestCase):
@@ -270,6 +273,67 @@ class GeneratedMergeRecoveryTests(unittest.TestCase):
         result = self.run_recovery("--apply")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(before, self.snapshot())
+
+    def reference_conflict(self, ancestor: str, head: str, incoming: str) -> None:
+        self.write(REFERENCE, ancestor)
+        self.commit("reference ancestor")
+        self.git("switch", "-c", "feature")
+        self.write(REFERENCE, head)
+        self.commit("reference feature")
+        self.git("switch", "main")
+        self.write(REFERENCE, incoming)
+        self.commit("reference main")
+        self.merge()
+
+    @staticmethod
+    def reference(block: str, before: str = "ledger guidance\n", after: str = "closing guidance\n") -> str:
+        return f"{before}{'unchanged' + chr(10)}{BLOCK_BEGIN}\n{block}{BLOCK_END}\n{'unchanged' + chr(10)}{after}"
+
+    def test_generated_block_conflict_keeps_prose_from_both_branches(self) -> None:
+        self.reference_conflict(
+            self.reference("| /api/old |\n"),
+            self.reference("| /api/old |\n| /api/feature |\n", before="feature ledger guidance\n"),
+            self.reference("| /api/old |\n| /api/main |\n", after="main closing guidance\n"),
+        )
+        before = self.snapshot()
+        self.assertEqual(self.run_recovery().returncode, 0)
+        self.assertEqual(before, self.snapshot())
+        result = self.run_recovery("--apply")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        # The incoming block is only a seed; regeneration adds the branch's own route afterwards.
+        self.assertEqual((self.repo / REFERENCE).read_text(), self.reference(
+            "| /api/old |\n| /api/main |\n", "feature ledger guidance\n", "main closing guidance\n"))
+        self.assertFalse(self.git("ls-files", "--unmerged").stdout)
+
+    def test_prose_conflict_beside_a_generated_block_is_left_for_review(self) -> None:
+        self.reference_conflict(
+            self.reference("| /api/old |\n"),
+            self.reference("| /api/feature |\n", before="feature wording\n"),
+            self.reference("| /api/main |\n", before="main wording\n"),
+        )
+        before = self.snapshot()
+        result = self.run_recovery("--apply")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("Handwritten text has conflicts", result.stdout)
+        self.assertEqual(before, self.snapshot())
+
+    def test_missing_or_reversed_block_markers_are_left_for_review(self) -> None:
+        reversed_markers = f"ledger guidance\nunchanged\n{BLOCK_END}\n| /api/x |\n{BLOCK_BEGIN}\nclosing guidance\n"
+        for malformed in ("prose only\n", reversed_markers):
+            with self.subTest(content=malformed), tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
+                original, self.repo = self.repo, Path(temporary)
+                try:
+                    self.git("init", "--initial-branch=main")
+                    self.git("config", "user.name", "Merge recovery test")
+                    self.git("config", "user.email", "merge-test@example.invalid")
+                    self.git("config", "commit.gpgsign", "false")
+                    self.reference_conflict(self.reference("| /api/old |\n"), malformed,
+                                            self.reference("| /api/main |\n"))
+                    before = self.snapshot()
+                    self.assertEqual(self.run_recovery("--apply").returncode, 1)
+                    self.assertEqual(before, self.snapshot())
+                finally:
+                    self.repo = original
 
     def coverage_conflict(self, ancestor: str, head: str, incoming: str) -> None:
         self.write(COVERAGE, ancestor)

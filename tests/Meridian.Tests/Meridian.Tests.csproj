@@ -78,6 +78,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\Shared\Configuration\*.cs" Link="Shared\Configuration\%(Filename)%(Extension)" />
     <Compile Include="..\Shared\CorporateActions\*.cs" Link="Shared\CorporateActions\%(Filename)%(Extension)" />
     <Compile Include="..\Shared\SyntheticFinance\*.cs" Link="Shared\SyntheticFinance\%(Filename)%(Extension)" />
     <!-- These desktop adapters are plain .NET projections; exercise their shared-state contract on every test host. -->

@@ -87,7 +87,13 @@ public sealed class InMemoryFundAccountServiceContractTests : FundAccountService
     public Task GetBankStatementLinesAsync_FromToRange_FiltersByTransactionDate() => GetBankStatementLinesAsync_FromToRange_FiltersByTransactionDate_Core();
 
     [Fact]
+    public Task GetBankStatementLinesForStatementDateAsync_SelectsByHeaderAndKeepsEveryRevision() => GetBankStatementLinesForStatementDateAsync_SelectsByHeaderAndKeepsEveryRevision_Core();
+
+    [Fact]
     public Task ReconcileAccountAsync_SnapshotAndPositions_ProducesMatchedRun() => ReconcileAccountAsync_SnapshotAndPositions_ProducesMatchedRun_Core();
+
+    [Fact]
+    public Task ReconcileAccountAsync_NewerReadTheBankDatedEarlier_IsComparedWithTheReadDaysStatement() => ReconcileAccountAsync_NewerReadTheBankDatedEarlier_IsComparedWithTheReadDaysStatement_Core();
 
     [Fact]
     public Task ReconcileAccountAsync_SameDayBalances_UsesSourceSequence() => ReconcileAccountAsync_SameDayBalances_UsesSourceSequence_Core();

@@ -414,6 +414,7 @@ class SchemaControlCliTests(unittest.TestCase):
     def test_local_dispatches_snapshot_options_and_preserves_exit_status(self) -> None:
         with (
             patch("tools.schema_control.cli._load_json", return_value={}),
+            patch("tools.schema_control.cli.load_waivers", return_value={}),
             patch("tools.schema_control.disposable.run_disposable", return_value=130) as run,
         ):
             result = main([

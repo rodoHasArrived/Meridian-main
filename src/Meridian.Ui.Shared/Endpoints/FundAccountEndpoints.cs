@@ -7,6 +7,7 @@ using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Services;
 using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
+using Meridian.Storage.FundAccounts;
 using Meridian.Ui.Shared.Services;
 using Meridian.Contracts.Reconciliation;
 using Microsoft.AspNetCore.Builder;
@@ -33,6 +34,7 @@ public static partial class FundAccountEndpoints
         // brokerage mutations stay in the group and keep the management-only gate.
         group.AddEndpointFilter(RequireFundAccountAccess);
         MapTreasuryEvidence(group, jsonOptions);
+        MapExternalLiabilities(app, jsonOptions);
 
         // ── Account CRUD ─────────────────────────────────────────────────────
 
@@ -700,6 +702,8 @@ public static partial class FundAccountEndpoints
             if (string.Equals(source, BankBalanceEvidence.ValidatedPlaidSource, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(source, BankBalanceEvidence.ValidatedPlaidTestSource, StringComparison.OrdinalIgnoreCase))
                 return Results.Problem("This balance source is reserved for validated provider ingestion.", statusCode: StatusCodes.Status400BadRequest);
+            // Only provider ingestion can say when an institution updated a balance or when it was read.
+            request = request with { ProviderBalanceAt = null, FetchedAt = null };
 
             try
             {
@@ -940,8 +944,9 @@ public static partial class FundAccountEndpoints
                 var history = await query.GetBalanceTimelineAsync(accountId, null, reviewDate, ct).ConfigureAwait(false);
                 snapshot = BankBalanceEvidence.LatestEligibleSnapshot(history, reviewDate);
             }
-            var lines = await query.GetBankStatementLinesAsync(accountId, null, null, ct).ConfigureAwait(false);
-            return Results.Json(BankBalanceEvidence.Build(account, snapshot, lines, reviewDate), jsonOptions);
+            var evidence = await query.GetBankStatementEvidenceAsync(accountId,
+                new BankStatementEvidenceScope.Review(snapshot?.AsOfDate, reviewDate, account.BaseCurrency), ct).ConfigureAwait(false);
+            return Results.Json(BankBalanceEvidence.Build(account, snapshot, evidence.Lines, reviewDate), jsonOptions);
         })
         .WithName("GetFundAccountBankBalanceReview").RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageDirectLending)
         .Produces<BankBalanceReviewDto>(StatusCodes.Status200OK)

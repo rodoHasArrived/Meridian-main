@@ -127,6 +127,12 @@ module FillPricing =
         let cost = price * (basisPoints / 10_000m<bps>)
         if isBuy then price + cost else price - cost
 
+    /// The slippage in basis points a market order is charged: the stated figure scaled up by the
+    /// bar's range over its price. A zero multiplier charges exactly the stated figure.
+    let SlippageRate (price: decimal, basisPoints: decimal, high: decimal, low: decimal, volatilityMultiplier: decimal) =
+        if volatilityMultiplier = 0m || basisPoints = 0m then basisPoints
+        else basisPoints * (1m + (high - low) / price * volatilityMultiplier)
+
     /// Pass zero volatility multiplier for fixed slippage. The model charges
     /// slippage on market orders only, before any impact or tick adjustment.
     let ApplySlippage (isBuy, price, basisPoints, high, low, volatilityMultiplier) =
@@ -135,9 +141,7 @@ module FillPricing =
              (volatilityMultiplier > 0m && high < low) then FillPriceDecision.Rejected PricingIssue.InvalidSlippage
         else
             try
-                let rate =
-                    if volatilityMultiplier = 0m || basisPoints = 0m then basisPoints
-                    else basisPoints * (1m + (high - low) / price * volatilityMultiplier)
+                let rate = SlippageRate(price, basisPoints, high, low, volatilityMultiplier)
                 let adjusted =
                     slip isBuy (LanguagePrimitives.DecimalWithMeasure<quote> price)
                         (LanguagePrimitives.DecimalWithMeasure<bps> rate) |> decimal

@@ -572,7 +572,7 @@ internal static class DirectLendingServiceSupport
                     var held = excess - toPrincipal;
                     var rate = terms.PrepaymentPenaltyRate ?? 0m;
                     var penalty = rate > 0m && toPrincipal > 0m
-                        ? Math.Round(toPrincipal * rate, 2, MidpointRounding.AwayFromZero)
+                        ? Meridian.Contracts.Ledger.LedgerCurrencyRounding.RoundCurrency(toPrincipal * rate, terms.BaseCurrency.ToString())
                         : 0m;
                     return Routed(held, toPrincipal, 0m, penalty, held > 0m ? ExcessPaymentRuleNotes.ExceedsOutstandingPrincipal : null);
                 }
