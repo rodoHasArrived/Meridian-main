@@ -8,6 +8,7 @@ import { GateRail, SeverityBadge } from "@/components/operations";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { Link, useSearchParams } from "react-router-dom";
@@ -809,10 +810,8 @@ function AuthoredInputsEditor({ hosted }: { hosted: HostedDesigner }) {
     <fieldset disabled={hosted.busy !== null} className="grid gap-3 rounded-md border border-border/70 p-3 sm:grid-cols-2"
       data-testid="strategy-designer-authored-inputs">
       <legend className="px-1 text-sm font-medium text-foreground">Cost assumptions and risk limits</legend>
-      <label className="flex items-center gap-2 text-sm sm:col-span-2">
-        <input type="checkbox" checked={cost !== null} onChange={event => hosted.setAuthoredCosts(event.target.checked)} />
-        Author cost assumptions in this design
-      </label>
+      <Checkbox className="sm:col-span-2" label="Author cost assumptions in this design" checked={cost !== null}
+        onCheckedChange={checked => hosted.setAuthoredCosts(checked)} />
       {cost ? (
         <>
           <label className="grid gap-1 text-sm">

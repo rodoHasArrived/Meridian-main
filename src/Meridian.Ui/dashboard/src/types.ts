@@ -114,6 +114,7 @@ export * from "./types/corporate-action-calendar.types";
 export * from "./types/option-visualization.types";
 export type * from "./types/strategy-builder-fundamentals.types";
 export type * from "./types/strategy-builder.types";
+export type * from "./types/strategy-builder-provider-sensitivity.types";
 export type * from "./types/strategy-builder-semantics.types";
 export type * from "./types/strategy-builder-research-surfaces.types";
 export type * from "./types/strategy-builder-placebo.types";
