@@ -23494,6 +23494,30 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageValueBridgeDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageValueBridgeEntryDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageValueBridgeLineDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageValueBridgeLineKind"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.BuildLedgerDraft"
     },
     {
@@ -68501,6 +68525,30 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.BrokeragePortfolioPerformanceDto",
       "target": "contract:Meridian.Contracts.Workstation.PerformanceReturnFigureDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BrokerageValueBridgeDto",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageActivityCoverageReportDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BrokerageValueBridgeDto",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageValueBridgeLineDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BrokerageValueBridgeLineDto",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageValueBridgeEntryDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BrokerageValueBridgeLineDto",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageValueBridgeLineKind"
     },
     {
       "kind": "contract-reference",
@@ -115524,6 +115572,30 @@
       "id": "contract:Meridian.Contracts.Workstation.BrokeragePortfolioPerformancePointDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.BrokeragePortfolioPerformancePointDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.BrokerageValueBridgeDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BrokerageValueBridgeDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.BrokerageValueBridgeEntryDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BrokerageValueBridgeEntryDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.BrokerageValueBridgeLineDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BrokerageValueBridgeLineDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Workstation.BrokerageValueBridgeLineKind",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BrokerageValueBridgeLineKind"
     },
     {
       "classification": "record",
