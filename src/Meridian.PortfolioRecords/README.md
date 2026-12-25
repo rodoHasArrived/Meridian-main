@@ -122,7 +122,8 @@ Statement ingestion validates every line's account and batch identity before wri
 lines must also match the batch's as-of date. Invalid line collections cannot partially persist a
 batch. PostgreSQL account creation is insert-only so concurrent requests cannot overwrite an
 existing account, and account mutations require an existing account. Balance snapshots retain
-the owning account's fund identity.
+the owning account's fund identity. A bank balance is filed under the UTC date it was read;
+`ProviderBalanceAt` keeps the bank's own time for display and never decides which balance is latest.
 
 Cash continuity compares independent run and brokerage snapshots in the same currency. If only
 foreign-currency sync evidence exists, the check remains `Unverified`. Readiness includes

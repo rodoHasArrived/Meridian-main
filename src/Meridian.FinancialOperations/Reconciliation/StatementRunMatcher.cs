@@ -36,7 +36,7 @@ internal static class StatementRunMatcher
 
         // Earlier revisions upper-cased every code, so GBp matched as GBP. Their retained runs replay
         // that way; a new run keeps the unit each source stated.
-        if (revision == StatementMatcherRevision.Current && StatesMinorUnit(rows, populations))
+        if (revision >= StatementMatcherRevision.V8 && StatesMinorUnit(rows, populations))
         {
             rows = rows.Select(static row => row with { Currency = UnitLabel(row.Currency) }).ToArray();
             populations = populations with
@@ -98,7 +98,19 @@ internal static class StatementRunMatcher
                 ? NormalizeInternalTransaction(transaction, fxRateProvider, normalizedBase) : transaction)
             .ToArray();
 
-        var engineResult = new StatementMatchingEngine().Run(new StatementMatchingRequest(
+        // Revisions before v7 measured every window in calendar days and had no candidate-window or
+        // absorbed-difference settings; replaying them keeps those rules. Statement runs use the
+        // weekends-only calendar so a later holiday-file edit cannot change a retained run's replay.
+        var earlierRevision = revision < StatementMatcherRevision.V7;
+        if (earlierRevision)
+            toleranceProfile = toleranceProfile with
+            {
+                CandidateDateWindowDays = StatementToleranceProfile.DefaultCandidateDateWindowDays,
+                AbsorbedVarianceCap = null
+            };
+        // Bank feed corroboration measures its window on the same calendar as the ledger match it confirms.
+        IAccountingCalendar? calendar = earlierRevision ? null : BusinessDayAccountingCalendar.Default;
+        var engineResult = new StatementMatchingEngine(calendar, calendarDayWindows: earlierRevision).Run(new StatementMatchingRequest(
             statementPositions,
             statementCash,
             statementTransactions,
@@ -114,7 +126,7 @@ internal static class StatementRunMatcher
 
         if (populations.BankActivity is { } bank)
             engineResult = BankActivityEvidenceMatcher.Apply(import, statementTransactions, rowByEvidence,
-                populations.LedgerTransactions, bank, toleranceProfile, engineResult);
+                populations.LedgerTransactions, bank, toleranceProfile, engineResult, calendar);
 
         var breaks = new List<StatementRunBreak>();
         var matchGroups = new List<StatementRunMatchGroupRecord>();
@@ -199,6 +211,21 @@ internal static class StatementRunMatcher
             }
         }
 
+        // Every within-tolerance match was small enough on its own; their total may not be. The limit is
+        // in the base currency, so it can judge only the differences stated in that currency. A bank run
+        // compares in the account's currency instead, so its total is restated in the ledger book's base
+        // currency, and only at a rate whose date is known.
+        var limitCurrency = populations.BankActivity is null ? normalizedBase
+            : string.IsNullOrWhiteSpace(populations.BookBaseCurrency) ? null
+            : populations.BookBaseCurrency.Trim().ToUpperInvariant();
+        var absorbed = StatementToleranceAbsorption.Summarize(matchGroups, groupAllocations);
+        IReadOnlyList<string> conversions = [];
+        if (populations.BankActivity is not null && limitCurrency is not null)
+            (absorbed, conversions) = StatementToleranceAbsorption.RestateIn(absorbed, limitCurrency, statementPeriodEnd, fxRateProvider);
+        if (StatementToleranceAbsorption.BreakCodeFor(absorbed, toleranceProfile.AbsorbedVarianceCap, limitCurrency) is { } absorbedBreakCode)
+            breaks.Add(BuildAbsorbedVarianceBreak(import.ImportId, absorbedBreakCode, matchGroups, absorbed, conversions,
+                toleranceProfile.AbsorbedVarianceCap!.Value, limitCurrency, createdAtUtc, matchEvidence, ref breakOrdinal));
+
         return new StatementRunMatchResult(breaks, matchCount, matchGroups, groupAllocations);
     }
 
@@ -216,6 +243,64 @@ internal static class StatementRunMatcher
         => !ProviderCurrencyCodes.FoldsToMajorUnit(currency) ? currency
             : ProviderCurrencyCodes.TryNormalize(currency, out var code, out _) ? code
             : $"MINOR-UNIT:{currency!.Trim().ToUpperInvariant()}";
+
+    /// <summary>
+    /// One review break for a run whose total accepted inside tolerance exceeds the profile's limit, or
+    /// cannot be checked against it. Its amount is the part stated in the limit's currency. It
+    /// cites every absorbed match on both sides and changes none of them: the matches stay matched, and
+    /// nothing posts.
+    /// </summary>
+    private static StatementRunBreak BuildAbsorbedVarianceBreak(
+        string importId,
+        string breakCode,
+        IReadOnlyList<StatementRunMatchGroupRecord> matchGroups,
+        StatementToleranceAbsorptionSummary absorbed,
+        IReadOnlyList<string> conversions,
+        decimal cap,
+        string? currency,
+        DateTimeOffset createdAtUtc,
+        StatementMatchEvidenceBuilder matchEvidence,
+        ref int breakOrdinal)
+    {
+        var absorbing = matchGroups
+            .Where(group => group.MatchTier == nameof(StatementMatchTier.Tolerance)
+                && (StatementToleranceAbsorption.MonetaryVariance(group) ?? 0m) != 0m)
+            .ToArray();
+        var statementReferences = absorbing.SelectMany(static group => group.StatementEvidenceReferences)
+            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        var internalReferences = absorbing.SelectMany(static group => group.InternalEvidenceReferences)
+            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        var sourceReference = $"{importId}:{StatementToleranceAbsorption.AggregateCategory}";
+        var comparable = currency is null ? 0m : absorbed.In(currency).Total;
+        var result = new StatementMatchResult(
+            StatementMatchKind.Transaction,
+            StatementMatchTier.Candidate,
+            0m,
+            [StatementToleranceAbsorption.AggregateRuleId],
+            null,
+            null,
+            new StatementMatchVariance(Amount: comparable),
+            new StatementMatchTolerance(Amount: cap),
+            StatementToleranceAbsorption.Describe(absorbed, cap, currency, conversions))
+        {
+            BreakCode = breakCode,
+            BrokerEvidenceReferences = statementReferences,
+            InternalEvidenceReferences = internalReferences
+        };
+        var record = new ReconciliationBreakRecord(
+            BreakId: BuildBreakId(importId, breakOrdinal++, sourceReference, breakCode),
+            RunId: importId,
+            ImportId: importId,
+            SourceReference: sourceReference,
+            BreakCode: breakCode,
+            Category: StatementToleranceAbsorption.AggregateCategory,
+            Delta: comparable,
+            Tolerance: cap,
+            ToleranceBreached: true,
+            CreatedAtUtc: createdAtUtc,
+            Status: "Open");
+        return new StatementRunBreak(record, result, null, matchEvidence.Build(result));
+    }
 
     /// <summary>
     /// Retains one matched engine result as a durable group record. Member references are sorted so

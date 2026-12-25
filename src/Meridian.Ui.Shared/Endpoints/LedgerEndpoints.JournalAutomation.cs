@@ -579,20 +579,7 @@ public static partial class LedgerEndpoints
                 return EndpointHelpers.Forbidden();
             }
 
-            // Composed per request from the same provider registry the valuation run prices from.
-            // Without a price source there is nothing to compare posted marks against, so the
-            // route reports itself unavailable instead of calling every mark "unavailable".
-            var corrections = context.RequestServices.GetService<ValuationMarkCorrectionService>();
-            if (corrections is null
-                && context.RequestServices.GetService<ProviderRegistry>() is { } providerRegistry
-                && context.RequestServices.GetService<IManualJournalEntryDraftStore>() is { } draftStore)
-            {
-                corrections = new ValuationMarkCorrectionService(
-                    draftStore,
-                    new RegisteredHistoricalCloseMarkPriceSource(providerRegistry),
-                    context.RequestServices.GetService<TimeProvider>());
-            }
-
+            var corrections = ResolveValuationMarkCorrectionService(context);
             if (corrections is null)
             {
                 return ServiceUnavailable("Valuation mark correction checks require the historical provider registry and the manual journal draft store.");

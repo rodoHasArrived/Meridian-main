@@ -271,7 +271,9 @@ public sealed class InMemoryFundAccountService : IFundAccountService, IAccountMa
             DateTimeOffset.UtcNow,
             request.ExternalReference,
             request.UnrealizedPnl,
-            request.RealizedPnl);
+            request.RealizedPnl,
+            request.ProviderBalanceAt,
+            request.FetchedAt);
 
         (long Version, string Json)? snapshot = null;
         lock (_gate)
@@ -302,6 +304,7 @@ public sealed class InMemoryFundAccountService : IFundAccountService, IAccountMa
                 .Where(s => (fromDate == null || s.AsOfDate >= fromDate)
                          && (toDate == null || s.AsOfDate <= toDate))
                 .OrderByDescending(s => s.AsOfDate)
+                .ThenByDescending(s => s.RecordedAt)
                 .ToList();
 
             return Task.FromResult<IReadOnlyList<AccountBalanceSnapshotDto>>(results);

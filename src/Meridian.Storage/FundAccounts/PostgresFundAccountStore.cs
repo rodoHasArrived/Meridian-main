@@ -406,12 +406,12 @@ public sealed partial class PostgresFundAccountStore : IFundAccountStore, IFinan
                 (snapshot_id, account_id, fund_id, as_of_date, currency,
                  cash_balance, securities_market_value, accrued_interest,
                  pending_settlement, source, recorded_at, external_reference,
-                 unrealized_pnl, realized_pnl)
+                 unrealized_pnl, realized_pnl, provider_balance_at, fetched_at)
             VALUES
                 (@snapshot_id, @account_id, @fund_id, @as_of_date, @currency,
                  @cash_balance, @securities_market_value, @accrued_interest,
                  @pending_settlement, @source, @recorded_at, @external_reference,
-                 @unrealized_pnl, @realized_pnl)
+                 @unrealized_pnl, @realized_pnl, @provider_balance_at, @fetched_at)
             ON CONFLICT (snapshot_id) DO NOTHING
             """;
         cmd.Parameters.AddWithValue("snapshot_id", snapshot.SnapshotId);
@@ -428,6 +428,8 @@ public sealed partial class PostgresFundAccountStore : IFundAccountStore, IFinan
         cmd.Parameters.AddWithValue("external_reference", (object?)snapshot.ExternalReference ?? DBNull.Value);
         cmd.Parameters.AddWithValue("unrealized_pnl", snapshot.UnrealizedPnl.HasValue ? (object)snapshot.UnrealizedPnl.Value : DBNull.Value);
         cmd.Parameters.AddWithValue("realized_pnl", snapshot.RealizedPnl.HasValue ? (object)snapshot.RealizedPnl.Value : DBNull.Value);
+        cmd.Parameters.AddWithValue("provider_balance_at", snapshot.ProviderBalanceAt is { } balanceAt ? (object)balanceAt.ToUniversalTime() : DBNull.Value);
+        cmd.Parameters.AddWithValue("fetched_at", snapshot.FetchedAt is { } fetchedAt ? (object)fetchedAt.ToUniversalTime() : DBNull.Value);
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
@@ -449,7 +451,7 @@ public sealed partial class PostgresFundAccountStore : IFundAccountStore, IFinan
             SELECT snapshot_id, account_id, fund_id, as_of_date, currency,
                    cash_balance, securities_market_value, accrued_interest,
                    pending_settlement, source, recorded_at, external_reference,
-                   unrealized_pnl, realized_pnl
+                   unrealized_pnl, realized_pnl, provider_balance_at, fetched_at
             FROM {Qualified("account_balance_snapshot")}
             WHERE account_id = @account_id
             """);
@@ -490,7 +492,9 @@ public sealed partial class PostgresFundAccountStore : IFundAccountStore, IFinan
                 RecordedAt: reader.GetFieldValue<DateTimeOffset>(reader.GetOrdinal("recorded_at")),
                 ExternalReference: reader.IsDBNull(reader.GetOrdinal("external_reference")) ? null : reader.GetString(reader.GetOrdinal("external_reference")),
                 UnrealizedPnl: reader.IsDBNull(reader.GetOrdinal("unrealized_pnl")) ? null : reader.GetDecimal(reader.GetOrdinal("unrealized_pnl")),
-                RealizedPnl: reader.IsDBNull(reader.GetOrdinal("realized_pnl")) ? null : reader.GetDecimal(reader.GetOrdinal("realized_pnl"))));
+                RealizedPnl: reader.IsDBNull(reader.GetOrdinal("realized_pnl")) ? null : reader.GetDecimal(reader.GetOrdinal("realized_pnl")),
+                ProviderBalanceAt: reader.IsDBNull(reader.GetOrdinal("provider_balance_at")) ? null : reader.GetFieldValue<DateTimeOffset>(reader.GetOrdinal("provider_balance_at")),
+                FetchedAt: reader.IsDBNull(reader.GetOrdinal("fetched_at")) ? null : reader.GetFieldValue<DateTimeOffset>(reader.GetOrdinal("fetched_at"))));
         }
         return results;
     }

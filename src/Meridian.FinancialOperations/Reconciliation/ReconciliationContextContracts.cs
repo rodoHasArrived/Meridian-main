@@ -75,6 +75,9 @@ public sealed record StatementRunWorkflowResult(
     public Guid? BankStatementReceiptId => BankReview?.ReceiptId;
     public bool? BankActivityCurrent => BankReview?.Current;
     public int? AutoMatchedStatementCount { get; init; }
+
+    /// <summary>What the run accepted inside tolerance (reconciliation-008); null when no match evidence is retained.</summary>
+    public StatementToleranceAbsorptionSummary? ToleranceAbsorbed { get; init; }
     public IReadOnlyDictionary<string, RetainedStatementMatchEvidence>? CaseMatchEvidence { get; init; }
 
     /// <summary>The run stopped before its comparison was finished, so having no breaks proves nothing.</summary>

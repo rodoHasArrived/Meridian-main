@@ -7,7 +7,7 @@ import { PortfolioScenarioPanel } from "@/screens/portfolio-scenario";
 import { OrderLossStudyLink } from "@/screens/trading-screen.loss-study-link";
 import type { HoldingsScenario, HoldingsScenarioHolding, HoldingsScenarioMeasure } from "@/types/holdings-scenario";
 
-vi.mock("@/lib/api/holdings-scenario.api", () => ({ evaluateHoldingsScenario: vi.fn(), listHoldingsScenarioRecords: vi.fn() }));
+vi.mock("@/lib/api/holdings-scenario.api", () => ({ evaluateHoldingsScenario: vi.fn(), listHoldingsScenarioRecords: vi.fn(), keepHoldingsScenario: vi.fn(), readHoldingsScenarioRecord: vi.fn(), compareHoldingsScenarioSince: vi.fn(), deleteHoldingsScenarioRecord: vi.fn() }));
 const api = vi.mocked(evaluateHoldingsScenario);
 
 const PUT = "SPX270618P05000000";

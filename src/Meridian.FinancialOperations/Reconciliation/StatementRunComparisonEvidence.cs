@@ -19,11 +19,19 @@ internal enum StatementMatcherRevision
     V4 = 4,
     /// <summary>Sent every unconverted position to review, even when the book stated no value to compare.</summary>
     V5 = 5,
-    /// <summary>Sends an unconverted position to review only when the book states a value to compare. Upper-cased GBp to GBP.</summary>
+    /// <summary>
+    /// Sends an unconverted position to review only when the book states a value to compare. Measured settlement
+    /// and candidate windows in calendar days and set no limit on the total accepted inside tolerance.
+    /// </summary>
     V6 = 6,
-    /// <summary>Keeps the minor unit a source states. A run that states none is read exactly as V6 read it.</summary>
+    /// <summary>
+    /// Measures those windows in business days, and applies the profile's candidate window and its limit on
+    /// differences accepted inside tolerance. Upper-cased GBp to GBP, as every earlier revision did.
+    /// </summary>
     V7 = 7,
-    Current = V7
+    /// <summary>Keeps the minor unit a source states. A run that states none is read exactly as V7 read it.</summary>
+    V8 = 8,
+    Current = V8
 }
 
 /// <summary>Retains the executed policy and population availability, never the later current policy.</summary>
@@ -35,23 +43,28 @@ internal static class StatementRunComparisonEvidence
         bool legacy = false, bool? bankFeed = null,
         StatementMatcherRevision matcher = StatementMatcherRevision.Current, bool minorCurrency = false)
     {
-        // V7 differs from V6 only for a run that states a minor unit. Every other run keeps the V6
+        // V8 differs from V7 only for a run that states a minor unit. Every other run keeps the V7
         // fingerprint, so clearing still carries over from the runs already retained.
-        var rules = matcher == StatementMatcherRevision.V7 && !minorCurrency ? StatementMatcherRevision.V6 : matcher;
+        var rules = matcher == StatementMatcherRevision.V8 && !minorCurrency ? StatementMatcherRevision.V7 : matcher;
         var revision = legacy ? PreviousMatcherRevision
             : string.Create(CultureInfo.InvariantCulture, $"statement-run-matcher-v{(int)rules}");
         if (bankFeed.HasValue)
             revision += bankFeed.Value ? "+booked-bank-v1" : "+statement-bank-v1";
+        // Earlier revisions fingerprinted the profile before it carried a candidate window or a limit on
+        // absorbed differences. Their fingerprints keep that shape so retained runs still verify.
+        object policy = !legacy && matcher >= StatementMatcherRevision.V7
+            ? tolerance
+            : new { tolerance.ProfileId, tolerance.Version, tolerance.CashRules, tolerance.PositionRules, tolerance.TransactionRules };
         return mapping is null
-            ? Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(new { MatcherRevision = revision, Tolerance = tolerance }))
+            ? Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(new { MatcherRevision = revision, Tolerance = policy }))
             : Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(new
-            { MatcherRevision = revision, Tolerance = tolerance, ExecutedMappingFingerprint = mapping }));
+            { MatcherRevision = revision, Tolerance = policy, ExecutedMappingFingerprint = mapping }));
     }
 
     /// <summary>
     /// The rules an artifact was retained under, found by its fingerprint among every named revision.
     /// Anything unrecognised is verified as the oldest one, v4. A run that states no minor unit has the
-    /// same fingerprint and result under v6 and v7, and is named v6.
+    /// same fingerprint and result under v7 and v8, and is named v7.
     /// </summary>
     internal static StatementMatcherRevision EarlierRevisionOf(StatementRunMatchArtifact retained,
         StatementToleranceProfile tolerance, InternalReconciliationPopulations populations)
