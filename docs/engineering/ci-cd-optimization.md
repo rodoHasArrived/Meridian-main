@@ -451,6 +451,62 @@ that includes distinct subjects, refs and commits. This is not a durable FIFO qu
 who need every request executed must wait for completion before submitting the next.
 Production certification and release serialization retain their existing policies.
 
+### Duplicate type-check, integration split and browser batches — December 24, 2026 (cicd-optimization-008, -023, -024, -025)
+
+Hosted jobs ran against a ceiling of 20 at once for most of December 24. In fully green pull
+request runs since December 22 (n=289), each lane waited a median of seven to eight minutes for a
+runner. While that holds, runner time saved anywhere shortens every queue.
+
+**Duplicate type-check (-023).** `ensure-workstation-assets.py` prepares the bundle that .NET
+embeds. It ran the dashboard's full `npm run build`, whose governance scan and `tsc` took 46 to 81
+of its 51 to 91 seconds in six hosted runs; Vite took about two. It now runs `build:bundle`, which
+is the same preparation and the same `vite build` without those two checks. Both builds produced
+224 byte-identical files. The checks themselves stay in `npm run build`, which `verify-browser`
+runs for every change and `quality-gate` requires, beside the strict typecheck. A contract test
+holds the two scripts together. Demo Smoke, the nightly coverage run and Targeted Test use the
+same script. Installers and publishing call `npm run build` and are unchanged.
+
+**Integration split reverted (-024).** The December 24 experiment gave `Meridian.Tests.Storage` its
+own process, to be reverted unless hosted runs were at least 20 s faster with no process slower than
+the old remainder. From `integration-gate` logs of successful runs, December 23 to 24:
+
+| Median seconds | Before (69 runs) | With the split (70 runs) |
+| --- | --- | --- |
+| Test step | 517 | 567 |
+| remainder | 516 | 515 |
+| tax-lot-journal | 404 | 533 |
+| storage | — | 515 |
+
+The step was slower at every decile, and 6.5% slower relative to the same runs' .NET lane. The
+runner has four vCPUs; a fourth process slowed the others and the remainder gained nothing. The
+suite again runs as `tax-lot-journal` and `remainder`, whose filters are exact complements. Do not
+add processes here again without first cutting per-process start-up.
+
+**Overlapping browser batches (-025), measured but not adopted.** The dashboard's test files run in
+batches of eight, one Vitest process at a time with two workers. `DASHBOARD_VITEST_PARALLEL_BATCHES`
+lets that many batches run at once; the default is 1 everywhere, including hosted CI. On a four-vCPU
+container, one sixteenth of the roster (645 tests) left about 40% of the CPU idle at the default.
+
+| Setting | Wall seconds | CPU busy |
+| --- | --- | --- |
+| Default | 46.5, 50.6, 47.1 | 61% |
+| Four workers in one batch | 40.2, 39.3 | 78% |
+| Two batches at once | 30.2, 32.5 | 91% |
+
+Every figure is one run over the same files with the same 645 tests passing. The last row ran them
+as two concurrent shards. **Next step for the owner:** dispatch **CI Concurrency Benchmark** with
+`subject=vitest-overlap`. If it meets the [promotion criteria](#benchmark-promotion-criteria), set
+the variable to `2` on the browser lane in a separate reviewed change.
+
+**Missing lane results (-008).** `quality-gate` read an empty docs or workflow result as the shared
+job's result, so a renamed step id could have passed unnoticed. An empty result is now `missing` and
+fails. No hosted false pass was found.
+
+**Expected effect (estimate).** About 65 s less in each .NET lane and Demo Smoke run, and 30 to 50 s
+less in each integration job. **Measure** 30 successful runs of each: the lane's "Prepare
+workstation assets" step (target under 15 s) and the integration test step (target the earlier
+517 s or less). **Rollback:** each change is its own commit.
+
 ### Complete pull request secret scans on a blobless checkout — December 24, 2026 (cicd-optimization-017, -019, -020)
 
 **Defect (-020).** `Secret Scan` could pass without reading the commits it reported on. For a pull
@@ -1254,8 +1310,9 @@ test durations and hang/OOM evidence. Evaluate with `--paired-benchmark`; adopti
 at least 15% median paired improvement and no coverage or reliability regression. Promotion
 is a separate reviewed change, never an automatic reaction to timing noise.
 
-Dispatch **CI Concurrency Benchmark** at a fixed commit with `subject=dotnet`, `browser`, or
-`both`. Five pairs alternate execution order on the same hosted runner within each pair.
+Dispatch **CI Concurrency Benchmark** at a fixed commit with `subject=dotnet`, `browser`,
+`vitest-overlap` (one or two browser batches at once) or `both` (`dotnet` and `browser`). Five
+pairs alternate execution order on the same hosted runner within each pair.
 Decision artifacts include discovered-test digests, counts and test-only wall time. Failed or
 incomplete samples reject promotion. Vitest retains two workers and process recycling.
 
