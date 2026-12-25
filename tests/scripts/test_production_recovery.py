@@ -462,6 +462,36 @@ class ProductionRecoveryReceiptTests(unittest.TestCase):
         self.assertIsNotNone(receipt["restoreDurationSeconds"])
         self.assert_archive_durations(receipt)
 
+    def test_receipt_summary_is_opt_in_and_carries_no_paths_or_error_text(self):
+        result, _, _ = self.invoke("Backup", "plain.json")
+        self.assertEqual(0, result.returncode, result.stderr)
+        folder = self.source / "_recovery-receipts"
+        self.assertFalse(folder.exists(), "the default run must not change the data root")
+
+        result, receipt, _ = self.invoke("Backup", "passed.json", "-PublishReceiptSummary")
+        self.assertEqual(0, result.returncode, result.stderr)
+        result, failed, _ = self.invoke("Backup", "failed.json", "-PublishReceiptSummary", "-EncryptionKeyBase64", "invalid")
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("Base64", failed["error"])
+
+        files = sorted(folder.iterdir())
+        self.assertEqual([".json", ".json"], [path.suffix for path in files])
+        summaries = {item["status"]: item for item in (json.loads(path.read_text(encoding="utf-8")) for path in files)}
+        self.assertEqual({"passed", "failed"}, set(summaries))
+        self.assertEqual(receipt["backupCompletedAtUtc"], summaries["passed"]["backupCompletedAtUtc"])
+        self.assertEqual("unproven", summaries["passed"]["rpoStatus"])
+        for path in files:
+            text = path.read_text(encoding="utf-8")
+            for private in (str(self.root), "Base64", "Host=localhost", "error", "backupPath"):
+                self.assertNotIn(private, text)
+
+    def test_unwritable_receipt_summary_does_not_fail_a_good_backup(self):
+        (self.source / "_recovery-receipts").write_text("in the way", encoding="utf-8")
+        result, receipt, _ = self.invoke("Backup", "receipt.json", "-PublishReceiptSummary")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual("passed", receipt["status"])
+        self.assertIn("summary could not be written", result.stdout + result.stderr)
+
     def test_bad_encryption_key_still_leaves_failed_receipt(self):
         result, receipt, _ = self.invoke("Backup", "bad-key.json", "-EncryptionKeyBase64", "invalid")
         self.assertNotEqual(0, result.returncode)

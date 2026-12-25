@@ -7,7 +7,12 @@
 export const RESEARCH_BACKTEST_NOTICE =
   "This is a research backtest. It replays stored daily bars through the definition, records no run, and grants no authority to trade, paper trade, or promote the strategy.";
 
-export const DISCARD_CHANGES_PROMPT = "Discard the unsaved changes to this definition?";
+export const DISCARD_CHANGES_CONFIRMATION = {
+  title: "Discard the unsaved changes to this definition?",
+  consequence: "The editor will show the other definition. Changes you have not saved will be lost.",
+  confirmLabel: "Discard changes",
+  destructive: true
+} as const;
 
 export const CONFLICT_TITLE = "This definition changed elsewhere";
 

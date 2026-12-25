@@ -8,6 +8,7 @@ import {
   workspacePath
 } from "@/lib/workspace";
 import { WORKSPACE_NAVIGATION_FEATURES, WORKSTATION_SEARCH_FEATURES } from "@/lib/workstation-features";
+import { findTaskFeatureIds } from "@/lib/workstation-task-words";
 import { appendAccountingNavigationContextToRoute } from "@/lib/accounting-navigation";
 import { decodeViewStateEnvelope, VIEW_STATE_QUERY_KEY } from "@/lib/view-state-envelope";
 import {
@@ -868,7 +869,7 @@ function filterCommandItems(items: CommandPaletteItem[], query: string) {
     return items;
   }
 
-  return items.filter((item) => {
+  const matches = items.filter((item) => {
     if (item.recordId) {
       return true;
     }
@@ -887,6 +888,12 @@ function filterCommandItems(items: CommandPaletteItem[], query: string) {
 
     return terms.every((term) => haystack.includes(term));
   });
+
+  // A question in everyday words adds the pages that answer it after every direct match.
+  const answers = findTaskFeatureIds(query)
+    .map((featureId) => items.find((item) => item.id === `route:${featureId}`))
+    .filter((item): item is CommandPaletteItem => item !== undefined && !matches.includes(item));
+  return [...matches, ...answers];
 }
 
 function isExactActivePath(pathname: string, route: string) {

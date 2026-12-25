@@ -4,8 +4,8 @@
 **Owner:** core-team
 **Reviewed:** 2026-12-24
 
-An **investigation** keeps a question you are working on, the pages you used to answer it, and your
-own notes. Use it when an answer needs several pages, such as a provider difference that reaches
+An **investigation** keeps a question you are working on, the pages you used to answer it, figures you
+want to check again, and your own notes. Use it when an answer needs several pages, such as a provider difference that reaches
 quotes, positions and a reconciliation break, and you want to stop and come back later.
 
 You start and edit investigations in the browser workstation. When the host keeps investigations,
@@ -65,6 +65,29 @@ The line above the pages says how many need a second look. Pages that are **Not 
 **Could not check** are counted there as not checked. Only when every page was checked does it say
 that no page's record has changed.
 
+## Keep a figure
+
+On a host that keeps investigations, open an amount's passport (the search icon beside it) and choose
+**Add to investigation**. This works for trial-balance rows, posted ledger lines and retained report
+amounts, including amounts a report states for net asset value. The host reads the amount itself and
+keeps the value, currency, as-of time, scope and source address. Brokerage position amounts and figures
+without a passport cannot be kept; add the page instead.
+
+Each time you open the investigation, the host reads the source again with your permissions:
+
+| Shown | Meaning |
+| --- | --- |
+| **Changed** | "Was" and "now" show both amounts, compared exactly. |
+| **Unchanged** | The same amount in the same currency and scope. |
+| **No longer available** | Not found, or no longer visible to you. |
+| **Not checkable** | Read, but the two cannot be compared: another currency, scope or accounting basis, a restated report in which the figure could not be found, or retained evidence that no longer verifies. |
+| **Could not check** | The source could not be read now. Nothing is known. |
+
+A trial-balance row is read over every journal posted so far. A report amount follows released
+restatements you can read; the check does not mention a restatement you cannot read. A posted line
+never changes; the check says when a later journal refers to it.
+The desktop does not show kept figures.
+
 ## Moving investigations to the host
 
 If you started investigations in a browser before the host kept them, the dialog says how many are
@@ -88,6 +111,7 @@ browser's notes added after them.
 | --- | --- | --- |
 | Investigations | 12 | **Start** is unavailable; close one first. None is removed for you. |
 | Pages in one investigation | 25 | Adding says the investigation is full; remove a page first. |
+| Figures in one investigation | 10 | Adding says the investigation is full; remove a figure first. |
 | Question | 200 characters | Longer text is cut. |
 | Notes | 4,000 characters | Longer text is cut. |
 

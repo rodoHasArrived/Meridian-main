@@ -8,11 +8,15 @@ export function serializeCsv(headers: string[], rows: CsvCell[][]): string {
 }
 
 export function downloadCsv(filename: string, csv: string): boolean {
+  return downloadText(filename, csv, "text/csv;charset=utf-8");
+}
+
+export function downloadText(filename: string, text: string, type = "text/plain;charset=utf-8"): boolean {
   if (typeof document === "undefined" || typeof URL === "undefined") {
     return false;
   }
 
-  const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+  const blob = new Blob([text], { type });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;

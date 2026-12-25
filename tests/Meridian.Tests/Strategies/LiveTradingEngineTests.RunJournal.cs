@@ -2,6 +2,7 @@ using FluentAssertions;
 using Meridian.Backtesting.Sdk;
 using Meridian.Execution.Adapters;
 using Meridian.Execution.Live;
+using Meridian.Execution.Services;
 using Meridian.Ledger;
 using Meridian.Storage.Archival;
 using Meridian.Storage.Ledger;
@@ -29,6 +30,8 @@ public sealed partial class LiveTradingEngineTests
             var run = CreatePaperRun(BurstOrderLiveStrategy.CatalogId,
                 new Dictionary<string, string> { ["symbols"] = "AAPL" });
             await OpenStore().RecordRunAsync(run);
+            // Survives the restart, as a restored paper book does; without it the run could not continue.
+            var portfolio = new PaperTradingPortfolio(100_000m);
 
             await ActivateAsync(async (engine, _) => (await engine.TryLaunchAsync(run)).Launched.Should().BeTrue(), price: 40m);
             (await journals.LoadAsync(run.RunId))!.Journal.Should().HaveCount(1 + ordersPerActivation,
@@ -57,9 +60,10 @@ public sealed partial class LiveTradingEngineTests
                 var hub = new LiveMarketEventHub();
                 var cache = new LiveMarketDataCache();
                 var orders = new RecordingOrderManager(price);
-                await using var engine = CreateEngine(store, hub, cache, orders, catalog, ledgerJournals: journals);
+                await using var engine = CreateEngine(store, hub, cache, orders, catalog, portfolio: portfolio, ledgerJournals: journals);
                 await start(engine, store);
                 await PublishTradesUntilAsync(hub, cache, "AAPL", price, () => orders.Requests.Count == ordersPerActivation);
+                ApplyFills(portfolio, orders, price);
                 if (stop)
                     (await engine.StopRunAsync(run.RunId)).Should().BeTrue();
             }

@@ -538,6 +538,7 @@ export interface StrategyBuilderBacktestResponse {
   dataSources?: StrategyBuilderDataSource[] | null;
   /** The sealed research working set the run read; null when it read the data root as is. */
   workingSet?: ResearchWorkingSetEvidence | null;
+  windowUse?: import("./strategy-builder-history.types").StrategyBuilderWindowUse | null;
 }
 
 /** The sealed research working set a run read, verified immediately before replay. */
@@ -734,6 +735,7 @@ export interface StrategyBuilderSweepResponse {
   stability?: StrategyBuilderParameterStability | null;
   /** Null when the study did not run, or from a server that does not measure it. */
   overfitting?: StrategyBuilderOverfittingEvidence | null;
+  windowUse?: import("./strategy-builder-history.types").StrategyBuilderWindowUse | null;
 }
 
 export interface StrategyBuilderWalkForwardRequest {

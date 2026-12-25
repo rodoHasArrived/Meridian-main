@@ -73,8 +73,6 @@
     "bareMoneyFormatter:src/screens/strategy-builder-discovery.tsx:portfolioColumns:e570d7e3446b57c6",
     "localDisplayFormatter:src/components/accounting/AgingTable.tsx:AgingTable:93430f85641a9f53",
     "localDisplayFormatter:src/components/accounting/TaxLotTable.tsx:TaxLotTable:cda8cddce6f1503a",
-    "localDisplayFormatter:src/components/charts/CandleChart.tsx:CandleChart:79e11528e4c8a871",
-    "localDisplayFormatter:src/components/charts/CandleChart.tsx:CandleChart:b84b22a0c5771ebf",
     "localDisplayFormatter:src/components/charts/EquityCurve.tsx:EquityCurve:3679fcd7307b257a",
     "localDisplayFormatter:src/components/charts/EquityCurve.tsx:EquityCurve:5f379bf6c2a10edf",
     "localDisplayFormatter:src/components/charts/EquityCurve.tsx:EquityCurve:6cba63cd2ac6fdb1",

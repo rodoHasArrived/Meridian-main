@@ -45,6 +45,7 @@ export const WORKSTATION_ROUTE_CATALOG = {
   accountingFactorPaydown: "/accounting/factor-paydown",
   accountingConsolidation: "/accounting/consolidation",
   accountingFundFees: "/accounting/fund-fees",
+  accountingPriceChanges: "/accounting/price-changes",
   accountingFixedAssets: "/accounting/fixed-assets",
   accountingTrialBalanceLegacy: "/accounting/trial-balance",
   accountingAccountDetail: "/accounting/accounts/detail",
@@ -192,8 +193,7 @@ export const SETTINGS_PROVIDER_SCREEN_ROUTE_PATTERNS = [
  * into dead ends. Remove a route from this set when its read model lands.
  */
 export const UNWIRED_WORKSTATION_ROUTES: ReadonlySet<string> = new Set<string>([
-  // The Quant Lab formulas tab renders a hardcoded "not connected" card; the built
-  // strategy-formula-workbench component has no formula-catalog endpoint behind it. Only the
+  // No formula editor is mounted and no formula-catalog endpoint exists. Only the
   // formulas deep link is unwired — the Quant Lab route itself stays navigable.
   `${WORKSTATION_ROUTE_CATALOG.strategyQuantLab}?view=formulas`
 ]);
@@ -475,7 +475,7 @@ export const WORKSTATION_ROUTE_SEGMENT_LABELS: Readonly<Record<string, string>> 
   "operations-continuity": "Operations Continuity",
   "operations-record": "Operations Record",
   exports: "Exports",
-  providers: "Providers",
+  providers: "Provider health",
   preferences: "Preferences",
   "quant-lab": "Quant Lab",
   query: "SQL query",
@@ -505,7 +505,7 @@ const WORKSTATION_ROUTE_VIEW_LABELS: Readonly<Record<string, Readonly<Record<str
  */
 export const WORKSTATION_ROUTE_TASK_TITLES: Readonly<Record<string, string>> = {
   "/accounting/accounts/detail": "Account detail",
-  "/accounting/approvals/inbox": "Approvals inbox",
+  "/accounting/approvals/inbox": "Close plan approvals",
   "/accounting/evidence/detail": "Evidence detail",
   "/accounting/journal-entries/detail": "Journal entry",
   "/accounting/reconciliation/match": "Match reconciliation",

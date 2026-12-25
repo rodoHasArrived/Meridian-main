@@ -43,7 +43,7 @@ public sealed class BrokeragePortfolioStateRule(IPortfolioExposureProvider expos
         return Task.FromResult(measured > Math.Max(0m, buyingPower)
             ? Rejected("BROKER_BUYING_POWER_EXCEEDED", "Order exceeds synchronized broker buying power.")
                 with
-            { ObservedValue = measured, LimitValue = Math.Max(0m, buyingPower) }
+            { ObservedValue = measured, LimitValue = Math.Max(0m, buyingPower), Measure = "order notional against broker buying power" }
             : RiskValidationResult.ApprovedMeasured(measured, Math.Max(0m, buyingPower), "order notional against broker buying power"));
     }
 

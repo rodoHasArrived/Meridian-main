@@ -31,7 +31,7 @@ describe("nearestTimestampIndex", () => {
 function BoundEquityCurve({ timestamps, points }: { timestamps: number[]; points: number[] }) {
   const sync = useChartCrosshairSync(timestamps);
   return (
-    <EquityCurve
+    <EquityCurve accessibleData="shown-in-page"
       series={[{ label: "Equity", color: "var(--chart-up)", points }]}
       crosshairIndex={sync.crosshairIndex}
       onCrosshairChange={sync.onCrosshairChange}

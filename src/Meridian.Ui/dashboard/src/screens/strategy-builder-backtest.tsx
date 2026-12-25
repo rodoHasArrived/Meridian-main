@@ -25,6 +25,7 @@ import {
   STUDY_RUNNING_BLOCKER,
   USE_STORED_DIVIDENDS_HINT
 } from "@/screens/strategy-builder-screen.copy";
+import { WindowUseNotice } from "@/screens/strategy-builder-window-use";
 import { AddButton, RowActions } from "@/screens/strategy-builder-fields";
 import { BacktestDrawdownChart, BlockedSignals, DataCoverageStrip, SignalChartCard, TradeDistribution } from "@/screens/strategy-builder-charts";
 import type { BuilderCommand } from "@/screens/strategy-builder-screen.state";
@@ -355,6 +356,7 @@ function BacktestResults({ result, definition, stale, regimeSeries }: {
           </ul>
         </section>
       ) : null}
+      <WindowUseNotice use={result.windowUse} />
       {warnings.dataQuality.length > 0 ? (
         <section aria-label="Data quality warnings" className="rounded-[2px] border border-warning/60 border-l-[3px] border-l-warning bg-warning/10 px-3.5 py-3">
           <h4 className="text-sm font-semibold text-foreground">

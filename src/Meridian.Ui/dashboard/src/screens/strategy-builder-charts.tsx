@@ -150,7 +150,7 @@ function SignalPanes({ model, panes, selected, daily }: {
               {pane.missingDays > 0 ? `, with gaps on the ${pluralizeCount(pane.missingDays, "day")} it printed no bar` : ""}
             </p>
             <div style={{ height: last ? 136 : 116 }}>
-              <TimeSeriesChart ariaLabel={`${pane.label} close`} ariaDescription={pane.description} labels={model.labels} series={[pane.line]}
+              <TimeSeriesChart ariaLabel={`${pane.label} close`} ariaDescription={pane.description} accessibleData={pane.accessibleData} labels={model.labels} series={[pane.line]}
                 valueFmt={(value) => formatDecimal(value, 2)} valueTicks={3}
                 crosshairIndex={crosshairIndex} onCrosshairChange={onCrosshairChange} showTimeAxis={last} rightGutter={model.rightGutter} />
             </div>

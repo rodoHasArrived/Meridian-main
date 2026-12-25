@@ -21,7 +21,7 @@ export interface FreshnessChipProps extends Omit<FreshnessChipInput, "now"> {
 const MAX_TICK_MS = 30_000;
 
 export function FreshnessChip({ className, showLabel = false, ...input }: FreshnessChipProps) {
-  const now = useNowTick(Math.max(1000, Math.min(input.staleBudgetMs, MAX_TICK_MS)), input.timestamp);
+  const now = useNowTick(input.live && input.showLiveAge ? 1000 : Math.max(1000, Math.min(input.staleBudgetMs, MAX_TICK_MS)), input.timestamp);
   const vm = buildFreshnessChipViewModel({ ...input, now });
 
   return (

@@ -220,8 +220,8 @@ and what the retained audit trail recorded. They use the same session client, cr
 | One break's measures, lineage, explanation, disposition and sign-offs | `get_reconciliation_break` | `breakId` (an identifier from the list or inbox; `taxonomy` is refused) |
 | Who assigned, reviewed, resolved or reopened a break, and why | `get_reconciliation_break_history` | `breakId` |
 | Why a fund account cannot close yet | `get_close_readiness` | `accountId` |
-| What the operator is investigating, and the pages gathered for each question (personal working state, never a record) | `list_investigations` | none |
-| Whether the record behind each page of an investigation changed since the page was added | `get_investigation_changes` | `investigationId` (from `list_investigations`) |
+| What the operator is investigating, the pages gathered and the figures kept for each question (personal working state, never a record) | `list_investigations` | none |
+| Whether the record behind each page of an investigation changed since the page was added, and what each kept figure was and is now | `get_investigation_changes` | `investigationId` (from `list_investigations`) |
 | Which security a ticker, name or identifier refers to | `search_security_master` | `query` (`take`, `activeOnly` optional) |
 | A security's classification and economic definition in force | `get_security_master_record` | `securityId` |
 | Whether a security's terms changed, when and by whom | `get_security_master_history` | `securityId` (`take` optional) |

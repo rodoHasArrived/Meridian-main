@@ -22,6 +22,13 @@ export interface BrokerStatementCashRow {
   nextAction: string;
   investigator?: string | null;
   claimedAtUtc?: string | null;
+  /** The reconciliation case opened from this finding, as it stands now. */
+  case?: {
+    caseId: string;
+    status: string;
+    /** True when the case was opened from another review's reading of this entry. */
+    findingDiffers?: boolean;
+  } | null;
 }
 
 export interface BrokerStatementCashSummary {
@@ -51,4 +58,6 @@ export interface BrokerStatementCashQueue {
   reviews: BrokerStatementCashSummary[];
   selected?: BrokerStatementCashReview | null;
   canInvestigate: boolean;
+  /** Absent on hosts that cannot open a case from a finding. */
+  canCreateCase?: boolean;
 }

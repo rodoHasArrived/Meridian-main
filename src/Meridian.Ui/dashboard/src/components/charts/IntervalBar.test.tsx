@@ -15,7 +15,7 @@ describe("IntervalBar", () => {
 
   it("draws the interval, the mean and the zero rule, and says whether the interval clears zero", () => {
     const { container, rerender } = render(
-      <IntervalBar ariaLabel="Mean trade return with its 95% interval" low={0.002} high={0.01} mean={0.006} valueFmt={(value) => `${value * 100}%`} />
+      <IntervalBar accessibleData="shown-in-page" ariaLabel="Mean trade return with its 95% interval" low={0.002} high={0.01} mean={0.006} valueFmt={(value) => `${value * 100}%`} />
     );
     expect(screen.getByRole("img", { name: "Mean trade return with its 95% interval" })).toBeInTheDocument();
     const range = container.querySelector("[data-interval-range]")!;
@@ -28,9 +28,9 @@ describe("IntervalBar", () => {
     expect(Number(mean.getAttribute("cx"))).toBeLessThan(Number(range.getAttribute("x2")));
     expect(screen.getByText("mean 0.6%")).toBeInTheDocument();
 
-    rerender(<IntervalBar low={-0.004} high={0.01} mean={0.003} />);
+    rerender(<IntervalBar accessibleData="shown-in-page" low={-0.004} high={0.01} mean={0.003} />);
     expect(container.querySelector("[data-interval-range]")!.getAttribute("data-interval-range")).toBe("straddles-zero");
-    rerender(<IntervalBar low={-0.02} high={-0.01} mean={-0.015} />);
+    rerender(<IntervalBar accessibleData="shown-in-page" low={-0.02} high={-0.01} mean={-0.015} />);
     expect(container.querySelector("[data-interval-range]")!.getAttribute("data-interval-range")).toBe("below-zero");
   });
 });

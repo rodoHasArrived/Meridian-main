@@ -63,10 +63,10 @@ const reportingTaskModeDefinitions: Record<ReportingTaskModeId, ReportingTaskMod
   },
   exports: {
     id: "exports",
-    label: "Exports",
-    title: "Exports",
+    label: "Report exports",
+    title: "Report exports",
     description: "Preview exports and review the files and warnings each one produced.",
-    routeLabel: "Exports",
+    routeLabel: "Report exports",
     ariaLabel: "Reporting task mode exports"
   },
   governance: {

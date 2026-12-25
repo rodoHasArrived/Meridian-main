@@ -46,7 +46,8 @@ The broker cash endpoints authorize a statement run and use Financial Operations
 comparison and retention. Brokerage sync supplies the verified, scoped raw delivery.
 The statement-run broker cash routes require reconciliation visibility and account-scoped
 brokerage access. The host stores immutable comparisons and investigation claims under
-`reconciliation/broker-statement-cash`. See the [operator procedure](../../docs/operators/reconciliation-operations.md#broker-cash-against-a-statement).
+`reconciliation/broker-statement-cash`. An operator can open one ordinary reconciliation case from a
+finding; the case queue owns it from then on, and no journal is created. See the [operator procedure](../../docs/operators/reconciliation-operations.md#broker-cash-against-a-statement).
 
 The account-scoped execution journal quality GET accepts an optional exact `runId` and
 a `budgetBasisPoints` scenario. Authorization, account access and current worker scope
@@ -86,6 +87,16 @@ See [the methodology](../../docs/domain/financial-arrangement-builder.md#account
 The strategy run diff compares retained position quantities, average cost bases and the
 realized and unrealized components of P&L. Ambiguous matches carry the original observations
 and a reason. The comparison uses the run-read scope for both inputs.
+
+The diff also compares what the two backtests were run on: date window, instruments, starting capital and
+dataset identity (`StrategyRunDataBasis`). A known difference is listed in `basisIssues` and gives
+`compatibilityLevel` `DifferentBasis`. A value either run did not record is `NotEstablished`, never
+`Compatible`; most runs read unsealed data, so their dataset is not established. A sealed working set and
+the bars a Strategy Designer backtest captured are identified in different ways, so a pair of those is
+also not established.
+
+`GET /api/workstation/strategy` lists only the most recent runs. `GET /api/workstation/strategy/runs/{runId}`
+returns any other retained run in the caller's scope as the same card, so a link to an older run still opens.
 
 Plaid balance synchronization admits the linked population before recording snapshots: every linked
 account must have exactly one current balance, a retained account/entity match, and matching currency.
@@ -1877,6 +1888,20 @@ supersedes the mark it corrected. The check is read-only: it drafts and posts no
 is produced by rerunning the governed daily valuation, which drafts a new journal because its
 input fingerprint changed. Nothing schedules this check or raises a work item from it yet.
 
+`GET /api/ledger/posted-price-changes` is the read behind Accounting → Price changes. It takes
+`fundProfileId`, `ledgerBookId`, `from` and `to`, needs ledger read permission, and wraps the same
+check with the amount each journal posted, the period state and any saved review. `isComplete` is
+false, with `problems`, when a price, evidence, period or review could not be read; an unknown
+period is never reported as open. `correction` names an existing prior-period adjustment of the same
+journal, so the screen links to it instead of offering a second one. `POST /api/ledger/posted-price-changes/reviews` records "accepted
+as posted" with a reason. It rereads the source first and answers 409 when the change is no longer
+the one reviewed. `FilePostedPriceReviewStore` keeps one immutable file per tenant, company and
+exact old/new values under `accounting/posted-price-reviews`, so a further revision has no review.
+
+`GET /api/workstation/strategy/research-using-price?symbol=&date=` lists the caller's retained
+backtests and Strategy Builder studies covering that symbol and up to four dates. It uses the
+retention dependency sources, which scan every tenant, and names only records the caller owns.
+
 ## Break adjusting journals
 
 `POST /api/workstation/reconciliation/break-queue/{breakId}/adjusting-journal` prepares the
@@ -2058,6 +2083,10 @@ without endpoint or workstation orchestration. The larger cross-domain workflows
   `StreamConnectionRegistry`, the server side of the workstation quote stream
   (`Endpoints/WorkstationEndpoints.Stream.cs`) and the reporting-run stream
   (`Endpoints/FundStructureEndpoints.ReportingRunStream.cs`).
+  `GET /api/workstation/stream?symbols=AAPL,MSFT&detail=AAPL` adds one symbol's quote, last 200 trades
+  and top 10 book levels to each `quotes` frame as `detail` (`MarketDetailSnapshot`). The three are read
+  one after another from their collectors, not under one lock. Trade and depth changes also wake the
+  stream, through `IQuoteUpdateNotifier`. `detail` is null when the host has no collectors for it.
 - `Workflows/` - `WorkflowRegistry`, `WorkflowLibraryService`, workflow presets and the file-backed
   operator preference, scope, surface-visit and personal-workspace stores.
 - `Evidence/` - besides the statement-reconciliation files below, the evidence graph and packet

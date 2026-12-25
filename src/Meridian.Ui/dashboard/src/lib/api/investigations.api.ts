@@ -3,6 +3,7 @@
 import { ApiError } from "@/lib/api-errors";
 import { apiGetJson, apiPostJson, apiPutJson, deleteJson, type ApiRequestOptions } from "@/lib/api/http-client";
 import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
+import type { AmountPassportIdentity } from "@/types/amount-passport";
 import type { HostInvestigation, InvestigationFreshness, InvestigationProblem } from "@/types/investigations";
 
 function investigationPath(route: string, investigationId: string) {
@@ -43,6 +44,17 @@ export function addInvestigationPageOnHost(
 export function removeInvestigationPageOnHost(investigationId: string, expectedRevision: number, route: string, options: ApiRequestOptions = {}) {
   const query = new URLSearchParams({ route, expectedRevision: String(expectedRevision) });
   return deleteJson<HostInvestigation>(`${investigationPath(UI_API_ROUTES.WorkstationInvestigationPages, investigationId)}?${query}`, options);
+}
+
+/** The host reads the amount at this address itself; the browser never states a value to keep. */
+export function addInvestigationFigureOnHost(investigationId: string, expectedRevision: number, source: AmountPassportIdentity, options: ApiRequestOptions = {}) {
+  return apiPostJson<HostInvestigation>(investigationPath(UI_API_ROUTES.WorkstationInvestigationFigures, investigationId),
+    { expectedRevision, source }, options);
+}
+
+export function removeInvestigationFigureOnHost(investigationId: string, expectedRevision: number, figureId: string, options: ApiRequestOptions = {}) {
+  const query = new URLSearchParams({ figureId, expectedRevision: String(expectedRevision) });
+  return deleteJson<HostInvestigation>(`${investigationPath(UI_API_ROUTES.WorkstationInvestigationFigures, investigationId)}?${query}`, options);
 }
 
 export function getInvestigationFreshness(investigationId: string, options: ApiRequestOptions = {}) {

@@ -346,6 +346,7 @@ export interface ClosePaneModel {
   line: TimeSeriesLine;
   /** Days without a bar. */
   missingDays: number;
+  accessibleData: ChartAccessibleData;
   description: string;
 }
 
@@ -369,11 +370,17 @@ export function buildClosePanes(
     const closes = daily.closes[alias] ?? [];
     const printed = closes.filter(isFiniteNumber);
     const missingDays = daily.dates.length - printed.length;
+    const points = downsampleSeries(closes, maxBuckets);
     return {
       id: alias,
       label,
-      line: { label: `${label} close`, color: SERIES_COLORS[position === 0 ? 0 : 2]!, points: downsampleSeries(closes, maxBuckets) },
+      line: { label: `${label} close`, color: SERIES_COLORS[position === 0 ? 0 : 2]!, points },
       missingDays,
+      accessibleData: {
+        caption: `${label} close as drawn`,
+        columns: ["Date", "Close"],
+        rows: points.map((point) => [daily.dates[point.index] ?? NOT_AVAILABLE, formatDecimal(point.value, 2, { fallback: "no bar" })])
+      },
       description: printed.length === 0
         ? `${label} printed no bar in the run.`
         : `${label} close from ${formatDecimal(printed[0], 2)} to ${formatDecimal(printed[printed.length - 1], 2)}, between ` +

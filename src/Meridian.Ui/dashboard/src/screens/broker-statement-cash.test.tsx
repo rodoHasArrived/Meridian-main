@@ -1,5 +1,6 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StatementRunDetailTabs } from "./accounting-screen.statement-run-detail";
 import type { ReconciliationRunDetailTabViewModel } from "./accounting-screen.view-model";
@@ -92,6 +93,60 @@ describe("Broker cash in the statement run Cash tab", () => {
       [path, "GET", undefined], [path, "POST", "{}"],
       [`${path}/investigate`, "POST", JSON.stringify({ reviewId: "review-now", rowId: "fee" })]
     ]);
+  });
+
+  it("creates a case from a finding on request, links to it and reports that no journal was made", async () => {
+    const opened = { ...review, rows: review.rows.map(row => row.rowId === "fee" ? { ...row, case: { caseId: "case-9", status: "Open" } } : row) };
+    fetchMock.mockResolvedValueOnce(response({ ...queue(), canCreateCase: true }))
+      .mockResolvedValueOnce(response({ ...queue(opened), canCreateCase: true }));
+    render(<MemoryRouter>{detail()}</MemoryRouter>);
+    await userEvent.click(screen.getByRole("tab", { name: "cash" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Create case for Fee discrepancy, statement row 3" }));
+    const link = await screen.findByRole("link", { name: "Open case · Open" });
+    expect(link.getAttribute("href")).toContain("reconciliationBreak=case-9");
+    expect(screen.getByText(/No journal was created/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Create case for Fee/ })).toBeNull();
+    expect(fetchMock.mock.calls[1]).toEqual([`${path}/cases`, expect.objectContaining({ method: "POST", body: JSON.stringify({ reviewId: "review-now", rowId: "fee" }) })]);
+  });
+
+  it("says when the open case was raised from another reading, and offers no second case", async () => {
+    const opened = { ...review, rows: review.rows.map(row => row.rowId === "fee"
+      ? { ...row, case: { caseId: "case-9", status: "Open", findingDiffers: true } } : row) };
+    fetchMock.mockResolvedValueOnce(response({ ...queue(opened), canCreateCase: true }));
+    render(<MemoryRouter>{detail()}</MemoryRouter>);
+    await userEvent.click(screen.getByRole("tab", { name: "cash" }));
+    expect(await screen.findByText(/keeps the amounts from then/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Create case for Fee/ })).toBeNull();
+  });
+
+  it("offers no case where the host or role does not allow one, and never confirms a case it was not given", async () => {
+    fetchMock.mockResolvedValueOnce(response(queue()));
+    const view = await openCash();
+    await screen.findByRole("button", { name: /Claim investigation for Fee/ });
+    expect(screen.queryByRole("button", { name: /Create case/ })).toBeNull();
+    view.unmount();
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValueOnce(response({ ...queue(), canCreateCase: true })).mockResolvedValueOnce(response(queue()));
+    await openCash();
+    await userEvent.click(await screen.findByRole("button", { name: /Create case for Fee/ }));
+    expect(await screen.findByText(/did not confirm/)).toBeVisible();
+    expect(screen.queryByText(/Case opened/)).toBeNull();
+  });
+
+  it("previews a question for the broker with their references before anything can be saved", async () => {
+    fetchMock.mockResolvedValueOnce(response(queue()));
+    await openCash();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: /Prepare a question .* Fee discrepancy, statement row 3/ }));
+    const dialog = within(screen.getByRole("dialog", { name: "Question for the broker or bank" }));
+    const preview = dialog.getByLabelText("Text preview");
+    expect(preview).toHaveTextContent("fee-1");
+    expect(preview).toHaveTextContent("-2.01001 CAD");
+    expect(preview).not.toHaveTextContent("account-1");
+    expect(dialog.getByText(/Meridian sends nothing/)).toBeVisible();
+    await user.click(dialog.getByRole("button", { name: "Copy text" }));
+    expect(await navigator.clipboard.readText()).toContain("Your account activity minus your statement: 0.00001 CAD");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("filters open and matched rows, keeps exact signed amounts, settlement dates and UTC posting evidence", async () => {

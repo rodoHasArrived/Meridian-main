@@ -1386,6 +1386,8 @@ Core workstation host. Do not introduce a second listener or independent monitor
   requested account's cash legs, so late postings remain visible without cross-account transfer
   amounts being netted into one another; provider-side account identifiers are excluded from
   degraded-path logs.
+- `Automation/` - `AutomationBoard` collects schedules from the services that own them for the read-only
+  Scheduled work list, and names each source it could not read. It has no clock and starts nothing.
 - `Backfill/` - historical backfill request orchestration and execution coordination. Shared run
   results and per-symbol validation signals live in `Meridian.Contracts.Backfill`, while durable
   last-run status, checkpoints, and bar-count sidecars live in `Meridian.Storage.Backfill`.
@@ -1394,6 +1396,9 @@ Core workstation host. Do not introduce a second listener or independent monitor
   historical adapter diagnostics, and host policy. The submission estimate anchors the receipt's
   request and duration variance. The [operator workflow](../../docs/operators/provider-backfill-operations.md#workstation-quota-and-receipts)
   describes scheduling, policy configuration, and restart handling.
+  A job stopped by a restart can queue its uncovered dates once: `GetInterruptionAsync` compares it with
+  stored coverage and `ResubmitInterruptedAsync` uses the normal admission. `BackfillStorageChecker`
+  adds free-space advice to previews.
   Automatic gap-analyzer remediation batches same-provider, same-window symbol gaps into one
   deterministic request and retained execution-history entry; data-quality and quality-alert
   remediation paths remain single-symbol signals. A remediation is retained as completed only after

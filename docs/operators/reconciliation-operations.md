@@ -15,7 +15,8 @@ This lane is the canonical operator procedure page for reconciliation exception 
 ## Broker cash against a statement
 
 Use this comparison to investigate a statement charge, late receipt or missing transaction.
-It has no effect on journal balances, statement-to-book cases or close readiness.
+The comparison has no effect on journal balances, statement-to-book cases or close readiness.
+A case you create from a finding is an ordinary reconciliation case, so it can hold a close.
 
 1. Explicitly link the brokerage account in Portfolio. Run a scoped sync that retrieves
    portfolio and activity together. Request activity covering the statement period, allowing
@@ -33,6 +34,14 @@ It has no effect on journal balances, statement-to-book cases or close readiness
    source row. Check both dates, currency, sign and source references. For example, a USD 2 fee
    debit on the statement and a USD 3.25 broker debit produce a difference of USD −1.25.
    **Claim investigation** records the signed-in operator and time. The difference stays open.
+   **Create case** opens one reconciliation case with the amounts, currency, account, dates and a link
+   to the finding. Each statement row has one open case, and so does each broker entry with no
+   statement row. A later review shows that case even when the other side has arrived or changed, and
+   says that the case keeps the earlier amounts. Close it before you create a case for the new
+   difference. Creating a case creates no journal. A difference between two amounts in one currency
+   can then take a linked draft journal.
+   A finding with one side missing, or in two currencies, records the difference as unavailable.
+   **Prepare a question for the broker or bank** previews the entry as text and CSV to copy or save.
 5. For missing or stale activity, verify the range and refresh the scoped sync separately.
    Compare again. Select **Retained review** to check the previous evidence and claimant.
    Retrying identical inputs reopens the original review. New evidence creates a separate
@@ -143,6 +152,31 @@ gate outcome in the selected fund, book and period.
    dividend record counts, sample rows, mapping-profile suggestion, and format-drift warnings. For
    brokerage sources, also review the provider account margin snapshot, activity subtype summary,
    paging-completeness posture, and retained option, tax-lot, and borrow counts.
+   A saved fetch schedule covers one ledger period and fetches that period again at each cadence. Set
+   **Move to the next period automatically** (`rollForward`) to follow the ledger: once the schedule
+   has fetched its period successfully at least three days after the period ended, the next due run
+   moves to the period that starts the following day. If the period is closed before that settled fetch,
+   the schedule also moves on. It passes over any following periods that are already closed, one after
+   another, to the first open one, but never across a gap in the calendar. It also stops when more than
+   one period starts on the next day, open or closed, for example a month and a quarter. Its last result
+   then says **Waiting** and gives that day; correct the ledger periods, or edit the schedule's period.
+   Its last result keeps naming every period that closed without a settled fetch, also after later moves.
+   Review their statement coverage; the schedule does not fetch them again. A period's warning ends when a
+   coverage backfill of it succeeds at least three days after it ended. Saving the schedule ends all of
+   them. At most the latest 12 periods are named and earlier ones are counted.
+   Importing a statement file by hand does not end a warning, even when the period's coverage is then
+   complete. To clear it, first review the coverage of every period the result names, because saving clears
+   them all. Then choose **Edit** on the schedule and **Save fetch schedule**; you do not need to change
+   anything. The save is refused while the schedule's own period is closed. If the result says **Waiting**
+   on a closed period, save after the schedule has moved to an open one.
+   While no open period follows, a schedule on an open period stays there and keeps
+   fetching it. A schedule on a closed period fetches nothing: its last result says **Waiting** and names
+   the closed periods, and it looks again at each cadence.
+   A source declared with a rolling schedule stays bound to it for the periods it has left, so their
+   coverage and accepted exceptions do not change when it moves or when you later turn the automatic move
+   off. A coverage backfill fetches the coverage period and does not count as a fetch of the schedule's
+   current period. A refused backfill says why, for example that the period is closed and must be reopened
+   first.
 4. For a new CSV or OFX layout, clone or create a declarative mapping profile, edit its field aliases
    and activity codes, save it, and confirm that live preview is ready before commit. This does not
    require a Meridian release.
@@ -1022,6 +1056,17 @@ date. If the projection is unavailable, verify the effect against the ledger. A 
 replaces a fresh comparison. For a ledger or accrual adjustment, the service checks the
 posted linked journal or a retained ledger event in the case's book and period. Pasting a
 journal reference in a note cannot establish a correction.
+
+After the linked journal is posted, an open statement or broker cash case offers **Check the match
+again**. Meridian compares the case's whole statement with the current books and keeps the counts on
+the case as evidence. The counts cover the statement, not only this case's difference, so check the
+difference itself before you resolve. The check never resolves or closes a case. If the books cannot
+be read, nothing is recorded.
+
+**Prepare a question for the broker or bank** on a case with a statement comparison previews what
+differs, with dates, amounts and the references on their statement. Copy it, or save it as text or
+CSV. It leaves out notes, names, reasons and record numbers, and shows at most the last four
+characters of the account. Meridian sends nothing.
 
 When a difference persists into a later run, the new run's case inherits the open
 prior case's owner, team and root cause, and links to it as `reconciliation-break://{priorId}`

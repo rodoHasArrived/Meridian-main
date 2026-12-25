@@ -7,7 +7,7 @@ import {
 } from "@/app-shell.data-provenance-badge";
 import { buildShellSystemStatus, type ShellSystemStatus } from "@/app-shell.system-status";
 import type { DataWorkspaceResponse, SessionInfo } from "@/types";
-import { countProviderHealth } from "@/lib/cross-screen-counts";
+import { countProviderHealth, isProviderSetUp } from "@/lib/cross-screen-counts";
 import type { WorkstationCrossScreenCounts, WorkstationProviderHealthCount } from "@/types/cross-screen-counts";
 
 export type AppShellTrustStripTone = "ready" | "review" | "blocked" | "pending";
@@ -225,6 +225,7 @@ function buildProviderTrustStripItem({
       href: WORKSTATION_ROUTE_CATALOG.settingsBackendCapabilityCoverage, actionLabel: "Open diagnostics"
     };
   }
+  if (!data && sharedProviders?.total === 0) return noProviderSetUpItem();
   if (!data && sharedProviders) {
     // Routes that do not load the Data workspace show the same count the Data screen shows.
     const value = `${sharedProviders.healthy} of ${sharedProviders.total} healthy`;
@@ -273,7 +274,11 @@ function buildProviderTrustStripItem({
     };
   }
 
-  const providers = data.providers ?? [];
+  const listed = data.providers ?? [];
+  const providers = listed.filter(isProviderSetUp);
+  if (providers.length === 0 && listed.length > 0) {
+    return noProviderSetUpItem();
+  }
   if (providers.length === 0) {
     return {
       id: "providers",
@@ -328,6 +333,16 @@ function buildProviderTrustStripItem({
       ? WORKSTATION_ROUTE_CATALOG.dataProviders
       : null,
     actionLabel: needsAction ? "Open provider health" : null
+  };
+}
+
+/** With no provider at all there is no live data source, which is worth saying once. */
+function noProviderSetUpItem(): AppShellTrustStripItem {
+  const detail = "No provider is set up yet. Set one up in Settings to load live data.";
+  return {
+    id: "providers", label: "Providers", value: "None set up", tone: "review", detail,
+    ariaLabel: `Providers None set up. ${detail}`,
+    href: WORKSTATION_ROUTE_CATALOG.settingsProviders, actionLabel: "Set up a provider"
   };
 }
 

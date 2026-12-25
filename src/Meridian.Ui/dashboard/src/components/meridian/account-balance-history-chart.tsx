@@ -42,7 +42,7 @@ export function AccountBalanceHistoryChart({ accountId }: { accountId: string | 
           {bases.map((value) => { const [unit, source] = JSON.parse(value) as string[]; return <option key={value} value={value}>{unit} · {source}</option>; })}
         </Select></label>
         {chartable ? <ChartCard title={`Account balances · ${currency}`} subtitle={`${selected[0].source} · ${selected[0].asOfDate} to ${selected.at(-1)?.asOfDate}`} height={240}>
-          <EquityCurve labels={selected.map((point) => point.asOfDate)} valueFmt={(value) => formatNumber(value)} series={[
+          <EquityCurve accessibleData="shown-in-page" labels={selected.map((point) => point.asOfDate)} valueFmt={(value) => formatNumber(value)} series={[
             { label: `Cash · ${currency}`, color: "var(--chart-equity, #2E7655)", points: selected.map((point) => Number(point.cashBalance)) },
             ...(completeSecurities ? [{ label: `Securities market value · ${currency}`, color: "var(--chart-primary, #29323A)", points: selected.map((point) => Number(point.securitiesMarketValue)), area: false }] : [])
           ]} />

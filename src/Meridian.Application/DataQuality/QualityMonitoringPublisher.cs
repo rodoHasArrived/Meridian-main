@@ -70,8 +70,9 @@ public sealed class QualityMonitoringPublisher : IMarketEventPublisher, IAsyncDi
         {
             SingleReader = true,
             SingleWriter = false,
+            // In the drop modes a full channel reports success to the writer; only this callback sees the loss.
             FullMode = BoundedChannelFullMode.DropWrite
-        });
+        }, _ => RecordDroppedSample());
 
         _consumer = Task.Run(() => ConsumeAsync(_cts.Token));
     }
@@ -104,20 +105,24 @@ public sealed class QualityMonitoringPublisher : IMarketEventPublisher, IAsyncDi
         }
 
         if (evt.Type is MarketEventType.Trade or MarketEventType.BboQuote
-            && Volatile.Read(ref _disposed) == 0
-            && !_samples.Writer.TryWrite(evt))
+            && Volatile.Read(ref _disposed) == 0)
         {
-            var dropped = Interlocked.Increment(ref _samplesDropped);
-            if (dropped == 1 || dropped % DropLogInterval == 0)
-            {
-                _logger.LogWarning(
-                    "Quality-monitoring sample buffer is full; {DroppedCount} samples dropped so far. " +
-                    "Dashboards remain live but under-count during the overload window.",
-                    dropped);
-            }
+            _samples.Writer.TryWrite(evt);
         }
 
         return accepted;
+    }
+
+    private void RecordDroppedSample()
+    {
+        var dropped = Interlocked.Increment(ref _samplesDropped);
+        if (dropped == 1 || dropped % DropLogInterval == 0)
+        {
+            _logger.LogWarning(
+                "Quality-monitoring sample buffer is full; {DroppedCount} samples dropped so far. " +
+                "Dashboards remain live but under-count during the overload window.",
+                dropped);
+        }
     }
 
     private async Task ConsumeAsync(CancellationToken ct)

@@ -9,8 +9,8 @@ import * as api from "@/lib/api";
 // The Formulas tab used to render an "honest not-connected" card. Honest is not the same as
 // useful: `/strategy/quant-lab?view=formulas` is registered in UNWIRED_WORKSTATION_ROUTES, and
 // filtering it only out of the command palette left the tab itself fully navigable — the more
-// likely way an operator would reach it. The tab is withdrawn until the built
-// strategy-formula-workbench component is mounted against a real formula-catalog endpoint.
+// likely way an operator would reach it. The tab is withdrawn until a
+// formula editor exists with a real formula-catalog endpoint behind it.
 describe("QuantLabScreen formulas tab (withdrawn)", () => {
   beforeEach(() => {
     vi.spyOn(api, "getQuantTemplates").mockResolvedValue({ templates: [] });

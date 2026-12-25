@@ -65,6 +65,38 @@ public sealed partial class PostgresSecurityMasterPricingStore : ISecurityMaster
         return new SecurityPricingHierarchyDto(securityId, accountId, entries, effectiveAt, updatedBy);
     }
 
+    public async Task<IReadOnlyList<SecurityPricingSourceUse>> ListHierarchySourcesAsync(
+        string sourceIdSuffix, DateTimeOffset asOf, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sourceIdSuffix);
+        await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        // The current table can hold a future-dated version; the one still in force is then in history.
+        command.CommandText =
+            $"""
+            select distinct in_force.security_id, lower(btrim(entry->>'SourceId')) as source_id
+            from (
+                select distinct on (security_id, account_id) security_id, entries from (
+                    select security_id, account_id, entries, as_of from {Qualified("security_pricing_hierarchy")}
+                    where as_of <= @as_of
+                    union all
+                    select security_id, account_id, entries, as_of from {Qualified("security_pricing_hierarchy_history")}
+                    where as_of <= @as_of
+                ) versions order by security_id, account_id, as_of desc
+            ) in_force
+            cross join lateral jsonb_array_elements(in_force.entries) as entry
+            where right(lower(btrim(entry->>'SourceId')), length(@suffix)) = @suffix
+            order by 1, 2;
+            """;
+        command.Parameters.AddWithValue("as_of", asOf.UtcDateTime);
+        command.Parameters.AddWithValue("suffix", sourceIdSuffix.Trim().ToLowerInvariant());
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        var uses = new List<SecurityPricingSourceUse>();
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            uses.Add(new SecurityPricingSourceUse(reader.GetGuid(0), reader.GetString(1)));
+        return uses;
+    }
+
     public async Task UpsertHierarchyAsync(SecurityPricingHierarchyDto hierarchy, CancellationToken ct = default)
     {
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);

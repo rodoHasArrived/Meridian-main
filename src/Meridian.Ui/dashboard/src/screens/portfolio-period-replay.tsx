@@ -79,6 +79,10 @@ function PathChart({ replay }: { replay: Replayed }) {
     { label: "Holdings now", color: "var(--chart-primary)", points: path.map((point, index) => ({ index, value: point.change })) },
     ...(proposed ? [{ label: "After the trades", color: "var(--chart-crosshair)", dashed: true, points: path.map((point, index) => ({ index, value: point.proposedChange })) }] : [])
   ], [path, proposed]);
+  const accessibleData = useMemo(() => ({
+    columns: ["Date", "Holdings now", ...(proposed ? ["After the trades"] : [])],
+    rows: path.map(point => [point.date, signed(point.change, currency), ...(proposed ? [signed(point.proposedChange, currency)] : [])])
+  }), [path, proposed, currency]);
   const low = current.worstDate === null ? -1 : labels.indexOf(current.worstDate);
   const markers: TimeSeriesMarker[] = low < 0 ? [] : [{
     id: "low", index: low, value: current.worstChange, shape: "down", color: "var(--chart-drawdown)", title: `Lowest point ${signed(current.worstChange, currency)} on ${current.worstDate}`
@@ -88,6 +92,7 @@ function PathChart({ replay }: { replay: Replayed }) {
       subtitle={`Today's holdings, moved as prices moved from ${replay.from} to ${replay.to}.${low < 0 ? "" : " The triangle marks the lowest point."}${proposed ? " The dashed line is after the trades." : ""}`}>
       <TimeSeriesChart ariaLabel="Change in value through the period"
         ariaDescription={`${pluralizeCount(path.length, "date")}. Ends at ${signed(current.endChange, currency)}.${current.worstDate ? ` Lowest at ${signed(current.worstChange, currency)} on ${current.worstDate}.` : ""} The same figures are in the table above.`}
+        accessibleData={accessibleData}
         labels={labels} series={lines} markers={markers} rightGutter={100} valueFmt={value => formatNumber(value, { maximumFractionDigits: 0 })}
         thresholds={[{ label: "Today's value", value: 0, color: "var(--chart-axis)" }]} />
     </ChartCard>

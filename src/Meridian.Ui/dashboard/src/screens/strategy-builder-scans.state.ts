@@ -14,6 +14,7 @@ import {
   runStrategyBuilderUniverseScan,
   saveStrategyBuilderScan
 } from "@/lib/api";
+import { requestConfirmation } from "@/lib/request-confirmation";
 import { isAbortError, isApiError } from "@/lib/api-errors";
 import { pluralizeCount } from "@/lib/format";
 import { utcToday } from "@/lib/local-date";
@@ -352,9 +353,13 @@ export function useStrategyBuilderScans(builder: BuilderSeam) {
     });
   }, [exclusive, refreshSaved, runAsOf, runAsOfError, waiting]);
 
-  const removeSavedScan = useCallback((scan: Pick<StrategyBuilderSavedScan, "scanId" | "name">) => {
+  const removeSavedScan = useCallback(async (scan: Pick<StrategyBuilderSavedScan, "scanId" | "name">) => {
     if (waiting) return;
-    if (!window.confirm(`Delete the saved scan "${scan.name}"? Its record of the last run goes with it. This cannot be undone.`)) return;
+    if (!await requestConfirmation({
+      title: `Delete the saved scan "${scan.name}"?`,
+      consequence: "Its record of the last run goes with it. This cannot be undone.",
+      confirmLabel: "Delete scan", destructive: true
+    })) return;
     exclusive("deleting", async (signal) => {
       setSavedNotice(null);
       try {

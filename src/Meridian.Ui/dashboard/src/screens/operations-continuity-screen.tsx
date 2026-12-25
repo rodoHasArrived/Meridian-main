@@ -2298,7 +2298,7 @@ evidence: <><section className="grid gap-4">
         <div className="min-w-0">
           {!closeHub && <div className="eyebrow-label">Accounting operations</div>}
           <h2 className="mt-2 font-display text-[1.375rem] font-semibold leading-tight text-foreground">
-            {closeHub ? "Close" : vm.title}
+            {closeHub ? "Period close" : vm.title}
           </h2>
           {closeHub ? <>
             {vm.selectedDetail && <span className="text-sm font-medium">{vm.selectedDetail.title}</span>}
