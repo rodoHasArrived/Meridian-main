@@ -543,6 +543,50 @@ fails. No hosted false pass was found.
 less in each integration job. **Measure** 30 successful runs of each: the lane's "Prepare
 workstation assets" step (target under 15 s) and the integration test step (target the earlier
 517 s or less). **Rollback:** each change is its own commit.
+### Failed lane steps named on the checks page — December 24, 2026 (cicd-optimization-021)
+
+**Measured problem.** cicd-optimization-008 and -010 name failed tests, but a lane that stops
+before or outside its test step still left one annotation, "Process completed with exit code 1".
+Of 191 failed lane jobs in 142 failed Meridian CI runs from 2026-12-18 to 2026-12-24, 123 (64%)
+had no other failure annotation: all 58 failed `verify-docs-workflows` jobs, 43 of 55
+`verify-browser`, 19 of 53 `verify-dotnet` and 3 of 25 `integration-gate`. Twenty-eight of the
+142 runs were `main` pushes. The cause was in the log only, for example `main` run 51605717683,
+where two new `bareMoneyFormatter` uses failed dashboard governance and the annotations were the
+exit code and the verdict step's 30 "roster entry … did not run" lines, or run 51374089934, where a
+2,001-line file failed the god-file ratchet on line 948 of 1,094.
+
+**Change.** In GitHub Actions only, `run_step` in `scripts/ci.sh` also writes the running step's
+combined output to `$RUNNER_TEMP` (not an uploaded artifact) and deletes it when the step ends.
+When the step fails, `build/scripts/ci/report-failed-step.py` emits one `::error` annotation
+titled `<lane>: <step> failed (exit N)` and writes `failed-step.md`, which the lane summary shows
+under "What the failed step reported". It picks Vitest `FAIL <file> > <test>` lines first, then
+`ci_triage.diagnose`, the rule set `buildctl ci-failures` already applies to downloaded logs
+(compiler errors, else the check's first finding block, else its last lines), and adds the
+file-naming lines directly above a one-line verdict. A test's own `stdout |`/`stderr |` console
+output is ignored, at most eight lines are shown, workflow commands in the output are dropped and
+the message is escaped, and credential-shaped text is redacted with `ci_failures.redact`. The
+reporter always exits 0; the step's exit code comes from `PIPESTATUS[0]` and is recorded and
+returned unchanged. Local runs neither capture nor annotate. No workflow, check name, permission,
+lane step, test or verdict changed.
+
+**Validated locally.** Replaying the reporter over the logs of the 123 generic-only jobs, 119
+stopped in a `scripts/ci.sh` step and all 119 got a specific finding: 50 stale generated files,
+35 named Vitest failures, 13 dashboard-governance violations with their files, 7 failed script
+tests, 6 god-file ratchet findings, 3 restore errors (`NU1109`), 2 .NET test-build failures, 2
+`npm ERESOLVE` errors and 1 contract-parity mismatch. The other 4
+failed in a workflow step outside `scripts/ci.sh`, which this does not cover. `bash scripts/ci.sh
+--lane verify-workflows` with `GITHUB_ACTIONS=true` and an `actionlint` stub that writes to stderr
+and exits 3 annotated the stub's finding, kept exit code 3 and removed the captured output.
+Piping `dotnet build` through `tee` returned as soon as the build finished although the compiler
+server stayed alive, and the lane's existing `dotnet build … | tee` step shows no delay in
+hosted logs, so a build server does not hold the capture open.
+
+**Expected effect.** The failing check's finding appears on the PR checks page and in the run
+summary instead of only in the raw log. No runner-minute change; one extra Python start per
+failed lane. **Measure** the share of failed lane jobs whose only failure annotation is the exit
+code over the next 50 failed runs.
+
+**Rollback.** Revert the commit; nothing else depends on the annotation or `failed-step.md`.
 
 ### Complete pull request secret scans on a blobless checkout — December 24, 2026 (cicd-optimization-017, -019, -020)
 

@@ -1381,7 +1381,7 @@ public sealed class StrategyRunStore : IStrategyRepository
     // These bindings must be covered by the retained digest itself, so an older digest that omits
     // them is refused rather than accepted as a compatible form.
     private static bool RequiresCanonicalInputHash(StrategyRunEntry entry) =>
-        entry.FundAccountId.HasValue || entry.StrategyArtifactId is not null || entry.DatasetIdentity is not null;
+        entry.FundAccountId.HasValue || entry.StrategyArtifactId is not null || entry.DatasetIdentity is not null || entry.Budget is not null;
 
     private static string ComputeCanonicalInputHash(StrategyRunEntry entry)
     {

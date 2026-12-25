@@ -180,7 +180,18 @@ public sealed class ConfigStore
     public static ConfigurationChangeImpact GetSettingImpact(string path) => ConfigurationChangeTracker.Classify(path);
 
     /// <summary>Loads existing configuration without substituting defaults when authoritative state cannot be read.</summary>
-    public AppConfig LoadRequired() => LoadRequired(File.ReadAllText(ConfigPath));
+    /// <exception cref="ConfigurationFileMissingException">The file does not exist.</exception>
+    public AppConfig LoadRequired()
+    {
+        try
+        {
+            return LoadRequired(File.ReadAllText(ConfigPath));
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            throw new ConfigurationFileMissingException(ConfigPath, ex);
+        }
+    }
 
     internal AppConfig LoadRequired(string json)
     {
