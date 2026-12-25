@@ -106,7 +106,7 @@ read, under the limits and untrusted-content rules in
 [Exchange workbooks](../reference/exchange-workbooks.md). Dates and numbers stored as typed cells are read
 exactly. The same journal has the same identity and content in either format, so it is recognised when a
 ledger switches from CSV to Excel. A journal number or account stored as a number but shown differently,
-such as 123 shown as `000123`, is refused (`workbook-reformatted-identifier`); store it as text.
+such as 123 shown as `000123` or `1-3` turned into a date, is refused (`workbook-reformatted-identifier`); store it as text.
 
 In a workbook, a formula, an error or a number that is not an exact decimal rejects its journal when the
 profile reads that column (`workbook-formula-cell`, `workbook-cell-error`, `workbook-inexact-number`). The

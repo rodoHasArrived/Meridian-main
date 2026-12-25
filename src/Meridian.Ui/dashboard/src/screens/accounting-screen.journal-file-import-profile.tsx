@@ -142,7 +142,8 @@ export function JournalImportProfileEditor({ fundProfileId, actor, initial, revi
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="journal-profile-dates">Date format</Label>
-            <Input id="journal-profile-dates" className="font-mono" value={form.dateFormats} onChange={(event) => update({ dateFormats: event.target.value })} />
+            <Input id="journal-profile-dates" className="font-mono" value={form.dateFormats} aria-describedby="journal-profile-dates-help" onChange={(event) => update({ dateFormats: event.target.value })} />
+            <p id="journal-profile-dates-help" className="text-xs text-muted-foreground">Separate several formats with a semicolon.</p>
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="journal-profile-decimal">Decimal separator</Label>

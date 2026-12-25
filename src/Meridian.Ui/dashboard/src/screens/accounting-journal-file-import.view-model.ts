@@ -62,7 +62,7 @@ export function profileToForm(profile: JournalFileImportProfile): JournalProfile
   }
   return {
     profileId: profile.profileId, displayName: profile.displayName ?? "", sourceNamespace: profile.sourceNamespace,
-    amountConvention: profile.amountConvention, dateFormats: profile.dateFormats.join(", "), delimiter: profile.delimiter ?? ",",
+    amountConvention: profile.amountConvention, dateFormats: profile.dateFormats.join("; "), delimiter: profile.delimiter ?? ",",
     decimalStyle: profile.decimalStyle ?? "PointDecimal", fixedCurrency: profile.fixedCurrency ?? "",
     requiredSchemaVersion: profile.requiredSchemaVersion ?? "", columns,
     accounts: Object.fromEntries(profile.accountMappings.map(({ externalAccount, accountPath }) => [externalAccount, accountPath]))
@@ -81,9 +81,9 @@ export function formToProfile(form: JournalProfileForm, revision: number): { pro
   if (missing.length > 0) return { error: `Match a column to: ${missing.map(({ label }) => label.toLowerCase()).join(", ")}.` };
   if (Boolean(text(form.columns.currencyColumn)) === Boolean(text(form.fixedCurrency)))
     return { error: "Choose a currency column, or enter one currency for the whole file. Not both." };
-  if (Boolean(text(form.columns.schemaVersionColumn)) !== Boolean(text(form.requiredSchemaVersion)))
-    return { error: "State the file format version column and the version it must hold together." };
-  const dateFormats = form.dateFormats.split(",").map((format) => format.trim()).filter(Boolean);
+  // The version box shows only while its column is chosen, so a leftover version is not an error.
+  if (text(form.columns.schemaVersionColumn) && !text(form.requiredSchemaVersion)) return { error: "Enter the version the file must state." };
+  const dateFormats = form.dateFormats.split(";").map((format) => format.trim()).filter(Boolean);
   if (dateFormats.length === 0) return { error: "Enter the date format, for example yyyy-MM-dd." };
   const column = (field: ColumnField) => fields.some((candidate) => candidate.field === field) ? text(form.columns[field]) : null;
   return {
@@ -93,7 +93,7 @@ export function formToProfile(form: JournalProfileForm, revision: number): { pro
       amountConvention: form.amountConvention, dateFormats, debitColumn: column("debitColumn"), creditColumn: column("creditColumn"),
       amountColumn: column("amountColumn"), currencyColumn: column("currencyColumn"), fixedCurrency: text(form.fixedCurrency)?.toUpperCase() ?? null,
       journalMemoColumn: column("journalMemoColumn"), lineMemoColumn: column("lineMemoColumn"), delimiter: form.delimiter, decimalStyle: form.decimalStyle,
-      schemaVersionColumn: column("schemaVersionColumn"), requiredSchemaVersion: text(form.requiredSchemaVersion),
+      schemaVersionColumn: column("schemaVersionColumn"), requiredSchemaVersion: text(form.columns.schemaVersionColumn) ? text(form.requiredSchemaVersion) : null,
       accountMappings: Object.entries(form.accounts).filter(([, path]) => path.trim())
         .map(([externalAccount, accountPath]) => ({ externalAccount, accountPath: accountPath.trim() }))
     }

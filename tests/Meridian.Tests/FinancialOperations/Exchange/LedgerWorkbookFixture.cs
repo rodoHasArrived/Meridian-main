@@ -21,6 +21,9 @@ internal static class LedgerWorkbookFixture
     /// <summary>A number shown with six digits: a stored 123 is displayed as 000123.</summary>
     public static string ZeroPadded(string literal) => $"s=\"2\"><v>{literal}</v>";
 
+    /// <summary>A number shown with a thousands separator.</summary>
+    public static string Grouped(string literal) => $"s=\"3\"><v>{literal}</v>";
+
     public static string Formula(string formula, string cached) => $"><f>{SecurityElement.Escape(formula)}</f><v>{cached}</v>";
 
     public const string Blank = "></c>";
@@ -48,7 +51,7 @@ internal static class LedgerWorkbookFixture
             Write(archive, "xl/_rels/workbook.xml.rels",
                 "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet1.xml\"/></Relationships>");
             Write(archive, "xl/styles.xml",
-                "<styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><numFmts count=\"1\"><numFmt numFmtId=\"164\" formatCode=\"000000\"/></numFmts><cellXfs count=\"3\"><xf numFmtId=\"0\"/><xf numFmtId=\"14\"/><xf numFmtId=\"164\"/></cellXfs></styleSheet>");
+                "<styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><numFmts count=\"1\"><numFmt numFmtId=\"164\" formatCode=\"000000\"/></numFmts><cellXfs count=\"4\"><xf numFmtId=\"0\"/><xf numFmtId=\"14\"/><xf numFmtId=\"164\"/><xf numFmtId=\"3\"/></cellXfs></styleSheet>");
             Write(archive, "xl/worksheets/sheet1.xml", sheet.ToString());
         }
         return output.ToArray();

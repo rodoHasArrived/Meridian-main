@@ -21,7 +21,7 @@ describe("journal import profile", () => {
     expect(error({ amountConvention: "SignedAmountCreditPositive" })).toBe("Match a column to: amount.");
     expect(error({ fixedCurrency: "USD" })).toContain("Not both");
     expect(error({ columns: { ...form().columns, currencyColumn: "" } })).toContain("currency");
-    expect(error({ dateFormats: " , " })).toContain("date format");
+    expect(error({ dateFormats: " ; " })).toContain("date format");
     expect(error({ columns: { ...form().columns, schemaVersionColumn: "v" } })).toContain("version");
     expect(error({ profileId: "Acme Monthly" })).toContain("profile id");
     expect(error({})).toBeNull();
@@ -37,10 +37,16 @@ describe("journal import profile", () => {
   });
 
   it("returns the same profile after being opened and saved unchanged", () => {
-    const first = formToProfile(form({ delimiter: ";", decimalStyle: "CommaDecimal", dateFormats: "dd.MM.yyyy, yyyy-MM-dd" }), 2);
+    const first = formToProfile(form({ delimiter: ";", decimalStyle: "CommaDecimal", dateFormats: "MMM d, yyyy; yyyy-MM-dd" }), 2);
     if ("error" in first) throw new Error(first.error);
+    expect(first.profile.dateFormats).toEqual(["MMM d, yyyy", "yyyy-MM-dd"]);
     expect(formToProfile(profileToForm(first.profile), 2)).toEqual(first);
     expect(parseProfileText(JSON.stringify(first.profile))).toEqual(first.profile);
+  });
+
+  it("forgets the required version when its column is cleared", () => {
+    const result = formToProfile(form({ requiredSchemaVersion: "general-ledger.v1" }), 1);
+    expect(result).toMatchObject({ profile: { schemaVersionColumn: null, requiredSchemaVersion: null } });
   });
 
   it("refuses text that is not a profile", () => {

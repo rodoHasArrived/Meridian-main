@@ -20,7 +20,7 @@ public static class LedgerFileInspector
             throw new ArgumentException("The delimiter must be comma, semicolon, tab or pipe.");
         var content = LedgerFileContentDecoder.Decode(request.ContentBase64, maxBytes);
         var conventions = new ExchangeCellConventions("yyyy-MM-dd", CommaDecimal: false);
-        var (delimiter, file) = (request.Delimiter is { } chosen ? [chosen[0]] : Delimiters)
+        var (delimiter, file) = (request.Delimiter is { } chosen ? [chosen[0]] : ExchangeWorkbookReader.IsWorkbook(content) ? [','] : Delimiters)
             .Select(candidate => (Delimiter: candidate, File: LedgerFileReader.Read(content, candidate, conventions, SampleRowCount, ct)))
             // The first candidate wins a tie, so a single-column file reads as comma-separated.
             .MaxBy(candidate => candidate.File.Records.Count == 0 ? 0 : candidate.File.Records[0].Cells.Count);

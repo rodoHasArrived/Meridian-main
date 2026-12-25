@@ -1,6 +1,7 @@
 using System.Text;
 using FluentAssertions;
 using Meridian.Contracts.Ledger;
+using Meridian.FinancialOperations.FileExchange;
 using Meridian.FinancialOperations.Ledger.Exchange;
 using static Meridian.Tests.FinancialOperations.Exchange.LedgerWorkbookFixture;
 
@@ -112,6 +113,45 @@ public sealed class JournalFileWorkbookTests
             validate.Should().Throw<ArgumentException>().WithMessage("*different dates*");
         else
             validate.Should().NotThrow();
+    }
+
+    [Fact]
+    public void AmountsAsExcelStoresThem_AreReadAsTheNumbersThatWereTyped()
+    {
+        // Excel writes the binary value to 17 digits: a typed 8.2, 1.1 and 9.3 are stored like this. 8.2 + 1.1 = 9.3.
+        var result = JournalFileStaging.Stage(Profile(), Workbook(HeaderCells,
+            [Text("JE-1"), Date(March31), Text("1200"), Number("8.1999999999999993"), Blank, Text("USD")],
+            [Text("JE-1"), Date(March31), Text("5100"), Number("1.1000000000000001"), Blank, Text("USD")],
+            [Text("JE-1"), Date(March31), Text("1000"), Blank, Number("9.3000000000000007"), Text("USD")]));
+
+        var journal = result.Journals.Should().ContainSingle().Subject;
+        journal.Issues.Should().BeEmpty();
+        journal.Lines.Select(line => line.Amount).Should().Equal(8.2m, 1.1m, 9.3m);
+    }
+
+    [Fact]
+    public void EveryCentAmount_SurvivesSeventeenDigitStorage()
+    {
+        // The digits come from the runtime's own binary conversion, not from the reader.
+        for (var cents = 1; cents <= 1_000_000; cents += 7)
+        {
+            var typed = cents / 100m;
+            var stored = ((double)typed).ToString("G17", System.Globalization.CultureInfo.InvariantCulture);
+            decimal.Parse(ExchangeWorkbookReader.TypedLiteral(stored), System.Globalization.CultureInfo.InvariantCulture).Should().Be(typed);
+        }
+    }
+
+    [Fact]
+    public void JournalNumbersShownAsDatesOrGrouped_AreRefused()
+    {
+        // Excel turns a typed 1-3 into a date and shows 1234 as 1,234; a CSV export says something else for both.
+        var result = JournalFileStaging.Stage(Profile(), Workbook(HeaderCells,
+            [Date("46025"), Date(March31), Text("1200"), Number("100"), Blank, Text("USD")],
+            [Grouped("1234"), Date(March31), Text("1000"), Blank, Grouped("100"), Text("USD")]));
+
+        result.Journals.Should().BeEmpty();
+        result.UnattributedRejectedRows.Should().HaveCount(2);
+        result.FileIssues.Should().HaveCount(2).And.OnlyContain(issue => issue.Code == "workbook-reformatted-identifier" && issue.Column == "je_id");
     }
 
     [Fact]

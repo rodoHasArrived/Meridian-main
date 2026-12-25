@@ -11,7 +11,7 @@ namespace Meridian.FinancialOperations.FileExchange;
 /// text cells, without a spreadsheet engine:
 /// <list type="bullet">
 /// <item>Numbers are taken from the stored literal, so <c>1000.10</c> stays an exact decimal. A
-/// stored value that is a binary floating-point artefact (more than 15 significant digits) or is
+/// stored value that no typed number of up to 15 digits produces (a calculation's residue) or is
 /// at or beyond 10^15, where spreadsheet tools have already dropped digits, is refused, never
 /// rounded.</item>
 /// <item>Date-formatted cells become dates in the profile's date format. A time of day is refused.</item>
@@ -283,12 +283,12 @@ public static partial class ExchangeWorkbookReader
                 }
             }
             var converted = Convert(cellRef, type, style, value, formula, inline, context, wholeNumberColumns.Contains(column));
-            if (converted.Issue is null && converted.Text.Length > 0 && type is (null or "n") && identifierColumns.Contains(column)
-                && context.ReformattedStyles.Contains(style))
+            if (converted.Issue is null && converted.Text.Length > 0 && identifierColumns.Contains(column)
+                && (type == "d" || type is (null or "n") && (context.ReformattedStyles.Contains(style) || context.DateStyles.Contains(style))))
                 converted = converted with
                 {
                     Issue = Issue(cellRef, "ReformattedIdentifier",
-                        $"Cell {cellRef} stores {converted.Text} but its number format shows it differently, for example with leading zeros. Store the identifier as text, so it cannot be mistaken for another one.")
+                        $"Cell {cellRef} holds an identifier as a number shown differently ({converted.Text}), for example with leading zeros, separators or as a date. Store the identifier as text, so it cannot be mistaken for another one.")
                 };
             // A decoded _x0000_ yields NUL. CSV import refuses NUL, and so does the workbook path:
             // it cannot appear in an identity that must round-trip through canonical CSV.
@@ -344,6 +344,7 @@ public static partial class ExchangeWorkbookReader
         }
         if (string.IsNullOrEmpty(value))
             return new(string.Empty, null);
+        value = TypedLiteral(value);
         if (!decimal.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number))
             return new(value, Issue(cellRef, "UnreadableCell", $"Cell {cellRef} holds a number that cannot be represented exactly."));
         if (!PreservesLiteral(value, number))
@@ -406,6 +407,21 @@ public static partial class ExchangeWorkbookReader
             return new(date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), Issue(cellRef, "InvalidDate",
                 $"Cell {cellRef} holds {date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}, which the profile date format '{context.Conventions.DateFormat}' would read back as a different date. Use a format with a four-digit year."));
         return new(text, null);
+    }
+
+    /// <summary>
+    /// The number a person typed. Spreadsheet tools write the binary value to 17 digits, so a typed
+    /// <c>8.2</c> is stored as <c>8.1999999999999993</c>. Every decimal of up to 15 digits survives that
+    /// trip, so the 15-digit form is the typed value exactly when it is the same binary number. When it
+    /// is not (<c>0.1 + 0.2</c> gives <c>0.30000000000000004</c>), the literal is returned and refused.
+    /// </summary>
+    public static string TypedLiteral(string literal)
+    {
+        if (SignificantDigits(literal) <= 15
+            || !double.TryParse(literal, NumberStyles.Float, CultureInfo.InvariantCulture, out var stored) || !double.IsFinite(stored))
+            return literal;
+        var typed = stored.ToString("G15", CultureInfo.InvariantCulture);
+        return double.Parse(typed, NumberStyles.Float, CultureInfo.InvariantCulture) == stored ? typed : literal;
     }
 
     /// <summary>
@@ -559,7 +575,7 @@ public static partial class ExchangeWorkbookReader
             var id = cellFormatIds[i];
             if (customFormats.TryGetValue(id, out var code) ? IsDateFormatCode(code) : IsBuiltInDateFormat(id))
                 dateStyles.Add(i);
-            else if (customFormats.TryGetValue(id, out code) ? code is not ("General" or "0" or "#" or "@" or "#,##0") : id is not (0 or 1 or 3 or 49))
+            else if (customFormats.TryGetValue(id, out code) ? code is not ("General" or "0" or "#" or "@") : id is not (0 or 1 or 49))
                 reformatted.Add(i);
         }
         return (dateStyles, reformatted);
