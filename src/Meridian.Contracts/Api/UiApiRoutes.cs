@@ -1283,6 +1283,7 @@ public static class UiApiRoutes
     public const string InvestmentThesisCandidates = "/api/workstation/theses/{thesisId}/candidates";
     public const string InvestmentThesisCandidateWithdrawals = "/api/workstation/theses/{thesisId}/candidate-withdrawals";
     public const string InvestmentThesisConclusions = "/api/workstation/theses/{thesisId}/conclusions";
+    public const string InvestmentThesisRetirements = "/api/workstation/theses/{thesisId}/retirements";
     /// <summary>The deployment drafts that concern a run. Read-only.</summary>
     public const string RunsDeploymentDrafts = "/api/workstation/runs/{runId}/deployment-drafts";
     public const string DeploymentDrafts = "/api/workstation/deployment-drafts";

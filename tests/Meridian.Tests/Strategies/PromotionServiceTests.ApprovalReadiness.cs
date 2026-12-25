@@ -1,8 +1,11 @@
 using FluentAssertions;
+using Meridian.Contracts.Workstation;
+using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Models;
 using Meridian.Strategies.Promotions;
 using Meridian.Strategies.Services;
 using Meridian.Strategies.Storage;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace Meridian.Tests.Strategies;
@@ -81,6 +84,8 @@ public sealed partial class PromotionServiceTests
     [InlineData("evidence-not-retained")]
     [InlineData("seeded")]
     [InlineData("live-authorization-on-paper")]
+    [InlineData("run-budget")]
+    [InlineData("run-budget-without-loss-limit")]
     [InlineData("deployment-draft-unreadable")]
     [InlineData("deployment-draft-malformed")]
     public async Task PreviewApproval_AgreesWithTheApprovalItPreviews(string draft)
@@ -102,6 +107,12 @@ public sealed partial class PromotionServiceTests
             "evidence-not-retained" => new PromotionApprovalRequest(
                 run.RunId, ApprovedBy: "ops", ApprovalReason: "Cleared for paper.", ApprovalChecklist: checklist,
                 EvidenceReferences: checklist.Select(item => $"{item}:evidence://evidence-vault/ev-ffffffffffffffffffffffff").ToArray()),
+            "run-budget" or "run-budget-without-loss-limit" => new PromotionApprovalRequest(
+                run.RunId, ApprovedBy: "ops", ApprovalReason: "Cleared for paper.", ApprovalChecklist: checklist,
+                EvidenceReferences: CreateEvidenceReferences(RunType.Paper))
+            {
+                RunBudget = new(MaxGrossNotional: 10_000m, MaxLoss: draft == "run-budget" ? 500m : 0m)
+            },
             "live-authorization-on-paper" => new PromotionApprovalRequest(
                 run.RunId, ApprovedBy: "ops", ApprovalReason: "Cleared for paper.", ApprovalChecklist: checklist,
                 EvidenceReferences: CreateEvidenceReferences(RunType.Paper))
@@ -127,8 +138,18 @@ public sealed partial class PromotionServiceTests
 
         var approval = await service.ApproveAsync(request);
 
+        if (draft.StartsWith("run-budget", StringComparison.Ordinal))
+        {
+            approval.Success.Should().Be(draft == "run-budget", approval.Reason);
+            if (approval.Success)
+            {
+                (await store.GetRunByIdAsync(approval.NewRunId!))!.Budget.Should().Be(request.RunBudget);
+                (await service.GetPromotionHistoryAsync()).Single().RunBudget.Should().Be(request.RunBudget);
+            }
+        }
+
         readiness.CanApprove.Should().Be(approval.Success);
-        readiness.CanApprove.Should().Be(draft == "complete");
+        readiness.CanApprove.Should().Be(draft is "complete" or "run-budget");
         if (!approval.Success)
             readiness.FirstBlocker.Should().Be(approval.Reason);
         else
@@ -210,6 +231,55 @@ public sealed partial class PromotionServiceTests
         other.Gates.Should().BeEmpty();
         other.Items.Should().BeEmpty();
         own.Found.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ARetiredVersion_IsRefusedByEveryPromotionStep_InTheScopeThatRetiredIt()
+    {
+        var root = CreateTempRoot();
+        var store = new StrategyRunStore();
+        var theses = new JsonlInvestmentThesisStore(root);
+        var service = new PromotionService(store, new BacktestToLivePromoter(),
+            new JsonlPromotionRecordStore(Path.Combine(root, "promotion-history"), NullLogger<JsonlPromotionRecordStore>.Instance),
+            NullLogger<PromotionService>.Instance, theses: theses);
+        var run = await RecordCompletedBacktestAsync(store, tenantId: "tenant-a", companyId: "company-a");
+        var scope = new StrategyRunReadScope("tenant-a", "company-a");
+        var request = new PromotionApprovalRequest(
+            run.RunId, ApprovedBy: "ops", ApprovalReason: "Cleared for paper.",
+            ApprovalChecklist: PromotionApprovalChecklist.CreateRequiredFor(RunType.Paper),
+            EvidenceReferences: CreateEvidenceReferences(RunType.Paper));
+        async Task<string?> BlockerAsync() => (await service.PreviewApprovalAsync(request, scope)).FirstBlocker;
+
+        await RetireAsync(theses, run.StrategyArtifactId!, "company-b");
+        await RetireAsync(theses, "sa1-" + new string('f', 64), "company-a");
+        (await BlockerAsync()).Should().BeNull("neither another company's retirement nor another version's counts");
+
+        var path = Path.Combine(root, "strategies", "theses", "theses.jsonl");
+        var before = await File.ReadAllTextAsync(path);
+        await File.AppendAllTextAsync(path, "{ damaged\n");
+        (await BlockerAsync()).Should().BeNull("one damaged line does not stop every promotion");
+        await File.AppendAllTextAsync(path, $"{{ damaged {run.StrategyArtifactId}\n");
+        (await BlockerAsync()).Should().Contain("could not be read");
+        await File.WriteAllTextAsync(path, before);
+
+        await RetireAsync(theses, run.StrategyArtifactId!, "company-a");
+        const string Refusal = "This strategy version was retired on 2026-03-02 and cannot be promoted. Promote a new version instead.";
+        (await BlockerAsync()).Should().Be(Refusal);
+        (await service.EvaluateAsync(run.RunId, scope)).Reason.Should().Be(Refusal);
+        var approval = await service.ApproveAsync(request, scope);
+        (approval.Success, approval.Reason).Should().Be((false, Refusal));
+        (await LoadRunsAsync(store)).Should().ContainSingle("nothing was started");
+    }
+
+    private static Task RetireAsync(IInvestmentThesisStore theses, string artifactId, string companyId)
+    {
+        var at = new DateTimeOffset(2026, 3, 2, 12, 0, 0, TimeSpan.Zero);
+        var id = Guid.NewGuid().ToString("N");
+        return theses.AppendAsync(id, _ => new StoredInvestmentThesisEvent(
+            id, 1, InvestmentThesisEventKinds.Retired, "tenant-a", companyId, "analyst", at,
+            Retirement: new StrategyRetirementDto("r", "c", "s1", "Strategy One", artifactId, null, 1,
+                new InvestmentThesisConclusionDto("tc", "not-supported", "Costs.", 1, "fp", 1, 1, "analyst", at),
+                "Costs.", null, null, null, [], null, "analyst", at)));
     }
 
     private static async Task<StrategyRunEntry> RecordCompletedBacktestAsync(
