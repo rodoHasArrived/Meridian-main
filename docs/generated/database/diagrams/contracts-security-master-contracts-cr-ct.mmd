@@ -1,0 +1,27 @@
+classDiagram
+    %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_CreateSecurityClosePriceSetRequest["CreateSecurityClosePriceSetRequest"] {
+        +string AccountId
+        +string BookId
+        +string? CorrectionRationale
+        +Guid? CorrectsSnapshotId
+        +string CreatedBy
+        +DateTimeOffset EvaluatedAsOf
+        +DateTimeOffset? KnowledgeAsOf
+        +decimal MaxSourceDispersionPercent
+        +Guid? RequestId
+        +IReadOnlyList~SecurityClosePriceInputDto~ Securities
+        +DateOnly ValuationDate
+    }
+    class Meridian_Contracts_SecurityMaster_CreateSecurityRequest["CreateSecurityRequest"] {
+        +string AssetClass
+        +JsonElement AssetSpecificTerms
+        +JsonElement CommonTerms
+        +DateTimeOffset EffectiveFrom
+        +IReadOnlyList~SecurityIdentifierDto~ Identifiers
+        +string? Reason
+        +Guid SecurityId
+        +string? SourceRecordId
+        +string SourceSystem
+        +string UpdatedBy
+    }

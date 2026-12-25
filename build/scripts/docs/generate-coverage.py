@@ -55,7 +55,7 @@ DOC_FILE_EXTENSIONS: Tuple[str, ...] = (".md",)
 #
 # docs/generated/database/** is included because it is the PostgreSQL data-object catalog
 # (docs/generated/README.md), and pages such as
-# docs/generated/database/contracts/ledger-contracts-page-01.md carry real field-level reference
+# docs/generated/database/contracts/ledger-contracts-c.md carry real field-level reference
 # documentation. An earlier revision excluded that subtree: 41 files left the corpus and 763
 # genuinely documented types were marked as gaps. It is reference material and belongs here.
 #
