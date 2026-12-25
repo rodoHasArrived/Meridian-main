@@ -41,11 +41,14 @@ assembly. `LedgerMigrationRunner` applies them through the shared `PostgresMigra
 - **Ordinals are not unique keys.** The ledger runner does not track ordinals, so the historical
   pair `V_ledger_008__closing_entry_posting_kind.sql` and `V_ledger_008__operations_continuity.sql`
   both apply. Gaps such as `044`–`049` are pending reservations, not missing files.
-- **Changed scripts re-run.** The ledger set uses `MigrationDriftPolicy.Reapply`: a script whose
-  checksum differs from the recorded one is executed again and its checksum updated, instead of
-  failing startup. Ledger scripts must therefore stay idempotent (`create ... if not exists`,
-  guarded `do $migration$` blocks). `V_ledger_038__audit_safe_tenant_attribution.sql` is the one
-  script that runs on every start.
+- **Changed scripts are refused.** The ledger set uses `MigrationDriftPolicy.Throw`: startup stops
+  when an applied script no longer matches its recorded checksum, because running an old script again
+  can restore a posting guard that a later one replaced. Put every change in a new migration. Two
+  cases are not refused: a script that differs only in line endings is skipped, and content shipped
+  before this rule (`LedgerEarlierMigrationVersions`) is still upgraded. That list is closed.
+  `V_ledger_038__audit_safe_tenant_attribution.sql` is the one script that runs on every start.
+- **If startup reports a changed script,** start a build that contains the original file. Never edit
+  the recorded checksum to get past the check.
 - **New migrations.** Do not pick an ordinal by hand. Scaffold with
   `python build/scripts/schema-control.py new-migration --migration-set ledger --name <slug>`; pending
   claims live in the [migration reservation register](../../database/migration-reservations.json)

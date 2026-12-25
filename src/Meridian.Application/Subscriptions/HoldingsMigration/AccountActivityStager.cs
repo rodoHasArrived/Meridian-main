@@ -4,6 +4,7 @@ using Meridian.FinancialOperations.Ledger;
 using System.Globalization;
 using System.Text;
 using Meridian.Contracts.Integrity;
+using Meridian.FinancialOperations.FileExchange;
 using Meridian.FinancialOperations.Reconciliation.Connectors;
 using Meridian.Storage.Export;
 
@@ -131,7 +132,7 @@ public static class AccountActivityStager
             { NotInFile = notInFile.Count == 0 ? null : notInFile };
         }
 
-        var conventions = new ExchangeCellConventions(profile.DateFormat, profile.DecimalConvention)
+        var conventions = new ExchangeCellConventions(profile.DateFormat, profile.DecimalConvention == HoldingsDecimalConvention.Comma)
             .WithWholeNumberColumns(profile.Columns, AccountActivitySchema.SchemaVersionField, AccountActivitySchema.SourceRevision);
         var isOfx = OfxActivityReader.IsOfx(content);
         if (isOfx && (profile.ActivityTypeValues is not { Count: > 0 } || cashSign != ActivityCashSignConvention.InflowPositive))

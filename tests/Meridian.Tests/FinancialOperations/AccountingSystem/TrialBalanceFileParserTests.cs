@@ -2,6 +2,7 @@ using FluentAssertions;
 using Meridian.Contracts.AccountingSystem;
 using Meridian.FinancialOperations.AccountingSystem.TrialBalanceExchange;
 using Xunit;
+using static Meridian.Tests.FinancialOperations.Exchange.LedgerWorkbookFixture;
 
 namespace Meridian.Tests.FinancialOperations.AccountingSystem;
 
@@ -260,5 +261,79 @@ public sealed class TrialBalanceFileParserTests
 
         parsed.Issues.Should().ContainSingle(issue => issue.Code == "FILE_TOO_LARGE");
         parsed.SourceRowCount.Should().Be(0);
+    }
+
+    private static readonly string[] WorkbookHeader = Header.Split(',').Append("movement").Select(Text).ToArray();
+
+    // 2026-01-31 is serial 46053: 2026-01-01 is 46023, and the 31st is 30 days later.
+    private static readonly string AsOf = Date("46053");
+
+    [Fact]
+    public void Workbook_ReadsLikeTheEquivalentCsv_AndHasItsOwnContentIdentity()
+    {
+        // 1,000.10 of cash against 1,000.10 of capital, with account codes stored as numbers.
+        var workbook = Workbook(WorkbookHeader,
+            [Number("1000"), Text("Cash"), Text("Asset"), Text("USD"), Number("1000.1"), Blank, AsOf, Formula("E2-F2", "1000.1")],
+            [Number("3000"), Text("Capital"), Text("Equity"), Text("USD"), Blank, Number("1000.1"), AsOf, Formula("E3-F3", "-1000.1")]);
+        var request = Request(string.Empty) with { WorkbookBase64 = Convert.ToBase64String(workbook) };
+
+        var parsed = TrialBalanceFileParser.Parse(request);
+        var csv = TrialBalanceFileParser.Parse(Request(File("1000,Cash,Asset,USD,1000.10,,2026-01-31", "3000,Capital,Equity,USD,,1000.10,2026-01-31")));
+
+        parsed.HasErrors.Should().BeFalse("the formulas are in a column the contract does not read");
+        parsed.Rows.Should().BeEquivalentTo(csv.Rows, options => options.WithStrictOrdering());
+        parsed.CurrencyTotals.Should().Equal(new TrialBalanceFileCurrencyTotalDto("USD", 2, 1000.1m, 1000.1m, 0m, true));
+        parsed.Issues.Select(issue => issue.Code).Should().BeEquivalentTo("WORKBOOK_SOURCE", "UNMAPPED_COLUMNS");
+        parsed.ContentSha256.Should().NotBe(csv.ContentSha256);
+        parsed.InterpretationSha256.Should().NotBe(csv.InterpretationSha256, "a preview of one file never authorizes another");
+    }
+
+    [Fact]
+    public void WorkbookFormulaBalance_BlocksTheWholeTrialBalance()
+    {
+        var workbook = Workbook(WorkbookHeader,
+            [Text("1000"), Text("Cash"), Text("Asset"), Text("USD"), Formula("SUM(1,99)", "100"), Blank, AsOf],
+            [Text("3000"), Text("Capital"), Text("Equity"), Text("USD"), Blank, Number("100"), AsOf]);
+
+        var parsed = TrialBalanceFileParser.Parse(Request(string.Empty) with { WorkbookBase64 = Convert.ToBase64String(workbook) });
+
+        parsed.Issues.Should().ContainSingle(issue => issue.Code == "FORMULA_CELL" && issue.RowNumber == 2 && issue.Field == "debit");
+        parsed.Issues.Should().Contain(issue => issue.Code == "ROWS_REJECTED");
+    }
+
+    [Fact]
+    public void WorkbookFormulaInTheUnusedBalanceColumn_IsIgnored()
+    {
+        var header = Header.Split(',').Append("balance").Select(Text).ToArray();
+        var workbook = Workbook(header,
+            [Text("1000"), Text("Cash"), Text("Asset"), Text("USD"), Number("100"), Blank, AsOf, Formula("E2-F2", "100")],
+            [Text("3000"), Text("Capital"), Text("Equity"), Text("USD"), Blank, Number("100"), AsOf, Formula("E3-F3", "-100")]);
+
+        var parsed = TrialBalanceFileParser.Parse(Request(string.Empty) with { WorkbookBase64 = Convert.ToBase64String(workbook) });
+
+        parsed.HasErrors.Should().BeFalse();
+        parsed.Issues.Should().Contain(issue => issue.Code == "AMOUNT_COLUMNS_IGNORED");
+    }
+
+    [Fact]
+    public void AmountsBeyondAnExactTotal_AreBlockedNotCrashed()
+    {
+        const string Largest = "79228162514264337593543950335";
+        var parsed = TrialBalanceFileParser.Parse(Request(File($"1000,A,Asset,USD,{Largest},,2026-01-31", $"1001,B,Asset,USD,{Largest},,2026-01-31")));
+
+        parsed.Issues.Should().ContainSingle(issue => issue.Code == "AMOUNTS_TOO_LARGE");
+    }
+
+    [Theory]
+    [InlineData("not base64!", "", "UNREADABLE_WORKBOOK")]
+    [InlineData("QUJDRA==", "", "UNREADABLE_WORKBOOK")]
+    [InlineData("UEsDBAEC", "", "UNREADABLE_WORKBOOK")]
+    [InlineData("QUJDRA==", "account_code", "AMBIGUOUS_CONTENT")]
+    public void WorkbookThatCannotBeRead_IsBlocked(string workbookBase64, string content, string code)
+    {
+        var parsed = TrialBalanceFileParser.Parse(Request(content) with { WorkbookBase64 = workbookBase64 });
+
+        parsed.Issues.Should().Contain(issue => issue.Code == code && issue.Severity == TrialBalanceFileIssueSeverityDto.Error);
+        parsed.Rows.Should().BeEmpty();
     }
 }

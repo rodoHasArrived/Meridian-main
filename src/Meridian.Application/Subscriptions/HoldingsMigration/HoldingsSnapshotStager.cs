@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.FinancialOperations.FileExchange;
 using Meridian.FinancialOperations.Reconciliation.Connectors;
 
 namespace Meridian.Application.Subscriptions.HoldingsMigration;
@@ -80,7 +81,7 @@ public static class HoldingsSnapshotStager
         }
 
         var table = ExchangeTableReader.Read(content, profile.Delimiter,
-            new ExchangeCellConventions(profile.DateFormat, profile.DecimalConvention)
+            new ExchangeCellConventions(profile.DateFormat, profile.DecimalConvention == HoldingsDecimalConvention.Comma)
                 .WithWholeNumberColumns(profile.Columns, HoldingsSnapshotSchema.SchemaVersionField),
             MaxRows, "Holdings files");
         ExchangeTableReader.AddNotes(table, diagnostics);

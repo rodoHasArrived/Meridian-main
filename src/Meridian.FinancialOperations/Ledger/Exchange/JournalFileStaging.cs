@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Ledger;
+using Meridian.FinancialOperations.FileExchange;
 using static Meridian.Contracts.Text.TextPrimitives;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Storage.Export;
@@ -37,7 +38,11 @@ public sealed record JournalFileStagingResult(
     IReadOnlyList<JournalFileImportIssueDto> FileIssues,
     IReadOnlyList<JournalFileSourceRow> UnattributedRejectedRows,
     IReadOnlyList<string> UnmappedAccounts,
-    IReadOnlyList<string> NotCarriedColumns);
+    IReadOnlyList<string> NotCarriedColumns)
+{
+    /// <summary>How the file was read, such as which worksheet of a workbook.</summary>
+    public IReadOnlyList<string> SourceNotes { get; init; } = [];
+}
 
 /// <summary>
 /// Reads a journal-line file under an explicit <see cref="JournalFileImportProfileDto"/> without
@@ -53,6 +58,7 @@ public static class JournalFileStaging
     public const int MaxCellCharacters = 4_000;
     public const int MaxExternalIdLength = 200;
     public const int MaxJournals = 2_000;
+    public const int MaxDateFormats = 5;
     public const int MaxSignificantDigits = 28;
     public const string IdentityPrefix = "journal-import:";
     public const string GeneralLedgerV1ProfileId = "meridian.general-ledger.v1";
@@ -161,6 +167,7 @@ public static class JournalFileStaging
         Require(profile.AccountColumn, nameof(profile.AccountColumn));
         if (profile.DateFormats is null || profile.DateFormats.Count == 0 || profile.DateFormats.Any(string.IsNullOrWhiteSpace))
             throw new ArgumentException("State at least one explicit accounting-date format, for example yyyy-MM-dd.");
+        RefuseAmbiguousDates(profile.DateFormats);
         switch (profile.AmountConvention)
         {
             case JournalFileAmountConventionDto.DebitCreditColumns:
@@ -194,6 +201,8 @@ public static class JournalFileStaging
             throw new ArgumentException("A schema-version column and its required value must be stated together.");
         if (profile.AccountMappings is null)
             throw new ArgumentException("State the account mappings, even when empty.");
+        if (profile.AccountMappings.Any(mapping => mapping is null))
+            throw new ArgumentException("An account mapping is empty.");
         var duplicates = profile.AccountMappings
             .GroupBy(mapping => (mapping.ExternalAccount ?? "").Trim(), StringComparer.Ordinal)
             .Where(group => group.Select(mapping => (mapping.AccountPath ?? "").Trim()).Distinct(StringComparer.Ordinal).Count() > 1)
@@ -202,6 +211,34 @@ public static class JournalFileStaging
             throw new ArgumentException($"External account '{duplicates[0]}' is mapped to more than one Meridian account.");
         if (profile.AccountMappings.Any(mapping => string.IsNullOrWhiteSpace(mapping.ExternalAccount) || string.IsNullOrWhiteSpace(mapping.AccountPath)))
             throw new ArgumentException("Every account mapping needs an external account and a Meridian account path.");
+    }
+
+    /// <summary>
+    /// Refuses formats that read one text as two dates, such as MM/dd/yyyy with dd/MM/yyyy. Whichever came
+    /// first would win silently, and 03/04 could post to the wrong period.
+    /// </summary>
+    private static void RefuseAmbiguousDates(IReadOnlyList<string> formats)
+    {
+        if (formats.Count > MaxDateFormats)
+            throw new ArgumentException($"A profile states at most {MaxDateFormats} date formats.");
+        foreach (var written in formats)
+            foreach (var read in formats.Where(format => format != written))
+                foreach (var year in new[] { 2003, 2012, 2024 })
+                    for (var date = new DateOnly(year, 1, 1); date.Year == year; date = date.AddDays(1))
+                    {
+                        string text;
+                        try
+                        {
+                            text = date.ToString(written, CultureInfo.InvariantCulture);
+                        }
+                        catch (FormatException)
+                        {
+                            throw new ArgumentException($"'{written}' is not a valid exact date format.");
+                        }
+                        if (DateOnly.TryParseExact(text, written, CultureInfo.InvariantCulture, DateTimeStyles.None, out var intended)
+                            && DateOnly.TryParseExact(text, read, CultureInfo.InvariantCulture, DateTimeStyles.None, out var other) && other != intended)
+                            throw new ArgumentException($"Date formats '{written}' and '{read}' read '{text}' as different dates. Keep the one the ledger uses.");
+                    }
     }
 
     /// <summary>
@@ -275,31 +312,15 @@ public static class JournalFileStaging
         var fileIssues = new List<JournalFileImportIssueDto>();
         if (content.Length > MaxFileBytes)
             return Incompatible(fileSha256, [], [new("file-too-large", $"The file exceeds {MaxFileBytes} bytes.")]);
-        string text;
-        try
+        // A workbook stores typed dates and numbers; they are written in the profile's own notation first.
+        var source = LedgerFileReader.Read(content, profile.Delimiter, new ExchangeCellConventions(profile.DateFormats[0],
+            profile.DecimalStyle == JournalFileDecimalStyleDto.CommaDecimal)
         {
-            text = new UTF8Encoding(false, true).GetString(content);
-        }
-        catch (DecoderFallbackException)
-        {
-            return Incompatible(fileSha256, [], [new("file-encoding", "The file is not valid UTF-8 text.")]);
-        }
-        if (text.Length > 0 && text[0] == '﻿')
-            text = text[1..];
-        if (text.Contains('\0'))
-            return Incompatible(fileSha256, [], [new("file-binary", "The file contains NUL characters and is not delimited text.")]);
-
-        List<JournalFileSourceRow> records;
-        try
-        {
-            records = ReadRecords(text, profile.Delimiter, ct);
-        }
-        catch (FormatException ex)
-        {
-            return Incompatible(fileSha256, [], [new("file-malformed", ex.Message)]);
-        }
-        if (records.Count == 0)
-            return Incompatible(fileSha256, [], [new("file-empty", "The file has no header row.")]);
+            IdentifierColumns = new HashSet<string>([profile.JournalIdColumn, profile.AccountColumn], StringComparer.Ordinal)
+        }, null, ct);
+        if (source.Failure is { } failure)
+            return Incompatible(fileSha256, [], [failure]);
+        var records = source.Records;
 
         var headers = records[0].Cells.Select(cell => cell.Trim()).ToArray();
         var duplicateHeaders = headers.GroupBy(header => header, StringComparer.Ordinal).Where(group => group.Count() > 1).Select(group => group.Key).ToArray();
@@ -356,6 +377,23 @@ public static class JournalFileStaging
                 unattributed.Add(row);
                 continue;
             }
+            // Only cells the profile reads can misstate a journal; the rest are not carried.
+            var untrusted = source.CellIssues.GetValueOrDefault(row.RowNumber)?.Where(issue => issue.Column is { } column && used.Contains(column)).ToArray();
+            if (untrusted is { Length: > 0 })
+            {
+                var cellIssues = untrusted.Select(issue => new JournalFileImportIssueDto(LedgerFileReader.IssueCode(issue.Code), issue.Message,
+                    row.RowNumber, journalId, issue.Column)).ToList();
+                if (untrusted.Any(issue => issue.Column == profile.JournalIdColumn))
+                {
+                    fileIssues.AddRange(cellIssues.Select(issue => issue with { ExternalJournalId = null }));
+                    unattributed.Add(row);
+                    continue;
+                }
+                if (!groups.TryGetValue(journalId, out var untrustedList))
+                    groups[journalId] = untrustedList = [];
+                untrustedList.Add((row, null, cellIssues));
+                continue;
+            }
             var issues = new List<JournalFileImportIssueDto>();
             var line = ParseLine(profile, row, Cell, journalId, mappings, issues, unmapped);
             if (!groups.TryGetValue(journalId, out var list))
@@ -376,7 +414,10 @@ public static class JournalFileStaging
                 {
                     Issues = [.. journal.Issues, new("journal-id-case-collision", $"Journal identifiers {string.Join(", ", clash.Select(j => j.ExternalJournalId))} differ only by letter case and cannot be told apart by the ledger.", null, journal.ExternalJournalId)]
                 };
-        return new(fileSha256, true, records.Count - 1, headers, journals.ToArray(), fileIssues, unattributed, unmapped.ToArray(), notCarried);
+        return new(fileSha256, true, records.Count - 1, headers, journals.ToArray(), fileIssues, unattributed, unmapped.ToArray(), notCarried)
+        {
+            SourceNotes = source.Notes
+        };
     }
 
     /// <summary>
@@ -600,97 +641,5 @@ public static class JournalFileStaging
     {
         if (string.IsNullOrWhiteSpace(value))
             throw new ArgumentException($"The journal import profile must state {name}.");
-    }
-
-    /// <summary>RFC 4180 reader with quoted delimiters, quotes and line breaks, bounded in rows, columns and cell length.</summary>
-    private static List<JournalFileSourceRow> ReadRecords(string text, char delimiter, CancellationToken ct)
-    {
-        var records = new List<JournalFileSourceRow>();
-        var cells = new List<string>();
-        var cell = new StringBuilder();
-        var inQuotes = false;
-        var physicalLine = 1;
-        var recordStart = 1;
-        var fieldStarted = false;
-        var afterQuote = false;
-        for (var i = 0; i < text.Length; i++)
-        {
-            var c = text[i];
-            if (inQuotes)
-            {
-                if (c == '"')
-                {
-                    if (i + 1 < text.Length && text[i + 1] == '"')
-                    {
-                        cell.Append('"');
-                        i++;
-                    }
-                    else
-                    {
-                        inQuotes = false;
-                        afterQuote = true;
-                    }
-                }
-                else
-                {
-                    if (c == '\n')
-                        physicalLine++;
-                    cell.Append(c);
-                }
-            }
-            else if (afterQuote && c != delimiter && c is not ('\r' or '\n'))
-            {
-                throw new FormatException($"Line {physicalLine} has text after a closing quote; the cell cannot be read unambiguously.");
-            }
-            else if (c == '"' && !fieldStarted)
-            {
-                inQuotes = true;
-                fieldStarted = true;
-            }
-            else if (c == delimiter)
-            {
-                EndCell();
-            }
-            else if (c is '\r' or '\n')
-            {
-                if (c == '\r' && i + 1 < text.Length && text[i + 1] == '\n')
-                    i++;
-                EndRecord();
-                physicalLine++;
-                recordStart = physicalLine;
-            }
-            else
-            {
-                cell.Append(c);
-                fieldStarted = true;
-            }
-            if (cell.Length > MaxCellCharacters * 4)
-                throw new FormatException($"A cell starting on line {recordStart} is unreasonably long; check for an unterminated quote.");
-        }
-        if (inQuotes)
-            throw new FormatException($"A quoted cell starting on line {recordStart} is never closed.");
-        if (cell.Length > 0 || cells.Count > 0)
-            EndRecord();
-        return records;
-
-        void EndCell()
-        {
-            cells.Add(cell.ToString());
-            cell.Clear();
-            fieldStarted = false;
-            afterQuote = false;
-            if (cells.Count > MaxColumns)
-                throw new FormatException($"Line {recordStart} has more than {MaxColumns} columns.");
-        }
-
-        void EndRecord()
-        {
-            EndCell();
-            ct.ThrowIfCancellationRequested();
-            records.Add(new(recordStart, cells.ToArray()));
-            cells.Clear();
-            if (records.Count > MaxDataRows + 1)
-                throw new FormatException($"The file has more than {MaxDataRows} data rows; split it by period.");
-        }
     }
 }
