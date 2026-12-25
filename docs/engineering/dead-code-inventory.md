@@ -324,7 +324,7 @@ Checked and kept:
 | `Meridian.Execution.Allocation` (`IAllocationEngine`, `ProportionalAllocationEngine`, `BlockTradeAllocator`) | Tests only. `BlockTradeAllocator` posts ledger lines directly, outside the governed fill-posting path. | Owner decision. The 2026-12-11 session-fill review describes block allocation as an existing capability, so removing it is a product statement, not cleanup. If it is wired, route its postings through the fill-accounting handoff. |
 | `CanonicalOpenLotAdapter`, `CanonicalTaxLotAdapter` | Called only by tests. | Retain: documented shadow-cutover guards for the canonical lot contract. |
 | `ExecutionFill` and `FillType` | Reached only through `PaperSessionPersistenceService.RecordPaperFillAsync`, whose callers are tests. | Removed 2026-12-21; see the third pass of that date below. |
-| `IShadowBookValuationService`, `IWalkForwardService`, `IReconciliationCaseWorkflowService` | Single-implementation interfaces with no substitute and no interface-typed consumer (the walk-forward one is registered only by the WPF feature module). | Candidates for a separate change; the WPF registration needs a Windows build. |
+| `IShadowBookValuationService`, `IWalkForwardService`, `IReconciliationCaseWorkflowService` | Single-implementation interfaces with no substitute and no interface-typed consumer (the walk-forward one was registered only by the WPF feature module). | Candidates for a separate change. The WPF registration, which nothing resolved, was removed 2026-12-24. |
 | `ICarryForecastOverlay` and `CarryTradeBacktestStrategy` | The interface has no implementation and the strategy is never constructed. | Candidate. Public Backtesting SDK surface. |
 
 ### 2026-12-20 pass: retired ADR-001 scaffolding and consolidated intercompany guards
@@ -537,7 +537,7 @@ Candidates found, not acted on:
 | Weighted average cost | `AggregatePortfolioService` and `WorkstationEndpoints.PortfolioAggregation`; the endpoint's comment says it repeats the service's arithmetic. |
 | `OptionsOverwriteMetricsCalculator.Drawdown`, `DecisionStudy` path drawdown | Same amounts as `PerformanceStatistics.MaxDrawdown`; the first needs a project reference the SDK does not have. |
 | `RegTMarginOptions` | Bound from `Execution:Margin:RegT` by the host, read only by a constructor that only a test calls; the paper book builds `RegTMarginModel` with defaults. Remove the binding or wire it: an owner decision, and the README says the rates are configurable. |
-| `IReconciliationCaseWorkflowService`, `IShadowBookValuationService`, `IWalkForwardService` | One implementation each, no test double; the first is constructed directly by its only consumer and the last needs a Windows build to remove its registration. |
+| `IReconciliationCaseWorkflowService`, `IShadowBookValuationService`, `IWalkForwardService` | One implementation each, no test double; the first is constructed directly by its only consumer and the last is no longer registered anywhere (2026-12-24). |
 | KillSwitch reducing-order sum | Still counts an over-filled order's excess as remaining (2026-12-21 third pass). No test pins it. |
 
 ### 2026-12-22 second pass: the four high-confidence candidates of the first

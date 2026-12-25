@@ -405,6 +405,7 @@ least 256 bits.
 |----------|---------|-------------|---------|
 | `MDC_API_URL` | MCP server | Host the read-only tools call. HTTPS is required for any non-loopback address. | `http://localhost:8080/` |
 | `MDC_LEDGER_SESSION_TOKEN`, or `MDC_LEDGER_USERNAME` with `MDC_LEDGER_PASSWORD` | MCP server | Operator session or account for those tools. Treat each as a credential. See the [MCP server guide](../../src/Meridian.Mcp/README.md#accounting-reads). | unset |
+| `MDC_MCP_PROFILE` | MCP server | Tools the server offers: `developer` for everything, or `analyst` for the read-only product tools with no repository tools. The `--profile` argument takes precedence. An unknown value stops the server. See [Profiles](../../src/Meridian.Mcp/README.md#profiles). | `developer` |
 | `MDC_REPO_ROOT` | MCP server | Repository the guidance and edit tools work on. It must contain `Meridian.sln`. | found from the executable's folder |
 | `MERIDIAN_DATA_UPLOAD_ROOT` | Host | Folder that keeps workstation uploads. Uploads can hold account data, so protect it like the data root. | `<local application data>/Meridian/workstation/data-uploads` |
 | `MERIDIAN_NAUTILUS_PYTHON` | Host command line | Python interpreter for `--cross-engine-check`; `--nautilus-python` wins. See [External engine interop](../integrations/external-engine-interop.md). | `python3` |

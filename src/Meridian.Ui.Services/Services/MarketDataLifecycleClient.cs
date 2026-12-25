@@ -165,7 +165,7 @@ public sealed class MarketDataLifecycleClient : IMarketDataLifecycleApi
     }
 
     /// <summary>The <c>detail</c> or <c>error</c> of a problem response, when it has one.</summary>
-    private static string? ProblemDetail(string? body)
+    internal static string? ProblemDetail(string? body)
     {
         if (string.IsNullOrWhiteSpace(body))
             return null;

@@ -940,10 +940,8 @@ strategy-run store and operational case-history store; lifecycle state, attempts
 artifacts, exceptions, and recovery events survive desktop restart rather than falling back to an
 in-memory production history.
 
-The desktop pending-operations store persists a versioned queue envelope. Unknown operation types
-remain durable for a later handler, while the retired authentication-sensitive
-`reconciliation.review-break` and `reconciliation.resolve-break` replay types move once into
-payload-free quarantine so operator notes and evidence are not retained in an unsafe replay record.
+The desktop does not queue failed operations for replay. A `pending-operations.json` left by an earlier
+version is neither read nor cleaned, so it can still hold operator notes; delete it if it is not needed.
 
 After mutation, the desktop refreshes the queue from the shared break read model after
 review/resolve/dismiss and keeps the selected decision
