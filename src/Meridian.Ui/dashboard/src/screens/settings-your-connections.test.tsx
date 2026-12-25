@@ -34,7 +34,7 @@ const credential = (providerId: string, overrides: Partial<ProviderConnectionRow
 
 const bank = (overrides: Partial<BankConnectionItem> = {}): BankConnectionItem => ({
   itemId: "item-1", institutionName: "First Bank", status: "Linked", linkedAt: "2026-01-01T00:00:00Z",
-  lastSyncedAt: "2026-12-24T08:00:00Z", consentExpiresAt: null, ...overrides
+  lastSyncedAt: "2026-12-24T08:00:00Z", consentExpiresAt: null, transactionsSyncIncomplete: false, ...overrides
 });
 
 const schedule = (overrides: Partial<StatementFetchSchedule> = {}) => ({
@@ -115,11 +115,32 @@ describe("buildYourConnections", () => {
     const [row] = build({ bankItems: ok([bank({ consentExpiresAt })]) });
     expect(row.expiry?.state).toBe(state);
     expect(row.status).toBe(status);
-    expect(row.editHref).toBe(state === "past" ? "/data/providers?setup=bank" : "/data/providers");
+    expect(row.renewItemId).toBe(state === "ok" ? undefined : "item-1");
+    // The bank form links another bank, which a renewal must not do.
+    expect(row.editHref).toBe("/data/providers");
   });
 
   it("reads a bank status sent as a number", () => {
-    expect(build({ bankItems: ok([bank({ status: 1 })]) })[0]).toMatchObject({ status: "The bank needs you to sign in again", editLabel: "Restore access" });
+    expect(build({ bankItems: ok([bank({ status: 1 })]) })[0]).toMatchObject({ status: "The bank needs you to sign in again", renewItemId: "item-1" });
+  });
+
+  it.each([
+    [{ transactionsSyncIncomplete: true }, "Latest sync not finished"],
+    [{ lastSyncedAt: "2026-12-17T11:59:59Z" }, "Last sync is old"],
+    [{ lastSyncedAt: "2026-12-17T12:00:00Z" }, "Synced"],
+    [{ lastSyncedAt: null, transactionsSyncIncomplete: true }, "Not synced yet"]
+  ] as Array<[Partial<BankConnectionItem>, string]>)("reads a bank sync of %o as %s", (state, status) => {
+    expect(build({ bankItems: ok([bank(state)]) })[0]).toMatchObject({ status, tone: status === "Synced" ? "success" : "warning" });
+  });
+
+  it("does not say a broker whose sign-in ended may read or trade", () => {
+    const live = broker({ providerFamilyId: "robinhood", connectionMode: "Live",
+      capabilities: [capability("AccountBalances", "Configured"), capability("OrderExecution", "Configured", true)] });
+    const row = (expiresAt: string) => build({ capabilities: ok([live]), entitlements: ok([entitlement(["2026-12-24T10:00:00Z"], "ReportedAllowed")]),
+      robinhood: ok({ state: "Connected", expiresAt } as BrokerageConnectionStatus) })[0];
+    expect(row("2026-12-24T11:00:00Z")).toMatchObject({ status: "Access has ended",
+      read: { allowed: "No, sign in again first" }, trade: { allowed: "No, sign in again first" } });
+    expect(row("2027-06-01T00:00:00Z").trade.allowed).toContain("Set up for live orders");
   });
 
   it("says a passed rotation date is overdue, not that access ended", () => {
@@ -154,6 +175,19 @@ describe("buildYourConnections", () => {
     const [row] = build({ schedules: ok([schedule({ lastRunStatus: "Failed: HttpRequestException" })]) });
     expect(row).toMatchObject({ status: "Last attempt failed", lastGoodSync: "2026-12-20T00:00:00Z", accounts: "…8877" });
   });
+
+  const gap = "The period ending 2026-11-30 closed before a settled fetch; review its statement coverage.";
+  it.each([
+    [gap, null, "Not run yet", "warning"],
+    ["2 earlier period(s) closed before a settled fetch; review their statement coverage.", null, "Not run yet", "warning"],
+    [`Imported run r1: 2 record(s), 0 case(s). ${gap}`, "2026-12-20T00:00:00Z", "Statement received", "success"],
+    ["Waiting: the period ending 2026-11-30 is closed and no open period follows it.", "2026-12-20T00:00:00Z", "Waiting for an open ledger period", "warning"],
+    [`Failed: HttpRequestException. Waiting: more than one ledger period starts on 2026-12-01. ${gap}`, "2026-12-20T00:00:00Z", "Last attempt failed", "danger"]
+  ])("reads the schedule result %j", (lastRunStatus, lastRunAtUtc, status, tone) => {
+    const [row] = build({ schedules: ok([schedule({ lastRunStatus, lastRunAtUtc })]) });
+    expect(row).toMatchObject({ status, tone });
+    expect(row.syncNote?.includes("An earlier period closed") ?? false).toBe(lastRunStatus.includes("before a settled fetch"));
+  });
 });
 
 describe("SettingsYourConnections", () => {
@@ -167,6 +201,14 @@ describe("SettingsYourConnections", () => {
     expect(await screen.findByText("Bank connections: could not be loaded")).toBeVisible();
     expect(screen.getByText("No connections found in the sources that loaded.")).toBeVisible();
     expect(screen.getByRole("button", { name: "Retry loading your connections" })).toBeEnabled();
+  });
+
+  it("offers to renew a bank whose consent has ended", async () => {
+    const lapsed = sources({ bankItems: ok([bank({ consentExpiresAt: "2026-12-20T00:00:00Z" }), bank({ itemId: "item-2", institutionName: "Second Bank" })]) });
+    const { container } = render(<MemoryRouter><SettingsYourConnections load={async () => lapsed} now={() => NOW} /></MemoryRouter>);
+    expect(await screen.findByRole("button", { name: "Sign in to bank again: First Bank" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: /Second Bank/ })).not.toBeInTheDocument();
+    await waitFor(async () => expect((await axe(container)).violations).toEqual([]));
   });
 
   it("shows the list with an edit link and a connect choice for each kind", async () => {

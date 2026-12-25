@@ -103,7 +103,14 @@ public sealed record PlaidLinkTokenRequest(
     string? Language = "en",
     IReadOnlyList<string>? CountryCodes = null,
     string? InstitutionId = null,
-    string? InstitutionName = null);
+    string? InstitutionName = null)
+{
+    /// <summary>
+    /// The linked item to renew. Plaid Link then opens in update mode for that item, which keeps its id,
+    /// access token and accounts, instead of linking a new one. The server supplies the access token.
+    /// </summary>
+    public string? UpdateItemId { get; init; }
+}
 
 public sealed record PlaidLinkTokenResponse(
     string LinkToken,
@@ -172,6 +179,9 @@ public sealed record PlaidItemDto(
     // Retained in the connection repository. Workstation responses strip this marker and credential fields.
     public string? FinancialOwnerKey { get; init; }
 }
+
+/// <summary>What Plaid says about one item's access. A null error means Plaid can reach the bank.</summary>
+public sealed record PlaidItemAccessState(string? ErrorCode, DateTimeOffset? ConsentExpiresAt);
 
 public sealed record PlaidAccountDto(
     string PlaidAccountId,
@@ -376,6 +386,20 @@ public interface IPlaidClient
         PlaidLinkTokenRequest request,
         CancellationToken ct = default);
 
+    /// <summary>Creates a Link token that renews the item behind <paramref name="accessToken"/>.</summary>
+    Task<PlaidLinkTokenResponse> CreateUpdateLinkTokenAsync(
+        PlaidClientCredentials credentials,
+        string accessToken,
+        PlaidLinkTokenRequest request,
+        CancellationToken ct = default);
+
+    /// <summary>Reads the item's access state. Throws when the answer is about a different item.</summary>
+    Task<PlaidItemAccessState> GetItemAccessAsync(
+        PlaidClientCredentials credentials,
+        string accessToken,
+        string itemId,
+        CancellationToken ct = default);
+
     Task<PlaidInstitutionSearchResult> SearchInstitutionsAsync(
         PlaidClientCredentials credentials,
         string query,
@@ -460,8 +484,14 @@ public interface IPlaidConnectionRepository
 
     Task UpdateAccountsAsync(string itemId, IReadOnlyList<PlaidAccountDto> accounts, CancellationToken ct = default);
 
-    /// <summary>Retains the consent end the bank stated for the item. Relinking the item clears it.</summary>
+    /// <summary>Retains the consent end the bank stated for the item. Relinking or renewing the item replaces it.</summary>
     Task UpdateConsentExpiryAsync(string itemId, DateTimeOffset expiresAt, CancellationToken ct = default);
+
+    /// <summary>
+    /// Marks the item linked with the consent end Plaid now states, or none. Its accounts, owner, link
+    /// time and transaction checkpoint stay as they were.
+    /// </summary>
+    Task RestoreItemAccessAsync(string itemId, DateTimeOffset? consentExpiresAt, CancellationToken ct = default);
 
     Task UpdateTransactionsCursorAsync(string itemId, string? cursor, DateTimeOffset syncedAt, CancellationToken ct = default);
 
@@ -508,6 +538,12 @@ public interface IPlaidIngestionService
     Task<IReadOnlyList<PlaidAccountDto>> ListAccountsAsync(string? itemId = null, CancellationToken ct = default);
 
     Task<PlaidSyncResult> SyncItemAsync(PlaidSyncRequest request, CancellationToken ct = default);
+
+    /// <summary>
+    /// Asks Plaid whether the item's access works again and, only if it does, retains that. Used after
+    /// Link closes in update mode, and when consent was renewed at the bank.
+    /// </summary>
+    Task<PlaidItemDto> RestoreItemAccessAsync(string itemId, CancellationToken ct = default);
 
     Task<PlaidWebhookEventDto> RecordWebhookAsync(PlaidWebhookEventDto webhook, CancellationToken ct = default);
 }

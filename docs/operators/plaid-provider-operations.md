@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-13
+**Reviewed:** 2026-12-25
 
 Plaid is Meridian's governed bank and financial-account provider family for cash balances,
 depository transactions, account verification evidence, investment evidence, and sandbox-gated
@@ -109,9 +109,9 @@ After Link exchange, run item sync from the shared Plaid endpoint flow.
   through this flow. The snapshot uses the UTC date of the provider read. It does not establish a
   statement closing date or spendable liquidity.
 - Balance sync also keeps the date the bank's consent ends, when Plaid states one. **Your
-  connections** in Settings shows it. Once the date passes, sync is refused until the bank is linked
-  again; linking again clears the old date. No date means Plaid stated none, not that consent never
-  ends.
+  connections** in Settings shows it. Once the date passes, sync is refused until access is renewed;
+  see [Renewing bank access](#renewing-bank-access). No date means Plaid stated none, not that
+  consent never ends.
 - Transaction sync reads every page from the last committed item cursor. It retains the complete
   update and its external-to-Meridian account bindings before applying any bank lines. Added and
   modified booked transactions replace the matching feed observation. Removed transactions retract
@@ -126,6 +126,33 @@ After Link exchange, run item sync from the shared Plaid endpoint flow.
 
 Webhooks enqueue lightweight item events only. Operators should expect workers or manual sync to
 poll Plaid APIs after webhook receipt; duplicate and out-of-order webhooks are safe.
+
+### Renewing bank access
+
+Renew the bank that is already linked. Linking it again as a new bank normally gives a new Plaid item:
+a governed connection refuses that item, and elsewhere it appears as a second bank with no account
+mapped.
+
+1. In **Settings → Your connections**, or in **Data → Providers → Bank activity sync**, choose **Sign
+   in to bank again**. The button shows when consent has ended or ends within 14 days, and when the
+   bank needs a new sign-in. Bank activity sync shows it only once access has lapsed.
+2. Finish signing in. Plaid Link opens in update mode for the same item. Meridian supplies the access
+   token to Plaid from the server; the browser never receives it.
+3. Meridian then asks Plaid for the item. If Plaid reports no error and consent has not ended, sync is
+   allowed again and the new consent date is kept. After a notice that access was about to end, the
+   new date must also be more than seven days away. The item, its account mappings, its owner and its
+   transaction checkpoint stay as they were.
+
+If you already renewed access at the bank, choose **Check access**, which does step 3 only. Until
+Plaid confirms the renewal, sync stays refused. Both actions need the same permission as linking a
+bank, and on a governed connection the same company and account access.
+
+If you withdrew access, Plaid may not be able to reopen the item. Link the bank again as a new
+connection. On a governed connection, first change its host binding to the new item and account IDs.
+
+The desktop workstation has no renewal action; use the browser. This behavior is covered using
+synthetic Plaid responses, not a live bank.
+[Plaid update mode](https://plaid.com/docs/link/update-mode/)
 
 ### Checking balance sync results
 
@@ -296,7 +323,7 @@ sync time/result, and sanitized error status.
 | --- | --- |
 | `401/403` | Repair the session or operator permissions using [preflight](preflight-checklist.md#failure-and-recovery). |
 | Missing credentials or wrong environment | Correct the selected vault record and effective Plaid configuration; restart after changing host environment variables. |
-| Revoked/expired consent or rejected item sync | Restore consent through the provider connection flow, confirm the existing item/account mapping, then repeat sync and reconciliation checks. |
+| Revoked/expired consent or rejected item sync | [Renew access](#renewing-bank-access) on the linked bank, confirm the existing item/account mapping, then repeat sync and reconciliation checks. |
 | Stale balances or incomplete transaction evidence | Retain the sync error/cursor context and keep reconciliation blocked until a successful sync covers the required period. |
 | Transfer remains blocked | Read the specific readiness/approval failure. A sandbox connection or true configuration flag does not supply missing payment approval. |
 

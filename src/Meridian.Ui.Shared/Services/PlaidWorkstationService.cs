@@ -55,6 +55,8 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
     public async Task<PlaidLinkTokenResponse> CreateLinkTokenAsync(PlaidLinkTokenRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+        if (request.UpdateItemId is { } updateItemId)
+            return await CreateRenewalLinkTokenAsync(updateItemId, request, ct).ConfigureAwait(false);
         var governed = _scopes is null ? null : await _scopes.ForLinkAsync(request.MeridianAccountId, ct).ConfigureAwait(false);
         var credentials = governed?.Credentials ?? await ResolveCredentialsAsync(ct).ConfigureAwait(false);
         var products = request.Products is { Count: > 0 }
@@ -349,7 +351,7 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
                 var queued = await _syncStore.EnqueueVerifiedWebhookAsync(binding.Scope, webhook.EventId, ct).ConfigureAwait(false);
                 return webhook with { Duplicate = !queued };
             }
-            // Only loss of access can change a guarded item here. Reconnecting requires a trusted exchange.
+            // Only loss of access can change a guarded item here. Reconnecting requires a trusted exchange or a renewal Plaid confirms.
             if (webhook.WebhookType != "ITEM" || webhook.WebhookCode is not ("PENDING_EXPIRATION" or "USER_PERMISSION_REVOKED"
                 or "USER_ACCOUNT_REVOKED" or "ERROR" or "PENDING_DISCONNECT"))
                 return webhook;

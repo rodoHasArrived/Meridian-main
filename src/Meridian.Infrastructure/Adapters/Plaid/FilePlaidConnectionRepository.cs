@@ -111,6 +111,18 @@ public sealed partial class FilePlaidConnectionRepository : IPlaidConnectionRepo
             state.Items[itemId] = item with { ConsentExpiresAt = expiresAt };
         }, ct);
 
+    public Task RestoreItemAccessAsync(string itemId, DateTimeOffset? consentExpiresAt, CancellationToken ct = default)
+        => MutateStateAsync(state =>
+        {
+            var item = RequireItem(state, itemId);
+            state.Items[itemId] = item with
+            {
+                Status = PlaidItemStatusDto.Linked,
+                ConsentExpiresAt = consentExpiresAt,
+                LastError = null
+            };
+        }, ct);
+
     private static void StoreAccounts(PlaidRepositoryState state, string itemId, IReadOnlyList<PlaidAccountDto> accounts)
     {
         ArgumentNullException.ThrowIfNull(accounts);

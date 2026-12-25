@@ -1150,6 +1150,21 @@ public sealed partial class PlaidWorkstationServiceTests
                 credentials.Environment));
         }
 
+        public string? LastRenewalToken { get; private set; }
+        public PlaidItemAccessState NextAccess { get; set; } = new(null, null);
+
+        public Task<PlaidLinkTokenResponse> CreateUpdateLinkTokenAsync(PlaidClientCredentials credentials, string accessToken, PlaidLinkTokenRequest request, CancellationToken ct = default)
+        {
+            LastRenewalToken = accessToken;
+            return CreateLinkTokenAsync(credentials, request, ct);
+        }
+
+        public Task<PlaidItemAccessState> GetItemAccessAsync(PlaidClientCredentials credentials, string accessToken, string itemId, CancellationToken ct = default)
+        {
+            LastRenewalToken = accessToken;
+            return Task.FromResult(NextAccess);
+        }
+
         public Task<PlaidInstitutionSearchResult> SearchInstitutionsAsync(
             PlaidClientCredentials credentials,
             string query,
