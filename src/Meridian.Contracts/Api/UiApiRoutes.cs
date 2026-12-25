@@ -192,6 +192,7 @@ public static class UiApiRoutes
     public const string PlaidLinkToken = "/api/plaid/link-token";
     public const string PlaidPublicTokenExchange = "/api/plaid/public-token/exchange";
     public const string PlaidItemSync = "/api/plaid/items/{itemId}/sync";
+    public const string PlaidItemRestoreAccess = "/api/plaid/items/{itemId}/restore-access";
     public const string PlaidWebhook = "/api/plaid/webhook";
     public const string PlaidSandboxTransfer = "/api/plaid/transfers/sandbox";
 
@@ -889,6 +890,10 @@ public static class UiApiRoutes
     public const string PortfolioSymbolExposure = "/api/portfolio/symbols/{symbol}/exposure";
     public const string PortfolioLossStudy = "/api/portfolio/loss-study";
     public const string PortfolioScenario = "/api/portfolio/scenario";
+    public const string PortfolioScenarioChoices = "/api/portfolio/scenario/choices";
+    public const string PortfolioScenarioRecords = "/api/portfolio/scenario/records";
+    public const string PortfolioScenarioRecordById = "/api/portfolio/scenario/records/{recordId}";
+    public const string PortfolioScenarioRecordSince = "/api/portfolio/scenario/records/{recordId}/since";
     public const string PortfolioPeriodReplay = "/api/portfolio/period-replay";
     public const string PortfolioWatchConditions = "/api/portfolio/watch-conditions";
     public const string PortfolioWatchConditionById = "/api/portfolio/watch-conditions/{conditionId}";

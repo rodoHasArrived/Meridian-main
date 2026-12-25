@@ -124,6 +124,16 @@ describe("StrategyBuilderHistoryPanel", () => {
     expect(publishStrategyBuilderEvidence).not.toHaveBeenCalled();
   });
 
+  it("says the record changed, and still links the run, when a run was added from it earlier", async () => {
+    vi.mocked(getStrategyBuilderPublication).mockResolvedValue({
+      status: "Published", evidenceId: "e-1", facts: null, runId: "builder-1", error: "The record has changed since its backtest was added."
+    });
+    show();
+    expect(await screen.findByText("The record has changed")).toBeInTheDocument();
+    expect(screen.queryByText("This backtest cannot be added")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open the run in strategy history" })).toBeInTheDocument();
+  });
+
   it("does not present an unreadable count as zero", () => {
     expect(describeTrials(null)).toBe("Not known: the count could not be read");
     expect(describeTrials(0)).toBe("0 distinct, counted for this definition");

@@ -62,6 +62,8 @@
       href: operators/holdings-period-replay.md
     - name: What if the market moves
       href: operators/holdings-scenario.md
+    - name: Trades side by side
+      href: operators/holdings-choices.md
     - name: Whole quantities for target weights
       href: operators/whole-unit-allocation.md
     - name: Reconciliation Operations

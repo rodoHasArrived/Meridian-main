@@ -56,6 +56,24 @@ public sealed class ResearchUsingPriceServiceTests : TempDirectoryTestBase
     }
 
     [Fact]
+    public async Task Find_IncludesResearchThatOnlyReplayedThePriceToWarmUp()
+    {
+        var later = Day.AddDays(30);
+        await _runs.RecordRunAsync(Run("cold", ["SPY"], later, later.AddDays(60)));
+        await _runs.RecordRunAsync(Run("warmed", ["SPY"], later, later.AddDays(60), warmupFrom: Day));
+        // A recorded walk-forward study replays one 120-day training period before its window.
+        var study = Study(Day.AddDays(120), Day.AddDays(400));
+        await _evidence.AppendEvidenceAsync("tenant-a", "company", study);
+        await _evidence.AppendEvidenceAsync("tenant-a", "company", Study(Day.AddDays(121), Day.AddDays(400)));
+
+        var report = await Service().FindAsync("tenant-a", "company", "SPY", [Day]);
+
+        report.IsComplete.Should().BeTrue(string.Join(" ", report.Problems));
+        report.Research.Select(static item => item.RunId ?? item.EvidenceId).Should().BeEquivalentTo("warmed", study.EvidenceId);
+        report.Research.Should().OnlyContain(item => item.From == Day);
+    }
+
+    [Fact]
     public async Task Find_EitherObservationDateCounts()
     {
         await _runs.RecordRunAsync(Run("mine", ["SPY"], From, Day.AddDays(-1)));
@@ -97,9 +115,9 @@ public sealed class ResearchUsingPriceServiceTests : TempDirectoryTestBase
             new StrategyRunReadService(_runs, new PortfolioReadService(securities), new LedgerReadService(securities)));
     }
 
-    private static StrategyRunEntry Run(string runId, string[] symbols, DateOnly from, DateOnly to, string tenant = "tenant-a")
+    private static StrategyRunEntry Run(string runId, string[] symbols, DateOnly from, DateOnly to, string tenant = "tenant-a", DateOnly? warmupFrom = null)
     {
-        var request = new BacktestRequest(from, to, symbols);
+        var request = new BacktestRequest(from, to, symbols) { WarmupFrom = warmupFrom };
         var metrics = new BacktestMetrics(100m, 100m, 0m, 0m, 0m, 0m, 0, 0, 0, 0m, 0m, 0, 0, 0, 0, 0, 0, 0m, 0m, 0m, 0, new Dictionary<string, SymbolAttribution>());
         var at = new DateTimeOffset(2024, 6, 1, 0, 0, 0, TimeSpan.Zero);
         return new StrategyRunEntry(runId, "strategy-1", "Synthetic momentum", RunType.Backtest, at, at.AddMinutes(5),

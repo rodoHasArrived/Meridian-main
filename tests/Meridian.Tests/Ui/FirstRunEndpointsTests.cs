@@ -66,15 +66,17 @@ public sealed class FirstRunEndpointsTests
     }
 
     [Theory]
-    [InlineData(UserPermission.AdminMaintenance | UserPermission.ViewTrades, true, true)]
-    [InlineData(UserPermission.AdminMaintenance | UserPermission.ViewTrades, false, false)]
-    [InlineData(UserPermission.AdminMaintenance, true, false)]
-    public async Task Status_RecordsFirstSyncOnlyFromASyncTheCallerMaySee(UserPermission permissions, bool synced, bool expected)
+    [InlineData(UserPermission.AdminMaintenance | UserPermission.ViewTrades, PlaidEnvironmentDto.Production, true, true)]
+    [InlineData(UserPermission.AdminMaintenance | UserPermission.ViewTrades, PlaidEnvironmentDto.Production, false, false)]
+    [InlineData(UserPermission.AdminMaintenance | UserPermission.ViewTrades, PlaidEnvironmentDto.Sandbox, true, false)]
+    [InlineData(UserPermission.AdminMaintenance, PlaidEnvironmentDto.Production, true, false)]
+    public async Task Status_RecordsFirstSyncOnlyFromARealSyncTheCallerMaySee(
+        UserPermission permissions, PlaidEnvironmentDto environment, bool synced, bool expected)
     {
         var syncedAt = new DateTimeOffset(2026, 12, 20, 14, 0, 0, TimeSpan.Zero);
         var bank = Substitute.For<IPlaidIngestionService>();
         bank.ListItemsAsync(Arg.Any<CancellationToken>()).Returns([new PlaidItemDto(
-            "item-1", "ins_1", "Test Bank", PlaidEnvironmentDto.Sandbox, PlaidItemStatusDto.Linked, "key", null,
+            "item-1", "ins_1", "Test Bank", environment, PlaidItemStatusDto.Linked, "key", null,
             syncedAt.AddDays(-1), synced ? syncedAt : null, null, null, null, null)]);
         await using var app = await CreateAppAsync(permissions, services => services.AddSingleton(bank));
         var client = app.GetTestClient();

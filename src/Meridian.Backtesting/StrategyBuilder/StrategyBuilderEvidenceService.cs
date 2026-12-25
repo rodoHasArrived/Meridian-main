@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using Meridian.Backtesting.Sdk.Strategies.Composed;
 using Meridian.Contracts.Integrity;
 using Meridian.Strategies.Artifacts;
@@ -213,14 +215,7 @@ public sealed class StrategyBuilderEvidenceService(
                         record = record with
                         {
                             Warnings = response.Warnings ?? [],
-                            Backtest = new StrategyBuilderBacktestEvidence(
-                                response.Summary!, response.Baseline, response.Attribution, response.TradeStatistics,
-                                response.DataQuality?.Warnings ?? [], OutcomeFingerprint(response), response.EconomicInputs)
-                            {
-                                SecurityTermInputs = response.SecurityTermInputs,
-                                BiasWarnings = response.BiasWarnings,
-                                DatasetIdentity = response.WorkingSet?.DatasetIdentity
-                            }
+                            Backtest = BacktestEvidence(response)
                         };
                     }
 
@@ -359,26 +354,33 @@ public sealed class StrategyBuilderEvidenceService(
 
     /// <summary>
     /// Runs a retained backtest again, on the definition and assumptions it kept, and records
-    /// whether the result was the same. The evidence itself is not changed.
+    /// whether the result, and every figure the record states, was the same. The evidence itself is
+    /// not changed.
     /// </summary>
     public async Task<StrategyBuilderEvidenceResult> ReproduceAsync(
-        string tenantId, string companyId, string actor, string definitionId, string evidenceId, CancellationToken ct = default)
+        string tenantId, string companyId, string actor, string definitionId, string evidenceId, CancellationToken ct = default) =>
+        (await RepeatAsync(tenantId, companyId, actor, definitionId, evidenceId, ct).ConfigureAwait(false)).Result;
+
+    /// <summary><see cref="ReproduceAsync"/> with what the re-run itself found; null unless it produced a result.</summary>
+    internal async Task<(StrategyBuilderEvidenceResult Result, StrategyBuilderBacktestEvidence? Observed, IReadOnlyList<string> Warnings)> RepeatAsync(
+        string tenantId, string companyId, string actor, string definitionId, string evidenceId, CancellationToken ct)
     {
         if (!StrategyBuilderEvidenceStore.IsValidRecordId(evidenceId))
-            return new StrategyBuilderEvidenceResult(StrategyBuilderEvidenceStatus.NotFound, "The evidence was not found.");
+            return (new StrategyBuilderEvidenceResult(StrategyBuilderEvidenceStatus.NotFound, "The evidence was not found."), null, []);
         var all = await store.ReadAsync(tenantId, companyId, definitionId, ct).ConfigureAwait(false);
         if (all.Evidence.FirstOrDefault(candidate => string.Equals(candidate.EvidenceId, evidenceId, StringComparison.Ordinal)) is not { } record)
-            return new StrategyBuilderEvidenceResult(StrategyBuilderEvidenceStatus.NotFound, "The evidence was not found.");
+            return (new StrategyBuilderEvidenceResult(StrategyBuilderEvidenceStatus.NotFound, "The evidence was not found."), null, []);
         if (all.Checks.Count >= StrategyBuilderEvidenceStore.MaxChecksPerDefinition)
         {
-            return new StrategyBuilderEvidenceResult(
+            return (new StrategyBuilderEvidenceResult(
                 StrategyBuilderEvidenceStatus.LimitReached,
-                $"This definition already holds {StrategyBuilderEvidenceStore.MaxChecksPerDefinition} re-runs, the most that are kept.");
+                $"This definition already holds {StrategyBuilderEvidenceStore.MaxChecksPerDefinition} re-runs, the most that are kept."), null, []);
         }
         if (record is not { Kind: StrategyBuilderEvidenceKind.Backtest, Backtest: { } recorded, Definition: { } definition })
-            return Refused("Only a retained backtest can be run again for comparison.");
+            return (Refused("Only a retained backtest can be run again for comparison."), null, []);
 
         var response = await backtests.RunAsync(record.Assumptions with { Definition = definition }, ct).ConfigureAwait(false);
+        StrategyBuilderBacktestEvidence? observed = null;
         var checkedAt = _clock.GetUtcNow();
         StrategyBuilderReproductionCheck check;
         if (response.Summary is null)
@@ -391,19 +393,85 @@ public sealed class StrategyBuilderEvidenceService(
         }
         else
         {
-            var same = string.Equals(OutcomeFingerprint(response), recorded.OutcomeFingerprint, StringComparison.Ordinal);
+            observed = BacktestEvidence(response);
+            // The fingerprint says what the backtest gives, not what the record states beside it, so
+            // the stated figures are compared too.
+            var sameOutcome = string.Equals(observed.OutcomeFingerprint, recorded.OutcomeFingerprint, StringComparison.Ordinal);
+            var differences = DescribeFigureDifferences(recorded, observed);
+            var unchanged = await store.IsUnchangedAsync(tenantId, companyId, record, ct).ConfigureAwait(false) is not false;
+            var same = sameOutcome && differences.Count == 0 && unchanged;
             check = new StrategyBuilderReproductionCheck(
                 StrategyBuilderEvidenceStore.NewId(checkedAt), evidenceId, checkedAt, Actor(actor),
                 same ? StrategyBuilderReproductionOutcome.Reproduced : StrategyBuilderReproductionOutcome.Diverged,
                 same
-                    ? "The same definition and assumptions produced the same daily equity and fills."
+                    ? "The same definition and assumptions produced the same daily equity, fills and figures."
+                    : sameOutcome && differences.Count > 0
+                    ? $"The daily equity and fills are the same, but the record states other figures: {Listed(differences)}. The record, or how a figure is worked out, has changed since it was recorded."
+                    : sameOutcome
+                    ? ChangedRecordReason
                     : "The same definition and assumptions produced a different result. Something the run reads has changed since the evidence was recorded: stored bars, dividends or corporate actions, Security Master records, or the engine. The comparison cannot say which.",
                 recorded.Summary.NetPnl, response.Summary.NetPnl, recorded.Summary.FillCount, response.Summary.FillCount);
         }
 
         await store.AppendCheckAsync(tenantId, companyId, definitionId, check, ct).ConfigureAwait(false);
-        return new StrategyBuilderEvidenceResult(StrategyBuilderEvidenceStatus.Recorded, Check: check);
+        return (new StrategyBuilderEvidenceResult(StrategyBuilderEvidenceStatus.Recorded, Check: check), observed, response.Warnings ?? []);
     }
+
+    /// <summary>Shown when a record's file no longer matches the digest kept when it was recorded.</summary>
+    internal const string ChangedRecordReason =
+        "This record no longer matches the fingerprint kept when it was recorded, so what it states cannot be relied on.";
+
+    private static StrategyBuilderBacktestEvidence BacktestEvidence(StrategyBuilderBacktestResponse response) => new(
+        response.Summary!, response.Baseline, response.Attribution, response.TradeStatistics,
+        response.DataQuality?.Warnings ?? [], OutcomeFingerprint(response), response.EconomicInputs)
+    {
+        SecurityTermInputs = response.SecurityTermInputs,
+        BiasWarnings = response.BiasWarnings,
+        DatasetIdentity = response.WorkingSet?.DatasetIdentity
+    };
+
+    /// <summary>
+    /// Every figure the record states that a re-run does not give, as "net pnl 5 recorded, 4 now".
+    /// Values are compared exactly. A part the record never kept is not a figure it states.
+    /// </summary>
+    internal static IReadOnlyList<string> DescribeFigureDifferences(StrategyBuilderBacktestEvidence recorded, StrategyBuilderBacktestEvidence observed)
+    {
+        var differences = new List<string>();
+        var context = StrategyBuilderJsonContext.Default;
+        Compare("", recorded.Summary, observed.Summary, context.StrategyBuilderBacktestSummary);
+        Compare("rules-off ", recorded.Baseline, observed.Baseline, context.StrategyBuilderBacktestSummary);
+        Compare("attribution ", recorded.Attribution, observed.Attribution, context.StrategyBuilderAttribution);
+        Compare("closed-trade ", recorded.TradeStatistics, observed.TradeStatistics, context.ComposedTradeStatistics);
+        // Null means the record predates the field or read unsealed data, which is unknown rather than different.
+        if (recorded.DatasetIdentity is { } dataset && !string.Equals(dataset, observed.DatasetIdentity, StringComparison.Ordinal))
+            differences.Add($"dataset identity {dataset} recorded, {observed.DatasetIdentity ?? "none"} now");
+        return differences;
+
+        void Compare<T>(string part, T? left, T? right, JsonTypeInfo<T> type) where T : class
+        {
+            if (left is null)
+                return;
+            var now = right is null ? default : JsonSerializer.SerializeToElement(right, type);
+            foreach (var property in JsonSerializer.SerializeToElement(left, type).EnumerateObject())
+            {
+                var value = now.ValueKind == JsonValueKind.Object && now.TryGetProperty(property.Name, out var found) ? found : default;
+                if (value.ValueKind == JsonValueKind.Undefined || !JsonElement.DeepEquals(property.Value, value))
+                    differences.Add($"{part}{Words(property.Name)} {Text(property.Value)} recorded, {Text(value)} now");
+            }
+        }
+
+        static string Words(string name) => string.Concat(name.Select(static c => char.IsUpper(c) ? $" {char.ToLowerInvariant(c)}" : $"{c}")).Trim();
+
+        static string Text(JsonElement value) => value.ValueKind switch
+        {
+            JsonValueKind.Undefined or JsonValueKind.Null => "none",
+            JsonValueKind.Array or JsonValueKind.Object => "(a breakdown)",
+            _ => value.GetRawText()
+        };
+    }
+
+    private static string Listed(IReadOnlyList<string> differences) =>
+        string.Join("; ", differences.Take(6)) + (differences.Count > 6 ? $"; and {differences.Count - 6} more" : "");
 
     /// <summary>
     /// Hash of a backtest's daily equity beside its rules-off baseline, headline figures, what

@@ -12,6 +12,9 @@ namespace Meridian.Application.Integrations;
 /// <summary>Coordinates the integration and accounting adapters without a storage dependency in the provider reader.</summary>
 public sealed class FinancialSyncOrchestrator(IFinancialSyncStore store, IFundAccountService accounts, IPlaidClient client)
 {
+    /// <summary>The failure code of a run the bank refused until someone signs in again.</summary>
+    public const string ConsentRequiredCode = "consent-required";
+
     public async Task<FinancialSyncRun> ExecuteAsync(FinancialSyncRequest request,
         PlaidClientCredentials credentials, string token, Func<CancellationToken, Task<IDisposable>> reauthorize,
         Func<CancellationToken, Task<IReadOnlyList<AccountBalanceSnapshotDto>>>? readBalances,
@@ -87,7 +90,7 @@ public sealed class FinancialSyncOrchestrator(IFinancialSyncStore store, IFundAc
     private static (FinancialSyncStatus, string) Classify(Exception ex, CancellationToken ct) => ex switch
     {
         OperationCanceledException when ct.IsCancellationRequested => (FinancialSyncStatus.Cancelled, "cancelled"),
-        PlaidProviderException { Kind: PlaidFailureKind.ConsentRequired } => (FinancialSyncStatus.Blocked, "consent-required"),
+        PlaidProviderException { Kind: PlaidFailureKind.ConsentRequired } => (FinancialSyncStatus.Blocked, ConsentRequiredCode),
         PlaidProviderException { Kind: PlaidFailureKind.Rejected } => (FinancialSyncStatus.Blocked, "provider-rejected"),
         PlaidProviderException { Kind: PlaidFailureKind.PaginationMutation } => (FinancialSyncStatus.Retryable, "pagination-mutated"),
         PlaidProviderException { Kind: PlaidFailureKind.RateLimited } => (FinancialSyncStatus.Retryable, "rate-limited"),
