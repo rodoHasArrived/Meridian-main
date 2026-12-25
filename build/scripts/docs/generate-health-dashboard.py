@@ -450,8 +450,9 @@ def _git_visible_files(root: Path) -> Optional[list[Path]]:
         # The list is read for the whole checkout only when root is its top level; a nested root
         # (a fixture or an exported tree inside a checkout) is walked instead.
         top = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=root, capture_output=True,
-                             text=True, timeout=30, check=False)
-        if top.returncode != 0 or Path(top.stdout.strip()).resolve() != root:
+                             timeout=30, check=False)
+        checkout = top.stdout.decode("utf-8", "surrogateescape").rstrip("\r\n")
+        if top.returncode != 0 or "\0" in checkout or Path(checkout).resolve() != root:
             return None
         listing = subprocess.run(
             ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.md"],
