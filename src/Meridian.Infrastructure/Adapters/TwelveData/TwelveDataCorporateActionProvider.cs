@@ -158,6 +158,11 @@ public sealed partial class TwelveDataCorporateActionProvider : ICorporateAction
             if (payload?.Dividends is null)
                 return CorporateActionFetchResult.Failed("invalid-payload", scope: "dividends");
 
+            // The currency describes the dividend amounts. Refusing it when there are none would only make
+            // the combined result partial, and a partial result withholds the splits.
+            if (payload.Dividends.Length == 0)
+                return CorporateActionFetchResult.Complete([]);
+
             // "GBp" is pence. It stays a pence code; upper-casing it would read as pounds.
             if (!ProviderCurrencyCodes.TryNormalize(payload.Meta?.Currency, out var currency, out var currencyRefusal))
                 return CorporateActionFetchResult.Failed("currency-unsupported", scope: "dividends") with { Reason = currencyRefusal };

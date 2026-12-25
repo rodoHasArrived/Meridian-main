@@ -192,6 +192,7 @@ public sealed partial class StatementSecurityIdentityTests : IDisposable
     [Theory]
     [InlineData("Ambiguous")]
     [InlineData("Unavailable")]
+    [InlineData("NotRecordedOnDate")]
     public void UnsettledIdentifier_DoesNotTakeTheSecurityItNamedOnAnotherDate(string status)
     {
         // The ticker names Apple on the day before and nothing certain at month end.

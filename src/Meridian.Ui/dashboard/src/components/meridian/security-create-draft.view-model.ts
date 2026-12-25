@@ -11,6 +11,7 @@ import type { SecurityInstrumentTermField, SecurityInstrumentTerms } from "@/typ
 import type { SecurityValidationIssue } from "@/types/security-master-trust";
 import { formatEnumLabel } from "@/lib/display-labels";
 import { toExactJsonNumber } from "@/lib/exact-json";
+import { statedCurrencyCode } from "@/lib/stated-currency";
 import { buildSchemaFieldGroups, validateSchemaFieldValue } from "./security-passport-schema-fields.view-model";
 
 /** The required terms this form has no control for: a list or nested block, such as a swap's legs. */
@@ -67,6 +68,12 @@ export function emptyCreateDraftForm(today = new Date().toISOString().slice(0, 1
   };
 }
 
+/** The typed currency as the server stores it: "GBp" is pence, which has the code GBX. */
+export function createDraftCurrency(typed: string): string {
+  const stated = statedCurrencyCode(typed);
+  return stated === "GBp" || stated === "GBx" ? "GBX" : stated;
+}
+
 /** Prefills the form from a "Master this" coverage draft, primary identifier first. */
 export function createDraftFormFromCoverageDraft(draft: SecurityMasterDraftProposal, today?: string): CreateDraftForm {
   const identifiers = [...draft.identifiers]
@@ -76,7 +83,7 @@ export function createDraftFormFromCoverageDraft(draft: SecurityMasterDraftPropo
     ...emptyCreateDraftForm(today),
     assetClass: draft.assetClass || "Equity",
     displayName: draft.displayName ?? draft.symbol,
-    currency: draft.currency ?? "USD",
+    currency: createDraftCurrency(draft.currency ?? "USD"),
     identifiers: identifiers.length > 0 ? identifiers : [{ kind: "Ticker", value: draft.symbol }],
     justification: `Mastering ${draft.symbol}, active in market data but not yet in the Security Master (${draft.provenance}).`
   };
@@ -234,7 +241,10 @@ export function validateCreateDraftForm(
   const problems: Record<string, string> = {};
   if (!form.assetClass.trim()) problems.assetClass = "Choose an asset class.";
   if (!form.displayName.trim()) problems.displayName = "A display name is required.";
-  if (!/^[A-Z]{3}$/.test(form.currency.trim())) problems.currency = "Currency must be a three-letter ISO code, such as USD.";
+  const currency = createDraftCurrency(form.currency);
+  if (/^[A-Z]{2}[a-z]$/.test(currency)) {
+    problems.currency = `${currency} is a minor unit with no accepted code. Only pence (GBX) is supported; enter the major currency and record prices in it.`;
+  } else if (!/^[A-Z]{3}$/.test(currency)) problems.currency = "Currency must be a three-letter ISO code, such as USD.";
   const primary = form.identifiers[0];
   if (!primary || !primary.kind.trim() || !primary.value.trim()) problems.identifiers = "A primary identifier is required.";
   if (!/^\d{4}-\d{2}-\d{2}$/.test(form.effectiveFrom)) problems.effectiveFrom = "Effective date must be YYYY-MM-DD.";
@@ -291,7 +301,7 @@ export function buildCreateDraftRequest(
     security: {
       securityId: null,
       assetClass: form.assetClass.trim(),
-      commonTerms: { displayName: form.displayName.trim(), currency: form.currency.trim() },
+      commonTerms: { displayName: form.displayName.trim(), currency: createDraftCurrency(form.currency) },
       assetSpecificTerms: buildAssetTerms(form, schema),
       identifiers: form.identifiers
         .filter((identifier) => identifier.kind.trim() && identifier.value.trim())

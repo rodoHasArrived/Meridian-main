@@ -100,6 +100,55 @@ public sealed class SecurityMasterCreationGateTests
         (await OpenDraftsAsync(harness)).Should().ContainSingle();
     }
 
+    [Fact]
+    public async Task AShareQuotedInPence_IsStagedAndCreatedAsGbx_AndARepeatedRowDoesNotDiffer()
+    {
+        var harness = new Harness();
+        var proposal = new SecurityMasterCreationProposal(Author, "London listing");
+
+        var staged = await Gate(harness).BeginRun().StageAsync(Listing("VOD", "GBp"), proposal, default);
+        var rerun = await Gate(harness).BeginRun().StageAsync(Listing("VOD", "GBp"), proposal, default);
+        var cents = await Gate(harness).BeginRun().StageAsync(Listing("NPN", "ZAc"), proposal, default);
+
+        staged.Outcome.Should().Be(SecurityMasterCreationOutcome.DraftStaged, staged.Message);
+        var draft = (await harness.Revisions.GetAsync(staged.RevisionId!.Value))!;
+        SecurityMasterSecurityCreation.Parse(draft.RevisionId, draft.FieldValue).Security.CommonTerms.GetProperty("currency").GetString()
+            .Should().Be("GBX", "the reviewer sees what publish stores");
+        rerun.Outcome.Should().Be(SecurityMasterCreationOutcome.DraftPending);
+        rerun.ChangedFields.Should().BeEmpty();
+        cents.Outcome.Should().Be(SecurityMasterCreationOutcome.Refused);
+        cents.Message.Should().Contain("'ZAc' names a minor unit");
+
+        await harness.SubmitAsync(draft.RevisionId, Author, "ops.reviewer", draft.SecurityId);
+        await harness.ApproveAsync(draft.RevisionId, "ops.reviewer", draft.SecurityId);
+        await harness.PublishAsync(draft.RevisionId, draft.SecurityId);
+
+        harness.Canonical.Upserted.Should().ContainSingle().Which.Currency.Should().Be("GBX");
+        var planner = new SecurityMasterImportPlanner(new SecurityMasterCsvParser(), harness.Store, new SecurityMasterCreateValidator(harness.Canonical.Service));
+        var plan = await planner.ClassifyRequestAsync(Listing("VOD", "GBp"), DateTimeOffset.UtcNow);
+        plan.MatchedSecurityId.Should().Be(draft.SecurityId);
+        plan.ChangedFields.Should().NotContain("commonTerms.currency");
+    }
+
+    // A draft staged before pence was read holds the row as it was written.
+    [Fact]
+    public async Task AnOlderDraftThatStillSaysPence_IsReadAsGbx()
+    {
+        var harness = new Harness();
+        var older = Listing("VOD", "GBp");
+        var draft = await harness.Revisions.CreateDraftAsync(older.SecurityId, Author, SecurityMasterSecurityCreation.FieldPath,
+            older.EffectiveFrom, "older load", null,
+            new SecurityMasterRevisionFieldValue(SecurityMasterSecurityCreation.Serialize(new(older, null, "older load", Author))));
+
+        var rerun = await Gate(harness).BeginRun().StageAsync(Listing("VOD", "GBX"), new(Author, "London listing"), default);
+
+        rerun.RevisionId.Should().Be(draft.RevisionId);
+        rerun.ChangedFields.Should().BeEmpty();
+    }
+
+    private static CreateSecurityRequest Listing(string ticker, string currency)
+        => Request(ticker) with { CommonTerms = JsonSerializer.SerializeToElement(new { displayName = $"{ticker} ordinary shares", currency }) };
+
     // Feed and file rows get a new security id on every run, so the reviewer's decision is found by identifier.
     [Fact]
     public async Task ARejectedDraft_IsNotStagedAgain_UnlessTheRowChanged_OrAPersonAsks()

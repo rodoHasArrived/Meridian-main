@@ -204,14 +204,84 @@ public sealed class SecurityMasterTermAdmissionTests
         harness.Upserted.Single().Identifiers.Should().Contain(id => id.Kind == SecurityIdentifierKind.Isin);
     }
 
+    // The domain upper-cases the currency, so "GBp" used to be stored as pounds.
+    [Theory]
+    [InlineData("GBp", "GBX")]
+    [InlineData("GBP", "GBP")]
+    [InlineData("usd", "USD")]
+    public async Task Create_StoresPenceAsGbx(string stated, string stored)
+    {
+        var harness = new CanonicalAmendHarness(Store());
+
+        await harness.Service.CreateAsync(Listing(stated));
+
+        var created = harness.Upserted.Should().ContainSingle().Subject;
+        created.Currency.Should().Be(stored);
+        created.CommonTerms.GetProperty("currency").GetString().Should().Be(stored);
+    }
+
+    [Theory]
+    [InlineData("ZAc")]
+    [InlineData("ZAC")]
+    [InlineData("USd")]
+    public async Task Create_RefusesAMinorUnitWithoutAnAcceptedCode(string stated)
+    {
+        var harness = new CanonicalAmendHarness(Store());
+
+        var refusal = await Refused(() => harness.Service.CreateAsync(Listing(stated)));
+
+        refusal.Message.Should().Contain($"'{stated}' names a minor unit").And.Contain("Nothing was created");
+        refusal.Code.Should().Be("SM_CURRENCY_MINOR_UNIT");
+        refusal.AffectedFields.Should().Equal("commonTerms.currency");
+        (await new SecurityMasterCreateValidator(harness.Service).ValidateAsync(Listing(stated)))
+            .Should().ContainSingle().Which.AffectedFields.Should().Equal("commonTerms.currency");
+        harness.Appended.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Amend_StoresPenceAsGbx_AndRefusesAMinorUnitWithoutAnAcceptedCode()
+    {
+        var (harness, record) = Stored(FixedBond);
+
+        var refusal = await Refused(() => harness.Service.AmendTermsAsync(AmendCurrency(record, "ZAc")));
+        refusal.Message.Should().Contain("Nothing was amended");
+        refusal.Code.Should().Be("SM_CURRENCY_MINOR_UNIT");
+        harness.Upserted.Should().BeEmpty();
+
+        await harness.Service.AmendTermsAsync(AmendCurrency(record, "GBp"));
+        harness.Upserted.Should().ContainSingle().Which.Currency.Should().Be("GBX");
+    }
+
+    [Fact]
+    public async Task Amend_AcceptsAStoredMinorUnitResubmittedUnchanged()
+    {
+        var (harness, record) = Stored(FixedBond, currency: "ZAC");
+
+        await harness.Service.AmendTermsAsync(AmendCurrency(record, "ZAC"));
+
+        harness.Upserted.Should().ContainSingle().Which.Currency.Should().Be("ZAC");
+    }
+
+    private static CreateSecurityRequest Listing(string currency)
+        => SecurityMasterCreationGateTests.Request("VOD") with
+        {
+            CommonTerms = JsonSerializer.SerializeToElement(new { displayName = "Vodafone Group", currency })
+        };
+
+    private static AmendSecurityTermsRequest AmendCurrency(SecurityProjectionRecord record, string currency)
+        => Amend(record, terms: null) with
+        {
+            CommonTerms = JsonSerializer.SerializeToElement(new { displayName = "ACME 4.25% 2034 notes", currency })
+        };
+
     private static ISecurityMasterStore Store() => Substitute.For<ISecurityMasterStore>();
 
-    private static (CanonicalAmendHarness Harness, SecurityProjectionRecord Record) Stored(string terms)
+    private static (CanonicalAmendHarness Harness, SecurityProjectionRecord Record) Stored(string terms, string currency = "USD")
     {
         var effective = new DateTimeOffset(2024, 5, 15, 0, 0, 0, TimeSpan.Zero);
         var record = new SecurityProjectionRecord(
-            Guid.NewGuid(), "Bond", SecurityStatusDto.Active, "ACME 4.25% 2034", "USD", "Ticker", "ACME34",
-            Parse("""{"displayName":"ACME 4.25% 2034","currency":"USD"}"""), Parse(With(terms, "termsFormat", "flat")),
+            Guid.NewGuid(), "Bond", SecurityStatusDto.Active, "ACME 4.25% 2034", currency, "Ticker", "ACME34",
+            JsonSerializer.SerializeToElement(new { displayName = "ACME 4.25% 2034", currency }), Parse(With(terms, "termsFormat", "flat")),
             Parse("""{"sourceSystem":"vendor-file","asOf":"2024-05-15T00:00:00Z","updatedBy":"ops"}"""), 1, effective, null,
             [new SecurityIdentifierDto(SecurityIdentifierKind.Ticker, "ACME34", true, effective)], []);
         var store = Store();

@@ -113,7 +113,8 @@ public static class SecurityMasterSecurityCreation
             throw new InvalidOperationException($"Revision '{revisionId:D}' does not carry a readable security creation proposal.");
         }
 
-        return payload;
+        // A draft staged before pence was read may still say "GBp".
+        return payload with { Security = SecurityMasterService.WithStatedCurrency(payload.Security) };
     }
 }
 

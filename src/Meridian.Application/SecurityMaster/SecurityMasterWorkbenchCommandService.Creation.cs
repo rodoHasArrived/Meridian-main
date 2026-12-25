@@ -34,7 +34,8 @@ public sealed partial class SecurityMasterWorkbenchCommandService
         }
 
         var securityId = request.Security.SecurityId == Guid.Empty ? Guid.NewGuid() : request.Security.SecurityId;
-        var security = request.Security with { SecurityId = securityId, UpdatedBy = request.Actor.Trim() };
+        // The draft states the currency publish will store, so the reviewer sees GBX and not "GBp".
+        var security = SecurityMasterService.WithStatedCurrency(request.Security) with { SecurityId = securityId, UpdatedBy = request.Actor.Trim() };
 
         if (await GetCurrentVersionAsync(securityId, ct).ConfigureAwait(false) != 0
             || (_projectionStore is not null

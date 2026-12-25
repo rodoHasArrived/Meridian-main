@@ -89,6 +89,8 @@ public sealed class SecurityRevisionUsageEndpointTests : IDisposable
             "cash-flow-receipt", "backtest-run"]);
         usage.Untraced.Should().Contain(gap => gap.Kind == "backtest-run" && gap.Reason.StartsWith("1 backtests used too many securities"));
         usage.Untraced.Should().NotContain(gap => gap.Kind == "strategy-evidence");
+        usage.Untraced.Should().Contain(gap => gap.Kind == "cash-flow-receipt" && gap.Reason.Contains("from any company on this host"),
+            "receipts record no owner, so the list cannot be limited to the caller's company");
     }
 
     [Fact]

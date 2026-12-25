@@ -11,11 +11,11 @@ namespace Meridian.FinancialOperations.Reconciliation;
 /// <summary>
 /// Lets a statement row and a book record match when they name one security by different identifiers.
 /// Identifiers are resolved through the Security Master at each record's own date, then both sides are
-/// given one shared label per security before the matcher runs. An identifier that is ambiguous or
-/// could not be read keeps its text and matches only the same text, never a security it named on
-/// another date. An unknown identifier is compared as text too, including with the same text that
-/// was resolved on another date. An identifier recorded only from a later day, as every load records it,
-/// names the one security ever recorded with it, and the run retains that this was assumed.
+/// given one shared label per security before the matcher runs. An identifier that is ambiguous, could
+/// not be read, or is recorded for other dates with no certain holder on this one keeps its text and matches
+/// only the same text, never a security it named on another date. An unknown identifier is compared as text
+/// too, including with the same text that was resolved on another date. An identifier recorded only from a later
+/// day, as every load records it, names the one security ever recorded with it, and the run retains that this was assumed.
 /// </summary>
 internal static class StatementSecurityIdentity
 {
@@ -356,14 +356,18 @@ internal static class StatementSecurityIdentity
         IReadOnlyList<StatementSecurityResolution> resolutions)
         => resolutions.ToDictionary(item => (item.Identifier, item.AsOf));
 
-    /// <summary>The Security Master named several securities or could not answer, so none may be assumed.</summary>
+    /// <summary>
+    /// The Security Master named several securities, could not answer, or records the identifier for other dates
+    /// only, so none may be assumed. A reused ticker must not name its later or earlier holder.
+    /// </summary>
     private static bool IsUnsettled(StatementSecurityResolution item)
-        => item.SecurityId is null && item.Status is (Statuses.Ambiguous or Statuses.Unavailable or Statuses.NotChecked);
+        => item.SecurityId is null
+            && item.Status is (Statuses.Ambiguous or Statuses.NotRecordedOnDate or Statuses.Unavailable or Statuses.NotChecked);
 
     private static bool IsCash(CanonicalStatementRow row)
         => row.ActivityType.Trim().ToLowerInvariant() is "cash" or "cashbalance";
 
-    private static (string Identifier, DateOnly AsOf) Key(string? identifier, DateOnly asOf) => (Normalize(identifier), asOf);
+    internal static (string Identifier, DateOnly AsOf) Key(string? identifier, DateOnly asOf) => (Normalize(identifier), asOf);
 
     private static string Normalize(string? identifier) => identifier?.Trim().ToUpperInvariant() ?? string.Empty;
 }

@@ -2,6 +2,7 @@ using FluentAssertions;
 using Meridian.Backtesting.Engine;
 using Meridian.Backtesting.Sdk;
 using Meridian.Contracts.Backtesting;
+using Meridian.Contracts.Domain.Models;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Storage;
 using Meridian.Storage.Services;
@@ -41,6 +42,10 @@ public sealed partial class ReplayTermsRecordedLaterTests
         result.EngineMetadata!.InputCoverage!.SecurityInputs!.Single().SecurityId.Should().BeNull();
         result.BiasDisclosure!.Items.Should().ContainSingle(item => item.Code == "security-owner-unknown");
         result.Snapshots[^1].Positions["REUSE"].Quantity.Should().Be(10, "the split belongs to a company that was gone");
+
+        await FluentActions.Awaiting(() => RunHostAsync(master, "REUSE", 10, mode: BacktestCorporateActionMode.RawPricesWithCanonicalEvents))
+            .Should().ThrowAsync<InvalidOperationException>("canonical events are read by ticker, which still names the first company")
+            .WithMessage("*certain security for every ticker*");
     }
 
     [Fact]
@@ -89,6 +94,49 @@ public sealed partial class ReplayTermsRecordedLaterTests
         await FluentActions.Awaiting(() => RunAsync(master, "DUPE", 1)).Should().ThrowAsync<InvalidOperationException>().WithMessage("*merged*differ*");
     }
 
+    [Theory]
+    [InlineData(false, 40L)]
+    [InlineData(true, 10L)]
+    public async Task SplitRevisedOnTheSurvivor_IsNotAppliedAgainFromTheMergedDuplicate(bool cancelled, long expected)
+    {
+        var corrected = SplitDay.AddDays(-1);
+        WriteBars("DUPE", 400m, splitOn: cancelled ? null : corrected, after: 100m);
+        var (master, duplicate, survivor) = MergedPair("DUPE");
+        // Feeds state no currency on a split; a split entered by hand may carry one.
+        master.WithAction(duplicate, CorporateActionEventTypes.StockSplit, SplitDay, splitRatio: 4m, currency: null)
+            .WithAction(survivor, CorporateActionEventTypes.StockSplit, SplitDay, splitRatio: 4m)
+            .ReviseLastAction(survivor, cancelled ? SplitDay : corrected, cancelled ? CorporateActionLifecycleStates.Cancelled : CorporateActionLifecycleStates.Confirmed);
+
+        var result = await RunAsync(master, "DUPE", 10);
+
+        result.Snapshots[^1].Positions["DUPE"].Quantity.Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task SplitCorrectedOnTheSurvivor_IsRefused_WhenTheRunIsBoundToTheDuplicate()
+    {
+        // The survivor's ticker is dated from its load, so in 2020 only the duplicate carried it.
+        WriteBars("DUPE", 400m, splitOn: SplitDay, after: 100m);
+        var (master, duplicate, survivor) = MergedPair("DUPE");
+        master.TickerDated(survivor, Loaded)
+            .WithAction(duplicate, CorporateActionEventTypes.StockSplit, SplitDay, splitRatio: 4m)
+            .WithAction(survivor, CorporateActionEventTypes.StockSplit, SplitDay, splitRatio: 4m)
+            .ReviseLastAction(survivor, SplitDay.AddDays(-1));
+
+        await FluentActions.Awaiting(() => RunAsync(master, "DUPE", 10)).Should().ThrowAsync<InvalidOperationException>().WithMessage("*merged*differ*");
+    }
+
+    [Fact]
+    public async Task SplitOnlyAnnouncedOnTheSurvivor_DoesNotHideTheDuplicatesConfirmedOne()
+    {
+        WriteBars("DUPE", 400m, splitOn: SplitDay, after: 100m);
+        var (master, duplicate, survivor) = MergedPair("DUPE");
+        master.WithAction(duplicate, CorporateActionEventTypes.StockSplit, SplitDay, splitRatio: 4m)
+            .WithAction(survivor, CorporateActionEventTypes.StockSplit, SplitDay, splitRatio: 4m, state: CorporateActionLifecycleStates.Announced);
+
+        (await RunAsync(master, "DUPE", 10)).Snapshots[^1].Positions["DUPE"].Quantity.Should().Be(40);
+    }
+
     [Fact]
     public async Task ActionsStoredOnTheSurvivor_AreApplied_WhenItsTickerStartsDuringTheRun()
     {
@@ -121,6 +169,58 @@ public sealed partial class ReplayTermsRecordedLaterTests
             .RecordedOn(id, Loaded, (Loaded, "Equity", new { }, null)).TickerDated(id, Loaded);
 
         (await AdjustedClosesAsync(master, "LATE")).Should().HaveCount(5).And.OnlyContain(close => close == 100m);
+    }
+
+    [Fact]
+    public async Task AdjustedPrices_UseTheSplitOfASecurityDelistedDuringTheRun_WhoseTickerWasReused()
+    {
+        WriteBars("GONE", 400m, splitOn: new DateOnly(2020, 8, 29), after: 100m);
+        var master = new FakeSecurityMaster();
+        var owner = master.Add("GONE", status: SecurityStatusDto.Inactive, endedAt: new DateOnly(2020, 8, 30));
+        master.WithAction(owner, CorporateActionEventTypes.StockSplit, new DateOnly(2020, 8, 29), splitRatio: 4m);
+        master.TickerDated(master.AddClaimant("GONE"), new DateOnly(2025, 1, 1));
+
+        (await AdjustedClosesAsync(master, "GONE")).Should().HaveCount(5).And.OnlyContain(close => close == 100m);
+
+        // A caller without a run has only the bars to say when the ticker mattered.
+        var plan = await Adjustment(master).PrepareAsync([RawBar("GONE", From, 400m)], "GONE", Utc(To));
+        plan.Evidence.Decisions.Should().ContainSingle(decision => decision.SecurityId == owner && decision.Outcome == "Split");
+        plan.Apply(RawBar("GONE", From, 400m)).Close.Should().Be(100m);
+    }
+
+    [Fact]
+    public async Task StreamedPrices_UseTheSplitOfTheOnlyHolder_AfterItGaveTheTickerUp()
+    {
+        var master = new FakeSecurityMaster();
+        var owner = master.Add("QUIT");
+        master.TickerDated(owner, Issued, to: new DateOnly(2020, 9, 30))
+            .WithAction(owner, CorporateActionEventTypes.StockSplit, SplitDay, splitRatio: 4m);
+
+        var closes = new List<decimal>();
+        await foreach (var bar in Adjustment(master).AdjustAsync(Bars(), "QUIT"))
+            closes.Add(bar.Close);
+
+        closes.Should().Equal(100m, 100m);
+
+        static async IAsyncEnumerable<HistoricalBar> Bars()
+        {
+            await Task.Yield();
+            yield return RawBar("QUIT", From, 400m);
+            yield return RawBar("QUIT", SplitDay, 100m);
+        }
+    }
+
+    [Fact]
+    public async Task AdjustedPrices_AreRefused_WhenTheBarsSpanTwoHolders_AndNobodyHoldsTheTickerNow()
+    {
+        var master = new FakeSecurityMaster();
+        master.TickerDated(master.Add("TWICE"), Issued, to: new DateOnly(2020, 8, 29));
+        master.TickerDated(master.AddClaimant("TWICE"), new DateOnly(2020, 8, 29), to: new DateOnly(2020, 8, 31));
+
+        await FluentActions.Awaiting(() => Adjustment(master).AdjustAsync(new[] { RawBar("TWICE", From, 400m), RawBar("TWICE", new DateOnly(2020, 8, 30), 100m) }, "TWICE"))
+            .Should().ThrowAsync<InvalidOperationException>().WithMessage("*TWICE*2 securities*");
+        (await Adjustment(master).AdjustAsync(new[] { RawBar("TWICE", From, 400m) }, "TWICE"))
+            .Should().ContainSingle("only the first holder had the ticker on this day").Which.Close.Should().Be(400m);
     }
 
     [Fact]
@@ -219,10 +319,15 @@ public sealed partial class ReplayTermsRecordedLaterTests
         await FluentActions.Awaiting(() => RunAsync(master, "SAME", 1)).Should().ThrowAsync<InvalidOperationException>().WithMessage("*unchanged at the effective date*");
     }
 
+    private static CorporateActionAdjustmentService Adjustment(FakeSecurityMaster master) =>
+        new(master, new OwnersResolver(master), NullLogger<CorporateActionAdjustmentService>.Instance);
+
+    private static HistoricalBar RawBar(string symbol, DateOnly date, decimal price) =>
+        new(symbol, date, price, price, price, price, 100_000_000L, "test", 1L, PriceBasis: HistoricalPriceBasis.Raw);
+
     private async Task<List<decimal>> AdjustedClosesAsync(FakeSecurityMaster master, string symbol)
     {
-        var adjustment = new CorporateActionAdjustmentService(master, new OwnersResolver(master), NullLogger<CorporateActionAdjustmentService>.Instance);
-        var engine = new BacktestEngine(NullLogger<BacktestEngine>.Instance, new StorageCatalogService(_root, new StorageOptions()), master, adjustment);
+        var engine = new BacktestEngine(NullLogger<BacktestEngine>.Instance, new StorageCatalogService(_root, new StorageOptions()), master, Adjustment(master));
         var strategy = new RecordBars();
         await engine.RunAsync(new BacktestRequest(From, To, [symbol], DataRoot: _root) { ApplyStoredCorporateActions = false }, strategy);
         return strategy.Closes;

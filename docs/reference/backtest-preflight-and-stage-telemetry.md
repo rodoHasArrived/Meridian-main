@@ -108,14 +108,16 @@ A replay of 2020 can use a security that was loaded in 2026. Preflight and the e
 The two `EarliestRecorded` rows are the normal case for imported securities. A bulk import and every provider
 feed date a security and its identifiers from the load, so nothing recorded reaches back to the replay. The
 one claimant is not assumed when a rename brought it the ticker, or when it gave the ticker up before the
-replay. To replace an assumption with a record, approve a
+replay. If that one claimant was itself recorded by the last day, its ticker dates contradict the run, and the
+run is refused until they are corrected. To replace an assumption with a record, approve a
 [historical identifier window](../operators/security-master-governed-edit-rollout.md).
 
 A retired security stops owning its ticker on the day it ended. It is still named afterwards while no other
 security is recorded with the ticker past that day. Once another is, the days between the two have no certain
 owner, even if the later record starts only at its load. Duplicates that were merged count as one owner, the
-survivor, and the actions stored under every merged id apply. The run is refused when those ids state different
-terms for one action.
+survivor, and the actions stored under every merged id apply, each once. A correction or cancellation made on the
+security the run uses also settles the other id's copy of that action. The run is refused when those ids state
+different terms for one action.
 
 An import knows only a security's present ticker. A stored symbol change to that ticker inside the run then needs
 no event, and the run discloses `symbol-change-not-replayed`.

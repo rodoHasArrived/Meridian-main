@@ -473,6 +473,56 @@ public sealed class EdgarIngestOrchestratorTests
         service.CreatedRequests.Should().BeEmpty();
     }
 
+    // The other ingests refuse a ticker that two open drafts propose, so EDGAR must not add the second one.
+    [Fact]
+    public async Task IngestAsync_ATickerAnotherFeedProposed_IsNotDraftedASecondTime()
+    {
+        var revisions = new InMemorySecurityMasterRevisionStore();
+        var proposed = Meridian.Tests.SecurityMaster.Workbench.SecurityMasterCreationGateTests.Request("MSFT");
+        var draft = await revisions.CreateDraftAsync(proposed.SecurityId, "ops.importer", SecurityMasterSecurityCreation.FieldPath,
+            proposed.EffectiveFrom, "file load", null, new SecurityMasterRevisionFieldValue(
+                SecurityMasterSecurityCreation.Serialize(new(proposed, null, "file load", "ops.importer"))));
+        var staged = 0;
+        Task<Guid> Stage(CreateSecurityRequest request, CancellationToken ct)
+        {
+            staged++;
+            return Task.FromResult(Guid.NewGuid());
+        }
+
+        var orchestrator = Institutional(new FakeSecurityMasterService(), new FakeSecurityMasterQueryService(), revisions);
+        var run = new EdgarIngestRequest(MaxFilers: 1) { InitiatedBy = "ops.edgar" };
+        var preview = await orchestrator.IngestAsync(run with { DryRun = true }, Stage, CancellationToken.None);
+        var result = await orchestrator.IngestAsync(run, Stage, CancellationToken.None);
+
+        foreach (var outcome in new[] { preview, result })
+            (outcome.CreationDraftsStaged, outcome.CreationDraftsPending, outcome.Errors.Count).Should().Be((0, 1, 0));
+        staged.Should().Be(0);
+
+        await revisions.TransitionAsync(draft.RevisionId, SecurityMasterRevisionStateDto.Draft, SecurityMasterRevisionStateDto.Rejected, "ops.reviewer");
+        (await orchestrator.IngestAsync(run, Stage, CancellationToken.None)).CreationDraftsStaged
+            .Should().Be(1, "the rejected proposal stated other terms than EDGAR does");
+    }
+
+    [Fact]
+    public async Task IngestAsync_ATickerAnotherFilerProposed_IsAnErrorToReview()
+    {
+        var revisions = new InMemorySecurityMasterRevisionStore();
+        var proposed = Meridian.Tests.SecurityMaster.Workbench.SecurityMasterCreationGateTests.Request("MSFT");
+        proposed = proposed with
+        {
+            Identifiers = [.. proposed.Identifiers, new SecurityIdentifierDto(SecurityIdentifierKind.Cik, "0000000001", false, proposed.EffectiveFrom)]
+        };
+        var draft = await revisions.CreateDraftAsync(proposed.SecurityId, "ops.importer", SecurityMasterSecurityCreation.FieldPath,
+            proposed.EffectiveFrom, "file load", null, new SecurityMasterRevisionFieldValue(
+                SecurityMasterSecurityCreation.Serialize(new(proposed, null, "file load", "ops.importer"))));
+
+        var result = await Institutional(new FakeSecurityMasterService(), new FakeSecurityMasterQueryService(), revisions).IngestAsync(
+            new EdgarIngestRequest(MaxFilers: 1) { InitiatedBy = "ops.edgar" }, (_, _) => Task.FromResult(Guid.NewGuid()), CancellationToken.None);
+
+        (result.CreationDraftsStaged, result.CreationDraftsPending).Should().Be((0, 0));
+        result.Errors.Should().ContainSingle().Which.Should().Contain($"{draft.RevisionId:D}").And.Contain("different CIK");
+    }
+
     [Fact]
     public async Task IngestAsync_ARejectedDraft_IsNotStagedAgain_UntilTheSourceChanges()
     {

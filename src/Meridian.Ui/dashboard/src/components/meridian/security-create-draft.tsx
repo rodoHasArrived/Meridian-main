@@ -24,6 +24,7 @@ import {
   buildCreateDraftRequest,
   COUPON_RATE_UNITS,
   creatableAssetClasses,
+  createDraftCurrency,
   emptyCreateDraftForm,
   markEdited,
   placeRefusal,
@@ -107,7 +108,7 @@ export function SecurityCreateDraftPanel({
   }, [creatable, form, schema]);
   const refusal = useMemo(() => placeRefusal(issues, schema), [issues, schema]);
   const summary = useMemo(
-    () => buildEconomicSummary(form.assetClass, { currency: form.currency }, buildAssetTerms(form, schema)),
+    () => buildEconomicSummary(form.assetClass, { currency: createDraftCurrency(form.currency) }, buildAssetTerms(form, schema)),
     [form, schema]
   );
 
@@ -218,7 +219,9 @@ export function SecurityCreateDraftPanel({
           </label>
           <label className="space-y-1 text-sm">
             <span className="text-muted-foreground">Currency {copiedMark("currency")}</span>
-            <Input aria-label="Currency" value={form.currency} onChange={(e) => update({ currency: e.target.value.toUpperCase() })} />
+            {/* Case is kept while typing, because "GBp" is pence. Leaving the field shows the code that will be sent. */}
+            <Input aria-label="Currency" value={form.currency} onChange={(e) => update({ currency: e.target.value })}
+              onBlur={() => setForm((current) => ({ ...current, currency: createDraftCurrency(current.currency) }))} />
             <FieldIssues issues={refusal.byField.currency} />
           </label>
           <label className="space-y-1 text-sm">

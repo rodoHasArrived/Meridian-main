@@ -258,6 +258,9 @@ public sealed partial class BacktestEngine(
         var (missingSecurityMasterSymbols, inactiveSecurityMasterSymbols, tickersWithoutOwner, lotConventions) =
             await PreResolveUniverseAsync(universe, request, replayIdentityAsOf, resolvedIdentities, ownership, recordedLater,
                 new KnownOn(startedUtc), ct).ConfigureAwait(false);
+        // Canonical events are looked up again by ticker, which could name a holder that was already gone.
+        if (rawCanonical && tickersWithoutOwner.Count > 0)
+            throw new InvalidOperationException($"Backtest aborted: a canonical replay needs a certain security for every ticker. {string.Join(" ", tickersWithoutOwner)}");
 
         // A warm-up that reaches back to a ticker's earlier security starts where the current one took over.
         (DateOnly Start, IReadOnlyList<string> Tickers)? ownerStart = null;
@@ -404,7 +407,7 @@ public sealed partial class BacktestEngine(
         var streamRequest = warmupStart is { } warmupFrom ? request with { From = warmupFrom } : request;
         if (!rawCanonical)
             streams = await BuildSymbolStreamsAsync(replaySymbols,
-                portfolioActionAccounting ? streamRequest with { AdjustForCorporateActions = false } : streamRequest, ct, inputEvidence: inputEvidence, verifiedPartitions: verifiedPartitions, evidence: evidence, studyInputs: studyInputs).ConfigureAwait(false);
+                portfolioActionAccounting ? streamRequest with { AdjustForCorporateActions = false } : streamRequest, ct, inputEvidence: inputEvidence, verifiedPartitions: verifiedPartitions, evidence: evidence, studyInputs: studyInputs, identities: resolvedIdentities).ConfigureAwait(false);
         var delistingMonitor = new DelistingMonitor(request.DelistingPolicy, request.DelistingHaircutPercent, request.DelistingGraceDays,
             request.DelistedSymbols, await FindDelistedDataEndsAsync(replaySymbols, request, verifiedPartitions, studyInputs, ct).ConfigureAwait(false));
 
@@ -681,7 +684,8 @@ public sealed partial class BacktestEngine(
         BacktestInputEvidence? inputEvidence = null,
         IReadOnlyList<ResearchWorkingSetEntry>? verifiedPartitions = null,
         List<CorporateActionPlanEvidence>? evidence = null,
-        StudyReplayInputs? studyInputs = null)
+        StudyReplayInputs? studyInputs = null,
+        IReadOnlyDictionary<string, SecurityDetailDto?>? identities = null)
     {
         // The replayer validates every source record but spools only the request window, so a short
         // backtest over a long history no longer sorts and merges events it would discard. The
@@ -714,7 +718,7 @@ public sealed partial class BacktestEngine(
                 source = inputEvidence.VerifyAsync(source, ct);
             if (request.CorporateActionMode == BacktestCorporateActionMode.Legacy && request.AdjustForCorporateActions && corporateActionAdjustment != null)
             {
-                streams.Add(CapturePrepareAndReplayAsync(source, symbols, request, evidence, ct));
+                streams.Add(CapturePrepareAndReplayAsync(source, symbols, request, evidence, identities, ct));
                 continue;
             }
 
@@ -733,6 +737,7 @@ public sealed partial class BacktestEngine(
         IReadOnlyDictionary<string, int> symbols,
         BacktestRequest request,
         List<CorporateActionPlanEvidence>? evidence,
+        IReadOnlyDictionary<string, SecurityDetailDto?>? identities,
         [EnumeratorCancellation] CancellationToken ct)
     {
         var snapshotPath = Path.Combine(
@@ -774,8 +779,11 @@ public sealed partial class BacktestEngine(
             var plans = new Dictionary<string, CorporateActionAdjustmentPlan>(StringComparer.OrdinalIgnoreCase);
             foreach (var symbol in symbols.OrderBy(static pair => pair.Value).Select(static pair => pair.Key))
             {
+                // The ticker may name nobody on the last day, so the security bound for the window decides. A
+                // record-time cutoff keeps its own lookup, which refuses when that day is not certain.
+                var boundId = request.CorporateActions.RecordedThroughUtc is null ? identities?.GetValueOrDefault(symbol)?.SecurityId : null;
                 var adjustmentPlan = await corporateActionAdjustment!
-                    .PrepareResearchAsync(historicalBars[symbol], symbol, effectiveThroughUtc, request.CorporateActions, ct)
+                    .PrepareForSecurityAsync(historicalBars[symbol], symbol, boundId, effectiveThroughUtc, request.CorporateActions, ct)
                     .ConfigureAwait(false);
                 if (adjustmentPlan.EffectiveThroughUtc != effectiveThroughUtc ||
                     adjustmentPlan.Evidence.Information != request.CorporateActions)

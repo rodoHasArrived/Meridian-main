@@ -52,6 +52,21 @@ public sealed class FloatingLegScenarioFixingTests
         projection!.Schedule.Select(static row => row.InterestAmount).Should().Equal(125_000m, 150_000m, 150_000m, 150_000m);
     }
 
+    [Theory]
+    // The rate observed in January is only an estimate for the period that started on 15 April.
+    [InlineData("2026-01-15", 150_000)]
+    // Set two days before the period, as SOFR swaps do.
+    [InlineData("2026-04-13", 125_000)]
+    [InlineData("2026-04-15", 125_000)]
+    public async Task ACurrentRateFromAnEarlierReset_StillMovesWithTheScenario(string observed, int expected)
+    {
+        var projection = await Service(Swap(false, observed), new Receipts())
+            .GetProjectionAsync(Swap(false, observed), StructuredCashFlowScenario.Up100, new BondCalculationContext(AsOf.AddMonths(3)));
+
+        projection!.BlockedReason.Should().BeNull();
+        projection.Schedule.Select(static row => row.InterestAmount).Should().Equal(expected, 150_000m, 150_000m);
+    }
+
     [Fact]
     public async Task OnlyAScenarioOverAFloatingLeg_UsesTheNewModelVersion()
     {
@@ -110,7 +125,7 @@ public sealed class FloatingLegScenarioFixingTests
             NullLogger<SecurityMasterCashFlowService>.Instance, receiptStore: receipts);
     }
 
-    private static SecurityDetailDto Swap(bool recordedFixing) => new(
+    private static SecurityDetailDto Swap(bool recordedFixing, string? currentIndexResetDate = null) => new(
         SecurityId, "Swap", SecurityStatusDto.Active, "USD SOFR swap 2027", "USD",
         JsonSerializer.SerializeToElement(new { }),
         JsonSerializer.SerializeToElement(new
@@ -127,7 +142,7 @@ public sealed class FloatingLegScenarioFixingTests
                 new
                 {
                     legId = "float", legType = "Floating", currency = "USD", direction = "Receive", index = "SOFR",
-                    currentIndexRate = 0.05m, notional = Notional, paymentFrequency = "Quarterly", dayCount = "30/360",
+                    currentIndexRate = 0.05m, currentIndexResetDate, notional = Notional, paymentFrequency = "Quarterly", dayCount = "30/360",
                     exchangesPrincipal = false,
                     resetSchedule = recordedFixing ? new[] { new { resetDate = "2026-01-15", fixingRate = 0.05m } } : null
                 }

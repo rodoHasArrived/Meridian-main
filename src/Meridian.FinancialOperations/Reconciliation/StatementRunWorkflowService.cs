@@ -640,7 +640,7 @@ public sealed partial class StatementRunWorkflowService(
             matcher);
         matchResult = StatementSecurityIdentity.Explain(matchResult, imported.Rows, populations, securities);
         if (securities is not null)
-            matchResult = StatementStatedIdentifiers.Restore(matchResult, imported.Import.ImportId, imported.Rows, populations);
+            matchResult = StatementStatedIdentifiers.Restore(matchResult, imported.Import.ImportId, imported.Rows, populations, securities);
         var linkedBreaks = matchResult.Breaks
             .Select(static item => item with
             {

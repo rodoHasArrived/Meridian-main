@@ -70,6 +70,25 @@ public sealed partial class SecurityTermsAppliedThenPostgresTests
     }
 
     [SecurityMasterDatabaseFact]
+    public async Task RunBetweenTwoHolders_IsReplayedAsPlainShares_AndSaysSo()
+    {
+        // Both were recorded before the run, so the last-day lookup still names the retired one.
+        var symbol = "OB" + _tag;
+        var retired = await CreateAsync("Equity", symbol, new { shareClass = "Common" });
+        await _writer.DeactivateAsync(new(retired, 1, new DateTimeOffset(2015, 1, 1, 0, 0, 0, TimeSpan.Zero), "test", "steward", null, "delisted"));
+        await StoreAsync(retired, CorporateActionEventTypes.StockSplit, split: 4m, from: AfterLoad);
+        await CreateWithSecondaryTickerAsync("Equity", symbol, new DateTimeOffset(AfterLoad.AddDays(60), TimeOnly.MinValue, TimeSpan.Zero));
+        (await _query.GetByIdentifierAsync(SecurityIdentifierKind.Ticker, symbol, null, default, AppliedOn.StartOf(AfterLoad.AddDays(2)).Instant))!
+            .SecurityId.Should().Be(retired);
+
+        var result = await RunAsync(symbol, AfterLoad, 100m, quantity: 10);
+
+        Input(result).SecurityId.Should().BeNull();
+        result.BiasDisclosure!.Items.Should().ContainSingle(item => item.Code == "security-owner-unknown");
+        result.Snapshots[^1].Positions[symbol].Quantity.Should().Be(10);
+    }
+
+    [SecurityMasterDatabaseFact]
     public async Task ImportedActions_AreAppliedThroughTheRegisteredEngine_InBothPopulationModes()
     {
         var symbol = "OP" + _tag;
