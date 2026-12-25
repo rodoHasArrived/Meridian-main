@@ -6,6 +6,7 @@ using Meridian.Backtesting.Engine;
 using Meridian.Backtesting.Sdk.Strategies.Composed;
 using Meridian.Backtesting.StrategyBuilder;
 using Meridian.Contracts.Domain.Models;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Core.Serialization;
 using Meridian.Domain.Events;
 using Meridian.Storage;
@@ -300,9 +301,75 @@ public sealed class StrategyBuilderDecisiveDaysTests(ITestOutputHelper output) :
                 StoreAsync(both, "DIP", "BETA", (_, _) => (99m, 99m)).GetAwaiter().GetResult();
         }).DecisiveDaysAsync(new(request, "ALPHA", "BETA"));
         midway.Days.Should().BeNull();
-        midway.Error.Should().Contain("same sealed dataset");
+        midway.Error.Should().Contain("same sealed dataset").And.Contain("differ from their sealed size or hash");
 
         (await Research(both).DecisiveDaysAsync(new(request, "ALPHA", "BETA"))).Error.Should().Contain("working set check failed");
+    }
+
+    [Fact]
+    public async Task AdjustedPrices_TestEveryDay_EvenWhereTheSourcesGiveDifferentDividendFactors()
+    {
+        // The sources differ by 1 bp on the day before the ex-date. That is within the tolerance, but
+        // it gives each source its own dividend factor for every earlier price.
+        var exDate = _sessions[26];
+        static (decimal, decimal) Bar(string source, int session) =>
+            session == 25 && source == "BETA" ? (100.01m, 100.01m) : LosingDip(source, session);
+        var both = await BothAsync("both", Bar);
+        var request = Request(BuyTheDip()) with { CorporateActions = StrategyBuilderCorporateActionSource.AdjustedPrices };
+
+        var result = await Research(both, exDate: exDate).DecisiveDaysAsync(new(request, "ALPHA", "BETA"));
+
+        result.Error.Should().BeNull();
+        result.Days!.Select(day => day.Date).Should().BeEquivalentTo([_sessions[10], _sessions[20]]);
+        foreach (var day in result.Days!)
+        {
+            day.Error.Should().BeNull();
+            var oracle = await OracleRootAsync("ALPHA", "BETA", [day.Date], Bar);
+            day.NetPnl.Should().Be((await Service(oracle, exDate: exDate).RunAsync(request)).Summary!.NetPnl);
+        }
+        result.AllDaysEffect.Should().NotBeNull();
+        result.OutsideDisputedDays.Should().NotBeNull();
+        Reconciles(result);
+        result.Warnings.Should().Contain(warning => warning.Contains("day before an ex-date also changes every earlier price"));
+    }
+
+    [Fact]
+    public async Task AdjustedPrices_ReplacingTheDayBeforeAnExDate_MatchesTheOracleItRescales()
+    {
+        // Session 20 is disputed and sets the dividend factor, so replacing it moves every earlier price.
+        var exDate = _sessions[21];
+        var both = await BothAsync("both", LosingDip);
+        var request = Request(BuyTheDip()) with { CorporateActions = StrategyBuilderCorporateActionSource.AdjustedPrices };
+
+        var result = await Research(both, exDate: exDate).DecisiveDaysAsync(new(request, "ALPHA", "BETA"));
+
+        result.Days.Should().HaveCount(2).And.OnlyContain(row => row.Error == null);
+        var day = result.Days!.Single(row => row.Date == _sessions[20]);
+        var oracle = await OracleRootAsync("ALPHA", "BETA", [_sessions[20]], LosingDip);
+        day.NetPnl.Should().Be((await Service(oracle, exDate: exDate).RunAsync(request)).Summary!.NetPnl);
+        Reconciles(result);
+    }
+
+    [Theory]
+    [InlineData(5)]
+    [InlineData(7)]
+    public async Task SealedWorkingSet_AFailedRunIsNotReportedAsChangedData(int failing)
+    {
+        // Engine 5 is the run with every day replaced, engine 7 the first single day.
+        var both = await BothAsync("both", LosingDip);
+        var manifest = await new FileResearchWorkingSetStore(new StorageOptions { RootPath = both })
+            .SealAsync(new ResearchWorkingSetRequest("Two sources", ["DIP"], _sessions[0], _sessions[^1]), "researcher");
+        var engines = 0;
+
+        var result = await Research(both, () => FailOn(failing, ref engines))
+            .DecisiveDaysAsync(new(Request(BuyTheDip()) with { WorkingSetId = manifest.WorkingSetId }, "ALPHA", "BETA"));
+
+        result.Error.Should().BeNull();
+        result.DatasetIdentity.Should().Be(manifest.DatasetIdentity);
+        result.Days.Should().HaveCount(2);
+        result.Days!.Count(day => day.Effect is null).Should().Be(failing == 7 ? 1 : 0);
+        (failing == 7 ? result.Days![1].Error : string.Join(" ", result.Warnings!)).Should().Contain("synthetic failure");
+        (result.AllDaysEffect is null).Should().Be(failing == 5);
     }
 
     [Fact]
@@ -432,14 +499,34 @@ public sealed class StrategyBuilderDecisiveDaysTests(ITestOutputHelper output) :
         new(definition, _sessions[0], _sessions[^1], MaxParticipationRate: 0m, CommissionPerShare: 0m, CommissionMinimum: 0m,
             SlippageBasisPoints: 0m, CorporateActions: StrategyBuilderCorporateActionSource.CashEventsOnly);
 
-    private static StrategyBuilderBacktestService Service(string root, Action? opening = null) =>
+    private static StrategyBuilderBacktestService Service(string root, Action? opening = null, DateOnly? exDate = null) =>
         new(_ =>
         {
             opening?.Invoke();
-            return new BacktestEngine(NullLogger<BacktestEngine>.Instance, new StorageCatalogService(root, new StorageOptions()));
+            return new BacktestEngine(NullLogger<BacktestEngine>.Instance, new StorageCatalogService(root, new StorageOptions()),
+                corporateActionAdjustment: exDate is { } date ? Dividend(date) : null);
         }, root);
 
-    private static StrategyBuilderResearchService Research(string root, Action? opening = null) => new(Service(root, opening));
+    private static StrategyBuilderResearchService Research(string root, Action? opening = null, DateOnly? exDate = null) =>
+        new(Service(root, opening, exDate));
+
+    private static CorporateActionAdjustmentService Dividend(DateOnly exDate)
+    {
+        var master = new OneDividend(exDate);
+        return new(master, master, NullLogger<CorporateActionAdjustmentService>.Instance);
+    }
+
+    /// <summary>A Security Master that knows one instrument, paying 0.50 on <paramref name="exDate"/>.</summary>
+    private sealed class OneDividend(DateOnly exDate) : ISecurityCorporateActionsQueryService, ISecurityResolver
+    {
+        private static readonly Guid Security = new("11111111-1111-1111-1111-111111111111");
+
+        public Task<Guid?> ResolveAsync(ResolveSecurityRequest request, CancellationToken ct = default) => Task.FromResult<Guid?>(Security);
+
+        public Task<IReadOnlyList<CorporateActionDto>> GetCorporateActionsAsync(Guid securityId, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<CorporateActionDto>>(
+                [new(Security, Security, "Dividend", exDate, null, 0.5m, "USD", null, null, null, null, null, null, null)]);
+    }
 
     private async Task<string> BothAsync(string name, Func<string, int, (decimal Open, decimal Close)> bar)
     {

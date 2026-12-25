@@ -410,12 +410,17 @@ Nothing is recorded, and the runs are not counted as trials.
   *Outside* holds differences within the tolerance, opens, highs, lows and volumes on other days,
   one-sided days, and warm-up bars. Warm-up days are never tested, and a run with a warm-up says so.
 - `No material change` means the same trades and net P&L within 0.01. The exact effect is still shown.
+- On adjusted prices, dividend factors use the close before each ex-date, as in any adjusted run.
+  Replacing the day before an ex-date therefore also changes every earlier price, and that counts in
+  the day's effect. The study warns about this. Different factors from undisputed days fall in
+  *Outside*. The closes shown are each source's adjusted closes.
 - A failed day has no effect figure, not zero. *Days acting together* is then named *Not separated,
   includes failed days*. If the run with every day replaced fails, the parts that need it are unknown.
 - More than 30 disputed days are refused before any day is run, because testing some would hide the
   others. The refusal gives a tolerance that leaves 30 or fewer.
 - Also refused: a source with no bars for an instrument, a source with two bars for one day, the
-  same source twice, and a sealed working set that does not verify the same dataset in every run.
+  same source twice, and a sealed working set that does not verify the same dataset in every run that finishes, or
+  whose stored data has changed when a run fails. Any other failed run on a sealed set is a failed day.
 
 The result depends on the source you start from. It shows which prices to check first. It does not
 show which source is right. If the sources adjust prices differently, replacing one day adds a false

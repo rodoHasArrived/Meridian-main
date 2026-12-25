@@ -59,6 +59,20 @@ public sealed partial class StrategyBuilderResearchService
         if (!SameDataset(baseRun) || !SameDataset(otherRun))
             return Refuse(DatasetChanged);
 
+        // A failed run verified nothing, so it says nothing about the dataset. The stored data is
+        // checked again to tell a changed dataset from any other failure.
+        async Task<string?> DatasetErrorAsync(params StrategyBuilderBacktestResponse[] runs)
+        {
+            if (runs.Any(run => run.Summary is not null && !SameDataset(run)))
+                return DatasetChanged;
+            return isSealed && runs.Any(run => run.Summary is null)
+                && await backtests.SealedDataChangeAsync(backtest, ct).ConfigureAwait(false) is { } change
+                ? $"{DatasetChanged} {change}"
+                : null;
+        }
+
+        var adjusted = backtest.CorporateActions == StrategyBuilderCorporateActionSource.AdjustedPrices;
+
         var definition = backtest.Definition!;
         var closes = definition.Instruments
             .Where(instrument => !string.IsNullOrWhiteSpace(instrument.Alias))
@@ -131,9 +145,21 @@ public sealed partial class StrategyBuilderResearchService
             var run = await backtests.RunAsync(backtest, studyInputs.Substituting(substitution), token).ConfigureAwait(false);
             if (run.Summary is null)
                 return (run, Failure(run));
-            // An unreplaced day would read as a day that did not matter.
-            var read = covered.Select(row => row.Alias).Distinct().ToDictionary(alias => alias, alias => Closes(run.Daily, alias), StringComparer.Ordinal);
-            return covered.All(row => read[row.Alias].TryGetValue(row.Date, out var close) && close == row.Close)
+            // An unreplaced day would read as a day that did not matter. The run reads the other
+            // source on the covered days only, one bar each, so its bar count shows they were read.
+            var replaced = covered
+                .GroupBy(row => row.Symbol, StringComparer.Ordinal)
+                .All(group => (run.DataSources ?? [])
+                    .Where(row => row.Source == otherSource && string.Equals(row.Symbol, group.Key, StringComparison.OrdinalIgnoreCase))
+                    .Sum(row => row.Bars) == group.Select(row => row.Date).Distinct().Count());
+            // Adjusted closes are not comparable: each run's dividend factors come from its own bars.
+            if (replaced && !adjusted)
+            {
+                var read = covered.Select(row => row.Alias).Distinct().ToDictionary(alias => alias, alias => Closes(run.Daily, alias), StringComparer.Ordinal);
+                replaced = covered.All(row => read[row.Alias].TryGetValue(row.Date, out var close) && close == row.Close);
+            }
+
+            return replaced
                 ? (run, null)
                 : (run, $"The run did not read {otherSource}'s close, so this day was not tested.");
         }
@@ -144,8 +170,8 @@ public sealed partial class StrategyBuilderResearchService
         if (disputed.Length > 0)
         {
             (together, togetherError) = await ReplaceAsync([.. disputed.Select(day => day.Date)], ct).ConfigureAwait(false);
-            if (!SameDataset(together))
-                return Refuse(DatasetChanged);
+            if (await DatasetErrorAsync(together).ConfigureAwait(false) is { } changed)
+                return Refuse(changed);
         }
 
         if (disputed.Length == 1)
@@ -163,8 +189,8 @@ public sealed partial class StrategyBuilderResearchService
         }
 
         ct.ThrowIfCancellationRequested();
-        if (results.Any(result => !SameDataset(result.Run)))
-            return Refuse(DatasetChanged);
+        if (await DatasetErrorAsync([.. results.Select(result => result.Run)]).ConfigureAwait(false) is { } datasetError)
+            return Refuse(datasetError);
 
         StrategyBuilderProviderComparison AgainstBase(StrategyBuilderBacktestResponse run) =>
             Compare(baseSource, baseRun, otherSource, run, definition, tolerance, ct);
@@ -191,6 +217,8 @@ public sealed partial class StrategyBuilderResearchService
         var warnings = new List<string>();
         if (disputed.Length * 2 > sharedDays.Length)
             warnings.Add($"More than half of the days both sources have are disputed ({disputed.Length} of {sharedDays.Length}). The sources may adjust prices differently. Replacing one day then adds a false price jump on that day.");
+        if (adjusted && disputed.Length > 0)
+            warnings.Add("Dividend adjustment uses the close before each ex-date. Replacing the day before an ex-date also changes every earlier price, and that counts in the day's effect.");
         if (oneSidedDays > 0)
             warnings.Add($"{oneSidedDays} days have a price from only one source. They are not tested.");
         if (backtest.WarmupFrom is { } warmup && warmup < backtest.From)
