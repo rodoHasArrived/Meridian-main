@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { DegradedModeBanner } from "@/components/meridian/degraded-mode-banner";
 import type { DegradedModeStatus } from "@/types";
@@ -39,10 +40,10 @@ describe("DegradedModeBanner", () => {
     const alert = screen.getByTestId("degraded-mode-simulated-market-data");
     expect(alert).toHaveAttribute("role", "alert");
     expect(alert).toHaveTextContent("SIMULATED MARKET DATA");
-    expect(alert).toHaveTextContent("random-walk simulator");
+    expect(alert).toBeVisible();
   });
 
-  it("shows a persistence alert listing the domains without a database", () => {
+  it("keeps the postures in sight on one line and explains them on request", async () => {
     render(
       <DegradedModeBanner
         degradedMode={status({
@@ -53,9 +54,20 @@ describe("DegradedModeBanner", () => {
     );
 
     const alert = screen.getByTestId("degraded-mode-persistence");
+    expect(alert).toBeVisible();
     expect(alert).toHaveTextContent("PERSISTENCE: NONE");
-    expect(alert).toHaveTextContent("ledger, banking, fund-accounts");
-    expect(alert).toHaveTextContent("MERIDIAN_DATABASE_URL");
+    expect(screen.getByText(/ledger, banking, fund-accounts/)).not.toBeVisible();
+
+    const user = userEvent.setup();
+    const toggle = screen.getByRole("button", { name: "What this means" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    toggle.focus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByText(/ledger, banking, fund-accounts/)).toBeVisible();
+    expect(screen.getByText(/MERIDIAN_DATABASE_URL/)).toBeVisible();
+    // Opening or closing the explanation never hides the posture itself.
+    await user.click(screen.getByRole("button", { name: "Hide what this means" }));
+    expect(alert).toBeVisible();
   });
 
   it("shows both alerts when simulated data and partial persistence overlap", () => {

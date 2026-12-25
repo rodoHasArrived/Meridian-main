@@ -64,7 +64,8 @@ fixings, generate counterpart proposals, settle balances or infer due dates for 
 A separate, operator-requested accrual turns a simple-interest loan's approved structured terms into
 an amount for a half-open window `[AccrualFrom, AccrualTo)`. [ADR-028](../adr/028-governed-intercompany-interest-accrual.md)
 records the decision and the calculation rules: `intercompany-accrual-v1` for fixed rates and
-`intercompany-accrual-v2` once any day of the window is floating.
+`intercompany-accrual-v2` once any day of the window is floating, and `intercompany-accrual-v4` when a
+floating version declares an index floor or cap.
 
 An operator requests it from the browser's accounting-profile panel ("Accrue interest" on an approved
 `LoanInterest` profile) or from the WPF Interest accrual tab. Both preview the server's computation

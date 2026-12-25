@@ -3,7 +3,7 @@ import { buildAccountingOperatorFocusItems } from "@/screens/accounting-screen.o
 import type { AccountingWorkspaceResponse } from "@/types";
 
 describe("buildAccountingOperatorFocusItems", () => {
-  it("uses a finance-facing break label while retaining the raw category in the case record", () => {
+  it("titles a break by its kind and reason while retaining the raw category in the case record", () => {
     const accounting = {
       breakQueue: [{
         breakId: "break-cash-1",
@@ -33,7 +33,7 @@ describe("buildAccountingOperatorFocusItems", () => {
       id: "break:run-42:break-cash-1",
       tone: "review",
       route: "/accounting/reconciliation?reconciliationRun=run-42&reconciliationBreak=break-cash-1",
-      label: "Cash variance needs review",
+      label: "Cash difference: Bank cash differs from the ledger",
       detail: "Bank cash differs from the ledger."
     });
     expect(items[0]?.label).not.toContain("CASH_AMOUNT_MISMATCH");

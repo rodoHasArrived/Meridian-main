@@ -285,6 +285,7 @@ public sealed partial class StrategyRunReadService
             EvidenceLoop = BuildEvidenceLoop(run),
             ProviderProvenance = run.RunType == RunType.Backtest ? run.ProviderProvenance : null,
             ExecutionAssumptions = BuildExecutionAssumptions(run),
+            DataBasis = StrategyRunDataBasis.Read(run),
             AcceptanceChecklist = BuildAcceptanceChecklist(run, promotionLookup, promotionTargetRun, scope)
         };
 
@@ -833,6 +834,7 @@ public sealed partial class StrategyRunReadService
                 CompatibilityWarnings: compatibilityWarnings,
                 ArtifactCompleteness: artifactCompleteness)
             {
+                DataBasis = StrategyRunDataBasis.Read(run),
                 SharpeMethodology = performance.Methodology,
                 SourceMixHash = run.Metrics?.EngineMetadata?.InputCoverage?.SourceMixHash,
                 SecurityInputsHash = run.Metrics?.EngineMetadata?.InputCoverage?.SecurityInputsHash,
@@ -906,20 +908,20 @@ public sealed partial class StrategyRunReadService
                 AnnualizedReturn: run.Metrics?.CoveredCallPerformance?.HasAnnualizedRisk == false ? null : metrics?.AnnualizedReturn,
                 FinalEquity: performance.FinalEquity,
                 SharpeRatio: performance.SharpeRatio,
-                SortinoRatio: metrics?.SortinoRatio,
-                CalmarRatio: run.Metrics?.CoveredCallPerformance?.HasAnnualizedRisk == false ? null : metrics?.CalmarRatio,
+                SortinoRatio: run.IsStrategyBuilderEvidence ? null : metrics?.SortinoRatio,
+                CalmarRatio: run.IsStrategyBuilderEvidence || run.Metrics?.CoveredCallPerformance?.HasAnnualizedRisk == false ? null : metrics?.CalmarRatio,
                 MaxDrawdown: performance.MaxDrawdown,
-                MaxDrawdownPercent: performance.MaxDrawdown.HasValue ? metrics?.MaxDrawdownPercent : null,
-                MaxDrawdownRecoveryDays: metrics?.MaxDrawdownRecoveryDays ?? 0,
+                MaxDrawdownPercent: performance.MaxDrawdown.HasValue || run.IsStrategyBuilderEvidence ? metrics?.MaxDrawdownPercent : null,
+                MaxDrawdownRecoveryDays: run.IsStrategyBuilderEvidence ? null : metrics?.MaxDrawdownRecoveryDays,
                 ProfitFactor: metrics is not null && !double.IsNaN(metrics.ProfitFactor) ? metrics.ProfitFactor : null,
                 WinRate: metrics is not null && !double.IsNaN(metrics.WinRate) ? metrics.WinRate : null,
                 TotalTrades: metrics?.TotalTrades ?? 0,
                 WinningTrades: metrics?.WinningTrades ?? 0,
-                LosingTrades: metrics?.LosingTrades ?? 0,
+                LosingTrades: run.IsStrategyBuilderEvidence ? null : metrics?.LosingTrades,
                 FillCount: run.RetainedFillCount,
                 TotalCommissions: metrics?.TotalCommissions ?? 0m,
                 TotalMarginInterest: ReportedMarginInterest(run),
-                TotalShortRebates: metrics?.TotalShortRebates ?? 0m,
+                TotalShortRebates: run.IsStrategyBuilderEvidence ? null : metrics?.TotalShortRebates,
                 Xirr: metrics?.Xirr,
                 EquityCurve: BuildEquityCurve(run),
                 LastUpdatedAt: StrategyRunRepositoryOrdering.GetLastUpdatedAt(run),
@@ -1199,10 +1201,10 @@ public sealed partial class StrategyRunReadService
             FillCount: run.RetainedFillCount,
             TotalTrades: metrics?.TotalTrades ?? 0,
             WinningTrades: metrics?.WinningTrades ?? 0,
-            LosingTrades: metrics?.LosingTrades ?? 0,
+            LosingTrades: run.IsStrategyBuilderEvidence ? null : metrics?.LosingTrades,
             TotalCommissions: metrics?.TotalCommissions ?? 0m,
             TotalMarginInterest: ReportedMarginInterest(run),
-            TotalShortRebates: metrics?.TotalShortRebates ?? 0m,
+            TotalShortRebates: run.IsStrategyBuilderEvidence ? null : metrics?.TotalShortRebates,
             HasPortfolio: !string.IsNullOrWhiteSpace(run.PortfolioId),
             HasLedger: !string.IsNullOrWhiteSpace(run.LedgerReference),
             HasAuditTrail: !string.IsNullOrWhiteSpace(run.AuditReference),
@@ -1346,6 +1348,11 @@ public sealed partial class StrategyRunReadService
         {
             summary = run.RunType switch
             {
+                _ when run.IsResearchOnly => new StrategyRunPromotionSummary(
+                    State: StrategyRunPromotionState.None,
+                    SuggestedNextMode: null,
+                    RequiresReview: false,
+                    Reason: StrategyRunEntry.ResearchOnlyReason),
                 RunType.Backtest => new StrategyRunPromotionSummary(
                     State: StrategyRunPromotionState.CandidateForPaper,
                     SuggestedNextMode: StrategyRunMode.Paper,
@@ -1694,7 +1701,7 @@ public sealed partial class StrategyRunReadService
         CancellationToken ct)
     {
         var run = await GetRunForScopeAsync(runId, scope, ct).ConfigureAwait(false);
-        if (run is null || run.HasSummaryOnlyResult || (run.ObservedFillCount is null && run.RetainedFillCount == 0))
+        if (run is null || (run.HasSummaryOnlyResult && !run.IsStrategyBuilderEvidence) || (run.ObservedFillCount is null && run.RetainedFillCount == 0))
         {
             return null;
         }

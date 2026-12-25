@@ -5,6 +5,7 @@ using System.Text.Json;
 using Meridian.Application.Monitoring;
 using Meridian.FinancialOperations.OperationsContinuity;
 using Meridian.Application.ProviderRouting;
+using Meridian.DataIntegration.Credentials;
 using Meridian.DataIntegration.Monitoring;
 using Meridian.Reporting;
 using Meridian.Application.SecurityMaster;
@@ -59,6 +60,7 @@ public static partial class WorkstationEndpoints
         IReadOnlyList<ProviderBindingDto> routingBindings,
         IReadOnlyList<ProviderTrustSnapshotDto> trustSnapshots,
         IReadOnlyList<ProviderReadinessRowDto>? readinessRows,
+        IReadOnlyList<string>? configuredFamilies,
         DateTimeOffset asOf,
         bool exposeConnectionSummaries)
     {
@@ -129,6 +131,12 @@ public static partial class WorkstationEndpoints
                 var routingConnection = SelectRepresentativeRoutingConnection(routingConnectionsForProvider);
                 var trustSnapshot = SelectRepresentativeTrustSnapshot(trustSnapshotsForProvider, routingConnection?.ConnectionId);
                 var bindings = ResolveRoutingBindings(bindingLookup, routingConnectionsForProvider);
+                var setupNotStarted = CrossScreenCountDefinitions.IsProviderSetupNotStarted(connection,
+                    hasMetrics: metrics is not null,
+                    isConfigured: routingConnection is not null
+                        ? true
+                        : configuredFamilies?.Contains(ProviderCredentialCatalog.NormalizeProviderId(providerId), StringComparer.OrdinalIgnoreCase),
+                    hasTrustSnapshot: trustSnapshot is not null);
                 var rationale = metrics is not null
                     ? BuildProviderTrustRationale(metrics)
                     : BuildProviderTrustRationaleFromConnection(connection, routingConnection, trustSnapshot);
@@ -189,11 +197,37 @@ public static partial class WorkstationEndpoints
                         bindings,
                         metrics,
                         rationale,
-                        readinessUnavailable: readinessRows is null));
+                        readinessUnavailable: readinessRows is null))
+                {
+                    SetupNotStarted = setupNotStarted
+                };
             })
             .OrderBy(static provider => provider.DisplayName, StringComparer.OrdinalIgnoreCase)
             .ToArray();
     }
+
+    /// <summary>
+    /// The provider families the configuration uses, or null when it cannot be read. The routing list
+    /// above holds only the caller's own connections, so it cannot show that a provider is unused.
+    /// Only "somebody configured this family" leaves this method, never whose connection it is.
+    /// </summary>
+    private static Task<IReadOnlyList<string>?> LoadConfiguredProviderFamiliesAsync(
+        HttpContext context, Meridian.Application.UI.ConfigStore? configStore) =>
+        configStore is null
+            ? Task.FromResult<IReadOnlyList<string>?>(null)
+            : LoadOptionalDataProviderEvidenceAsync<string>(context, "Provider configuration", () =>
+            {
+                var config = configStore.Load();
+                var families = (config.DataSources?.Sources ?? [])
+                    .Where(static source => source.Enabled)
+                    .Select(static source => source.Provider.ToString())
+                    .Append(config.DataSource.ToString())
+                    .Concat((config.ProviderConnections?.Connections ?? []).Select(static connection => connection.ProviderFamilyId))
+                    .Select(ProviderCredentialCatalog.NormalizeProviderId)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToArray();
+                return Task.FromResult<IReadOnlyList<string>>(families);
+            });
 
     private static ProviderConnectionRowDto? BuildMetricsConnectionSummary(
         ProviderMetrics? metrics,

@@ -11,6 +11,7 @@ import {
 import { useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ScreenLayout } from "@/components/ui/screen-layout";
 import { TabPanel, Tabs } from "@/components/ui/tabs";
@@ -150,6 +151,10 @@ function ScriptLabPanel() {
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs text-muted-foreground">{vm.resultPanel.runtimeSummary}</span>
           </div>
+          <Callout tone="info" title="Backtests run here cannot be promoted to paper today">
+            They are recorded in strategy history for reading and comparison. A paper review needs an Evidence Vault reference recorded
+            with the run, and Quant Lab does not record one; it cannot be added later.
+          </Callout>
           <QuantCorporateActionControl source={vm.source} onChange={vm.setSource} disabled={vm.run.phase === "running"} />
           <label htmlFor={vm.sourceEditor.id} className="sr-only">{vm.sourceEditor.label}</label>
           <TextArea rows={2}

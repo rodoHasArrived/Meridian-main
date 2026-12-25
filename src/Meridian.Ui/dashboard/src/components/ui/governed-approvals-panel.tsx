@@ -201,7 +201,7 @@ export function GovernedApprovalsPanel({ model }: GovernedApprovalsPanelProps) {
     (entry) => entry.status === "PendingApproval" || entry.status === "Approved");
 
   return (
-    <Card>
+    <Card id="risk-approvals">
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <PauseCircle className="h-4 w-4" />

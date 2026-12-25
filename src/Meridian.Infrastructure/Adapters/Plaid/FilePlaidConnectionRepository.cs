@@ -104,6 +104,13 @@ public sealed partial class FilePlaidConnectionRepository : IPlaidConnectionRepo
             StoreAccounts(state, itemId, accounts);
         }, ct);
 
+    public Task UpdateConsentExpiryAsync(string itemId, DateTimeOffset expiresAt, CancellationToken ct = default)
+        => MutateStateAsync(state =>
+        {
+            var item = RequireItem(state, itemId);
+            state.Items[itemId] = item with { ConsentExpiresAt = expiresAt };
+        }, ct);
+
     private static void StoreAccounts(PlaidRepositoryState state, string itemId, IReadOnlyList<PlaidAccountDto> accounts)
     {
         ArgumentNullException.ThrowIfNull(accounts);

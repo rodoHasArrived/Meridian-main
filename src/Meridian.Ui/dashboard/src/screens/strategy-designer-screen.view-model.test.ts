@@ -155,12 +155,8 @@ describe("strategy designer view-model", () => {
       emptyState: null
     });
     expect(vm.fieldSearchState.resultCountText).toContain('match "duration"');
-    // A valid design still cannot run a backtest proof: the run needs governed evidence
-    // references this screen cannot collect. The command stays blocked and says why, so the
-    // status text, aria-label, and button agree instead of advertising a run that cannot happen.
-    expect(vm.backtest.runCommand.disabled).toBe(true);
-    expect(vm.backtest.runCommand.disabledReason).toContain("evidence references");
-    expect(vm.backtest.statusLabel).toBe("Blocked");
+    // The hosted designer alone decides whether a backtest can run, so nothing here says otherwise.
+    expect(Object.keys(vm.backtest).sort()).toEqual(["datasetFingerprint", "routeActions"]);
     expect(vm.backtest.routeActions).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -193,7 +189,7 @@ describe("strategy designer view-model", () => {
     });
   });
 
-  it("marks backtest proof disabled when Strategy Builder validation is blocked", () => {
+  it("reports a design that fails validation as blocked", () => {
     const document = {
       ...loadStrategyBuilderTemplate("equity-momentum-breakout"),
       datasetReference: ""
@@ -201,9 +197,8 @@ describe("strategy designer view-model", () => {
 
     const vm = buildStrategyBuilderWorkbenchViewModel({ document });
 
-    expect(vm.backtest.statusLabel).toBe("Blocked");
-    expect(vm.backtest.runCommand.disabled).toBe(true);
-    expect(vm.backtest.runCommand.disabledReason).toContain("blocking issue");
+    expect(vm.metrics.find((metric) => metric.id === "builder-validation")?.value).toBe("Blocked");
+    expect(vm.validationSummary).toContain("blocking issue");
   });
 
   it("returns six palette entries with stable kinds", () => {

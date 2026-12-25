@@ -17,7 +17,7 @@ internal sealed class ProviderCredentialProbe(IHttpClientFactory? clients)
 
     internal async Task<ProviderCredentialDraftVerificationResultDto> VerifyAsync(
         string providerId, IReadOnlyDictionary<string, string> credentials, string environment,
-        string? retainedAccountId, CancellationToken ct)
+        string? retainedAccountId, CancellationToken ct, Action<string>? onAccount = null)
     {
         var (url, header, prefix) = providerId switch
         {
@@ -39,7 +39,7 @@ internal sealed class ProviderCredentialProbe(IHttpClientFactory? clients)
 
         return await SendAsync(providerId, request, payload => providerId switch
         {
-            "alpaca" => VerifyAlpacaAccount(payload, retainedAccountId),
+            "alpaca" => VerifyAlpacaAccount(payload, retainedAccountId, onAccount),
             "polygon" when ReadString(payload, "status") is "OK" or "DELAYED" => Verified(providerId),
             "tiingo" when ReadString(payload, "message") == "You successfully sent a request" => Verified(providerId),
             "finnhub" when payload.TryGetProperty("c", out var close) && close.ValueKind == JsonValueKind.Number
@@ -101,12 +101,15 @@ internal sealed class ProviderCredentialProbe(IHttpClientFactory? clients)
         }
     }
 
-    private static ProviderCredentialDraftVerificationResultDto VerifyAlpacaAccount(JsonElement payload, string? retainedAccountId)
+    private static ProviderCredentialDraftVerificationResultDto VerifyAlpacaAccount(
+        JsonElement payload, string? retainedAccountId, Action<string>? onAccount)
     {
         var accountNumber = ReadString(payload, "account_number");
         var accountId = ReadString(payload, "id");
         if (string.IsNullOrWhiteSpace(accountNumber) && string.IsNullOrWhiteSpace(accountId))
             return Unavailable("alpaca");
+        // The identity account sync reports: the account number, or the internal id without one.
+        onAccount?.Invoke((string.IsNullOrWhiteSpace(accountNumber) ? accountId! : accountNumber).Trim());
         return retainedAccountId is null || retainedAccountId == accountNumber || retainedAccountId == accountId
             ? Verified("alpaca")
             : Rejected("alpaca", "These credentials belong to a different Alpaca account.");

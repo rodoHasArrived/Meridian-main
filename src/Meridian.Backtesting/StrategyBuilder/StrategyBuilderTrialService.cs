@@ -46,7 +46,12 @@ public sealed class StrategyBuilderTrialService(
         {
             await ledger.RecordAsync(
                 tenantId, companyId, definitionId, StrategyBuilderTrialSource.Backtest,
-                [StrategyBuilderTrialLedger.TrialKey(request)], ct).ConfigureAwait(false);
+                [StrategyBuilderTrialLedger.TrialKey(request)], ct, StrategyBuilderTrialUse.Of(request)).ConfigureAwait(false);
+            response = response with
+            {
+                WindowUse = await ledger.ReadWindowUseAsync(
+                    tenantId, companyId, definitionId, StrategyBuilderTrialUse.Of(request)!, ct).ConfigureAwait(false)
+            };
         }
 
         return response;
@@ -79,7 +84,15 @@ public sealed class StrategyBuilderTrialService(
         // failed is not a trial, here or in the selection evidence.
         var scored = keys.Where((_, index) => index < runs.Count && runs[index].Summary is not null).ToArray();
         var recorded = await ledger.RecordAsync(
-            tenantId, companyId, definitionId, StrategyBuilderTrialSource.Sweep, scored, ct).ConfigureAwait(false);
+            tenantId, companyId, definitionId, StrategyBuilderTrialSource.Sweep, scored, ct, StrategyBuilderTrialUse.Of(request.Backtest)).ConfigureAwait(false);
+        if (StrategyBuilderTrialUse.Of(request.Backtest) is { } use)
+        {
+            response = response with
+            {
+                WindowUse = await ledger.ReadWindowUseAsync(tenantId, companyId, definitionId, use, ct).ConfigureAwait(false)
+            };
+        }
+
         // The figures are still computed, from the runs that are known. The response says, in a
         // warning and on the selection evidence itself, that the earlier count was not among them,
         // so retained evidence cannot later be read as a complete allowance.
