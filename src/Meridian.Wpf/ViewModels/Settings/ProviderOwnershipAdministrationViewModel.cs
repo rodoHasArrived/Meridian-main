@@ -38,6 +38,7 @@ public sealed class ProviderOwnershipAdministrationViewModel : BindableBase
     public ProviderOwnershipAdministrationViewModel(IWorkstationProviderOwnershipApiClient client)
     {
         _client = client ?? throw new ArgumentNullException(nameof(client));
+        AccountEditor = new ConnectionAccountsEditorViewModel(client);
         LoadConnectionsCommand = new AsyncRelayCommand(LoadConnectionsAsync, () => !IsBusy && !string.IsNullOrWhiteSpace(ProviderId));
         CreateConnectionCommand = new AsyncRelayCommand(CreateConnectionAsync, () => !IsBusy && !string.IsNullOrWhiteSpace(ProviderId));
         PreviewMigrationCommand = new AsyncRelayCommand(PreviewMigrationAsync, () => !IsBusy && SelectedConnection is not null);
@@ -50,6 +51,8 @@ public sealed class ProviderOwnershipAdministrationViewModel : BindableBase
     }
 
     public ObservableCollection<ProviderConnectionDto> OwnedConnections { get; } = new();
+    /// <summary>The accounts the selected connection's login reaches.</summary>
+    public ConnectionAccountsEditorViewModel AccountEditor { get; }
     public IAsyncRelayCommand LoadConnectionsCommand { get; }
     public IAsyncRelayCommand CreateConnectionCommand { get; }
     public IAsyncRelayCommand PreviewMigrationCommand { get; }
@@ -69,6 +72,7 @@ public sealed class ProviderOwnershipAdministrationViewModel : BindableBase
                 return;
             OwnedConnections.Clear();
             _selectedConnection = null;
+            AccountEditor.Show(null);
             RaisePropertyChanged(nameof(SelectedConnection));
             Reset("Load owned connections for the provider.");
         }
@@ -77,7 +81,13 @@ public sealed class ProviderOwnershipAdministrationViewModel : BindableBase
     public ProviderConnectionDto? SelectedConnection
     {
         get => _selectedConnection;
-        set { if (SetProperty(ref _selectedConnection, value)) Reset(value is null ? "Select an owned connection." : "Preview the retained vault status before migrating."); }
+        set
+        {
+            if (!SetProperty(ref _selectedConnection, value))
+                return;
+            AccountEditor.Show(value);
+            Reset(value is null ? "Select an owned connection." : "Preview the retained vault status before migrating.");
+        }
     }
 
     public string NewConnectionId { get => _newConnectionId; set => SetProperty(ref _newConnectionId, value); }
@@ -130,6 +140,7 @@ public sealed class ProviderOwnershipAdministrationViewModel : BindableBase
                 .Where(group => group.Count() == 1)
                 .Select(group => group.First())
                 .ToArray();
+            AccountEditor.Forget();
             OwnedConnections.Clear();
             foreach (var row in owned)
                 OwnedConnections.Add(row);

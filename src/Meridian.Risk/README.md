@@ -78,6 +78,8 @@ This layer owns risk decision logic and reusable rules. It should stay independe
   `AccountEntitlementRule` (priority -90), which refuses short, option and margin-dependent orders
   the synchronized brokerage account is not entitled to. An unreported or stale permission is
   unknown: it refuses on a live account and only warns on a paper account.
+- `Rules/StrategyRunBudgetRule.cs` - holds each strategy run to its own share of the account. See
+  [Strategy run budgets](#strategy-run-budgets).
 - `Scenarios/` - margin stress scenarios (`MarginStressScenarioService`, `LinearAccountStressModel`,
   `MarginStressProposalModel`, `MarginStressRunStore`).
 - `KillSwitchSweepTripHandler.cs` - the production circuit-breaker trip handler: sweeps open orders
@@ -240,6 +242,32 @@ line break would otherwise render as a second log line that reads like a risk de
 broker-side exit legs of one parent (`OrderState.ParentOrderId`) are one-cancels-other, so each
 parent contributes only its largest leg. A long protected by a take-profit and a stop-loss is not
 read as an oversized short.
+
+### Strategy run budgets
+
+Several strategy runs can trade one account. A run approved with a `StrategyRunBudget` may use only its
+own share. `StrategyRunBudgetRule` measures the run's own fills and orders, not the account:
+
+| Limit | What counts | Refusal code |
+| --- | --- | --- |
+| Largest position value | Open positions at the current price, plus working orders that could add to them | `SLEEVE_BUDGET_EXHAUSTED` |
+| Loss limit | Realised plus unrealised loss, commissions included | `SLEEVE_LOSS_LIMIT_REACHED` |
+| Total traded (optional) | Every fill since the run started, plus working orders | `SLEEVE_BUDGET_EXHAUSTED` |
+
+- An order that only reduces the run's own position is admitted whatever the limits, prices or other symbols say.
+  The other rules still apply. There are two exceptions. The run's position must be known, which it is not when it
+  traded before its fills were recorded; close such a position with an order of your own. And orders already
+  working must not close it first: a replacement exit is held to the limits until the old one is confirmed cancelled.
+- If the run's usage cannot be measured, new risk is refused with `SLEEVE_STATE_UNAVAILABLE`. Examples are a
+  held symbol without a current price, or a run that traded before its fills were recorded.
+- Fills the run has not booked yet count, including those executed while the host was down.
+- A refusal affects that order only. It does not trip the circuit breaker, stop the run or close positions.
+- The loss limit is checked on each order. If prices recover, the run may add risk again.
+- Broker fees reported apart from a fill's commission, and financing charges, are not in the loss figure.
+- A run that stopped, or could not start, stays under its budget for any order it left behind, until the host restarts.
+- Amounts are added in the account's currency. An order that states another one is refused, but prices carry no
+  currency, so an order that states none is not caught.
+- A run without a budget, and an order that no run placed, are held only to the account-wide limits.
 
 ## Diagrams
 

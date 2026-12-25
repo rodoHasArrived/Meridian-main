@@ -53,6 +53,13 @@ public sealed partial class PostgresLedgerJournalStore
         command = NormalizeAndValidateAtomicTaxLotCommand(command);
         ValidateAutomaticLotScope(command);
 
+        return await LedgerPostingRetry.RunAsync(token => AppendAssetPostingOnceAsync(command, token), ct).ConfigureAwait(false);
+    }
+
+    private async Task<AtomicTaxLotJournalResult> AppendAssetPostingOnceAsync(
+        AtomicTaxLotJournalCommand command,
+        CancellationToken ct)
+    {
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await EnsureTenantRowAsync(connection, null, "accounting_periods", "period_id", command.Journal.PeriodId, false, ct,
             retainLock: false).ConfigureAwait(false);
@@ -61,6 +68,9 @@ public sealed partial class PostgresLedgerJournalStore
             ?? throw new LedgerValidationException("The atomic posting period does not exist.");
         if (observedPeriod.LedgerBookId != command.LedgerBookId)
             throw new LedgerValidationException("Atomic tax-lot posting ledger book does not match the retained accounting period.");
+        await WaitForBookBarriersAsync(connection, command.Journal, ct).ConfigureAwait(false);
+        await using var queue = await LedgerPostingQueue
+            .EnterAsync(connection, _options.SchemaName, LedgerPostingQueue.LongestWait, ct).ConfigureAwait(false);
         IAsyncDisposable? entitlement = null;
         try
         {

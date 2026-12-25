@@ -720,8 +720,9 @@ decisions:
     summary: >-
       The repository owner directed on 2026-12-24 that an automatic restore test be built now and that
       continuous archiving be a requirement before going live. PRD-021 records the requirement as a
-      release blocker. The five-minute archive_timeout ceiling, off-host destination and point-in-time
-      recovery drill are the implementation's proposed acceptance terms. The decision sets up no
+      release blocker. The data layer review records the terms as decided on 2026-12-25: at most five
+      minutes of data lost, a copy on another machine and a rehearsed point-in-time recovery. The
+      archive_timeout ceiling of 300 seconds implements the first. The decision sets up no
       archive, accepts no recovery drill, changes no recovery objective and certifies no release.
     related_roadmap_items: []
   - id: DEC-ENTITY-MASTER-001

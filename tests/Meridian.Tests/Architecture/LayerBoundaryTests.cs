@@ -56,6 +56,7 @@ public sealed class LayerBoundaryTests
         .LoadAssemblies(
             // Leaf / shared contracts
             typeof(Meridian.Contracts.Domain.ProviderId).Assembly,
+            typeof(Meridian.Contracts.Api.UiApiRoutes).Assembly,
             // Provider SDK
             typeof(Meridian.Infrastructure.Adapters.Core.IProviderMetadata).Assembly,
             // Domain

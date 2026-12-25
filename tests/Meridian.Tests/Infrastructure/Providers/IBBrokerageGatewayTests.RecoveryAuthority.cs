@@ -119,7 +119,7 @@ public sealed partial class IBBrokerageGatewayTests
                 recoveryStore: store, portfolioState: new PaperTradingPortfolio(100_000m));
             await oms.StartAsync();
             var pendingBefore = oms.GetPendingAmendmentForRecovery(original.OrderId);
-            var durableBefore = await File.ReadAllTextAsync(path);
+            var durableBefore = ReadDurableState(path);
             var wrong = new ExecutionReport
             {
                 OrderId = original.OrderId,
@@ -140,7 +140,7 @@ public sealed partial class IBBrokerageGatewayTests
 
             oms.GetOrder(original.OrderId).Should().Be(original);
             oms.GetPendingAmendmentForRecovery(original.OrderId).Should().BeSameAs(pendingBefore);
-            (await File.ReadAllTextAsync(path)).Should().Be(durableBefore);
+            ReadDurableState(path).Should().Be(durableBefore);
             store.Load().Single(order => order.State.OrderId == original.OrderId).BrokerOrderAliases.Should().Equal("7001");
             // The rejected candidate must not be reserved as this order's active/alias identity.
             // A different retained order's independently proven report may still use that id.
@@ -422,4 +422,9 @@ public sealed partial class IBBrokerageGatewayTests
         (await gateway.GetOrderForRecoveryAsync("working-order", retained)).Should().NotBeNull(
             "verified same-owner rows remain available for reconciliation after reconnect");
     }
+
+    // Recovery evidence is a snapshot plus the journal that continues it.
+    private static string ReadDurableState(string path) =>
+        string.Join('\n', Directory.GetFiles(Path.GetDirectoryName(path)!, Path.GetFileName(path) + "*")
+            .Order(StringComparer.Ordinal).Select(File.ReadAllText));
 }
