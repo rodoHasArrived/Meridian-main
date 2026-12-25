@@ -47,7 +47,8 @@ public enum BooksBriefBreakChange : byte
 }
 
 /// <summary>Each break is counted once, by what it is now.</summary>
-public sealed record BooksBriefBreakCountsDto(int Opened, int Reopened, int Resolved, int Waived, int Superseded, int Dismissed);
+/// <param name="FoundAgain">Differences that began before the visit and got a new case from a later run. Not listed and not in <paramref name="Opened"/>.</param>
+public sealed record BooksBriefBreakCountsDto(int Opened, int Reopened, int Resolved, int Waived, int Superseded, int Dismissed, int FoundAgain);
 
 /// <summary>Breaks that opened, reopened or closed. <see cref="Counts"/> is null unless the section was read completely.</summary>
 public sealed record BooksBriefBreakSectionDto(

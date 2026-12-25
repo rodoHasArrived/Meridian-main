@@ -4,6 +4,7 @@ using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
 using Meridian.Identity.Auth;
+using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -61,22 +62,34 @@ public static partial class WorkstationEndpoints
             return new(BooksBriefSectionState.NotPermitted, null, null, [], false);
         try
         {
-            var items = (await GetBreakQueueItemsAsync(context.RequestServices, scope, status: null, fundAccountId: null,
-                    ledgerBookId: null, context.RequestAborted).ConfigureAwait(false))
+            var companyItems = await GetBreakQueueItemsAsync(context.RequestServices, scope, status: null, fundAccountId: null,
+                ledgerBookId: null, context.RequestAborted).ConfigureAwait(false);
+            var items = companyItems
                 .Where(item => !fundAccountId.HasValue || string.IsNullOrWhiteSpace(item.FundAccountId)
                     || (Guid.TryParse(item.FundAccountId, out var owner) && owner == fundAccountId))
                 .ToArray();
             var rows = items.Select(item => ToBooksBriefBreak(item, since)).OfType<BooksBriefBreakDto>()
                 .OrderByDescending(static row => row.At).ThenBy(static row => row.BreakId, StringComparer.Ordinal).ToArray();
             // A closed break with no closing time may have closed after the visit. Only an untouched one is known not to have.
-            var undated = items.Any(item => IsClosedBreak(item) && BreakClosedAt(item) is null && item.LastUpdatedAt > since);
+            var undated = items.Any(item => IsClosedBreak(item) && BreakClosedAt(item) is null && (item.LastUpdatedAt > since || item.RecordedAt > since));
+            // The queue stamps every new case, so a case with no stamp is older than any stamped one. With no
+            // case stamped before the visit, an unstamped open case may have been added after it.
+            var unknownOpening = !companyItems.Any(item => item.RecordedAt <= since)
+                && items.Any(item => !IsClosedBreak(item) && item.RecordedAt is null && !ContinuesEarlierCase(item) && ToBooksBriefBreak(item, since) is null);
+            var reason = string.Join(' ', new[]
+            {
+                undated ? "Some closed breaks record no closing time, so they are not listed." : null,
+                unknownOpening ? "Some open breaks do not record when they were added, so they are not listed." : null
+            }.OfType<string>());
+            var complete = reason.Length == 0;
             int Count(BooksBriefBreakChange change) => rows.Count(row => row.Change == change);
             return new(
-                undated ? BooksBriefSectionState.Partial : BooksBriefSectionState.Read,
-                undated ? "Some closed breaks record no closing time, so they are not listed." : null,
-                undated ? null : new BooksBriefBreakCountsDto(
+                complete ? BooksBriefSectionState.Read : BooksBriefSectionState.Partial,
+                complete ? null : reason,
+                !complete ? null : new BooksBriefBreakCountsDto(
                     Count(BooksBriefBreakChange.Opened), Count(BooksBriefBreakChange.Reopened), Count(BooksBriefBreakChange.Resolved),
-                    Count(BooksBriefBreakChange.Waived), Count(BooksBriefBreakChange.Superseded), Count(BooksBriefBreakChange.Dismissed)),
+                    Count(BooksBriefBreakChange.Waived), Count(BooksBriefBreakChange.Superseded), Count(BooksBriefBreakChange.Dismissed),
+                    CountFoundAgain(items, since)),
                 rows.Take(BooksBriefRowLimit).ToArray(),
                 rows.Length > BooksBriefRowLimit);
         }
@@ -97,10 +110,11 @@ public static partial class WorkstationEndpoints
     /// </summary>
     internal static BooksBriefBreakDto? ToBooksBriefBreak(ReconciliationBreakQueueItem item, DateTimeOffset since)
     {
-        var opened = item.DetectedAt > since;
+        var openedAt = BreakOpenedAt(item);
+        var opened = openedAt > since;
         (BooksBriefBreakChange Change, DateTimeOffset At)? change =
             IsClosedBreak(item) ? BreakClosedAt(item) is { } closedAt && closedAt > since ? (BreakClosing(item), closedAt) : null
-            : opened ? (BooksBriefBreakChange.Opened, item.DetectedAt)
+            : opened ? (BooksBriefBreakChange.Opened, openedAt!.Value)
             : item.ReopenedAt is { } reopenedAt && reopenedAt > since ? (BooksBriefBreakChange.Reopened, reopenedAt)
             : null;
         return change is not { } found ? null : new BooksBriefBreakDto(
@@ -109,15 +123,48 @@ public static partial class WorkstationEndpoints
             found.At, ReconciliationBreakHeadline.KnownDifference(item));
     }
 
+    /// <summary>
+    /// When the break opened, or null when an earlier case already opened it. The source's own time is used only
+    /// for a case with no stored time, because it can be a business date long before the case existed.
+    /// </summary>
+    private static DateTimeOffset? BreakOpenedAt(ReconciliationBreakQueueItem item)
+    {
+        if (ContinuesEarlierCase(item))
+            return null;
+        var recordedAt = item.RecordedAt ?? item.DetectedAt;
+        // A three-way case is kept when its difference clears and later comes back.
+        return item.Lineage is { OccurrenceNumber: > 1 } lineage && lineage.OccurrenceFirstObservedAt > recordedAt
+            ? lineage.OccurrenceFirstObservedAt : recordedAt;
+    }
+
+    // Each statement run opens its own case for a difference that is still there. The occurrence keeps the
+    // identity of the case that opened it. ObservationState cannot tell them apart: both become "Aging".
+    private static bool ContinuesEarlierCase(ReconciliationBreakQueueItem item)
+        => item.Lineage is { } lineage && !string.Equals(lineage.OccurrenceId, item.BreakId, StringComparison.OrdinalIgnoreCase);
+
+    // Counted by difference, not by case, and never when the difference itself opened after the visit.
+    private static int CountFoundAgain(IReadOnlyList<ReconciliationBreakQueueItem> items, DateTimeOffset since)
+    {
+        var openedSince = items.Where(item => item.Lineage is not null && BreakOpenedAt(item) > since)
+            .Select(static item => item.Lineage!.OccurrenceId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return items.Where(item => ContinuesEarlierCase(item) && !IsClosedBreak(item) && (item.RecordedAt ?? item.DetectedAt) > since
+                && ToBooksBriefBreak(item, since) is null && !openedSince.Contains(item.Lineage!.OccurrenceId))
+            .Select(static item => item.Lineage!.OccurrenceId).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+    }
+
     private static bool IsClosedBreak(ReconciliationBreakQueueItem item)
         => item.Status is ReconciliationBreakQueueStatus.Resolved or ReconciliationBreakQueueStatus.Dismissed or ReconciliationBreakQueueStatus.SignedOff;
 
     private static DateTimeOffset? BreakClosedAt(ReconciliationBreakQueueItem item)
-        => (item.ResolvedAt, item.DisposedAt) switch
+    {
+        var closedAt = (item.ResolvedAt, item.DisposedAt) switch
         {
             ({ } resolved, { } disposed) => resolved > disposed ? resolved : disposed,
             _ => item.ResolvedAt ?? item.DisposedAt ?? item.SignedOffAt
         };
+        // A source can deliver a case already closed. It reached the queue only when it was stored.
+        return closedAt < item.RecordedAt ? item.RecordedAt : closedAt;
+    }
 
     // The queue stores a superseded case as dismissed, a waived one as resolved, and a false positive
     // as resolved with a sign-off code. None of those says the difference was fixed.
@@ -186,12 +233,14 @@ public static partial class WorkstationEndpoints
 
     /// <summary>
     /// A correction posted after <paramref name="since"/>, or null. Closing journals, their reversals and
-    /// the routine next-period reversal of a period-end mark correct nothing.
+    /// the routine next-period reversal of a period-end mark correct nothing. A consolidation elimination
+    /// names the last posted one as its source even in a routine later period, so none is listed.
     /// </summary>
     internal static BooksBriefCorrectionDto? ToBooksBriefCorrection(ManualJournalEntryDraftDto draft, DateTimeOffset since, IReadOnlySet<Guid> closingJournals)
     {
         if (draft.PostedAtUtc is not { } postedAt || postedAt <= since
             || draft.EntryType == ManualJournalEntryTypeDto.ClosingEntry
+            || ManualJournalEntryWorkbenchService.IsConsolidationDraft(draft)
             || (draft.ReversalOfJournalEntryId is { } reversed && closingJournals.Contains(reversed))
             || draft.PriorPeriodAdjustmentSource is { ReversePeriodEndMark: true, Correction: null })
         {

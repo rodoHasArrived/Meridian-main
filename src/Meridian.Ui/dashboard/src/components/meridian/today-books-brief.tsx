@@ -76,7 +76,7 @@ function BriefBody({ brief, onRetry }: { brief: OperatorBooksBrief; onRetry: () 
   return (
     <div className="space-y-4 text-sm">
       <BriefPart title="Reconciliation breaks" state={breaks.state} reason={breaks.reason} rowCount={breaks.rows.length} hasMore={breaks.hasMore}
-        total={breaks.counts ? describeBreakCounts(breaks.counts) : null} nothing="No break opened or closed." onRetry={onRetry}
+        total={breaks.counts ? describeBreakCounts(breaks.counts) : null} nothing={`No break opened or closed.${describeFoundAgain(breaks.counts)}`} onRetry={onRetry}
         noAccess="You do not have access to reconciliation breaks."
         note={breaks.rows.some((row) => row.difference) ? <span id={DIFFERENCE_NOTE_ID}>Amounts are the differences each source reported. </span> : null}>
         {breaks.rows.map((row) => <BreakRow key={`${row.runId}:${row.breakId}`} row={row} />)}
@@ -84,7 +84,7 @@ function BriefBody({ brief, onRetry }: { brief: OperatorBooksBrief; onRetry: () 
       <BriefPart title="Corrections posted" state={corrections.state} reason={corrections.reason} rowCount={corrections.rows.length} hasMore={corrections.hasMore}
         total={corrections.count === null ? null : `Posted ${corrections.count}.`} nothing="No correction was posted." onRetry={onRetry}
         noAccess="You do not have access to the journal workbench."
-        note="Prior-period adjustments, reversals and rebooks from the journal workbench only. Lending and automatic adjustments are not included.">
+        note="Prior-period adjustments, reversals and rebooks from the journal workbench only. Lending and automatic adjustments and consolidation eliminations are not included.">
         {corrections.rows.map((row) => <CorrectionRow key={row.journalEntryId} row={row} />)}
       </BriefPart>
       <p className="text-xs text-muted-foreground">
@@ -167,5 +167,12 @@ function describeBreakCounts(counts: BooksBriefBreakCounts): string {
     ["opened", counts.opened], ["reopened", counts.reopened], ["resolved", counts.resolved], ["waived", counts.waived],
     ["replaced by another case", counts.superseded], ["dismissed", counts.dismissed]
   ] as const).filter(([, count]) => count > 0).map(([label, count]) => `${count} ${label}`);
-  return `${parts.join(", ")}. Each break is counted once, by its latest change.`;
+  return `${parts.join(", ")}. Each break is counted once, by its latest change.${describeFoundAgain(counts)}`;
+}
+
+function describeFoundAgain(counts: BooksBriefBreakCounts | null): string {
+  if (!counts || counts.foundAgain === 0) return "";
+  return counts.foundAgain === 1
+    ? " 1 earlier difference was found again and has a new case. It is not counted as opened."
+    : ` ${counts.foundAgain} earlier differences were found again and have new cases. They are not counted as opened.`;
 }

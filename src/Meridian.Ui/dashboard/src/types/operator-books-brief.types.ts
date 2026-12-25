@@ -31,6 +31,8 @@ export interface BooksBriefBreakCounts {
   waived: number;
   superseded: number;
   dismissed: number;
+  /** Differences from before the visit that a later run gave a new case. Not in `opened`. */
+  foundAgain: number;
 }
 
 export interface BooksBriefCorrection {

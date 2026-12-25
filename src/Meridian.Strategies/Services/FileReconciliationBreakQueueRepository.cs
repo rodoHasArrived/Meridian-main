@@ -30,13 +30,15 @@ public sealed class FileReconciliationBreakQueueRepository : ReconciliationBreak
         IReconciliationSlaPolicyProvider? slaPolicyProvider = null,
         Func<string, string, CancellationToken, Task>? stateWriter = null,
         IReconciliationSlaCalendarResolver? slaCalendarResolver = null,
-        IPreparerAttestationReferenceClassifier? preparerAttestationReferences = null)
+        IPreparerAttestationReferenceClassifier? preparerAttestationReferences = null,
+        TimeProvider? recordingClock = null)
         : base(
             CreateStateStore(dataDirectory, logger, stateWriter),
             logger,
             slaPolicyProvider,
             slaCalendarResolver,
-            preparerAttestationReferences)
+            preparerAttestationReferences,
+            recordingClock)
     {
     }
 
@@ -81,6 +83,8 @@ public abstract partial class ReconciliationBreakQueueRepository :
     private readonly IReconciliationSlaPolicyProvider? _slaPolicyProvider;
     private readonly IReconciliationSlaCalendarResolver? _slaCalendarResolver;
     private readonly IPreparerAttestationReferenceClassifier? _preparerAttestationReferences;
+    /// <summary>Stamps <see cref="ReconciliationBreakQueueItem.RecordedAt"/> only.</summary>
+    private readonly TimeProvider _recordingClock;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private static readonly JsonSerializerOptions AuditValidationJsonOptions = CreateJsonOptions();
     private readonly JsonSerializerOptions _jsonOptions = CreateJsonOptions();
@@ -100,8 +104,10 @@ public abstract partial class ReconciliationBreakQueueRepository :
         ILogger logger,
         IReconciliationSlaPolicyProvider? slaPolicyProvider,
         IReconciliationSlaCalendarResolver? slaCalendarResolver,
-        IPreparerAttestationReferenceClassifier? preparerAttestationReferences)
+        IPreparerAttestationReferenceClassifier? preparerAttestationReferences,
+        TimeProvider? recordingClock = null)
     {
+        _recordingClock = recordingClock ?? TimeProvider.System;
         _stateStore = stateStore ?? throw new ArgumentNullException(nameof(stateStore));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _slaPolicyProvider = slaPolicyProvider;
@@ -368,7 +374,7 @@ public abstract partial class ReconciliationBreakQueueRepository :
                 return false;
             }
 
-            var normalized = NormalizeLegacyCaseState(item);
+            var normalized = NormalizeLegacyCaseState(item) with { RecordedAt = _recordingClock.GetUtcNow() };
             var created = StampComputedFields(normalized, normalized.DetectedAt);
             _items[item.BreakId] = created;
             await AppendAuditAsync(new ReconciliationBreakQueueAuditEvent(
@@ -666,7 +672,11 @@ public abstract partial class ReconciliationBreakQueueRepository :
                     DataProvenanceToken = RetainStrongestProvenance(existing.DataProvenanceToken, item.DataProvenanceToken)
                 };
             }
-            var normalized = NormalizeLegacyCaseState(item);
+            var normalized = NormalizeLegacyCaseState(item) with
+            {
+                // Only this queue sets the time. A case saved before it was recorded stays unknown.
+                RecordedAt = existing is null ? _recordingClock.GetUtcNow() : existing.RecordedAt
+            };
             _items[item.BreakId] = normalized;
             await AppendAuditAsync(new ReconciliationBreakQueueAuditEvent(
                 EventId: Guid.NewGuid().ToString("N"),

@@ -36,7 +36,10 @@ public sealed class OperatorBooksBriefEndpointTests : IDisposable
     private static readonly DateTimeOffset Before = Visit.AddDays(-3);
     private static readonly DateTimeOffset After = Visit.AddHours(5);
 
+    private static readonly Guid Book = new("77777777-7777-7777-7777-777777777777");
+
     private readonly string _root = Path.Combine(Path.GetTempPath(), "meridian-books-brief-tests", Guid.NewGuid().ToString("N"));
+    private readonly QueueClock _clock = new();
     private readonly FileReconciliationBreakQueueRepository _breaks;
     private readonly InMemoryManualJournalEntryDraftStore _journals = new();
     private readonly IFundProfileTenancyRegistry _tenancy = Substitute.For<IFundProfileTenancyRegistry>();
@@ -44,7 +47,7 @@ public sealed class OperatorBooksBriefEndpointTests : IDisposable
 
     public OperatorBooksBriefEndpointTests()
     {
-        _breaks = new FileReconciliationBreakQueueRepository(_root, NullLogger<FileReconciliationBreakQueueRepository>.Instance);
+        _breaks = new FileReconciliationBreakQueueRepository(_root, NullLogger<FileReconciliationBreakQueueRepository>.Instance, recordingClock: _clock);
         _tenancy.ResolveAsync(Fund, Arg.Any<CancellationToken>()).Returns(new FundProfileOwnership(Fund, Tenant, Company));
     }
 
@@ -57,7 +60,7 @@ public sealed class OperatorBooksBriefEndpointTests : IDisposable
     [Fact]
     public async Task ACorrectionAndAClosedBreak_AreBothFoundInOneRead_AndNoVisitIsRecorded()
     {
-        await _breaks.SaveAsync(Break("closed") with
+        await SaveBreakAsync(Break("closed") with
         {
             Status = ReconciliationBreakQueueStatus.Resolved,
             ResolvedAt = After,
@@ -70,7 +73,7 @@ public sealed class OperatorBooksBriefEndpointTests : IDisposable
 
         brief.Since.Should().Be(Visit);
         brief.Breaks.State.Should().Be(BooksBriefSectionState.Read);
-        brief.Breaks.Counts.Should().Be(new BooksBriefBreakCountsDto(0, 0, 1, 0, 0, 0));
+        brief.Breaks.Counts.Should().Be(new BooksBriefBreakCountsDto(0, 0, 1, 0, 0, 0, 0));
         var row = brief.Breaks.Rows.Should().ContainSingle().Subject;
         row.Should().Match<BooksBriefBreakDto>(item => item.BreakId == "closed" && item.Change == BooksBriefBreakChange.Resolved
             && !item.AlsoOpened && item.At == After);
@@ -83,7 +86,7 @@ public sealed class OperatorBooksBriefEndpointTests : IDisposable
     [Fact]
     public async Task CommentAndReassignment_AreNotChangesToTheBooks()
     {
-        await _breaks.SaveAsync(Break("discussed"));
+        await SaveBreakAsync(Break("discussed"));
         var scope = new ReconciliationBreakQueueScope(Tenant, Company);
         foreach (var action in new[] { ReconciliationCaseworkAction.AddComment, ReconciliationCaseworkAction.Assign })
         {
@@ -98,15 +101,15 @@ public sealed class OperatorBooksBriefEndpointTests : IDisposable
 
         brief.Breaks.State.Should().Be(BooksBriefSectionState.Read);
         brief.Breaks.Rows.Should().BeEmpty();
-        brief.Breaks.Counts.Should().Be(new BooksBriefBreakCountsDto(0, 0, 0, 0, 0, 0));
+        brief.Breaks.Counts.Should().Be(new BooksBriefBreakCountsDto(0, 0, 0, 0, 0, 0, 0));
     }
 
     [Fact]
     public async Task BreaksOfAnotherCompany_NeverAppear()
     {
-        await _breaks.SaveAsync(Break("mine", After));
-        await _breaks.SaveAsync(Break("other-company", After) with { CompanyId = "company-other" });
-        await _breaks.SaveAsync(Break("other-tenant", After) with { TenantId = "tenant-other" });
+        await SaveBreakAsync(Break("mine", After));
+        await SaveBreakAsync(Break("other-company", After) with { CompanyId = "company-other" });
+        await SaveBreakAsync(Break("other-tenant", After) with { TenantId = "tenant-other" });
 
         var brief = await ReadAsync();
 
@@ -118,7 +121,7 @@ public sealed class OperatorBooksBriefEndpointTests : IDisposable
     public async Task MoreThanFiveBreaks_ListTheLatestAndCountAll()
     {
         for (var index = 0; index < 7; index++)
-            await _breaks.SaveAsync(Break($"break-{index}", After.AddMinutes(index)));
+            await SaveBreakAsync(Break($"break-{index}", After.AddMinutes(index)));
 
         var breaks = (await ReadAsync()).Breaks;
 
@@ -127,11 +130,71 @@ public sealed class OperatorBooksBriefEndpointTests : IDisposable
         breaks.Counts!.Opened.Should().Be(7);
     }
 
+    [Theory]
+    [InlineData("BookReceipt", 9)]
+    [InlineData("provider-corporate-action", 24 * 7)]
+    public async Task CaseAddedAfterTheVisit_IsOpened_WhateverEarlierDateItsSourceGives(string sourceType, int hoursBeforeVisit)
+    {
+        _clock.Now = After;
+        await _breaks.CreateIfMissingAsync(Break("late-found", Visit.AddHours(-hoursBeforeVisit)) with { SourceType = sourceType });
+
+        var breaks = (await ReadAsync()).Breaks;
+
+        breaks.State.Should().Be(BooksBriefSectionState.Read);
+        breaks.Counts!.Opened.Should().Be(1);
+        breaks.Rows.Should().ContainSingle().Which.At.Should().Be(After, "the row gives the time the case was added");
+    }
+
+    [Fact]
+    public async Task DifferenceFoundAgainInALaterStatement_IsNotCountedAsOpened()
+    {
+        await ObserveRunAsync("monday", Before, ["old-a", "old-b"]);
+        await ObserveRunAsync("tuesday", After, ["old-a", "old-b", "new-c"]);
+        await ObserveRunAsync("wednesday", After.AddHours(1), ["old-a", "old-b", "new-c"]);
+
+        var breaks = (await ReadAsync()).Breaks;
+
+        breaks.State.Should().Be(BooksBriefSectionState.Read);
+        breaks.Rows.Select(row => (row.BreakId, row.Change)).Should().Equal(("tuesday:new-c", BooksBriefBreakChange.Opened));
+        breaks.Counts.Should().Be(new BooksBriefBreakCountsDto(1, 0, 0, 0, 0, 0, FoundAgain: 2));
+    }
+
+    [Fact]
+    public async Task DifferenceThatClearedAndCameBack_IsOpenedAgain()
+    {
+        await ObserveRunAsync("monday", Before, ["old-a"]);
+        await ObserveRunAsync("cleared", Before.AddDays(1), []);
+        await ObserveRunAsync("tuesday", After, ["old-a"]);
+
+        var breaks = (await ReadAsync()).Breaks;
+
+        breaks.Rows.Should().ContainSingle(row => row.BreakId == "tuesday:old-a" && row.Change == BooksBriefBreakChange.Opened);
+        breaks.Counts!.FoundAgain.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task OpenBreakStoredBeforeTheTimeWasKept_MakesTheListPartial_UntilAStampedCaseIsOlderThanTheVisit()
+    {
+        var queue = Substitute.For<IReconciliationBreakQueueRepository>();
+        IReadOnlyList<ReconciliationBreakQueueItem> items = [Break("unknown")];
+        queue.GetAllAsync(Arg.Any<ReconciliationBreakQueueScope>(), null, Arg.Any<CancellationToken>()).Returns(_ => items);
+
+        var unknown = (await ReadAsync(queue: queue)).Breaks;
+        items = [Break("unknown"), Break("stamped") with { RecordedAt = Before }];
+        var known = (await ReadAsync(queue: queue)).Breaks;
+
+        unknown.State.Should().Be(BooksBriefSectionState.Partial);
+        unknown.Counts.Should().BeNull();
+        unknown.Reason.Should().Be("Some open breaks do not record when they were added, so they are not listed.");
+        known.State.Should().Be(BooksBriefSectionState.Read, "every case is stamped from the first stamped one on, so the other is older still");
+        known.Counts!.Opened.Should().Be(0);
+    }
+
     [Fact]
     public async Task ClosedBreakWithNoClosingTime_MakesTheListPartial_WithoutATotal()
     {
         var undated = Break("undated") with { Status = ReconciliationBreakQueueStatus.Resolved, LastUpdatedAt = After };
-        await _breaks.SaveAsync(undated);
+        await SaveBreakAsync(undated);
 
         var breaks = (await ReadAsync()).Breaks;
 
@@ -151,7 +214,11 @@ public sealed class OperatorBooksBriefEndpointTests : IDisposable
         { "superseded is stored as dismissed", Break("b") with { Status = ReconciliationBreakQueueStatus.Dismissed, ResolvedAt = After, DisposedAt = After, Disposition = ReconciliationBreakDispositionDto.Superseded }, BooksBriefBreakChange.Superseded, false },
         { "false positive is stored as resolved", Break("b") with { Status = ReconciliationBreakQueueStatus.Resolved, ResolvedAt = After, Disposition = ReconciliationBreakDispositionDto.Resolved, ResolutionCode = "DismissedFalsePositive" }, BooksBriefBreakChange.Dismissed, false },
         { "closed before the visit", Break("b") with { Status = ReconciliationBreakQueueStatus.Resolved, ResolvedAt = Before }, null, false },
-        { "still open", Break("b"), null, false }
+        { "still open", Break("b"), null, false },
+        { "added after the visit with an earlier source date", Break("b") with { RecordedAt = After }, BooksBriefBreakChange.Opened, false },
+        { "added after the visit, already closed by its source", Break("b") with { RecordedAt = After, Status = ReconciliationBreakQueueStatus.Resolved, ResolvedAt = Before }, BooksBriefBreakChange.Resolved, true },
+        { "a kept three-way case whose difference came back", Break("b") with { RecordedAt = Before, Lineage = new("l", "s", "b", 2, "Recurring", Before, After, After, "run") }, BooksBriefBreakChange.Opened, false },
+        { "an earlier case's difference, closed under its new case", Break("b") with { RecordedAt = After, Status = ReconciliationBreakQueueStatus.Resolved, ResolvedAt = After, Lineage = new("l", "s", "first", 1, "Aging", Before, Before, After, "run") }, BooksBriefBreakChange.Resolved, false }
     };
 
     [Theory]
@@ -177,6 +244,8 @@ public sealed class OperatorBooksBriefEndpointTests : IDisposable
             Correction() with { PriorPeriodAdjustmentSource = null, ReversalOfJournalEntryId = closing.JournalEntryId },
             Correction() with { PriorPeriodAdjustmentSource = null },
             Correction() with { Status = ManualJournalEntryStatusDto.Approved, PostedAtUtc = null, ApprovedAtUtc = After },
+            // A routine later elimination names the last posted one as its source.
+            rebook with { JournalEntryId = Guid.NewGuid(), ConsolidationEvidenceJson = "{}", RequiresConsolidationEvidence = true },
             Correction() with { PostedAtUtc = Before },
             Correction() with { TenantId = "tenant-other" },
             Correction() with { CompanyId = "company-other" }
@@ -219,7 +288,7 @@ public sealed class OperatorBooksBriefEndpointTests : IDisposable
     public async Task EachPart_NeedsItsOwnPermission_AndARefusedPartGivesNoCount(
         UserPermission permission, BooksBriefSectionState breaks, BooksBriefSectionState corrections)
     {
-        await _breaks.SaveAsync(Break("opened", After));
+        await SaveBreakAsync(Break("opened", After));
         await _journals.SaveAsync(Correction());
 
         var brief = await ReadAsync(permission);
@@ -235,7 +304,7 @@ public sealed class OperatorBooksBriefEndpointTests : IDisposable
     [Fact]
     public async Task FailedRead_MakesOnlyItsOwnPartUnavailable()
     {
-        await _breaks.SaveAsync(Break("opened", After));
+        await SaveBreakAsync(Break("opened", After));
         var journals = Substitute.For<IManualJournalEntryDraftStore>();
         journals.ListFundProfileIdsAsync(Arg.Any<CancellationToken>()).ThrowsAsync(new IOException("secret-path"));
 
@@ -288,19 +357,20 @@ public sealed class OperatorBooksBriefEndpointTests : IDisposable
 
     private static string Query(DateTimeOffset since) => $"?since={Uri.EscapeDataString(since.ToString("O"))}";
 
-    private async Task<OperatorBooksBriefDto> ReadAsync(UserPermission permissions = Both)
+    private async Task<OperatorBooksBriefDto> ReadAsync(UserPermission permissions = Both, IReconciliationBreakQueueRepository? queue = null)
     {
-        var response = await SendAsync(Query(Visit), permissions);
+        var response = await SendAsync(Query(Visit), permissions, queue: queue);
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         response.Headers.CacheControl!.NoStore.Should().BeTrue();
         return (await response.Content.ReadFromJsonAsync(OperatorBooksBriefJsonContext.Default.OperatorBooksBriefDto))!;
     }
 
-    private async Task<HttpResponseMessage> SendAsync(string query, UserPermission permissions, IManualJournalEntryDraftStore? journals = null, CancellationToken ct = default)
+    private async Task<HttpResponseMessage> SendAsync(string query, UserPermission permissions, IManualJournalEntryDraftStore? journals = null, CancellationToken ct = default,
+        IReconciliationBreakQueueRepository? queue = null)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
-        builder.Services.AddSingleton<IReconciliationBreakQueueRepository>(_breaks);
+        builder.Services.AddSingleton(queue ?? _breaks);
         builder.Services.AddSingleton(journals ?? _journals);
         builder.Services.AddSingleton(_tenancy);
         builder.Services.AddSingleton(_visits);
@@ -321,6 +391,42 @@ public sealed class OperatorBooksBriefEndpointTests : IDisposable
         var response = await client.GetAsync($"/api/workstation/operator/books-brief{query}", ct);
         await response.Content.LoadIntoBufferAsync(ct);
         return response;
+    }
+
+    /// <summary>Stores a case at the time its source detected it.</summary>
+    private Task SaveBreakAsync(ReconciliationBreakQueueItem item)
+    {
+        _clock.Now = item.DetectedAt;
+        return _breaks.SaveAsync(item);
+    }
+
+    /// <summary>One complete statement run: a case for each difference, then the comparison with earlier runs.</summary>
+    private async Task ObserveRunAsync(string run, DateTimeOffset at, string[] differences)
+    {
+        _clock.Now = at;
+        foreach (var difference in differences)
+        {
+            await _breaks.CreateIfMissingAsync(Break($"{run}:{difference}", at) with
+            {
+                RunId = run,
+                SourceType = "statement",
+                SourceImportId = run,
+                FundProfileId = Fund,
+                FundAccountId = "synthetic-account",
+                LedgerBookId = Book,
+                AccountingPeriodId = "2026-12"
+            });
+        }
+
+        await _breaks.ObserveCompletedRunAsync(new ReconciliationCompletedRunObservation(run,
+            new ReconciliationRunObservationScope(Tenant, Company, Fund, "synthetic-account", Book, "2026-12", "synthetic-custodian", "synthetic-custody"),
+            at, true, true, differences.Select(difference => new ReconciliationBreakObservation($"{run}:{difference}", difference)).ToArray()));
+    }
+
+    private sealed class QueueClock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = Before;
+        public override DateTimeOffset GetUtcNow() => Now;
     }
 
     private static ReconciliationBreakQueueItem Break(string id, DateTimeOffset? detectedAt = null) => new(

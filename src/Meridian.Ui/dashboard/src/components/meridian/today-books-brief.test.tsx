@@ -13,14 +13,14 @@ const SINCE = "2026-12-23T17:40:00Z";
 const nothing: OperatorBooksBrief = {
   since: SINCE,
   asOf: "2026-12-25T08:00:00Z",
-  breaks: { state: "Read", reason: null, counts: { opened: 0, reopened: 0, resolved: 0, waived: 0, superseded: 0, dismissed: 0 }, rows: [], hasMore: false },
+  breaks: { state: "Read", reason: null, counts: { opened: 0, reopened: 0, resolved: 0, waived: 0, superseded: 0, dismissed: 0, foundAgain: 0 }, rows: [], hasMore: false },
   corrections: { state: "Read", reason: null, count: 0, rows: [], hasMore: false }
 };
 const changed: OperatorBooksBrief = {
   ...nothing,
   breaks: {
     ...nothing.breaks,
-    counts: { opened: 6, reopened: 0, resolved: 0, waived: 0, superseded: 1, dismissed: 0 },
+    counts: { opened: 6, reopened: 0, resolved: 0, waived: 0, superseded: 1, dismissed: 0, foundAgain: 0 },
     hasMore: true,
     rows: [
       { breakId: "case/1", runId: "run-1", fundAccountId: null, ledgerBookId: "book-1", accountingPeriodId: null, title: "Cash difference: custodian balance is higher",
@@ -82,9 +82,17 @@ describe("TodayBooksBrief", () => {
       "/accounting/journal-entries/detail?journalEntryId=je-1&fundProfileId=fund-a&ledgerBookId=book-1");
     expect(screen.getByText(/covers the whole company/)).toBeInTheDocument();
     expect(screen.queryByText(/^Posted \d/)).toBeNull();
-    expect(screen.getByText(/Lending and automatic adjustments are not included/)).toBeInTheDocument();
+    expect(screen.getByText(/Lending and automatic adjustments and consolidation eliminations are not included/)).toBeInTheDocument();
     expect(screen.getByText(/Not listed here/)).toBeInTheDocument();
     expect((await axe(document.body)).violations).toEqual([]);
+  });
+
+  it("says that an earlier difference has a new case, instead of calling it opened", async () => {
+    read.mockResolvedValue({ ...nothing, breaks: { ...nothing.breaks, counts: { ...nothing.breaks.counts!, foundAgain: 12 } } });
+    await open();
+    expect(await screen.findByText(
+      "No break opened or closed. 12 earlier differences were found again and have new cases. They are not counted as opened."
+    )).toBeInTheDocument();
   });
 
   it("never shows a refused, failed or incomplete part as nothing changed", async () => {

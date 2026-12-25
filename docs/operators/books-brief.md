@@ -16,8 +16,19 @@ Each part lists the latest five.
 
 | Part | Listed | Not listed |
 | --- | --- | --- |
-| Reconciliation breaks | Breaks that opened, reopened or closed. Each is counted once, by its latest change. | Comments, assignment, and a sign-off after an earlier resolution |
-| Corrections posted | Prior-period adjustments, reversals and rebooks posted from the journal workbench | Lending and automatic adjustments, closing journals and their reversals, and routine period-end mark reversals |
+| Reconciliation breaks | Breaks that opened, reopened or closed. Each is counted once, by its latest change. | Comments, assignment, a sign-off after an earlier resolution, and new cases for a difference that was already there |
+| Corrections posted | Prior-period adjustments, reversals and rebooks posted from the journal workbench | Lending and automatic adjustments, closing journals and their reversals, routine period-end mark reversals, and consolidation eliminations |
+
+A break opened when its case was added to the queue, not on its business date. An overdue receipt or an old
+dividend found today counts as opened today.
+
+When a later statement still shows an old difference, Meridian adds a new case linked to the old one. These
+are counted apart as "found again", not as opened. If the source gives no way to link the two cases, as with
+bond collections and unreferenced statement rows, the new case is listed as opened.
+
+A consolidation elimination records the last posted one as its source, even for routine eliminations in a
+later period. Meridian cannot tell the routine ones from corrections here, so none is listed. Review them in
+consolidation.
 
 How a break closed matters:
 
@@ -38,6 +49,7 @@ known currency says "Amount not known". So does a correction whose lines use mor
 | You do not have access | Breaks need access to the break queue. Corrections need `ManageLedgerReports`, `ManageDirectLending` or `AdminMaintenance`, as the journal workbench does. |
 | This list covers the whole company | You selected one account. Journals are kept by fund, so corrections are not filtered by it, and no total is given. |
 | Some closed breaks record no closing time | They may have closed since your visit. No total is given. |
+| Some open breaks do not record when they were added | They were stored before Meridian kept that time, and no break with the time is older than your visit. They may be new. No total is given. |
 | Their fund is not recorded as your company's | Corrections in your company's name exist in a fund with no confirmed owner. Record the fund's owner to see them. |
 
 ## Why account value is not listed
