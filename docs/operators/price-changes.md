@@ -53,6 +53,6 @@ record you accepted, your earlier review applies again. Accepting needs Manage l
 ## Research that used the price
 
 **Review** also lists your kept backtests and Strategy Builder studies whose instruments and dates include the
-price. Their effect is **Unknown until run again**. **Run again** is offered for a kept Strategy Builder backtest
+price, including earlier prices they replayed to warm up. Their effect is **Unknown until run again**. **Run again** is offered for a kept Strategy Builder backtest
 and records whether the result was the same; it cannot say which input changed. Reading this list needs View
 strategies, and running again needs Manage strategies.
