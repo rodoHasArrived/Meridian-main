@@ -82,6 +82,12 @@ export function getProviderConnectionCapabilities(options: ApiRequestOptions = {
   return apiGetJson<ProviderConnectionCapabilityReport[]>(UI_API_ROUTES.ProviderRoutingConnectionCapabilities, strict(options));
 }
 
+/** Adds a routing binding for each named capability of one owned connection, and returns its updated report. */
+export function bindProviderConnectionCapabilities(connectionId: string, capabilities: string[], options: ApiRequestOptions = {}) {
+  return apiPostJson<ProviderConnectionCapabilityReport>(
+    connectionRoute(UI_API_ROUTES.ProviderRoutingConnectionBindings, connectionId), { capabilities }, strict(options));
+}
+
 /**
  * Each owned connection's configuration beside what the institution last reported for its linked
  * accounts. Needs both credential administration and trade viewing. Read-only.

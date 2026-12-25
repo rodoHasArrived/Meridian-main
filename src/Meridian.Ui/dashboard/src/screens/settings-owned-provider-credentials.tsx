@@ -9,6 +9,7 @@ import { deleteProviderCredentials, getProviderConnections, getProviderRoutingCo
 import { credentialOwnershipKey, hasBrokerageAccounts, ownedCredentialConnections, supportsProviderDraft } from "@/lib/provider-credential-scope";
 import type { ProviderConnectionRow, ProviderRoutingConnection, SessionInfo } from "@/types";
 import type { SettingsProviderConnectionRow } from "./settings-screen.view-model";
+import { ConnectionRoutingStatus } from "@/components/data/connection-routing-status";
 import { ProviderOwnershipPanel } from "./settings-provider-ownership-panel";
 import { ConnectionAccountsPanel } from "./settings-connection-accounts-panel";
 import { ConnectionCapabilitiesPanel } from "./settings-connection-capabilities-panel";
@@ -39,6 +40,7 @@ export function OwnedProviderCredentialPanel({ row, session, requestedConnection
 }) {
   const [editor, setEditor] = useState<Editor>(emptyEditor);
   const [failed, setFailed] = useState(false);
+  const [routingRevision, setRoutingRevision] = useState(0);
   const epoch = useRef(0);
   const request = useRef<AbortController | null>(null);
   const selected = editor.choices.find(choice => choice.connectionId === editor.connectionId);
@@ -217,6 +219,7 @@ export function OwnedProviderCredentialPanel({ row, session, requestedConnection
     </div>
     {row.credentialStatus === "not-required" ? <p className="text-xs text-muted-foreground">No credential fields are required for this provider.</p> : null}
     {selected ? <p className="text-xs text-muted-foreground">Account {selected.externalAccountId} · Environment {selected.credentialEnvironment}</p> : null}
+    {selected && showOwnership ? <ConnectionRoutingStatus connectionId={selected.connectionId} onChanged={() => { setRoutingRevision(previous => previous + 1); return onRefresh?.(); }} /> : null}
     {rotationDate ? <p className="text-xs" role="status">Credential rotation due {rotationDate} UTC.</p> : null}
     <div className="flex flex-wrap gap-2">
       <Button variant="outline" size="sm" disabled={!ready || busy} onClick={() => setEditor(previous => ({ ...previous, editing: !previous.editing, values: {}, draftStatus: null }))} aria-label={editor.editing ? `Close editor for ${row.displayName}` : `Edit ${row.displayName} credentials`}>{editor.editing ? "Close editor" : "Edit"}</Button>
@@ -253,7 +256,7 @@ export function OwnedProviderCredentialPanel({ row, session, requestedConnection
     <p className="text-xs text-muted-foreground">Impact summary: {row.affectedWorkflowsLabel}. Changes apply only to the selected retained connection.</p>
     {showOwnership && (selected?.connectionType === "Brokerage" || hasBrokerageAccounts(row.providerId))
       ? <ConnectionAccountsPanel displayName={row.displayName} connection={selected ?? null} onChanged={async () => { await refreshOwnership(); await onRefresh?.(); }} /> : null}
-    {showOwnership ? <ConnectionCapabilitiesPanel displayName={row.displayName} connection={selected ?? null} /> : null}
+    {showOwnership ? <ConnectionCapabilitiesPanel displayName={row.displayName} connection={selected ?? null} revision={routingRevision} /> : null}
     {showOwnership ? <InstitutionRelationshipPanel displayName={row.displayName} connection={selected ?? null} /> : null}
     {showOwnership ? <ProviderOwnershipPanel providerId={row.providerId} displayName={row.displayName} credentialFields={row.credentialFields} connection={selected ?? null} onChanged={async () => { await refreshOwnership(); await onRefresh?.(); }} /> : null}
   </section>;
