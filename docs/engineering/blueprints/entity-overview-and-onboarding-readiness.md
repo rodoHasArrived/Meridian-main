@@ -2,16 +2,17 @@
 
 **Status:** draft
 **Owner:** Accounting and Ledger
-**Reviewed:** 2026-12-25
-**Audience:** implementers of the shared UI host, the browser workstation and the WPF Data and Fund Ledger pages
+**Reviewed:** 2026-12-25 (owner decisions recorded)
+**Audience:** implementers of the shared UI host, the browser workstation and the WPF Accounting and Fund Ledger pages
 
 This blueprint designs two read-only views. Neither one changes any state.
 
-- **Entity overview** under **Data**. For one entity-master legal entity it shows identity, the legal-parent
-  hierarchy on a date, the securities it issues, and the caller's fund-structure entities linked to it. This is
-  stage 3 of the [Entity Master Adoption](../plans/entity-master-adoption-plan.md) plan. It also meets the last
-  open exit criterion of roadmap item `W12-ENTMASTER-001`: "Browser and WPF entity views under Data show
-  identity, hierarchy and links from a shared read model."
+- **Entity overview** under **Accounting**, beside Security Master. For one entity-master legal entity it shows
+  identity, the legal-parent hierarchy on a date, the securities it issues, and the caller's fund-structure
+  entities linked to it. Operators find an entity by id, LEI, CIK or a name prefix. This is stage 3 of the
+  [Entity Master Adoption](../plans/entity-master-adoption-plan.md) plan, and it meets the last open exit
+  criterion of roadmap item `W12-ENTMASTER-001`. The owner moved that criterion from Data to Accounting on
+  2026-12-25 (§9).
 - **Entity readiness checklist** inside the existing Accounting entity operations. For one fund-structure legal
   entity it lists the setup steps that are missing or need attention: lifecycle history, the entity-master link,
   ledger books, intercompany account bindings, accounting-profile coverage and a confirmation close policy.
@@ -25,25 +26,29 @@ view plus guided onboarding. It is not a roadmap item ID. Live status stays in t
 
 **In scope**
 
-- Two read-only bounded reads on `IEntityMasterStore`: direct children on a date and issued securities on a
-  date. They need no schema change, because the indexes already exist.
+- Three read-only bounded reads on `IEntityMasterStore`: direct children on a date, issued securities on a
+  date, and a case-insensitive legal-name prefix search. The first two use existing indexes. The search adds
+  one index in entity-master migration `002_legal_entity_name_index.sql`.
 - Shared read model `EntityMasterEntityViewDto`, served by
   `GET /api/entity-master/entities/{entityId}/view`.
 - Shared read model `EntityReadinessDto`, served by
   `GET /api/fund-structure/entities/{entityId}/readiness`.
-- Browser: a **Data → Entities** route (`/data/entities`, `/data/entities/{entityId}`), and a readiness panel
-  beside the existing entity timeline in Accounting.
-- WPF: an `EntityMaster` page in the Data workspace, and a readiness expander in the Fund Ledger entity
-  operations. Both use the same endpoints.
+- Browser: an **Accounting → Entities** route (`/accounting/entities`, `/accounting/entities/{entityId}`) next
+  to `/accounting/security-master`, and a readiness panel beside the existing entity timeline.
+- WPF: an `EntityMaster` page in the Accounting workspace (`ShellNavigationCatalog.Accounting.cs`), and a
+  readiness expander in the Fund Ledger entity operations. Both use the same endpoints.
 - Moving the account-binding and close-policy book gates into `IntercompanyReadGates`. This is a pure move.
 
 **Out of scope**
 
 - Any command. Linking, unlinking, confirming merger proposals, setting parents and every setup action stay
   on their current screens and routes.
-- Searching the entity master by name. This follows the stage 1 rule that no name selects an entity. Lookup
-  is by entity id, LEI or CIK. See open question 1.
+- Using a name to select an entity for any write. Name search is for browsing only: it returns candidates to
+  open, and the link, merger and parent routes still take an explicit entity id, reason and evidence. This
+  keeps the stage 1 rule that no name ever selects an entity.
 - Changing any authorization rule, including the administrator-only divergence report.
+- Moving Security Master in WPF. It stays in the WPF Data workspace for now; aligning it with the browser is a
+  separate parity item (§9).
 - A new top-level navigation item. The browser's top level stays `Trading`, `Portfolio`, `Accounting`,
   `Reporting`, `Strategy`, `Data` and `Settings`.
 - Automatic setup. Nothing is created or drafted when the checklist finds a missing step.
@@ -63,16 +68,16 @@ view plus guided onboarding. It is not a roadmap item ID. Live status stays in t
 
 ```mermaid
 flowchart LR
-  subgraph Data[Data → Entities]
-    BD[Browser data-screen.entities] -->|GET view| EV[EntityMasterViewEndpoints]
+  subgraph Ent[Accounting → Entities]
+    BD[Browser accounting-screen.entities] -->|GET view| EV[EntityMasterViewEndpoints]
     WD[WPF EntityMasterPage] -->|IWorkstationEntityMasterApiClient| EV
   end
-  subgraph Acct[Accounting entity operations]
+  subgraph Acct[Accounting → entity operations]
     BR[Browser EntityReadinessPanel] -->|GET readiness| ER[EntityReadinessEndpoints]
     WR[WPF EntityReadinessWorkspace] -->|IWorkstationEntityMasterApiClient| ER
   end
   EV --> VC[EntityMasterViewComposer<br/>pure: bound, order, summarize]
-  EV --> EMS[IEntityMasterStore<br/>+ ListChildrenAsync, ListIssuedSecuritiesAsync]
+  EV --> EMS[IEntityMasterStore<br/>+ ListChildrenAsync, ListIssuedSecuritiesAsync, SearchByNameAsync]
   EV --> SQ[ISecurityMasterQueryService.GetByIdAsync]
   EV --> LS[EntityMasterLinkService.ListCurrentLinks / ListProposals]
   ER --> G[IntercompanyReadGates<br/>shared, extended]
@@ -94,7 +99,7 @@ and ledger stores side by side, while no posting path does.
 ### Design decisions
 
 - **Decision:** Two read models, not one.
-  **Alternatives considered:** one entity view under Data that also carries the setup checklist.
+  **Alternatives considered:** one entity view that also carries the setup checklist.
   **Rationale:** the two answer different questions for different callers. The entity overview is keyed by an
   entity-master id, shared across tenants, and gated by Security Master view permissions. The checklist is keyed
   by a fund-structure entity id, tenant-local, and gated by ledger and fund-structure permissions. Every fix it
@@ -102,11 +107,15 @@ and ledger stores side by side, while no posting path does.
   **Consequences:** the entity overview links each of the caller's fund-structure entities to its checklist,
   and the checklist links back to the linked entity. Operators move between them in one click.
 
-- **Decision:** The checklist goes in Accounting, beside the entity timeline, and not under Data.
-  **Rationale:** the adoption plan puts *entity identity* under Data as reference data, and that is the entity
-  overview. Readiness is about the tenant's books and controls. Its fixes are `accounting-screen.entity-*`
-  screens and the Fund Ledger tabs.
-  **Consequences:** none for navigation. Both surfaces are inside existing workspaces.
+- **Decision:** Both views go in Accounting: the entity overview beside Security Master, and the checklist
+  beside the entity timeline. (Owner decision, 2026-12-25.)
+  **Alternatives considered:** the entity overview under Data, as the adoption plan first said.
+  **Rationale:** the browser already moved Security Master, the other reference-data surface for legal
+  entities, from Data to Accounting (`/data/security-master` redirects to `/accounting/security-master`).
+  Issuers, counterparties and fund-structure links are read next to it. The checklist's fixes are
+  `accounting-screen.entity-*` screens and the Fund Ledger tabs.
+  **Consequences:** no new top-level item. The `W12-ENTMASTER-001` criterion and the adoption plan's stage 3
+  text now say Accounting. WPF Security Master stays under Data until a separate parity change moves it.
 
 - **Decision:** Every checklist item and every tenant-scoped section runs the same gate as its source
   endpoint. The two gates not yet shared move into `IntercompanyReadGates` verbatim:
@@ -133,6 +142,15 @@ and ledger stores side by side, while no posting path does.
 - **Decision:** Checklist items name a fix target as an enum (`EntityReadinessFixTargetDto`), not a URL.
   **Rationale:** the browser and WPF route to different places, so each client maps the enum to its own
   screen or tab. That keeps client routes out of the shared contract.
+
+- **Decision:** Name search is a case-insensitive prefix match on `legal_name`, at least 2 characters,
+  returning at most `ItemLimit` + 1 rows in legal-name then id order. It never feeds a write.
+  **Alternatives considered:** a substring or fuzzy search (needs `pg_trgm`, which no Meridian schema uses).
+  **Rationale:** a prefix match is served by a plain `lower(legal_name) text_pattern_ops` index on PostgreSQL
+  and by an ordinal comparison in memory, with identical results. Results are candidates to open, so a
+  similar name cannot cause a wrong link.
+  **Consequences:** "Bank of" finds "Bank of Example plc", but "Example" does not. The screen says it matches
+  the start of the legal name.
 
 - **Decision:** An unlinked entity-master link is `Advisory`, never `Missing`.
   **Rationale:** `DEC-ENTITY-MASTER-001` allows unlinked entities and reports them in an explicit unlinked
@@ -163,13 +181,21 @@ public interface IEntityMasterStore
 
     /// <summary>Issuer links naming <paramref name="issuerEntityId"/> valid on <paramref name="asOf"/>, in security-id order, at most <paramref name="limit"/> + 1 rows.</summary>
     Task<IReadOnlyList<SecurityIssuerLinkDto>> ListIssuedSecuritiesAsync(Guid issuerEntityId, DateOnly asOf, int limit, CancellationToken ct = default);
+
+    /// <summary>Browsing only: entities whose legal name starts with <paramref name="namePrefix"/> (trimmed, case-insensitive, at least 2 characters), in legal-name then id order, at most <paramref name="limit"/> + 1 rows. Never used to select an entity for a write.</summary>
+    Task<IReadOnlyList<LegalEntityDto>> SearchByNameAsync(string namePrefix, int limit, CancellationToken ct = default);
 }
 ```
 
 - PostgreSQL: one query each against `entity_parent_links` (`ix_entity_parent_links_parent`) and
   `security_issuer_links` (`ix_security_issuer_links_issuer`), with the same `[valid_from, valid_to)` predicate
-  as `GetParentAsync` and `GetIssuerAsync`. There is no migration.
-- In memory: the same filter and ordering over the existing dictionaries.
+  as `GetParentAsync` and `GetIssuerAsync`. The name search runs
+  `lower(legal_name) like lower(@prefix) || '%'`, with `%`, `_` and `\` in the prefix escaped, against a new index
+  `ix_legal_entities_lower_name on legal_entities (lower(legal_name) text_pattern_ops)` from migration
+  `002_legal_entity_name_index.sql`. The migration is additive: `001_entity_master.sql` is not edited, because
+  edited migrations are now refused.
+- In memory: the same filter and ordering over the existing dictionaries. The name match uses
+  `ToLowerInvariant` and an ordinal `StartsWith`, so it agrees with PostgreSQL's `lower` on the test fixtures.
 - Every implementation of `IEntityMasterStore` must add them. That is `InMemoryEntityMasterStore`,
   `PostgresEntityMasterStore` and any test fakes. A default interface method is not used, because a silent
   empty list would read as "no children".
@@ -251,9 +277,15 @@ public sealed partial class EntityReadinessJsonContext : JsonSerializerContext;
 | `EntityMasterEntityView` | `GET /api/entity-master/entities/{entityId:guid}/view?asOf=` | `ViewSecurityMaster` or `ModifySecurityMaster` (as `EntityMasterGetLegalEntity`) | None for identity, hierarchy, children, securities. Tenant links need `ManageFundStructure`, `ManageCompliance` or `AdminMaintenance`, and each row passes `HasLifecycleEntityAccessAsync`. Divergence needs `AdminMaintenance`. |
 | `FundStructureEntityReadiness` | `GET /api/fund-structure/entities/{entityId:guid}/readiness?organizationId=&asOf=` | `ViewLedgerReports`, `ManageLedgerReports`, `ManageFundStructure` or `AdminMaintenance` (as the timeline route) | `IEntityTimelineAccessAuthority.CanAccessEntitiesAsync`, then the organization graph. `403` or `404` otherwise. |
 
-Lookup by LEI and CIK for the Data screen reuses the store's `FindByLeiAsync` and `FindByCikAsync` through a
-query on the view route: `GET /api/entity-master/entities/view?lei=` or `?cik=`, exactly one of them. It
-returns `404` when nothing matches and `400` when both or neither are given.
+Lookup by LEI and CIK reuses the store's `FindByLeiAsync` and `FindByCikAsync` through a query on the view
+route: `GET /api/entity-master/entities/view?lei=` or `?cik=`, exactly one of them. It returns `404` when
+nothing matches and `400` when both or neither are given.
+
+Name search is a separate route, `EntityMasterEntitySearch`:
+`GET /api/entity-master/entities/search?name=&limit=`. It has the same permissions as the view's identity
+sections (`ViewSecurityMaster` or `ModifySecurityMaster`) and returns
+`EntityMasterSearchResultDto(IReadOnlyList<LegalEntityDto> Items, bool IsTruncated)`. A prefix shorter than 2
+characters after trimming returns `400`. `limit` defaults to 25 and is capped at 50. The route is read-only.
 
 ## 4. Component design
 
@@ -300,31 +332,35 @@ never changes a state the loader reported, so `NotPermitted` and `Unavailable` p
 
 ### Browser
 
-- `WORKSTATION_ROUTE_CATALOG.dataEntities` (`/data/entities`) and `dataEntity` (`/data/entities/:entityId`),
-  added to `DATA_WORKSTATION_SCREEN_ROUTES`. A new `DataOperationsWorkstream` member `entities` gets its copy:
-  "Entities — Look up a legal entity by LEI, CIK or id and review its hierarchy and links."
-- `src/screens/data-screen.entities.tsx` with `data-screen.entities.view-model.ts`. The view model is pure:
-  it maps each section state to the design-system status, and a truncated count to "25+". The screen has a
-  lookup form (id, LEI or CIK; exactly one) and sections in a fixed order: identity, hierarchy, children,
-  issued securities, tenant links, divergence. Children and ancestors open their own `/data/entities/:id`.
-  Each tenant link opens the Accounting entity operations for that entity, with the readiness panel expanded.
+- `WORKSTATION_ROUTE_CATALOG.accountingEntities` (`/accounting/entities`) and `accountingEntity`
+  (`/accounting/entities/:entityId`), mounted by the Accounting screen next to `accountingSecurityMaster`.
+  Copy: "Entities — Find a legal entity by name, LEI, CIK or id and review its hierarchy and links."
+- `src/screens/accounting-screen.entities.tsx` with `accounting-screen.entities.view-model.ts`. The view model
+  is pure: it maps each section state to the design-system status, and a truncated count to "25+". The screen
+  has a search box (a name prefix of 2 or more characters, or an exact id, LEI or CIK) that lists candidates;
+  choosing one opens `/accounting/entities/:id`. Sections come in a fixed order: identity, hierarchy, children,
+  issued securities, tenant links, divergence. Children and ancestors open their own entity route. Each tenant
+  link opens the entity operations for that entity, with the readiness panel expanded.
+- Security Master's issuer field links to `/accounting/entities/:issuerEntityId` when an issuer link exists.
 - `src/screens/accounting-screen.entity-readiness.tsx`, rendered beside `accounting-screen.entity-timeline.tsx`
   and taking its organization and as-of inputs. Each item shows its state, message and a link. The fix-target
   map lives in one place, `accounting-navigation.ts`, with one entry per enum value.
 - Types are generated from the contracts, as the other intercompany types are
   (`src/types/entity-operations.ts`). API calls go in `src/lib/api/entity-master.api.ts`.
-- The Data overview hub gains one route card, "Entities", with no count. Counting master entities would need
+- The Accounting navigation gains one entry, "Entities", with no count. Counting master entities would need
   an unbounded query.
 
 ### WPF
 
 - `IWorkstationEntityMasterApiClient` in `src/Meridian.Ui.Services/Services/Accounting/`, with `GetViewAsync`,
-  `FindViewAsync(lei, cik)` and `GetReadinessAsync`.
+  `FindViewAsync(lei, cik)`, `SearchAsync(namePrefix)` and `GetReadinessAsync`.
 - `EntityMasterViewWorkspace` and `EntityReadinessWorkspace` (ObservableObject). They follow
   `IntercompanyAgreementOverviewWorkspace`: they offer no commands except load, keep only the latest
   selection's result (generation counter plus `CancellationTokenSource`), and give display text per section.
-- `EntityMasterPage` registered in `DataFeatureModule` as `ShellPageRegistryBuilder.Page<EntityMasterPage>("EntityMaster", "Entities", "Look up legal entities and review hierarchy and links.", "data", "Catalog", ...)`,
-  at the Secondary tier next to `SecurityMaster`, plus a `WorkspaceRegistry` entry in the Data workspace.
+- `EntityMasterPage` registered in `ShellNavigationCatalog.Accounting.cs` as
+  `Page<EntityMasterPage>("EntityMaster", "Entities", "Find legal entities and review hierarchy and links.", "accounting", ...)`,
+  next to `SecurityInstrumentExplorer`, plus a `WorkspaceRegistry` entry in the Accounting workspace. It has the
+  same search box as the browser.
 - A readiness expander in the Fund Ledger entity operations, next to the existing entity controls. Its fix
   targets map to the existing Fund Ledger tabs.
 - Rows go into the [WPF alignment plan](../plans/wpf-web-ui-alignment-plan.md) parity table for both
@@ -348,30 +384,31 @@ No store is written. No lease is taken. The binding store's `AcquireAuthorityLea
 
 | Area | Test | Project |
 |---|---|---|
-| Store parity | `ListChildrenAsync` and `ListIssuedSecuritiesAsync` on in-memory and PostgreSQL. Cases: a parent change mid-period (child appears or disappears on the right day), a closed issuer link, ordering, and the extra-row truncation. | `tests/Meridian.Tests` (in-memory), the PostgreSQL integration suite (pattern `EntityMasterPostgresTests`) |
+| Store parity | `ListChildrenAsync`, `ListIssuedSecuritiesAsync` and `SearchByNameAsync` on in-memory and PostgreSQL. Cases: a parent change mid-period (child appears or disappears on the right day), a closed issuer link, ordering, the extra-row truncation, case-insensitive prefix matches, and `%` or `_` in the prefix matching literally. Migration 002 applies after 001 on an existing schema. | `tests/Meridian.Tests` (in-memory), the PostgreSQL integration suite (pattern `EntityMasterPostgresTests`) |
 | View composer | Ancestors to the ultimate parent, the 32-level bound and a cycle (`Unavailable` while other sections still render), a missing security keeps its row, the tenant-link filter drops explicit unlinks and inaccessible entities, proposal counts. | `tests/Meridian.Tests/Ui` (pattern `IntercompanyAgreementOverviewComposerTests`) |
-| View endpoint | Permissions per section: no fund-structure permission gives `TenantLinksStatus = NotPermitted`; non-administrators get `DivergenceStatus = NotPermitted`. Lookup returns 400 for both or neither of lei and cik, and 404 when nothing matches. | `tests/Meridian.Tests/Ui` (pattern `IntercompanyAgreementOverviewEndpointTests`) |
+| View endpoint | Permissions per section: no fund-structure permission gives `TenantLinksStatus = NotPermitted`; non-administrators get `DivergenceStatus = NotPermitted`. Lookup returns 400 for both or neither of lei and cik, and 404 when nothing matches. Search returns 400 under 2 characters, caps `limit` at 50, and needs Security Master view permission. | `tests/Meridian.Tests/Ui` (pattern `IntercompanyAgreementOverviewEndpointTests`) |
 | Readiness composer | Each row of the table in §4, including `NotApplicable` without active agreements, `Advisory` for unlinked, and the coverage gap message. | `tests/Meridian.Tests/Ui` |
 | Gate parity | For every principal fixture (no grant, tenant-only, entity-scoped, admin), each item's `NotPermitted` matches the source endpoint's `403`. These are the same fixtures as the P2 overview endpoint tests. | `tests/Meridian.Tests/Ui` |
 | Gate move | The existing account-binding and close-policy endpoint tests pass unedited after the move. | Existing tests |
 | Isolation | `EntityMasterPostingIsolationTests` passes unchanged. | `tests/Meridian.Tests` |
-| Browser | View-model tests for the state mapping and "25+"; screen tests for the lookup validation, the section order and the fix-target links; a route test proving `/data/entities/:id` is owned by Data and not route-not-found. | `npm --prefix src/Meridian.Ui/dashboard run test` |
+| Browser | View-model tests for the state mapping and "25+"; screen tests for the search validation, the candidate list, the section order and the fix-target links; a route test proving `/accounting/entities/:id` is owned by Accounting and not route-not-found. | `npm --prefix src/Meridian.Ui/dashboard run test` |
 | Desktop workspaces | Only the latest load wins, a cancelled load sets no stale state, display text per state; client tests for each route. | `tests/Meridian.Ui.Tests/Services` (pattern `IntercompanyAgreementOverviewWorkspaceTests`, `IntercompanyAgreementOverviewClientTests`) |
-| WPF page | Page registration in the Data workspace and the readiness expander binding. | `tests/Meridian.Wpf.Tests` (Windows lane) |
+| WPF page | Page registration in the Accounting workspace and the readiness expander binding. | `tests/Meridian.Wpf.Tests` (Windows lane) |
 
 All fixtures are synthetic. No live entity data is needed.
 
 ## 8. Implementation checklist (stacked PRs)
 
-1. **Store reads.** Add `ListChildrenAsync` and `ListIssuedSecuritiesAsync` to the interface, the in-memory and
-   PostgreSQL stores, and the store parity tests.
+1. **Store reads.** Add `ListChildrenAsync`, `ListIssuedSecuritiesAsync` and `SearchByNameAsync` to the
+   interface, the in-memory and PostgreSQL stores, migration `002_legal_entity_name_index.sql`, and the store
+   parity tests.
 2. **Gate move.** Move the binding and close-policy book gates into `IntercompanyReadGates` verbatim. Existing
    tests stay unedited.
 3. **Entity overview API.** Contracts, `EntityMasterViewComposer`, the `EntityMasterLinkService.ListCurrentLinksAsync`
-   read, the endpoint and lookup, the composer and endpoint tests, and the route in `UiApiRoutes`.
+   read, the view, lookup and search endpoints, the composer and endpoint tests, and the routes in `UiApiRoutes`.
 4. **Readiness API.** Contracts, loader and `EntityReadinessComposer`, the endpoint, composer tests and gate
    parity tests.
-5. **Browser.** The Data → Entities route and screen, the readiness panel, generated types and tests.
+5. **Browser.** The Accounting → Entities route and screen, the readiness panel, generated types and tests.
 6. **WPF.** The API client, both workspaces, the `EntityMaster` page and readiness expander, Windows-lane tests,
    and parity-plan rows.
 7. **Docs.** The adoption plan's stage 3 "as implemented" note, the ADR-033 Implementation Links, the roadmap
@@ -384,14 +421,14 @@ files.
 
 ## 9. Open questions and risks
 
-### Open questions
+### Owner decisions (2026-12-25)
 
-| # | Question | Who decides | If unanswered |
+| # | Question | Decision | Where it shows |
 |---|---|---|---|
-| 1 | Should the Data screen allow searching master entities by name, for browsing only and never for linking? | Owner | Lookup stays by id, LEI or CIK, and children or ancestors are reached by navigation. |
-| 2 | Should Security Master view permissions be enough to see identity, hierarchy and securities, or should the view also need a Data permission? | Owner | It keeps the existing `EntityMasterGetLegalEntity` rule, so the view shows nothing that route does not already show. |
-| 3 | The browser moved Security Master under Accounting (`/data/security-master` redirects to `accountingSecurityMaster`), while WPF keeps it in Data. Should entities follow the browser's move? | Owner | Entities go under Data in both clients, as `W12-ENTMASTER-001` and the adoption plan require. |
-| 4 | Should a missing confirmation close policy be `Missing` instead of `Advisory` for tenants under the Institutional profile? | Owner | `Advisory`, because no current decision requires a policy. |
+| 1 | Allow searching master entities by name? | Yes, for browsing only. A name never selects an entity for a write. | §1, the name-search decision in §2, `SearchByNameAsync`, `EntityMasterEntitySearch` |
+| 2 | Is Security Master view permission enough to see the entity overview? | Yes. Identity, hierarchy, children, securities and search need `ViewSecurityMaster` or `ModifySecurityMaster`, as `EntityMasterGetLegalEntity` does. Tenant links and divergence keep their own gates. | §3 routes table |
+| 3 | Should entities follow the browser's move of Security Master from Data to Accounting? | Yes, in both clients. WPF Security Master itself stays under Data until a separate parity change. | §2 placement decision, §5 |
+| 4 | Should a missing confirmation close policy be `Missing` under the Institutional profile? | No. It stays `Advisory` for every profile. | §4 readiness table |
 
 ### Risks
 
@@ -401,5 +438,6 @@ files.
 | Operators read the checklist as permission to post | Low | Medium | Footer text says it is read-only. Unlinked is `Advisory`. No posting path reads it. The isolation test stays in place. |
 | The gate move changes behaviour | Low | High | A separate verbatim-move PR, with existing tests unedited |
 | Large hierarchies or issuers load slowly | Medium | Low | `ItemLimit` with the extra-row truncation, indexed queries, and the 32-level ancestor bound |
+| A name search is mistaken for a match and leads to a wrong link | Low | Medium | Results are candidates to open, never inputs to a write; link routes still need an explicit id, reason and evidence |
 | Browser and WPF drift apart | Medium | Low | One DTO per view, generated TypeScript types, and parity-plan rows |
 | Another tenant's links leak through the shared entity overview | Low | High | Tenant links come only from the caller's tenant store, each row passes the entity access check, and the divergence section stays administrator-only |

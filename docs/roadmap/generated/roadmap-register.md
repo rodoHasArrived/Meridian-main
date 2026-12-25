@@ -3240,7 +3240,7 @@ W12-ENTMASTER-001: in_progress; health green; evidence partial. Stages 1 and 2 o
 - A recorded merger produces an entity-master link proposal that someone other than its proposer confirms (an independent reviewer under the Institutional profile); nothing is applied automatically, and confirmation is refused when the merger or either link changed.
 - A divergence report lists funds whose linked entities resolve to more than one ultimate parent and entities owned by more than one fund.
 - No ledger, posting, consolidation or intercompany path references the entity master, enforced by an architecture test.
-- Browser and WPF entity views under Data show identity, hierarchy and links from a shared read model (stage 3).
+- Browser and WPF entity views under Accounting, beside Security Master, show identity, hierarchy and links from a shared read model and find entities by id, LEI, CIK or a browse-only name prefix (stage 3; placement and name search by owner decision of 2026-12-25).
 
 ### Source Modules
 

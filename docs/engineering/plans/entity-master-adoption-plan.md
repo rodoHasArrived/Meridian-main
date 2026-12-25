@@ -96,8 +96,8 @@ tests, and no accounting path reads the entity master inside a posting transacti
 ## Stage 3: Workstation surfaces
 
 Both workstations need an entity view: identity, LEI and CIK, the parent hierarchy as of a date, linked
-securities, and linked fund-structure entities. It goes under **Data** (reference data). It must not add
-a top-level navigation item. Build it from a shared read model, so the browser and WPF lanes use the same
+securities, and linked fund-structure entities. It goes under **Accounting**, beside Security Master (owner
+decision of 2026-12-25; this first said Data). It must not add a top-level navigation item. Build it from a shared read model, so the browser and WPF lanes use the same
 seam (see the [WPF alignment plan](wpf-web-ui-alignment-plan.md)).
 
 The design is in [P3: Entity Overview and Entity Readiness Checklist](../blueprints/entity-overview-and-onboarding-readiness.md).
@@ -111,6 +111,17 @@ The design is in [P3: Entity Overview and Entity Readiness Checklist](../bluepri
    Institutional governance profile it needs an independent reviewer, as governed Security Master
    revisions do. *Implemented: the independent reviewer is required whenever the Security Master
    independent-reviewer requirement is in force.*
+
+Recorded on the owner's instruction of 2026-12-25, for stage 3:
+
+4. Entity views go under **Accounting** in both workstations, following the browser's move of Security Master.
+   WPF Security Master itself stays under Data until a separate parity change.
+5. Entities may be searched by name for browsing only. A name still never selects an entity for a link,
+   merger confirmation or any other write.
+6. Security Master view permission is enough to see an entity's identity, hierarchy and issued securities.
+   Tenant links and the divergence report keep their own gates.
+7. A missing confirmation close policy is advisory in the entity readiness checklist under every governance
+   profile, including Institutional.
 
 ## Validation
 
