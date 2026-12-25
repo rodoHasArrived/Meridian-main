@@ -2,11 +2,25 @@
 
 # `security-master-contracts` data objects - page 2 of 9
 
-Objects 81-160 of 695. References crossing pages remain available in the dependency manifest.
+Objects 81-160 of 711. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_CorporateActionCashDividendWorkspaceDto["CorporateActionCashDividendWorkspaceDto"] {
+        +string Actor
+        +CorporateActionCashDividendAttestationDto? Attestation
+        +string Availability
+        +IReadOnlyList~string~ Blockers
+        +decimal BookCalendarMonthGrossLimitUsd
+        +bool CanAdministerDeclaration
+        +bool CanAttestAccounting
+        +bool CanBindAccountingRoles
+        +bool CanPostAttestedAccounting
+        +CorporateActionProcessingCaseDto Case
+        +string Confirmation
+        +CashDividendAttestationDeclarationDto? Declaration
+    }
     class Meridian_Contracts_SecurityMaster_CorporateActionConflictCandidateDto["CorporateActionConflictCandidateDto"] {
         +string? EvidenceReference
         +string Source
@@ -455,8 +469,7 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_DataQualityRuleCategory["DataQualityRuleCategory"] {
     }
-    class Meridian_Contracts_SecurityMaster_DataQualityRuleSeverity["DataQualityRuleSeverity"] {
-    }
+    Meridian_Contracts_SecurityMaster_CorporateActionCashDividendWorkspaceDto --> Meridian_Contracts_SecurityMaster_CorporateActionProcessingCaseDto
     Meridian_Contracts_SecurityMaster_CorporateActionConflictDto --> Meridian_Contracts_SecurityMaster_CorporateActionConflictCandidateDto
     Meridian_Contracts_SecurityMaster_CorporateActionConflictMutationResultDto --> Meridian_Contracts_SecurityMaster_CorporateActionConflictDto
     Meridian_Contracts_SecurityMaster_CorporateActionConflictMutationResultDto --> Meridian_Contracts_SecurityMaster_CorporateActionProcessingCaseDto
