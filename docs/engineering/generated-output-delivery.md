@@ -37,9 +37,15 @@ python build/python/cli/buildctl.py regen --fix
 ```
 
 Use `--docs-only` to omit browser builds. Without `--fix`, `regen` regenerates and then checks
-committed freshness. Run generation with exclusive access to the checkout: its write guard cannot
-distinguish concurrent user edits from unauthorized generator writes. Review the resulting diff;
-CI outputs stay ignored. A second unchanged run should converge in one pass.
+committed freshness. Review the resulting diff; CI outputs stay ignored. A second unchanged run should
+converge in one pass.
+
+You can keep working while `regen` runs, but it cannot finish around your edits. When a file outside
+the declared outputs changes, it stops, exits 1, lists the files and leaves all of them as they are.
+Run it again when you are done. If you did not make the change, the named generator did; versions from
+before the run are saved under `artifacts/maintained-generation/originals/`. An edit to a generated
+file itself is overwritten, as always. CI and isolated repair call the generator script without
+`--keep-unexpected` and still roll such changes back.
 
 `regen` repeats its steps until a pass changes nothing, so any changed output means a second pass. A
 step that declares its `inputs` in `build/scripts/run-maintained-generation.py` is skipped in that
