@@ -14,6 +14,18 @@ public sealed partial class PaperTradingPortfolio
     public PaperBookSampleMarks? SampleMarks { get; private set; }
 
     /// <summary>
+    /// The time to state beside a value of <paramref name="portfolio"/>. A book that holds a seeded
+    /// position is only as current as its sample prices, however recently it was read.
+    /// </summary>
+    public static DateTimeOffset ValuationTime(IPortfolioState portfolio, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(portfolio);
+        return portfolio is PaperTradingPortfolio { SampleMarks: { } sample } && portfolio.Positions.Keys.Any(sample.Prices.ContainsKey)
+            ? sample.AsOf
+            : now;
+    }
+
+    /// <summary>
     /// Opens an untouched in-memory paper book with the holdings and cash of a retained sample
     /// snapshot, so every desk that reads this book shows the same sample positions. Returns false and
     /// changes nothing when the book already holds something, keeps a ledger or canonical accounting,

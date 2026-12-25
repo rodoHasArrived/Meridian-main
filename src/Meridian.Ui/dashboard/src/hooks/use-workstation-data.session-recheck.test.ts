@@ -2,11 +2,13 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useWorkstationData } from "@/hooks/use-workstation-data";
 import * as api from "@/lib/api";
+import * as authApi from "@/lib/api/auth.api";
 import * as operatorApi from "@/lib/api/operator-workstation.api";
 import { createApiErrorFromResponseBody } from "@/lib/api-errors";
 import { SESSION_RECHECK_TIMEOUT_MS } from "@/lib/session-recheck";
 import type { SessionInfo, WorkspaceKey } from "@/types";
 
+vi.mock("@/lib/api/auth.api", () => ({ getSignedInOperator: vi.fn() }));
 vi.mock("@/lib/api/operator-workstation.api", () => ({ getCrossScreenCounts: vi.fn() }));
 vi.mock("@/lib/api", () => {
   const reads = [
@@ -69,6 +71,41 @@ describe("useWorkstationData session recheck", () => {
     expect(result.current.workspaceErrors.settings).toMatch(/still signed in/);
     // One read in the batch, one recheck.
     expect(api.getSession).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ["another user on the same desk and role", { username: "second", identity: "second" }],
+    ["no one", null]
+  ])("clears every figure when the session stands but belongs to %s", async (_who, caller) => {
+    const onOperatorChanged = vi.fn();
+    const view = renderHook(() => useWorkstationData({ activeWorkspace: "trading", operatorIdentity: "first", onOperatorChanged }));
+    await waitFor(() => expect(view.result.current.strategy).not.toBeNull());
+    await waitFor(() => expect(view.result.current.refreshStatus.inFlight).toBe(false));
+    vi.mocked(authApi.getSignedInOperator).mockResolvedValue(caller as never);
+    vi.mocked(api.getTradingWorkspace).mockRejectedValueOnce(refused("/api/workstation/trading"));
+
+    await act(() => view.result.current.refreshTrading());
+
+    expect(view.result.current.session).toBeNull();
+    expect(view.result.current.portfolio).toBeNull();
+    expect(view.result.current.accounting).toBeNull();
+    expect(view.result.current.error).toMatch(/different user is now signed in/);
+    expect(onOperatorChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the workspace when the same user is confirmed, and clears it when who is signed in cannot be read", async () => {
+    const view = renderHook(() => useWorkstationData({ activeWorkspace: "trading", operatorIdentity: "first" }));
+    await waitFor(() => expect(view.result.current.strategy).not.toBeNull());
+    await waitFor(() => expect(view.result.current.refreshStatus.inFlight).toBe(false));
+    vi.mocked(authApi.getSignedInOperator).mockResolvedValue({ username: "first", identity: "first" });
+    vi.mocked(api.getTradingWorkspace).mockRejectedValue(refused("/api/workstation/trading"));
+
+    await act(() => view.result.current.refreshTrading());
+    expect(view.result.current.portfolio).not.toBeNull();
+
+    vi.mocked(authApi.getSignedInOperator).mockRejectedValue(new Error("offline"));
+    await act(() => view.result.current.refreshTrading());
+    expect(view.result.current.portfolio).toBeNull();
   });
 
   it("withdraws a read refused with 401 even though the session stands", async () => {

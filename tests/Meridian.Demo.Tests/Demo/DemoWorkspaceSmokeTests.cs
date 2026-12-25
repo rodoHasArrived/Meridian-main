@@ -266,6 +266,16 @@ public sealed class DemoWorkspaceSmokeTests : IAsyncLifetime
         decimal.Parse(value.GetProperty("exactValue").GetString()!, CultureInfo.InvariantCulture).Should().Be(DemoTenantBlueprint.PortfolioValue);
     }
 
+    [Theory]
+    [InlineData("/api/execution/account")]
+    [InlineData("/api/execution/portfolio")]
+    public async Task ExecutionValues_CarryTheSamplePriceDate_NotTheReadTime(string route)
+    {
+        using var snapshot = JsonDocument.Parse(await _client!.GetStringAsync(route));
+
+        snapshot.RootElement.GetProperty("asOf").GetString().Should().StartWith("2026-01-02");
+    }
+
     [Fact]
     public async Task Setup_SaysThePortfolioDeskHoldsTheSampleHoldings()
     {

@@ -86,6 +86,8 @@ export function useWorkstationOperator() {
     companyId: operator.caller?.companyId,
     isLocalOperator: operator.caller?.isLocalOperator === true,
     username: operator.caller?.username ?? null,
+    /** Who this workspace was opened for, for comparison only; null when no one is signed in. */
+    identity: identity ?? null,
     generation: operator.generation,
     storage,
     verify

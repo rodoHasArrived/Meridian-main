@@ -38,7 +38,7 @@ public static partial class WorkstationEndpoints
                 new OperatorWorklistCatalogDto([.. OperatorWorklistEvaluator.BuiltIns, .. own], OperatorWorklistEvaluator.Options),
                 jsonOptions);
         })
-        .WithName("GetWorkstationOperatorWorklists").RequireAuthenticatedSessionOrScopedLocalOperatorRead()
+        .WithName("GetWorkstationOperatorWorklists").RequireAuthenticatedSessionOrDemoOperatorRead()
         .Produces<OperatorWorklistCatalogDto>(200)
         .Produces(401)
         .Produces(501);

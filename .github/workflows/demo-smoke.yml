@@ -22,6 +22,11 @@ on:
       - "src/Meridian.Ui.Shared/Services/DemoWorkspaceSeeder.cs"
       - "src/Meridian.Ui.Shared/Services/DemoTenantProvisioner.cs"
       - "src/Meridian.Ui.Shared/Services/DemoTenantBlueprint.cs"
+      # The demo runs without a login, so a change to who may read what can blank its pages.
+      - "src/Meridian.Ui.Shared/Endpoints/ApiKeyMiddleware.cs"
+      - "src/Meridian.Ui.Shared/Endpoints/AuthEndpoints.cs"
+      - "src/Meridian.Ui.Shared/Endpoints/EndpointAuthorization.cs"
+      - "src/Meridian.Ui.Shared/Endpoints/LoginSessionMiddleware.cs"
       # The Data desk reads the seeded market history through this service's discovery rules, so a
       # change to them can empty the demo's Data desk without touching any file above.
       - "src/Meridian.DataIntegration/Historical/HistoricalDataQueryService.cs"

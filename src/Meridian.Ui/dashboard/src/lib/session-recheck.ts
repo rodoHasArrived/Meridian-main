@@ -14,6 +14,27 @@ export class ReadRefusedError extends Error {
   }
 }
 
+/** Someone else is signed in now. A standing session is no reason to keep the previous person's figures. */
+export class OperatorChangedError extends Error {
+  constructor() {
+    super("A different user is now signed in. The previous user's data was cleared.");
+    this.name = "OperatorChangedError";
+  }
+}
+
+/**
+ * Rejects unless the caller is still the operator this workspace was opened for. The session names
+ * only a desk, role and environment, which two people can share, so it cannot answer this.
+ */
+export async function confirmSameOperator(
+  expectedIdentity: string | null,
+  readOperator: (options: { signal: AbortSignal }) => Promise<{ identity: string } | null>,
+  signal: AbortSignal
+): Promise<void> {
+  const operator = await readOperator({ signal });
+  if ((operator?.identity ?? null) !== expectedIdentity) throw new OperatorChangedError();
+}
+
 /**
  * Asks the host again who is signed in after one data read answered 401. Resolves with the session
  * only when the host confirms it; a refusal, an empty answer, a failed request or silence rejects,
@@ -22,7 +43,8 @@ export class ReadRefusedError extends Error {
  */
 export async function recheckSession(
   readSession: (options: { signal: AbortSignal; allowDevelopmentFallback: false }) => Promise<SessionInfo | null>,
-  timeoutMs: number = SESSION_RECHECK_TIMEOUT_MS
+  timeoutMs: number = SESSION_RECHECK_TIMEOUT_MS,
+  confirmOperator?: (signal: AbortSignal) => Promise<void>
 ): Promise<SessionInfo> {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -33,8 +55,11 @@ export async function recheckSession(
     }, timeoutMs);
   });
   try {
-    const session = await Promise.race([
-      readSession({ signal: controller.signal, allowDevelopmentFallback: false }),
+    const [session] = await Promise.race([
+      Promise.all([
+        readSession({ signal: controller.signal, allowDevelopmentFallback: false }),
+        confirmOperator?.(controller.signal)
+      ]),
       silence
     ]);
     if (!session) throw new Error("Meridian could not confirm that you are still signed in.");

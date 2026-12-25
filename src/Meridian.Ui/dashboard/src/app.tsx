@@ -542,6 +542,8 @@ function AppShell({
   } = useWorkstationData({
     activeWorkspace,
     sessionKey: String(operator.generation),
+    operatorIdentity: operator.identity,
+    onOperatorChanged: operator.verify,
     workflowSummaryScope: {
       hasOperatingContext: hasOperatingScopeValues(operatingScopeInput),
       fundAccountId: operatingScopeInput.fundAccountId

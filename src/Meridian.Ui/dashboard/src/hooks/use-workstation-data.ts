@@ -38,7 +38,8 @@ import {
 import { getCrossScreenCounts } from "@/lib/api/operator-workstation.api";
 import { describeApiError, isApiError } from "@/lib/api-errors";
 import { accountForRead, portfolioAccountKey, FundAccountScopeError } from "@/lib/fund-account-scope";
-import { ReadRefusedError, recheckSession } from "@/lib/session-recheck";
+import { getSignedInOperator } from "@/lib/api/auth.api";
+import { confirmSameOperator, OperatorChangedError, ReadRefusedError, recheckSession } from "@/lib/session-recheck";
 import { FIGURE_SOURCE_KEYS, type FigureSourceKey } from "@/lib/workspace-figure-context";
 import type {
   BrokerageConnectionStatus,
@@ -126,6 +127,10 @@ interface SettledRefreshEntry {
 export interface UseWorkstationDataOptions {
   /** Opaque authenticated identity supplied by the shell. Never a bearer token. */
   sessionKey?: string | null;
+  /** Who the workspace was opened for (null: no one signed in). Omit it only where no one is verified. */
+  operatorIdentity?: string | null;
+  /** Called after another user's sign-in cleared the workspace, so the shell can open theirs. */
+  onOperatorChanged?: () => unknown;
   activeWorkspace?: WorkspaceKey;
   workflowSummaryScope?: {
     hasOperatingContext?: boolean;
@@ -271,6 +276,7 @@ export function useWorkstationData(options: UseWorkstationDataOptions = {}) {
   const workflowSummaryFundAccountId = options.workflowSummaryScope?.fundAccountId ?? null;
   const workflowSummaryFundDisplayName = options.workflowSummaryScope?.fundDisplayName ?? null;
   const sessionKey = options.sessionKey ?? null;
+  const { operatorIdentity, onOperatorChanged } = options;
   const [authorityRevision, setAuthorityRevision] = useState(0);
   const scope: ReadScope = useMemo(() => ({
     sessionKey, authorityRevision,
@@ -448,11 +454,13 @@ export function useWorkstationData(options: UseWorkstationDataOptions = {}) {
   // The recheck outlives the read that started it, so it needs the current page's quarantine.
   const mounted = useRef(true);
   const quarantineLatest = useRef(quarantineSession);
+  const operatorChanged = useRef(onOperatorChanged);
   useLayoutEffect(() => {
     quarantineLatest.current = quarantineSession;
+    operatorChanged.current = onOperatorChanged;
     mounted.current = true;
     return () => { mounted.current = false; };
-  }, [quarantineSession]);
+  }, [quarantineSession, onOperatorChanged]);
 
   // One data route can answer 401 to a caller whose session is fine. Ask the session itself before
   // clearing the workspace. Reads refused together share one question.
@@ -460,7 +468,9 @@ export function useWorkstationData(options: UseWorkstationDataOptions = {}) {
   const isSessionStanding = useCallback((refusal: unknown): Promise<boolean> => {
     const running = sessionRecheck.current;
     if (running && sameSession(running.scope, scope)) return running.standing;
-    const standing = recheckSession(getSession).then(
+    const standing = recheckSession(getSession, undefined, operatorIdentity === undefined
+      ? undefined
+      : signal => confirmSameOperator(operatorIdentity, getSignedInOperator, signal)).then(
       next => {
         if (mounted.current && sameSession(currentScope.current, scope)) restartIfAuthorityChanged(next);
         return true;
@@ -468,7 +478,10 @@ export function useWorkstationData(options: UseWorkstationDataOptions = {}) {
       (reason: unknown) => {
         // This holds even when the operator has moved to another page or account meanwhile.
         if (mounted.current && sameSession(currentScope.current, scope)) {
-          quarantineLatest.current(isApiError(reason) && isAccessLost(reason) ? reason : refusal);
+          const changed = reason instanceof OperatorChangedError;
+          quarantineLatest.current(changed || (isApiError(reason) && isAccessLost(reason)) ? reason : refusal);
+          // The shell then verifies the caller and opens a fresh workspace for them.
+          if (changed) operatorChanged.current?.();
         }
         return false;
       }
@@ -477,7 +490,7 @@ export function useWorkstationData(options: UseWorkstationDataOptions = {}) {
     });
     sessionRecheck.current = { scope, standing };
     return standing;
-  }, [scope, restartIfAuthorityChanged]);
+  }, [scope, operatorIdentity, restartIfAuthorityChanged]);
   // A denied Trading poll also revokes the order figure in older, still-pending batches.
   const orderAccessRevision = useRef(0);
   const readBatch = useCallback(async (

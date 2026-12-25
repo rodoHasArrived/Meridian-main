@@ -581,6 +581,32 @@ public static class EndpointAuthorization
     }
 
     /// <summary>
+    /// Requires a validated workstation session, except that the seeded demo's own local operator may
+    /// also read. For operator-owned state such as triage, worklists and saved views: the demo host
+    /// binds to loopback and has no accounts, so nothing of anyone else's can be read there. An
+    /// optional-mode host outside the demo is refused even when it names a tenant, because an
+    /// anonymous caller there may be anyone who can reach the host.
+    /// </summary>
+    public static TBuilder RequireAuthenticatedSessionOrDemoOperatorRead<TBuilder>(this TBuilder builder)
+        where TBuilder : IEndpointConventionBuilder
+    {
+        builder.AddEndpointFilter((context, next) =>
+        {
+            var httpContext = context.HttpContext;
+            var isDemoRead = IsDemoLocalOperator(httpContext) &&
+                (HttpMethods.IsGet(httpContext.Request.Method) || HttpMethods.IsHead(httpContext.Request.Method));
+
+            return TryResolveActor(httpContext, out _) &&
+                   TryGetPermissions(httpContext, out _) &&
+                   (!IsNonSessionPrincipal(httpContext) || isDemoRead)
+                ? next(context)
+                : ValueTask.FromResult<object?>(ApiProblemDetails.Unauthorized(httpContext));
+        });
+        builder.WithMetadata(new EndpointAuthorizationMetadata(Array.Empty<UserPermission>(), requireAll: false));
+        return builder;
+    }
+
+    /// <summary>
     /// True for a safe read by the anonymous local operator of a deployment that named that operator's
     /// tenant, or of the seeded demo. Never true for an API key or for a write.
     /// </summary>

@@ -53,7 +53,7 @@ public static partial class WorkstationEndpoints
                 items = inbox.Items.Select(work => BuildTriageItem(work, null, OperatorTriageState.Empty, actor, context, false)).ToList();
             }
             return Results.Json(new OperatorInboxTriageDto(inbox.AsOf, actor, items, available, unavailable), jsonOptions);
-        }).WithName("GetOperatorInboxTriage").RequireAuthenticatedSessionOrScopedLocalOperatorRead().RequireWorkstationTenantCompanyScope();
+        }).WithName("GetOperatorInboxTriage").RequireAuthenticatedSessionOrDemoOperatorRead().RequireWorkstationTenantCompanyScope();
 
         group.MapPost("/operator/triage/{workItemId}/actions", async (
             string workItemId, OperatorTriageCommand request, HttpContext context) =>
