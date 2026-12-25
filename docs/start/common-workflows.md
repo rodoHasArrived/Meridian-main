@@ -402,7 +402,7 @@ reprices from current quotes.
 | What if a past stretch, such as early 2020, happened again? | [A past period](../operators/holdings-period-replay.md) | Browser |
 | What if prices, volatility or rates moved by an amount I choose? | [Moves I choose](../operators/holdings-scenario.md) | Browser |
 | Which of these trades or hedges holds up best, and what cash does each take? | [Trades side by side](../operators/holdings-choices.md) | Browser |
-| Would the same fall cost me more than last month, and why? | [Keep a scenario](../operators/holdings-scenario.md#keep-a-result-and-see-what-changed) | Browser |
+| Would the same fall cost me more than last month, and why? | [Keep a scenario](../operators/holdings-scenario.md#keep-a-result-and-see-what-changed) or [a replay](../operators/holdings-period-replay.md#keep-a-replay-and-see-what-changed) | Browser |
 
 Each study can include draft trades, so you can see whether a hedge helps before you place it.
 To see how close you are to a limit, open **Trading → Risk → Room left before each limit**
