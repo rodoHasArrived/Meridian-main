@@ -9,7 +9,7 @@ namespace Meridian.Wpf.ViewModels;
 /// <summary>What the panel of kept studies tells its view model, whichever kind of study it lists.</summary>
 public interface IKeptHoldingsStudies
 {
-    /// <summary>Lists what is kept the first time the panel is on screen, and after every account change from then on.</summary>
+    /// <summary>Lists what is kept, each time the panel comes on screen; others can keep and delete too.</summary>
     void OnShown();
 }
 
@@ -237,7 +237,7 @@ public sealed class KeptHoldingsStudiesViewModel<TRequest, TResult> : BindableBa
 
     public void OnShown()
     {
-        if (_isShown || _isRetired)
+        if (_isRetired)
             return;
         _isShown = true;
         LoadCommand.Execute(null);
@@ -286,12 +286,12 @@ public sealed class KeptHoldingsStudiesViewModel<TRequest, TResult> : BindableBa
 
     private async Task LoadAsync(CancellationToken ct)
     {
-        var revision = _api.Configuration.Revision;
+        var service = _api.Configuration.BaseUrl;
         ListError = string.Empty;
         try
         {
             var reply = await _client.ListAsync(FundAccountId, ct);
-            if (ct.IsCancellationRequested || _isRetired || revision != _api.Configuration.Revision)
+            if (ct.IsCancellationRequested || _isRetired || service != _api.Configuration.BaseUrl)
                 return;
             ListError = reply.Error;
             if (reply.Value is not { } list)
@@ -326,10 +326,11 @@ public sealed class KeptHoldingsStudiesViewModel<TRequest, TResult> : BindableBa
 
     private Task DeleteAsync() => Doomed is not { } doomed ? Task.CompletedTask : ActAsync("Deleting…", async ct =>
     {
+        // Answered. Left up, its Cancel would look as if it could still stop this.
+        Doomed = null;
         var error = await _client.DeleteAsync(doomed.RecordId, FundAccountId, ct);
         return () =>
         {
-            Doomed = null;
             Error = error;
             if (error.Length == 0 && Opened?.RecordId == doomed.RecordId)
                 Opened = null;
@@ -348,13 +349,13 @@ public sealed class KeptHoldingsStudiesViewModel<TRequest, TResult> : BindableBa
     {
         if (!CanAct)
             return;
-        var (action, revision) = (_action, _api.Configuration.Revision);
+        var (action, service) = (_action, _api.Configuration.BaseUrl);
         var ct = action.Token;
         (BusyText, Error) = (busy, string.Empty);
         try
         {
             var apply = await act(ct);
-            if (!ReferenceEquals(action, _action) || revision != _api.Configuration.Revision)
+            if (!ReferenceEquals(action, _action) || service != _api.Configuration.BaseUrl)
                 return;
             BusyText = string.Empty;
             apply();

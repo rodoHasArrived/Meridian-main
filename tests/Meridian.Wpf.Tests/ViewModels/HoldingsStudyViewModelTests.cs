@@ -106,7 +106,9 @@ public sealed class HoldingsStudyViewModelTests
         vm.Kept.DeleteQuestion.Should().StartWith("Delete Review?").And.Contain("cannot be undone");
         _sent.Should().NotContain(line => line.StartsWith("DELETE"));
 
-        await vm.Kept.DeleteCommand.ExecuteAsync(null);
+        var deleting = vm.Kept.DeleteCommand.ExecuteAsync(null);
+        vm.Kept.IsAskingToDelete.Should().BeFalse("nothing on screen may suggest that it can still be stopped");
+        await deleting;
         await vm.Kept.LoadCommand.ExecutionTask!;
 
         _sent.Should().ContainSingle(line => line.StartsWith("DELETE"));
@@ -170,6 +172,40 @@ public sealed class HoldingsStudyViewModelTests
         (vm.From, vm.To, vm.HasDates, vm.Trades).Should().Be(("2020-04-01", "2020-04-05", true, "AAA 1"));
         vm.Period = "covid";
         (vm.IsKnownPeriod, vm.From).Should().Be((true, "2020-02-19"));
+    }
+
+    [Fact]
+    public async Task Replay_AProviderInForce_IsShownEvenWhenTheRunFails()
+    {
+        using var api = Api(_ => new((HttpStatusCode)429) { Content = new StringContent("") });
+        using var vm = new HoldingsPeriodReplayViewModel(api) { BarSource = "polygon" };
+
+        await vm.RunCommand.ExecuteAsync(null);
+
+        vm.Error.Should().Contain("Too many requests");
+        (vm.HasSourceChoice, vm.BarSource).Should().Be((true, "polygon"));
+        vm.Sources.Should().Equal("", "polygon");
+    }
+
+    [Fact]
+    public async Task Kept_ComingBackToThePanel_ListsAgain_AndATimeoutChangeDropsNoAnswer()
+    {
+        var pending = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var api = Api(request => request.RequestUri!.AbsolutePath == Records ? Json(List("Review")) : null, pending.Task);
+        using var vm = new HoldingsScenarioViewModel(api);
+        vm.Kept.OnShown();
+        await vm.Kept.LoadCommand.ExecutionTask!;
+        vm.Kept.OnShown();
+        await vm.Kept.LoadCommand.ExecutionTask!;
+        _sent.Should().HaveCount(2);
+
+        vm.Kept.Selected = vm.Kept.Table.Rows.Cast<object>().Single();
+        var open = vm.Kept.OpenCommand.ExecuteAsync(null);
+        api.Configure(api.Configuration.BaseUrl, timeoutSeconds: 77);
+        pending.SetResult(Json(Record("Review")));
+        await open;
+
+        vm.Kept.HasOpened.Should().BeTrue();
     }
 
     private static HoldingsScenarioDto Scenario() => new(

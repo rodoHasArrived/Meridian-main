@@ -124,6 +124,11 @@ public abstract class HoldingsStudyViewModel<TForm, TRequest, TResult> : Bindabl
     {
     }
 
+    /// <summary>Lets a study bring its choices in step with the inputs, before the bindings read them.</summary>
+    protected virtual void OnEdited(TForm form)
+    {
+    }
+
     /// <summary>Clears the figures and refuses further studies, for sign-out.</summary>
     public void Retire()
     {
@@ -145,6 +150,7 @@ public abstract class HoldingsStudyViewModel<TForm, TRequest, TResult> : Bindabl
         if (Equals(Form, next))
             return;
         Form = next;
+        OnEdited(next);
         // One choice can change several inputs, so every binding reads again.
         RaisePropertyChanged(string.Empty);
     }
@@ -192,7 +198,7 @@ public abstract class HoldingsStudyViewModel<TForm, TRequest, TResult> : Bindabl
 
     private async Task RunAsync(CancellationToken ct)
     {
-        var (form, account, revision) = (Form, FundAccountId, _api.Configuration.Revision);
+        var (form, account, service) = (Form, FundAccountId, _api.Configuration.BaseUrl);
         Error = string.Empty;
         var parsed = Parse(form);
         Problems = parsed.Problems;
@@ -205,7 +211,7 @@ public abstract class HoldingsStudyViewModel<TForm, TRequest, TResult> : Bindabl
         try
         {
             var reply = await _client.RunAsync(request, account, ct);
-            if (ct.IsCancellationRequested || _isRetired || account != FundAccountId || revision != _api.Configuration.Revision)
+            if (ct.IsCancellationRequested || _isRetired || account != FundAccountId || service != _api.Configuration.BaseUrl)
                 return;
             Show(reply.Value, form);
             Error = reply.Error;

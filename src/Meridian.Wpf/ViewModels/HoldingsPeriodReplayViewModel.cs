@@ -88,6 +88,13 @@ public sealed class HoldingsPeriodReplayViewModel : HoldingsStudyViewModel<Holdi
     protected override HoldingsStudyView Build(HoldingsPeriodReplayDto result) => HoldingsPeriodReplayPresentation.Build(result);
     protected override HoldingsPeriodReplayRequest? Keepable(HoldingsPeriodReplayDto result) => result.Current is null ? null : result.Assumptions;
 
+    protected override void OnEdited(HoldingsPeriodReplayForm form)
+    {
+        // A provider in force must be visible, also before a run has listed the stored ones.
+        if (form.BarSource.Length > 0 && !Sources.Contains(form.BarSource, StringComparer.OrdinalIgnoreCase))
+            Sources = [.. Sources, form.BarSource];
+    }
+
     protected override void OnResult(HoldingsPeriodReplayDto? result)
     {
         OtherStretches = result is null ? [] : HoldingsPeriodReplayPresentation.OtherStretches(result);

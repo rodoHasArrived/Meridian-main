@@ -23,7 +23,9 @@
                 </DataTemplate>
             </ItemsControl.ItemTemplate>
         </ItemsControl>
-        <scottplot:WpfPlot Height="240" Margin="0,12,0,0" behaviors:PlotRenderBehavior.Request="{Binding Path}"
+        <TextBlock Text="{Binding View.PathTitle}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,12,0,0"
+                   Visibility="{Binding HasPath, Converter={StaticResource BoolToVisibilityConverter}}" />
+        <scottplot:WpfPlot Height="240" Margin="0,4,0,0" behaviors:PlotRenderBehavior.Request="{Binding Path}"
                            Visibility="{Binding HasPath, Converter={StaticResource BoolToVisibilityConverter}}"
                            AutomationProperties.Name="{Binding View.PathTitle}"
                            AutomationProperties.HelpText="The end, the lowest point and the largest fall are in the table that follows." />
