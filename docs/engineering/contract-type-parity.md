@@ -58,8 +58,8 @@ rewrite or new ignore list was introduced. Counts below are parser findings, not
 
 Pairs whose C# record adds optional members as record-body `init` properties list those members under
 `ignore_members`, because the parser cannot see them. The statement tolerance profile pairs do this for
-`candidateDateWindowDays`, `absorbedVarianceCap`, `approvedBy`, `approvedAtUtc`, `effectiveFrom` and
-`pending` (reconciliation-007 to -009). Their positional members are still compared.
+`basisPointMarketValueTolerance`, `candidateDateWindowDays`, `absorbedVarianceCap`, `approvedBy`, `approvedAtUtc`, `effectiveFrom` and
+`pending` (reconciliation-007 to -010). Their positional members are still compared.
 
 | Original exemption | Before | After | Review evidence / next distinction |
 | --- | ---: | ---: | --- |

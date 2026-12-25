@@ -187,6 +187,27 @@ changed after the loosening was proposed, withdraw it and propose it again again
   be converted, the run raises `TOLERANCE_AGGREGATE_NOT_COMPARABLE` instead, because the limit could not
   be checked. Load the missing rate and rerun, or review the cited matches.
 
+**Position value.** A position rule can allow a value difference as a fixed amount, as basis points of
+Meridian's value (`basisPointMarketValueTolerance`), or both; the larger applies. For example, `1` and
+`10` allow the larger of 1.00 and 0.10%. Price is compared too. With basis points set, a stated price may differ
+by the same basis points, or by the price tolerance if that is larger. The fixed amount never widens a stated
+price, so on a small position a price difference can still be a break when the value difference is allowed.
+Prices worked out from value and quantity on both sides are not checked again. Without basis points, a price
+tolerance of zero still rejects any value difference, because the implied price differs as well. The built-in profile allows no value difference.
+Adding or raising the basis points is a loosening.
+
+Check two things before approving basis points on a rule that had none:
+
+- **It also switches on the whole fixed amount.** Without basis points, a price tolerance of zero stops the
+  fixed amount from allowing anything. Once they are set, even at 0.01, prices worked out on both sides are no
+  longer checked, so a rule with a fixed amount of `1000` starts allowing differences up to 1000. The proposed
+  change shows only the basis points (none to 0.01), so read the rule's fixed amount as well.
+- **A price beside a stated market value is not checked.** When the statement file has its own market value
+  column, its price may be per 100 face, so Meridian works the price out from value and quantity instead.
+
+The setting has no effect on a position for which
+Meridian holds no market value; those still match on quantity alone.
+
 **Which currency limits are in.** Broker and custodian runs compare in US dollars, so their rule amounts
 and the run limit are US dollar amounts. A bank-statement run compares in the account's own currency, so
 a cash rule of 100 on a yen account allows 100 yen. The run limit is different: it stays in the base

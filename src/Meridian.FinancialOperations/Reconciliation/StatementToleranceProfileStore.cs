@@ -431,6 +431,12 @@ public sealed partial class StatementToleranceProfileStore : IStatementTolerance
             NonNegative(problems, "Position", rule.RuleId, "quantity tolerance", rule.QuantityTolerance);
             NonNegative(problems, "Position", rule.RuleId, "market value tolerance", rule.MarketValueTolerance);
             NonNegative(problems, "Position", rule.RuleId, "price tolerance", rule.PriceTolerance);
+            if (rule.BasisPointMarketValueTolerance is { } bps)
+            {
+                NonNegative(problems, "Position", rule.RuleId, "basis-point market value tolerance", bps);
+                if (bps > MaxBasisPoints)
+                    problems.Add($"Position rule '{rule.RuleId}': the basis-point market value tolerance can be at most {MaxBasisPoints:0} (100% of the expected value).");
+            }
         });
         CheckCategory("Transaction", rules.TransactionRules, rule => rule.RuleId, problems, rule =>
         {
@@ -460,6 +466,7 @@ public sealed partial class StatementToleranceProfileStore : IStatementTolerance
         [
             ("quantityTolerance", "units", rule.QuantityTolerance),
             ("marketValueTolerance", "base currency", rule.MarketValueTolerance),
+            ("basisPointMarketValueTolerance", "bps of expected value", rule.BasisPointMarketValueTolerance),
             ("priceTolerance", "per unit", rule.PriceTolerance)
         ]);
         CompareCategory(changes, "Transaction", before?.TransactionRules ?? [], after.TransactionRules, static rule => rule.RuleId, static rule =>
@@ -508,7 +515,10 @@ public sealed partial class StatementToleranceProfileStore : IStatementTolerance
         version.Rules.CashRules.Select(static rule => new CashToleranceRule(
             rule.RuleId, rule.AbsoluteCashTolerance, rule.BasisPointCashTolerance, Days(rule.SettlementDateToleranceDays))).ToArray(),
         version.Rules.PositionRules.Select(static rule => new PositionToleranceRule(
-            rule.RuleId, rule.QuantityTolerance, rule.MarketValueTolerance, rule.PriceTolerance)).ToArray(),
+            rule.RuleId, rule.QuantityTolerance, rule.MarketValueTolerance, rule.PriceTolerance)
+        {
+            BasisPointMarketValueTolerance = rule.BasisPointMarketValueTolerance
+        }).ToArray(),
         version.Rules.TransactionRules.Select(static rule => new TransactionToleranceRule(
             rule.RuleId, rule.AbsoluteCashTolerance, Days(rule.SettlementDateToleranceDays), rule.PriceTolerance)).ToArray())
     {
@@ -520,7 +530,10 @@ public sealed partial class StatementToleranceProfileStore : IStatementTolerance
         profile.CashRules.Select(static rule => new StatementCashToleranceRuleDto(
             rule.RuleId, rule.AbsoluteCashTolerance, rule.BasisPointCashTolerance, ToDays(rule.SettlementDateTolerance))).ToArray(),
         profile.PositionRules.Select(static rule => new StatementPositionToleranceRuleDto(
-            rule.RuleId, rule.QuantityTolerance, rule.MarketValueTolerance, rule.PriceTolerance)).ToArray(),
+            rule.RuleId, rule.QuantityTolerance, rule.MarketValueTolerance, rule.PriceTolerance)
+        {
+            BasisPointMarketValueTolerance = rule.BasisPointMarketValueTolerance
+        }).ToArray(),
         profile.TransactionRules.Select(static rule => new StatementTransactionToleranceRuleDto(
             rule.RuleId, rule.AbsoluteCashTolerance, ToDays(rule.SettlementDateTolerance), rule.PriceTolerance)).ToArray())
     {

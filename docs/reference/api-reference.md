@@ -951,6 +951,8 @@ Behavior:
   comparison currency: US dollars, or the account's own currency for a bank-statement run. A bank run's
   total is converted to the ledger book's base currency before `absorbedVarianceCap` is checked, or raises
   `TOLERANCE_AGGREGATE_NOT_COMPARABLE` when no dated rate is available.
+- A position rule may carry `basisPointMarketValueTolerance` (0 to 10,000, default none). The larger of it
+  and `marketValueTolerance` applies, and a stated price may differ by the same basis points.
 - A run's `matchSummary` states `toleranceAbsorbedByCurrency`. `toleranceAbsorbedTotal` and
   `toleranceAbsorbedLargest` are in `toleranceAbsorbedCurrency`, and are null when the differences are not
   known to share one currency.

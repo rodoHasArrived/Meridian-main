@@ -796,7 +796,10 @@
       "csharp_file": "src/Meridian.Contracts/Reconciliation/StatementToleranceProfileDtos.cs",
       "csharp_record": "StatementPositionToleranceRuleDto",
       "typescript_file": "src/Meridian.Ui/dashboard/src/types/statement-tolerance-profiles.ts",
-      "typescript_interface": "StatementPositionToleranceRule"
+      "typescript_interface": "StatementPositionToleranceRule",
+      "ignore_members": [
+        "basisPointMarketValueTolerance"
+      ]
     },
     {
       "csharp_file": "src/Meridian.Contracts/Reconciliation/StatementToleranceProfileDtos.cs",

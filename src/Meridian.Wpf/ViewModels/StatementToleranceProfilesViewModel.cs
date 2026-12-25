@@ -64,6 +64,7 @@ public sealed class StatementToleranceProfilesViewModel : BindableBase
         ["settlementDateToleranceDays"] = "Settlement window",
         ["quantityTolerance"] = "Quantity",
         ["marketValueTolerance"] = "Market value",
+        ["basisPointMarketValueTolerance"] = "Market value basis points",
         ["priceTolerance"] = "Price",
         ["candidateDateWindowDays"] = "Candidate date window",
         ["absorbedVarianceCap"] = "Absorbed variance limit",
@@ -379,8 +380,13 @@ public sealed class StatementToleranceProfilesViewModel : BindableBase
         }
 
         foreach (var rule in rules.PositionRules ?? [])
+        {
+            var bps = rule.BasisPointMarketValueTolerance is { } basisPoints and > 0m
+                ? $" or {Number(basisPoints)} bps of the expected value (the larger applies)"
+                : string.Empty;
             rows.Add(new("Position", rule.RuleId,
-                $"Quantity ±{Number(rule.QuantityTolerance)} units; market value ±{Number(rule.MarketValueTolerance)} run currency; price ±{Number(rule.PriceTolerance)} per unit"));
+                $"Quantity ±{Number(rule.QuantityTolerance)} units; market value ±{Number(rule.MarketValueTolerance)} run currency{bps}; price ±{Number(rule.PriceTolerance)} per unit"));
+        }
 
         foreach (var rule in rules.TransactionRules ?? [])
             rows.Add(new("Transaction", rule.RuleId,

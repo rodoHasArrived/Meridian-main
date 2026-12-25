@@ -386,6 +386,45 @@ public sealed class StatementToleranceProfileStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task BasisPointValueTolerance_NeedsASecondPersonAndReachesTheMatcher()
+    {
+        static StatementToleranceRulesDto WithBasisPoints(decimal? bps) => Rules() with
+        {
+            PositionRules = [new StatementPositionToleranceRuleDto("position", 0.0001m, 0m, 0m) { BasisPointMarketValueTolerance = bps }]
+        };
+        var store = Store();
+        await store.CreateAsync(new CreateStatementToleranceProfileRequest("custody-cash", Rules(), "Start"), "maker");
+
+        var unconfirmed = () => store.ReviseAsync("custody-cash", new ReviseStatementToleranceProfileRequest(1, WithBasisPoints(10m), "Close prices"), "maker");
+        (await unconfirmed.Should().ThrowAsync<StatementToleranceProfileException>()).Which.Code.Should().Be("loosening_not_acknowledged");
+
+        var held = await store.ReviseAsync("custody-cash",
+            new ReviseStatementToleranceProfileRequest(1, WithBasisPoints(10m), "Close prices", AcknowledgeLoosening: true), "maker");
+        held.Current.Version.Should().Be(1);
+        held.Pending!.Changes.Should().ContainSingle(change => change.Setting == "basisPointMarketValueTolerance" && change.Direction == "Looser");
+
+        await store.ApproveAsync("custody-cash", new ApproveStatementToleranceRevisionRequest(held.Pending.ProposedVersion, held.Pending.ProposalId!, "Agreed"), "checker");
+        (await Store().GetProfileAsync("custody-cash")).PositionRules.Should().ContainSingle()
+            .Which.BasisPointMarketValueTolerance.Should().Be(10m, "a reloaded store keeps the setting");
+
+        StatementToleranceProfileStore.ValidateRules(WithBasisPoints(-1m)).Should().ContainSingle(problem => problem.Contains("cannot be negative"));
+        StatementToleranceProfileStore.ValidateRules(WithBasisPoints(10_001m)).Should().ContainSingle(problem => problem.Contains("at most 10000"));
+    }
+
+    [Fact]
+    public void UnsetBasisPointValueTolerance_LeavesRetainedRunFingerprintsUnchanged()
+    {
+        var rule = StatementToleranceProfile.Default.PositionRules[0];
+        System.Text.Json.JsonSerializer.Serialize(rule).Should().Be(
+            """{"RuleId":"position-default-v1","QuantityTolerance":0.0001,"MarketValueTolerance":0,"PriceTolerance":0}""",
+            "retained runs fingerprint this exact shape");
+
+        var widened = StatementToleranceProfile.Default with { PositionRules = [rule with { BasisPointMarketValueTolerance = 10m }] };
+        StatementRunComparisonEvidence.PolicyFingerprint(widened, null)
+            .Should().NotBe(StatementRunComparisonEvidence.PolicyFingerprint(StatementToleranceProfile.Default, null));
+    }
+
+    [Fact]
     public async Task TighteningAnApprovedLoosening_NeverReachesPeriodsBeforeItsEffectiveDate()
     {
         // v1 allows 0.01; v2 allows 5.00 from 2027-01-01. A one-person "tightening" to 4.99 must not

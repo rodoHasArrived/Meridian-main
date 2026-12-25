@@ -10,7 +10,7 @@ import type {
  * the default of 2 business days, and a blank absorbed variance cap means no limit.
  */
 export interface CashRuleForm { ruleId: string; absolute: string; basisPoints: string; window: string }
-export interface PositionRuleForm { ruleId: string; quantity: string; marketValue: string; price: string }
+export interface PositionRuleForm { ruleId: string; quantity: string; marketValue: string; valueBasisPoints: string; price: string }
 export interface TransactionRuleForm { ruleId: string; amount: string; window: string; price: string }
 
 export interface ToleranceProfileForm {
@@ -75,6 +75,7 @@ export function formFromRules(rules: StatementToleranceRules): ToleranceProfileF
       ruleId: rule.ruleId,
       quantity: text(rule.quantityTolerance),
       marketValue: text(rule.marketValueTolerance),
+      valueBasisPoints: rule.basisPointMarketValueTolerance == null ? "" : text(rule.basisPointMarketValueTolerance),
       price: text(rule.priceTolerance)
     })),
     transaction: rules.transactionRules.map(rule => ({
@@ -93,7 +94,7 @@ export function emptyCashRule(index: number): CashRuleForm {
 }
 
 export function emptyPositionRule(index: number): PositionRuleForm {
-  return { ruleId: `position-${index}`, quantity: "0", marketValue: "0", price: "0" };
+  return { ruleId: `position-${index}`, quantity: "0", marketValue: "0", valueBasisPoints: "", price: "0" };
 }
 
 export function emptyTransactionRule(index: number): TransactionRuleForm {
@@ -167,10 +168,13 @@ export function rulesFromForm(form: ToleranceProfileForm): ToleranceProfileFormR
     }),
     positionRules: form.position.map(rule => {
       const label = `Position rule "${rule.ruleId.trim()}"`;
+      const bps = rule.valueBasisPoints.trim() === "" ? null : amount(rule.valueBasisPoints, `${label} value basis points`, problems);
+      if (bps != null && bps > 10_000) problems.push(`${label} value basis points: at most 10000 (100% of the expected value).`);
       return {
         ruleId: rule.ruleId.trim(),
         quantityTolerance: amount(rule.quantity, `${label} quantity`, problems),
         marketValueTolerance: amount(rule.marketValue, `${label} market value`, problems),
+        basisPointMarketValueTolerance: bps,
         priceTolerance: amount(rule.price, `${label} price`, problems)
       };
     }),
@@ -206,6 +210,7 @@ const SETTING_LABELS: Record<string, string> = {
   settlementDateToleranceDays: "settlement window",
   quantityTolerance: "quantity",
   marketValueTolerance: "market value",
+  basisPointMarketValueTolerance: "market value basis points",
   priceTolerance: "price"
 };
 
