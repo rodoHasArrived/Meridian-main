@@ -985,7 +985,13 @@ internal sealed class BrokerFillLedgerHarness : IAsyncDisposable
 
     public BrokerFillLotBook OpenBook()
         => new(BrokerFillLotBook.DirectoryFor(_root, _context.LedgerBookId), Options, _securities, redirects: _redirects)
-        { LedgerBookId = _context.LedgerBookId };
+        { LedgerBookId = _context.LedgerBookId, LedgerScopeSource = LedgerScopeSource };
+
+    /// <summary>Null behaves as the version before broker fills recorded fund, entity and currency.</summary>
+    public Func<string, CancellationToken, Task<BrokerFillLedgerScope>>? LedgerScopeSource { get; set; }
+
+    /// <summary>Null behaves as a ledger that does not enforce tenants.</summary>
+    public Func<CancellationToken, Task<string?>>? OwnerTenant { get; set; }
 
     public Guid LedgerBookId => _context.LedgerBookId;
 
@@ -1008,7 +1014,7 @@ internal sealed class BrokerFillLedgerHarness : IAsyncDisposable
             FileTradeFillLedger.CreatePostingTarget(journal), NullLogger<LedgerPostingConsumer>.Instance, handoff, _context,
             automatedAccounting: null, requireCurrentAccountingEvidence: true,
             securityValidationGate: new EventDrivenDecouplingTests.PassingSecurityValidationGate(),
-            drainTimeout: TimeSpan.FromSeconds(30), lotEvidence: book);
+            drainTimeout: TimeSpan.FromSeconds(30), lotEvidence: book, ownerTenant: OwnerTenant);
         await publish(consumer);
     }
 

@@ -238,6 +238,35 @@ To clear any other hold in this list that concerns lots, tickers or merged secur
    already used.
 3. Restart. Later fills then post. Book fills still pending from before the new `AsOf` manually.
 
+With the Postgres ledger, each new fill also records its fund, legal entity and USD on every journal
+line. The fund comes from the ledger book and the entity from the fund account. Fills stay pending, with
+the reason in the handoff status, when:
+
+- `FinancialAccountId` is not a fund account, or that account names no legal entity;
+- the account does not belong to the fund, sleeve, vehicle, entity or account that owns the ledger book, or
+  the book has another kind of owner;
+- tenants are enforced (the default) and the ledger book and its fund do not name the same owning tenant;
+- the ledger book is not kept in USD;
+- the security is not active in the Security Master.
+
+Correct the fund account, the security or the settings; the waiting fills then post. The recorded entity does not
+change if the account later moves to another one.
+
+Versions before this one could not post broker fills to the Postgres ledger: they stayed pending with
+"without Security Master provenance". After an upgrade those fills take their fund and entity, keep their
+lots, and post at the next retry. Once one of them has, an older version can no longer read the lot log,
+so going back stops broker posting for that book.
+
+To correct a fill whose period is closed:
+
+1. Prepare a correction in an open period with `POST /api/ledger/period-adjustments/prepare`. It creates
+   a draft that reverses the fill's journal and refers back to it. The closed period does not change.
+2. Have a second person approve the draft, then post it.
+3. Declare the account's lots again as of a later time, as in step 2 of the list above. A correction
+   changes the ledger only; until the lots agree with it, the ledger and broker comparison is blocked.
+
+The file ledger does not record these details and has no period adjustments. Correct its fills manually.
+
 The posting includes commission only when the broker reports it with the fill. Alpaca does not, so its
 regulatory and other fees are missing from the ledger. Trades placed outside Meridian and transfers are
 not seen either. Schedule the [ledger and broker comparison](./reconciliation-operations.md#accounts-that-trade-at-a-broker)
