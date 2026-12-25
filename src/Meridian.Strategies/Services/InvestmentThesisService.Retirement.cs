@@ -12,7 +12,7 @@ public sealed partial class InvestmentThesisService
     /// Records that a strategy version is finished: the thesis outcome, its last deployed run beside
     /// its research, and what was learned. Refused while a run of the version can still trade. A run
     /// that is not executing but was never closed is ended with it. It closes no position, cancels
-    /// no order and revokes nothing, and no order or promotion check reads it.
+    /// no order and revokes nothing. The version cannot be promoted afterwards.
     /// </summary>
     public async Task<InvestmentThesisResult> RetireAsync(
         string thesisId,

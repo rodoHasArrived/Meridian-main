@@ -97,7 +97,7 @@ export function ThesisRetirements({ thesis, onChanged }: { thesis: InvestmentThe
             <Checkbox checked={endIdleRuns} onCheckedChange={setEndIdleRuns} label="End its paused or waiting runs for good" />
             <p className="text-xs text-muted-foreground">
               None of its runs may be trading, with no open or held order and any live authorization revoked or expired. This record cannot be undone.
-              It closes no position and does not stop the version from being promoted again.
+              It closes no position. The version cannot be promoted again.
             </p>
             <Button type="submit" size="sm" disabled={busy || !lessons.trim()}>{busy ? "Retiring…" : "Retire version"}</Button>
             {errors.length > 0 ? (

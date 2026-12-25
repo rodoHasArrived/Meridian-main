@@ -247,7 +247,7 @@ Limits a reader should keep in mind:
 
 ## Stating a thesis and reading it on its candidates
 
-Reviewed source baseline `47605037`. A thesis records why a strategy is being researched and what would count against it, before or beside the runs that test it. It is a research record. Promotion, live authorization and order admission do not read it, and recording or concluding one approves nothing.
+Reviewed source baseline `47605037`. A thesis records why a strategy is being researched and what would count against it, before or beside the runs that test it. It is a research record. Promotion reads only whether the version was [retired](#retiring-a-strategy-version), live authorization and order admission do not read it, and recording or concluding one approves nothing.
 
 Before this, the run library held results with no retained reason for them. A reviewer comparing two variants had to know from memory that they tested the same idea, and nothing recorded how many variants had been tried. The Strategy Builder keeps a thesis on one saved definition (see [Strategy builder research evidence](strategy-builder-research-evidence.md)); registered and Designer strategies had none, and no record spanned several versions.
 
@@ -306,7 +306,9 @@ A retirement keeps the thesis conclusion, the latest paper or live run read besi
 - any live authorization is revoked or expired;
 - each run is flat by its own fills. When a run's record shows a position, or is incomplete, the caller must state what became of it. The note is kept beside the reading. Without it, a position closed at the broker would block retirement for good, because the run never sees that trade. A fill made while the host was down counts as incomplete when the order history shows it and the run's record does not.
 
-Orders, runs, authorizations and stored thesis records that cannot be read count against retiring, and no note overrides them. A version is retired once. The record closes no position and revokes nothing, and promotion does not read it, so a retired version can still be promoted.
+Orders, runs, authorizations and stored thesis records that cannot be read count against retiring, and no note overrides them. A version is retired once. The record closes no position and revokes nothing.
+
+A retired version cannot be promoted, to paper or live, in the browser or on the desktop. Evaluating, previewing and approving all refuse it; a new version of the strategy is promoted instead. If the retirement records cannot be opened, every promotion is refused. A single damaged record refuses only the version it names, so one bad line does not stop all promotions; a record too damaged to name its version is not caught.
 
 ## Planning a rebalance across sleeves
 

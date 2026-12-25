@@ -15,8 +15,8 @@ public static partial class WorkstationServiceCollectionExtensions
     {
         AddGovernanceRecords(services);
 
-        // Retained investment theses. A research record only: promotion, live authorization and
-        // order admission do not read it.
+        // Retained investment theses. Promotion reads only which versions were retired; live
+        // authorization and order admission do not read them.
         services.TryAddSingleton<IInvestmentThesisStore>(sp => new JsonlInvestmentThesisStore(ResolveConfigDataRoot(sp)));
         services.TryAddSingleton(sp => new InvestmentThesisService(
             sp.GetRequiredService<IStrategyRepository>(),

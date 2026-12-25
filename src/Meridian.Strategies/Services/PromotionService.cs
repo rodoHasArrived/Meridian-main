@@ -49,7 +49,8 @@ public sealed partial class PromotionService
         ScopedStrategyDesignStore? scopedDesigns = null,
         IPaperReviewPromotionEvidence? paperReviews = null,
         IDeploymentDraftPromotionEvidence? deploymentDrafts = null,
-        IWalkForwardReportStore? walkForwardReports = null)
+        IWalkForwardReportStore? walkForwardReports = null,
+        IInvestmentThesisStore? theses = null)
     {
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _promoter = promoter ?? throw new ArgumentNullException(nameof(promoter));
@@ -65,6 +66,7 @@ public sealed partial class PromotionService
         _paperReviews = paperReviews;
         _deploymentDrafts = deploymentDrafts;
         _walkForwardReports = walkForwardReports;
+        _theses = theses;
     }
 
     /// <summary>
@@ -115,7 +117,7 @@ public sealed partial class PromotionService
                 "Run did not complete successfully. Resolve failed cleanup or reconcile terminal evidence before promotion.");
         }
 
-        if (await CheckRevisionProvenanceAsync(run, ct).ConfigureAwait(false) is { } revisionBlocker)
+        if (await CheckSourceVersionAsync(run, ct).ConfigureAwait(false) is { } revisionBlocker)
             return PromotionEvaluationResult.NotReady(runId, revisionBlocker);
 
         if (run.RunType == RunType.Live)
@@ -393,7 +395,7 @@ public sealed partial class PromotionService
                 Reason: "Run did not complete successfully. Resolve failed cleanup or reconcile terminal evidence before promotion.");
         }
 
-        if (await CheckRevisionProvenanceAsync(run, ct).ConfigureAwait(false) is { } revisionBlocker)
+        if (await CheckSourceVersionAsync(run, ct).ConfigureAwait(false) is { } revisionBlocker)
             return new PromotionDecisionResult(false, null, null, revisionBlocker);
 
         if (run.RunType == RunType.Live)

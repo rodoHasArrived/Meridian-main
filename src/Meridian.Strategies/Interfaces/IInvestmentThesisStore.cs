@@ -33,7 +33,11 @@ public sealed record StoredInvestmentThesisEvent(
     StrategyRetirementDto? Retirement = null);
 
 /// <summary>What the store holds. A line that cannot be read is counted, never repaired or ignored.</summary>
-public sealed record InvestmentThesisLoad(IReadOnlyList<StoredInvestmentThesisEvent> Events, int UnreadableLines);
+public sealed record InvestmentThesisLoad(IReadOnlyList<StoredInvestmentThesisEvent> Events, int UnreadableLines)
+{
+    /// <summary>The lines that could not be read, as stored.</summary>
+    public IReadOnlyList<string> UnreadableText { get; init; } = [];
+}
 
 /// <summary>Append-only store of thesis events. An event is never rewritten.</summary>
 public interface IInvestmentThesisStore
