@@ -1,14 +1,10 @@
 // Client for holdings scenarios, kept ones and choices side by side. They describe the caller's own
 // holdings, so none of these falls back to development fixtures.
 import { apiGetJson, apiPostJson, deleteJson, type ApiRequestOptions } from "@/lib/api/http-client";
+import { forRecord as recordRoute, scopedToAccount as scoped, withoutFixtures as live } from "@/lib/api/holdings-api-scope";
 import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
 import type { HoldingsChoices, HoldingsChoicesRequest } from "@/types/holdings-choices";
 import type { HoldingsScenario, HoldingsScenarioRecord, HoldingsScenarioRecordList, HoldingsScenarioRequest, HoldingsScenarioSince } from "@/types/holdings-scenario";
-
-const scoped = (route: string, fundAccountId: string | null) =>
-  fundAccountId ? `${route}?fundAccountId=${encodeURIComponent(fundAccountId)}` : route;
-const recordRoute = (route: string, recordId: string) => route.replace("{recordId}", encodeURIComponent(recordId));
-const live = (options: ApiRequestOptions): ApiRequestOptions => ({ ...options, allowDevelopmentFallback: false });
 
 export function evaluateHoldingsScenario(request: HoldingsScenarioRequest, fundAccountId: string | null, options: ApiRequestOptions = {}) {
   return apiPostJson<HoldingsScenario>(scoped(UI_API_ROUTES.PortfolioScenario, fundAccountId), request, live(options));

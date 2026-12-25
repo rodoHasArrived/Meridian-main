@@ -25234,6 +25234,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsReplayKeepRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.HoldingsReplayMeasureDto"
     },
     {
@@ -25246,7 +25252,31 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsReplayRecordDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsReplayRecordListDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsReplayRecordSummaryDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.HoldingsReplaySearchDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsReplaySinceDto"
     },
     {
       "kind": "contract-set-member",
@@ -71049,8 +71079,56 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.HoldingsReplayKeepRequest",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsPeriodReplayRequest"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.HoldingsReplayRecordDto",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsPeriodReplayDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.HoldingsReplayRecordListDto",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsReplayRecordSummaryDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.HoldingsReplayRecordSummaryDto",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsPeriodReplayRequest"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.HoldingsReplaySearchDto",
       "target": "contract:Meridian.Contracts.Workstation.HoldingsReplayStretchDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.HoldingsReplaySinceDto",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsPeriodReplayRequest"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.HoldingsReplaySinceDto",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsReplayMeasureDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.HoldingsReplaySinceDto",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsScenarioDifferenceDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.HoldingsReplaySinceDto",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsScenarioSinceRowDto"
     },
     {
       "kind": "contract-reference",
@@ -117788,6 +117866,12 @@
       "label": "Meridian.Contracts.Workstation.HoldingsReplayHoldingDto"
     },
     {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Workstation.HoldingsReplayKeepRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.HoldingsReplayKeepRequest"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.HoldingsReplayMeasureDto",
       "kind": "contract-type",
@@ -117801,9 +117885,33 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.HoldingsReplayRecordDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.HoldingsReplayRecordDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.HoldingsReplayRecordListDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.HoldingsReplayRecordListDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.HoldingsReplayRecordSummaryDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.HoldingsReplayRecordSummaryDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.HoldingsReplaySearchDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.HoldingsReplaySearchDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.HoldingsReplaySinceDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.HoldingsReplaySinceDto"
     },
     {
       "classification": "dto",
