@@ -844,6 +844,12 @@ describe("accounting-screen journal-entry view model", () => {
     expect(result.current.balanceStatusLabel).toBe("Balanced");
     expect(result.current.canSubmit).toBe(true);
 
+    // Offsetting lines on one account cancel exactly instead of "increases by $0.00".
+    act(() => result.current.updateLine(credit.lineId, { accountPath: debit.accountPath }));
+    expect(result.current.balanceImpactRows).toMatchObject([
+      { accountPath: debit.accountPath, tone: "default", balanceDirectionLabel: expect.stringContaining("does not change") }
+    ]);
+
     // A real difference of one cent still blocks it.
     act(() => result.current.updateLine(credit.lineId, { amount: 0.31 }));
     expect(result.current.balanceStatusLabel).toContain("Out by");
