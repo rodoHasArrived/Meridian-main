@@ -31,3 +31,16 @@ public interface IStrategyRunActivitySource
     /// <summary>The run's current activity, or null when this engine is not running it.</summary>
     StrategyRunActivity? ReadActivity(string runId);
 }
+
+/// <summary>Ends a run that is retained as open but is not executing, such as one whose restart was deferred.</summary>
+public interface IStrategyIdleRunCloser
+{
+    /// <summary>True when this host's engine is executing the run.</summary>
+    bool IsExecuting(string runId);
+
+    /// <summary>
+    /// Records the run as cancelled, so it is not started again. Returns the ended run, or null when
+    /// it is executing, unknown, or the host is starting a run or shutting down. It places and cancels no order.
+    /// </summary>
+    Task<Meridian.Strategies.Models.StrategyRunEntry?> EndIdleRunAsync(string runId, string reason, string actor, CancellationToken ct = default);
+}

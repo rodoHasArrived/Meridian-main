@@ -6065,7 +6065,7 @@
   "enums": [],
   "exists": true,
   "extensions": [],
-  "fingerprint": "b616c34870d98126b0cabcd0ca37045a2aa7d6bf26b3ee4a2cd68c6616952507",
+  "fingerprint": "8e6ec6b48d494eb91b00f5f2f0f2a8b4e56a905cb2bfa740eb4461007609be70",
   "foreign_tables": [],
   "functions": [
     {
@@ -31507,36 +31507,10 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "8d2f22a66d016b26ab4f8a034550c2ef1a472a67f4a812c5eae4cfeb58388b62",
+      "fingerprint": "a880826560b4b80033252f6daff8c0591235982fa4a21f804f10e2194dc58b2f",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
-        {
-          "comment": null,
-          "definition": "CREATE INDEX ix_legacy_intercompany_attribution_scope ON ledger.legacy_intercompany_attributions USING btree (tenant_id, ledger_book_id, journal_entry_id, line_id, revision)",
-          "expression": null,
-          "fingerprint": "eea2b53b6f7af8e0135ee8ba329854f0dfd9703ff6be986b6254bcaba5b7ab0d",
-          "included_columns": [],
-          "is_replica_identity": false,
-          "key_columns": [
-            "tenant_id",
-            "ledger_book_id",
-            "journal_entry_id",
-            "line_id",
-            "revision"
-          ],
-          "live": true,
-          "method": "btree",
-          "name": "ix_legacy_intercompany_attribution_scope",
-          "options": [],
-          "owner": "meridian",
-          "predicate": null,
-          "primary": false,
-          "ready": true,
-          "security_labels": [],
-          "unique": false,
-          "valid": true
-        },
         {
           "comment": null,
           "definition": "CREATE UNIQUE INDEX legacy_intercompany_attributi_tenant_id_ledger_book_id_jour_key ON ledger.legacy_intercompany_attributions USING btree (tenant_id, ledger_book_id, journal_entry_id, line_id, revision)",
@@ -65571,36 +65545,10 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "8d2f22a66d016b26ab4f8a034550c2ef1a472a67f4a812c5eae4cfeb58388b62",
+      "fingerprint": "a880826560b4b80033252f6daff8c0591235982fa4a21f804f10e2194dc58b2f",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
-        {
-          "comment": null,
-          "definition": "CREATE INDEX ix_legacy_intercompany_attribution_scope ON ledger.legacy_intercompany_attributions USING btree (tenant_id, ledger_book_id, journal_entry_id, line_id, revision)",
-          "expression": null,
-          "fingerprint": "eea2b53b6f7af8e0135ee8ba329854f0dfd9703ff6be986b6254bcaba5b7ab0d",
-          "included_columns": [],
-          "is_replica_identity": false,
-          "key_columns": [
-            "tenant_id",
-            "ledger_book_id",
-            "journal_entry_id",
-            "line_id",
-            "revision"
-          ],
-          "live": true,
-          "method": "btree",
-          "name": "ix_legacy_intercompany_attribution_scope",
-          "options": [],
-          "owner": "meridian",
-          "predicate": null,
-          "primary": false,
-          "ready": true,
-          "security_labels": [],
-          "unique": false,
-          "valid": true
-        },
         {
           "comment": null,
           "definition": "CREATE UNIQUE INDEX legacy_intercompany_attributi_tenant_id_ledger_book_id_jour_key ON ledger.legacy_intercompany_attributions USING btree (tenant_id, ledger_book_id, journal_entry_id, line_id, revision)",

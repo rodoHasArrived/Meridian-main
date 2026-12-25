@@ -787,10 +787,13 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
 - `Reconciliation/StatementRunWorkflowService.cs` - statement-run workflow that imports canonical statements, matches rows against Meridian's internal book through the shared sided `StatementMatchingEngine`, and persists linked breaks and case materialization for shared UI consumers. Rows with no internal counterpart — and internal records missing from the statement — surface as genuine breaks instead of self-matches.
 - `Reconciliation/StatementMatchEvidenceBuilder.cs` retains signed normalized operands, rule evidence,
   and exact decimal residuals for candidates and accepted groups. The run retains the executed
-  tolerance profile by ID, version, statement date, and comparison fingerprint. The v6 comparison
-  revision covers external transaction identity, date-window, ambiguity, execution-price, and
-  unconverted-position rules. Runs retained by v3, v4, and v5 keep their original evidence and fingerprint,
-  and replay is verified under the rules that produced them. Clearing is not inferred across revisions.
+  tolerance profile by ID, version, statement date, and comparison fingerprint. The v7 comparison
+  revision measures settlement and candidate windows in business days (weekends-only calendar) and
+  applies the profile's candidate window and limit on differences accepted inside tolerance. v6 covered
+  external transaction identity, date-window, ambiguity, execution-price, and unconverted-position
+  rules with calendar-day windows. Runs retained by v3, v4, v5, and v6 keep their original evidence and
+  fingerprint (computed over the profile shape they knew), and replay is verified under the rules that
+  produced them. Clearing is not inferred across revisions.
   Converted amounts retain the original amount, rate, quote date, method, and rate-table revision.
   When a stated market value has no FX rate to the base currency, evidence says "Market value not
   compared" with the currency pair and date (`marketValueNotCompared`). If the book states a value it
@@ -798,8 +801,15 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
   `POSITION_MARKET_VALUE_UNAVAILABLE`, and its accrued interest is still checked. If the book states no
   market value, as `RetainedInternalReconciliationPopulationProvider` currently does for every position,
   positions match on quantity whether or not a rate exists.
-- `Reconciliation/StatementRunMatchingService.cs` - normalizes imported statement rows and projects the sided `StatementMatchingEngine` results into break records and per-row match outcomes for the live workflow; `ToleranceBreached` is computed from the actual variance.
-- `Reconciliation/InternalReconciliationBook.cs` - the internal-book seam (`IInternalReconciliationBookSource`) supplying the positions, cash balances, and ledger transactions a statement run is reconciled against; the default `EmptyInternalReconciliationBookSource` yields honest unmatched breaks until a real source is registered.
+- `Reconciliation/StatementToleranceAbsorption.cs` - sums what a run accepted inside tolerance (count,
+  total and largest money difference), separately per comparison currency, and picks the review break:
+  `TOLERANCE_AGGREGATE_EXCEEDED` when the profile's `AbsorbedVarianceCap` is exceeded, or
+  `TOLERANCE_AGGREGATE_NOT_COMPARABLE` when a missing FX rate stops the limit being checked
+  (reconciliation-008).
+- `Reconciliation/StatementToleranceProfileStore.cs` - versioned tolerance profiles. A loosening waits
+  as a pending revision until a second person approves it with an effective date. A decision names the
+  exact proposal by its content digest (`ProposalId`), not only its version number. Statement runs
+  resolve the version in force for their period end (reconciliation-007).
 - `Reconciliation/Connectors/StatementIngressLimits.cs` - the single PRD-010 ingress bound shared by
   every statement connector and by `StatementImportService`, with the named diagnostic codes each
   refusal carries. Registered once in `Reconciliation/ReconciliationServiceRegistration.cs`.

@@ -321,6 +321,24 @@ class ServiceBackedIntegrationsWorkflowTests(unittest.TestCase):
             "MERIDIAN_REHEARSAL_OUTPUT": "artifacts/test-results/production-certification/rehearsal-integrations/acceptance-rehearsal",
         })
 
+    def test_disposable_postgres_durability_is_off_and_verified_before_any_suite(self):
+        # Forced clone drops each request an immediate checkpoint; with fsync on, one took 33 s and
+        # stalled the shared server past the reporting probe's 2 s deadline and the 30 s teardown
+        # timeout. The service is disposable, so the action turns durability off and proves it.
+        ids = [step.get("id") for step in self.steps]
+        self.assertIn("postgres-durability", ids)
+        self.assertLess(ids.index("postgres-durability"), ids.index("databases"))
+        self.assertLess(ids.index("postgres-durability"), ids.index("test-integrations"))
+        step = self.steps[ids.index("postgres-durability")]
+        self.assertEqual(step["env"]["POSTGRES_CONTAINER_ID"], "${{ inputs.postgres-container-id }}")
+        run = step["run"]
+        self.assertEqual(run.count("for setting in fsync synchronous_commit full_page_writes; do"), 2)
+        self.assertIn('psql_service --command "ALTER SYSTEM SET $setting = off"', run)
+        self.assertIn('psql_service --command "SELECT pg_reload_conf()"', run)
+        self.assertIn('value="$(psql_service --command "SHOW $setting")"', run)
+        self.assertIn('if [[ "$value" != "off" ]]; then', run)
+        self.assertIn("--set ON_ERROR_STOP=1", run)
+
     def test_validation_and_evidence_run_even_after_test_failure(self):
         # The docs-only guard sits on each caller's action step; inside the action these steps
         # run whatever happened to the suites.
