@@ -12,7 +12,7 @@ import { renderWithRouter } from "@/test/render";
 
 vi.mock("@/lib/api/trial-balance-file.api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api/trial-balance-file.api")>()),
-  previewTrialBalanceFile: vi.fn(), acceptTrialBalanceFile: vi.fn(), listTrialBalanceFileReceipts: vi.fn(), exportMeridianTrialBalance: vi.fn(),
+  inspectTrialBalanceFile: vi.fn(), previewTrialBalanceFile: vi.fn(), acceptTrialBalanceFile: vi.fn(), listTrialBalanceFileReceipts: vi.fn(), exportMeridianTrialBalance: vi.fn(),
   reconcileTrialBalanceFile: vi.fn(), listTrialBalanceMappings: vi.fn(), certifyTrialBalanceMapping: vi.fn()
 }));
 vi.mock("@/lib/ledger-reports-api", async (importOriginal) => ({
@@ -86,6 +86,22 @@ describe("AccountingTrialBalanceFileScreen", () => {
     expect(mocked.certifyTrialBalanceMapping).toHaveBeenCalledWith({ fundProfileId: "fund-alpha", ledgerBookId: BOOK_ID },
       expect.objectContaining({ accountMappings: { Cash: "gl-1010", "Partners Capital": "gl-3000" } }), expect.arrayContaining(["memo-7"]));
     expect(screen.getByRole("table", { name: "Paired accounts" })).toHaveTextContent("Cash at bank");
+  });
+
+  it("reads a workbook's columns on the server and sends its bytes, not text", async () => {
+    mocked.inspectTrialBalanceFile.mockResolvedValue({
+      format: "Workbook", delimiter: null, columns: ["account_code", "account_name", "account_type", "currency", "debit", "credit", "as_of_date"], sampleRows: [], notes: []
+    });
+    renderScreen();
+    fireEvent.change(await screen.findByLabelText("Accounting period"), { target: { value: "period-11" } });
+    change("What the balances measure", "PeriodActivity");
+    fireEvent.change(screen.getByLabelText("Trial-balance file"), { target: { files: [new File(["PK"], "november.xlsx")] } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Preview file" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Preview file" }));
+
+    await screen.findByRole("region", { name: "File preview" });
+    expect(mocked.inspectTrialBalanceFile).toHaveBeenCalledWith(btoa("PK"));
+    expect(mocked.previewTrialBalanceFile).toHaveBeenCalledWith(expect.objectContaining({ fileName: "november.xlsx", content: "", workbookBase64: btoa("PK") }));
   });
 
   it("restores the comparison and accepted files from the link without writing anything", async () => {

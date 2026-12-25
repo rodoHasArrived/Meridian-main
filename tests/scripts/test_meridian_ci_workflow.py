@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -29,6 +30,29 @@ class MeridianCiWorkflowTests(unittest.TestCase):
         self.assertIn("Evaluate Meridian CI lanes", self.workflow)
         # The docs and workflow lanes share a job but still report as separate lanes.
         self.assertIn("for lane in verify-dotnet verify-browser verify-docs verify-workflows; do", self.workflow)
+
+    def test_quality_gate_passes_only_when_every_lane_reports_success(self) -> None:
+        import yaml
+        step = yaml.load(self.workflow, Loader=yaml.BaseLoader)["jobs"]["quality-gate"]["steps"][0]
+        green = {"DOTNET_LANE_DECISION": "true", "DOTNET_RESULT": "success", "BROWSER_RESULT": "success",
+                 "DOCS_WORKFLOWS_JOB_RESULT": "success", "DOCS_RESULT": "success", "WORKFLOWS_RESULT": "success"}
+        self.assertEqual(set(step["env"]), set(green))
+        bash = shutil.which("bash")
+        if bash is None:
+            self.fail("bash is required to run the gate's script")
+
+        def gate(**changes: str) -> int:
+            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
+                environment = {**os.environ, **green, **changes, "GITHUB_STEP_SUMMARY": str(Path(directory) / "summary.md")}
+                return subprocess.run([bash, "-c", step["run"]], env=environment, capture_output=True, check=False).returncode
+
+        self.assertEqual(gate(), 0)
+        self.assertEqual(gate(DOTNET_LANE_DECISION="false"), 0)
+        for name in green:
+            # An empty value is a lane whose output never arrived, for example a renamed step id.
+            for value in ("", "failure", "cancelled", "skipped"):
+                with self.subTest(name=name, value=value):
+                    self.assertNotEqual(gate(**{name: value}), 0)
 
     def test_parallel_lanes_use_scripts_ci_named_lanes(self) -> None:
         for lane in ("verify-dotnet", "verify-browser", "verify-docs", "verify-workflows"):

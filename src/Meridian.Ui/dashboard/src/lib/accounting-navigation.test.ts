@@ -22,12 +22,12 @@ describe("Accounting navigation", () => {
       ["Close", ["Close cockpit", "Close", "Close calendar"]],
       ["Records", ["Ledger explorer", "Factor paydown", "Consolidation", "Fund fees", "Fixed assets", "Adjustments", "Capital accounts", "Capital calls", "Security Master"]],
       ["Reconciliation", ["Import statement", "Reconciliation", "External GL", "Trial balance file"]],
-      ["Review", ["Exceptions", "Approvals"]],
+      ["Review", ["Exceptions", "Price changes", "Approvals"]],
       ["Administration", ["Entity setup", "Configure"]]
     ]);
 
     const routes = ACCOUNTING_NAVIGATION_ITEMS.map((item) => item.route);
-    expect(routes).toHaveLength(20);
+    expect(routes).toHaveLength(21);
     expect(new Set(routes).size).toBe(routes.length);
     expect(routes).not.toContain("/accounting/reporting");
     expect(routes).not.toContain("/reporting/evidence");

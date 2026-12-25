@@ -97,7 +97,19 @@ public sealed partial class PostgresLedgerJournalStore :
 
         LedgerDurableBalanceRule.Ensure(entry.Entry);
 
+        await LedgerPostingRetry.RunAsync(async token =>
+        {
+            await AppendOnceAsync(entry, token).ConfigureAwait(false);
+            return true;
+        }, ct).ConfigureAwait(false);
+    }
+
+    private async Task AppendOnceAsync(LedgerJournalEntryWrite entry, CancellationToken ct)
+    {
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await WaitForBookBarriersAsync(connection, entry, ct).ConfigureAwait(false);
+        await using var queue = await LedgerPostingQueue
+            .EnterAsync(connection, _options.SchemaName, LedgerPostingQueue.LongestWait, ct).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.Serializable, ct).ConfigureAwait(false);
 
         await AcquireAppendEntitlementBookAsync(connection, transaction, entry, ct).ConfigureAwait(false);
@@ -278,6 +290,18 @@ public sealed partial class PostgresLedgerJournalStore :
         await AppendLedgerAuditAsync(connection, transaction, auditHead, "journal", entry.Entry.JournalEntryId, 1,
             entry.PostingCommand?.Intent == AccountingPostingIntentDto.Reversal ? "JournalReversed" : "JournalPosted",
             entry.PostingCommand?.Actor, closeEvent: null, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Waits for barriers of the posting's own book before it joins the queue all books share, so a
+    /// posting held up by one book does not hold up the others. Nothing is kept: the posting
+    /// transaction takes the same locks again, in the same order.
+    /// </summary>
+    private async Task WaitForBookBarriersAsync(NpgsqlConnection connection, LedgerJournalEntryWrite entry, CancellationToken ct)
+    {
+        await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct).ConfigureAwait(false);
+        await AcquireAppendEntitlementBookAsync(connection, transaction, entry, ct).ConfigureAwait(false);
+        await transaction.CommitAsync(ct).ConfigureAwait(false);
     }
 
     private async Task<Guid?> AcquireAppendEntitlementBookAsync(NpgsqlConnection connection,

@@ -130,6 +130,11 @@ name another profile. List what exists, with versions and thresholds, under
 `GET /api/reconciliation/tolerance-profiles` (statement-run readers may call it). A run or fetch
 schedule that names an unknown profile is refused when the schedule is saved.
 
+**Create.** One person with `ModifyConfig` can create a new profile with any limits, however wide, and
+statement runs and fetch schedules can name it straight away. No second person approves it; only
+loosening an existing profile needs that. The reason and author are kept in the audit trail, so review
+new profiles there.
+
 **Change.** Changing a profile needs `ModifyConfig`. It never edits a version; it adds one:
 
 1. Open the profile in **Settings → Operations** and select **Preview impact** (or call
@@ -139,17 +144,90 @@ schedule that names an unknown profile is refused when the schedule is saved.
 2. Give a reason. It is retained with the version.
 3. If any threshold widens what matches, confirm the loosening. Without that confirmation the save
    is refused with `loosening_not_acknowledged`. A looser profile can turn differences that are
-   breaks today into matches on later runs. Meridian requires only the confirmation and the
-   reason; it does not enforce a second reviewer, so agree a loosening with a reviewer before saving.
-4. Save. The next statement run uses the new version without a restart. Runs already retained keep
-   their recorded version; rerun a statement deliberately if the new thresholds should apply to it.
+   breaks today into matches on later runs.
+4. Save. A change that only narrows what matches becomes the next version at once. It keeps the
+   effective date of the version it narrows, so statement periods before that date stay on the version
+   already in force for them. A confirmed
+   loosening does not: it waits as a **pending** revision and changes no run until someone else
+   approves it (`POST /api/reconciliation/tolerance-profiles/{profileId}/pending/approve`). Its maker
+   cannot approve it (`self_approval`), and only one loosening can wait at a time
+   (`pending_revision_exists`). Withdraw it with `.../pending/withdraw` and a reason. When a later
+   version is approved but not yet in force, the pending loosening also lists its change from the
+   version in force today (`inForceVersion`, `changesFromInForce`), so the approver sees what today's
+   limits would become if they approve it from today.
+5. The approver chooses an **effective date**: the first statement period end the new version applies
+   to. Left blank, it is the later of the approval date and the date the current version starts
+   (`defaultEffectiveFrom`), so approving a second change never brings an earlier, future-dated
+   loosening forward. An earlier date must be confirmed (`acknowledgeEarlierPeriods`). Without that the
+   approval is refused with `effective_date_in_past` when it reaches periods that have already ended, or
+   `effective_date_before_current_version` when it only starts before the current version does. Before
+   confirming, read the changes shown for that date: they compare the proposal with the version in force
+   on it and every later version it replaces (`inForcePeriods`). The refusal message lists the same
+   changes, and the audit trail records the confirmation. The next statement run for a period on or after that date uses the new version without a
+   restart. Runs already retained keep their recorded version; rerun a statement deliberately if the
+   new thresholds should apply to it.
 
-If a save returns `stale_version`, someone else added a version first: reload and preview again.
+If a save returns `stale_version`, someone else added a version first: reload and preview again. If an
+approval or withdrawal returns `stale_pending_revision`, reload first. If a different proposal is now
+waiting, review its thresholds before deciding; your earlier decision was not applied. If the profile
+changed after the loosening was proposed, withdraw it and propose it again against the current version.
+
+**Profile-wide settings.** Two settings sit beside the rules:
+
+- **Candidate window** (`candidateDateWindowDays`, default 2): business days either side of a trade date
+  within which an unmatched transaction pair is still offered to an operator as a candidate. Widening
+  it is a loosening.
+- **Limit on differences accepted inside tolerance** (`absorbedVarianceCap`, default none): the most one
+  run may accept inside tolerance in total, summed over the absolute money differences of its
+  within-tolerance matches. Each run's detail shows that total, how many matches made it up and the
+  largest one. A run above the limit raises one `TOLERANCE_AGGREGATE_EXCEEDED` break that cites every
+  absorbed match; the matches stay matched and nothing posts. Raising or removing the limit is a
+  loosening. Totals are kept per currency: a match with no FX rate to the base currency stays in its own
+  currency and is never added to the base-currency total. When a limit is set and some differences cannot
+  be converted, the run raises `TOLERANCE_AGGREGATE_NOT_COMPARABLE` instead, because the limit could not
+  be checked. Load the missing rate and rerun, or review the cited matches.
+
+**Position value.** A position rule can allow a value difference as a fixed amount, as basis points of
+Meridian's value (`basisPointMarketValueTolerance`), or both; the larger applies. For example, `1` and
+`10` allow the larger of 1.00 and 0.10%. Price is compared too. With basis points set, a stated price may differ
+by the same basis points, or by the price tolerance if that is larger. The fixed amount never widens a stated
+price, so on a small position a price difference can still be a break when the value difference is allowed.
+Prices worked out from value and quantity on both sides are not checked again. Without basis points, a price
+tolerance of zero still rejects any value difference, because the implied price differs as well. The built-in profile allows no value difference.
+Adding or raising the basis points is a loosening.
+
+Check two things before approving basis points on a rule that had none:
+
+- **It also switches on the whole fixed amount.** Without basis points, a price tolerance of zero stops the
+  fixed amount from allowing anything. Once they are set, even at 0.01, prices worked out on both sides are no
+  longer checked, so a rule with a fixed amount of `1000` starts allowing differences up to 1000. The proposed
+  change shows only the basis points (none to 0.01), so read the rule's fixed amount as well.
+- **A price beside a stated market value is not checked.** When the statement file has its own market value
+  column, its price may be per 100 face, so Meridian works the price out from value and quantity instead.
+
+The setting has no effect on a position for which
+Meridian holds no market value; those still match on quantity alone.
+
+**Which currency limits are in.** Broker and custodian runs compare in US dollars, so their rule amounts
+and the run limit are US dollar amounts. A bank-statement run compares in the account's own currency, so
+a cash rule of 100 on a yen account allows 100 yen. The run limit is different: it stays in the base
+currency of the ledger book the statement belongs to. When the account is in another currency, the run
+converts its total at the reconciliation rate for the period end and states that rate on the break. With
+no dated rate, or no known base currency, it raises `TOLERANCE_AGGREGATE_NOT_COMPARABLE` for review.
+
+**Business days.** Settlement windows of a day or more and the candidate window count business days
+(weekends excluded), so a Friday settlement booked on Monday is one day apart. This applies to every
+profile, existing ones included, without a new version or an approval: an existing profile with a
+one-day settlement window now matches a Friday settlement booked on Monday, which it used to break.
+A bank run checks connected bank-feed payments over the same window. Statement runs use the
+weekends-only calendar, not the holiday file, so a later holiday edit cannot change how a retained run
+replays. Runs recorded before this change (matcher revision v6 and earlier) keep calendar-day windows
+when they are verified or replayed.
 
 **What a profile does not change.** Once a row is a break, its severity and whether it becomes a
 queue case come from fixed materiality thresholds, not from the profile; see
 [Statement break severity](../reference/reconciliation-break-taxonomy.md#statement-break-severity).
-Profiles compare amounts in the row's own currency.
+Severity thresholds compare amounts in the row's own currency.
 
 **Upgrading from `reconciliation/tolerance-profiles.json`.** Hosts that used the older hand-edited
 file import it once, at the versions it declared, into `reconciliation/tolerance-profile-store.json`

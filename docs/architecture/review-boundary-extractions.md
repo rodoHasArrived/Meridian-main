@@ -17,6 +17,11 @@ separating adapters from their lower-level contracts and primitives.
   so FinancialOperations no longer depends on the market-data provider-adapter assembly.
   Strategies likewise uses ProviderSdk contracts without an Infrastructure assembly reference.
 
+- `Meridian.Contracts.Workflows` (2026-12-24) compiles the 178 contract files that only accounting,
+  reporting, application and UI projects use. Paths and namespaces are unchanged; the shared list is
+  `src/Meridian.Contracts/WorkflowContractSources.props`. There are no type forwarders, because
+  `Meridian.Contracts` cannot reference an assembly that references it.
+
 Rebuild the host and all in-process plugin assemblies together. Type forwarders preserve lookup of
 relocated public execution contracts through their former assembly-qualified names. They do **not**
 preserve the old CLR constructor signatures of `CompositeRiskValidator` and `KillSwitchSweepTripHandler`,

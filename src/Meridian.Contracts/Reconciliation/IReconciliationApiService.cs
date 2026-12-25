@@ -29,6 +29,17 @@ public interface IReconciliationApiService
         ReconciliationBreakQueueScope accessScope,
         CancellationToken ct = default);
 
+    /// <summary>
+    /// Statement rows matched automatically across the authorized statement runs, optionally for one fund
+    /// profile or ledger book. Null when this implementation cannot measure it.
+    /// </summary>
+    Task<ReconciliationAutoMatchMeasureDto?> MeasureAutoMatchAsync(
+        ReconciliationBreakQueueScope accessScope,
+        string? fundProfileId = null,
+        Guid? ledgerBookId = null,
+        CancellationToken ct = default)
+        => Task.FromResult<ReconciliationAutoMatchMeasureDto?>(null);
+
     Task<StatementRunDto?> CreateStatementRunAsync(
         StatementRunCreateDto request,
         ReconciliationBreakQueueScope accessScope,

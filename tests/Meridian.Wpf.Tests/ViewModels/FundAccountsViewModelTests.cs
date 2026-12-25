@@ -399,6 +399,25 @@ public sealed class FundAccountsViewModelTests
     }
 
     [Fact]
+    public void RoutePreview_WhenTheBindingNamesOneAccount_ShowsWhichAccount()
+    {
+        var viewModel = CreateViewModel();
+        var account = CreateBrokerageAccount(sharedDataAccess: CreateSharedDataAccess());
+
+        viewModel.ApplyProviderInsights(
+            account,
+            connections: [CreateConnection()],
+            bindings: [CreateBinding(account)],
+            trustSnapshots: [],
+            previews: [CreateRoutePreview(isRoutable: true) with { SelectedExternalAccountId = "DU-2" }],
+            workspaceId: "trading",
+            fundProfileId: "alpha-fund");
+
+        viewModel.RoutePreviews.Should().ContainSingle()
+            .Which.SelectedConnectionLabel.Should().EndWith(" · account DU-2");
+    }
+
+    [Fact]
     public void BrokerageSync_WhenAccountIsUnlinked_SurfacesSyncGapBeforeSharedDataCheck()
     {
         var viewModel = CreateViewModel();

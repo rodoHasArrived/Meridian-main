@@ -53,7 +53,7 @@ def add_parser(subparsers: argparse._SubParsersAction) -> None:
                         help="Also run the tracked .githooks/pre-push hook against HEAD (read-only)")
     parser.add_argument("--merge-preview", action="store_true",
                         help="Also check the merge with --base: conflicts, CI's source checks, and types one side "
-                             "removes while the other uses them (about 15 s; fetch the base first)")
+                             "removes while the other uses them, stale generated files (about 30 s; fetch the base first)")
     parser.add_argument("--no-recommendations", action="store_true",
                         help="Skip focused validation recommendations (faster)")
     parser.add_argument("--open-prs", action="store_true",
