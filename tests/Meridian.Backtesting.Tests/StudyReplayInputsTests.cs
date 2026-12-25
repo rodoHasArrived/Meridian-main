@@ -58,6 +58,20 @@ public sealed class StudyReplayInputsTests : IDisposable
     }
 
     [Fact]
+    public async Task ALaterRunOfAStudy_RecordsWhenTheStudyReadItsBars()
+    {
+        var inputs = new StudyReplayInputs(From, To);
+        async Task<DateTimeOffset> RecordedAsync() => (await Engine().RunAsync(
+            Request(From, To), new DipBuyer(3), progress: null, inputs, CancellationToken.None))
+            .EngineMetadata!.InputCoverage!.DataReceivedThroughUtc!.Value;
+
+        await RecordedAsync();
+        var afterTheRead = DateTimeOffset.UtcNow;
+
+        (await RecordedAsync()).Should().BeOnOrBefore(afterTheRead, "bars stored since then are not in the run");
+    }
+
+    [Fact]
     public async Task Batch_ReadsTheBarsOnce_AndTheNextBatchReadsRevisedBars()
     {
         var revised = false;
@@ -176,7 +190,7 @@ public sealed class StudyReplayInputsTests : IDisposable
 
         opened.Should().BeGreaterThanOrEqualTo(2);
         undisturbed.Should().Contain("\"Summary\":{");
-        disturbed.Should().Be(undisturbed);
+        WithoutReadTimes(disturbed).Should().Be(WithoutReadTimes(undisturbed));
     }
 
     [Fact]
@@ -188,12 +202,12 @@ public sealed class StudyReplayInputsTests : IDisposable
         var inputs = new StudyReplayInputs(From, To);
 
         var first = await SealAsync();
-        var original = await inputs.FindAsync(_root, Spy, From, To, first, CancellationToken.None);
+        var original = (await inputs.FindAsync(_root, Spy, From, To, first, CancellationToken.None)).Bars;
         WriteBars("SPY", offset: 1m);
-        var revised = await inputs.FindAsync(_root, Spy, From, To, await SealAsync(), CancellationToken.None);
+        var revised = (await inputs.FindAsync(_root, Spy, From, To, await SealAsync(), CancellationToken.None)).Bars;
 
         original!.Read(From, To).Should().NotEqual(revised!.Read(From, To));
-        (await inputs.FindAsync(_root, Spy, From, To, first, CancellationToken.None)).Should().BeSameAs(original);
+        (await inputs.FindAsync(_root, Spy, From, To, first, CancellationToken.None)).Bars.Should().BeSameAs(original);
     }
 
     [Fact]
@@ -230,8 +244,8 @@ public sealed class StudyReplayInputsTests : IDisposable
         var inputs = new StudyReplayInputs(From.AddMonths(1), To);
         var root = Path.Combine(_root, "SPY");
 
-        (await inputs.FindAsync(root, Spy, From, To, null, CancellationToken.None)).Should().BeNull();
-        (await inputs.FindAsync(root, Spy, From.AddMonths(1), To, null, CancellationToken.None)).Should().NotBeNull();
+        (await inputs.FindAsync(root, Spy, From, To, null, CancellationToken.None)).Bars.Should().BeNull();
+        (await inputs.FindAsync(root, Spy, From.AddMonths(1), To, null, CancellationToken.None)).Bars.Should().NotBeNull();
     }
 
     [Fact]
@@ -250,7 +264,7 @@ public sealed class StudyReplayInputsTests : IDisposable
         var stopped = () => inputs.FindAsync(root, Spy, From, To, null, cancelled.Token).AsTask();
         await stopped.Should().ThrowAsync<OperationCanceledException>();
 
-        (await read()).Should().NotBeNull();
+        (await read()).Bars.Should().NotBeNull();
     }
 
     [Fact]
@@ -304,13 +318,17 @@ public sealed class StudyReplayInputsTests : IDisposable
     }
 
     /// <summary>Everything a run reports that does not depend on when it ran or on random identifiers.</summary>
+    private static string WithoutReadTimes(string json) =>
+        System.Text.RegularExpressions.Regex.Replace(json, "\"DataReceivedThroughUtc\":\"[^\"]*\"", "\"DataReceivedThroughUtc\":null");
+
     private static string Describe(BacktestResult result) => JsonSerializer.Serialize(new
     {
         result.TotalEventsProcessed,
         Universe = result.Universe.Order(StringComparer.Ordinal),
         Fills = result.Fills.Select(fill => new { fill.Symbol, fill.FilledQuantity, fill.FillPrice, fill.Commission, fill.FilledAt }),
         Equity = result.Snapshots.Select(day => new { day.Date, day.Cash, day.TotalEquity, day.DailyReturn }),
-        Coverage = result.EngineMetadata?.InputCoverage,
+        // When a run read its data is not part of what it computed.
+        Coverage = result.EngineMetadata?.InputCoverage is { } coverage ? coverage with { DataReceivedThroughUtc = null } : null,
         Warnings = result.EngineMetadata?.CoverageWarnings,
         Disclosures = result.BiasDisclosure?.Items,
         Journals = result.Ledger.Journal.Select(entry => entry.Lines.Select(line => new { line.Account.Name, line.Debit, line.Credit })),

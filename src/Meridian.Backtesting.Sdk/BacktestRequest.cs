@@ -292,6 +292,18 @@ public sealed record BacktestRequest(
     public int? RandomSeed { get; init; }
 
     /// <summary>
+    /// When set, the run reads only stored data received at or before this instant, so an earlier run
+    /// can be repeated after bars were downloaded again: pass the
+    /// <see cref="BacktestInputCoverage.DataReceivedThroughUtc"/> it recorded. Each bar then uses the
+    /// version that was current at the cutoff. Data stored without a receipt time is still read,
+    /// because nothing says when it arrived; the run warns about it. The cutoff covers stored market
+    /// data only, not Security Master records. <c>null</c> (the default) reads everything stored.
+    /// Part of the realism fingerprint when set.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? DataReceivedThroughUtc { get; init; }
+
+    /// <summary>
     /// How strongly bar-midpoint fills scale <see cref="SlippageBasisPoints"/> with the bar's range:
     /// a market execution pays <c>stated x (1 + (high - low) / price x multiplier)</c>. The default,
     /// <see cref="BacktestDefaults.SlippageVolatilityMultiplier"/> (50), doubles the stated figure on
@@ -391,6 +403,7 @@ public sealed record BacktestRequest(
         CommissionScheduleVersion = CommissionScheduleVersion,
         WarmupFrom = WarmupFrom,
         RandomSeed = RandomSeed,
+        DataReceivedThroughUtc = DataReceivedThroughUtc?.ToUniversalTime(),
         SlippageVolatilityMultiplier = SerializedSlippageVolatilityMultiplier,
         DelistedSymbolsCanonical = DelistedSymbols is { Count: > 0 } delisted
             ? string.Join(",", delisted.Select(static symbol => symbol.Trim().ToUpperInvariant())
