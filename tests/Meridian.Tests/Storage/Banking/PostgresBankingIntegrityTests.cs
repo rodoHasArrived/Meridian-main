@@ -36,6 +36,27 @@ public sealed class PostgresBankingIntegrityTests : IAsyncLifetime
     }
 
     [BankingDatabaseFact]
+    public async Task TransferTerms_MatchSharedServiceContract_AndCannotChangeOnceRetained()
+    {
+        var (options, service) = await CreateServiceAsync("banking_terms", CancellationToken.None);
+        var store = new PostgresBankingStore(options);
+        await BankingServiceContractTests.AssertTransferTermsAsync(service);
+
+        var pending = await service.InitiatePaymentAsync(Guid.NewGuid(), new InitiatePaymentRequest(
+            10m, new DateOnly(2026, 2, 1), null, null, "USD",
+            Direction: PaymentDirection.Debit, ExternalBankAccountId: "account-1"));
+        await store.UpsertPendingPaymentAsync(pending);
+        foreach (var changed in new[] { pending with { Direction = PaymentDirection.Credit }, pending with { ExternalBankAccountId = "account-2" } })
+        {
+            var rewrite = () => store.UpsertPendingPaymentAsync(changed);
+            await rewrite.Should().ThrowAsync<InvalidOperationException>();
+        }
+
+        (await store.GetPendingPaymentAsync(pending.PendingPaymentId))!
+            .Should().BeEquivalentTo(pending, comparison => comparison.Excluding(payment => payment.InitiatedAt));
+    }
+
+    [BankingDatabaseFact]
     public async Task CompetingReviews_MatchSharedServiceContract()
     {
         var (_, service) = await CreateServiceAsync("banking_reviews", CancellationToken.None);

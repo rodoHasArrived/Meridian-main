@@ -652,6 +652,15 @@ public sealed class ProviderReadinessEndpointTests
         public Task RestoreItemAccessAsync(string itemId, DateTimeOffset? consentExpiresAt, CancellationToken ct = default)
             => throw new NotSupportedException();
 
+        public Task<PlaidTransferResult?> AppendTransferAsync(Guid pendingPaymentId, Func<IReadOnlyList<PlaidTransferResult>, PlaidTransferResult?> next, CancellationToken ct = default)
+            => throw new NotSupportedException();
+
+        public Task<bool> TryAppendTransferWebhookAsync(PlaidWebhookEventDto webhook, CancellationToken ct = default)
+            => throw new NotSupportedException();
+
+        public Task<DateTimeOffset?> GetLastTransferWebhookAtAsync(CancellationToken ct = default)
+            => Task.FromResult<DateTimeOffset?>(null);
+
         public Task<IAsyncDisposable> AcquireItemSyncLeaseAsync(string itemId, CancellationToken ct = default)
             => throw new NotSupportedException();
 

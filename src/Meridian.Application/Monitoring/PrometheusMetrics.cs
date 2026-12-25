@@ -480,6 +480,10 @@ public static partial class PrometheusMetrics
         "mdc_pipeline_consumer_failures_total", "Pipeline consumer loop iterations that failed and were retried",
         new CounterConfiguration { LabelNames = PipelineLabel });
 
+    private static readonly Counter PipelineEventsConsumed = Prometheus.Metrics.CreateCounter(
+        "mdc_pipeline_events_consumed_total", "Events the pipeline finished processing: handed to storage, or rejected",
+        new CounterConfiguration { LabelNames = PipelineLabel });
+
     /// <summary>The <c>pipeline</c> label value for the host's live market-data pipeline.</summary>
     public const string LivePipelineLabel = "live";
 
@@ -767,6 +771,8 @@ public static partial class PrometheusMetrics
         {
             PipelineConsumerFailures.WithLabels(pipeline).IncTo(
                 MirrorResettableTotal("consumer_failures:" + pipeline, statistics.ConsumerIterationFailures));
+            PipelineEventsConsumed.WithLabels(pipeline).IncTo(
+                MirrorResettableTotal("events_consumed:" + pipeline, statistics.ConsumedCount));
         }
     }
 
