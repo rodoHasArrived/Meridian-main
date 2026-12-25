@@ -127,7 +127,7 @@ public sealed class LedgerAccountActivityTests
         return database.JournalStore.AppendAsync(new LedgerJournalEntryWrite(
             new JournalEntry(id, at, "Synthetic movement",
                 [Line(account, amount), Line(new LedgerAccount("Capital", LedgerAccountType.Equity), -amount)],
-                new JournalEntryMetadata(EffectiveDate: effectiveDate, IdempotencyKey: $"activity:{id:N}")),
+                new JournalEntryMetadata(EffectiveDate: effectiveDate, IdempotencyKey: effectiveDate is null ? null : $"activity:{id:N}")),
             bookId, periodId, LedgerBookId: bookId));
     }
 }

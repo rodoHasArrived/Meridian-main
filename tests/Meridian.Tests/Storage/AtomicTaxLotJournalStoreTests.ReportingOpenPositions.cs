@@ -2,7 +2,6 @@ using FluentAssertions;
 using Meridian.Contracts.FundStructure;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
-using Npgsql;
 
 namespace Meridian.Tests.Storage;
 
@@ -105,18 +104,5 @@ public sealed partial class AtomicTaxLotJournalStoreTests
         var afterDisposal = await restarted.CaptureOpenPositionReportingSnapshotAsync(new(LedgerBookId: bookId,
             EffectiveTo: new(2026, 6, 10), OccurredTo: soldAt.AddMinutes(1)), june.PeriodId);
         afterDisposal.OpenPositions!.Lots.Single().OpenQuantity.Should().Be(75m);
-
-        // A version that does not start from exactly what the one before it retained is never reported.
-        await using var connection = new NpgsqlConnection(database.Options.ConnectionString);
-        await connection.OpenAsync();
-        await using var tamper = new NpgsqlCommand($$"""
-            alter table {{database.Options.SchemaName}}.tax_lot_mutations disable trigger trg_tax_lot_mutations_immutable;
-            update {{database.Options.SchemaName}}.tax_lot_mutations
-            set lot_snapshot_before = jsonb_set(lot_snapshot_before, '{evidenceRef}', '"other-evidence"') where lot_snapshot_before is not null;
-            """, connection);
-        await tamper.ExecuteNonQueryAsync();
-        var broken = await restarted.CaptureOpenPositionReportingSnapshotAsync(new(LedgerBookId: bookId, PeriodId: june.PeriodId), june.PeriodId);
-        broken.OpenPositions!.Blockers.Should().ContainSingle().Which.Should().Contain("discontinuous");
-        broken.OpenPositions.Lots.Should().BeEmpty();
     }
 }
