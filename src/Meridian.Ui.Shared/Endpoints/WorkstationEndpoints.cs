@@ -207,6 +207,7 @@ public static partial class WorkstationEndpoints
         MapLocalFirstWorkspaceEndpoints(group, jsonOptions);
         MapScopeOptionEndpoints(group, jsonOptions);
         MapOperatorSurfaceVisitEndpoints(group, jsonOptions);
+        MapOperatorBooksBriefEndpoint(group);
 
         group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationWorkflowPresets), async (HttpContext context) =>
         {

@@ -380,6 +380,66 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
             new("opening-day", "o5", "ACME", OrderSide.Buy, 1m, 3_000m, CashClose.AddDays(-2), Commission: 9m)
         ], closingEquity: 119_995m, openingSecurities: 0m);
 
+    /// <summary>
+    /// Why the "What changed in your books" section on Today gives no value change. Synthetic accounts sync on
+    /// each of five days, with the balance moving every time. With two syncs a day no pair of days can be explained. With one, the
+    /// newest day cannot be explained until a later sync has read its cash to midnight. If this test starts
+    /// to fail because more pairs are explained, the value part can be reconsidered.
+    /// </summary>
+    [Theory]
+    [InlineData(new[] { 20 }, 3, "The activity read has gaps.")]
+    [InlineData(new[] { 14, 20 }, 0, "Multiple valuations share a UTC date.")]
+    public async Task ValueBridge_BalancesSyncedOverFiveDays_CountsThePairsThatCanBeExplained(int[] syncHours, int explainedBeforeNewestDay, string whyWithheld)
+    {
+        var root = CreateTempRoot();
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            var ct = timeout.Token;
+            var time = new FixedTimeProvider(CashClose);
+            var portfolio = new MovingPortfolioAdapter(time);
+            var activity = new CashWindowAdapter();
+            var (service, services) = CreateService(root, portfolio, activity, includeSecurityLookup: true, timeProvider: time);
+            await using var provider = services;
+            var id = Guid.NewGuid();
+            await provider.GetRequiredService<IFundAccountService>().CreateAccountAsync(new CreateAccountRequest(id,
+                AccountTypeDto.Brokerage, "SYNTH-DAILY", "Synthetic daily", "USD", CashClose.AddDays(-30), "tests"), ct);
+            await service.LinkAccountAsync(id, new BrokerageAccountLinkRequestDto("alpaca", "SYNTH-DAILY"), ct);
+
+            var days = Enumerable.Range(27, 5).Select(day => new DateOnly(2026, 7, day)).ToArray();
+            foreach (var at in days.SelectMany(day => syncHours.Select(hour => new DateTimeOffset(day, new TimeOnly(hour, 0), TimeSpan.Zero))))
+            {
+                time.UtcNow = at;
+                portfolio.Equity += 100m;
+                activity.Window = new(CashEnd.AddDays(-30), at);
+                activity.RetrievedAt = at;
+                await service.RunSyncAsync(id, ct: ct);
+            }
+
+            var bridges = new List<BrokerageValueBridgeDto>();
+            foreach (var (opening, closing) in days.Zip(days.Skip(1)))
+                bridges.Add(await service.GetValueBridgeAsync(id, opening, closing, ct));
+
+            AssertBridgeWithheld(bridges[^1]);
+            bridges.Where(bridge => !bridge.IsAvailable).Should().OnlyContain(bridge => bridge.Reasons.Any(reason => reason.StartsWith(whyWithheld)));
+            bridges.SkipLast(1).Count(bridge => bridge.IsAvailable).Should().Be(explainedBeforeNewestDay,
+                string.Join(" | ", bridges.Select(bridge => string.Join(" ", bridge.Reasons))));
+        }
+        finally
+        {
+            DeleteTempRoot(root);
+        }
+    }
+
+    private sealed class MovingPortfolioAdapter(TimeProvider time) : IBrokeragePortfolioSync
+    {
+        public string ProviderId => "alpaca";
+        public decimal Equity { get; set; } = 125_000m;
+
+        public Task<BrokeragePortfolioSnapshotDto> GetPortfolioSnapshotAsync(string externalAccountId, CancellationToken ct = default)
+            => new FixedPortfolioAdapter(ProviderId, time.GetUtcNow(), equity: Equity).GetPortfolioSnapshotAsync(externalAccountId, ct);
+    }
+
     /// <summary>The same retained evidence, read as if the sync had recorded its balance at this time.</summary>
     private static BrokeragePortfolioSyncService WithBalanceTakenAt(CashWindowAdapter activity, DateTimeOffset takenAt)
     {

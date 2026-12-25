@@ -28,6 +28,7 @@ import { triageSearchText, useOperatorTriageInbox, type OperatorTriageInboxState
 import { ATTENTION_COUNT_RULE, countAttention, needsAttention } from "@/lib/attention-items";
 import { useQueueKeyboard } from "@/lib/use-queue-keyboard";
 import { SeverityBadge } from "@/components/operations";
+import { TodayBooksBrief } from "@/components/meridian/today-books-brief";
 import { TodayBreakFacts, TodayGroupHeading, TodayPaymentAmount, TodaySetupList } from "@/components/meridian/today-queue-parts";
 import { ATTENTION_GROUP_LABELS } from "@/lib/attention-groups";
 import { AMOUNT_NOT_KNOWN } from "@/lib/reconciliation-break-headline";
@@ -404,6 +405,7 @@ function DailyControlTowerQueue({
             ]} />
         </div>
         {sinceLastVisitLine ? <p className="text-xs text-muted-foreground" data-testid="today-since-last-visit">{sinceLastVisitLine}</p> : null}
+        {sinceLastVisit.status === "ready" && visitBaseline ? <TodayBooksBrief key={visitBaseline} since={visitBaseline} fundAccountId={fundAccountId} /> : null}
         {/* Command outcome and unconfirmed-command recovery stay visible under every Source filter. */}
         <OperatorTriageNotices triage={triage} showPersistence={false} />
 

@@ -222,6 +222,27 @@ describe("DailyControlTowerScreen new since you last looked", () => {
     // The workspace signal observed at 20:00 is new as well; one observed earlier is not marked.
     expect(document.querySelectorAll("[data-since-last-visit='new']").length).toBe(2);
   });
+
+  it("offers what changed in the books only when there is an earlier visit, and never counts it", async () => {
+    vi.mocked(getOperatorTriageInbox).mockResolvedValue(inboxResponse);
+    const first = vi.fn(async () => ({ surface: "today-queue", visitedAt: "2026-05-14T21:30:00Z", previousVisitAt: null }));
+    const view = renderScreen({ visitServices: { record: first, read: first } });
+    expect(await screen.findByTestId("today-since-last-visit")).toHaveTextContent(/first recorded visit/);
+    expect(screen.queryByTestId("today-books-brief")).toBeNull();
+    await screen.findByRole("row", { name: "Cash break triage" });
+    const count = screen.getByTestId("today-attention-count").textContent;
+    view.unmount();
+
+    resetSinceLastVisitCache();
+    window.sessionStorage.clear();
+    const later = vi.fn(async () => ({ surface: "today-queue", visitedAt: "2026-05-14T21:30:00Z", previousVisitAt: "2026-05-14T19:00:00Z" }));
+    renderScreen({ visitServices: { record: later, read: later } });
+    const brief = await screen.findByTestId("today-books-brief");
+    expect(brief).toHaveTextContent("What changed in your books since May 14, 2026, 19:00 UTC");
+    expect(brief).not.toHaveAttribute("open");
+    await screen.findByRole("row", { name: "Cash break triage" });
+    expect(screen.getByTestId("today-attention-count")).toHaveTextContent(count!);
+  });
 });
 
 describe("DailyControlTowerScreen", () => {
