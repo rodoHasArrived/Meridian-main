@@ -62,6 +62,7 @@ and check the same release commit against [Implementation and Readiness](../prod
 | Fund fees and expenses | [Fund Fees and Expenses](./fund-fees.md) | scheduling management fees, performance fees and expenses, changing terms and following each run to its journal |
 | Fixed assets | [Fixed Assets and Depreciation](./fixed-assets.md) | registering assets, scheduling month-end depreciation and following each run to its journal |
 | Journal file import | [Journal File Import](./journal-file-import.md) | importing GL journal files and Meridian `general-ledger.v1` exports as governed workbench drafts |
+| Close and GL integrity engines | [Close and GL Integrity Engines](./close-and-gl-integrity-engines.md) | journal-level GL variance explanation, flux review, incremental GL change detection, statement classification rules, and accrual reversal and true-up |
 | Whether an investor subscription or redemption has posted | [Capital posting workpaper](capital-posting-workpaper.md) | pending activity, posted investor equity and unresolved evidence by currency |
 | Who owns a share class, at what price, and what each investor earned | [Investor unit register](investor-unit-register.md) | approved dealings, distributions, corrections, retained statements and the ledger comparison |
 | Why a posted balance changed | [Posted Balance Explanations](posted-balance-explanations.md) | exact current/prior drivers, unresolved amounts, journal proof and scoped export |
