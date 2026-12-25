@@ -15,12 +15,19 @@ internal sealed record IntentNettingMember(string OrderId, string RunId, Guid Fu
     Func<string?>? RecheckControls = null);
 
 /// <summary>The OMS operations the netting window routes through.</summary>
+/// <param name="CheckConnection">
+/// The operator's order-connection check a direct dispatch runs last before its gateway call; null
+/// when the connection still allows new orders. Its <see cref="OrderConnectionRefusal.Reason"/> is
+/// the exact text a direct dispatch refuses with. Consulted once per window, after every other
+/// check, so a connection turned off while the orders were held stops all of them unsent.
+/// </param>
 internal sealed record IntentNettingRoute(
     Func<bool> IsRestricted,
     Func<OrderRequest, CancellationToken, Task<string?>> CheckCombined,
     Func<OrderRequest, CancellationToken, Task<string?>> CheckDispatch,
     Func<OrderRequest, Task<ExecutionReport>> Submit,
-    Func<string, Task<ExecutionReport>> CancelByClientOrderId);
+    Func<string, Task<ExecutionReport>> CancelByClientOrderId,
+    Func<OrderConnectionRefusal?>? CheckConnection = null);
 
 /// <summary>
 /// Holds admitted same-side strategy market orders on one fund account for a short window and
@@ -32,7 +39,8 @@ internal sealed record IntentNettingRoute(
 /// asked: the combined order is checked again as one order (structure, sizing, the brokerage
 /// notional limit and an observation-only pass of the risk rules) and, if refused, its orders are
 /// routed one by one. The operator controls are consulted again for every order when its window
-/// closes. Opposite sides are never crossed, limit orders never enter, orders never span accounts,
+/// closes, and the operator's order-connection setting is consulted last, as on a direct dispatch,
+/// before any gateway call. Opposite sides are never crossed, limit orders never enter, orders never span accounts,
 /// nothing is held while the account is under the kill switch, and a cancel-all sweep refuses every
 /// held order unsent instead of routing it.
 /// </para>
@@ -449,6 +457,21 @@ internal sealed class IntentNettingCoordinator
             }
         }
 
+        // Last, as on a direct dispatch: a connection the operator turned off at any earlier point,
+        // including while the orders were held, stops every order still routable here, unsent.
+        var connectionRefused = new HashSet<HeldOrder>(ReferenceEqualityComparer.Instance);
+        if (CheckConnectionGuarded() is { } connection)
+        {
+            foreach (var held in retained.Where(held => !refusedAtDispatch.Any(refused => ReferenceEquals(refused.Held, held))))
+            {
+                refusedAtDispatch.Add((held, connection.ReasonCode, connection.Reason));
+                connectionRefused.Add(held);
+            }
+
+            dispositions.Clear();
+            routeCombined = false;
+        }
+
         dispositions.AddRange(refusedAtDispatch.Select(refused => Disposition(window.Id, refused.Held.Member,
             IntentNettingDispositionKinds.Refused, 0m, refused.Code, refused.Reason, now)));
 
@@ -456,7 +479,16 @@ internal sealed class IntentNettingCoordinator
         await _journal.RecordResolvedAsync(window.Id, dispositions, now).ConfigureAwait(false);
 
         foreach (var (held, code, reason) in refusedAtDispatch)
-            held.Dispatch.TrySetException(NotSent(code, reason));
+        {
+            // A connection refusal carries the direct dispatch's own message, so the order's
+            // refusal reads the same whether or not it waited in a window.
+            held.Dispatch.TrySetException(connectionRefused.Contains(held)
+                ? new BrokerageRequestNotSentException(reason)
+                : NotSent(code, reason));
+        }
+
+        if (connectionRefused.Count > 0)
+            return;
 
         if (routeCombined)
         {
@@ -493,6 +525,20 @@ internal sealed class IntentNettingCoordinator
             _logger.LogError(ex, "Operator controls could not be consulted again for held order {OrderId}",
                 LogSanitizer.Sanitize(held.Member.OrderId));
             return "The operator controls could not be consulted again when the netting window closed.";
+        }
+    }
+
+    private OrderConnectionRefusal? CheckConnectionGuarded()
+    {
+        try
+        {
+            return _route.CheckConnection?.Invoke();
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _logger.LogError(ex, "The order connection could not be consulted when the netting window closed");
+            return new OrderConnectionRefusal(IntentNettingReasonCodes.ConnectionUnavailable,
+                "The broker connection setting could not be read when the netting window closed; the order was not sent.");
         }
     }
 

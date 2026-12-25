@@ -215,13 +215,6 @@ public sealed record ProviderDiscrepancy(
     [JsonIgnore]
     internal ComparisonInputs? Inputs { get; init; }
 
-    /// <summary>
-    /// Symbol the compared observations belong to, as tracked by the comparison. Not serialized, so
-    /// existing discrepancy payloads keep their shape; durable retention reads it.
-    /// </summary>
-    [JsonIgnore]
-    public string? Symbol { get; init; }
-
     /// <summary><c>Trade</c> or <c>Quote</c>: the tracked observation stream. Not serialized.</summary>
     [JsonIgnore]
     public string? EventType { get; init; }

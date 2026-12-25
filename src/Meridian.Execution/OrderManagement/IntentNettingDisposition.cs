@@ -34,6 +34,15 @@ public static class IntentNettingReasonCodes
     /// <summary>The operator controls, consulted again when the window closed, refused the order; it was not sent.</summary>
     public const string ControlsClosed = "NETTING_OPERATOR_CONTROLS_REFUSED";
 
+    /// <summary>
+    /// The order-connection check, consulted last when the window closed, refused without a code of
+    /// its own; the order was not sent.
+    /// </summary>
+    public const string ConnectionClosed = "NETTING_ORDER_CONNECTION_REFUSED";
+
+    /// <summary>The order-connection setting could not be consulted when the window closed; the order was not sent.</summary>
+    public const string ConnectionUnavailable = "NETTING_ORDER_CONNECTION_UNAVAILABLE";
+
     /// <summary>A cancel-all or kill-switch sweep ran while the order was held; it was not sent.</summary>
     public const string SweepRefused = "NETTING_REFUSED_BY_SWEEP";
 

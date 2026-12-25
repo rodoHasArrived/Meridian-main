@@ -79,7 +79,8 @@ public sealed partial class OrderManagementSystem
                         (await _admissionPolicy.EvaluateDispatchMarketChecksAsync(request, token).ConfigureAwait(false))?.Reason,
                     Submit: request => _gateway.SubmitOrderAsync(request, CancellationToken.None),
                     CancelByClientOrderId: orderId => _gateway.CancelByIdentifierAsync(
-                        new OrderCancellationIdentifier(orderId, OrderCancellationIdentifierKind.ClientOrderId), CancellationToken.None)),
+                        new OrderCancellationIdentifier(orderId, OrderCancellationIdentifierKind.ClientOrderId), CancellationToken.None),
+                    CheckConnection: CheckNettingOrderConnection),
                 _intentNettingClock, _logger);
             try
             {
@@ -127,6 +128,16 @@ public sealed partial class OrderManagementSystem
         return new IntentNettingMember(state.OrderId, root.RunId!, account, safeRequest with { ClientOrderId = state.OrderId },
             RecheckControls: _operatorControls is null ? null : () => RecheckNettingControls(prepared));
     }
+
+    /// <summary>
+    /// The order-connection check a direct dispatch runs last, taken when a held order's window
+    /// closes; the refusal keeps the direct dispatch's exact reason text.
+    /// </summary>
+    private OrderConnectionRefusal? CheckNettingOrderConnection() =>
+        _admissionPolicy.EvaluateOrderConnection() is { } refusal
+            ? new OrderConnectionRefusal(refusal.ReasonCode ?? IntentNettingReasonCodes.ConnectionClosed,
+                refusal.Reason ?? OrderConnectionRefusedReason)
+            : null;
 
     /// <summary>
     /// The dispatch-time operator-control decision, taken again when a held order's window closes.

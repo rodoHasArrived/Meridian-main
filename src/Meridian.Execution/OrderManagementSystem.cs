@@ -705,7 +705,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                 }
                 // Last, so a connection turned off at any earlier point still stops this order.
                 if (_admissionPolicy.EvaluateOrderConnection() is { } connectionRefusal)
-                    throw new BrokerageRequestNotSentException(connectionRefusal.Reason ?? "The broker connection does not allow new orders.");
+                    throw new BrokerageRequestNotSentException(connectionRefusal.Reason ?? OrderConnectionRefusedReason);
                 // An eligible strategy order may wait here, inside its authority lease, for the
                 // account netting window; it returns once its gateway call (combined or its own)
                 // has started. A refusal while held proves nothing was sent.
@@ -1012,6 +1012,9 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
     /// to count this entry when it falls back to reconstructing usage from audit history.
     /// </summary>
     public const string AmbiguousSubmissionReason = "AmbiguousSubmission";
+
+    /// <summary>Refusal text when the order-connection check refuses without a reason of its own.</summary>
+    private const string OrderConnectionRefusedReason = "The broker connection does not allow new orders.";
 
     /// <inheritdoc />
     public IReadOnlyList<OrderState> GetOpenOrders()
