@@ -238,13 +238,21 @@ internal sealed class FakeSecurityMaster : ISecurityMasterQueryService, ISecurit
     /// <summary>Records a corporate action for a security.</summary>
     public FakeSecurityMaster WithAction(
         Guid id, string type, DateOnly exDate, decimal? cashPerShare = null, decimal? splitRatio = null,
-        string? state = CorporateActionLifecycleStates.Confirmed, string currency = "USD")
+        string? state = CorporateActionLifecycleStates.Confirmed, string? currency = "USD")
     {
         if (!_actions.TryGetValue(id, out var list))
             _actions[id] = list = [];
         list.Add(new CorporateActionDto(
             Guid.NewGuid(), id, type, exDate, exDate, cashPerShare, currency, splitRatio, null, null, null, null, null, null,
             LifecycleState: state));
+        return this;
+    }
+
+    /// <summary>Corrects the date of the security's last recorded action, or cancels it, by a superseding row.</summary>
+    public FakeSecurityMaster ReviseLastAction(Guid id, DateOnly exDate, string state = CorporateActionLifecycleStates.Confirmed)
+    {
+        var last = _actions[id][^1];
+        _actions[id].Add(last with { CorpActId = Guid.NewGuid(), ExDate = exDate, LifecycleState = state, SupersedesCorpActId = last.CorpActId });
         return this;
     }
 
@@ -259,9 +267,16 @@ internal sealed class FakeSecurityMaster : ISecurityMasterQueryService, ISecurit
             return null;
         if (ReportsOwners && asOfUtc is { } at)
         {
-            // As the store does: who held it then, else the only security that ever did.
+            // As PostgresSecurityMasterStore does: any window open on the day answers first. Deactivation leaves a
+            // window open, so this can name a security that had ended; retired and merged ones only come last.
             var windows = Windows(ticker);
-            var claims = SecurityIdentityClaims.InWindow(windows, at, at) is { Count: > 0 } dated ? dated : SecurityIdentityClaims.AtAnyTime(windows);
+            var open = windows.Where(window => (window.ValidFrom is null || window.ValidFrom <= at) && (window.ValidTo is null || window.ValidTo > at))
+                .OrderBy(window => window.SecurityEndedAt <= at).ThenBy(static window => window.MergedInto is not null)
+                .ThenByDescending(static window => window.ValidFrom ?? DateTimeOffset.MinValue).FirstOrDefault();
+            if (open is not null)
+                return open.SecurityId;
+            // Else the only security that ever carried it, or the only active one of several.
+            var claims = SecurityIdentityClaims.AtAnyTime(windows);
             return claims is [var only] ? only.SecurityId : claims.Where(static claim => claim.IsActive).ToArray() is [var active] ? active.SecurityId : null;
         }
 

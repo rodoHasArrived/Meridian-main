@@ -169,15 +169,21 @@ public static class SecurityReplayTerms
             return await RecordedLaterAsync(owner.SecurityId, null).ConfigureAwait(false);
         }
 
-        if (found is not null)
-            return owners.Count == 0 ? Refused(found.SecurityId, UnclaimedReason(symbol, found.SecurityId)) : new() { Security = found };
-
-        if (owners.Count == 0 && await FindAssumedOwnerAsync(identities, symbol, through, ct).ConfigureAwait(false) is { } assumed)
-            return await RecordedLaterAsync(assumed.Owner.SecurityId, assumed.RecordedFrom).ConfigureAwait(false);
+        if (found is not null && owners.Count > 0)
+            return new() { Security = found };
 
         var claimants = owners.Count > 0
             ? owners
             : SecurityIdentityClaims.AtAnyTime(await identities.FindClaimWindowsAsync(SecurityIdentifierKind.Ticker, symbol, ct).ConfigureAwait(false) ?? []);
+        // Between two holders the day's lookup still names one of them, usually the retired one. The recorded
+        // dates say that nobody held the ticker, so that answer is not used. A sole claimant found outside its
+        // own dates is a contradiction in the record instead.
+        if (found is not null && claimants.Count < 2)
+            return Refused(found.SecurityId, UnclaimedReason(symbol, found.SecurityId));
+
+        if (owners.Count == 0 && await FindAssumedOwnerAsync(identities, symbol, through, ct).ConfigureAwait(false) is { } assumed)
+            return await RecordedLaterAsync(assumed.Owner.SecurityId, assumed.RecordedFrom).ConfigureAwait(false);
+
         return claimants.Count == 0 ? new() : await UnknownOwnerAsync(claimants).ConfigureAwait(false);
 
         async Task<ReplaySecurityResolution> RecordedLaterAsync(Guid securityId, DateTimeOffset? tickerRecordedFrom)
