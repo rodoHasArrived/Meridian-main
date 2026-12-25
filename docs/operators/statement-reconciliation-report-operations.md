@@ -219,7 +219,7 @@ no dated rate, or no known base currency, it raises `TOLERANCE_AGGREGATE_NOT_COM
 (weekends excluded), so a Friday settlement booked on Monday is one day apart. This applies to every
 profile, existing ones included, without a new version or an approval: an existing profile with a
 one-day settlement window now matches a Friday settlement booked on Monday, which it used to break.
-Statement runs use the
+A bank run checks connected bank-feed payments over the same window. Statement runs use the
 weekends-only calendar, not the holiday file, so a later holiday edit cannot change how a retained run
 replays. Runs recorded before this change (matcher revision v6 and earlier) keep calendar-day windows
 when they are verified or replayed.
@@ -265,7 +265,7 @@ flowchart LR
 | [Recover](#recover-a-retained-bank-statement) | **Load bank statement history**; `GET /api/workstation/data/uploads/bank-statements/{accountId}/publications` and its `/{runId}/retry` route | A retry against the retained plan, file bytes and mapping, after rechecking account ownership and binding | A newer mapping or a fresh provider read |
 | [Compare](#reconcile-bank-activity-to-the-ledger) | **Accounting → Reconciliation** statement run | Matches to posted activity in the exact account, currency, book and period, and the breaks that remain | Missing ledger entries. The bank feed never adds cash to a journal |
 | [Classify](#review-a-proposed-bank-category) | Case detail, **Bank activity at reconciliation** | A suggested category, its rule and an explanation | A booking, approval or resolution |
-| [Suggest a journal](#review-a-missing-bank-fee-or-interest-entry) | Case detail, **Suggested bank journal** | A balanced two-line proposal for a verified, uniquely identified fee or interest movement. **Save linked draft** records it as a draft journal linked to the case | A posting or a cleared case. Submission, approval and posting stay in the journal workflow |
+| [Suggest a journal](#review-a-missing-bank-fee-or-interest-entry) | Case detail, **Suggested bank journal** | A balanced two-line proposal for a verified, uniquely identified fee, interest or [transfer](#record-a-transfer-between-two-of-the-funds-accounts) movement. **Save linked draft** records it as a draft journal linked to the case | A posting or a cleared case. Submission, approval and posting stay in the journal workflow |
 | [Resume](#resume-a-bank-comparison-after-a-correction) | **Resume statement report** | A new comparison against the same receipt when evidence changed, or reuse of the existing run | Closure of casework from earlier comparisons |
 
 Bank statement import, history and retry require `AdminMaintenance` or `ManageDirectLending`.
@@ -443,8 +443,44 @@ submission. If the bank terms are wrong, reject the draft.
 Submit, approve and post the draft in **Journal Entries**. The case stays open
 and cannot be resolved until the journal is posted or rejected. After posting,
 resume the statement report. The new comparison can match the entry by its bank
-transaction ID. Transfers, dividends, deposits and payments still need manual
+transaction ID. Dividends, deposits and payments still need manual
 review. The Windows workstation shows the proposal but cannot save it.
+
+### Record a transfer between two of the fund's accounts
+
+A transfer that is missing from the ledger opens a case on each account: cash
+out of one and into the other. One journal corrects both. Open either case to
+see a **Suggested bank journal** that names the other account and its bank
+transaction ID.
+
+The proposal appears only when both sides are certain:
+
+- Each account's statement has been reconciled, and its bank feed confirms the
+  movement by transaction ID.
+- Both banks describe the movement as a transfer.
+- The amounts are equal and opposite, in the book currency, and booked on the
+  same day.
+- Exactly one open movement in the fund's other accounts fits.
+- Both accounts belong to the same legal entity, ledger book and period.
+
+Otherwise the case states what is missing. If the other account has no open case,
+reconcile its statement, or check whether the ledger already holds that side on its
+own. If the banks booked the transfer on different days,
+cash was in transit between them, so record each side on its own date. If the
+accounts belong to different legal entities, record an intercompany transfer.
+
+Check both accounts against their statements, enter an **Adjustment rationale**
+and select **Save linked draft**. The draft debits cash on the receiving account
+and credits cash on the sending account. When the chart has one shared cash
+account, both lines use it, and each line carries its own bank account. Both cases
+link to the draft, whichever one it was saved from. Saving from the other case
+returns the same draft. If a save stops after linking one case, open the unlinked
+case and save again.
+
+The checks described above for a posted or repeated bank transaction apply to
+both sides. A transfer draft keeps exactly two lines. Record a wire fee from its
+own case. Neither case can be resolved until the journal is posted or rejected.
+After posting, resume both statement reports.
 
 ### Resume a bank comparison after a correction
 
@@ -538,6 +574,8 @@ account in the fund, book and period**. An undeclared selected account blocks cl
 3. POST `snapshotId` and `exceptionId` as JSON to `/backfill` for a scheduled activity gap.
    This requires ledger management and reconciliation mutation authority. The server reauthorizes
    the bound schedule and requests its exact ledger period. Exact retries reuse the import.
+   A refused backfill returns HTTP 409 with the reason in plain words: the period is closed, the account
+   or period could not be authorized, the provider returned nothing usable, or the import did not finish.
    Changed documents with overlapping or ambiguous provider event IDs are refused as a whole.
    Resolve those against the original run. For file sources, use governed statement intake.
 4. Refresh the snapshot. To accept a remaining exception, a ledger manager posts the current

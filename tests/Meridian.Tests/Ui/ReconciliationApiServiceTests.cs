@@ -438,6 +438,23 @@ public sealed class ReconciliationApiServiceTests
         measure!.Rate.Should().Be(1m);
     }
 
+    [Fact]
+    public async Task MeasureAutoMatchAsync_CountsARunWithoutRetainedMatchEvidenceAsUnavailable()
+    {
+        var accountId = Guid.NewGuid();
+        var fundId = Guid.NewGuid();
+        var service = new ReconciliationApiService(
+            new StubStatementRunWorkflowService(Imports: [StatementImport("run-legacy", accountId)], AutoMatchedPerRun: null),
+            await CreateAccountsAsync((accountId, fundId, "ALPHA")),
+            new StaticFundProfileTenancyRegistry(
+                new FundProfileOwnership(fundId.ToString("D"), AlphaScope.TenantId, AlphaScope.CompanyId)));
+
+        var measure = await service.MeasureAutoMatchAsync(AlphaScope);
+
+        measure.Should().Be(new ReconciliationAutoMatchMeasureDto(0, 0, 0) { UnavailableRunCount = 1 });
+        measure!.Rate.Should().BeNull("the only run cannot say how many rows matched");
+    }
+
     private static async Task<InMemoryFundAccountService> CreateAccountsAsync(
         params (Guid AccountId, Guid FundId, string AccountCode)[] definitions)
     {

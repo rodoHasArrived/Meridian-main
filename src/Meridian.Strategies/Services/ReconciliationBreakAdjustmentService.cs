@@ -17,7 +17,7 @@ public sealed class ReconciliationBreakAdjustmentConflictException(string messag
 /// journal. It prepares a draft only; submission, approval and posting stay with the manual
 /// journal workbench, and resolving the break stays with casework.
 /// </summary>
-public sealed class ReconciliationBreakAdjustmentService
+public sealed partial class ReconciliationBreakAdjustmentService
 {
     /// <summary>Evidence-link scheme a break carries for each adjusting journal prepared from it.</summary>
     public const string JournalLinkScheme = "manual-journal://";
@@ -127,7 +127,9 @@ public sealed class ReconciliationBreakAdjustmentService
             throw new ArgumentException("Accounting period and currency are required.", nameof(request));
         if (string.IsNullOrWhiteSpace(request.DebitAccountPath) || string.IsNullOrWhiteSpace(request.CreditAccountPath))
             throw new ArgumentException("Debit and credit account paths are required.", nameof(request));
-        if (string.Equals(request.DebitAccountPath.Trim(), request.CreditAccountPath.Trim(), StringComparison.OrdinalIgnoreCase))
+        // Two bank accounts can share one chart account, so only a reviewed bank proposal may name it twice.
+        if (string.IsNullOrWhiteSpace(request.ProposalFingerprint) &&
+            string.Equals(request.DebitAccountPath.Trim(), request.CreditAccountPath.Trim(), StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("Debit and credit accounts must differ.", nameof(request));
 
         var item = await _breaks.GetByIdAsync(scope, request.BreakId, ct).ConfigureAwait(false)
@@ -138,6 +140,9 @@ public sealed class ReconciliationBreakAdjustmentService
         if (string.IsNullOrWhiteSpace(item.FundProfileId) || item.LedgerBookId is not { } ledgerBookId)
             throw new ReconciliationBreakAdjustmentConflictException(
                 $"Break '{item.BreakId}' does not retain a fund profile and ledger book, so no journal can be bound to it.");
+
+        if (!string.IsNullOrWhiteSpace(request.ProposalFingerprint) && IsBankTransfer(item))
+            return await PrepareTransferAsync(scope, item, request, actor, actionOrigin, ct).ConfigureAwait(false);
 
         // A missing bank movement has no residual, so its amount comes only from the re-derived proposal.
         var isBankProposal = !string.IsNullOrWhiteSpace(request.ProposalFingerprint);
@@ -175,7 +180,7 @@ public sealed class ReconciliationBreakAdjustmentService
             var memo = $"Adjustment for reconciliation break {item.BreakId}: {request.Reason.Trim()}";
             if (isBankProposal)
             {
-                (movement, amount) = await ConfirmBankProposalAsync(item, request, currency, ct).ConfigureAwait(false);
+                (movement, amount, _) = await ConfirmBankProposalAsync(item, request, currency, ct).ConfigureAwait(false);
                 var bookDrafts = await _drafts.ListAsync(fundProfileId, ledgerBookId, ct, tenantId, companyId).ConfigureAwait(false);
                 if (movement.FindDuplicate(bookDrafts, draftId) is { } recorded)
                     throw new ReconciliationBreakAdjustmentConflictException(
@@ -247,20 +252,29 @@ public sealed class ReconciliationBreakAdjustmentService
             draft = await _saveDraft(save, ct).ConfigureAwait(false);
         }
 
+        item = await LinkJournalAsync(scope, item, draft, request.Reason, actor, actionOrigin, ct).ConfigureAwait(false);
+        return new ReconciliationBreakAdjustmentResult(draft, item, alreadyExisted);
+    }
+
+    private async Task<ReconciliationBreakQueueItem> LinkJournalAsync(ReconciliationBreakQueueScope scope, ReconciliationBreakQueueItem item,
+        ManualJournalEntryDraftDto draft, string reason, string actor, OperationsActionOriginDto actionOrigin, CancellationToken ct)
+    {
         // Link second: a failure here leaves a draft that names its break, and a repeat call
         // completes the link without creating another journal.
-        var journalLink = BuildJournalLink(fundProfileId, draft.JournalEntryId);
+        var journalLink = BuildJournalLink(item.FundProfileId!, draft.JournalEntryId);
         if (!(item.EvidenceLinks ?? []).Contains(journalLink, StringComparer.OrdinalIgnoreCase))
         {
+            // Both cases of a transfer link to one journal, and each link is its own command.
+            var side = draft.BankMovement?.Counterpart?.ReconciliationBreakId == item.BreakId ? ":receiving" : "";
             var command = new ReconciliationCaseworkCommand(
                 item.BreakId,
                 ReconciliationCaseworkAction.LinkEvidence,
                 actor,
-                CommandId: "break-adjustment-link:" + draft.JournalEntryId.ToString("N"),
-                CorrelationId: idempotencyKey,
+                CommandId: "break-adjustment-link:" + draft.JournalEntryId.ToString("N") + side,
+                CorrelationId: "recon-break-adjustment|" + item.BreakId,
                 Source: CommandSource,
                 ExpectedVersion: item.Version,
-                Reason: request.Reason.Trim(),
+                Reason: reason.Trim(),
                 Note: $"Adjusting journal {draft.JournalEntryId:D} prepared for this break.",
                 EvidenceLinks: [journalLink],
                 ActionOrigin: actionOrigin);
@@ -272,12 +286,12 @@ public sealed class ReconciliationBreakAdjustmentService
             item = transition.Item;
         }
 
-        return new ReconciliationBreakAdjustmentResult(draft, item, alreadyExisted);
+        return item;
     }
 
     // The operator approved specific terms. Re-derive them now and refuse anything else: the browser
     // confirms a proposal, it never supplies the amount, dates or cash side.
-    private async Task<(BankMovementJournalSource Movement, decimal Amount)> ConfirmBankProposalAsync(
+    private async Task<(BankMovementJournalSource Movement, decimal Amount, BankTransferCounterpart? Counterpart)> ConfirmBankProposalAsync(
         ReconciliationBreakQueueItem item, PrepareReconciliationBreakAdjustmentRequest request, string currency, CancellationToken ct)
     {
         if (_reviewBank is null)
@@ -297,15 +311,21 @@ public sealed class ReconciliationBreakAdjustmentService
             cash != proposal.CashAccountPath || !proposal.OffsetAccountPaths.Contains(offset, StringComparer.Ordinal) ||
             request.AccountingDate != proposal.AccountingDate || currency != proposal.Currency ||
             !string.Equals(request.PeriodId.Trim(), item.AccountingPeriodId, StringComparison.OrdinalIgnoreCase) ||
-            item.StatementEvidence?.Match is not { SourceAllocations: [var source], BankActivity: { } bank } ||
+            item.StatementEvidence?.Match is not { SourceAllocations: [var source], BankActivity: not null } ||
             string.IsNullOrWhiteSpace(source.ExternalTransactionId) || string.IsNullOrWhiteSpace(source.TransactionType))
             throw new ReconciliationBreakAdjustmentConflictException(
                 "The journal must use the proposed bank terms and one of its eligible offset accounts.");
 
-        return (new BankMovementJournalSource(proposal.Fingerprint, proposal.StatementLineId, proposal.BankLineId, bank.AccountId,
-            source.ExternalTransactionId, source.TransactionType, proposal.AccountingDate, source.SettlementDate ?? proposal.AccountingDate,
-            (debitsCash ? amount : -amount).ToString(CultureInfo.InvariantCulture), proposal.Currency, proposal.CashAccountPath)
-        { ExternalAccountId = string.IsNullOrWhiteSpace(externalAccountId) ? null : externalAccountId.Trim() }, amount);
+        return (BuildMovement(item, proposal, externalAccountId), amount, proposal.Counterpart);
+    }
+
+    private static BankMovementJournalSource BuildMovement(ReconciliationBreakQueueItem item, BankJournalProposal proposal, string? externalAccountId)
+    {
+        var (source, bank) = (item.StatementEvidence!.Match.SourceAllocations[0], item.StatementEvidence.Match.BankActivity!);
+        return new BankMovementJournalSource(proposal.Fingerprint, proposal.StatementLineId, proposal.BankLineId, bank.AccountId,
+            source.ExternalTransactionId!, source.TransactionType!, proposal.AccountingDate, source.SettlementDate ?? proposal.AccountingDate,
+            proposal.CashSide == AccountingTemplateLineSideDto.Debit ? proposal.Amount : "-" + proposal.Amount, proposal.Currency, proposal.CashAccountPath)
+        { ExternalAccountId = string.IsNullOrWhiteSpace(externalAccountId) ? null : externalAccountId.Trim() };
     }
 
     /// <summary>
@@ -330,13 +350,15 @@ public sealed class ReconciliationBreakAdjustmentService
 
     // A re-key leaves the journal's immutable backlink intact. Trust only a link already
     // present on the same case in the scoped queue's migration history.
-    private async Task<string> JournalBreakIdAsync(ReconciliationBreakQueueItem item, ReconciliationBreakQueueScope scope, CancellationToken ct)
+    private async Task<string> JournalBreakIdAsync(ReconciliationBreakQueueItem item, ReconciliationBreakQueueScope scope,
+        CancellationToken ct, string? receivingBreakId = null)
     {
         var links = (item.EvidenceLinks ?? []).Where(IsJournalLink).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         if (links.Length != 1 || string.IsNullOrWhiteSpace(item.FundProfileId))
             return item.BreakId;
 
-        bool Matches(string id) => string.Equals(links[0], BuildJournalLink(item.FundProfileId,
+        // The receiving case of a transfer does not name the journal, so the journal names the case.
+        bool Matches(string id) => receivingBreakId is not null ? id == receivingBreakId : string.Equals(links[0], BuildJournalLink(item.FundProfileId,
             BuildDraftId(scope.TenantId, scope.CompanyId, id)), StringComparison.OrdinalIgnoreCase);
         if (Matches(item.BreakId))
             return item.BreakId;
@@ -381,8 +403,9 @@ public sealed class ReconciliationBreakAdjustmentService
         if (draft is null)
             return Invalid($"Adjusting journal {id:D} linked to break '{item.BreakId}' could not be found.");
         var boundId = await JournalBreakIdAsync(item, new(item.TenantId, item.CompanyId), ct).ConfigureAwait(false);
-        if (draft.JournalEntryId != id || id != BuildDraftId(item.TenantId, item.CompanyId, boundId)
-            || draft.ReconciliationBreakId != boundId || draft.LedgerBookId != item.LedgerBookId
+        var owned = draft.ReconciliationBreakId == boundId && id == BuildDraftId(item.TenantId, item.CompanyId, boundId)
+            || await IsReceivingCaseAsync(item, draft, ct).ConfigureAwait(false);
+        if (draft.JournalEntryId != id || !owned || draft.LedgerBookId != item.LedgerBookId
             || !string.Equals(draft.FundProfileId, item.FundProfileId, StringComparison.OrdinalIgnoreCase)
             || !string.Equals(draft.TenantId, item.TenantId, StringComparison.OrdinalIgnoreCase)
             || !string.Equals(draft.CompanyId, item.CompanyId, StringComparison.OrdinalIgnoreCase))
@@ -414,7 +437,11 @@ public sealed class ReconciliationBreakAdjustmentService
         }
         return new(id, draft.Status.ToString(), draft.PeriodId, draft.Lines.Select(line =>
             new ReconciliationAdjustmentLine(line.Side.ToString(), line.AccountPath, line.Amount.ToString(CultureInfo.InvariantCulture), line.Currency)).ToArray(),
-            projected?.ToString(CultureInfo.InvariantCulture), draft.Currency, blocked);
+            projected?.ToString(CultureInfo.InvariantCulture), draft.Currency, blocked)
+        {
+            TransferBreakId = draft.BankMovement is { Counterpart: { } receiving } sending
+                ? draft.ReconciliationBreakId == boundId ? receiving.ReconciliationBreakId : sending.ReconciliationBreakId : null
+        };
     }
 
     private static bool MatchesAmount(ManualJournalEntryDraftDto draft, decimal amount)

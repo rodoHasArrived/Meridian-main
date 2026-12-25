@@ -129,6 +129,38 @@ root's `execution` directory and bound to the verified broker account/environmen
 with the durable execution inbox. Do not delete them to clear a blocked order or share a data root
 between concurrently running execution hosts. Account/environment mismatch fails closed.
 
+### When the broker never received the order
+
+A timeout, a server error (`5xx`) or a conflict answer (`409`) does not say whether the broker has the
+order, so Meridian keeps it as unconfirmed. This applies to Alpaca and Robinhood. Until the order is
+confirmed, **new orders for that fund account stay refused, including orders that would close a
+position**. If the broker never received it, there is nothing to confirm. Meridian has no action yet
+that records "confirmed not at the broker". Cancelling the unconfirmed order in Meridian or restarting
+the host does not clear it.
+
+At either broker, do not send the order again. Look for it on the broker's own site or app, by symbol,
+side, quantity and time. What you can do next depends on the broker.
+
+**Alpaca**
+
+1. If the order is there, choose **Synchronize and reconcile**. Meridian picks the order up and the
+   block clears once everything else agrees.
+2. If it is not there, wait a few minutes and synchronize again, because a broker's order list can lag.
+3. If it is still missing, the account stays blocked in Meridian.
+
+**Robinhood**
+
+**Synchronize and reconcile** works only for Alpaca and fails for Robinhood. Meridian cannot recover the
+order, even when Robinhood has it, and the account stays blocked either way. If the order is there, it can
+still fill: watch it, or cancel it, directly at Robinhood.
+
+**While the account is blocked**, at either broker:
+
+- You can still cancel its other working orders in Meridian. Place any urgent order, such as closing a
+  position, directly with the broker.
+- Keep a record of what the broker showed and when. Do not edit or delete the files under `execution`:
+  that also removes the protection against sending other orders twice.
+
 Run deterministic regression fixtures before using a paper account:
 
 ```bash
@@ -228,6 +260,11 @@ Read this block with the following in mind:
   settled cash. A cash account is never entitled to short or borrow. When the broker did not
   report a permission, or the snapshot is stale, the order is refused on a live account and only
   warned on a paper account. Every refusal cites the snapshot time; run brokerage sync to refresh it.
+- **Disabling the connection stops new orders.** Working orders can still be cancelled. See
+  [Turning a connection off](provider-credentials.md#turning-a-connection-off).
+- **An order refused before it is sent is a plain rejection.** If the gateway is disconnected, its
+  order-update stream is unhealthy or it cannot express the order, the order is rejected and needs no
+  recovery. Only an order whose request may have reached Alpaca waits for broker evidence.
 - **Orders outside the gateway's declared terms are refused before dispatch.** An order whose
   type, time in force, extended-hours session or fractional quantity the gateway does not declare
   is not sent; a term that cannot be assessed from what is known is reported as not assessed, never

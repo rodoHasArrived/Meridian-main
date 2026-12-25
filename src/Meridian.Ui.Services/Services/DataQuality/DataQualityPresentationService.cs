@@ -75,7 +75,8 @@ public sealed class DataQualityPresentationService : IDataQualityPresentationSer
             ScopeText = string.Create(CultureInfo.InvariantCulture, $"{response.EventType} observations · {response.UtcDate:yyyy-MM-dd} (UTC date)"),
             CoverageText = string.Create(
                 CultureInfo.InvariantCulture,
-                $"Providers {response.Providers.Count:N0} · Comparisons {response.ComparisonsPerformed:N0} · Alerting differences {response.AlertingDisagreementCount:N0} · Informational {response.InformationalDifferenceCount:N0} · Detail rows {response.DisagreementsReturned:N0} of {response.AlertingDisagreementCount + response.InformationalDifferenceCount:N0}"),
+                $"Providers {response.Providers.Count:N0} · Comparisons {response.ComparisonsPerformed:N0} · Alerting differences {response.AlertingDisagreementCount:N0} · Informational {response.InformationalDifferenceCount:N0} · Detail rows {response.DisagreementsReturned:N0} of {response.AlertingDisagreementCount + response.InformationalDifferenceCount:N0}") +
+                (response.Saved is { } saved ? string.Create(CultureInfo.InvariantCulture, $" · Saved rows {saved.RowCount:N0}") : string.Empty),
             ComparedAtText = response.ComparedAt.UtcDateTime.ToString("'Compared' yyyy-MM-dd HH:mm:ss 'UTC'", CultureInfo.InvariantCulture),
             MethodText = string.Create(
                 CultureInfo.InvariantCulture,

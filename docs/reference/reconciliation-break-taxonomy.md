@@ -111,7 +111,8 @@ only through a policy with `CreateCasesForLowSeverityBreaks`.
 Statement runs can also raise `TOLERANCE_AGGREGATE_EXCEEDED` (category `tolerance-aggregate`): the
 run's within-tolerance matches differ by more in total than the profile's `absorbedVarianceCap`. It is
 one review break that cites every absorbed match on both sides; the matches stay matched and nothing
-posts. It cannot carry an adjusting journal, because it has no single residual.
+posts. It cannot carry an adjusting journal, because it has no single residual. Its case is about the run,
+not one record: it links to the run's match summary and its audit trail starts with `ToleranceAggregateCaseCreated`.
 `TOLERANCE_AGGREGATE_NOT_COMPARABLE` (same category) means the limit could not be checked: some of those
 differences have no FX rate to the base currency. Its amount is the base-currency part only. A
 bank-statement run compares in the account's currency, so when that is not the ledger book's base currency

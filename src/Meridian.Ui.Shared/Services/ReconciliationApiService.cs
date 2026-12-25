@@ -89,7 +89,7 @@ public class ReconciliationApiService : IReconciliationApiService
     /// <inheritdoc />
     /// <remarks>
     /// Counts each run's statement rows and the rows the matcher accepted on its own, from the run's retained
-    /// match evidence. Runs without retained evidence are left out rather than guessed.
+    /// match evidence. Runs without retained evidence are left out and counted as unavailable, rather than guessed.
     /// </remarks>
     public async Task<ReconciliationAutoMatchMeasureDto?> MeasureAutoMatchAsync(
         ReconciliationBreakQueueScope accessScope,
@@ -125,7 +125,11 @@ public class ReconciliationApiService : IReconciliationApiService
                 continue;
             }
             if (result?.AutoMatchedStatementCount is not { } matched)
+            {
+                // Runs retained before per-match evidence was kept cannot say how many rows matched.
+                unavailable++;
                 continue;
+            }
             runs++;
             rows += import.NormalizedRowCount;
             automatic += Math.Min(matched, import.NormalizedRowCount);
