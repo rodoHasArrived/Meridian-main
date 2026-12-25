@@ -1711,6 +1711,15 @@
       "sha256": "926bbf44acdc00c58565fb3a94f5823c0ee9261f525d3c2e4fd04114edf32eb9"
     },
     {
+      "filename": "V_ledger_098__ledger_audit_checks.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_098__ledger_audit_checks.sql",
+      "schema": "ledger",
+      "sha256": "e0848187b44fe82895bfac1bb218ead26e555e9762ca87f2c740876959543056"
+    },
+    {
       "filename": "001_fund_structure.sql",
       "immutable": true,
       "migration_set_id": "fund-structure",
@@ -2225,7 +2234,7 @@
     }
   ],
   "findings": [],
-  "fingerprint": "fd46e77baef7df00cc72275cefdbf2b3cae10e6cbf9c01cfd53fc03487d717f1",
+  "fingerprint": "8fbd3bdd883ec3c6d678bfab5b40e8f03794599d6b7ba9b0876c1e06698706d4",
   "format": "meridian.migration-manifest.v1",
   "migration_sets": [
     {
@@ -2533,9 +2542,9 @@
   ],
   "summary": {
     "errors": 0,
-    "files": 247,
+    "files": 248,
     "migration_sets": 13,
-    "waivers": 74,
+    "waivers": 75,
     "warnings": 0
   },
   "waivers": [
@@ -2902,6 +2911,13 @@
       "reason": "Requires human schema/storage review. Drops ix_legacy_intercompany_attribution_scope, which has the same columns, order and filter as an index that stays and that also enforces uniqueness, so no rule or read path is lost. No table, column, row or constraint is removed. PostgreSQL regression coverage: DuplicateIndexMigrationTests. This exact path/rule exception is technical review, not a claim of independent human approval.",
       "review_after": "2027-06-25",
       "rule_id": "migration-drop-object"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_098__ledger_audit_checks.sql",
+      "reason": "Authorized by the repository owner on 2026-12-25 as V_ledger_096; renumbered before merging, with the same statements, because V_ledger_097 merged first. The lexical TRUNCATE match declares only a BEFORE TRUNCATE rejection trigger protecting the new, append-only ledger audit check results. The migration executes no TRUNCATE command and removes no table, column, row or retained fact. Emptying the table would erase a failed check and unblock posting. PostgreSQL regression coverage (LedgerEventAuditPostgresTests.CheckResults_CannotBeRewritten) attempts update, delete and truncate and verifies refusal. Preserve this rejection trigger and the UPDATE/DELETE protection.",
+      "review_after": "2027-06-25",
+      "rule_id": "migration-truncate"
     },
     {
       "category": "destructive_changes",
