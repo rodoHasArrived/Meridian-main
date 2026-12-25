@@ -24,7 +24,7 @@ namespace Meridian.Strategies.Live;
 /// delivery-or-accounted execution-report subscription into <c>OnOrderFill</c>, closing the
 /// trading loop without allowing one slow run to block every other run.
 /// </summary>
-public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivitySource, IAsyncDisposable
+public sealed partial class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivitySource, IStrategyIdleRunCloser, IAsyncDisposable
 {
     private const string ActorId = "live-trading-engine";
 
@@ -385,6 +385,13 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
                     activeRun.CompleteReportAdmission();
                     session.CompleteExecutionReportAdmission();
                     return RunLaunchResult.Deferred("The live trading engine is shutting down.");
+                }
+
+                if (_endedIdleRuns.Contains(run.RunId))
+                {
+                    activeRun.CompleteReportAdmission();
+                    session.CompleteExecutionReportAdmission();
+                    return RunLaunchResult.Deferred("Run has already ended.");
                 }
 
                 if (!_activeRuns.TryAdd(run.RunId, activeRun))
@@ -1213,6 +1220,12 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
         // `failureReason ?? "..."`, which substitutes for null but not for a whitespace reason, and a
         // blank one would make the lifecycle transition below throw and cost the run its visible state.
         reason = string.IsNullOrWhiteSpace(reason) ? "No live strategy implementation available." : reason.Trim();
+        lock (_disposeSync)
+        {
+            // This attempt read the run before it was ended. Recording it would reopen the run.
+            if (_endedIdleRuns.Contains(run.RunId))
+                return RunLaunchResult.Deferred("Run has already ended.");
+        }
 
         _logger.LogWarning(
             "Run {RunId} (strategy {StrategyId}) was not activated: {Reason}",

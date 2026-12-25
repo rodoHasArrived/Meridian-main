@@ -254,7 +254,10 @@ own share. `StrategyRunBudgetRule` measures the run's own fills and orders, not 
 | Loss limit | Realised plus unrealised loss, commissions included | `SLEEVE_LOSS_LIMIT_REACHED` |
 | Total traded (optional) | Every fill since the run started, plus working orders | `SLEEVE_BUDGET_EXHAUSTED` |
 
-- An order that only reduces the run's own position is always admitted by this rule. The other rules still apply.
+- An order that only reduces the run's own position is admitted whatever the limits, prices or other symbols say.
+  The other rules still apply. There are two exceptions. The run's position must be known, which it is not when it
+  traded before its fills were recorded; close such a position with an order of your own. And orders already
+  working must not close it first: a replacement exit is held to the limits until the old one is confirmed cancelled.
 - If the run's usage cannot be measured, new risk is refused with `SLEEVE_STATE_UNAVAILABLE`. Examples are a
   held symbol without a current price, or a run that traded before its fills were recorded.
 - Fills the run has not booked yet count, including those executed while the host was down.

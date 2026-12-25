@@ -329,11 +329,12 @@ internal sealed class LiveRunJournal : IAsyncDisposable
         if (_budget is null)
             return;
         var tags = entry.Metadata.Tags;
-        if (tags?.GetValueOrDefault("orderId") is not { Length: > 0 } orderId
+        var orderId = tags?.GetValueOrDefault("orderId");
+        if (tags is null || string.IsNullOrEmpty(orderId)
             || !decimal.TryParse(tags.GetValueOrDefault(ValueFactorTag), NumberStyles.Number, CultureInfo.InvariantCulture, out var valueFactor)
             || !decimal.TryParse(tags.GetValueOrDefault(NotionalTag), NumberStyles.Number, CultureInfo.InvariantCulture, out var notional))
         {
-            _budget.MarkIncomplete("an earlier fill was recorded without the figures a budget needs.");
+            _budget.MarkIncomplete("an earlier fill was recorded without the figures a budget needs.", symbol, signedQuantity, orderId);
             return;
         }
 

@@ -93,7 +93,8 @@ export function ThesisRetirements({ thesis, onChanged }: { thesis: InvestmentThe
                 onChange={(event) => setHoldingsNote(event.target.value)} />
             </label>
             <p className="text-xs text-muted-foreground">
-              Its runs must have ended, with no open or held order and any live authorization revoked or expired. This record cannot be undone.
+              None of its runs may be trading, with no open or held order and any live authorization revoked or expired. A run that could
+              not restart is ended for good. This record cannot be undone.
               It closes no position and does not stop the version from being promoted again.
             </p>
             <Button type="submit" size="sm" disabled={busy || !lessons.trim()}>{busy ? "Retiring…" : "Retire version"}</Button>

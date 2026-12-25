@@ -130,6 +130,63 @@ public sealed class StrategyRunBudgetRuleTests : IDisposable
     }
 
     [Fact]
+    public async Task AnExit_IsAdmitted_WhateverElseCannotBeMeasured()
+    {
+        await using var run = await StartAsync("run-1", new(MaxGrossNotional: 1_000m, MaxLoss: 500m));
+        Fill(run, OrderSide.Buy, 10m, 100m);
+        _orders.Open.Add(Order("halted", "run-1", OrderSide.Buy, 5m, filled: 0m, OrderStatus.Accepted) with { Symbol = "HALT" });
+
+        (await CheckAsync("run-1", OrderSide.Buy, 1m)).Code.Should().Be("SLEEVE_STATE_UNAVAILABLE", "the halted stock has no price");
+        (await CheckAsync("run-1", OrderSide.Sell, 10m)).IsApproved.Should().BeTrue();
+        (await CheckAsync("run-1", OrderSide.Sell, 11m)).IsApproved.Should().BeFalse("it would open a short");
+
+        // A fill without its figures hides the loss, not the position.
+        _budgets.Track("run-2", Tracked(static tracker => tracker.MarkIncomplete("no figures.", "AAPL", 4m, "order-x")));
+        (await CheckAsync("run-2", OrderSide.Buy, 1m)).Code.Should().Be("SLEEVE_STATE_UNAVAILABLE");
+        (await CheckAsync("run-2", OrderSide.Sell, 4m)).IsApproved.Should().BeTrue();
+        (await CheckAsync("run-2", OrderSide.Sell, 5m)).IsApproved.Should().BeFalse();
+
+        // Here the position itself is unknown, so nothing shows that a sale reduces it.
+        _budgets.Track("run-3", Tracked(static tracker =>
+        {
+            tracker.MarkIncomplete("traded before its fills were recorded.");
+            tracker.Apply("order-y", "AAPL", 4m, 1m, -400m, 400m);
+        }));
+        (await CheckAsync("run-3", OrderSide.Sell, 4m)).Code.Should().Be("SLEEVE_STATE_UNAVAILABLE");
+    }
+
+    [Fact]
+    public async Task AReplacementExit_SaysItWaitsForTheOldOne()
+    {
+        await using var run = await StartAsync("run-1", new(MaxGrossNotional: 100_000m, MaxLoss: 100m));
+        Fill(run, OrderSide.Buy, 10m, 100m);
+        _prices["AAPL"] = 80m; // 200 lost
+        _orders.Open.Add(Order("old-exit", "run-1", OrderSide.Sell, 10m, filled: 0m, OrderStatus.Accepted));
+
+        var waiting = await CheckAsync("run-1", OrderSide.Sell, 10m);
+        waiting.Code.Should().Be("SLEEVE_LOSS_LIMIT_REACHED");
+        waiting.RejectReason.Should().EndWith("Send this again once their cancellation is confirmed.");
+        (await CheckAsync("run-1", OrderSide.Buy, 1m)).RejectReason.Should().NotContain("cancellation");
+
+        _orders.Open.Clear();
+        (await CheckAsync("run-1", OrderSide.Sell, 10m)).IsApproved.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task AnOrderInAnotherCurrency_IsNotAddedToTheBudget()
+    {
+        await using var run = await StartAsync("run-1", new(MaxGrossNotional: 1_000m, MaxLoss: 500m));
+        _prices.Currency = "USD";
+        Task<Meridian.Execution.RiskValidationResult> In(string currency) => Rule().EvaluateAsync(Request("run-1", OrderSide.Buy, 1m) with
+        {
+            Metadata = new Dictionary<string, string> { ["runId"] = "run-1", ["currency"] = currency }
+        });
+
+        (await In("EUR")).Code.Should().Be("SLEEVE_STATE_UNAVAILABLE");
+        (await In("usd")).IsApproved.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task OrdersWithoutABudgetedRun_AreNotAffected()
     {
         (await Rule().EvaluateAsync(Request(null, OrderSide.Buy, 1_000_000m))).IsNotApplicable.Should().BeTrue();
@@ -140,6 +197,14 @@ public sealed class StrategyRunBudgetRuleTests : IDisposable
     {
         if (Directory.Exists(_root))
             Directory.Delete(_root, recursive: true);
+    }
+
+    private static StrategyRunBudgetTracker Tracked(Action<StrategyRunBudgetTracker> fills)
+    {
+        var tracker = new StrategyRunBudgetTracker(new(MaxGrossNotional: 1_000m, MaxLoss: 500m));
+        fills(tracker);
+        tracker.MarkRead();
+        return tracker;
     }
 
     private StrategyRunBudgetRule Rule() => new(_budgets, _prices, () => _orders, NullLogger<StrategyRunBudgetRule>.Instance);
@@ -200,7 +265,8 @@ public sealed class StrategyRunBudgetRuleTests : IDisposable
 
     private sealed class Prices : Dictionary<string, decimal>, IPortfolioExposureProvider
     {
-        public PortfolioExposureSnapshot GetSnapshot() => PortfolioExposureSnapshot.Empty;
+        public string? Currency { get; set; }
+        public PortfolioExposureSnapshot GetSnapshot() => PortfolioExposureSnapshot.Empty with { Currency = Currency };
         public decimal? TryGetReferencePrice(string symbol) => TryGetValue(symbol, out var price) ? price : null;
     }
 

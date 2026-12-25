@@ -28,6 +28,8 @@ internal sealed class StrategyRunBudgetTracker(StrategyRunBudget budget)
     private readonly Dictionary<string, decimal> _bookedByOrder = new(StringComparer.Ordinal);
     private string? _unavailable = "The run's earlier fills have not been read yet.";
     private bool _incomplete;
+    private bool _read;
+    private bool _holdingsIncomplete;
     private decimal _netCash;
     private decimal _tradedNotional;
 
@@ -36,17 +38,26 @@ internal sealed class StrategyRunBudgetTracker(StrategyRunBudget budget)
     {
         lock (_sync)
         {
+            _read = true;
             if (!_incomplete)
                 _unavailable = null;
         }
     }
 
-    /// <summary>Some of the run's fills cannot be counted. Permanent for this activation.</summary>
-    public void MarkIncomplete(string reason)
+    /// <summary>
+    /// Some of the run's fills cannot be counted. Permanent for this activation. When what each one
+    /// did to the position is known, <paramref name="signedQuantity"/> keeps the holdings right, so
+    /// the run can still be shown to close them.
+    /// </summary>
+    public void MarkIncomplete(string reason, string? symbol = null, decimal signedQuantity = 0m, string? orderId = null)
     {
         lock (_sync)
         {
             _incomplete = true;
+            if (symbol is null || string.IsNullOrEmpty(orderId))
+                _holdingsIncomplete = true;
+            else
+                ApplyQuantity(orderId, symbol, signedQuantity, 1m);
             _unavailable = reason;
         }
     }
@@ -55,15 +66,20 @@ internal sealed class StrategyRunBudgetTracker(StrategyRunBudget budget)
     {
         lock (_sync)
         {
-            var held = _holdings.GetValueOrDefault(symbol)?.Quantity ?? 0m;
-            if (held + signedQuantity == 0m)
-                _holdings.Remove(symbol);
-            else
-                _holdings[symbol] = new StrategyRunHolding(held + signedQuantity, valueFactor);
-            _bookedByOrder[orderId] = _bookedByOrder.GetValueOrDefault(orderId) + Math.Abs(signedQuantity);
+            ApplyQuantity(orderId, symbol, signedQuantity, valueFactor);
             _netCash += cashChange;
             _tradedNotional += notional;
         }
+    }
+
+    private void ApplyQuantity(string orderId, string symbol, decimal signedQuantity, decimal valueFactor)
+    {
+        var held = _holdings.GetValueOrDefault(symbol)?.Quantity ?? 0m;
+        if (held + signedQuantity == 0m)
+            _holdings.Remove(symbol);
+        else
+            _holdings[symbol] = new StrategyRunHolding(held + signedQuantity, valueFactor);
+        _bookedByOrder[orderId] = _bookedByOrder.GetValueOrDefault(orderId) + Math.Abs(signedQuantity);
     }
 
     public StrategyRunBudgetUsage Read()
@@ -72,7 +88,10 @@ internal sealed class StrategyRunBudgetTracker(StrategyRunBudget budget)
         {
             return new StrategyRunBudgetUsage(budget, _netCash, _tradedNotional,
                 new Dictionary<string, StrategyRunHolding>(_holdings, StringComparer.OrdinalIgnoreCase),
-                new Dictionary<string, decimal>(_bookedByOrder, StringComparer.Ordinal), _unavailable);
+                new Dictionary<string, decimal>(_bookedByOrder, StringComparer.Ordinal), _unavailable)
+            {
+                HoldingsKnown = _read && !_holdingsIncomplete
+            };
         }
     }
 }

@@ -3,6 +3,7 @@ using Meridian.Contracts.Workstation;
 using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
 using Meridian.Storage.Ledger;
+using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Live;
 using Meridian.Strategies.Models;
 
@@ -10,21 +11,31 @@ namespace Meridian.Strategies.Services;
 
 /// <summary>
 /// Reads whether the paper and live runs of a strategy version can still trade, and what each run's
-/// own fills left it holding. It reads only. Anything it cannot read counts against retiring.
+/// own fills left it holding. Anything it cannot read counts against retiring. A run that is
+/// retained as open but is not executing does not block: nobody could stop it. It is ended when the
+/// version is retired, so it cannot start again.
 /// </summary>
 public sealed class StrategyRetirementChecks(
     IOrderManager? orders,
     Func<IReadOnlyList<RiskEscalationEntry>>? heldOrders,
     StrategyLiveAuthorizationService? authorizations,
-    ILedgerJournalLogFactory? journals)
+    ILedgerJournalLogFactory? journals,
+    IStrategyIdleRunCloser? idleRuns = null)
 {
-    public async Task<(IReadOnlyList<string> Blocking, IReadOnlyList<StrategyRetirementRunDto> Runs)> ReadAsync(
+    /// <summary>Ends a run that was not executing. Null when it is executing after all.</summary>
+    public async Task<DateTimeOffset?> EndIdleRunAsync(string runId, string actor, CancellationToken ct) =>
+        idleRuns is null ? null
+            : (await idleRuns.EndIdleRunAsync(runId, "Ended because its strategy version was retired.", actor, ct).ConfigureAwait(false))?.EndedAt;
+
+    /// <returns>Why the version cannot be retired, its runs, and which of them are idle and still have to be ended.</returns>
+    public async Task<(IReadOnlyList<string> Blocking, IReadOnlyList<StrategyRetirementRunDto> Runs, IReadOnlyList<string> Idle)> ReadAsync(
         string strategyId, IReadOnlyList<StrategyRunEntry> runs, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(strategyId);
         ArgumentNullException.ThrowIfNull(runs);
         var blocking = new List<string>();
         var ended = new List<StrategyRetirementRunDto>();
+        var idle = new List<string>();
         var ids = runs.Select(static run => run.RunId).ToHashSet(StringComparer.Ordinal);
 
         // An order that names the strategy but no run could belong to this version.
@@ -46,10 +57,15 @@ public sealed class StrategyRetirementChecks(
 
         foreach (var run in runs)
         {
-            if (run.EndedAt is not { } endedAt)
+            if (run.EndedAt is null)
             {
-                blocking.Add($"{run.RunType} run {run.RunId} has not ended. Stop it first.");
-                continue;
+                if (idleRuns is null || idleRuns.IsExecuting(run.RunId))
+                {
+                    blocking.Add($"{run.RunType} run {run.RunId} has not ended. Stop it first.");
+                    continue;
+                }
+
+                idle.Add(run.RunId);
             }
 
             string? grant = null;
@@ -64,7 +80,7 @@ public sealed class StrategyRetirementChecks(
 
             var holdings = await ReadHoldingsAsync(run.RunId, ct).ConfigureAwait(false);
             ended.Add(new StrategyRetirementRunDto(
-                run.RunId, run.RunType.ToString(), endedAt, holdings is null ? null : holdings.Count == 0,
+                run.RunId, run.RunType.ToString(), run.EndedAt ?? default, holdings is null ? null : holdings.Count == 0,
                 holdings switch
                 {
                     null => $"Run {run.RunId} has no complete record of its own fills, so its positions are unknown.",
@@ -75,7 +91,7 @@ public sealed class StrategyRetirementChecks(
                 grant));
         }
 
-        return (blocking, ended);
+        return (blocking, ended, idle);
     }
 
     private static int? Count(Func<int>? read)

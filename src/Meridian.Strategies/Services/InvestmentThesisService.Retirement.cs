@@ -10,8 +10,9 @@ public sealed partial class InvestmentThesisService
 {
     /// <summary>
     /// Records that a strategy version is finished: the thesis outcome, its last deployed run beside
-    /// its research, and what was learned. Refused while a run of the version can still trade. It
-    /// closes, cancels and revokes nothing itself, and no order or promotion check reads it.
+    /// its research, and what was learned. Refused while a run of the version can still trade. A run
+    /// that is not executing but was never closed is ended with it. It closes no position, cancels
+    /// no order and revokes nothing, and no order or promotion check reads it.
     /// </summary>
     public async Task<InvestmentThesisResult> RetireAsync(
         string thesisId,
@@ -43,6 +44,10 @@ public sealed partial class InvestmentThesisService
         if (state is null)
             return InvestmentThesisResult.NotFound();
 
+        // One of them could be an earlier retirement of this version, or a revision of its thesis.
+        if (load.UnreadableLines > 0)
+            return InvestmentThesisResult.Invalid($"{load.UnreadableLines} stored thesis record(s) could not be read, so it is not known whether this version was already retired.");
+
         var candidateId = request.CandidateId!.Trim();
         var thesis = await BuildAsync(state, scope, load.UnreadableLines, ct).ConfigureAwait(false);
         var evidence = thesis.Candidates.FirstOrDefault(item => item.Candidate.CandidateId == candidateId);
@@ -73,7 +78,17 @@ public sealed partial class InvestmentThesisService
                     $"{run.Holdings} Close the position, or state what became of it."));
             if (refusals.Count > 0)
                 return InvestmentThesisResult.Invalid(refusals);
-            runs = found.Runs;
+
+            var ended = found.Runs.ToArray();
+            foreach (var runId in found.Idle)
+            {
+                if (await retirementChecks.EndIdleRunAsync(runId, actor, ct).ConfigureAwait(false) is not { } endedAt)
+                    return InvestmentThesisResult.Conflict($"Run {runId} could not be ended, because a run is starting or this host is shutting down. Try again.");
+                var index = Array.FindIndex(ended, run => run.RunId == runId);
+                ended[index] = ended[index] with { EndedAt = endedAt };
+            }
+
+            runs = ended;
         }
 
         var comparison = evidence.Deployed is { } last

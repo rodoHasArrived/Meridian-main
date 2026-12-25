@@ -29,7 +29,11 @@ public sealed record StrategyRunBudgetUsage(
     decimal TradedNotional,
     IReadOnlyDictionary<string, StrategyRunHolding> Holdings,
     IReadOnlyDictionary<string, decimal> BookedQuantityByOrder,
-    string? Unavailable = null);
+    string? Unavailable = null)
+{
+    /// <summary>True when <see cref="Holdings"/> is the run's whole position, even if its loss or traded total is not known.</summary>
+    public bool HoldingsKnown { get; init; } = Unavailable is null;
+}
 
 /// <param name="Quantity">Positive when long, negative when short.</param>
 /// <param name="ValueFactor">Money per unit of quantity per unit of price.</param>

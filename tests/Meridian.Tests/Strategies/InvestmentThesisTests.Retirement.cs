@@ -107,6 +107,40 @@ public sealed partial class InvestmentThesisTests
             "Orders held for risk approval could not be read, so it is not known that none is left.");
         (await _service.RetireAsync(concluded.ThesisId, Request(concluded, "Closed."), Scope, Analyst)).Outcome
             .Should().Be(InvestmentThesisOutcome.Invalid, "this host has no checks at all");
+
+        await File.AppendAllTextAsync(Path.Combine(_root, "strategies", "theses", "theses.jsonl"), "{ this line was damaged\n");
+        (await RetireAsync(concluded, "Closed.")).Errors.Should().ContainSingle()
+            .Which.Should().Contain("it is not known whether this version was already retired");
+    }
+
+    [Fact]
+    public async Task ARunThatCouldNotRestart_IsEndedWithTheVersion_ButOnlyWhenNothingElseBlocks()
+    {
+        var idle = Substitute.For<IStrategyIdleRunCloser>();
+        var endedAt = _time.GetUtcNow().AddMinutes(5);
+        idle.EndIdleRunAsync("paper-idle", Arg.Any<string>(), Analyst, Arg.Any<CancellationToken>())
+            .Returns(call => _runs.GetRunByIdAsync("paper-idle").ContinueWith(run => run.Result! with { EndedAt = endedAt }, TaskScheduler.Default));
+        var service = Service(idle);
+        var thesis = await ConcludedAsync(Paper("paper-idle", Version('a'), 0.01m, 0.02m, "bt-a") with { EndedAt = null });
+
+        idle.IsExecuting("paper-idle").Returns(true);
+        (await service.RetireAsync(thesis.ThesisId, Request(thesis, "Closed."), Scope, Analyst)).Errors.Should().Equal("Paper run paper-idle has not ended. Stop it first.");
+
+        idle.IsExecuting("paper-idle").Returns(false);
+        (await service.RetireAsync(thesis.ThesisId, Request(thesis, null), Scope, Analyst)).Errors.Should().ContainSingle()
+            .Which.Should().Contain("positions are unknown");
+        await idle.DidNotReceiveWithAnyArgs().EndIdleRunAsync(default!, default!, default!);
+
+        var retired = await service.RetireAsync(thesis.ThesisId, Request(thesis, "Closed."), Scope, Analyst);
+        retired.Outcome.Should().Be(InvestmentThesisOutcome.Ok, string.Join("; ", retired.Errors));
+        retired.Thesis!.Retirements.Single().Runs.Single().EndedAt.Should().Be(endedAt);
+    }
+
+    private InvestmentThesisService Service(IStrategyIdleRunCloser idleRuns)
+    {
+        var orders = Substitute.For<IOrderManager>();
+        orders.GetOpenOrders().Returns([]);
+        return Service(new StrategyRetirementChecks(orders, () => [], null, Journals(), idleRuns));
     }
 
     private InvestmentThesisService Service(StrategyRetirementChecks? checks = null)

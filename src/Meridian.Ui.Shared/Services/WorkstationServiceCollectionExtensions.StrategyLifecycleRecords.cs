@@ -26,7 +26,8 @@ public static partial class WorkstationServiceCollectionExtensions
                 sp.GetService<IOrderManager>(),
                 sp.GetService<RiskEscalationQueueService>() is { } queue ? queue.GetUnresolved : null,
                 sp.GetService<StrategyLiveAuthorizationService>(),
-                sp.GetService<ILedgerJournalLogFactory>())));
+                sp.GetService<ILedgerJournalLogFactory>(),
+                sp.GetService<IStrategyIdleRunCloser>())));
 
         // Retained deployment drafts. A draft approves, starts and reserves nothing; the promotion
         // service reads a cited draft through IDeploymentDraftPromotionEvidence. The gate is
