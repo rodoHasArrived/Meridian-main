@@ -16,6 +16,9 @@ namespace Meridian.Ui.Shared.Endpoints;
 /// </summary>
 public static class HistoricalEndpoints
 {
+    private const int DefaultRecordLimit = 1_000;
+    private const int MaxRecordLimit = 5_000;
+
     /// <summary>
     /// Maps all historical data query API endpoints.
     /// </summary>
@@ -23,7 +26,7 @@ public static class HistoricalEndpoints
     {
         var group = app.MapGroup(UiApiRoutes.HistoricalData).WithTags("Historical");
 
-        // Query historical data
+        // Query historical data. One page of at most MaxRecordLimit records; hasMore says whether more follow.
         group.MapGet("", async (
             HttpContext context,
             HistoricalDataQueryService queryService,
@@ -44,8 +47,8 @@ public static class HistoricalEndpoints
                 from,
                 to,
                 dataType,
-                skip,
-                limit);
+                Math.Max(skip ?? 0, 0),
+                Math.Clamp(limit ?? DefaultRecordLimit, 1, MaxRecordLimit));
 
             try
             {
@@ -62,6 +65,7 @@ public static class HistoricalEndpoints
             }
         })
         .WithName("QueryHistoricalData").RequirePermission(UserPermission.ViewHistoricalData)
+        .WithDescription("Returns stored records for a symbol in order of file path: one event type after another, each from its oldest day. Set dataType for one event type. Accepts a limit from 1 to 5000; the default is 1000. When hasMore is true, ask again with skip raised by totalRecords.")
         .Produces(200)
         .Produces(400)
         .Produces(499);
@@ -113,7 +117,8 @@ public static class HistoricalEndpoints
             int? intervalMinutes = null,
             DateOnly? from = null,
             DateOnly? to = null,
-            int? maxBars = null) =>
+            int? maxBars = null,
+            bool? fresh = null) =>
         {
             if (string.IsNullOrWhiteSpace(symbol))
             {
@@ -143,7 +148,8 @@ public static class HistoricalEndpoints
                 IntervalMinutes: interval,
                 From: from,
                 To: to,
-                MaxBars: capped);
+                MaxBars: capped,
+                ForDisplay: fresh is not true);
 
             try
             {
@@ -164,6 +170,7 @@ public static class HistoricalEndpoints
             }
         })
         .WithName("GetSymbolBars").RequirePermission(UserPermission.ViewHistoricalData)
+        .WithDescription("Returns bars built from stored trades for display. Bars of closed files may come from memory; pass fresh=true to read every file again when the result feeds a calculation.")
         .Produces(200)
         .Produces(400)
         .Produces(499);

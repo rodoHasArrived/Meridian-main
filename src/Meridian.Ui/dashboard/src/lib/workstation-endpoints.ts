@@ -1990,7 +1990,7 @@ export function marketDataQuotesSnapshotEndpoint(symbols?: readonly string[]): s
 
 export function historicalBarsEndpoint(
   symbol: string,
-  request: { intervalMinutes: number; from?: string; to?: string; maxBars?: number }
+  request: { intervalMinutes: number; from?: string; to?: string; maxBars?: number; fresh?: boolean }
 ): string {
   return `${MARKET_DATA_API_ENDPOINTS.historical}/${pathSegment(symbol, "symbol")}/bars${queryString(request)}`;
 }

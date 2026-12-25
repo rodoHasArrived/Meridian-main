@@ -1050,9 +1050,33 @@ and denying or withdrawing an entry also retires any approvals linked through it
 
 | Method | Route | Description |
 |--------|-------|-------------|
-| GET | `/api/historical` | Query stored historical bars for a symbol |
+| GET | `/api/historical` | One page of stored records for a symbol |
 | GET | `/api/historical/symbols` | List symbols that have stored historical data |
 | GET | `/api/historical/{symbol}/daterange` | Date range of available data for a symbol |
+| GET | `/api/historical/{symbol}/bars` | Bars built from stored trades, for charts |
+
+`GET /api/historical` returns at most `limit` records, from 1 to 5,000. The default is 1,000, and a value
+outside the range is moved to its nearest end. When `hasMore` is true, more records follow: ask again with
+`skip` raised by `totalRecords`. `skip` and `limit` count records that match the symbol and dates, over
+all files, so pages join up. `totalRecords` is the size of the page, not of the whole range. The host reads
+from the first file again for each page, so a narrow date range is faster than a large `skip`.
+
+Records come in order of file path, not of time. In the default layout that is one event type after
+another, each from its oldest day, so set `dataType` (for example `Trade`) for one event type by date.
+
+If a file fails partway, the records before that point are returned and `skip` counts them like any
+others, so pages still join up. That page and every later one have `success` false and name the file in
+`fileFailures`. The records after that point are missing.
+
+`GET /api/historical/{symbol}/bars` needs `from` and `to`, and takes `intervalMinutes` from 1 to 1,440
+(default 5) and `maxBars` from 1 to 5,000 (default 5,000). It reads only files that can hold trades, and
+`totalFiles` counts only those. The host keeps the bars of closed files in memory for the next request. A
+file is closed when it is dated before today (UTC) and nothing has changed it for five minutes. Today's
+file, a file without a date and a file that could not be read completely are read on every request. The
+host notices a changed file by its length, times and file ID, not by its content, so these bars are for
+display. The memory for this is 64 to 256 MiB, depending on the host. If a range does not fit, the part
+that fits is reused and the rest is read again. Pass `fresh=true` to read every file again when the
+result feeds a calculation.
 
 
 ### Time-Series Alignment (`/api/alignment/*`)
@@ -1918,10 +1942,10 @@ Source: [src/Meridian.Ui.Shared/Endpoints/HistoricalEndpoints.cs](../../src/Meri
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/api/historical` | GET | `async (HttpContext context, HistoricalDataQueryService queryService, string symbol, DateOnly? from = null, DateOnly? to = null, string? dataType = null, int? skip = null, int? limit = null) => …` | `Produces(200)`; `Produces(400)`; `Produces(499)`; `Results.BadRequest`; `Results.Json`; `Results.StatusCode` | `WithName("QueryHistoricalData")` | [L27](../../src/Meridian.Ui.Shared/Endpoints/HistoricalEndpoints.cs#L27) |
-| `/api/historical/symbols` | GET | `(HistoricalDataQueryService queryService) => …` | `Produces(200)`; `Produces(400)`; `Results.Json`; `Results.BadRequest` | `WithName("GetAvailableSymbols")` | [L70](../../src/Meridian.Ui.Shared/Endpoints/HistoricalEndpoints.cs#L70) |
-| `/api/historical/{symbol}/daterange` | GET | `(HistoricalDataQueryService queryService, string symbol) => …` | `Produces(200)`; `Produces(400)`; `Results.BadRequest`; `Results.Json` | `WithName("GetSymbolDateRange")` | [L87](../../src/Meridian.Ui.Shared/Endpoints/HistoricalEndpoints.cs#L87) |
-| `/api/historical/{symbol}/bars` | GET | `async (HttpContext context, HistoricalDataQueryService queryService, string symbol, int? intervalMinutes = null, DateOnly? from = null, DateOnly? to = null, int? maxBars = null) => …` | `Produces(200)`; `Produces(400)`; `Produces(499)`; `Results.BadRequest`; `Results.Json`; `Results.StatusCode` | `WithName("GetSymbolBars")` | [L109](../../src/Meridian.Ui.Shared/Endpoints/HistoricalEndpoints.cs#L109) |
+| `/api/historical` | GET | `async (HttpContext context, HistoricalDataQueryService queryService, string symbol, DateOnly? from = null, DateOnly? to = null, string? dataType = null, int? skip = null, int? limit = null) => …` | `Produces(200)`; `Produces(400)`; `Produces(499)`; `Results.BadRequest`; `Results.Json`; `Results.StatusCode` | `WithName("QueryHistoricalData")`; `WithDescription("Returns stored records for a symbol in order of file path: one event type after another, each from its oldest day. Set dataType for one event type. Accepts a limit from 1 to 5000; the default is 1000. When hasMore is true, ask again with skip raised by totalRecords.")` | [L30](../../src/Meridian.Ui.Shared/Endpoints/HistoricalEndpoints.cs#L30) |
+| `/api/historical/symbols` | GET | `(HistoricalDataQueryService queryService) => …` | `Produces(200)`; `Produces(400)`; `Results.Json`; `Results.BadRequest` | `WithName("GetAvailableSymbols")` | [L74](../../src/Meridian.Ui.Shared/Endpoints/HistoricalEndpoints.cs#L74) |
+| `/api/historical/{symbol}/daterange` | GET | `(HistoricalDataQueryService queryService, string symbol) => …` | `Produces(200)`; `Produces(400)`; `Results.BadRequest`; `Results.Json` | `WithName("GetSymbolDateRange")` | [L91](../../src/Meridian.Ui.Shared/Endpoints/HistoricalEndpoints.cs#L91) |
+| `/api/historical/{symbol}/bars` | GET | `async (HttpContext context, HistoricalDataQueryService queryService, string symbol, int? intervalMinutes = null, DateOnly? from = null, DateOnly? to = null, int? maxBars = null, bool? fresh = null) => …` | `Produces(200)`; `Produces(400)`; `Produces(499)`; `Results.BadRequest`; `Results.Json`; `Results.StatusCode` | `WithName("GetSymbolBars")`; `WithDescription("Returns bars built from stored trades for display. Bars of closed files may come from memory; pass fresh=true to read every file again when the result feeds a calculation.")` | [L113](../../src/Meridian.Ui.Shared/Endpoints/HistoricalEndpoints.cs#L113) |
 
 ### HoldingsMigrationEndpoints
 

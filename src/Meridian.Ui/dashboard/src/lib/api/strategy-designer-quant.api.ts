@@ -67,7 +67,8 @@ export async function fetchQuantData(request: DataFetchRequest, options: ApiRequ
   const response = await getHistoricalBars(request.symbol, {
     intervalMinutes,
     from: request.from,
-    to: request.to
+    to: request.to,
+    fresh: true
   }, options);
   if (!response.success || response.isPartial || response.fileFailures?.length) {
     throw new Error(response.message ?? "Historical query incomplete. Repair the stored data and retry.");

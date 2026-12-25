@@ -17,4 +17,15 @@ describe("quant historical query integrity", () => {
     await expect(fetchQuantData({ symbol: "AAPL", from: "2026-01-01", to: "2026-01-02", interval: "minute" }))
       .rejects.toThrow("Historical query incomplete.");
   });
+
+  it("asks the host to read stored files again instead of reusing chart bars", async () => {
+    const fetchStub = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      success: true, symbol: "AAPL", bars: [], totalBars: 0
+    }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    vi.stubGlobal("fetch", fetchStub);
+
+    await fetchQuantData({ symbol: "AAPL", from: "2026-01-01", to: "2026-01-02", interval: "minute" });
+
+    expect(String(fetchStub.mock.calls[0][0])).toContain("fresh=true");
+  });
 });
