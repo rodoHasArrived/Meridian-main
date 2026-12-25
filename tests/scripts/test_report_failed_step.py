@@ -25,6 +25,9 @@ SUMMARY = importlib.util.module_from_spec(SUMMARY_SPEC)
 sys.modules[SUMMARY_SPEC.name] = SUMMARY
 SUMMARY_SPEC.loader.exec_module(SUMMARY)
 
+sys.path.insert(0, str(REPO_ROOT / "build/python/cli"))
+from ci_triage import step_section  # noqa: E402
+
 SECRET = "".join(("s3cret", "-Synthetic", "-Pw"))
 
 
@@ -163,16 +166,17 @@ class LaneSummaryTests(unittest.TestCase):
 
 
 def run_step_harness() -> str:
-    """scripts/ci.sh's capture block and run_step, unchanged, with the lane's variables stubbed."""
+    """scripts/ci.sh's capture block, run_step and the overlap helpers, unchanged, with the lane's variables stubbed."""
     text = (REPO_ROOT / "scripts/ci.sh").read_text(encoding="utf-8")
-    match = re.search(r'^ci_step_log=""\n.*?^run_step\(\) \{\n.*?^\}\n', text, re.S | re.M)
-    assert match, "scripts/ci.sh no longer defines the step capture block before run_step"
+    match = re.search(r'^ci_step_log=""\n.*?^run_step\(\) \{\n.*?^finish_overlap\(\) \{\n.*?^\}\n', text, re.S | re.M)
+    assert match, "scripts/ci.sh no longer defines the step capture block, run_step and finish_overlap in order"
     return match.group(0)
 
 
 @unittest.skipIf(os.name == "nt", "scripts/ci.sh runs under bash on Linux and macOS runners")
 class RunStepCaptureTests(unittest.TestCase):
-    def harness(self, tmp: Path, *, actions: bool, command: str) -> subprocess.CompletedProcess[str]:
+    def harness(self, tmp: Path, *, actions: bool, command: str = "", body: str | None = None,
+                overlap: bool = False) -> subprocess.CompletedProcess[str]:
         script = textwrap.dedent(f"""\
             set -Eeuo pipefail
             selected_lane=verify-docs
@@ -180,13 +184,16 @@ class RunStepCaptureTests(unittest.TestCase):
             ci_summary_dir={tmp / "summary"}
             ci_steps_tsv={tmp / "steps.tsv"}
             mkdir -p "$ci_summary_dir"
-            """) + run_step_harness() + textwrap.dedent(f"""\
+            """) + run_step_harness() + (body or textwrap.dedent(f"""\
             status=0
             run_step "Synthetic step" bash -c {command!r} || status=$?
             echo "status=$status"
-            """)
+            """))
         env = {**os.environ, "RUNNER_TEMP": str(tmp)}
         env.pop("GITHUB_ACTIONS", None)
+        env.pop("MERIDIAN_CI_OVERLAP_STATIC", None)
+        if overlap:
+            env["MERIDIAN_CI_OVERLAP_STATIC"] = "1"
         if actions:
             env["GITHUB_ACTIONS"] = "true"
         return subprocess.run(["bash", "-c", script], cwd=REPO_ROOT, env=env, capture_output=True,
@@ -221,6 +228,66 @@ class RunStepCaptureTests(unittest.TestCase):
             self.assertIn("check FAILED:", result.stderr)
             self.assertNotIn("::error", result.stdout)
             self.assertFalse((root / "summary/failed-step.md").exists())
+
+    # Each step waits for the other's marker, so both can only pass while running together.
+    MEETING = textwrap.dedent("""\
+        begin_overlap
+        run_step "One" bash -c 'touch "$RUNNER_TEMP/one"; for i in {1..100}; do [ -e "$RUNNER_TEMP/two" ] && echo met-two && exit 0; sleep 0.1; done; exit 1'
+        run_step "Two" bash -c 'touch "$RUNNER_TEMP/two"; for i in {1..100}; do [ -e "$RUNNER_TEMP/one" ] && echo met-one && exit 0; sleep 0.1; done; exit 1'
+        status=0; finish_overlap || status=$?
+        echo "status=$status"
+        run_step "After" echo later
+        """)
+
+    def test_overlapped_steps_run_together_and_replay_in_order(self) -> None:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            root = Path(tmp)
+            result = self.harness(root, actions=True, body=self.MEETING, overlap=True)
+            self.assertIn("status=0", result.stdout, result.stderr)
+            positions = [result.stdout.index(text) for text in (
+                "::group::One", "met-two", "::group::Two", "met-one", "status=0", "::group::After", "later")]
+            self.assertEqual(positions, sorted(positions))
+            rows = [line.split("\t")[:2] for line in (root / "steps.tsv").read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(rows, [["One", "0"], ["Two", "0"], ["After", "0"]])
+
+    def test_every_overlapped_failure_is_reported_and_none_can_pass(self) -> None:
+        body = textwrap.dedent("""\
+            begin_overlap
+            run_step "Good" echo fine
+            run_step "Bad" bash -c 'echo "check FAILED:"; echo "- src/a.ts is wrong"; exit 7'
+            run_step "Killed" bash -c 'kill -9 $PPID; sleep 5'
+            run_step "Worse" bash -c 'echo "check FAILED:"; echo "- src/b.ts is wrong"; exit 3'
+            finish_overlap
+            echo "not reached"
+            """)
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            root = Path(tmp)
+            result = self.harness(root, actions=True, body=body, overlap=True)
+            self.assertEqual(result.returncode, 7, result.stdout + result.stderr)
+            self.assertNotIn("not reached", result.stdout)
+            rows = [line.split("\t")[:2] for line in (root / "steps.tsv").read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(rows, [["Good", "0"], ["Bad", "7"], ["Killed", "1"], ["Worse", "3"]])
+            # The log a developer downloads names the same outcomes.
+            github_log = result.stdout.replace("::group::", "##[group]").replace("::endgroup::", "##[endgroup]")
+            for name, code in rows:
+                section = step_section(github_log, name, {row[0] for row in rows}, failed_only=True)
+                self.assertEqual(bool(section), code != "0", (name, section))
+            report = (root / "summary/failed-step.md").read_text(encoding="utf-8")
+            for name in ("a", "b"):
+                self.assertIn(f"- src/{name}.ts is wrong", report)
+                self.assertRegex(result.stdout, rf"::error title=[^\n]*src/{name}\.ts is wrong")
+
+    def test_without_the_opt_in_steps_run_one_at_a_time_and_stop_at_the_first_failure(self) -> None:
+        body = textwrap.dedent("""\
+            begin_overlap
+            run_step "Bad" bash -c 'exit 7'
+            run_step "Never" echo unreachable
+            finish_overlap
+            """)
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            result = self.harness(Path(tmp), actions=False, body=body)
+            self.assertEqual(result.returncode, 7)
+            self.assertNotIn("unreachable", result.stdout)
 
 
 if __name__ == "__main__":
