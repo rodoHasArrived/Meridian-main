@@ -189,4 +189,51 @@ public sealed class EuropeanDistributionWaterfallTests
 
         result.Distributed.Should().BeApproximately(25_000_000m, 0.01m);
     }
+
+    [Theory]
+    [InlineData("USD", 25.13, 9.97)]
+    [InlineData("JPY", 25, 10)]
+    [InlineData("KWD", 25.125, 9.975)]
+    public void Distribute_RoundsTheSplitToTheCurrencysOwnUnit_AndPaysTheWholeAmount(string currency, decimal catchUp, decimal carry)
+    {
+        var result = EuropeanDistributionWaterfall.Distribute(new EuropeanWaterfallInput(
+            contributedCapital: 1_000m, preferredReturnAccrued: 100.5m, amountToDistribute: 1_175.5m, carryRate: 0.20m)
+        { Currency = currency });
+
+        result.GpCatchUp.Should().Be(catchUp);
+        result.GpCarry.Should().Be(carry);
+        result.Distributed.Should().Be(1_175.5m);
+    }
+
+    [Fact]
+    public void Distribute_NeverPaysTheGpMoreThanATierHolds()
+    {
+        var result = EuropeanDistributionWaterfall.Distribute(new EuropeanWaterfallInput(
+            contributedCapital: 0m, preferredReturnAccrued: 0m, amountToDistribute: 0.6m, carryRate: 0.95m)
+        { Currency = "JPY" });
+
+        result.GpCarry.Should().Be(0.6m);
+        result.LpCarry.Should().Be(0m);
+    }
+
+    [Theory]
+    [InlineData("USD", 3.03, "0.51,0.51,0.51,0.51,0.51,0.48")]
+    [InlineData("JPY", 3, "1,1,1")]
+    [InlineData("JPY", 100, "17,17,17,17,17,15")]
+    public void PartnershipShares_RoundToTheCurrencysOwnUnit_AndNeverGoNegative(string currency, decimal profit, string expected)
+    {
+        const decimal sixth = 1m / 6m;
+        var ids = Enumerable.Range(1, 6).Select(static index => $"investor-{index}").ToArray();
+        decimal Percent(int index) => index == 5 ? 1m - 5m * sixth : sixth;
+
+        var projection = PartnershipWaterfallProjector.Project(new PartnershipWaterfallAllocationInput(
+            "fund-alpha", "2026-Q4", new DateTimeOffset(2026, 12, 31, 0, 0, 0, TimeSpan.Zero), profit,
+            ids.Select((id, index) => new PartnershipInvestor(id, id, Percent(index))).ToArray(),
+            [new PartnershipWaterfallTier("all", "Pro rata", ids.Select((id, index) => new PartnershipWaterfallAllocationRule(id, Percent(index))).ToArray(), null)])
+        { Currency = currency });
+
+        projection.TierAllocations.Select(static allocation => allocation.AllocatedAmount).Should().Equal(
+            expected.Split(',').Select(static value => decimal.Parse(value, System.Globalization.CultureInfo.InvariantCulture)));
+        projection.TierAllocations.Sum(static allocation => allocation.AllocatedAmount).Should().Be(profit);
+    }
 }

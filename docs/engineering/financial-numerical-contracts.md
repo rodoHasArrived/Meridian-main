@@ -32,6 +32,7 @@ Consumers on this contract:
 | `CapitalCallPlanBuilder` | Per-investor capital-call notices. The last open investor takes the residual. A call amount finer than the currency's minor unit is rejected. |
 | `FeeScheduleAccrualEventProducer` and `FundEconomicsJournalFactory` | Management fee, performance fee and expense accrual drafts, in the fund's currency |
 | `CorporateActionDividendEventProducer` | Declared dividend and withholding-tax drafts |
+| `EuropeanDistributionWaterfall` and `PartnershipWaterfallProjector` | GP catch-up, carried interest and investor shares. The LP side or the last investor takes the residual. |
 | `AccountingConfigurationService` posting-rule dry run | `PercentageOfSourceAmount` formula lines and weighted allocation slices. The last slice takes the residual. |
 | `DailyPortfolioPricingProjector` | Cost basis, market value and the fair-value adjustment of a daily valuation, in the book's base currency |
 | `SecurityMasterAccountingEventService` | Expected fixed-coupon accrual and coupon cash, which reconciliation compares against custodian cash |
