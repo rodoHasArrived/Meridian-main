@@ -47,6 +47,11 @@ public sealed partial class StatementReconciliationIntakeAuthority
         var inputs = new List<ReconciliationBreakObservation>();
         foreach (var sourceBreak in artifact.Breaks)
         {
+            // A run's total accepted inside tolerance is a property of that run, not a continuing
+            // business observation, and it has no statement row behind it. It is left untracked
+            // rather than stopping every other break in the run from being observed or cleared.
+            if (IsRunLevelBreak(sourceBreak))
+                continue;
             var item = retained.SingleOrDefault(item => item.SourceBreakId == sourceBreak.BreakId);
             var match = artifact.CaseMatchEvidence?.GetValueOrDefault(sourceBreak.BreakId);
             if (item is null || sourceBreak.SourceReference is null
@@ -76,6 +81,15 @@ public sealed partial class StatementReconciliationIntakeAuthority
             ConfirmedMatchGroups = VerifiedRegroupingCandidates(artifact, checkpoint, rowSubjects, duplicateSubjects)
         }, ct).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// A break that describes the run as a whole, with no statement row behind it: the total accepted
+    /// inside tolerance exceeding the profile's limit, or differences that could not be totalled against
+    /// it. It has no continuing source identity.
+    /// </summary>
+    internal static bool IsRunLevelBreak(ReconciliationBreakRecord sourceBreak) =>
+        sourceBreak.BreakCode is StatementToleranceAbsorption.AggregateExceededBreakCode
+            or StatementToleranceAbsorption.AggregateNotComparableBreakCode;
 
     private static IReadOnlyList<ReconciliationObservedMatchGroup>? VerifiedRegroupingCandidates(
         StatementRunMatchArtifact artifact, StatementRunRecoveryCheckpoint checkpoint,

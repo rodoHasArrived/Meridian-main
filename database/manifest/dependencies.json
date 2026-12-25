@@ -17812,6 +17812,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.ApproveStatementToleranceRevisionRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Reconciliation.BankActivityAllocation"
     },
     {
@@ -18016,6 +18022,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementToleranceInForcePeriodDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementTolerancePendingRevisionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Reconciliation.StatementToleranceProfileCatalogDto"
     },
     {
@@ -18047,6 +18065,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Reconciliation.StatementTransactionToleranceRuleDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.WithdrawStatementToleranceRevisionRequest"
     },
     {
       "kind": "contract-set-member",
@@ -25210,6 +25234,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsReplayKeepRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.HoldingsReplayMeasureDto"
     },
     {
@@ -25222,7 +25252,31 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsReplayRecordDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsReplayRecordListDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsReplayRecordSummaryDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.HoldingsReplaySearchDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsReplaySinceDto"
     },
     {
       "kind": "contract-set-member",
@@ -27826,6 +27880,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.ReconciliationAutoMatchMeasureDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.ReconciliationBreakAdjustmentResult"
     },
     {
@@ -28967,6 +29027,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.RetainedLedgerAmountDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.RetireStrategyVersionRequest"
     },
     {
       "kind": "contract-set-member",
@@ -30250,6 +30316,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StatementToleranceAbsorbedAmountDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StatementValidationIssueDto"
     },
     {
@@ -30604,6 +30676,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRetirementDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRetirementRunDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StrategyRevisionAssessmentDto"
     },
     {
@@ -30941,6 +31025,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StrategyRunPortfolioTailDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunPortfolioWithoutDto"
     },
     {
       "kind": "contract-set-member",
@@ -64377,8 +64467,38 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.StatementToleranceInForcePeriodDto",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementToleranceChangeDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.StatementTolerancePendingRevisionDto",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementToleranceChangeDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.StatementTolerancePendingRevisionDto",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementToleranceInForcePeriodDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.StatementTolerancePendingRevisionDto",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementToleranceRulesDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Reconciliation.StatementToleranceProfileCatalogDto",
       "target": "contract:Meridian.Contracts.Reconciliation.StatementToleranceProfileDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.StatementToleranceProfileDto",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementTolerancePendingRevisionDto"
     },
     {
       "kind": "contract-reference",
@@ -70959,8 +71079,56 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.HoldingsReplayKeepRequest",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsPeriodReplayRequest"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.HoldingsReplayRecordDto",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsPeriodReplayDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.HoldingsReplayRecordListDto",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsReplayRecordSummaryDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.HoldingsReplayRecordSummaryDto",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsPeriodReplayRequest"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.HoldingsReplaySearchDto",
       "target": "contract:Meridian.Contracts.Workstation.HoldingsReplayStretchDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.HoldingsReplaySinceDto",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsPeriodReplayRequest"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.HoldingsReplaySinceDto",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsReplayMeasureDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.HoldingsReplaySinceDto",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsScenarioDifferenceDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.HoldingsReplaySinceDto",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsScenarioSinceRowDto"
     },
     {
       "kind": "contract-reference",
@@ -71387,6 +71555,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.InvestmentThesisDto",
       "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisTrialDisclosureDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.InvestmentThesisDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRetirementDto"
     },
     {
       "kind": "contract-reference",
@@ -74314,6 +74488,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.ReconciliationCalibrationSummaryDto",
+      "target": "contract:Meridian.Contracts.Workstation.ReconciliationAutoMatchMeasureDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.ReconciliationCalibrationSummaryDto",
       "target": "contract:Meridian.Contracts.Workstation.ReconciliationCalibrationProfileSummaryDto"
     },
     {
@@ -76911,6 +77091,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StatementMatchSummaryDto",
+      "target": "contract:Meridian.Contracts.Workstation.StatementToleranceAbsorbedAmountDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StatementReconciliationCaseCommentThreadDto",
       "target": "contract:Meridian.Contracts.Workstation.StatementReconciliationCaseCommentDto"
     },
@@ -77451,6 +77637,30 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyRetirementDto",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisConclusionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyRetirementDto",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisStageEvidenceDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyRetirementDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRetirementRunDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyRetirementDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunResearchComparisonDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StrategyRevisionAssessmentDto",
       "target": "contract:Meridian.Contracts.Workstation.StrategyRevisionEvidenceLineDto"
     },
@@ -77843,6 +78053,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StrategyRunMonitoringDto",
       "target": "contract:Meridian.Contracts.Workstation.StrategyRunToleranceReadingDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyRunPortfolioMemberDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunPortfolioWithoutDto"
     },
     {
       "kind": "contract-reference",
@@ -110228,6 +110444,12 @@
       "label": "Meridian.Contracts.PrivateCapital.PrivateCapitalVehicle"
     },
     {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Reconciliation.ApproveStatementToleranceRevisionRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.ApproveStatementToleranceRevisionRequest"
+    },
+    {
       "classification": "record",
       "id": "contract:Meridian.Contracts.Reconciliation.BankActivityAllocation",
       "kind": "contract-type",
@@ -110433,6 +110655,18 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Reconciliation.StatementToleranceInForcePeriodDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.StatementToleranceInForcePeriodDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Reconciliation.StatementTolerancePendingRevisionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.StatementTolerancePendingRevisionDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Reconciliation.StatementToleranceProfileCatalogDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Reconciliation.StatementToleranceProfileCatalogDto"
@@ -110466,6 +110700,12 @@
       "id": "contract:Meridian.Contracts.Reconciliation.StatementTransactionToleranceRuleDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Reconciliation.StatementTransactionToleranceRuleDto"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Reconciliation.WithdrawStatementToleranceRevisionRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.WithdrawStatementToleranceRevisionRequest"
     },
     {
       "classification": "enum",
@@ -117626,6 +117866,12 @@
       "label": "Meridian.Contracts.Workstation.HoldingsReplayHoldingDto"
     },
     {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Workstation.HoldingsReplayKeepRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.HoldingsReplayKeepRequest"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.HoldingsReplayMeasureDto",
       "kind": "contract-type",
@@ -117639,9 +117885,33 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.HoldingsReplayRecordDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.HoldingsReplayRecordDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.HoldingsReplayRecordListDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.HoldingsReplayRecordListDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.HoldingsReplayRecordSummaryDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.HoldingsReplayRecordSummaryDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.HoldingsReplaySearchDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.HoldingsReplaySearchDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.HoldingsReplaySinceDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.HoldingsReplaySinceDto"
     },
     {
       "classification": "dto",
@@ -120242,6 +120512,12 @@
       "label": "Meridian.Contracts.Workstation.ReconciliationAdjustmentReview"
     },
     {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.ReconciliationAutoMatchMeasureDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.ReconciliationAutoMatchMeasureDto"
+    },
+    {
       "classification": "result",
       "id": "contract:Meridian.Contracts.Workstation.ReconciliationBreakAdjustmentResult",
       "kind": "contract-type",
@@ -121386,6 +121662,12 @@
       "id": "contract:Meridian.Contracts.Workstation.RetainedLedgerAmountDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.RetainedLedgerAmountDto"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Workstation.RetireStrategyVersionRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.RetireStrategyVersionRequest"
     },
     {
       "classification": "dto",
@@ -122667,6 +122949,12 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StatementToleranceAbsorbedAmountDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StatementToleranceAbsorbedAmountDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.StatementValidationIssueDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.StatementValidationIssueDto"
@@ -123021,6 +123309,18 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRetirementDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRetirementDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRetirementRunDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRetirementRunDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.StrategyRevisionAssessmentDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.StrategyRevisionAssessmentDto"
@@ -123360,6 +123660,12 @@
       "id": "contract:Meridian.Contracts.Workstation.StrategyRunPortfolioTailDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.StrategyRunPortfolioTailDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRunPortfolioWithoutDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRunPortfolioWithoutDto"
     },
     {
       "classification": "enum",

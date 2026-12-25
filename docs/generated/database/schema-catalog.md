@@ -12,13 +12,13 @@ This catalog is extracted from a disposable PostgreSQL database after every regi
 | [`fund_accounts`](modules/fund_accounts.md) | `fund-accounts` | 39 | 0 | 0 | 0 | `30c70336b3c8` |
 | [`fund_structure`](modules/fund_structure.md) | `fund-structure` | 26 | 7 | 24 | 0 | `e11e644053ee` |
 | [`identity_access`](modules/identity_access.md) | `identity-access` | 2 | 0 | 0 | 0 | `bef1840f1d59` |
-| [`ledger`](modules/ledger.md) | `ledger` | 79 | 45 | 93 | 0 | `b616c34870d9` |
+| [`ledger`](modules/ledger.md) | `ledger` | 79 | 45 | 93 | 0 | `8e6ec6b48d49` |
 | [`money_market`](modules/money_market.md) | `money-market` | 4 | 0 | 0 | 0 | `4c336b5362a4` |
 | [`operator_triage`](modules/operator_triage.md) | `operator-triage` | 2 | 0 | 0 | 0 | `48b74e6e5f43` |
 | [`public`](modules/public.md) | - | 0 | 0 | 0 | 0 | `d50d95b1e1f1` |
 | [`reconciliation_casework`](modules/reconciliation_casework.md) | `reconciliation-casework` | 9 | 1 | 1 | 0 | `1908ec9309aa` |
-| [`reporting`](modules/reporting.md) | `reporting` | 20 | 18 | 21 | 0 | `33a0abf15576` |
-| [`security_master`](modules/security_master.md) | `security-master`, `direct-lending` | 150 | 20 | 48 | 0 | `05a332737cf5` |
+| [`reporting`](modules/reporting.md) | `reporting` | 20 | 18 | 21 | 0 | `fd01385871bc` |
+| [`security_master`](modules/security_master.md) | `security-master`, `direct-lending` | 150 | 20 | 48 | 0 | `ba36d8b59fb3` |
 
 ## Default topology
 

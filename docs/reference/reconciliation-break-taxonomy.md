@@ -108,6 +108,16 @@ A break becomes a queue case only when it is material, unresolved (`Open`, `Inve
 `InReview` or `PartialMatch`, or no status), and at least `Medium`. Low-severity cases are possible
 only through a policy with `CreateCasesForLowSeverityBreaks`.
 
+Statement runs can also raise `TOLERANCE_AGGREGATE_EXCEEDED` (category `tolerance-aggregate`): the
+run's within-tolerance matches differ by more in total than the profile's `absorbedVarianceCap`. It is
+one review break that cites every absorbed match on both sides; the matches stay matched and nothing
+posts. It cannot carry an adjusting journal, because it has no single residual. Its case is about the run,
+not one record: it links to the run's match summary and its audit trail starts with `ToleranceAggregateCaseCreated`.
+`TOLERANCE_AGGREGATE_NOT_COMPARABLE` (same category) means the limit could not be checked: some of those
+differences have no FX rate to the base currency. Its amount is the base-currency part only. A
+bank-statement run compares in the account's currency, so when that is not the ledger book's base currency
+its total is converted at the period-end rate, or raises this break when no dated rate is available.
+
 Points that are easy to misread:
 
 - **The materiality thresholds are fixed.** They come from `StatementBreakWorkflowPolicy.Default`,
@@ -152,7 +162,8 @@ The built-in `statement-default` version 1 allows a cash difference of `0.01` wi
 settlement-time window, a position quantity difference of `0.0001` with no market-value or price
 difference, and a transaction cash difference of `0.01` on the same settlement date. A cash rule may
 also carry a basis-point tolerance; the allowed difference is then the larger of the absolute and
-the basis-point amount.
+the basis-point amount. A position rule may do the same for market value, and a stated price
+may then differ by the same basis points.
 
 Operators create and revise profiles through **Settings → Operations** or
 `/api/reconciliation/tolerance-profiles`; see
