@@ -3,6 +3,7 @@ using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Integrations;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Tenancy;
+using Meridian.PortfolioRecords.FundAccounts;
 using Meridian.Storage.FundAccounts;
 using Npgsql;
 
@@ -77,6 +78,15 @@ internal sealed class BankStatementStorageWorkload : IAsyncDisposable
         var date = _latest.StatementDate;
         var activity = await Store.ReadBankActivityAsync(_scope, _latest.SourceDigest, date, date, _latest.ReceiptId, CancellationToken.None);
         return activity is { Current: true } ? activity : throw new InvalidOperationException("The latest statement must be current.");
+    }
+
+    /// <summary>The account reconciliation run a broker sync or an operator starts for the latest statement date.</summary>
+    public async Task<AccountReconciliationRunDto> ReconcileLatestAsync()
+    {
+        using var tenant = FundScopeTenantAuthority.Enter(Tenant, "benchmark");
+        var run = await new PostgresFundAccountService(Store).ReconcileAccountAsync(
+            new ReconcileAccountRequest(_scope.AccountId, _latest.StatementDate, "benchmark"));
+        return run.TotalChecks > 0 ? run : throw new InvalidOperationException("The latest closing balance must be checked.");
     }
 
     public (BankStatementBatchDto Batch, BankStatementLineDto[] Lines) NextStatement(DateOnly date, int lineCount)

@@ -29,6 +29,9 @@ public class BankStatementReadBenchmarks
 
     [Benchmark]
     public Task<StatementBankActivity> ReadBankActivity() => _workload.ReadLatestActivityAsync();
+
+    [Benchmark]
+    public Task<AccountReconciliationRunDto> ReconcileAccount() => _workload.ReconcileLatestAsync();
 }
 
 /// <summary>Storing one new bank or custodian statement. Needs the same disposable database.</summary>

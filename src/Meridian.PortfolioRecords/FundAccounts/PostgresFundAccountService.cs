@@ -239,6 +239,10 @@ public sealed class PostgresFundAccountService : IFundAccountService, IAccountMa
         Guid accountId, DateOnly? fromDate = null, DateOnly? toDate = null, CancellationToken ct = default)
         => _store.GetBankStatementLinesAsync(accountId, fromDate, toDate, ct);
 
+    public Task<IReadOnlyList<BankStatementLineDto>> GetBankStatementLinesForStatementDateAsync(
+        Guid accountId, DateOnly statementDate, CancellationToken ct = default)
+        => _store.GetBankStatementLinesForStatementDateAsync(accountId, statementDate, ct);
+
     // ── Reconciliation ─────────────────────────────────────────────────────────
 
     public async Task<AccountReconciliationRunDto> ReconcileAccountAsync(
@@ -257,9 +261,8 @@ public sealed class PostgresFundAccountService : IFundAccountService, IAccountMa
             ?? Array.Empty<CustodianStatementBatchDto>();
         (positions, custodianBatches) = AccountReconciliationChecks.SelectCustodianState(request.AccountId,
             request.AsOfDate, positions, custodianBatches);
-        var bankLines = BankStatementClosingBalanceAuthority.ForStatementDate(
-            await _store.GetBankStatementLinesAsync(request.AccountId, null, null, ct).ConfigureAwait(false)
-                ?? Array.Empty<BankStatementLineDto>(), request.AsOfDate).ToArray();
+        var bankLines = await _store.GetBankStatementLinesForStatementDateAsync(request.AccountId, request.AsOfDate, ct).ConfigureAwait(false)
+            ?? Array.Empty<BankStatementLineDto>();
 
         var snapshot = snapshots.OrderByDescending(s => s.RecordedAt).FirstOrDefault();
 
