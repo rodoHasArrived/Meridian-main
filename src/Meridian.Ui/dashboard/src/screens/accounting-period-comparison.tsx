@@ -5,6 +5,7 @@ import { Select } from "@/components/ui/select";
 import { FormRow } from "@/components/ui/form";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { TechnicalDetails } from "@/components/ui/technical-details";
+import { ComparisonFrame } from "@/components/meridian/comparison-frame";
 import { TableWorkbench } from "@/components/meridian/table-workbench";
 import { formatTaxDecimal } from "@/lib/ledger-tax-results-format";
 import { getPostedPeriodComparison, type PostedComparisonLine, type PostedComparisonMeasure, type PostedComparisonQuery, type PostedPeriodComparison } from "@/lib/posted-period-comparison-api";
@@ -142,8 +143,13 @@ export function AccountingPeriodComparison({ bookId, periodId, expectedBasis, en
               : "The return link is missing its pinned account, dates or population. Refresh the comparison to start a new investigation."} <Button variant="outline" size="sm" onClick={() => clearSelection(true)}>Refresh comparison</Button></>} />
           : result.status !== "Ready" || !result.baseline ? <StatusBanner tone="warning" title="Comparison unavailable" detail={result.reason ?? "A compatible prior posted period could not be established."} />
           : <>
-            <p className="text-sm font-medium">{result.bookName} · {result.accountingBasis} · {result.currency}</p>
-            <p className="text-sm">Current: {result.current.label} · {result.current.rangeStart}–{result.current.rangeEnd}{result.current.isPartial ? " · period to date" : " · completed period"}. Prior: {result.baseline.label} · {result.baseline.rangeStart}–{result.baseline.rangeEnd}{result.baseline.isPartial ? " · equivalent elapsed interval" : " · completed period"}.{measure === "ClosingBalances" ? ` Balances at ${result.current.rangeEnd} and ${result.baseline.rangeEnd}.` : ""}</p>
+            <ComparisonFrame frame={{ scope: result.bookName, currency: result.currency,
+              basis: `${result.accountingBasis} basis · ${measure === "Movements" ? "posted account movements" : "cumulative closing balances"}`,
+              current: { name: "Current", label: result.current.label, start: result.current.rangeStart, end: result.current.rangeEnd,
+                state: result.current.isPartial ? "period to date" : "completed period" },
+              prior: { name: "Prior", label: result.baseline.label, start: result.baseline.rangeStart, end: result.baseline.rangeEnd,
+                state: result.baseline.isPartial ? "equivalent elapsed interval" : "completed period" } }} />
+            {measure === "ClosingBalances" ? <p className="text-sm">Balances at {result.current.rangeEnd} and {result.baseline.rangeEnd}.</p> : null}
             <p className="text-xs text-muted-foreground">{copy.explanation} The source cut identifies contributing journals; individual amount support remains in journal proof.</p>
             <TableWorkbench<PostedComparisonLine> workbenchId={measure === "Movements" ? "accounting-period-comparison" : "accounting-period-closing-balance-comparison"} sourceKey={key}
               sourceDescription={`${result.bookName} · ${result.accountingBasis} · ${result.currency} · current ${result.current.rangeStart}–${result.current.rangeEnd} · prior ${result.baseline.rangeStart}–${result.baseline.rangeEnd} · population ${result.populationHash}`}

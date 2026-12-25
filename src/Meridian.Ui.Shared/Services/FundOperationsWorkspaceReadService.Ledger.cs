@@ -153,8 +153,6 @@ public sealed partial class FundOperationsWorkspaceReadService
         DateTimeOffset asOf,
         CancellationToken ct)
     {
-        var fundLedgerBook = new FundLedgerBook(fundProfileId);
-
         if (_ledgerJournalStore is not null)
         {
             var durableProjection = await _ledgerJournalStore
@@ -164,14 +162,10 @@ public sealed partial class FundOperationsWorkspaceReadService
                     AccountingBasisKindDto.Primary,
                     ct)
                 .ConfigureAwait(false);
-            foreach (var journalEntry in durableProjection.Journal)
-            {
-                fundLedgerBook.FundLedger.Post(journalEntry);
-            }
-
-            return fundLedgerBook;
+            return PostToFundBook(fundProfileId, durableProjection);
         }
 
+        var fundLedgerBook = new FundLedgerBook(fundProfileId);
         foreach (var run in runs)
         {
             ct.ThrowIfCancellationRequested();
@@ -204,6 +198,17 @@ public sealed partial class FundOperationsWorkspaceReadService
         }
 
         return fundLedgerBook;
+    }
+
+    private static FundLedgerBook PostToFundBook(string fundProfileId, Meridian.Ledger.Ledger projection)
+    {
+        var book = new FundLedgerBook(fundProfileId);
+        foreach (var journalEntry in projection.Journal)
+        {
+            book.FundLedger.Post(journalEntry);
+        }
+
+        return book;
     }
 
     private async Task<IReadOnlyList<FundTrialBalanceLine>> BuildTrialBalanceAsync(

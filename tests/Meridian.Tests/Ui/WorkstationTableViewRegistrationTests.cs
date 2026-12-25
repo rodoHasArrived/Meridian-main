@@ -77,6 +77,11 @@ public sealed class WorkstationTableViewRegistrationTests
         => WorkstationEndpoints.WorkstationTablePermissions.Should().ContainKey(tableId);
 
     [Fact]
+    public void NavKnownOnViews_UseTheNavComparisonPermissions()
+        => WorkstationEndpoints.WorkstationTablePermissions["portfolio-nav-known-on"]
+            .Should().BeEquivalentTo(WorkstationEndpoints.WorkstationTablePermissions["portfolio-nav-comparison"]);
+
+    [Fact]
     public void CapitalCurrencySavedViews_UseOnlyTheCapitalAccountWorkbenchPermissions()
     {
         WorkstationEndpoints.WorkstationTablePermissions["capital-account-currency-roll-forward"]

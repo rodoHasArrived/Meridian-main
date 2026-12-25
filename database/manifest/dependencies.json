@@ -25090,6 +25090,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.FundNavKnownOnDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.FundNavLateJournalDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.FundNavTrendDto"
     },
     {
@@ -70931,6 +70943,18 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.FundNavAttributionSummaryDto",
       "target": "contract:Meridian.Contracts.Workstation.FundNavAssetClassExposureDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.FundNavKnownOnDto",
+      "target": "contract:Meridian.Contracts.Workstation.FundNavLateJournalDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.FundNavKnownOnDto",
+      "target": "contract:Meridian.Contracts.Workstation.PeriodComparisonDto"
     },
     {
       "kind": "contract-reference",
@@ -118248,6 +118272,18 @@
       "id": "contract:Meridian.Contracts.Workstation.FundNavAttributionSummaryDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.FundNavAttributionSummaryDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.FundNavKnownOnDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.FundNavKnownOnDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.FundNavLateJournalDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.FundNavLateJournalDto"
     },
     {
       "classification": "dto",
