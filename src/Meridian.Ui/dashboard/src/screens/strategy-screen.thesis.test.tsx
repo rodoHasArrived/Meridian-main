@@ -133,6 +133,48 @@ it("shows each reason the server gives for refusing a conclusion", async () => {
   expect(thesisErrorMessages(new Error("boom"), "Fallback.")).toEqual(["Fallback."]);
 });
 
+it("offers retirement only on a current conclusion, sends it, and shows the retained record", async () => {
+  const conclusion = {
+    conclusionId: "tc-1", conclusion: "not-supported", reason: "Costs ate the return.", revision: 1, evidenceFingerprint: "fp-1",
+    candidateCount: 1, backtestsOfCandidateVersions: 4, concludedBy: "analyst-1", concludedAt: "2026-12-02T09:00:00+00:00"
+  };
+  const superseded: InvestmentThesis = { ...thesis, conclusion, conclusionCurrency: "superseded" };
+  serve(links, { "thesis-1": superseded });
+  const first = render(<StrategyRunThesisPanel runId="paper-a" isBacktest={false} />);
+  await screen.findByRole("listitem", { name: "Thesis Momentum persists" });
+  expect(screen.queryByText("Retire a strategy version")).not.toBeInTheDocument();
+  first.unmount();
+
+  serve(links, { "thesis-1": { ...superseded, conclusionCurrency: "current" } });
+  apiPostJson.mockRejectedValueOnce(new ApiError({
+    path: "/api/workstation/theses/thesis-1/retirements", status: 400,
+    responseBody: JSON.stringify({ errors: ["1 order(s) of this version are still open. Cancel them or let them finish."] })
+  })).mockResolvedValue({});
+  const user = userEvent.setup();
+  render(<StrategyRunThesisPanel runId="paper-a" isBacktest={false} />);
+  await user.click(await screen.findByText("Retire a strategy version"));
+  await user.type(screen.getByLabelText("What was learned"), "Costs were too high.");
+  await user.click(screen.getByRole("button", { name: "Retire version" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("1 order(s) of this version are still open.");
+
+  serve(links, { "thesis-1": { ...superseded, conclusionCurrency: "current", retirements: [{
+    retirementId: "retirement-1", candidateId: "cand-2", strategyId: "mean-reversion", strategyName: "Mean reversion",
+    strategyArtifactId: "sa1-a", label: "20/50 crossover", thesisRevision: 1, conclusion, lessons: "Costs were too high.",
+    research: null, deployed: null, comparison: null, holdingsNote: "Moved to account B.", retiredBy: "analyst-1", retiredAt: "2026-12-03T09:00:00+00:00",
+    runs: [{ runId: "live-a", runMode: "Live", endedAt: "2026-12-01T00:00:00Z", flat: false, holdings: "Run live-a still holds 3 AAPL by its own fills.", liveAuthorization: "Revoked" }]
+  }] } });
+  await user.click(screen.getByLabelText("End its paused or waiting runs for good"));
+  await user.click(screen.getByRole("button", { name: "Retire version" }));
+
+  const record = await screen.findByRole("listitem", { name: "Retired 20/50 crossover" });
+  expect(apiPostJson.mock.calls[1]).toEqual(["/api/workstation/theses/thesis-1/retirements",
+    { candidateId: "cand-2", lessons: "Costs were too high.", holdingsNote: null, expectedFingerprint: "fp-1", endIdleRuns: true }, { allowDevelopmentFallback: false }]);
+  expect(record).toHaveTextContent("Thesis outcome: Not supported");
+  expect(record).toHaveTextContent("Run live-a still holds 3 AAPL by its own fills. Live authorization: revoked.");
+  expect(record).toHaveTextContent("Remaining positions: Moved to account B.");
+  expect(screen.queryByText("Retire a strategy version")).not.toBeInTheDocument();
+});
+
 it("states a thesis from a backtest with percentages sent as fractions and the run as first candidate", async () => {
   serve({ runId: "bt-new", runMode: "Backtest", strategyArtifactId: "sa1-n", theses: [], notes: [] }, {});
   apiPostJson.mockResolvedValue({});

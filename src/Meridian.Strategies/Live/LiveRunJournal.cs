@@ -32,6 +32,8 @@ internal sealed class LiveRunJournal : IAsyncDisposable
     // Coverage gaps are kept on the entries, so a later activation still reports them.
     private const string StartsAtRecoveryTag = "strategyRun.startsAtRecovery";
     private const string VariationMarginAtNotionalTag = "strategyRun.variationMarginAtNotional";
+    private const string ValueFactorTag = "strategyRun.valueFactor";
+    private const string NotionalTag = "strategyRun.notional";
     private const string OmittedCostsTag = "strategyRun.omittedFeesOrSlippage";
 
     private readonly string _runId;
@@ -42,6 +44,7 @@ internal sealed class LiveRunJournal : IAsyncDisposable
     private bool _startsAtRecovery;
     private readonly ILedgerJournalLog? _log;
     private readonly LedgerPolicy _policy;
+    private readonly StrategyRunBudgetTracker? _budget;
     private readonly Queue<JournalEntry> _pending = new();
     private readonly Dictionary<Guid, string> _fillHashes = [];
     private readonly Dictionary<string, OpenPosition> _positions = new(StringComparer.OrdinalIgnoreCase);
@@ -50,7 +53,7 @@ internal sealed class LiveRunJournal : IAsyncDisposable
     private bool _omittedFeesOrSlippage;
 
     private LiveRunJournal(string runId, string strategyId, string accountId, bool recovered,
-        ILedgerJournalLog? log, LedgerPolicy policy, Meridian.Ledger.Ledger ledger)
+        ILedgerJournalLog? log, LedgerPolicy policy, Meridian.Ledger.Ledger ledger, StrategyRunBudgetTracker? budget)
     {
         _runId = runId;
         _strategyId = strategyId;
@@ -60,11 +63,16 @@ internal sealed class LiveRunJournal : IAsyncDisposable
         _startsAtRecovery = recovered && _openedEmpty;
         _log = log;
         _policy = policy;
+        _budget = budget;
         Ledger = ledger;
         // The ledger lists entries by execution time. Lots were relieved in posting order, which
         // differs when the broker reports executions out of order.
         foreach (var entry in ledger.Journal.OrderBy(ReadSequence))
             Restore(entry);
+
+        if (_startsAtRecovery)
+            _budget?.MarkIncomplete("the run traded before its fills were recorded.");
+        _budget?.MarkRead();
     }
 
     /// <summary>Every entry posted so far, including entries retained by earlier activations.</summary>
@@ -92,19 +100,19 @@ internal sealed class LiveRunJournal : IAsyncDisposable
 
     public static async Task<LiveRunJournal> OpenAsync(
         ILedgerJournalLogFactory? journals, string runId, string strategyId, string accountId,
-        bool recovered, CancellationToken ct = default)
+        bool recovered, StrategyRunBudgetTracker? budget = null, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(runId);
         ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
         var policy = LedgerPolicy.Trading();
         if (journals is null)
-            return new LiveRunJournal(runId, strategyId, accountId, recovered, null, policy, new Meridian.Ledger.Ledger(policy));
+            return new LiveRunJournal(runId, strategyId, accountId, recovered, null, policy, new Meridian.Ledger.Ledger(policy), budget);
 
         var log = journals.Open(runId, policy);
         try
         {
             var ledger = await log.LoadLedgerAsync(ct).ConfigureAwait(false);
-            return new LiveRunJournal(runId, strategyId, accountId, recovered, log, policy, ledger);
+            return new LiveRunJournal(runId, strategyId, accountId, recovered, log, policy, ledger, budget);
         }
         catch
         {
@@ -118,9 +126,10 @@ internal sealed class LiveRunJournal : IAsyncDisposable
     /// open (negative when short). Empty when it is flat; null when the journal cannot say, because
     /// there is none or it starts after the run was already active. Read-only.
     /// </summary>
+    /// <param name="bookedByOrder">When given, receives the filled quantity booked for each client order id.</param>
     /// <exception cref="InvalidDataException">The journal fails verification or has no usable position evidence.</exception>
     public static async Task<IReadOnlyDictionary<string, decimal>?> ReadOpenQuantitiesAsync(
-        ILedgerJournalLogFactory journals, string runId, CancellationToken ct = default)
+        ILedgerJournalLogFactory journals, string runId, CancellationToken ct = default, IDictionary<string, decimal>? bookedByOrder = null)
     {
         ArgumentNullException.ThrowIfNull(journals);
         var open = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
@@ -136,7 +145,10 @@ internal sealed class LiveRunJournal : IAsyncDisposable
                 throw new InvalidDataException($"Journal entry '{entry.JournalEntryId:D}' of run '{runId}' is not a run posting.");
             if (!SecurityTradePositionEvidence.TryRead(entry, out var effect, out var failure, LedgerPolicy.Trading().Chart))
                 throw new InvalidDataException($"Journal entry '{entry.JournalEntryId:D}' of run '{runId}' has no usable position evidence: {failure}");
-            open[symbol] = open.GetValueOrDefault(symbol) + effect!.LongQuantityChange - effect.ShortQuantityChange;
+            var change = effect!.LongQuantityChange - effect.ShortQuantityChange;
+            open[symbol] = open.GetValueOrDefault(symbol) + change;
+            if (bookedByOrder is not null && entry.Metadata.Tags?.GetValueOrDefault("orderId") is { Length: > 0 } orderId)
+                bookedByOrder[orderId] = (bookedByOrder.TryGetValue(orderId, out var booked) ? booked : 0m) + Math.Abs(change);
         }
 
         foreach (var symbol in open.Where(static pair => pair.Value == 0m).Select(static pair => pair.Key).ToArray())
@@ -223,6 +235,8 @@ internal sealed class LiveRunJournal : IAsyncDisposable
         var tags = new Dictionary<string, string>
         {
             [FillHashTag] = fillHash,
+            [ValueFactorTag] = valueFactor.ToString("G29", CultureInfo.InvariantCulture),
+            [NotionalTag] = (report.FilledQuantity * price * valueFactor).ToString("G29", CultureInfo.InvariantCulture),
             ["orderId"] = report.ClientOrderId ?? report.OrderId
         };
         if (report.BookedVariationMargin == true)
@@ -248,6 +262,7 @@ internal sealed class LiveRunJournal : IAsyncDisposable
         if (opening > 0m)
             position.Open(allocation.SignedOpening, opening * price * valueFactor, report.Timestamp);
         SetPosition(symbol, position);
+        ApplyToBudget(entry, symbol, execution);
         if (untracked)
             _untrackedFills++;
         ReadCoverage(entry);
@@ -300,6 +315,7 @@ internal sealed class LiveRunJournal : IAsyncDisposable
         if (effect.ShortQuantityChange > 0m)
             position.Open(-effect.ShortQuantityChange, effect.ShortBasisChange, entry.Timestamp);
         SetPosition(symbol, position);
+        ApplyToBudget(entry, symbol, effect.LongQuantityChange - effect.ShortQuantityChange);
 
         void Close(decimal quantityChange, decimal basisChange)
         {
@@ -310,6 +326,25 @@ internal sealed class LiveRunJournal : IAsyncDisposable
                 throw new InvalidDataException($"Journal entry '{entry.JournalEntryId:D}' of run '{_runId}' relieves a different cost than its open lots hold.");
             position.Relieve(relief);
         }
+    }
+
+    private void ApplyToBudget(JournalEntry entry, string symbol, decimal signedQuantity)
+    {
+        if (_budget is null)
+            return;
+        var tags = entry.Metadata.Tags;
+        var orderId = tags?.GetValueOrDefault("orderId");
+        if (tags is null || string.IsNullOrEmpty(orderId)
+            || !decimal.TryParse(tags.GetValueOrDefault(ValueFactorTag), NumberStyles.Number, CultureInfo.InvariantCulture, out var valueFactor)
+            || !decimal.TryParse(tags.GetValueOrDefault(NotionalTag), NumberStyles.Number, CultureInfo.InvariantCulture, out var notional))
+        {
+            _budget.MarkIncomplete("an earlier fill was recorded without the figures a budget needs.", symbol, signedQuantity, orderId);
+            return;
+        }
+
+        var cash = _policy.Chart.Resolve(LedgerAccountRole.Cash, _accountId);
+        _budget.Apply(orderId, symbol, signedQuantity, valueFactor,
+            entry.Lines.Where(line => line.Account == cash).Sum(static line => line.Debit - line.Credit), notional);
     }
 
     private void ReadCoverage(JournalEntry entry)

@@ -46,7 +46,7 @@ public sealed class HoldingsScenarioRecordServiceTests : IDisposable
         since.FallThen!.PriceChangePercent.Should().BeApproximately(-19.74m, 0.01m);
         since.FallNow!.PriceChangePercent.Should().BeApproximately(-19.20m, 0.01m);
         since.Summary.Should().Contain("would lose 30,400.00 USD and today's would lose 25,000.00 USD").And.Contain("5,400.00 USD better").And.Contain("changes in what you hold");
-        since.Checks.Should().BeEmpty();
+        since.Checks.Should().Equal("AAA, CCC, BBB: not found in the Security Master, so taken to be a share in the book's currency.");
     }
 
     [Fact]
@@ -252,7 +252,7 @@ public sealed class HoldingsScenarioRecordServiceTests : IDisposable
 
         // Twice as many at the same price is a purchase.
         var bought = await SinceAsync(record, Book(100_000m, Held("AAA", 200m, 20_000m)));
-        bought.Checks.Should().BeEmpty();
+        bought.Checks.Should().Equal("AAA: not found in the Security Master, so taken to be a share in the book's currency.");
         bought.Summary.Should().Contain("largest part is changes in what you hold");
     }
 

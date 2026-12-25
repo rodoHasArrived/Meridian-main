@@ -1882,6 +1882,20 @@ supersedes the mark it corrected. The check is read-only: it drafts and posts no
 is produced by rerunning the governed daily valuation, which drafts a new journal because its
 input fingerprint changed. Nothing schedules this check or raises a work item from it yet.
 
+`GET /api/ledger/posted-price-changes` is the read behind Accounting → Price changes. It takes
+`fundProfileId`, `ledgerBookId`, `from` and `to`, needs ledger read permission, and wraps the same
+check with the amount each journal posted, the period state and any saved review. `isComplete` is
+false, with `problems`, when a price, evidence, period or review could not be read; an unknown
+period is never reported as open. `correction` names an existing prior-period adjustment of the same
+journal, so the screen links to it instead of offering a second one. `POST /api/ledger/posted-price-changes/reviews` records "accepted
+as posted" with a reason. It rereads the source first and answers 409 when the change is no longer
+the one reviewed. `FilePostedPriceReviewStore` keeps one immutable file per tenant, company and
+exact old/new values under `accounting/posted-price-reviews`, so a further revision has no review.
+
+`GET /api/workstation/strategy/research-using-price?symbol=&date=` lists the caller's retained
+backtests and Strategy Builder studies covering that symbol and up to four dates. It uses the
+retention dependency sources, which scan every tenant, and names only records the caller owns.
+
 ## Break adjusting journals
 
 `POST /api/workstation/reconciliation/break-queue/{breakId}/adjusting-journal` prepares the

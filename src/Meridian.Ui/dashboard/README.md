@@ -1064,8 +1064,9 @@ Portfolio → **What could these holdings lose?** (`portfolio-risk-studies.tsx`)
 a time: the loss study, the period replay, the scenario and trades side by side. The `riskStudy` query key, or a link to a
 study's section, says which. Hidden studies keep their inputs and send no request.
 
-Under the scenario, `portfolio-kept-scenarios.tsx` keeps a result and lists, reopens, compares and deletes kept ones
-(`/api/portfolio/scenario/records`). It clears when the account changes. `portfolio-choices.tsx` posts to
+`portfolio-kept-studies.tsx` keeps a result and lists, reopens, compares and deletes kept ones, and clears when
+the account changes. `portfolio-kept-scenarios.tsx` and `portfolio-kept-replays.tsx` give it their routes and
+wording (`/api/portfolio/scenario/records`, `/api/portfolio/period-replay/records`). `portfolio-choices.tsx` posts to
 `POST /api/portfolio/scenario/choices`; its rows live as one JSON value in the `choicesInputs` query key,
 and an address that cannot be read whole is ignored. See the
 [operator guide](../../../docs/operators/holdings-choices.md).
@@ -1772,6 +1773,8 @@ Changing scope discards previous rows and ignores late responses. Focused covera
 `RecurringJournalQueue.test.tsx` and `recurring-journals.api.test.ts`.
 
 The stable test runner retains eight files per batch, two Vitest workers and process recycling.
+`DASHBOARD_VITEST_PARALLEL_BATCHES=2` runs two batches at once (default 1), which needs about four
+free CPU threads.
 Fresh JSON test evidence is written under `artifacts/test-results/browser/` at repository root.
 Missing results, zero passing discovery or missing selected files fail the run. Counts, skips,
 durations and stable test identity digests support the manual CI concurrency benchmark.

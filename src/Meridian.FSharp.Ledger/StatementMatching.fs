@@ -212,6 +212,29 @@ type StatementMatching private () =
 
     static let days (left: DateOnly) (right: DateOnly) = TimeSpan.FromDays(left.DayNumber - right.DayNumber)
 
+    static let oneDay = TimeSpan.FromDays 1.0
+
+    /// The distance a window of a day or more measures: business days when a calendar is supplied,
+    /// so a Friday and the next Monday are one day apart, not three. A shorter window, or no
+    /// calendar, measures calendar days. The shorter of the two distances applies.
+    static let measured (businessDays: Func<DateOnly, DateOnly, int>) (window: TimeSpan) (left: DateOnly) (right: DateOnly) =
+        let calendar = days left right
+
+        if isNull businessDays || window.Duration() < oneDay then
+            calendar
+        else
+            let business = TimeSpan.FromDays(float (businessDays.Invoke(right, left)))
+            if business.Duration() < calendar.Duration() then business else calendar
+
+    /// Whole days between two dates for the candidate window, in business days when a calendar is supplied.
+    static let daysApart (businessDays: Func<DateOnly, DateOnly, int>) (left: DateOnly) (right: DateOnly) =
+        let calendar = abs (left.DayNumber - right.DayNumber)
+
+        if isNull businessDays then
+            calendar
+        else
+            min calendar (abs (businessDays.Invoke(right, left)))
+
     /// Only values both sides state can keep rows apart.
     static let gap (left: Nullable<decimal>) (right: Nullable<decimal>) =
         if left.HasValue && right.HasValue then abs (left.Value - right.Value) else 0m
@@ -358,9 +381,38 @@ type StatementMatching private () =
               AllowedAmount = allowedValue
               OnlyValueUnavailable = false }
 
+        let allowedValue (rule: PositionTolerance) other =
+            rule.AllowedMarketValue(internals[other].MarketValue.GetValueOrDefault())
+
+        let valuesCompared statement other =
+            statements[statement].MarketValue.HasValue && internals[other].MarketValue.HasValue
+
+        // Basis points reach the price only alongside a compared value; otherwise only the fixed limit applies.
+        let allowedPrice (rule: PositionTolerance) statement other =
+            if valuesCompared statement other then
+                rule.AllowedPrice((positionPrice internals[other]).GetValueOrDefault())
+            else
+                abs rule.Price
+
+        // With basis points set, two prices both worked out from value and quantity repeat checks already
+        // made, and rounding could fail a difference exactly at the limit.
+        let rulePriceGap (rule: PositionTolerance) statement other =
+            if
+                rule.MarketValueBasisPoints.GetValueOrDefault() <> 0m
+                && valuesCompared statement other
+                && not statements[statement].Price.HasValue
+                && not internals[other].Price.HasValue
+            then
+                0m
+            else
+                priceGap statement other
+
         let comparableValueLimit statement other =
-            if statements[statement].MarketValue.HasValue && internals[other].MarketValue.HasValue then
-                marketValueLimit
+            if valuesCompared statement other then
+                if isNull rules then
+                    marketValueLimit
+                else
+                    rules |> Array.fold (fun limit rule -> Math.Max(limit, allowedValue rule other)) marketValueLimit
             else
                 0m
 
@@ -420,27 +472,27 @@ type StatementMatching private () =
                         let quantityGap = abs (statements[statement].Quantity - internals[other].Quantity)
                         let valueGap = gap statements[statement].MarketValue internals[other].MarketValue
 
-                        if quantityGap <= abs rule.Quantity && valueGap <= abs rule.MarketValue then
-                            let priceGap = priceGap statement other
+                        if quantityGap <= abs rule.Quantity && valueGap <= allowedValue rule other then
+                            let priceGap = rulePriceGap rule statement other
 
-                            if priceGap <= abs rule.Price then
+                            if priceGap <= allowedPrice rule statement other then
                                 ValueSome(
                                     share quantityGap rule.Quantity
-                                    + share valueGap rule.MarketValue
-                                    + share priceGap rule.Price
+                                    + share valueGap (allowedValue rule other)
+                                    + share priceGap (allowedPrice rule statement other)
                                 )
                             else
                                 ValueNone
                         else
                             ValueNone)
                     (fun statement other ->
-                        let allowed = Math.Max(abs rule.Quantity, abs rule.MarketValue)
+                        let allowed = Math.Max(abs rule.Quantity, allowedValue rule other)
 
                         pair
                             StatementMatchStage.Tolerance
                             index
                             (abs rule.Quantity)
-                            (abs rule.MarketValue)
+                            (allowedValue rule other)
                             (confidence (largestVariance statement other) allowed)
                             statement
                             other))
@@ -473,6 +525,18 @@ type StatementMatching private () =
     static member Cash
         (statements: StatementCashRow array, internals: StatementCashRow array, limit: decimal, rules: CashTolerance array)
         : StatementPairs =
+        StatementMatching.Cash(statements, internals, limit, rules, null)
+
+    /// Matches cash balances. A settlement window of a day or more is measured in business days when
+    /// <paramref name="businessDays"/> (the signed business days in (from, to]) is supplied.
+    static member Cash
+        (
+            statements: StatementCashRow array,
+            internals: StatementCashRow array,
+            limit: decimal,
+            rules: CashTolerance array,
+            businessDays: Func<DateOnly, DateOnly, int>
+        ) : StatementPairs =
         let left = MatchSide(statements |> Array.map _.Id, statements |> Array.map _.Evidence, "statement")
         let right = MatchSide(internals |> Array.map _.Id, internals |> Array.map _.Evidence, "internal")
         let results = List<StatementPair>()
@@ -482,7 +546,8 @@ type StatementMatching private () =
 
         let undated (rows: StatementCashRow array) index = key rows[index].Account rows[index].Currency 0
         let apart statement other = abs (statements[statement].Amount - internals[other].Amount)
-        let datesApart statement other = days statements[statement].AsOf internals[other].AsOf
+        let datesApart (rule: CashTolerance) statement other =
+            measured businessDays rule.SettlementWindow statements[statement].AsOf internals[other].AsOf
 
         let pair stage rule allowed confidence statement other =
             { Statement = statement
@@ -530,11 +595,11 @@ type StatementMatching private () =
                     (undated statements)
                     (undated internals)
                     (fun statement other ->
-                        rule.Allows(internals[other].Amount, statements[statement].Amount, datesApart statement other))
+                        rule.Allows(internals[other].Amount, statements[statement].Amount, datesApart rule statement other))
                     (fun statement other ->
                         share (apart statement other) (rule.AllowedFor internals[other].Amount)
                         + share
-                            (abs (decimal (datesApart statement other).Ticks))
+                            (abs (decimal (datesApart rule statement other).Ticks))
                             (decimal rule.SettlementWindow.Ticks))
                     (fun statement other ->
                         let allowed = rule.AllowedFor internals[other].Amount
@@ -564,6 +629,32 @@ type StatementMatching private () =
             rules: TransactionTolerance array,
             maxSplitLegs: int,
             maxSplitCandidates: int
+        ) : TransactionDecisions =
+        StatementMatching.Transactions(
+            statements,
+            internals,
+            windowStart,
+            windowEnd,
+            limits,
+            rules,
+            maxSplitLegs,
+            maxSplitCandidates,
+            null
+        )
+
+    /// Matches transactions, measuring settlement windows of a day or more and the candidate window in
+    /// business days when <paramref name="businessDays"/> (the signed business days in (from, to]) is supplied.
+    static member Transactions
+        (
+            statements: StatementTransactionRow array,
+            internals: StatementTransactionRow array,
+            windowStart: Nullable<DateOnly>,
+            windowEnd: Nullable<DateOnly>,
+            limits: TransactionLimits,
+            rules: TransactionTolerance array,
+            maxSplitLegs: int,
+            maxSplitCandidates: int,
+            businessDays: Func<DateOnly, DateOnly, int>
         ) : TransactionDecisions =
         let left = MatchSide(statements |> Array.map _.Id, statements |> Array.map _.Evidence, "statement")
         let right = MatchSide(internals |> Array.map _.Id, internals |> Array.map _.Evidence, "internal")
@@ -610,7 +701,8 @@ type StatementMatching private () =
 
         let ruleAllows (rule: TransactionTolerance) statement other =
             abs (statements[statement].NetAmount - internals[other].NetAmount) <= abs rule.Amount
-            && (days statements[statement].SettlementDate internals[other].SettlementDate).Duration()
+            && (measured businessDays rule.SettlementWindow statements[statement].SettlementDate internals[other].SettlementDate)
+                .Duration()
                <= rule.SettlementWindow.Duration()
             && gap statements[statement].Price internals[other].Price <= abs rule.Price
 
@@ -802,7 +894,8 @@ type StatementMatching private () =
                 match rule with
                 | ValueNone -> anchor.SettlementDate = leg.SettlementDate
                 | ValueSome rule ->
-                    (days anchor.SettlementDate leg.SettlementDate).Duration() <= rule.SettlementWindow.Duration()
+                    (measured businessDays rule.SettlementWindow anchor.SettlementDate leg.SettlementDate).Duration()
+                    <= rule.SettlementWindow.Duration()
 
             let propose
                 (anchors: StatementTransactionRow array)
@@ -974,7 +1067,7 @@ type StatementMatching private () =
             (anyDay statementKeys)
             (anyDay internalKeys)
             (fun statement other ->
-                abs (statements[statement].TradeDate.DayNumber - internals[other].TradeDate.DayNumber)
+                daysApart businessDays statements[statement].TradeDate internals[other].TradeDate
                 <= limits.CandidateDays)
             (pair economicPair StatementMatchStage.Candidate 0.50m)
 
