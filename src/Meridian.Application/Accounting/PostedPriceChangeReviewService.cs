@@ -220,7 +220,7 @@ public sealed class PostedPriceChangeReviewService(
                 && source.SourceJournalEntryId == journalEntryId
                 && source.Correction is not { ReverseSides: true }
                 && draft.Status is not ManualJournalEntryStatusDto.Rejected
-                && !(RecurringJournalSettlement.IsCorrected(draft) && RecurringJournalSettlement.CorrectionIsPosted(draft, adjustments)))
+                && !IsUndone(draft, adjustments))
             .Select(static draft => (Draft: draft, Correction: new PostedPriceCorrection(
                 draft.JournalEntryId,
                 draft.Status is ManualJournalEntryStatusDto.Posted or ManualJournalEntryStatusDto.CloseLocked || RecurringJournalSettlement.IsCorrected(draft)
@@ -228,13 +228,22 @@ public sealed class PostedPriceChangeReviewService(
                     : PostedPriceCorrectionState.InProgress,
                 draft.PriorPeriodAdjustmentSource!.ReversePeriodEndMark,
                 draft.PeriodId,
-                RecurringJournalSettlement.IsCorrected(draft))))
+                RecurringJournalSettlement.IsCorrected(draft) && !RecurringJournalSettlement.CorrectionIsPosted(draft, adjustments))))
             .OrderByDescending(static item => item.Correction.State)
             .ThenBy(static item => item.Correction.IsPeriodEndReversal)
             .ThenByDescending(static item => item.Draft.UpdatedAtUtc)
             .ThenBy(static item => item.Draft.JournalEntryId)
             .Select(static item => item.Correction)
             .FirstOrDefault();
+
+    /// <summary>
+    /// Whether the ledger no longer holds the adjustment: a posted reversal cancelled it, or a posted
+    /// rebook replaced it with one listed on its own. Reversing the reversal puts it back in force.
+    /// </summary>
+    private static bool IsUndone(ManualJournalEntryDraftDto adjustment, IReadOnlyList<ManualJournalEntryDraftDto> all)
+        => adjustment.Status == ManualJournalEntryStatusDto.Rebooked
+            ? RecurringJournalSettlement.CorrectionIsPosted(adjustment, all)
+            : RecurringJournalSettlement.IsCancelled(adjustment, all);
 
     /// <summary>
     /// The amount the journal posted: its debits, when they are balanced, in one currency, and belong
