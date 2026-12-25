@@ -18,16 +18,17 @@ public sealed partial class RecurringJournalCalculationTests
         RecurringJournalCadence.Monthly, firstRun ?? JanuaryEnd, [Source()], RatePercent: kind == FundFeeScheduleService.PerformanceFee ? 20m : 2m, YearBasisDays: 365,
         HighWaterMark: 10_000_000m, HurdleAmount: 0m, HighWaterMarkDate: new(2025, 12, 31));
 
-    private async Task<(FundFeeScheduleService Service, Fixture Fixture)> CreateFeesAsync(DateTimeOffset now)
+    private async Task<(FundFeeScheduleService Service, Fixture Fixture)> CreateFeesAsync(DateTimeOffset now,
+        string? performanceFeePayablePath = "Liabilities:Performance Fee Payable")
     {
         var store = new FileRecurringJournalStore(Path.Combine(_root, "recurring"));
         if (!Directory.Exists(Path.Combine(_root, "recurring")))
             await store.InitializeAsync();
-        var fixture = await CreateFixtureAsync();
+        var fixture = await CreateFixtureAsync(performanceFeePayablePath: performanceFeePayablePath);
         var ledger = Substitute.For<ILedgerJournalStore>();
         ledger.GetLedgerBookAsync(Book, Arg.Any<CancellationToken>()).Returns(new LedgerBookRecord(Book, Fund, Guid.NewGuid(),
             FundStructureNodeKindDto.Entity, "Fee book", "USD", Registered, Registered));
-        return (new FundFeeScheduleService(store, new Periods(_closedMonths), fixture.Drafts, fixture.Runner, ledger, new FixedClock(now)), fixture);
+        return (new FundFeeScheduleService(store, new Periods(_closedMonths), fixture.Drafts, fixture.Runner, ledger, new FixedClock(now), fixture.Configuration), fixture);
     }
 
     private static async Task<FundFeeScheduleDto> RetainAsync(FundFeeScheduleService service, FundFeeScheduleInput input)
@@ -236,6 +237,109 @@ public sealed partial class RecurringJournalCalculationTests
         await Register(new(2026, 4, 30), 2);
     }
 
+    private async Task RegistryAsync(Func<IRecurringJournalSession, Task> change)
+    {
+        await using var session = await new FileRecurringJournalStore(Path.Combine(_root, "recurring")).OpenSessionAsync();
+        await change(session);
+    }
+
+    private Task RegisterEndAsync(string scheduleId, DateOnly? endsOn, int expectedVersion) => RegistryAsync(session =>
+    {
+        var current = session.GetCurrentSchedule(scheduleId);
+        return session.RegisterScheduleAsync((current.Schedule with { EndsOn = endsOn }).ToSchedule(), current.Scope, current.Evidence, "controller", expectedVersion, Registered);
+    });
+
+    private Task RestoreAsync(string scheduleId, int version)
+        => RegistryAsync(session => session.ActivateDefinitionsAsync(scheduleId, version, 1, "controller", "Correct January", Registered));
+
+    private async Task<DateOnly?> LastRunAsync(FundFeeScheduleService service, string scheduleId)
+        => (await service.GetAsync(Tenant, Company, Fund, Book, true, false, CancellationToken.None)).Schedules.Single(item => item.ScheduleId == scheduleId).LastRunOn;
+
+    [Fact]
+    public async Task FundFees_RestoringAnOlderVersionToReverseItsJournal_DoesNotChargeTheNextMonthTwice()
+    {
+        Capitalize(10_000_000m);
+        var (service, fixture) = await CreateFeesAsync(Due(JanuaryEnd));
+        var old = await RetainAsync(service, FeeInput());
+        // January is drafted; February waits for it, so it is claimed without a journal.
+        await fixture.Runner.RunDueAsync(Due(FebruaryEnd));
+        var january = (await fixture.Drafts.ListAsync(Fund, Book)).Should().ContainSingle().Subject;
+        await fixture.Drafts.SaveAsync(january with { Status = ManualJournalEntryStatusDto.Posted, PostedAtUtc = Registered, PostedBy = "controller", Version = january.Version + 1 });
+        await RegisterEndAsync(old.ScheduleId, JanuaryEnd, 1);
+        var next = await RetainAsync(service, FeeInput(firstRun: FebruaryEnd) with { RatePercent = 1m });
+        var reverse = new JournalEntryLifecycleActionRequestDto(january.JournalEntryId, Fund, JournalEntryLifecycleActionDto.Reverse, "correction-preparer", january.Version + 1,
+            Notes: "The January fee used the wrong terms.", CorrelationId: "reverse-january", LedgerBookId: Book, TenantId: Tenant, CompanyId: Company,
+            EvidenceLinks: [$"evidence://correction/journal/{january.JournalEntryId:D}/ledger-book/{Book:D}/tenant/{Tenant}/company/{Company}"]);
+        await FluentActions.Awaiting(() => fixture.Workbench.ApplyLifecycleActionAsync(reverse)).Should().ThrowAsync<RecurringJournalDefinitionChangedException>(
+            "the first version must be restored before its journal can be corrected");
+
+        await RestoreAsync(old.ScheduleId, 1);
+
+        (await LastRunAsync(service, old.ScheduleId)).Should().Be(JanuaryEnd, "the first version had no end, but another schedule continues from January");
+        await fixture.Runner.RunDueAsync(Due(FebruaryEnd));
+        var workbench = await service.GetAsync(Tenant, Company, Fund, Book, true, false, CancellationToken.None);
+        var february = workbench.Runs.Where(static run => run.EffectiveDate == FebruaryEnd).ToArray();
+        february.Single(static run => run.JournalEntryId is not null).ScheduleId.Should().Be(next.ScheduleId);
+        february.Single(run => run.ScheduleId == old.ScheduleId).State.Should().Be(nameof(RecurringOccurrenceState.NoDraftRequired), "an unsettled run would block the period's close");
+
+        var reversal = (await fixture.Workbench.ApplyLifecycleActionAsync(reverse)).GeneratedJournalEntries.Should().ContainSingle().Subject;
+        reversal.ReversalOfJournalEntryId.Should().Be(january.JournalEntryId);
+
+        await RestoreAsync(old.ScheduleId, 2);
+        (await LastRunAsync(service, old.ScheduleId)).Should().Be(JanuaryEnd);
+    }
+
+    [Fact]
+    public async Task FundFees_RestoringAShorterVersionFirst_DoesNotCutTheLongerOneShort()
+    {
+        var (service, _) = await CreateFeesAsync(Registered);
+        var march = new DateOnly(2026, 3, 31);
+        var input = FeeInput(FundFeeScheduleService.FundExpense) with { AnnualAmount = 36_500m, ExpenseId = "audit", EndsOn = FebruaryEnd };
+        var first = await RetainAsync(service, input);
+        await RegisterEndAsync(first.ScheduleId, march, 1);
+        await RetainAsync(service, input with { FirstRunOn = new(2026, 4, 30), AccrueFrom = new(2026, 4, 1), EndsOn = null });
+
+        await RestoreAsync(first.ScheduleId, 1);
+        (await LastRunAsync(service, first.ScheduleId)).Should().Be(FebruaryEnd);
+        await RestoreAsync(first.ScheduleId, 2);
+
+        (await LastRunAsync(service, first.ScheduleId)).Should().Be(march, "the later schedule continues from March, so stopping in February would leave March uncharged");
+    }
+
+    [Fact]
+    public async Task FundFees_RestoringAnOlderVersion_KeepsItsOwnEndWhenNothingContinuesTheSchedule()
+    {
+        var (service, _) = await CreateFeesAsync(Registered);
+        var input = FeeInput(FundFeeScheduleService.FundExpense) with { AnnualAmount = 36_500m, ExpenseId = "audit" };
+        var first = await RetainAsync(service, input);
+        // A different expense is a different charge, and a schedule ended before its first run charges nothing.
+        await RetainAsync(service, input with { ExpenseId = "legal", FirstRunOn = FebruaryEnd });
+        await RegisterEndAsync(first.ScheduleId, JanuaryEnd, 1);
+        var unused = await RetainAsync(service, input with { FirstRunOn = FebruaryEnd });
+        await service.EndAsync(unused.ScheduleId, Fund, Book, 1, null, "Mistake", "controller", Tenant, Company, CancellationToken.None);
+
+        await RestoreAsync(first.ScheduleId, 1);
+
+        (await LastRunAsync(service, first.ScheduleId)).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("Liabilities:Performance Fee Payable")]
+    [InlineData("2310:Fees owed to the manager")]
+    [InlineData(null)]
+    public async Task FundFees_RunThatTakesBackAFee_IsShownAsAReduction_WhereverTheChartFilesThePayable(string? payablePath)
+    {
+        Capitalize(10_000_000m);
+        Post(new(2026, 1, 2), (LedgerAccounts.PerformanceFeeExpenseFor(Fund), 200_000m, 0m), (LedgerAccounts.PerformanceFeePayableFor(Fund), 0m, 200_000m));
+        var (service, fixture) = await CreateFeesAsync(Due(JanuaryEnd), payablePath);
+        await RetainAsync(service, FeeInput(FundFeeScheduleService.PerformanceFee));
+
+        await fixture.Runner.RunDueAsync(Due(JanuaryEnd));
+
+        var workbench = await service.GetAsync(Tenant, Company, Fund, Book, true, false, CancellationToken.None);
+        workbench.Runs.Should().ContainSingle().Which.Should().BeEquivalentTo(new { Amount = 200_000m, Reduces = true });
+    }
+
     [Fact]
     public async Task FundFees_StatedFirstAccrualDay_LimitsTheFirstRun_AndCannotLeaveItsPeriod()
     {
@@ -335,6 +439,170 @@ public sealed partial class RecurringJournalCalculationTests
         (await fixture.Drafts.ListAsync(Fund, Book)).Should().ContainSingle().Which.TotalDebits.Should().Be(2_000_000m, "20% of the 10,000,000 above the mark");
     }
 
+    private static FundFeeScheduleInput PerformanceInput(DateOnly? firstRun = null) => FeeInput(FundFeeScheduleService.PerformanceFee, firstRun);
+
+    private void Gain(DateOnly date, decimal amount) => Post(date, (LedgerAccounts.Cash, amount, 0m), (LedgerAccounts.RealizedGain, 0m, amount));
+
+    private static async Task<FundFeeRunDto> RunAsync(FundFeeScheduleService service, string scheduleId, DateOnly date)
+        => (await service.GetAsync(Tenant, Company, Fund, Book, true, false, CancellationToken.None)).Runs.Single(run => run.ScheduleId == scheduleId && run.EffectiveDate == date);
+
+    private Task EndFeeAsync(FundFeeScheduleService service, FundFeeScheduleDto schedule, DateOnly? last)
+        => service.EndAsync(schedule.ScheduleId, Fund, Book, 1, last, "Terms changed", "controller", Tenant, Company, CancellationToken.None);
+
+    [Fact]
+    public async Task FundFees_PerformanceFeeWithAMarkDate_PreviewsAndDraftsTheSameFee_AndReadsItsTermsBack()
+    {
+        // The mark was measured at 31 December; the books open a day later.
+        Post(new(2026, 1, 1), (LedgerAccounts.Cash, 10_000_000m, 0m), (LedgerAccounts.InvestorCapitalFor("lp-1"), 0m, 10_000_000m));
+        Gain(new(2026, 1, 20), 1_000_000m);
+        var (service, fixture) = await CreateFeesAsync(Due(JanuaryEnd));
+        var blocked = (await service.PreviewAsync(PerformanceInput(), Tenant, Company, CancellationToken.None)).Runs[0].Blocker;
+        blocked.Should().Contain("'openingBalanceDate' as 20260101").And.NotContain("register a new schedule", "the terms are still being entered");
+        var input = PerformanceInput() with { OpeningBalanceDate = new(2026, 1, 1) };
+
+        var preview = await service.PreviewAsync(input, Tenant, Company, CancellationToken.None);
+        preview.Runs[0].Should().BeEquivalentTo(new { Amount = 200_000m, Reduces = false, Certainty = "Exact", Blocker = (string?)null });
+        var schedule = await service.ConfigureAsync(input, preview.Fingerprint, "controller", Tenant, Company, CancellationToken.None);
+        await fixture.Runner.RunDueAsync(Due(JanuaryEnd));
+
+        schedule.Terms.Should().BeEquivalentTo(new { RatePercent = 20m, HighWaterMark = 10_000_000m, HighWaterMarkDate = new DateOnly(2025, 12, 31), OpeningBalanceDate = new DateOnly(2026, 1, 1) });
+        var january = await RunAsync(service, schedule.ScheduleId, JanuaryEnd);
+        january.Amount.Should().Be(200_000m);
+        january.Basis.Should().Contain(preview.Runs[0].Basis);
+    }
+
+    [Fact]
+    public async Task FundFees_ChangedMarkOrOpeningDate_NeedsANewPreview()
+    {
+        Capitalize(10_000_000m);
+        // Not due yet, so only the entered terms tell the previews apart.
+        var (service, _) = await CreateFeesAsync(Registered);
+        var reviewed = await service.PreviewAsync(PerformanceInput(FebruaryEnd), Tenant, Company, CancellationToken.None);
+
+        foreach (var changed in new[]
+        {
+            PerformanceInput(FebruaryEnd) with { HighWaterMarkDate = new(2026, 1, 1) },
+            PerformanceInput(FebruaryEnd) with { OpeningBalanceDate = new(2025, 12, 31) }
+        })
+            await FluentActions.Awaiting(() => service.ConfigureAsync(changed, reviewed.Fingerprint, "controller", Tenant, Company, CancellationToken.None))
+                .Should().ThrowAsync<FundFeePreviewStaleException>();
+    }
+
+    [Fact]
+    public async Task FundFees_PerformanceScheduleRetainedWithoutAMarkDate_StaysReadable_AndCanBeReplaced()
+    {
+        Capitalize(10_000_000m);
+        var terms = PerformanceTerms();
+        terms.Remove("highWaterMarkDate");
+        await SeedAsync(PerformanceFeeAccrualCalculation.CalculationKind, terms);
+        var (service, fixture) = await CreateFeesAsync(Due(JanuaryEnd));
+        await fixture.Runner.RunDueAsync(Due(JanuaryEnd));
+
+        var workbench = await service.GetAsync(Tenant, Company, Fund, Book, true, false, CancellationToken.None);
+
+        var old = workbench.Schedules.Should().ContainSingle().Subject;
+        old.Terms.Should().BeEquivalentTo(new { HighWaterMark = 10_000_000m, HighWaterMarkDate = (DateOnly?)null, OpeningBalanceDate = (DateOnly?)null });
+        workbench.Runs.Should().ContainSingle().Which.Reason.Should().Contain("highWaterMarkDate");
+        await EndFeeAsync(service, old, null);
+        (await RetainAsync(service, PerformanceInput())).Terms.HighWaterMarkDate.Should().Be(new DateOnly(2025, 12, 31));
+    }
+
+    [Fact]
+    public async Task FundFees_PreviewEqualsTheRun_WhenAnEarlierCrystallizationNeededNoJournal()
+    {
+        Capitalize(10_000_000m);
+        Gain(new(2026, 1, 10), 1_000_000m);
+        // The whole fee is already accrued, so January crystallizes without a journal: the mark becomes 10,800,000.
+        Post(new(2026, 1, 20), (LedgerAccounts.PerformanceFeeExpenseFor(Fund), 200_000m, 0m), (LedgerAccounts.PerformanceFeePayableFor(Fund), 0m, 200_000m));
+        var (service, fixture) = await CreateFeesAsync(Due(FebruaryEnd));
+        var old = await RetainAsync(service, PerformanceInput() with { Crystallize = true, EndsOn = JanuaryEnd });
+        await fixture.Runner.RunDueAsync(Due(JanuaryEnd));
+        (await RunAsync(service, old.ScheduleId, JanuaryEnd)).State.Should().Be(nameof(RecurringOccurrenceState.NoDraftRequired));
+        Post(new(2026, 2, 10), (LedgerAccounts.RealizedLoss, 300_000m, 0m), (LedgerAccounts.Cash, 0m, 300_000m));
+        Gain(new(2026, 2, 20), 400_000m);
+
+        // The new schedule still states the 10,000,000 mark, from which February would charge 25% of 1,100,000 less 200,000.
+        var next = PerformanceInput(FebruaryEnd) with { RatePercent = 25m };
+        var preview = await service.PreviewAsync(next, Tenant, Company, CancellationToken.None);
+        var schedule = await service.ConfigureAsync(next, preview.Fingerprint, "controller", Tenant, Company, CancellationToken.None);
+        await fixture.Runner.RunDueAsync(Due(FebruaryEnd));
+
+        preview.Runs[0].Should().BeEquivalentTo(new { Amount = 25_000m, Certainty = "Exact" }, "25% of the 100,000 above 10,800,000");
+        var february = await RunAsync(service, schedule.ScheduleId, FebruaryEnd);
+        february.Amount.Should().Be(preview.Runs[0].Amount);
+        february.Basis.Should().Contain(preview.Runs[0].Basis).And.Contain("high-water mark 10800000.00 at 2026-01-31");
+    }
+
+    [Fact]
+    public async Task FundFees_EndedCrystallizingSchedule_NeitherBlocksAnotherSchedule_NorSetsAMarkForTheRunItDidNotKeep()
+    {
+        Capitalize(10_000_000m);
+        Gain(new(2026, 1, 10), 1_000_000m);
+        Post(new(2026, 1, 20), (LedgerAccounts.PerformanceFeeExpenseFor(Fund), 200_000m, 0m), (LedgerAccounts.PerformanceFeePayableFor(Fund), 0m, 200_000m));
+        await SeedAsync(PerformanceFeeAccrualCalculation.CalculationKind, PerformanceTerms());
+        // The crystallizing schedule never stated its mark date, so its January run cannot complete.
+        var faulty = PerformanceTerms();
+        faulty["crystallize"] = 1m;
+        faulty.Remove("highWaterMarkDate");
+        await RegisterScheduleAsync("annual", faulty, RecurringJournalCadence.Annually, new(2027, 1, 31));
+        var (service, fixture) = await CreateFeesAsync(Due(FebruaryEnd));
+        await fixture.Runner.RunDueAsync(Due(JanuaryEnd));
+        Post(new(2026, 2, 10), (LedgerAccounts.RealizedLoss, 300_000m, 0m), (LedgerAccounts.Cash, 0m, 300_000m));
+        Occurrence(await fixture.Runner.RunDueAsync(Due(FebruaryEnd)), ScheduleId, FebruaryEnd).Blockers.Should().ContainSingle()
+            .Which.Should().Contain("'annual' crystallizes on 2026-01-31").And.Contain("end that schedule before it");
+
+        await service.EndAsync("annual", Fund, Book, 1, null, "Entered without a mark date", "controller", Tenant, Company, CancellationToken.None);
+        await fixture.Runner.RunDueAsync(Due(FebruaryEnd).AddHours(1));
+
+        (await RunAsync(service, "annual", JanuaryEnd)).State.Should().Be(nameof(RecurringOccurrenceState.NoDraftRequired), "ending settles it without calculating it");
+        var february = await RunAsync(service, ScheduleId, FebruaryEnd);
+        february.Should().BeEquivalentTo(new { Amount = 60_000m, Reduces = true }, "20% of 700,000 is 140,000 and 200,000 is booked; a January mark would leave the fee standing");
+        february.Basis.Should().Contain("high-water mark 10000000.00 at 2025-12-31 from the schedule terms");
+    }
+
+    [Fact]
+    public async Task FundFees_CrystallizingScheduleEndedBeforeItWasEverRun_DoesNotBlockAnotherForever()
+    {
+        Capitalize(10_000_000m);
+        await SeedAsync(PerformanceFeeAccrualCalculation.CalculationKind, PerformanceTerms());
+        var annual = PerformanceTerms();
+        annual["crystallize"] = 1m;
+        await RegisterScheduleAsync("annual", annual, RecurringJournalCadence.Annually, new(2027, 1, 31));
+        var (service, fixture) = await CreateFeesAsync(Due(FebruaryEnd));
+        // No run was claimed yet, so ending the schedule leaves no record of its January date.
+        await service.EndAsync("annual", Fund, Book, 1, null, "Entered twice", "controller", Tenant, Company, CancellationToken.None);
+        Gain(new(2026, 2, 10), 100_000m);
+
+        var results = await fixture.Runner.RunDueAsync(Due(FebruaryEnd));
+
+        Occurrence(results, ScheduleId, FebruaryEnd).State.Should().Be(AutomatedJournalScheduleStateDto.DraftReady);
+        (await RunAsync(service, ScheduleId, FebruaryEnd)).Amount.Should().Be(20_000m);
+    }
+
+    [Fact]
+    public async Task FundFees_PerformanceFee_WaitsForAnotherSchedulesUndraftedRun_OnLaterRunsAsOnTheFirst()
+    {
+        Capitalize(10_000_000m);
+        Gain(new(2026, 1, 10), 1_000_000m);
+        await SeedAsync(PerformanceFeeAccrualCalculation.CalculationKind, PerformanceTerms());
+        var fixture = await CreateFixtureAsync();
+        await fixture.Runner.RunDueAsync(Due(JanuaryEnd));
+        await PostFeeDraftAsync(fixture, (await fixture.Drafts.ListAsync(Fund, Book)).Single(), JanuaryEnd);
+        _closedMonths.Add(1);
+        await RegisterScheduleAsync("second", PerformanceTerms(), RecurringJournalCadence.Monthly, new(2026, 12, 31));
+        await fixture.Runner.RunDueAsync(Due(JanuaryEnd));
+
+        var results = await fixture.Runner.RunDueAsync(Due(FebruaryEnd));
+
+        // January of the other schedule could still be drafted from a January ledger that misses this February fee.
+        Occurrence(results, ScheduleId, FebruaryEnd).Blockers.Should().ContainSingle().Which.Should().Contain("'second' has a 2026-01-31 occurrence that is Blocked");
+        Occurrence(results, "second", FebruaryEnd).Blockers.Should().ContainSingle().Which.Should().Contain("2026-01-31 occurrence is Blocked");
+        _closedMonths.Clear();
+        await fixture.Runner.RunDueAsync(Due(FebruaryEnd).AddHours(1));
+        var released = await fixture.Runner.RunDueAsync(Due(FebruaryEnd).AddHours(2));
+        released.Should().OnlyContain(static result => result.State != AutomatedJournalScheduleStateDto.Blocked, "neither schedule waits for the other forever");
+    }
+
     [Fact]
     public async Task FundFees_RefuseTermsThatCannotBeCharged()
     {
@@ -347,6 +615,8 @@ public sealed partial class RecurringJournalCalculationTests
             (FeeInput() with { Kind = FundFeeScheduleService.PerformanceFee, HighWaterMark = null }, "high-water mark"),
             (FeeInput() with { Kind = FundFeeScheduleService.PerformanceFee, HighWaterMarkDate = null }, "date the high-water mark was measured"),
             (FeeInput() with { Kind = FundFeeScheduleService.PerformanceFee, HighWaterMarkDate = JanuaryEnd }, "before the first run"),
+            (FeeInput() with { Kind = FundFeeScheduleService.PerformanceFee, OpeningBalanceDate = new(2025, 12, 30) }, "opening balance date must be on or after"),
+            (FeeInput() with { Kind = FundFeeScheduleService.PerformanceFee, OpeningBalanceDate = JanuaryEnd }, "opening balance date must be on or after"),
             (FeeInput() with { Kind = FundFeeScheduleService.PerformanceFee, AccrueFrom = new(2026, 1, 5) }, "cumulative"),
             (FeeInput() with { Kind = FundFeeScheduleService.FundExpense, AnnualAmount = 5m }, "Name the expense"),
             (FeeInput() with { Kind = "fx-revaluation" }, "Choose a management fee"),
