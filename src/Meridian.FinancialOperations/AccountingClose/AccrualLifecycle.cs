@@ -124,7 +124,11 @@ public static class AccrualReversalPlanner
     }
 }
 
-/// <summary>A cash payment that may settle an accrual. <paramref name="Amount"/> is the positive amount paid.</summary>
+/// <summary>
+/// A posted cash payment that may settle an accrual. <paramref name="Amount"/> is the positive
+/// amount paid. The payment journal itself (debit the liability or expense, credit cash) is
+/// drafted and posted by the bank payment workflow; this planner never books cash.
+/// </summary>
 public sealed record AccrualSettlementPayment(
     string LineId,
     DateOnly Date,
@@ -134,11 +138,30 @@ public sealed record AccrualSettlementPayment(
     string? ObligationKey = null,
     string? Counterparty = null);
 
+/// <summary>
+/// Ledger facts the true-up needs. <see cref="PostedReversalDates"/> maps an accrual journal id to
+/// the accounting date of its posted reversal. <see cref="SettledAmounts"/> maps an accrual
+/// journal id to what posted payments other than the one being planned have already paid.
+/// </summary>
+public sealed record AccrualTrueUpContext(
+    IReadOnlyList<AccrualAccountingPeriod> Periods,
+    IReadOnlyDictionary<string, DateOnly> PostedReversalDates,
+    IReadOnlyDictionary<string, decimal> SettledAmounts);
+
 /// <summary>Outcome of matching one accrual to payments.</summary>
 public enum AccrualTrueUpOutcome
 {
-    /// <summary>One payment matched and a settlement draft is proposed.</summary>
+    /// <summary>A final payment left a difference on the liability; a true-up draft is proposed.</summary>
     Proposed,
+
+    /// <summary>A final payment cleared the open balance exactly; nothing to true up.</summary>
+    Settled,
+
+    /// <summary>The payment covers only part of the open balance; the rest stays open and nothing is trued up.</summary>
+    PartiallySettled,
+
+    /// <summary>A reversed accrual was paid; the payment books the actual, so only the variance is reported.</summary>
+    VarianceReported,
 
     /// <summary>No payment matched yet; the accrual stays open.</summary>
     Unmatched,
@@ -146,11 +169,14 @@ public enum AccrualTrueUpOutcome
     /// <summary>More than one payment, or a payment shared with another accrual, matched; an operator decides.</summary>
     Ambiguous,
 
-    /// <summary>The accrual cannot be trued up (wrong shape or no accrued amount).</summary>
+    /// <summary>The accrual cannot be trued up: wrong shape, already settled, reversal not posted, locked period or overpayment.</summary>
     Blocked
 }
 
-/// <summary>A draft settlement and true-up for the manual journal workbench.</summary>
+/// <summary>
+/// A draft true-up for the manual journal workbench. It only moves the remaining accrual balance
+/// between the accrued liability and expense; it carries no cash line.
+/// </summary>
 public sealed record AccrualTrueUpDraft(
     string IdempotencyKey,
     string AccrualJournalId,
@@ -160,7 +186,8 @@ public sealed record AccrualTrueUpDraft(
     string Description,
     IReadOnlyList<AccrualJournalLine> Lines,
     decimal AccruedAmount,
-    decimal ActualAmount,
+    decimal OpenBalanceBefore,
+    decimal PaymentAmount,
     decimal Variance,
     bool RequiresReview);
 
@@ -170,31 +197,42 @@ public sealed record AccrualTrueUpProposal(
     AccrualTrueUpOutcome Outcome,
     AccrualTrueUpDraft? Draft,
     IReadOnlyList<string> CandidatePaymentLineIds,
+    decimal Variance,
+    bool RequiresReview,
     string Reason);
 
 /// <summary>
-/// Closes the loop from estimate to actual. A payment matches an accrual by obligation key, or by
-/// counterparty with an amount within tolerance; it must be in the accrual's currency and dated on
-/// or after it. Only one-to-one matches are proposed.
-/// For a settling accrual the draft clears the liability and books the difference to expense.
-/// For a reversing accrual the reversal already removed the estimate, so the draft books the full
-/// actual to expense and reports the variance for review.
+/// Closes the loop from estimate to actual without booking cash. A payment matches an accrual by
+/// obligation key or by counterparty; it must be in the accrual's currency, dated on or after the
+/// accrual, and outside any locked period. Only one-to-one matches count.
+/// <para>
+/// For a settling accrual the open balance is the accrued amount less posted payments. A payment
+/// within tolerance of the open balance is final: any difference left on the liability is moved
+/// to expense. A smaller payment is partial and leaves the rest open; a larger one is refused.
+/// </para>
+/// <para>
+/// For a reversing accrual the reversal must already be posted and the payment dated on or after
+/// it; otherwise the estimate and the actual would both sit in expense. The payment books the full
+/// actual, so nothing is drafted and the variance is reported for review.
+/// </para>
 /// </summary>
 public static class AccrualTrueUpPlanner
 {
     public static IReadOnlyList<AccrualTrueUpProposal> Propose(
         IReadOnlyList<PostedAccrual> openAccruals,
         IReadOnlyList<AccrualSettlementPayment> payments,
-        decimal matchTolerancePercent = 10m,
+        AccrualTrueUpContext context,
+        decimal finalPaymentTolerancePercent = 10m,
         decimal reviewVariancePercent = 5m)
     {
         ArgumentNullException.ThrowIfNull(openAccruals);
         ArgumentNullException.ThrowIfNull(payments);
-        ArgumentOutOfRangeException.ThrowIfNegative(matchTolerancePercent);
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentOutOfRangeException.ThrowIfNegative(finalPaymentTolerancePercent);
         ArgumentOutOfRangeException.ThrowIfNegative(reviewVariancePercent);
 
         var candidates = openAccruals.ToDictionary(accrual => accrual.JournalId,
-            accrual => payments.Where(payment => IsCandidate(accrual, payment, matchTolerancePercent)).ToArray(), StringComparer.Ordinal);
+            accrual => payments.Where(payment => IsCandidate(accrual, payment)).ToArray(), StringComparer.Ordinal);
         var claims = candidates.Values.SelectMany(list => list).GroupBy(payment => payment.LineId, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.Count(), StringComparer.Ordinal);
 
@@ -204,70 +242,113 @@ public static class AccrualTrueUpPlanner
             var accrued = accrual.AccruedAmount;
             var found = candidates[accrual.JournalId];
             var ids = found.Select(payment => payment.LineId).ToArray();
+            AccrualTrueUpProposal Decide(AccrualTrueUpOutcome outcome, string reason, decimal variance = 0m, bool review = false, AccrualTrueUpDraft? draft = null) =>
+                new(accrual.JournalId, outcome, draft, ids, variance, review, reason);
+
             if (accrued <= 0m)
             {
-                proposals.Add(new(accrual.JournalId, AccrualTrueUpOutcome.Blocked, null, ids,
+                proposals.Add(Decide(AccrualTrueUpOutcome.Blocked,
                     "The accrual does not credit its accrued liability account, so it is not an expense accrual this planner supports."));
                 continue;
             }
 
             if (found.Length == 0)
             {
-                proposals.Add(new(accrual.JournalId, AccrualTrueUpOutcome.Unmatched, null, ids, "No payment matches this accrual yet."));
+                proposals.Add(Decide(AccrualTrueUpOutcome.Unmatched, "No payment matches this accrual yet."));
                 continue;
             }
 
             if (found.Length > 1 || claims[found[0].LineId] > 1)
             {
-                proposals.Add(new(accrual.JournalId, AccrualTrueUpOutcome.Ambiguous, null, ids,
+                proposals.Add(Decide(AccrualTrueUpOutcome.Ambiguous,
                     "More than one payment could settle this accrual, or the payment could settle another accrual too."));
                 continue;
             }
 
             var payment = found[0];
-            var actual = payment.Amount;
-            var variance = actual - accrued;
-            var reviewLimit = Math.Abs(accrued) * reviewVariancePercent / 100m;
-            AccrualJournalLine[] lines;
-            string description;
-            if (accrual.ReverseOnNextPeriodOpen)
+            if (context.Periods.FirstOrDefault(period => payment.Date >= period.Start && payment.Date <= period.End) is not { IsLocked: false })
             {
-                lines = [new(accrual.ExpenseAccountCode, actual, 0m), new(payment.CashAccountCode, 0m, actual)];
-                description = $"Actual for reversed accrual {accrual.JournalId}";
-            }
-            else
-            {
-                var expenseLine = variance switch
-                {
-                    > 0m => new AccrualJournalLine(accrual.ExpenseAccountCode, variance, 0m),
-                    < 0m => new AccrualJournalLine(accrual.ExpenseAccountCode, 0m, -variance),
-                    _ => null
-                };
-                lines = new[] { new AccrualJournalLine(accrual.AccruedLiabilityAccountCode, accrued, 0m), expenseLine, new AccrualJournalLine(payment.CashAccountCode, 0m, actual) }
-                    .Where(line => line is not null).Select(line => line!).ToArray();
-                description = $"Settlement and true-up of accrual {accrual.JournalId}";
+                proposals.Add(Decide(AccrualTrueUpOutcome.Blocked, $"The payment date {payment.Date:yyyy-MM-dd} is in a locked or undeclared period."));
+                continue;
             }
 
+            var reviewLimit = accrued * reviewVariancePercent / 100m;
+            if (accrual.ReverseOnNextPeriodOpen)
+            {
+                if (!context.PostedReversalDates.TryGetValue(accrual.JournalId, out var reversedOn))
+                {
+                    proposals.Add(Decide(AccrualTrueUpOutcome.Blocked,
+                        "The accrual is marked to reverse, but no posted reversal exists. Post the reversal first, or settle the liability instead."));
+                    continue;
+                }
+
+                if (payment.Date < reversedOn)
+                {
+                    proposals.Add(Decide(AccrualTrueUpOutcome.Blocked,
+                        $"The payment on {payment.Date:yyyy-MM-dd} predates the reversal on {reversedOn:yyyy-MM-dd}; booking it to expense would count the expense twice. Settle the liability instead."));
+                    continue;
+                }
+
+                var reversedVariance = payment.Amount - accrued;
+                proposals.Add(Decide(AccrualTrueUpOutcome.VarianceReported,
+                    $"The reversal removed the estimate of {accrued}; the payment of {payment.Amount} books the actual. Nothing is drafted.",
+                    reversedVariance, Math.Abs(reversedVariance) > reviewLimit));
+                continue;
+            }
+
+            var settled = context.SettledAmounts.GetValueOrDefault(accrual.JournalId);
+            var open = accrued - settled;
+            if (open <= 0m)
+            {
+                proposals.Add(Decide(AccrualTrueUpOutcome.Blocked, "Posted payments already settle this accrual in full."));
+                continue;
+            }
+
+            var tolerance = accrued * finalPaymentTolerancePercent / 100m;
+            var variance = payment.Amount - open;
+            if (variance < -tolerance)
+            {
+                proposals.Add(Decide(AccrualTrueUpOutcome.PartiallySettled,
+                    $"The payment of {payment.Amount} covers part of the open balance of {open}; {open - payment.Amount} stays open.", variance));
+                continue;
+            }
+
+            if (variance > tolerance)
+            {
+                proposals.Add(Decide(AccrualTrueUpOutcome.Blocked,
+                    $"The payment of {payment.Amount} exceeds the open balance of {open} by more than the tolerance; an operator must decide.", variance, true));
+                continue;
+            }
+
+            if (variance == 0m)
+            {
+                proposals.Add(Decide(AccrualTrueUpOutcome.Settled, "The payment clears the open balance exactly."));
+                continue;
+            }
+
+            // After the payment the liability holds open - payment = -variance. Move it to expense.
+            AccrualJournalLine[] lines = variance < 0m
+                ? [new(accrual.AccruedLiabilityAccountCode, -variance, 0m), new(accrual.ExpenseAccountCode, 0m, -variance)]
+                : [new(accrual.ExpenseAccountCode, variance, 0m), new(accrual.AccruedLiabilityAccountCode, 0m, variance)];
+            var review = Math.Abs(variance) > reviewLimit;
             var draft = new AccrualTrueUpDraft($"accrual-true-up:{accrual.JournalId}:{payment.LineId}", accrual.JournalId, payment.LineId,
-                payment.Date, accrual.Currency, description, lines, accrued, actual, variance, Math.Abs(variance) > reviewLimit);
-            proposals.Add(new(accrual.JournalId, AccrualTrueUpOutcome.Proposed, draft, ids,
-                variance == 0m ? "The payment equals the accrual." : $"The payment differs from the accrual by {variance}."));
+                payment.Date, accrual.Currency, $"True-up of accrual {accrual.JournalId} after final payment {payment.LineId}", lines,
+                accrued, open, payment.Amount, variance, review);
+            proposals.Add(Decide(AccrualTrueUpOutcome.Proposed,
+                $"The final payment differs from the open balance by {variance}; the difference moves from the liability to expense.", variance, review, draft));
         }
 
         return proposals;
     }
 
-    private static bool IsCandidate(PostedAccrual accrual, AccrualSettlementPayment payment, decimal tolerancePercent)
+    private static bool IsCandidate(PostedAccrual accrual, AccrualSettlementPayment payment)
     {
         if (payment.Amount <= 0m || payment.Date < accrual.AccrualDate ||
             !string.Equals(payment.Currency.Trim(), accrual.Currency.Trim(), StringComparison.OrdinalIgnoreCase))
             return false;
         if (!string.IsNullOrWhiteSpace(accrual.ObligationKey) && !string.IsNullOrWhiteSpace(payment.ObligationKey))
             return string.Equals(accrual.ObligationKey.Trim(), payment.ObligationKey.Trim(), StringComparison.OrdinalIgnoreCase);
-        if (string.IsNullOrWhiteSpace(accrual.Counterparty) || string.IsNullOrWhiteSpace(payment.Counterparty) ||
-            !string.Equals(accrual.Counterparty.Trim(), payment.Counterparty.Trim(), StringComparison.OrdinalIgnoreCase))
-            return false;
-        var accrued = accrual.AccruedAmount;
-        return accrued > 0m && Math.Abs(payment.Amount - accrued) <= accrued * tolerancePercent / 100m;
+        return !string.IsNullOrWhiteSpace(accrual.Counterparty) && !string.IsNullOrWhiteSpace(payment.Counterparty) &&
+            string.Equals(accrual.Counterparty.Trim(), payment.Counterparty.Trim(), StringComparison.OrdinalIgnoreCase);
     }
 }

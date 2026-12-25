@@ -164,4 +164,33 @@ public sealed class GlJournalVarianceExplainerTests
 
         result.Accounts.Single().Items.Should().ContainSingle(i => i.Cause == GlVarianceCause.ExternalOnly && i.Effect == 80m);
     }
+
+    [Fact]
+    public void EqualAmountsWeeksApartInOnePeriod_AreNotPaired()
+    {
+        // A Meridian 250 on 2 March and an unrelated external 250 on 27 March stay separate items.
+        var result = GlJournalVarianceExplainer.Explain(new(
+            Recon(Row("6600", 0.01m)),
+            [External("X-8", new DateOnly(2026, 3, 27), ("6600", 250m, 0m))],
+            [Meridian("M-8", new DateOnly(2026, 3, 2), null, ("6600", 250m, 0m))]));
+
+        var items = result.Accounts.Single().Items;
+        items.Should().Contain(i => i.Cause == GlVarianceCause.MissingInExternalGl && i.MeridianJournalId == "M-8");
+        items.Should().Contain(i => i.Cause == GlVarianceCause.ExternalOnly && i.ExternalJournalEntryId == "X-8");
+    }
+
+    [Fact]
+    public void EqualAmountsAcrossTheBoundaryBeyondTheWindow_AreNotCutoff()
+    {
+        // Meridian 31 March and external 5 April with a 3-day window: 5 days apart, so no cutoff pairing.
+        var result = GlJournalVarianceExplainer.Explain(new(
+            Recon(Row("2100", 750m)),
+            [External("X-9", new DateOnly(2026, 4, 5), ("2100", 0m, 750m))],
+            [Meridian("M-9", new DateOnly(2026, 3, 31), null, ("2100", 0m, 750m))],
+            CutoffWindowDays: 3));
+
+        var item = result.Accounts.Single().Items.Should().ContainSingle().Subject;
+        item.Cause.Should().Be(GlVarianceCause.MissingInExternalGl);
+        item.Effect.Should().Be(750m);
+    }
 }

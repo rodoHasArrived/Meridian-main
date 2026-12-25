@@ -109,7 +109,8 @@ public sealed record GlVarianceExplanationResult(
 /// <summary>
 /// Breaks each account-level external GL variance into the journals that cause it. Pairs come
 /// first from retained posting receipts (Meridian journal to provider id), then from an exact
-/// match on date and net amount, then from a match on net amount within the cutoff window. Items
+/// match on date and net amount, then, for cutoff only, from the same net amount on the other side of
+/// a period boundary within the cutoff window. Items
 /// are never forced: whatever the pairs do not explain stays visible as a residual, which also
 /// carries any opening-balance difference from before the journal window.
 /// </summary>
@@ -222,9 +223,13 @@ public static class GlJournalVarianceExplainer
             .OrderBy(contribution => contribution.Date).ThenBy(contribution => contribution.Id, StringComparer.Ordinal)
             .ToList();
 
-        // Pass 2: exact date and amount. Pairs that agree add no item. Pass 3: amount within window.
+        // Pass 2: exact date and amount; pairs that agree add no item. Pass 3 explains cutoff only:
+        // the same amount on opposite sides of a period boundary, no more than the window apart.
+        // Equal amounts inside one period on different dates are never paired, so a missing
+        // journal cannot hide behind an unrelated one.
         PairOff(unpairedMeridian, unpairedExternal, (m, e) => m.Date == e.Date && m.Net == e.Net, items, accountKey, InPeriod);
-        PairOff(unpairedMeridian, unpairedExternal, (m, e) => m.Net == e.Net, items, accountKey, InPeriod);
+        PairOff(unpairedMeridian, unpairedExternal, (m, e) => m.Net == e.Net && InPeriod(m.Date) != InPeriod(e.Date) &&
+            Math.Abs(m.Date.DayNumber - e.Date.DayNumber) <= request.CutoffWindowDays, items, accountKey, InPeriod);
 
         foreach (var meridian in unpairedMeridian.Where(m => InPeriod(m.Date)))
         {

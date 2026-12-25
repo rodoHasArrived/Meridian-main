@@ -67,9 +67,11 @@ public sealed record StatementClassificationRule(
     string? CashAccountCode = null,
     decimal? ApprovalThreshold = null,
     IReadOnlyDictionary<string, string>? Dimensions = null,
-    string? PromotedBy = null,
-    DateTimeOffset? PromotedAtUtc = null)
+    StatementRulePromotionRecord? Promotion = null)
 {
+    /// <summary>Who promoted the rule, from its promotion record.</summary>
+    public string? PromotedBy => Promotion?.PromotedBy;
+
     /// <summary>Reasons the rule definition is unsafe; an empty list means it can be used.</summary>
     public IReadOnlyList<string> Validate()
     {
@@ -96,9 +98,29 @@ public sealed record StatementClassificationRule(
             problems.Add("The minimum amount is above the maximum.");
         if (ApprovalThreshold is < 0m)
             problems.Add("The approval threshold cannot be negative.");
-        if (Status == StatementClassificationRuleStatus.Promoted && (string.IsNullOrWhiteSpace(PromotedBy) || PromotedAtUtc is null))
-            problems.Add("A promoted rule must name who promoted it and when.");
+        if (Status == StatementClassificationRuleStatus.Promoted)
+            problems.AddRange(ValidatePromotion());
         return problems;
+    }
+
+    private IEnumerable<string> ValidatePromotion()
+    {
+        if (Promotion is not { } promotion)
+        {
+            yield return "A promoted rule needs the promotion record the gate produced.";
+            yield break;
+        }
+
+        if (string.IsNullOrWhiteSpace(promotion.PromotedBy))
+            yield return "A promoted rule must name who promoted it.";
+        var replay = promotion.Replay;
+        if (!string.Equals(replay.RuleId, RuleId, StringComparison.Ordinal) || replay.RuleVersion != Version)
+            yield return "The promotion evidence was recorded for a different rule or version.";
+        if (promotion.MinimumMatches < StatementRulePromotionGate.MinimumMatchesFloor ||
+            promotion.MinimumPrecisionLowerBound < StatementRulePromotionGate.MinimumPrecisionLowerBoundFloor)
+            yield return "The promotion was judged against limits below the gate's floor.";
+        if (replay.Matches < promotion.MinimumMatches || replay.PrecisionLowerBound < promotion.MinimumPrecisionLowerBound)
+            yield return "The promotion evidence does not meet the limits it was judged against.";
     }
 
     /// <summary>True when every predicate of the rule holds for the movement. Status is not checked here.</summary>
@@ -207,11 +229,21 @@ public sealed class StatementClassificationRuleBook
         if (matched.Select(rule => rule.TargetAccountCode.Trim().ToUpperInvariant()).Distinct().Count() > 1)
             return new(movement.LineId, StatementClassificationOutcome.Conflict, null, matchedIds, candidates,
                 "Promoted rules with different target accounts match this movement; an operator must classify it.");
+        if (matched.Select(rule => DimensionKey(rule.Dimensions)).Distinct(StringComparer.Ordinal).Count() > 1)
+            return new(movement.LineId, StatementClassificationOutcome.Conflict, null, matchedIds, candidates,
+                "Promoted rules with the same target but different dimensions match this movement; an operator must classify it.");
 
-        var rule = matched.OrderBy(rule => rule.RuleId, StringComparer.Ordinal).First();
+        // When several rules agree, the strictest approval limit governs: no threshold first, then the lowest.
+        var rule = matched.OrderBy(rule => rule.ApprovalThreshold.HasValue).ThenBy(rule => rule.ApprovalThreshold)
+            .ThenBy(rule => rule.RuleId, StringComparer.Ordinal).First();
         return new(movement.LineId, StatementClassificationOutcome.Proposed, Propose(movement, rule), matchedIds, candidates,
             $"Rule {rule.RuleId} v{rule.Version}, promoted by {rule.PromotedBy}, classifies this movement to {rule.TargetAccountCode}.");
     }
+
+    private static string DimensionKey(IReadOnlyDictionary<string, string>? dimensions) =>
+        dimensions is null ? string.Empty : string.Join('\n', dimensions
+            .Select(pair => $"{StatementClassificationRule.Normalize(pair.Key)}={pair.Value.Trim()}")
+            .Order(StringComparer.Ordinal));
 
     private static ClassifiedJournalProposal Propose(StatementMovementForClassification movement, StatementClassificationRule rule)
     {
@@ -248,6 +280,17 @@ public sealed record StatementRuleReplay(
     decimal PrecisionLowerBound,
     IReadOnlyList<string> IncorrectLineIds);
 
+/// <summary>
+/// Evidence that a rule passed the promotion gate: who promoted it, when, the replay, and the
+/// limits it was judged against. The rule book refuses a promoted rule without it.
+/// </summary>
+public sealed record StatementRulePromotionRecord(
+    string PromotedBy,
+    DateTimeOffset PromotedAtUtc,
+    StatementRuleReplay Replay,
+    int MinimumMatches,
+    decimal MinimumPrecisionLowerBound);
+
 /// <summary>Promotion decision for a candidate rule.</summary>
 public sealed record StatementRulePromotionDecision(bool CanPromote, StatementRuleReplay Replay, IReadOnlyList<string> Reasons);
 
@@ -259,6 +302,35 @@ public sealed record StatementRulePromotionDecision(bool CanPromote, StatementRu
 public static class StatementRulePromotionGate
 {
     private const double Z = 1.959964;
+
+    /// <summary>The fewest adjudicated matches any promotion may be judged against.</summary>
+    public const int MinimumMatchesFloor = 20;
+
+    /// <summary>The lowest precision lower bound any promotion may be judged against.</summary>
+    public const decimal MinimumPrecisionLowerBoundFloor = 0.95m;
+
+    /// <summary>
+    /// Promotes a candidate that passes <see cref="Evaluate"/>, attaching the replay as evidence.
+    /// Throws with every reason when it does not pass.
+    /// </summary>
+    public static StatementClassificationRule Promote(
+        StatementClassificationRule candidate,
+        IEnumerable<AdjudicatedStatementMovement> history,
+        string promotedBy,
+        DateTimeOffset promotedAtUtc,
+        int minimumMatches = MinimumMatchesFloor,
+        decimal minimumPrecisionLowerBound = MinimumPrecisionLowerBoundFloor)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(promotedBy);
+        var decision = Evaluate(candidate, history, minimumMatches, minimumPrecisionLowerBound);
+        if (!decision.CanPromote)
+            throw new InvalidOperationException($"Rule '{candidate.RuleId}' v{candidate.Version} cannot be promoted: {string.Join(" ", decision.Reasons)}");
+        return candidate with
+        {
+            Status = StatementClassificationRuleStatus.Promoted,
+            Promotion = new StatementRulePromotionRecord(promotedBy.Trim(), promotedAtUtc, decision.Replay, minimumMatches, minimumPrecisionLowerBound)
+        };
+    }
 
     public static StatementRuleReplay Replay(StatementClassificationRule rule, IEnumerable<AdjudicatedStatementMovement> history)
     {
@@ -283,15 +355,16 @@ public static class StatementRulePromotionGate
     public static StatementRulePromotionDecision Evaluate(
         StatementClassificationRule rule,
         IEnumerable<AdjudicatedStatementMovement> history,
-        int minimumMatches = 20,
-        decimal minimumPrecisionLowerBound = 0.95m)
+        int minimumMatches = MinimumMatchesFloor,
+        decimal minimumPrecisionLowerBound = MinimumPrecisionLowerBoundFloor)
     {
-        ArgumentOutOfRangeException.ThrowIfLessThan(minimumMatches, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(minimumMatches, MinimumMatchesFloor);
+        ArgumentOutOfRangeException.ThrowIfLessThan(minimumPrecisionLowerBound, MinimumPrecisionLowerBoundFloor);
         var replay = Replay(rule, history);
         var reasons = new List<string>();
         if (rule.Status != StatementClassificationRuleStatus.Candidate)
             reasons.Add("Only a candidate rule can be promoted.");
-        reasons.AddRange(rule.Validate().Where(problem => !problem.StartsWith("A promoted rule", StringComparison.Ordinal)));
+        reasons.AddRange(rule.Validate());
         if (replay.Matches < minimumMatches)
             reasons.Add($"The rule matched {replay.Matches} adjudicated movement(s); at least {minimumMatches} are required.");
         if (replay.PrecisionLowerBound < minimumPrecisionLowerBound)

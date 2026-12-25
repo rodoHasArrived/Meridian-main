@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -13,7 +14,16 @@ public enum ExternalGlChangeKind
 {
     Added,
     Revised,
-    Deleted
+
+    /// <summary>The provider reported the journal deleted.</summary>
+    Deleted,
+
+    /// <summary>
+    /// A complete rescan of a date window no longer contains the journal. It was deleted or re-dated
+    /// outside the window; the rescan cannot tell which, so the journal stays known until a later
+    /// read finds it or the provider reports the deletion.
+    /// </summary>
+    MissingFromRescan
 }
 
 /// <summary>
@@ -36,7 +46,9 @@ public sealed record ExternalGlJournalFingerprint(string ExternalJournalEntryId,
 /// <paramref name="IsComplete"/> is false when the read stopped early (error, timeout, paging
 /// failure); an incomplete batch is reported but never advances the watermark.
 /// <paramref name="FullRescanWindow"/> is set only when the batch is a declared complete reread
-/// of an accounting-date window; only then may a missing journal be reported as deleted.
+/// of an accounting-date window; only then is a missing journal reported, as missing from the rescan.
+/// <paramref name="IsBaseline"/> marks the first read of a scope: existing history is recorded
+/// as known and never reported as late entries into closed periods.
 /// </summary>
 public sealed record ExternalGlSyncBatch(
     string ProviderId,
@@ -45,7 +57,8 @@ public sealed record ExternalGlSyncBatch(
     bool IsComplete,
     IReadOnlyList<AccountingSystemJournalEntryDto> Journals,
     IReadOnlyList<string> DeletedJournalEntryIds,
-    (DateOnly Start, DateOnly End)? FullRescanWindow = null);
+    (DateOnly Start, DateOnly End)? FullRescanWindow = null,
+    bool IsBaseline = false);
 
 /// <summary>One detected change. <see cref="AffectsClosedPeriod"/> is true when either the old or new accounting date is on or before the closed-through date.</summary>
 public sealed record ExternalGlJournalChange(
@@ -85,6 +98,8 @@ public static class ExternalGlChangeDetector
     {
         ArgumentNullException.ThrowIfNull(known);
         ArgumentNullException.ThrowIfNull(batch);
+        if (batch.IsBaseline && known.Count > 0)
+            throw new ArgumentException("A baseline read is only valid for a scope with no known journals.", nameof(batch));
         var warnings = new List<string>();
         var state = known.ToDictionary(item => item.ExternalJournalEntryId, StringComparer.OrdinalIgnoreCase);
         var changes = new List<ExternalGlJournalChange>();
@@ -104,6 +119,12 @@ public static class ExternalGlChangeDetector
             var hash = ContentHash(journal);
             if (!state.TryGetValue(journal.ExternalJournalEntryId, out var previous))
             {
+                if (batch.IsBaseline)
+                {
+                    state[journal.ExternalJournalEntryId] = new ExternalGlJournalFingerprint(journal.ExternalJournalEntryId, journal.AccountingDate, hash);
+                    continue;
+                }
+
                 var closed = Closed(journal.AccountingDate);
                 changes.Add(new ExternalGlJournalChange(journal.ExternalJournalEntryId, ExternalGlChangeKind.Added, null,
                     journal.AccountingDate, null, hash, closed,
@@ -126,12 +147,20 @@ public static class ExternalGlChangeDetector
         {
             if (!batch.IsComplete)
             {
-                warnings.Add("The rescan did not complete, so missing journals are not reported as deleted.");
+                warnings.Add("The rescan did not complete, so missing journals are not reported.");
             }
             else
             {
-                foreach (var item in state.Values.Where(item => item.AccountingDate >= window.Start && item.AccountingDate <= window.End && !seen.Contains(item.ExternalJournalEntryId)))
-                    deleted.Add(item.ExternalJournalEntryId);
+                foreach (var item in state.Values
+                             .Where(item => item.AccountingDate >= window.Start && item.AccountingDate <= window.End &&
+                                 !seen.Contains(item.ExternalJournalEntryId) && !deleted.Contains(item.ExternalJournalEntryId))
+                             .OrderBy(item => item.ExternalJournalEntryId, StringComparer.Ordinal))
+                {
+                    var closed = Closed(item.AccountingDate);
+                    changes.Add(new ExternalGlJournalChange(item.ExternalJournalEntryId, ExternalGlChangeKind.MissingFromRescan,
+                        item.AccountingDate, null, item.ContentHash, null, closed,
+                        "The rescan no longer contains this entry: it was deleted or re-dated outside the window. Confirm with the provider."));
+                }
             }
         }
 
@@ -165,7 +194,8 @@ public static class ExternalGlChangeDetector
 
     /// <summary>
     /// SHA-256 over a canonical form of the journal: date, currency and every line sorted by line id,
-    /// with amounts in invariant culture. Descriptions are included so a relabelled entry counts as revised.
+    /// with amounts in invariant culture and trailing zeros removed, so 100 and 100.00 hash the same.
+    /// Descriptions are included so a relabelled entry counts as revised.
     /// </summary>
     public static string ContentHash(AccountingSystemJournalEntryDto journal)
     {
@@ -177,37 +207,55 @@ public static class ExternalGlChangeDetector
                      .ThenBy(line => line.ExternalAccountId, StringComparer.Ordinal))
         {
             builder.Append(line.ExternalLineId).Append('|').Append(line.ExternalAccountId).Append('|')
-                .Append(line.Debit.ToString(CultureInfo.InvariantCulture)).Append('|')
-                .Append(line.Credit.ToString(CultureInfo.InvariantCulture)).Append('|')
+                .Append(CanonicalAmount(line.Debit)).Append('|')
+                .Append(CanonicalAmount(line.Credit)).Append('|')
                 .Append(line.Currency.ToUpperInvariant()).Append('|').Append(line.Description).Append('\n');
         }
 
         return Sha256Digest.ComputeUtf8(builder.ToString());
     }
+
+    private static string CanonicalAmount(decimal value) =>
+        (value / 1.0000000000000000000000000000m).ToString(CultureInfo.InvariantCulture);
 }
 
 /// <summary>
 /// File-backed store of sync watermarks and known journal fingerprints, one JSON file per provider
 /// and scope, replaced atomically. A commit must name the sequence it read; a stale sequence is
-/// refused so two runs cannot both advance the same watermark.
+/// refused so two runs cannot both advance the same watermark. Every store instance in the process
+/// shares one gate per directory. After the first commit an establishment marker is kept beside the
+/// state, so a state file that later goes missing fails loudly instead of loading as empty. This is
+/// single-host storage and does not coordinate two hosts writing the same directory.
 /// </summary>
 public sealed class FileExternalGlSyncStateStore
 {
+    private static readonly ConcurrentDictionary<string, SemaphoreSlim> Gates = new(
+        OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+
     private readonly string _directory;
-    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly SemaphoreSlim _gate;
 
     public FileExternalGlSyncStateStore(string directory)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
-        _directory = directory;
+        _directory = Path.GetFullPath(directory);
+        _gate = Gates.GetOrAdd(_directory, static _ => new SemaphoreSlim(1, 1));
     }
 
-    /// <summary>The retained state, or an empty state with sequence 0 when nothing is committed.</summary>
+    /// <summary>
+    /// The retained state, or an empty state with sequence 0 when nothing was ever committed.
+    /// Throws when the scope was established but its state file is missing.
+    /// </summary>
     public async Task<ExternalGlSyncState> LoadAsync(string providerId, string scopeKey, CancellationToken ct = default)
     {
         var path = PathFor(providerId, scopeKey);
         if (!File.Exists(path))
+        {
+            if (File.Exists(MarkerFor(path)))
+                throw new InvalidOperationException($"Retained external GL sync state '{path}' is missing; restore it before continuing.");
             return new ExternalGlSyncState(null, []);
+        }
+
         await using var stream = File.OpenRead(path);
         return await JsonSerializer.DeserializeAsync(stream, ExternalGlSyncJsonContext.Default.ExternalGlSyncState, ct).ConfigureAwait(false)
             ?? throw new InvalidDataException($"External GL sync state '{path}' is empty or unreadable.");
@@ -239,8 +287,11 @@ public sealed class FileExternalGlSyncStateStore
                 new ExternalGlSyncWatermark(providerId, scopeKey, result.NextCursor, expectedSequence + 1, committedAtUtc),
                 result.KnownJournals);
             Directory.CreateDirectory(_directory);
-            AtomicFileWriter.Write(PathFor(providerId, scopeKey),
-                JsonSerializer.Serialize(next, ExternalGlSyncJsonContext.Default.ExternalGlSyncState), ct);
+            var path = PathFor(providerId, scopeKey);
+            AtomicFileWriter.Write(path, JsonSerializer.Serialize(next, ExternalGlSyncJsonContext.Default.ExternalGlSyncState), ct);
+            // The marker follows the state: if it is not written the next load still finds the state.
+            if (!File.Exists(MarkerFor(path)))
+                AtomicFileWriter.Write(MarkerFor(path), $"{providerId}\n{scopeKey}\n", ct);
             return true;
         }
         finally
@@ -256,6 +307,8 @@ public sealed class FileExternalGlSyncStateStore
         var name = Sha256Digest.ComputeUtf8($"{providerId}\n{scopeKey}")[..32];
         return Path.Combine(_directory, $"gl-sync-{name}.json");
     }
+
+    private static string MarkerFor(string statePath) => Path.ChangeExtension(statePath, ".established");
 }
 
 /// <summary>Retained sync state for one provider and scope.</summary>

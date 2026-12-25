@@ -19,7 +19,7 @@ public enum FluxLineStatus
     /// <summary>The movement passes a limit and has no valid explanation.</summary>
     ExplanationRequired,
 
-    /// <summary>An explanation exists, but for a different current snapshot.</summary>
+    /// <summary>An explanation exists, but for a different pair of snapshots.</summary>
     ExplanationStale,
 
     /// <summary>The movement passes a limit and a valid explanation is recorded.</summary>
@@ -54,13 +54,15 @@ public sealed record FluxSnapshot(
     bool IsSimulated = false);
 
 /// <summary>
-/// An operator's explanation of one account movement. It is valid only for the current snapshot
-/// it names, so a later change to the balance requires a fresh explanation.
+/// An operator's explanation of one account movement. It is valid only for the exact pair of
+/// snapshots it names, so a change to either balance, or a comparison with a different prior
+/// period, requires a fresh explanation.
 /// </summary>
 public sealed record FluxExplanation(
     string AccountCode,
     string Currency,
     string CurrentSnapshotId,
+    string PriorSnapshotId,
     string Text,
     string ExplainedBy,
     DateTimeOffset ExplainedAtUtc,
@@ -128,9 +130,15 @@ public static class FluxReviewCalculator
 
         var currentBalances = Index(current, nameof(current));
         var priorBalances = Index(prior, nameof(prior));
+        // Prefer the latest explanation for this exact snapshot pair; one written for other
+        // snapshots only shows as stale when no explanation for this pair exists.
+        bool ForThisPair(FluxExplanation explanation) =>
+            string.Equals(explanation.CurrentSnapshotId, current.SnapshotId, StringComparison.Ordinal) &&
+            string.Equals(explanation.PriorSnapshotId, prior.SnapshotId, StringComparison.Ordinal);
         var explanationIndex = (explanations ?? [])
             .GroupBy(explanation => Key(explanation.AccountCode, explanation.Currency))
-            .ToDictionary(group => group.Key, group => group.OrderByDescending(explanation => explanation.ExplainedAtUtc).First());
+            .ToDictionary(group => group.Key, group => group
+                .OrderByDescending(ForThisPair).ThenByDescending(explanation => explanation.ExplainedAtUtc).First());
 
         var lines = new List<FluxLine>();
         foreach (var key in currentBalances.Keys.Union(priorBalances.Keys).Order(StringComparer.Ordinal))
@@ -169,10 +177,10 @@ public static class FluxReviewCalculator
                 status = FluxLineStatus.ExplanationRequired;
                 detail = Describe(before is null, now is null, change, percent, rule) + " An explanation is required.";
             }
-            else if (!string.Equals(explanation.CurrentSnapshotId, current.SnapshotId, StringComparison.Ordinal))
+            else if (!ForThisPair(explanation))
             {
                 status = FluxLineStatus.ExplanationStale;
-                detail = $"The explanation was written for snapshot '{explanation.CurrentSnapshotId}', not '{current.SnapshotId}'. Review it again.";
+                detail = $"The explanation was written for snapshots '{explanation.PriorSnapshotId}' to '{explanation.CurrentSnapshotId}', not '{prior.SnapshotId}' to '{current.SnapshotId}'. Review it again.";
             }
             else if (string.IsNullOrWhiteSpace(explanation.ExplainedBy) || explanation.Text.Trim().Length < MinimumExplanationLength)
             {

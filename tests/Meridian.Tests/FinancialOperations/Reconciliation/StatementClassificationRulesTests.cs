@@ -9,11 +9,20 @@ public sealed class StatementClassificationRulesTests
 {
     private static readonly DateTimeOffset PromotedAt = new(2026, 5, 1, 0, 0, 0, TimeSpan.Zero);
 
-    private static StatementClassificationRule Rent(StatementClassificationRuleStatus status = StatementClassificationRuleStatus.Promoted, string target = "6400", string id = "rent") =>
+    // 80 of 80 correct gives a Wilson lower bound of about 0.9542.
+    private static StatementRulePromotionRecord Evidence(string id, int version = 1) =>
+        new("controller", PromotedAt, new StatementRuleReplay(id, version, 80, 80, 1m, 0.9542m, []), 20, 0.95m);
+
+    private static StatementClassificationRule Rent(
+        StatementClassificationRuleStatus status = StatementClassificationRuleStatus.Promoted,
+        string target = "6400",
+        string id = "rent",
+        decimal? threshold = 15000m,
+        IReadOnlyDictionary<string, string>? dimensions = null) =>
         new(id, 1, status, "DEBIT", "USD", StatementMovementDirection.Outflow, target,
-            Counterparty: "Example Landlord LLC", MaximumAbsoluteAmount: 20000m, ApprovalThreshold: 15000m,
-            PromotedBy: status == StatementClassificationRuleStatus.Promoted ? "controller" : null,
-            PromotedAtUtc: status == StatementClassificationRuleStatus.Promoted ? PromotedAt : null);
+            Counterparty: "Example Landlord LLC", MaximumAbsoluteAmount: 20000m, ApprovalThreshold: threshold,
+            Dimensions: dimensions,
+            Promotion: status == StatementClassificationRuleStatus.Promoted ? Evidence(id) : null);
 
     private static StatementMovementForClassification Movement(decimal amount, string counterparty = "Example Landlord LLC", string type = "DEBIT", string currency = "USD", string line = "L-1") =>
         new(line, new DateOnly(2026, 6, 1), amount, currency, type, counterparty, "RENT JUNE", "1000");
@@ -102,7 +111,7 @@ public sealed class StatementClassificationRulesTests
     public void DescriptionPrefixMatchesFromTheStartOnly()
     {
         var rule = new StatementClassificationRule("fee", 1, StatementClassificationRuleStatus.Promoted, "DEBIT", "USD",
-            StatementMovementDirection.Outflow, "6900", DescriptionPrefix: "WIRE FEE", PromotedBy: "controller", PromotedAtUtc: PromotedAt);
+            StatementMovementDirection.Outflow, "6900", DescriptionPrefix: "WIRE FEE", Promotion: Evidence("fee"));
         var book = new StatementClassificationRuleBook([rule]);
 
         book.Classify(Movement(-25m) with { Description = "wire  fee outgoing" }).Outcome.Should().Be(StatementClassificationOutcome.Proposed);
@@ -148,5 +157,79 @@ public sealed class StatementClassificationRulesTests
     {
         StatementRulePromotionGate.WilsonLowerBound(0, 0).Should().Be(0m);
         StatementRulePromotionGate.WilsonLowerBound(50, 100).Should().BeApproximately(0.4038m, 0.0005m);
+    }
+
+    [Fact]
+    public void RulesSharingATarget_UseTheStrictestApprovalLimit()
+    {
+        // "rent" alone would not need approval at 12,000; "rent-strict" requires it above 10,000.
+        var book = new StatementClassificationRuleBook([Rent(), Rent(id: "rent-strict", threshold: 10000m)]);
+
+        var decision = book.Classify(Movement(-12000m));
+
+        decision.Outcome.Should().Be(StatementClassificationOutcome.Proposed);
+        decision.Proposal!.RuleId.Should().Be("rent-strict");
+        decision.Proposal.RequiresApproval.Should().BeTrue();
+        decision.MatchedRuleIds.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public void RuleWithoutAThreshold_GovernsAsTheStrictest()
+    {
+        var book = new StatementClassificationRuleBook([Rent(), Rent(id: "rent-always", threshold: null)]);
+
+        book.Classify(Movement(-100m)).Proposal!.RequiresApproval.Should().BeTrue();
+    }
+
+    [Fact]
+    public void RulesSharingATargetWithDifferentDimensions_AreAConflict()
+    {
+        var book = new StatementClassificationRuleBook(
+        [
+            Rent(dimensions: new Dictionary<string, string> { ["fund"] = "F1" }),
+            Rent(id: "rent-f2", dimensions: new Dictionary<string, string> { ["fund"] = "F2" })
+        ]);
+
+        book.Classify(Movement(-12000m)).Outcome.Should().Be(StatementClassificationOutcome.Conflict);
+    }
+
+    [Fact]
+    public void PromotedRuleWithoutGateEvidence_IsRefused()
+    {
+        var unproven = Rent() with { Promotion = null };
+        var act = () => new StatementClassificationRuleBook([unproven]);
+        act.Should().Throw<ArgumentException>().WithMessage("*promotion record*");
+
+        var otherVersion = Rent() with { Promotion = Evidence("rent", version: 2) };
+        var act2 = () => new StatementClassificationRuleBook([otherVersion]);
+        act2.Should().Throw<ArgumentException>().WithMessage("*different rule or version*");
+
+        var weak = Rent() with { Promotion = Evidence("rent") with { Replay = new StatementRuleReplay("rent", 1, 20, 20, 1m, 0.8389m, []) } };
+        var act3 = () => new StatementClassificationRuleBook([weak]);
+        act3.Should().Throw<ArgumentException>().WithMessage("*does not meet*");
+    }
+
+    [Fact]
+    public void Promote_AttachesEvidenceThatTheRuleBookAccepts()
+    {
+        var history = Enumerable.Range(0, 80)
+            .Select(i => new AdjudicatedStatementMovement(Movement(-12000m, line: $"ok-{i}"), "6400")).ToArray();
+
+        var promoted = StatementRulePromotionGate.Promote(Rent(StatementClassificationRuleStatus.Candidate), history, "controller", PromotedAt);
+
+        promoted.Status.Should().Be(StatementClassificationRuleStatus.Promoted);
+        promoted.Promotion!.Replay.Matches.Should().Be(80);
+        new StatementClassificationRuleBook([promoted]).Classify(Movement(-12000m)).Outcome.Should().Be(StatementClassificationOutcome.Proposed);
+
+        var act = () => StatementRulePromotionGate.Promote(Rent(StatementClassificationRuleStatus.Candidate), history.Take(5), "controller", PromotedAt);
+        act.Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public void Gate_RefusesLimitsBelowItsFloor()
+    {
+        var act = () => StatementRulePromotionGate.Evaluate(Rent(StatementClassificationRuleStatus.Candidate), [], minimumMatches: 5);
+
+        act.Should().Throw<ArgumentOutOfRangeException>();
     }
 }

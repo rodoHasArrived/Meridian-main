@@ -20,8 +20,8 @@ public sealed class FluxReviewCalculatorTests
     private static readonly DateOnly Feb = new(2026, 2, 28);
     private static readonly DateOnly Mar = new(2026, 3, 31);
 
-    private static FluxExplanation Explain(string code, string snapshot, string text = "Annual audit fee accrued in March.") =>
-        new(code, "USD", snapshot, text, "controller", DateTimeOffset.UnixEpoch, ["journal:M-1"]);
+    private static FluxExplanation Explain(string code, string snapshot, string text = "Annual audit fee accrued in March.", string prior = "s-feb", int minutes = 0) =>
+        new(code, "USD", snapshot, prior, text, "controller", DateTimeOffset.UnixEpoch.AddMinutes(minutes), ["journal:M-1"]);
 
     [Fact]
     public void MovementWithinLimits_DoesNotBlockClose()
@@ -137,5 +137,24 @@ public sealed class FluxReviewCalculatorTests
         var noDefault = new FluxThresholdPolicy("p", 1, [new FluxThresholdRule("6", 1m, 1m)]);
         var act2 = () => FluxReviewCalculator.Review(Snapshot("a", Mar), Snapshot("b", Feb), noDefault);
         act2.Should().Throw<ArgumentException>().WithMessage("*default rule*");
+    }
+
+    [Fact]
+    public void ExplanationForADifferentPriorSnapshot_IsStale()
+    {
+        var result = FluxReviewCalculator.Review(Snapshot("s-mar", Mar, ("6200", "USD", 2400m)), Snapshot("s-feb", Feb, ("6200", "USD", 2000m)), Policy,
+            [Explain("6200", "s-mar", prior: "s-jan")]);
+
+        result.Lines.Single().Status.Should().Be(FluxLineStatus.ExplanationStale);
+    }
+
+    [Fact]
+    public void LaterExplanationForOtherSnapshots_DoesNotHideAValidOne()
+    {
+        var result = FluxReviewCalculator.Review(Snapshot("s-mar", Mar, ("6200", "USD", 2400m)), Snapshot("s-feb", Feb, ("6200", "USD", 2000m)), Policy,
+            [Explain("6200", "s-mar"), Explain("6200", "s-apr", prior: "s-mar", minutes: 60)]);
+
+        result.Lines.Single().Status.Should().Be(FluxLineStatus.Explained);
+        result.ClearsClose.Should().BeTrue();
     }
 }

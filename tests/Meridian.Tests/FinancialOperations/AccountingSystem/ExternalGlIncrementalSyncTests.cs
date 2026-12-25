@@ -91,12 +91,18 @@ public sealed class ExternalGlIncrementalSyncTests : IDisposable
         var incremental = ExternalGlChangeDetector.Detect(known, Batch(true, kept), ClosedThrough);
         incremental.Changes.Should().BeEmpty("an incremental batch does not prove that an absent journal was deleted");
 
+        // Missing from a complete rescan: deleted or re-dated outside the window. It is reported but stays known.
         var rescan = Batch(true, kept) with { FullRescanWindow = (new DateOnly(2026, 3, 1), new DateOnly(2026, 3, 31)) };
         var result = ExternalGlChangeDetector.Detect(known, rescan, ClosedThrough);
-        var deleted = result.Changes.Should().ContainSingle().Subject;
-        deleted.Kind.Should().Be(ExternalGlChangeKind.Deleted);
-        deleted.AffectsClosedPeriod.Should().BeTrue();
-        result.KnownJournals.Select(k => k.ExternalJournalEntryId).Should().Equal("J-1");
+        var missing = result.Changes.Should().ContainSingle().Subject;
+        missing.Kind.Should().Be(ExternalGlChangeKind.MissingFromRescan);
+        missing.AffectsClosedPeriod.Should().BeTrue();
+        result.KnownJournals.Select(k => k.ExternalJournalEntryId).Should().Equal("J-1", "J-2");
+
+        // A provider-reported deletion removes it.
+        var reported = ExternalGlChangeDetector.Detect(known, Batch(true, kept) with { DeletedJournalEntryIds = ["J-2"] }, ClosedThrough);
+        reported.Changes.Should().ContainSingle().Which.Kind.Should().Be(ExternalGlChangeKind.Deleted);
+        reported.KnownJournals.Select(k => k.ExternalJournalEntryId).Should().Equal("J-1");
     }
 
     [Fact]
@@ -146,5 +152,46 @@ public sealed class ExternalGlIncrementalSyncTests : IDisposable
 
         var incomplete = ExternalGlChangeDetector.Detect(reloaded.KnownJournals, Batch(false), ClosedThrough);
         (await store.CommitAsync("xero", "fund-1|book-1", 1, incomplete, DateTimeOffset.UnixEpoch)).Should().BeFalse();
+    }
+
+    [Fact]
+    public void ContentHash_TreatsEqualAmountsWithDifferentScaleAsTheSame()
+    {
+        var plain = Journal("J-1", new DateOnly(2026, 3, 1), 100m);
+        var scaled = Journal("J-1", new DateOnly(2026, 3, 1), 100.00m);
+
+        ExternalGlChangeDetector.ContentHash(scaled).Should().Be(ExternalGlChangeDetector.ContentHash(plain));
+        ExternalGlChangeDetector.Detect([Known(plain)], Batch(true, scaled), ClosedThrough).Changes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void BaselineRead_RecordsHistoryWithoutReportingLateEntries()
+    {
+        var batch = Batch(true, Journal("J-1", new DateOnly(2025, 12, 1), 100m), Journal("J-2", new DateOnly(2026, 3, 15), 50m)) with { IsBaseline = true };
+
+        var result = ExternalGlChangeDetector.Detect([], batch, ClosedThrough);
+
+        result.Changes.Should().BeEmpty();
+        result.KnownJournals.Should().HaveCount(2);
+        var act = () => ExternalGlChangeDetector.Detect(result.KnownJournals, batch, ClosedThrough);
+        act.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public async Task Store_FailsLoudlyWhenEstablishedStateGoesMissing_AndSharesOneGatePerDirectory()
+    {
+        var first = new FileExternalGlSyncStateStore(_directory);
+        var second = new FileExternalGlSyncStateStore(_directory);
+        var result = ExternalGlChangeDetector.Detect([], Batch(true, Journal("J-1", new DateOnly(2026, 4, 1), 10m)), ClosedThrough);
+
+        var commits = await Task.WhenAll(
+            first.CommitAsync("xero", "fund-1|book-1", 0, result, DateTimeOffset.UnixEpoch),
+            second.CommitAsync("xero", "fund-1|book-1", 0, result, DateTimeOffset.UnixEpoch));
+        commits.Count(committed => committed).Should().Be(1, "only one of two concurrent commits from sequence 0 may succeed");
+
+        foreach (var file in Directory.GetFiles(_directory, "*.json"))
+            File.Delete(file);
+        var act = () => first.LoadAsync("xero", "fund-1|book-1");
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*missing*");
     }
 }
