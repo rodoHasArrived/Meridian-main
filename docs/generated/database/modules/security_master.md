@@ -2107,7 +2107,7 @@ erDiagram
 | `cash_dividend_attestation_reservations` | table | 12 | `reservation_id` | 1 | 4 | - |
 | `cash_dividend_attestations` | table | 18 | `attestation_id` | 3 | 2 | - |
 | `cash_sweep_projection` | table | 10 | `security_id` | 0 | 1 | Relational projection of CashSweep asset-specific terms, keyed by security_id. Additive read model over securities.asset_specific_terms. |
-| `cash_transaction` | table | 13 | `cash_transaction_id` | 2 | 5 | - |
+| `cash_transaction` | table | 13 | `cash_transaction_id` | 2 | 3 | - |
 | `certificate_of_deposit_projection` | table | 10 | `security_id` | 0 | 3 | - |
 | `cfd_projection` | table | 8 | `security_id` | 0 | 1 | Relational projection of Cfd asset-specific terms, keyed by security_id. Additive read model over securities.asset_specific_terms. |
 | `commercial_paper_projection` | table | 10 | `security_id` | 0 | 3 | Relational projection of CommercialPaper asset-specific terms, keyed by security_id. Additive read model over securities.asset_specific_terms, which remains the source of truth. |
@@ -2143,10 +2143,10 @@ erDiagram
 | `fx_forward_projection` | table | 12 | `security_id` | 0 | 3 | Relational projection of FxForward asset-specific terms, keyed by security_id. Additive read model over securities.asset_specific_terms. |
 | `fxspot_projection` | table | 7 | `security_id` | 1 | 4 | - |
 | `investment_fund_projection` | table | 11 | `security_id` | 0 | 2 | Relational projection of InvestmentFund asset-specific terms, keyed by security_id. Every term is optional, so a row exists for every record of the class. |
-| `journal_entry` | table | 11 | `journal_entry_id` | 2 | 3 | - |
+| `journal_entry` | table | 11 | `journal_entry_id` | 2 | 2 | - |
 | `journal_line` | table | 9 | `journal_line_id` | 1 | 2 | - |
 | `loan_contract` | table | 13 | `loan_id` | 0 | 3 | - |
-| `loan_event` | table | 14 | `event_id` | 0 | 6 | - |
+| `loan_event` | table | 14 | `event_id` | 0 | 5 | - |
 | `loan_event_event_position_seq` | sequence | 0 | - | 0 | 0 | - |
 | `loan_event_position_seq` | sequence | 0 | - | 0 | 0 | - |
 | `loan_index_fixing` | table | 10 | `fixing_id` | 0 | 2 | Observed benchmark fixings for scheduled direct-lending rate resets; insert-only, highest revision per (index_name, observation_date) is effective. |
@@ -2172,7 +2172,7 @@ erDiagram
 | `otc_master_agreements` | table | 13 | `agreement_id` | 0 | 3 | Master agreements (ISDA, GMRA, GMSLA) between a fund legal entity and a counterparty. Every bilateral contract hangs off one through its netting set. |
 | `otc_netting_sets` | table | 8 | `netting_set_id` | 2 | 2 | Sets of contracts under one master agreement whose exposures net on close-out, optionally margined under one collateral agreement. |
 | `other_security_projection` | table | 10 | `security_id` | 0 | 2 | Relational projection of OtherSecurity asset-specific terms, keyed by security_id. Additive read model over securities.asset_specific_terms. |
-| `outbox_message` | table | 10 | `outbox_message_id` | 0 | 4 | - |
+| `outbox_message` | table | 10 | `outbox_message_id` | 0 | 3 | - |
 | `payment_allocation` | table | 10 | `allocation_id` | 3 | 3 | - |
 | `private_company_equity_projection` | table | 12 | `security_id` | 0 | 2 | Relational projection of PrivateCompanyEquity terms, keyed by security_id. Additive read model over securities.asset_specific_terms. |
 | `private_fund_interest_projection` | table | 13 | `security_id` | 0 | 3 | Relational projection of PrivateFundInterest terms (commitment, funded and unfunded amounts, NAV date), keyed by security_id. Additive read model over securities.asset_specific_terms. |
