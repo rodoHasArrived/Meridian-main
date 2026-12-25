@@ -180,6 +180,39 @@ describe("ExecutionJournalPanel", () => {
     expect(screen.getByText(/Provider disagreement at this replacement: alpaca and polygon disagreed on the bid by 80 bps/)).toBeVisible();
   });
 
+  it("shows a dispute the strategy decision already recorded once, and the dispatch dispute only where it adds information", async () => {
+    const dispute = {
+      symbol: "SPY", field: "Price", provider1: "alpaca", provider2: "polygon", magnitudeBasisPoints: 125.5, tolerancePercent: 0.5,
+      assetClass: "Equity", observedAt: "2026-11-10T14:59:57Z", asOf: recordedAt, windowSeconds: 60, disagreementCount: 1,
+    };
+    const decision = (status: "disputed" | "within-tolerance") => ({
+      decisionId: `sd-${status}`, runId: "run-1", activationId: "a", sequence: 1, trigger: "trade", triggeredAt: recordedAt,
+      data: { source: "ALPACA", contentSha256: "d".repeat(64), agreement: status === "disputed"
+        ? { status, dispute: { field: "Price", sourceValue: "100", otherProvider: "POLYGON", otherValue: "102", differencePercent: 1.960784, tolerancePercent: 0.5 } }
+        : { status } },
+    });
+    vi.mocked(getJournal).mockResolvedValue([
+      { ...fill, providerDispute: dispute, providerDisputeMonitored: true, strategyDecision: decision("disputed") },
+      { ...refusal, symbol: "QQQ", providerDispute: dispute, providerDisputeMonitored: true, strategyDecision: decision("within-tolerance") },
+    ]);
+    render(<ExecutionJournalPanel accountId={accountId} />);
+
+    expect(await screen.findByText(/checked for every order, manual ones included/)).toBeVisible();
+    const repeated = await screen.findByRole("row", { name: /reused SPY/i });
+    expect(within(repeated).getByText("Disputed at decision")).toBeVisible();
+    expect(within(repeated).queryByText("Disputed · 125.5 bps")).not.toBeInTheDocument();
+    fireEvent.click(within(repeated).getByRole("button", { name: "reused" }));
+    expect(screen.getByText(/price disputed: 100, but POLYGON reported 102/)).toBeVisible();
+    expect(screen.getByText("Still disputed at dispatch.")).toBeVisible();
+    expect(screen.queryByRole("note", { name: "Provider disagreement at dispatch" })).not.toBeInTheDocument();
+
+    const later = screen.getByRole("row", { name: /reused QQQ/i });
+    expect(within(later).getByText("Disputed · 125.5 bps")).toBeVisible();
+    fireEvent.click(within(later).getByRole("button", { name: "reused" }));
+    expect(screen.getByRole("note", { name: "Provider disagreement at dispatch" }))
+      .toHaveTextContent("Provider disagreement at dispatch, which the strategy decision did not record: alpaca and polygon disagreed");
+  });
+
   it.each([
     [{ status: "disputed" as const, dispute: { field: "Price", sourceValue: "100", otherProvider: "POLYGON", otherValue: "102", differencePercent: 1.960784, tolerancePercent: 0.5 } },
       /price disputed: 100, but POLYGON reported 102, 1.960784% apart against a 0.5% tolerance/],

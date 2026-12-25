@@ -141,12 +141,11 @@ public sealed class ProviderDisputeOrderAnnotationTests : IDisposable
     {
         // The real monitor returns null from GetDisagreement when its resolver throws; only the lookup
         // result can say the null was not an answer.
-        var storeRoot = Path.Combine(_root, "swallowing-store");
-        await using var store = new Meridian.DataIntegration.Monitoring.DataQuality.JsonlProviderDiscrepancyStore(
-            storeRoot, new() { Enabled = false });
-        store.Record(ProviderDiscrepancyRetentionTests.Record(DateTimeOffset.UtcNow, 3m));
+        await using var history = new Meridian.DataIntegration.Monitoring.DataQuality.ProviderDiscrepancyHistory(
+            Path.Combine(_root, "swallowing-history"), 30, TimeSpan.FromDays(1));
+        history.Record(ProviderDisagreementMonitorTests.Difference(DateTimeOffset.UtcNow, 3m));
         var monitor = new Meridian.DataIntegration.Monitoring.DataQuality.ProviderDisagreementMonitor(
-            store, _ => throw new InvalidOperationException("symbol registry down"));
+            history, _ => throw new InvalidOperationException("symbol registry down"));
 
         var (result, order, audit) = await PlaceAsync("swallowed-1", monitor);
 

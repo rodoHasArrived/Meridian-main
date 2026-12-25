@@ -214,10 +214,6 @@ public sealed record ProviderDiscrepancy(
     /// <summary>Only the scoped source agreement projection publishes these inputs.</summary>
     [JsonIgnore]
     internal ComparisonInputs? Inputs { get; init; }
-
-    /// <summary><c>Trade</c> or <c>Quote</c>: the tracked observation stream. Not serialized.</summary>
-    [JsonIgnore]
-    public string? EventType { get; init; }
 }
 
 /// <summary>The actual pair used in the check, in provider order. A third source can trigger it.</summary>

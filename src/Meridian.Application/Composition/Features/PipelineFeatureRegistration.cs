@@ -70,28 +70,13 @@ internal sealed class PipelineFeatureRegistration : IServiceFeatureRegistration
 
             // Tolerance edits saved from the workstation apply to this running instance.
             CrossProviderPolicyApplier.Attach(configStore.ConfigPath, service.CrossProvider);
-
-            // Live discrepancies were held only in a capped in-memory list; retain them durably.
-            sp.GetRequiredService<JsonlProviderDiscrepancyStore>().Attach(service.CrossProvider);
             return service;
         });
 
-        // Bounded JSONL retention of live provider discrepancies under the data root.
-        services.AddSingleton<JsonlProviderDiscrepancyStore>(sp =>
-        {
-            var configStore = sp.GetRequiredService<ConfigStore>();
-            var root = Path.Combine(configStore.GetDataRoot(configStore.Load()), "_status", "provider-discrepancies");
-            return new JsonlProviderDiscrepancyStore(
-                root,
-                ResolveDiscrepancyRetentionOptions(sp.GetService<Microsoft.Extensions.Configuration.IConfiguration>()),
-                sp.GetService<TimeProvider>());
-        });
-
-        // Display-only dispute query for the order path. Execution consumes the Contracts seam.
+        // Display-only dispute query for the order path, read from the saved provider differences'
+        // in-memory window. Execution consumes the Contracts seam.
         services.TryAddSingleton<Meridian.Contracts.DataQuality.IProviderDisagreementSource>(sp =>
-            new ProviderDisagreementMonitor(
-                sp.GetRequiredService<JsonlProviderDiscrepancyStore>(),
-                sp.GetRequiredService<DataQualityMonitoringService>().CrossProvider));
+            new ProviderDisagreementMonitor(sp.GetRequiredService<DataQualityMonitoringService>()));
         services.AddSingleton<ICompositeDataQualityReadService>(sp =>
             new CompositeDataQualityReadService(
                 sp.GetRequiredService<DataQualityMonitoringService>(),
@@ -491,29 +476,6 @@ internal sealed class PipelineFeatureRegistration : IServiceFeatureRegistration
         }
 
         return sinks;
-    }
-
-    /// <summary>
-    /// Configured discrepancy retention bounds, or the defaults when the section is absent or invalid.
-    /// An invalid value is logged and ignored rather than stopping the host: retention is evidence,
-    /// not a control.
-    /// </summary>
-    internal static ProviderDiscrepancyRetentionOptions ResolveDiscrepancyRetentionOptions(
-        Microsoft.Extensions.Configuration.IConfiguration? configuration)
-    {
-        if (configuration is null)
-            return ProviderDiscrepancyRetentionOptions.Default;
-        try
-        {
-            return ProviderDiscrepancyRetentionOptions.Parse(key => configuration[key]);
-        }
-        catch (ArgumentException ex)
-        {
-            Log.ForContext<PipelineFeatureRegistration>().Warning(
-                "{Section} is invalid ({Reason}); using default discrepancy retention",
-                ProviderDiscrepancyRetentionOptions.SectionKey, ex.Message);
-            return ProviderDiscrepancyRetentionOptions.Default;
-        }
     }
 
     /// <summary>

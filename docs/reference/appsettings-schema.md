@@ -102,7 +102,6 @@ explains the other paths.
 | `Plaid:FinancialSync:Bindings` | Which tenant and account each linked bank item belongs to | None. An incomplete binding is refused. See [Plaid provider operations](../operators/plaid-provider-operations.md) |
 | `DataSources:Sources:nyse:NYSE`, or `NYSE` | NYSE connection options | — |
 | `ProviderQuotas:AlphaVantage`, `ProviderQuotas:TwelveData` | Request budgets for your vendor plan | Free-plan limits. See [Provider administrator budgets](../operators/provider-backfill-operations.md#provider-administrator-budgets) |
-| `ProviderDiscrepancyRetention` | Durable retention of live cross-provider price disagreements and the window an order's dispatch annotation consults | On; 7 days of files, 200,000 records per UTC day, at most one record per symbol, field and provider pair each 1,000 ms, a 60 second dispute window. Records past the caps are dropped and counted. Evidence only: no order is refused because of a dispute |
 | `DataQuery` | Limits for the SQL query workbench | On; 10,000 rows, 30 seconds, 512 MB, 2 threads. Results are kept for 30 minutes |
 | `DataReplacementCost` | Rate card for the estimated cost of rebuying stored data | List-price assumptions last checked on 2026-07-01, not a quote |
 | `QuantLab`, `QuantScript` | Script execution in the browser, and its worker limits | `QuantLab:Enabled` is `false` and production postures refuse it. In `QuantScript`, `EnableUnsafeScripts` is `false`; that check is advisory and is **not** a sandbox |

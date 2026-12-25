@@ -268,8 +268,6 @@ public sealed class CrossProviderComparisonService : IDisposable
                         {
                             Inputs = new ComparisonInputs(triggerProvider, latestP1.Timestamp, latestP2.Timestamp, latestP1.Price, latestP2.Price),
                             PolicyResolution = resolution,
-                            Symbol = tracker.Symbol,
-                            EventType = tracker.EventType,
                             RelativeDifferencePercent = priceDiffPercent
                         };
 
@@ -301,8 +299,6 @@ public sealed class CrossProviderComparisonService : IDisposable
                             IsInformational = informational,
                             Inputs = new ComparisonInputs(triggerProvider, latestP1.Timestamp, latestP2.Timestamp, latestP1.Volume, latestP2.Volume),
                             PolicyResolution = resolution,
-                            Symbol = tracker.Symbol,
-                            EventType = tracker.EventType,
                             RelativeDifferencePercent = volumeDiffPercent
                         };
 
@@ -354,8 +350,6 @@ public sealed class CrossProviderComparisonService : IDisposable
                         {
                             Inputs = new ComparisonInputs(triggerProvider, q1.Timestamp, q2.Timestamp, q1.BidPrice, q2.BidPrice),
                             PolicyResolution = resolution,
-                            Symbol = tracker.Symbol,
-                            EventType = tracker.EventType,
                             RelativeDifferencePercent = bidDiffPercent
                         };
 
@@ -384,8 +378,6 @@ public sealed class CrossProviderComparisonService : IDisposable
                         {
                             Inputs = new ComparisonInputs(triggerProvider, q1.Timestamp, q2.Timestamp, q1.AskPrice, q2.AskPrice),
                             PolicyResolution = resolution,
-                            Symbol = tracker.Symbol,
-                            EventType = tracker.EventType,
                             RelativeDifferencePercent = askDiffPercent
                         };
 
@@ -503,8 +495,6 @@ public sealed class CrossProviderComparisonService : IDisposable
         }
 
         public string Symbol => _symbol;
-
-        public string EventType => _eventType;
 
         public void RecordEvent(string provider, DateTimeOffset timestamp, decimal price, decimal volume, long? sequence)
         {

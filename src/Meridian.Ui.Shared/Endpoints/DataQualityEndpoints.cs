@@ -19,9 +19,6 @@ namespace Meridian.Ui.Shared.Endpoints;
 /// </summary>
 public static class DataQualityEndpoints
 {
-    private const int RetainedDiscrepancyDefaultLimit = 2_000;
-    private const int RetainedDiscrepancyMaxLimit = 10_000;
-
     private static readonly JsonSerializerOptions s_jsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -374,38 +371,6 @@ public static class DataQualityEndpoints
 
                 return Json(qualityService.CrossProvider.GetRecentDiscrepancies(count ?? 100));
             })).RequireAnyPermission(UserPermission.ViewHistoricalData, UserPermission.ViewDiagnostics, UserPermission.ManageStorage);
-
-        // Durable discrepancies survive restarts and the in-memory cap; they back the agreement ribbon.
-        var discrepancyStore = app.Services.GetService<JsonlProviderDiscrepancyStore>();
-        app.MapGet(UiApiRoutes.QualityComparisonRetained, async (string symbol, string? date, int? limit, CancellationToken ct) =>
-            await guard.HandleAsync(async () =>
-            {
-                if (string.IsNullOrWhiteSpace(symbol))
-                {
-                    throw new DataQualityRequestValidationException(nameof(symbol), "symbol is required.");
-                }
-
-                var targetDate = ParseDateOrToday(date);
-                var take = Math.Clamp(limit ?? RetainedDiscrepancyDefaultLimit, 1, RetainedDiscrepancyMaxLimit);
-                var trimmed = symbol.Trim().ToUpperInvariant();
-                var (records, truncated) = discrepancyStore is null
-                    ? ((IReadOnlyList<Meridian.Contracts.DataQuality.ProviderDiscrepancyRecord>)[], false)
-                    : await discrepancyStore.ReadAsync(trimmed, targetDate, take, ct).ConfigureAwait(false);
-                // Coverage tells the ribbon which empty hours were watched and which were never covered.
-                var coverage = discrepancyStore is { Options.Enabled: true }
-                    ? await discrepancyStore.ReadCoverageAsync(targetDate, ct).ConfigureAwait(false)
-                    : null;
-                var response = new Meridian.Contracts.DataQuality.RetainedProviderDiscrepanciesResponse(
-                    trimmed,
-                    targetDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-                    records,
-                    truncated,
-                    take,
-                    discrepancyStore?.Options.RetentionDays ?? 0,
-                    discrepancyStore?.Options.Enabled ?? false,
-                    coverage);
-                return Results.Json(response, QualityApiJsonContext.Default.RetainedProviderDiscrepanciesResponse);
-            }, ct)).RequireAnyPermission(UserPermission.ViewHistoricalData, UserPermission.ViewDiagnostics, UserPermission.ManageStorage);
 
         app.MapGet(UiApiRoutes.QualityComparisonStatistics, () =>
             guard.HandleSync(() => Json(qualityService.CrossProvider.GetStatistics()))).RequireAnyPermission(UserPermission.ViewHistoricalData, UserPermission.ViewDiagnostics, UserPermission.ManageStorage);
