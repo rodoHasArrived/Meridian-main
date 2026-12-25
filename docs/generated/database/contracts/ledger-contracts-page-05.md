@@ -2,7 +2,7 @@
 
 # `ledger-contracts` data objects - page 5 of 10
 
-Objects 321-400 of 743. References crossing pages remain available in the dependency manifest.
+Objects 321-400 of 752. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -450,6 +450,10 @@ classDiagram
         +string DocumentId
         +string EvidenceLink
     }
+    class Meridian_Contracts_Ledger_InspectLedgerFileRequestDto["InspectLedgerFileRequestDto"] {
+        +string ContentBase64
+        +string? Delimiter
+    }
     class Meridian_Contracts_Ledger_IntercompanyAccountBindingDto["IntercompanyAccountBindingDto"] {
         +string AccountName
         +string AccountPath
@@ -489,8 +493,6 @@ classDiagram
         +string PostingAgreementPayloadHash
     }
     class Meridian_Contracts_Ledger_IntercompanyAccrualEvidenceGuard["IntercompanyAccrualEvidenceGuard"] {
-    }
-    class Meridian_Contracts_Ledger_IntercompanyAccrualJsonContext["IntercompanyAccrualJsonContext"] {
     }
     Meridian_Contracts_Ledger_DepreciationPreviewDto --> Meridian_Contracts_Ledger_DepreciationPreviewRunDto
     Meridian_Contracts_Ledger_DepreciationPreviewRunDto --> Meridian_Contracts_Ledger_DepreciationPreviewAssetDto

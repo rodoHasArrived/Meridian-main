@@ -41,7 +41,8 @@ describe("reading a trial-balance file", () => {
   });
 
   it("refuses files whose text would be misread", async () => {
-    await expect(readTrialBalanceFile(new File(["x"], "tb.xlsx"))).resolves.toEqual({ error: expect.stringContaining("Save it as CSV") });
+    await expect(readTrialBalanceFile(new File(["x"], "tb.xls"))).resolves.toEqual({ error: expect.stringContaining("Save it as .xlsx or CSV") });
+    await expect(readTrialBalanceFile(new File(["PK"], "tb.xlsx"))).resolves.toEqual({ content: "", workbookBase64: btoa("PK") });
     await expect(readTrialBalanceFile(new File([new Uint8Array([0x53, 0x6f, 0x63, 0xe9])], "tb.csv"))).resolves.toEqual({ error: expect.stringContaining("not UTF-8") });
     await expect(readTrialBalanceFile(new File(["  \n"], "tb.csv"))).resolves.toEqual({ error: "The file is empty." });
     await expect(readTrialBalanceFile(new File(["a,b"], "tb.csv"))).resolves.toEqual({ content: "a,b" });

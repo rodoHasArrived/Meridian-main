@@ -107,6 +107,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--github-step-summary", help="Optional GitHub step summary path.")
     parser.add_argument("--build-log", action="append", default=[], help="Build or validation log to inspect.")
     parser.add_argument("--dotnet-summary-json", help="run-dotnet-ci-tests JSON summary.")
+    parser.add_argument("--failed-step-report", help="Markdown written by report-failed-step.py.")
     return parser.parse_args()
 
 
@@ -207,6 +208,7 @@ def build_summary(
     failed_dotnet: list[str],
     known_findings: list[str],
     interesting_lines: list[str],
+    failed_step_report: str = "",
 ) -> str:
     result = "passed" if exit_code == 0 else "failed"
     reproduce = f"bash scripts/ci.sh --lane {lane}" if lane in CI_LANES else "bash scripts/ci.sh"
@@ -225,6 +227,9 @@ def build_summary(
         lines.extend(["", "| Step | Status | Exit code | Duration (s) |", "| --- | --- | ---: | ---: |"])
         for step in steps:
             lines.append(f"| {step.name} | {step.status} | {step.exit_code} | {step.duration_seconds} |")
+
+    if exit_code != 0 and failed_step_report.strip():
+        lines.extend(["", failed_step_report.strip()])
 
     if exit_code != 0:
         commands = list(dict.fromkeys(
@@ -287,6 +292,7 @@ def main() -> int:
     log_texts = [read_text(Path(path)) for path in args.build_log]
     combined_logs = "\n".join(log_texts)
     dotnet_totals, failed_dotnet = load_dotnet_summary(dotnet_summary_path)
+    failed_step_report = read_text(Path(args.failed_step_report)) if args.failed_step_report else ""
 
     summary = build_summary(
         lane=args.lane,
@@ -296,6 +302,7 @@ def main() -> int:
         failed_dotnet=failed_dotnet,
         known_findings=classify_known_patterns(combined_logs, steps),
         interesting_lines=first_interesting_lines(combined_logs),
+        failed_step_report=failed_step_report,
     )
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
