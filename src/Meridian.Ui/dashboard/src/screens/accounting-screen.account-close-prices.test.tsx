@@ -117,6 +117,24 @@ describe("AccountClosePricesPanel", () => {
     expect(screen.getByRole("button", { name: "Approve immutable price set" })).toBeDisabled();
   });
 
+  it("names the currency of every price, and says when a source did not state one", async () => {
+    const set = retained({ blockers: [{ securityId, code: "PriceCurrencyMismatch", reason: "The selected price is quoted in EUR and the security is in USD." }] });
+    const price = { price: "100", priceAsOf: `${date}T00:00:00Z`, unit: "CurrencyPerUnit" as const };
+    set.snapshot.lines = [{
+      ...set.snapshot.lines[0], unit: "CurrencyPerUnit", closePrice: "100", securityCurrency: "USD",
+      selection: { ...set.snapshot.lines[0].selection!, goldenCopyPrice: "100", unit: "CurrencyPerUnit", quoteCurrency: "EUR" },
+      observations: [{ ...price, sourceId: "custodian-price", quoteCurrency: "EUR" }, { ...price, sourceId: "retired-feed" }]
+    }];
+    api.list.mockResolvedValue([set]);
+    render(<AccountClosePricesPanel scope={scope} context={context} />);
+
+    const table = await screen.findByLabelText("Retained selected close prices");
+    expect(table).toHaveTextContent("Currency per unit · EUR");
+    expect(table).toHaveTextContent("Security currency USD");
+    fireEvent.click(screen.getByText("Source observations and pricing hierarchy"));
+    expect(screen.getByLabelText(`Sources for ${securityId}`)).toHaveTextContent("retired-feed · 100 · Currency per unit · currency not stated, read as USD");
+  });
+
   it("prepares a linked correction from the latest version with fixed security coverage", async () => {
     api.list.mockResolvedValue([retained()]);
     api.create.mockImplementation(async (_scope, request: CreateClosePriceSetRequest) => {

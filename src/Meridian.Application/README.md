@@ -540,6 +540,8 @@ definitions and occurrence claims, replacing the workstation's file fallbacks.
 
 Bond cash-flow context receipts now use `bond-cash-flow-context-v5`, retaining fixed-rate interest-principal segments alongside existing declared/floating evidence. Replay dispatches v1–v4 through their original row contracts and arithmetic. Declared observed rates must match the exact supported period reset; an explicit missing or empty fixing schedule cannot revive an older observation. A scalar current rate requires its reset date and source. Future resets use retained forward inputs; other instrument families keep their existing fixing behavior.
 
+A rate scenario moves only coupons that are not yet known. On every floating leg, a period that has already reset keeps its recorded fixing (or the retained current fixing) and takes no shift. A scenario receipt with a floating leg is captured under `bond-cash-flow-context-v7`; base receipts keep v5 or v6 because the rule does not change them, and v1–v6 scenario receipts replay the shift they originally applied.
+
 Current unsigned Security Master cash-flow readers return `NegativeInterestUnsupported` with no
 schedule when effective interest is negative, after contractual caps and floors. Ledger gates reject
 an entire signed-interest schedule before any period posts. Calculation-only signed-interest
@@ -860,7 +862,7 @@ before mutation when it is missing or invalid. Internal calls without an identit
 legacy new-run behavior and must not be treated as safe automatic retries.
 
 
-`DailyMarkToMarketService` uses the shared `ValuationFreshnessPolicy` for both impact previews and draft generation. Missing, future-dated, low-confidence, or over-age marks produce position-specific review reasons and prevent partial valuation batches from becoming approved support. Previewing returns affected position and valuation counts without retaining a draft.
+`DailyMarkToMarketService` uses the shared `ValuationFreshnessPolicy` for both impact previews and draft generation. Missing, future-dated, low-confidence, or over-age marks produce position-specific review reasons and prevent partial valuation batches from becoming approved support. `DailyMarkInstrumentSupport` also refuses percent-of-par and contract-multiplier classes, which quantity times price would misstate. Previewing returns affected position and valuation counts without retaining a draft.
 The valuation request carries the posting entity into the carrying-value read and projection.
 Retained mark evidence and draft identity preserve that entity through governed intake and posting.
 
@@ -2003,7 +2005,9 @@ as-of read (retaining a selection receipt, as that read does), reports its stale
 diagnostic and picks the market-value function by the price's quote unit, scaling a percent-of-par
 quote by the same opening outstanding principal used by calculated cash flows. Dirty quotations
 block with `PriceBasisRequiresNormalization` until settlement-aware clean/dirty normalization is
-reviewed. Dated factors include only payments through their evidence date; later contractual payments completed before
+reviewed. Option and warrant quantities are scaled by their contract multiplier; a missing multiplier,
+a daily-margined future and a stated quote currency other than the security's are typed blockers
+(`GBX` on a GBP security converts at 100 to 1). Dated factors include only payments through their evidence date; later contractual payments completed before
 the valuation date reduce the balance. Without an applicable factor, all completed in-window
 contractual principal payments reduce it; an undated scalar is assumed current and is not reduced
 twice. Payments on the valuation date remain payable, and a future-dated scalar does not apply yet.

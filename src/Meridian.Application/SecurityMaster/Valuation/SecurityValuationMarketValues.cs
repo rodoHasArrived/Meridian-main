@@ -24,6 +24,63 @@ internal static class SecurityValuationMarketValues
         return SecurityPrincipalBalance.OpeningOutstanding(security, terms, asOfDate, roundToCashPrecision: false) / principalBasis;
     }
 
+    public const string MarginedContractCode = "MarginedContractNotValued";
+    public const string ContractMultiplierCode = "ContractMultiplierUnavailable";
+    public const string ContractQuoteUnitCode = "ContractQuoteUnitUnsupported";
+
+    /// <summary>
+    /// The quantity a currency-per-unit quote applies to. Only a class that declares a contract
+    /// multiplier (<see cref="SecurityAssetClassDescriptor.LotMultiplierTermKey"/>) or is held in
+    /// contracts is changed: its quantity is scaled through <see cref="LotQuantity"/>, and a
+    /// missing multiplier is refused. A contract settled by daily variation margin is refused
+    /// whatever its multiplier, because its notional is not its market value.
+    /// </summary>
+    public static bool TryScaleToEconomicUnits(
+        SecurityDetailDto security,
+        decimal? quantity,
+        SecurityPriceUnit unit,
+        ICollection<string> diagnostics,
+        out decimal? economicUnits,
+        [System.Diagnostics.CodeAnalysis.NotNullWhen(false)] out SecurityValuationBlockerDto? blocker)
+    {
+        ArgumentNullException.ThrowIfNull(security);
+        ArgumentNullException.ThrowIfNull(diagnostics);
+        economicUnits = quantity;
+        blocker = null;
+        if (quantity is not { } held
+            || unit == SecurityPriceUnit.Unspecified
+            || !SecurityAssetClassCatalog.TryGet(security.AssetClass, out var descriptor)
+            || (descriptor.LotMultiplierTermKey is null && descriptor.LotUnit != SecurityLotUnitKind.Contracts))
+        {
+            return true;
+        }
+
+        if (descriptor.SettlesDailyVariationMargin)
+        {
+            blocker = new(MarginedContractCode,
+                $"{descriptor.AssetClass} gains and losses are paid daily as variation margin, so price times quantity is notional, not market value. No quoted market value is shown.");
+            return false;
+        }
+
+        if (unit != SecurityPriceUnit.CurrencyPerUnit)
+        {
+            blocker = new(ContractQuoteUnitCode,
+                $"{descriptor.AssetClass} contracts are valued from a currency-per-unit quote; the retained price is quoted {unit}.");
+            return false;
+        }
+
+        if (!LotQuantity.TryFor(security.AssetClass, held, security.AssetSpecificTerms, out var lot, out var error))
+        {
+            blocker = new(ContractMultiplierCode, error);
+            return false;
+        }
+
+        economicUnits = lot.EconomicUnits;
+        diagnostics.Add(FormattableString.Invariant(
+            $"ContractMultiplierApplied: {held} x {lot.Multiplier} ({descriptor.LotMultiplierTermKey}) = {lot.EconomicUnits} units."));
+        return true;
+    }
+
     /// <summary>
     /// The market value of <paramref name="quantity"/> at <paramref name="price"/>. A percent-of-par
     /// price is per 100 of current face, so the face-value quantity is scaled by

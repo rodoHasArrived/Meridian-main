@@ -29,6 +29,8 @@ public sealed class ContractualCashFlowPreviewService(
         var source = await sources.GetCashFlowSourceAsync(securityId, ct).ConfigureAwait(false);
         if (source is not null && source.SourceKind is not (StructuredCashFlowSourceKind.CalculatedBullet or StructuredCashFlowSourceKind.CalculatedSinker))
             return Blocked(request, "AuthoritativeProviderAssigned", "The assigned provider/client schedule cannot be replaced or prepaid again by the calculated preview.");
+        if (request is { ContractOverride: null, CalculationProfile: null } && FxForwardSettlementPreview.Applies(security))
+            return PreviewFxForward(security, request);
         ContractualCashFlowContract contract;
         try
         {
@@ -316,6 +318,20 @@ public sealed class ContractualCashFlowPreviewService(
     private sealed class RateUnitUnavailable(string code, string message) : Exception(message)
     {
         public string Code { get; } = code;
+    }
+
+    /// <summary>A forward has two currencies, so it has no single-currency contract to resolve or retain as a run.</summary>
+    private static ContractualCashFlowResult PreviewFxForward(SecurityDetailDto security, ContractualCashFlowRequest request)
+    {
+        var (events, blocker) = FxForwardSettlementPreview.Project(security, request);
+        if (blocker is not null)
+            return Blocked(request, blocker.Code, blocker.Message);
+        return new(events, [], [], [], new(ContractualCashFlowVersions.Engine, ContractualCashFlowVersions.FxForwardSettlement,
+            ContractualCashFlowVersions.Prepayment, Meridian.Contracts.SecurityMaster.Schedules.ScheduleGenerator.KernelVersion,
+            ContractualCashFlowEngine.Hash(request), ContractualCashFlowEngine.Hash(new ContractualCashFlowOutputDigest(events, [], [], [])),
+            ContractualCashFlowEngine.Hash(new SecurityTermsDigest(security.CommonTerms, security.AssetSpecificTerms)),
+            $"security:{security.SecurityId}:version:{security.Version}", false, [], [],
+            [FxForwardSettlementPreview.Direction, FxForwardSettlementPreview.Undiscounted]));
     }
 
     private static ContractualCashFlowResult Blocked(ContractualCashFlowRequest request, string code, string reason)

@@ -8,12 +8,14 @@ namespace Meridian.Application.SecurityMaster.Valuation;
 /// diagnostic, not re-decided, and the selection receipt is the result's input. Every evaluation
 /// retains a selection receipt, exactly as the golden-copy read does. The market value follows the
 /// price's quote unit: percent of par on the outstanding face after applicable factors and
-/// completed contractual principal payments, or currency per unit on units.
+/// completed contractual principal payments, or currency per unit on units. A contract class is
+/// scaled by its multiplier, or refused when that is missing or the contract is margined daily. A
+/// price that states another currency is refused; pence on a GBP security is converted exactly.
 /// </summary>
 public sealed class QuotedPriceValuationModel : ISecurityValuationModel
 {
     public const string Key = "quoted-price";
-    public const string Version = "v1";
+    public const string Version = "v2";
 
     private readonly ISecurityMasterPricingService _pricing;
 
@@ -55,10 +57,21 @@ public sealed class QuotedPriceValuationModel : ISecurityValuationModel
             diagnostics.Add($"StaleFallback: the selected source '{selection.SelectedSource}' is {selection.DaysStale ?? 0} day(s) old, beyond its hierarchy allowance.");
         }
 
+        var inCurrency = SecurityPriceCurrency.Express(
+            selection.GoldenCopyPrice, selection.Unit, selection.QuoteCurrency, security.Currency);
+        if (inCurrency.Blocker is { } currencyBlocker)
+            return SecurityValuationResult.Blocked(request, security, Kind, Key, Version, knowledgeAsOf, [currencyBlocker]);
+        if (inCurrency.Diagnostic is { } currencyDiagnostic)
+            diagnostics.Add(currencyDiagnostic);
+
+        if (!SecurityValuationMarketValues.TryScaleToEconomicUnits(
+                security, request.Quantity, selection.Unit, diagnostics, out var economicUnits, out var lotBlocker))
+            return SecurityValuationResult.Blocked(request, security, Kind, Key, Version, knowledgeAsOf, [lotBlocker]);
+
         // The market-value function follows the selected price's quote unit; a percent-of-par quote
         // scales the face by the same opening outstanding balance as the cash-flow projection.
         var asOfDate = DateOnly.FromDateTime(request.AsOf.UtcDateTime.Date);
-        var marketValue = SecurityValuationMarketValues.Compute(security, request.Quantity, selection.GoldenCopyPrice, selection.Unit, asOfDate, diagnostics);
+        var marketValue = SecurityValuationMarketValues.Compute(security, economicUnits, inCurrency.Price, selection.Unit, asOfDate, diagnostics);
         return new SecurityValuationResult(
             security.SecurityId,
             Kind,
@@ -67,7 +80,7 @@ public sealed class QuotedPriceValuationModel : ISecurityValuationModel
             request.AsOf,
             selection.KnowledgeAsOf ?? knowledgeAsOf,
             security.Currency,
-            selection.GoldenCopyPrice,
+            inCurrency.Price,
             selection.Unit,
             PresentValue: null,
             request.Quantity,

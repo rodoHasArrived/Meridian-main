@@ -54,12 +54,13 @@ public sealed partial class SecurityMasterPricingService
                 observations = (await _store.GetRawPricesAsync(input.SecurityId, request.EvaluatedAsOf, ct, knownAt).ConfigureAwait(false))
                     .OrderBy(p => p.SourceId, StringComparer.Ordinal).ToArray();
             else
-                observations = new[] { new SecurityRawPriceDto(selection.SelectedSource, selection.GoldenCopyPrice, selection.PriceAsOf, selection.Unit) { Quotation = selection.Quotation } }
-                    .Concat(selection.ComparisonPrices.Select(p => new SecurityRawPriceDto(p.SourceId, p.Price, p.PriceAsOf, p.Unit) { Quotation = p.Quotation }))
+                observations = new[] { new SecurityRawPriceDto(selection.SelectedSource, selection.GoldenCopyPrice, selection.PriceAsOf, selection.Unit) { Quotation = selection.Quotation, QuoteCurrency = selection.QuoteCurrency } }
+                    .Concat(selection.ComparisonPrices.Select(p => new SecurityRawPriceDto(p.SourceId, p.Price, p.PriceAsOf, p.Unit) { Quotation = p.Quotation, QuoteCurrency = p.QuoteCurrency }))
                     .OrderBy(p => p.SourceId, StringComparer.Ordinal).ToArray();
             lines.Add(new(input.SecurityId, selection, observations, input.Override,
                 selection is null ? null : input.Override?.Price ?? selection.GoldenCopyPrice,
-                selection is null ? SecurityPriceUnit.Unspecified : input.Override?.Unit ?? selection.Unit));
+                selection is null ? SecurityPriceUnit.Unspecified : input.Override?.Unit ?? selection.Unit)
+            { SecurityCurrency = await SecurityCurrencyAsync(input.SecurityId, request.EvaluatedAsOf, ct).ConfigureAwait(false) });
         }
         var snapshot = new SecurityClosePriceSnapshotDto(request.RequestId ?? Guid.NewGuid(), account, book, request.ValuationDate,
             (prior?.Version ?? 0) + 1, request.CorrectsSnapshotId, request.CorrectionRationale?.Trim(),

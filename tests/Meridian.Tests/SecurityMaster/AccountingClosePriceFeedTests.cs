@@ -53,7 +53,8 @@ public sealed class AccountingClosePriceFeedTests
         results.Select(item => item.Session).Should().Equal(
             new DateOnly(2026, 12, 18), new DateOnly(2026, 12, 21), new DateOnly(2026, 12, 22), new DateOnly(2026, 12, 23), HalfDay);
         _recorded[^1].Should().Be(new RecordRawPriceRequest(
-            SecurityId, IexSource, 101.25m, HalfDayClose, AccountingClosePriceFeed.Actor, SecurityPriceUnit.CurrencyPerUnit));
+            SecurityId, IexSource, 101.25m, HalfDayClose, AccountingClosePriceFeed.Actor, SecurityPriceUnit.CurrencyPerUnit)
+        { QuoteCurrency = "USD" });
         _recorded[0].PriceAsOf.Should().Be(new DateTimeOffset(2026, 12, 18, 21, 0, 0, TimeSpan.Zero));
     }
 

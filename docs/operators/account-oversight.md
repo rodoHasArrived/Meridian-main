@@ -94,7 +94,8 @@ before retrying. Import a complete comparison handoff, inspect its structured pr
 capture it explicitly. A failed capture retains the imported run identity for a safe retry.
 Save or discard an owner assignment draft before capturing a comparison.
 
-Use **Close prices** to prepare an explicit security population at elapsed UTC cutoffs, review
+Every price on **Close prices** names its quote currency, or says that the source stated none; a price in another
+currency than the security's blocks approval. Use **Close prices** to prepare an explicit security population at elapsed UTC cutoffs, review
 selected and competing observations, and inspect units, overrides and blockers. Select retained
 history after restart. An independent reviewer supplies a rationale for an unblocked set;
 corrections retain the same security population and link the latest version. After an uncertain

@@ -420,6 +420,29 @@ public sealed partial class BondWorkflowServiceTests
     }
 
     [Theory]
+    [InlineData("USD", false)]
+    [InlineData("EUR", true)]
+    public async Task PriceSelectionStatedCurrencyMustBeTheBondCurrency(string quoteCurrency, bool blocked)
+    {
+        var quotes = Substitute.For<IBondWorkflowQuoteSource>();
+        var quote = Quote(AsOf);
+        quotes.GetAsync(quote.ObservationId, Arg.Any<CancellationToken>()).Returns(quote);
+        var pricing = Substitute.For<ISecurityMasterPricingService>();
+        var receiptId = Guid.NewGuid();
+        pricing.GetGoldenCopySelectionAsync(Id, null, receiptId, Arg.Any<CancellationToken>())
+            .Returns(new SecurityPriceGoldenCopyDto(Id, 100m, SecurityPriceKind.MarketGoldenCopy, "provider-one", AsOf,
+                false, 0, [], SecurityPriceUnit.PercentOfPar, EvaluatedAsOf: AsOf, KnowledgeAsOf: AsOf,
+                SelectionReceiptId: receiptId)
+            { QuoteCurrency = quoteCurrency });
+
+        var result = (await Service(Bond(), quotes: quotes, pricing: pricing).CalculateAsync(new(Id, Context())
+        { QuoteObservationId = quote.ObservationId, PriceSelectionReceiptId = receiptId }))!;
+
+        result.IsBlocked.Should().Be(blocked);
+        result.Issues.Any(issue => issue.Code == SecurityPriceCurrency.MismatchCode).Should().Be(blocked);
+    }
+
+    [Theory]
     [InlineData("valid", false)]
     [InlineData("missing-knowledge", true)]
     [InlineData("future-evaluation", true)]

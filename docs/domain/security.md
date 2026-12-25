@@ -43,12 +43,38 @@ quote units. Golden-copy selection uses both economic and knowledge cutoffs with
 hierarchy version. An untyped legacy quote or an assumed class-level par value is insufficient
 valuation evidence.
 
+A price can also state its `quoteCurrency` (Security Master migration 082). `GBX` is pence and is kept
+as pence, never as `GBP`. When a price is valued, a stated currency that differs from the security's is
+refused with `PriceCurrencyMismatch`. The one exact conversion is pence on a GBP security, at 100 GBX to
+1 GBP, so 250 GBX values at 2.50 and the result says `MinorUnitConverted`. A currency-per-unit price
+that states no currency is read in the security's currency, as before, and says `QuoteCurrencyUnstated`.
+Prices in different currencies are not compared.
+
+A close-price line keeps the security's currency, and its selected price must be in it: another currency is
+blocked with `PriceCurrencyMismatch`. Pence on a GBP security is blocked with `MinorUnitPrice`, because a close
+price is not converted; on a security held in `GBX` pence is its own currency and can be closed. A source that
+states no currency is compared as the security's currency and is shown as unstated. Snapshots retained before
+the currency was captured keep the rules they were assessed with.
+
+A quoted value of an option or warrant is contracts times the contract multiplier times the quote. A
+missing multiplier is refused (`ContractMultiplierUnavailable`). A future is refused
+(`MarginedContractNotValued`): its gains and losses are paid daily as variation margin, so its notional
+is not its market value.
+
 Data providers mark minor units with a lower-case last letter. `ProviderCurrencyCodes` reads the case
 before folding it: `GBp` becomes `GBX`, and a minor unit without an accepted code (`ZAr`, `ILA`) is
 refused with a reason. This covers the currency a declarative connector declares for its bars, dividends or
 fixings, a historical source requirement, and the Security Master CSV import, where a `GBp` listing is
 recorded as `GBX`. Amounts are kept as the provider sent them. A dividend in pence does not match a
 GBP accounting scope, so it is reported instead of accrued.
+
+A rate scenario moves only coupons that are not yet known. A floating-leg period that has already reset
+keeps its fixing in every scenario. A scenario receipt retained before this rule replays the number it
+recorded.
+
+A deliverable FX forward's contractual cash-flow preview shows its two undiscounted payments on the
+value date, each row in its own currency and never netted. See
+[contractual cash-flow projection](contractual-cash-flow-projection.md#fx-forward-payments).
 
 An absent coupon or fixing is unresolved economics, distinct from contractual zero. A normalized
 per-100 schedule is analysis only until actual principal/notional is retained. Bills and discount
@@ -96,7 +122,7 @@ retained dated evidence and checked against their economic window. Golden-copy p
 replayed in their account scope; stale, missing or contradictory evidence blocks amounts.
 
 The supported unit/share holder adapter uses explicit currency-per-unit quotes without a contract
-multiplier. Original-face DCF uses the existing factor/cash-flow kernel once and reports dirty
+multiplier, and applies the same quote-currency rule as above. Original-face DCF uses the existing factor/cash-flow kernel once and reports dirty
 market value; it withholds comparison without a declared compatible carrying/accrual basis.
 Contract, notional, currency-amount, commitment, short and liability conventions require their
 proven dedicated adapters. No FX translation is inferred. The displayed unrealized comparison is
@@ -229,6 +255,15 @@ while canonical aliases are shared through the asset catalog. MBS, ABS, CLO and 
 only to StructuredCredit. Profile metadata, including nested fields, cannot contradict the registered
 profile's canonical class. Custom profile documents still require explicit typed-term integration to
 produce contractual schedules; a readiness row alone does not supply that integration.
+
+### Dividends retained as pounds that may be pence
+
+Before `GBp` was kept as `GBX`, a provider's pence dividend could be retained as `GBP`, 100 times too large.
+The quality scan lists these as `CA001` (`Warning`) for active London (`XLON`) securities: a GBP dividend
+above 20% of the latest retained price that states `GBP` or `GBX`. Without such a price it lists the GBP
+dividends that came from a provider, so they can be checked, and skips those entered by hand. Nothing is
+changed. Compare the amount with the issuer's announcement and correct it with a reviewed amendment. A large
+special dividend can be correct. Recording a price with its currency narrows the list.
 
 ## Structured-credit conventions and strips
 
