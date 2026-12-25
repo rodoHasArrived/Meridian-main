@@ -81,6 +81,15 @@ public sealed class PostgresMigrationRunnerOptions
     public IReadOnlySet<string> RepeatableMigrationFileNames { get; init; } =
         new HashSet<string>(StringComparer.Ordinal);
 
+    /// <summary>
+    /// SHA-256 checksums of content an applied script had in an earlier build, by filename. A
+    /// database that last started on such a build still upgrades under
+    /// <see cref="MigrationDriftPolicy.Throw"/>: the script runs again and its checksum is updated.
+    /// This records edits made before the set became append-only; do not add to it for new edits.
+    /// </summary>
+    public IReadOnlyDictionary<string, IReadOnlySet<string>> EarlierScriptChecksums { get; init; } =
+        new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal);
+
     /// <summary>How a checksum mismatch on an already-applied script is handled.</summary>
     public MigrationDriftPolicy DriftPolicy { get; init; } = MigrationDriftPolicy.Throw;
 }
@@ -88,7 +97,12 @@ public sealed class PostgresMigrationRunnerOptions
 /// <summary>Behavior when an applied migration script's content no longer matches its checksum.</summary>
 public enum MigrationDriftPolicy
 {
-    /// <summary>Fail startup: applied scripts are immutable (append-only convention).</summary>
+    /// <summary>
+    /// Fail startup: applied scripts are immutable (append-only convention). Scripts listed in
+    /// <see cref="PostgresMigrationRunnerOptions.RepeatableMigrationFileNames"/> still run at every
+    /// start, and content listed in <see cref="PostgresMigrationRunnerOptions.EarlierScriptChecksums"/>
+    /// is still upgraded.
+    /// </summary>
     Throw,
 
     /// <summary>

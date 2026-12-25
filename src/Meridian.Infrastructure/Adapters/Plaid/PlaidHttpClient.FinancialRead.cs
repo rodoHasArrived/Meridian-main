@@ -41,18 +41,26 @@ public sealed partial class PlaidHttpClient
     private static bool ValidDate(string date) => DateOnly.TryParseExact(date, "yyyy-MM-dd",
         System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _);
 
-    private static async Task<PlaidProviderException> ReadFinancialFailureAsync(HttpResponseMessage response, CancellationToken ct)
+    /// <summary>Plaid's own error code, or null when the answer is not a Plaid error, such as a gateway's page.</summary>
+    private static async Task<string?> ReadErrorCodeAsync(HttpResponseMessage response, CancellationToken ct)
     {
-        string? code = null;
         try
         {
             using var doc = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false));
-            if (doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("error_code", out var name)
-                && name.ValueKind == JsonValueKind.String)
-                code = name.GetString();
+            return doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("error_code", out var name)
+                && name.ValueKind == JsonValueKind.String
+                ? name.GetString()
+                : null;
         }
-        catch (JsonException) { /* Non-JSON gateways are classified by HTTP status. */ }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
 
+    private static async Task<PlaidProviderException> ReadFinancialFailureAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        var code = await ReadErrorCodeAsync(response, ct).ConfigureAwait(false);
         var kind = code switch
         {
             "TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION" => PlaidFailureKind.PaginationMutation,

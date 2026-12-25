@@ -1,7 +1,10 @@
 using System.Text.Json;
 using Meridian.Contracts.AccountingSystem;
 using Meridian.Contracts.Api;
+using Meridian.Contracts.Ledger;
 using Meridian.FinancialOperations.AccountingSystem;
+using Meridian.FinancialOperations.AccountingSystem.TrialBalanceExchange;
+using Meridian.FinancialOperations.Ledger.Exchange;
 using Meridian.Identity.Auth;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -34,6 +37,25 @@ public static partial class AccountingSystemEndpoints
         .Produces<TrialBalanceFilePreviewDto>(StatusCodes.Status200OK)
         .Produces(StatusCodes.Status403Forbidden)
         .RequireFundScopedWriteTenant()
+        .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
+
+        group.MapPost(UiApiRoutes.AccountingSystemTrialBalanceFileInspect, (InspectLedgerFileRequestDto request, HttpContext context) =>
+        {
+            if (!HasAccountingAccess(context))
+                return EndpointHelpers.Forbidden();
+            try
+            {
+                return Results.Json(LedgerFileInspector.Inspect(request, TrialBalanceFileParser.MaxContentBytes, context.RequestAborted), jsonOptions);
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["request"] = [ex.Message] });
+            }
+        })
+        .WithName("InspectTrialBalanceFile").RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageFundStructure)
+        .Produces<LedgerFileLayoutDto>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status400BadRequest)
+        .Produces(StatusCodes.Status403Forbidden)
         .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
 
         group.MapPost(UiApiRoutes.AccountingSystemTrialBalanceFileAccept, async (
