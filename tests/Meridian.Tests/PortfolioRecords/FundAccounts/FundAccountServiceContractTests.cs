@@ -521,6 +521,36 @@ public abstract class FundAccountServiceContractTests
             .Which.Status.Should().Be(AccountOperationalStatusDto.Closed);
     }
 
+    protected async Task IngestBankStatementAsync_AmountFinerThanTheColumn_IsRefusedNotRounded_Core()
+    {
+        var service = CreateService();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var account = await service.CreateAccountAsync(MakeBankRequest(), cts.Token);
+        var batchId = Guid.NewGuid();
+        var exact = MakeBankLine(batchId, account.AccountId, Today(), amount: 0.123456m) with
+        {
+            ClosingBalance = 999999999999999999.999999m
+        };
+        Task Ingest(BankStatementLineDto line) => service.IngestBankStatementAsync(new IngestBankStatementRequest(
+            batchId, account.AccountId, Today(), "JPM", Notes: null, Lines: [line], LoadedBy: "ops"), cts.Token);
+
+        foreach (var refused in new[]
+        {
+            exact with { Amount = 0.1234567m },
+            exact with { Amount = 1000000000000000000m },
+            exact with { ClosingBalance = 0.1234567m }
+        })
+        {
+            await FluentActions.Awaiting(() => Ingest(refused)).Should().ThrowAsync<ArgumentException>();
+        }
+        (await service.GetBankStatementLinesAsync(account.AccountId, ct: cts.Token)).Should().BeEmpty();
+
+        await Ingest(exact);
+        var stored = (await service.GetBankStatementLinesAsync(account.AccountId, ct: cts.Token)).Should().ContainSingle().Which;
+        stored.Amount.Should().Be(0.123456m);
+        stored.ClosingBalance.Should().Be(999999999999999999.999999m);
+    }
+
     protected async Task IngestBankStatementAsync_ActiveAccount_RoundTripsStatementLines_Core()
     {
         var service = CreateService();
@@ -621,6 +651,26 @@ public abstract class FundAccountServiceContractTests
     }
 
     // ── Reconciliation ────────────────────────────────────────────────────────
+
+    protected async Task ReconcileAccountAsync_NewerReadTheBankDatedEarlier_IsComparedWithTheReadDaysStatement_Core()
+    {
+        var service = CreateService();
+        var account = await service.CreateAccountAsync(MakeBankRequest());
+        var asOf = Today();
+        await service.RecordBalanceSnapshotAsync(MakeSnapshotRequest(account.AccountId, asOf, 100m));
+        await service.RecordBalanceSnapshotAsync(MakeSnapshotRequest(account.AccountId, asOf, 80m) with
+        { ProviderBalanceAt = new DateTimeOffset(asOf.AddDays(-1).ToDateTime(new TimeOnly(21, 0)), TimeSpan.Zero) });
+        var batchId = Guid.NewGuid();
+        var line = MakeBankLine(batchId, account.AccountId, asOf, 10m) with { ClosingBalance = 80m, LineSequence = 1 };
+        await service.IngestBankStatementAsync(new(batchId, account.AccountId, asOf, "Bank", null, [line], "ops"));
+
+        var run = await service.ReconcileAccountAsync(new(account.AccountId, asOf, "ops"));
+
+        (await service.GetBalanceHistoryAsync(account.AccountId)).Select(snapshot => snapshot.CashBalance)
+            .Should().Equal(new[] { 80m, 100m }, "the balance recorded last comes first on the same date");
+        var cash = (await service.GetReconciliationResultsAsync(run.ReconciliationRunId)).Single(r => r.CheckLabel == "CashBalance");
+        (cash.Status, cash.ExpectedAmount, cash.ActualAmount).Should().Be(("Matched", 80m, 80m));
+    }
 
     protected async Task ReconcileAccountAsync_SameDayBalances_UsesSourceSequence_Core()
     {

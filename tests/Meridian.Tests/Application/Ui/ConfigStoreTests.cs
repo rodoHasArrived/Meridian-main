@@ -293,7 +293,7 @@ public sealed class ConfigStoreTests : IDisposable
             error.Should().NotBeNull();
             if (body is null)
             {
-                error.Should().BeOfType<FileNotFoundException>();
+                error.Should().BeOfType<ConfigurationFileMissingException>();
                 File.Exists(path).Should().BeFalse();
             }
             else

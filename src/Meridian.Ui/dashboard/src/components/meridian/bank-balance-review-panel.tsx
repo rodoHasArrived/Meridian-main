@@ -13,8 +13,8 @@ interface BalanceEvidence {
 interface BankBalanceReview {
   accountName: string;
   reviewDate: string;
-  observationStatus: "Current" | "Stale" | "Missing";
-  observation: (BalanceEvidence & { source: string; snapshotId: string; recordedAt: string }) | null;
+  observationStatus: "Current" | "Age unknown" | "Stale" | "Missing";
+  observation: (BalanceEvidence & { source: string; snapshotId: string; recordedAt: string; providerBalanceAt?: string | null; fetchedAt?: string | null }) | null;
   statement: (BalanceEvidence & { batchId: string; revision: number | null }) | null;
   difference: string | null;
   comparisonStatus: string;
@@ -88,6 +88,14 @@ function BalanceEvidenceRows({ evidence }: { evidence: BankBalanceReview }) {
             <>
               <p className="font-mono">{observation.amount} {observation.currency}</p>
               <p>{observation.date} · {observation.source}</p>
+              {observation.fetchedAt ? (
+                <p>
+                  {observation.providerBalanceAt
+                    ? `Bank updated ${formatUtcTimestamp(new Date(observation.providerBalanceAt), { precision: "second" })}`
+                    : "The bank did not say when this balance was last updated"}
+                  {` · Read ${formatUtcTimestamp(new Date(observation.fetchedAt), { precision: "second" })}`}
+                </p>
+              ) : null}
               <p className="break-all text-muted-foreground">Snapshot {observation.snapshotId} · Recorded {formatUtcTimestamp(new Date(observation.recordedAt), { precision: "second" })}</p>
             </>
           ) : VALUE_STATE_LABELS.unavailable}</dd>

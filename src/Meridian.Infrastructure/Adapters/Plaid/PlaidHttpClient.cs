@@ -430,6 +430,8 @@ public sealed partial class PlaidHttpClient : IPlaidClient, IPlaidFinancialRead
         if (!response.IsSuccessStatusCode && path is TransactionsPath or "/accounts/balance/get" or "/identity/get"
             or "/investments/holdings/get" or "/investments/transactions/get")
             throw await ReadFinancialFailureAsync(response, path == TransactionsPath, ct).ConfigureAwait(false);
+        if (path == TransferGetPath && await IsTransferNotFoundAsync(response, ct).ConfigureAwait(false))
+            throw new PlaidTransferNotFoundException();
         response.EnsureSuccessStatusCode();
         var result = await response.Content.ReadFromJsonAsync<T>(JsonOptions, ct).ConfigureAwait(false);
         return result ?? throw new InvalidOperationException($"Plaid endpoint '{path}' returned an empty response.");
