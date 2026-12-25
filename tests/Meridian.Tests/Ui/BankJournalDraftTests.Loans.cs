@@ -144,19 +144,18 @@ public sealed partial class BankJournalDraftTests
         (await s.H.Service.ReviewAsync(await CaseAsync(s, "case"), default)).BlockedReason.Should().Contain("may already record this cash");
     }
 
-    [Fact]
-    public async Task LoanCashDraft_WhoseCashIsThenPlacedByHand_CannotBeApproved()
+    [Theory]
+    [InlineData(-40, "manual-je.bank-movement-duplicate")]
+    [InlineData(-90, "manual-je.bank-loan-changed")]
+    public async Task LoanCashDraft_WhoseCashIsThenPlacedByHand_CannotBeApproved(int amount, string code)
     {
-        foreach (var (amount, code) in new[] { (-40m, "manual-je.bank-movement-duplicate"), (-90m, "manual-je.bank-loan-changed") })
-        {
-            var s = await StartAsync("Deposit", "40", "deposit");
-            RecordLoan(s, 100m);
-            var draft = (await s.Adjustments.PrepareAsync(s.Scope,
-                await PaymentRequestAsync(s, (await DepositProposalAsync(s)).Settlements![0].Id), "preparer")).Draft;
-            MoveByHand(s, null, amount);
-            (await s.Workbench.ValidateDraftAsync(new(draft, "preparer", LedgerBookId: draft.LedgerBookId))).ValidationIssues
-                .Should().Contain(issue => issue.Code == code);
-        }
+        var s = await StartAsync("Deposit", "40", "deposit");
+        RecordLoan(s, 100m);
+        var draft = (await s.Adjustments.PrepareAsync(s.Scope,
+            await PaymentRequestAsync(s, (await DepositProposalAsync(s)).Settlements![0].Id), "preparer")).Draft;
+        MoveByHand(s, null, amount);
+        (await s.Workbench.ValidateDraftAsync(new(draft, "preparer", LedgerBookId: draft.LedgerBookId))).ValidationIssues
+            .Should().Contain(issue => issue.Code == code);
     }
 
     [Fact]
