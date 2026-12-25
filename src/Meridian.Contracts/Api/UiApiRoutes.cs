@@ -892,6 +892,9 @@ public static class UiApiRoutes
     public const string PortfolioScenarioRecordById = "/api/portfolio/scenario/records/{recordId}";
     public const string PortfolioScenarioRecordSince = "/api/portfolio/scenario/records/{recordId}/since";
     public const string PortfolioPeriodReplay = "/api/portfolio/period-replay";
+    public const string PortfolioReplayRecords = "/api/portfolio/period-replay/records";
+    public const string PortfolioReplayRecordById = "/api/portfolio/period-replay/records/{recordId}";
+    public const string PortfolioReplayRecordSince = "/api/portfolio/period-replay/records/{recordId}/since";
     public const string PortfolioWatchConditions = "/api/portfolio/watch-conditions";
     public const string PortfolioWatchConditionById = "/api/portfolio/watch-conditions/{conditionId}";
     public const string PortfolioWatchConditionRestore = "/api/portfolio/watch-conditions/{conditionId}/restore";
@@ -1210,6 +1213,8 @@ public static class UiApiRoutes
     public const string ReconciliationToleranceProfileById = "/api/reconciliation/tolerance-profiles/{profileId}";
     public const string ReconciliationToleranceProfileVersion = "/api/reconciliation/tolerance-profiles/{profileId}/versions/{version:int}";
     public const string ReconciliationToleranceProfilePreview = "/api/reconciliation/tolerance-profiles/{profileId}/preview";
+    public const string ReconciliationToleranceProfileApprove = "/api/reconciliation/tolerance-profiles/{profileId}/pending/approve";
+    public const string ReconciliationToleranceProfileWithdraw = "/api/reconciliation/tolerance-profiles/{profileId}/pending/withdraw";
     public const string ReconciliationMarginControl = "/api/workstation/reconciliation/margin-control";
     public const string ReconciliationMarginCertifications = "/api/workstation/reconciliation/margin-control/certifications";
     public const string ReconciliationFinancingCosts = "/api/workstation/reconciliation/financing-costs";
@@ -1283,6 +1288,7 @@ public static class UiApiRoutes
     public const string InvestmentThesisCandidates = "/api/workstation/theses/{thesisId}/candidates";
     public const string InvestmentThesisCandidateWithdrawals = "/api/workstation/theses/{thesisId}/candidate-withdrawals";
     public const string InvestmentThesisConclusions = "/api/workstation/theses/{thesisId}/conclusions";
+    public const string InvestmentThesisRetirements = "/api/workstation/theses/{thesisId}/retirements";
     /// <summary>The deployment drafts that concern a run. Read-only.</summary>
     public const string RunsDeploymentDrafts = "/api/workstation/runs/{runId}/deployment-drafts";
     public const string DeploymentDrafts = "/api/workstation/deployment-drafts";
@@ -1490,6 +1496,8 @@ public static class UiApiRoutes
     public const string LedgerJournalAutomationDailyMarkToMarketRunDue = "/api/ledger/journal-automation/daily-mark-to-market-run-due";
     public const string LedgerJournalAutomationDailyMarkToMarketBatchLifecycle = "/api/ledger/journal-automation/daily-mark-to-market-batch-lifecycle";
     public const string LedgerJournalAutomationValuationMarkCorrections = "/api/ledger/journal-automation/valuation-mark-corrections";
+    public const string LedgerPostedPriceChanges = "/api/ledger/posted-price-changes";
+    public const string LedgerPostedPriceChangeReviews = "/api/ledger/posted-price-changes/reviews";
     public const string LedgerAccrualSchedules = "/api/ledger/journal-automation/accrual-schedules";
     public const string LedgerAccrualSchedulePreview = "/api/ledger/journal-automation/accrual-schedules/preview";
     public const string LedgerAccrualScheduleConfigure = "/api/ledger/journal-automation/accrual-schedules/configure";
@@ -1530,6 +1538,7 @@ public static class UiApiRoutes
     public const string WorkstationStrategyDesignerRunBacktest = "/api/workstation/strategy/designer/run-backtest";
 
     // Workstation strategy builder endpoints (strategies described as data)
+    public const string WorkstationResearchUsingPrice = "/api/workstation/strategy/research-using-price";
     public const string WorkstationStrategyBuilderCatalog = "/api/workstation/strategy/builder/catalog";
     public const string WorkstationStrategyBuilderExamples = "/api/workstation/strategy/builder/examples";
     public const string WorkstationStrategyBuilderValidate = "/api/workstation/strategy/builder/validate";

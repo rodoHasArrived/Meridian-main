@@ -175,7 +175,9 @@ public sealed partial class StatementRunWorkflowServiceTests
     [Theory]
     [InlineData(1005, 1, true)]
     [InlineData(1011, 1, false)]
-    [InlineData(1005, 2, false)]
+    // The statement is dated Sunday 31 May: Friday the 29th is no business day away, Wednesday the 27th two.
+    [InlineData(1005, 2, true)]
+    [InlineData(1005, 4, false)]
     public async Task CreateAsync_CashRulesUseBasisPointsAndSettlementWindow(decimal amount, int days, bool matches)
     {
         var path = await WriteStatementAsync("cash-policy.csv",
@@ -204,10 +206,12 @@ public sealed partial class StatementRunWorkflowServiceTests
 
     [Theory]
     [InlineData(false, 1, 10.2, true)]
-    [InlineData(false, 2, 10.2, false)]
+    // Settlement Saturday 30 May: Monday 1 June is one business day away, Tuesday the 2nd two.
+    [InlineData(false, 2, 10.2, true)]
+    [InlineData(false, 3, 10.2, false)]
     [InlineData(false, 1, 10.3, false)]
     [InlineData(true, 1, 10.2, true)]
-    [InlineData(true, 2, 10.2, false)]
+    [InlineData(true, 3, 10.2, false)]
     [InlineData(true, 1, 10.3, false)]
     public async Task CreateAsync_TransactionRulesRetainAppliedRuleAndEnforceEveryCondition(
         bool split, int days, decimal price, bool matches)

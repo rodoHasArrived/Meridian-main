@@ -49,7 +49,8 @@ public sealed partial class PromotionService
         ScopedStrategyDesignStore? scopedDesigns = null,
         IPaperReviewPromotionEvidence? paperReviews = null,
         IDeploymentDraftPromotionEvidence? deploymentDrafts = null,
-        IWalkForwardReportStore? walkForwardReports = null)
+        IWalkForwardReportStore? walkForwardReports = null,
+        IInvestmentThesisStore? theses = null)
     {
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _promoter = promoter ?? throw new ArgumentNullException(nameof(promoter));
@@ -65,6 +66,7 @@ public sealed partial class PromotionService
         _paperReviews = paperReviews;
         _deploymentDrafts = deploymentDrafts;
         _walkForwardReports = walkForwardReports;
+        _theses = theses;
     }
 
     /// <summary>
@@ -115,7 +117,7 @@ public sealed partial class PromotionService
                 "Run did not complete successfully. Resolve failed cleanup or reconcile terminal evidence before promotion.");
         }
 
-        if (await CheckRevisionProvenanceAsync(run, ct).ConfigureAwait(false) is { } revisionBlocker)
+        if (await CheckSourceVersionAsync(run, ct).ConfigureAwait(false) is { } revisionBlocker)
             return PromotionEvaluationResult.NotReady(runId, revisionBlocker);
 
         if (run.RunType == RunType.Live)
@@ -393,7 +395,7 @@ public sealed partial class PromotionService
                 Reason: "Run did not complete successfully. Resolve failed cleanup or reconcile terminal evidence before promotion.");
         }
 
-        if (await CheckRevisionProvenanceAsync(run, ct).ConfigureAwait(false) is { } revisionBlocker)
+        if (await CheckSourceVersionAsync(run, ct).ConfigureAwait(false) is { } revisionBlocker)
             return new PromotionDecisionResult(false, null, null, revisionBlocker);
 
         if (run.RunType == RunType.Live)
@@ -408,6 +410,8 @@ public sealed partial class PromotionService
         var targetRunType = run.RunType == RunType.Backtest ? RunType.Paper : RunType.Live;
         if (targetRunType == RunType.Paper && request.LiveAuthorization is not null)
             return new(false, null, null, "Live authorization applies only to a reviewed Paper run.");
+        if (CheckRunBudget(run, request.RunBudget) is { } budgetBlocker)
+            return new(false, null, null, budgetBlocker);
 
         var existingDecision = await FindExistingDecisionAsync(run, targetRunType, ct).ConfigureAwait(false);
         if (existingDecision is not null)
@@ -692,6 +696,7 @@ public sealed partial class PromotionService
         {
             StrategyArtifactId = run.StrategyArtifactId,
             LiveAuthorization = liveAuthorization,
+            RunBudget = request.RunBudget,
             ChecklistReviews = checklistReviews,
             Disclosures = [.. evaluation.Disclosures],
             AcknowledgedDisclosures = request.AcknowledgedDisclosures is null ? null
@@ -970,9 +975,16 @@ public sealed partial class PromotionService
             FeedReference: promotionRecord.StrategyVersionSha256 is null ? null : sourceRun.FeedReference,
             DataProvenanceToken: promotionRecord.StrategyVersionSha256 is null ? null : sourceRun.DataProvenanceToken,
             ExecutionRealism: promotionRecord.StrategyVersionSha256 is not null || promotionRecord.StrategyArtifactId is not null
-                ? sourceRun.ExecutionRealism : null);
+                ? sourceRun.ExecutionRealism : null)
+        { Budget = promotionRecord.RunBudget };
         return promotionRecord.StrategyArtifactId is { } artifactId ? target.WithStrategyArtifact(artifactId) : target;
     }
+
+    private static string? CheckRunBudget(StrategyRunEntry run, Meridian.Execution.Sdk.StrategyRunBudget? budget) =>
+        budget is null ? null
+            : DesignerStrategyVersion.Read(run) is not null
+                ? "A run budget cannot be enforced for a Designer paper run. Leave the budget out."
+                : budget.Validate();
 
     private static string? GetRetainedTargetValidationError(
         StrategyRunEntry sourceRun,
@@ -986,6 +998,7 @@ public sealed partial class PromotionService
             !string.Equals(retainedTarget.StrategyArtifactId, promotionRecord.StrategyArtifactId, StringComparison.Ordinal) ||
             !string.Equals(sourceRun.StrategyArtifactId, promotionRecord.StrategyArtifactId, StringComparison.Ordinal) ||
             retainedTarget.RunType != promotionRecord.TargetRunType ||
+            retainedTarget.Budget != promotionRecord.RunBudget ||
             !string.Equals(retainedTarget.AuditReference, promotionRecord.AuditReference, StringComparison.Ordinal) ||
             !string.Equals(DesignerStrategyVersion.Read(retainedTarget), promotionRecord.StrategyVersionSha256, StringComparison.Ordinal))
         {
@@ -1865,6 +1878,11 @@ public sealed partial class PromotionService
                  .Select(symbol => symbol.Trim().ToUpperInvariant()).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))))
         {
             validationError = "The live authorization does not bind a valid reviewed Paper-to-Live mandate.";
+            return false;
+        }
+        if (record.RunBudget?.Validate() is { } budgetError)
+        {
+            validationError = budgetError;
             return false;
         }
         var isRejected = string.Equals(record.Decision, PromotionDecisionKinds.Rejected, StringComparison.OrdinalIgnoreCase);

@@ -60,6 +60,18 @@ public interface IProviderConnectionHealthSource
         string providerFamilyId,
         CancellationToken ct = default)
         => GetHealthAsync(connectionId, providerFamilyId, ct);
+
+    /// <summary>
+    /// Health of one external account of the connection: the login they share, and that account's own
+    /// reads. The default reports the connection as a whole, so a source that keeps no outcome per account
+    /// never reports an account as better than its connection.
+    /// </summary>
+    ValueTask<ProviderConnectionHealthSnapshot> GetAccountHealthAsync(
+        string connectionId,
+        string providerFamilyId,
+        string externalAccountId,
+        CancellationToken ct = default)
+        => GetConnectionHealthAsync(connectionId, providerFamilyId, ct);
 }
 
 /// <summary>

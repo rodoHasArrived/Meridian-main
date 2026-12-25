@@ -13,6 +13,7 @@ import type {
   InvestmentThesis, InvestmentThesisCandidateEvidence, InvestmentThesisStageEvidence, StateInvestmentThesisRequest,
   StrategyRunTheses, StrategyRunThesisLink
 } from "@/types";
+import { ThesisRetirements } from "./strategy-screen.thesis-retirement";
 import {
   buildThesisCriteria, describeThesisCriterion, formatThesisFigure, thesisConclusionLabel, thesisErrorMessages
 } from "./strategy-screen.thesis.format";
@@ -198,6 +199,7 @@ function ThesisCard({ link, thesis, runId, isBacktest, onChanged }: {
           ) : null}
           {thesis.notes.map((note) => <p key={note} className="text-xs text-muted-foreground">{note}</p>)}
           <ConcludeForm thesis={thesis} onChanged={onChanged} />
+          <ThesisRetirements thesis={thesis} onChanged={onChanged} />
           <p className="text-xs text-muted-foreground">{thesis.method}</p>
         </>
       )}
