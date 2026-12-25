@@ -20374,6 +20374,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.ProviderCurrencyCodes"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.PublishSecurityCurveVersionRequest"
     },
     {
@@ -43103,6 +43109,12 @@
       "label": "",
       "source": "contract-set:security-master-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.ProviderAssetClassCodeTraits"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.ProviderCurrencyCodes"
     },
     {
       "kind": "contract-set-member",
@@ -113076,6 +113088,12 @@
       "id": "contract:Meridian.Contracts.SecurityMaster.ProviderAssetClassCodeTraits",
       "kind": "contract-type",
       "label": "Meridian.Contracts.SecurityMaster.ProviderAssetClassCodeTraits"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.SecurityMaster.ProviderCurrencyCodes",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.ProviderCurrencyCodes"
     },
     {
       "classification": "request",

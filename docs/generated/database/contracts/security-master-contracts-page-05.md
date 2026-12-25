@@ -2,7 +2,7 @@
 
 # `security-master-contracts` data objects - page 5 of 9
 
-Objects 321-400 of 718. References crossing pages remain available in the dependency manifest.
+Objects 321-400 of 719. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -54,6 +54,8 @@ classDiagram
     class Meridian_Contracts_SecurityMaster_ProviderAssetClassCodeRoles["ProviderAssetClassCodeRoles"] {
     }
     class Meridian_Contracts_SecurityMaster_ProviderAssetClassCodeTraits["ProviderAssetClassCodeTraits"] {
+    }
+    class Meridian_Contracts_SecurityMaster_ProviderCurrencyCodes["ProviderCurrencyCodes"] {
     }
     class Meridian_Contracts_SecurityMaster_PublishSecurityCurveVersionRequest["PublishSecurityCurveVersionRequest"] {
         +DateOnly AsOf
@@ -456,9 +458,6 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_SecurityAssetClassNames["SecurityAssetClassNames"] {
     }
-    class Meridian_Contracts_SecurityMaster_SecurityAssetClassRegistry["SecurityAssetClassRegistry"] {
-        +IReadOnlyList~SecurityAssetClassDefinition~ All
-    }
     Meridian_Contracts_SecurityMaster_ProviderAssetClassCode --> Meridian_Contracts_SecurityMaster_ProviderAssetClassCodeRoles
     Meridian_Contracts_SecurityMaster_ProviderAssetClassCode --> Meridian_Contracts_SecurityMaster_ProviderAssetClassCodeTraits
     Meridian_Contracts_SecurityMaster_RateUnitResolution_OutOfRange --> Meridian_Contracts_SecurityMaster_RateUnit
@@ -500,5 +499,4 @@ classDiagram
     Meridian_Contracts_SecurityMaster_SecurityAssetClassDefinition --> Meridian_Contracts_SecurityMaster_SecurityAssetClassDescriptor
     Meridian_Contracts_SecurityMaster_SecurityAssetClassModule --> Meridian_Contracts_SecurityMaster_SecurityAssetClassDescriptor
     Meridian_Contracts_SecurityMaster_SecurityAssetClassModules --> Meridian_Contracts_SecurityMaster_SecurityAssetClassModule
-    Meridian_Contracts_SecurityMaster_SecurityAssetClassRegistry --> Meridian_Contracts_SecurityMaster_SecurityAssetClassDefinition
 ```

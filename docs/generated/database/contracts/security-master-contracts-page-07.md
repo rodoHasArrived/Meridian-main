@@ -2,11 +2,13 @@
 
 # `security-master-contracts` data objects - page 7 of 9
 
-Objects 481-560 of 718. References crossing pages remain available in the dependency manifest.
+Objects 481-560 of 719. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_SecurityDeclaredConventionsStatus["SecurityDeclaredConventionsStatus"] {
+    }
     class Meridian_Contracts_SecurityMaster_SecurityDetailDto["SecurityDetailDto"] {
         +IReadOnlyList~SecurityAliasDto~ Aliases
         +string AssetClass
@@ -431,18 +433,6 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_SecurityMasterExchangeOutcome["SecurityMasterExchangeOutcome"] {
     }
-    class Meridian_Contracts_SecurityMaster_SecurityMasterExchangePackage["SecurityMasterExchangePackage"] {
-        +string ContentSha256
-        +IReadOnlyList~SecurityMasterExchangeControlTotal~ ControlTotals
-        +IReadOnlyList~SecurityMasterCrosswalkEntry~ Crosswalk
-        +DateTimeOffset ExportedAtUtc
-        +IReadOnlyList~string~ Notes
-        +IReadOnlyList~SecurityMasterExchangeOmission~ Omissions
-        +string Schema
-        +int SchemaVersion
-        +SecurityMasterExchangeScope Scope
-        +IReadOnlyList~CreateSecurityRequest~ Securities
-    }
     Meridian_Contracts_SecurityMaster_SecurityDetailDto --> Meridian_Contracts_SecurityMaster_SecurityIdentifierDto
     Meridian_Contracts_SecurityMaster_SecurityEconomicDefinitionRecord --> Meridian_Contracts_SecurityMaster_SecurityIdentifierDto
     Meridian_Contracts_SecurityMaster_SecurityEconomicDisposition --> Meridian_Contracts_SecurityMaster_SecurityEconomicDispositionKind
@@ -475,7 +465,4 @@ classDiagram
     Meridian_Contracts_SecurityMaster_SecurityMasterCorporateActionAppendResultDto --> Meridian_Contracts_SecurityMaster_SecurityMasterCorporateActionAuditDto
     Meridian_Contracts_SecurityMaster_SecurityMasterCorporateActionAppendResultDto --> Meridian_Contracts_SecurityMaster_SecurityMasterCorporateActionRestatementDto
     Meridian_Contracts_SecurityMaster_SecurityMasterCrosswalkEntry --> Meridian_Contracts_SecurityMaster_SecurityMasterCrosswalkSource
-    Meridian_Contracts_SecurityMaster_SecurityMasterExchangePackage --> Meridian_Contracts_SecurityMaster_SecurityMasterCrosswalkEntry
-    Meridian_Contracts_SecurityMaster_SecurityMasterExchangePackage --> Meridian_Contracts_SecurityMaster_SecurityMasterExchangeControlTotal
-    Meridian_Contracts_SecurityMaster_SecurityMasterExchangePackage --> Meridian_Contracts_SecurityMaster_SecurityMasterExchangeOmission
 ```

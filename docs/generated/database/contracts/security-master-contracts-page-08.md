@@ -2,11 +2,23 @@
 
 # `security-master-contracts` data objects - page 8 of 9
 
-Objects 561-640 of 718. References crossing pages remain available in the dependency manifest.
+Objects 561-640 of 719. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_SecurityMasterExchangePackage["SecurityMasterExchangePackage"] {
+        +string ContentSha256
+        +IReadOnlyList~SecurityMasterExchangeControlTotal~ ControlTotals
+        +IReadOnlyList~SecurityMasterCrosswalkEntry~ Crosswalk
+        +DateTimeOffset ExportedAtUtc
+        +IReadOnlyList~string~ Notes
+        +IReadOnlyList~SecurityMasterExchangeOmission~ Omissions
+        +string Schema
+        +int SchemaVersion
+        +SecurityMasterExchangeScope Scope
+        +IReadOnlyList~CreateSecurityRequest~ Securities
+    }
     class Meridian_Contracts_SecurityMaster_SecurityMasterExchangeReconcileRequest["SecurityMasterExchangeReconcileRequest"] {
         +string PackageContent
     }
@@ -382,10 +394,7 @@ classDiagram
     class Meridian_Contracts_SecurityMaster_SecurityTermsLegacyEventClassifier["SecurityTermsLegacyEventClassifier"] {
         +IReadOnlyList~string~ ShapeRuleModules
     }
-    class Meridian_Contracts_SecurityMaster_SecurityTermsProjectionChildRowsDto["SecurityTermsProjectionChildRowsDto"] {
-        +IReadOnlyList~IReadOnlyDictionary~string__JsonElement~~ Rows
-        +string TableName
-    }
+    Meridian_Contracts_SecurityMaster_SecurityMasterExchangePackage --> Meridian_Contracts_SecurityMaster_SecurityMasterExchangeScope
     Meridian_Contracts_SecurityMaster_SecurityMasterExchangeReconciliation --> Meridian_Contracts_SecurityMaster_SecurityMasterExchangeReconciliationRow
     Meridian_Contracts_SecurityMaster_SecurityMasterProfilePromotionCandidateDto --> Meridian_Contracts_SecurityMaster_SecurityMasterProfilePromotionBlockerDto
     Meridian_Contracts_SecurityMaster_SecurityMasterProfilePromotionCandidateDto --> Meridian_Contracts_SecurityMaster_SecurityMasterProfilePromotionDisposition
