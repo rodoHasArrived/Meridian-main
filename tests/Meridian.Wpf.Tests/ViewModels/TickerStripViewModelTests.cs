@@ -9,71 +9,132 @@ namespace Meridian.Wpf.Tests.ViewModels;
 public sealed class TickerStripViewModelTests
 {
     [Fact]
-    public void PollSymbolAsync_UsesRemoteWorkstationClientForQuotePolling()
+    public void PollAllSymbolsAsync_ReadsEverySymbolInOneRequest()
     {
         WpfTestThread.Run(async () =>
         {
             var remoteClient = new FakeRemoteWorkstationClient
             {
-                Quote = CreateQuotesResponse("SPY", bid: 502.10m, ask: 502.15m, sessionLast: 502.12m)
+                Quotes = CreateSnapshot(
+                    CreateQuote("MSFT", bid: 185.02m, ask: 185.04m, sessionLast: 185.01m),
+                    CreateQuote("SPY", bid: 502.10m, ask: 502.15m, sessionLast: 502.12m))
             };
-            using var viewModel = CreateViewModel(remoteClient);
+            using var viewModel = CreateViewModel(remoteClient, "SPY", "MSFT");
 
-            await viewModel.PollSymbolAsync("SPY");
+            await viewModel.PollAllSymbolsAsync();
 
-            remoteClient.LastGetEndpoint.Should().Be("/api/data/quotes/SPY");
-            viewModel.Items.Should().ContainSingle();
-            viewModel.Items[0].Symbol.Should().Be("SPY");
-            viewModel.Items[0].BidText.Should().Be("502.10");
-            viewModel.Items[0].AskText.Should().Be("502.15");
-            viewModel.Items[0].LastText.Should().Be("502.12");
+            remoteClient.GetInvocationCount.Should().Be(1);
+            remoteClient.LastGetEndpoint.Should().Be("/api/data/quotes-snapshot?symbols=SPY%2CMSFT");
+            viewModel.Items.Select(item => (item.Symbol, item.BidText, item.AskText, item.LastText))
+                .Should()
+                .Equal(
+                    ("SPY", "502.10", "502.15", "502.12"),
+                    ("MSFT", "185.02", "185.04", "185.01"));
         });
     }
 
     [Fact]
-    public void PollSymbolAsync_UsesMidPriceFallbackWhenNoSessionTradeIsAvailable()
+    public void PollAllSymbolsAsync_UsesMidPriceFallbackWhenNoSessionTradeIsAvailable()
     {
         WpfTestThread.Run(async () =>
         {
             var remoteClient = new FakeRemoteWorkstationClient
             {
-                Quote = CreateQuotesResponse("MSFT", bid: 185.02m, ask: 185.04m, sessionLast: null)
+                Quotes = CreateSnapshot(CreateQuote("MSFT", bid: 185.02m, ask: 185.04m, sessionLast: null))
             };
-            using var viewModel = CreateViewModel(remoteClient);
+            using var viewModel = CreateViewModel(remoteClient, "MSFT");
 
-            await viewModel.PollSymbolAsync("MSFT");
+            await viewModel.PollAllSymbolsAsync();
 
-            viewModel.Items.Should().ContainSingle();
-            viewModel.Items[0].LastText.Should().Be("185.03");
+            viewModel.Items.Should().ContainSingle().Which.LastText.Should().Be("185.03");
         });
     }
 
     [Fact]
-    public void PollSymbolAsync_WhenRemoteReturnsNonSuccess_DoesNotMutateTickerItems()
+    public void PollAllSymbolsAsync_WhenLastPriceFalls_ShowsADowntick()
+    {
+        WpfTestThread.Run(async () =>
+        {
+            var remoteClient = new FakeRemoteWorkstationClient
+            {
+                Quotes = CreateSnapshot(CreateQuote("SPY", bid: 99m, ask: 101m, sessionLast: 99.5m))
+            };
+            using var viewModel = CreateViewModel(remoteClient, "SPY");
+            viewModel.UpdateSymbol("SPY", 99m, 101m, 100m, uptick: true);
+            var uptickColor = viewModel.Items[0].PriceColor;
+
+            await viewModel.PollAllSymbolsAsync();
+
+            viewModel.Items[0].LastText.Should().Be("99.50");
+            viewModel.Items[0].PriceColor.Should().NotBeSameAs(uptickColor);
+        });
+    }
+
+    [Fact]
+    public void PollAllSymbolsAsync_WhenRemoteReturnsNonSuccess_DoesNotMutateTickerItems()
     {
         WpfTestThread.Run(async () =>
         {
             var remoteClient = new FakeRemoteWorkstationClient { IsSuccess = false };
-            using var viewModel = CreateViewModel(remoteClient);
+            using var viewModel = CreateViewModel(remoteClient, "SPY");
 
-            await viewModel.PollSymbolAsync("SPY");
+            await viewModel.PollAllSymbolsAsync();
 
-            remoteClient.LastGetEndpoint.Should().Be("/api/data/quotes/SPY");
+            remoteClient.GetInvocationCount.Should().Be(1);
+            viewModel.Items.Should().ContainSingle().Which.LastText.Should().Be("--");
+        });
+    }
+
+    [Fact]
+    public void PollAllSymbolsAsync_WhenServerHasNoQuoteForASymbolYet_LeavesThatSymbolAlone()
+    {
+        WpfTestThread.Run(async () =>
+        {
+            var remoteClient = new FakeRemoteWorkstationClient
+            {
+                Quotes = CreateSnapshot(CreateQuote("SPY", bid: 99m, ask: 101m, sessionLast: 100m))
+            };
+            using var viewModel = CreateViewModel(remoteClient, "NEW", "SPY");
+
+            await viewModel.PollAllSymbolsAsync();
+
+            viewModel.Items.Select(item => item.LastText).Should().Equal("--", "100.00");
+        });
+    }
+
+    [Fact]
+    public void PollAllSymbolsAsync_WhenASymbolLeavesTheStripDuringTheRead_DoesNotBringItBack()
+    {
+        WpfTestThread.Run(async () =>
+        {
+            var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var remoteClient = new FakeRemoteWorkstationClient
+            {
+                ResponseGate = gate,
+                Quotes = CreateSnapshot(CreateQuote("SPY", bid: 99m, ask: 101m, sessionLast: 100m))
+            };
+            using var viewModel = CreateViewModel(remoteClient, "SPY");
+
+            var poll = viewModel.PollAllSymbolsAsync();
+            viewModel.Items.Clear();
+            gate.SetResult();
+            await poll;
+
             viewModel.Items.Should().BeEmpty();
         });
     }
 
     [Fact]
-    public void PollSymbolAsync_ForwardsCancellationToRemoteWorkstationClient()
+    public void PollSymbolsAsync_ForwardsCancellationToRemoteWorkstationClient()
     {
         WpfTestThread.Run(async () =>
         {
             var remoteClient = new FakeRemoteWorkstationClient();
-            using var viewModel = CreateViewModel(remoteClient);
+            using var viewModel = CreateViewModel(remoteClient, "SPY");
             using var cts = new CancellationTokenSource();
             cts.Cancel();
 
-            var act = () => viewModel.PollSymbolAsync("SPY", cts.Token);
+            var act = () => viewModel.PollSymbolsAsync(["SPY"], cts.Token);
 
             await act.Should().ThrowAsync<OperationCanceledException>();
             remoteClient.LastCancellationWasRequested.Should().BeTrue();
@@ -81,28 +142,26 @@ public sealed class TickerStripViewModelTests
     }
 
     [Fact]
-    public void PollSymbolAsync_WhenServerHasNoQuoteYet_DoesNotMutateTickerItems()
+    public void PollAllSymbolsAsync_WithNoSymbols_MakesNoRequest()
     {
         WpfTestThread.Run(async () =>
         {
-            var remoteClient = new FakeRemoteWorkstationClient
-            {
-                Quote = new QuotesResponse("SPY", Quote: null, Timestamp: DateTimeOffset.UtcNow)
-            };
+            var remoteClient = new FakeRemoteWorkstationClient();
             using var viewModel = CreateViewModel(remoteClient);
 
-            await viewModel.PollSymbolAsync("SPY");
+            await viewModel.PollAllSymbolsAsync();
 
-            remoteClient.LastGetEndpoint.Should().Be("/api/data/quotes/SPY");
-            viewModel.Items.Should().BeEmpty();
+            remoteClient.GetInvocationCount.Should().Be(0, "an empty filter would ask for every symbol");
         });
     }
 
     /// <summary>
-    /// Builds the payload shape <c>GET /api/data/quotes/{symbol}</c> returns
-    /// (<see cref="QuotesResponse"/> wrapping a <see cref="QuoteDataResponse"/>).
+    /// Builds the payload shape <c>GET /api/data/quotes-snapshot</c> returns.
     /// </summary>
-    private static QuotesResponse CreateQuotesResponse(string symbol, decimal bid, decimal ask, decimal? sessionLast)
+    private static QuotesSnapshotResponse CreateSnapshot(params QuotesSnapshotItem[] quotes)
+        => new(new DateTimeOffset(2026, 1, 5, 15, 30, 0, TimeSpan.Zero), quotes.Length, quotes);
+
+    private static QuotesSnapshotItem CreateQuote(string symbol, decimal bid, decimal ask, decimal? sessionLast)
     {
         var timestamp = new DateTimeOffset(2026, 1, 5, 15, 30, 0, TimeSpan.Zero);
         var session = sessionLast is { } last
@@ -121,30 +180,40 @@ public sealed class TickerStripViewModelTests
                 LastTradeAt: timestamp)
             : null;
 
-        return new QuotesResponse(
+        return new QuotesSnapshotItem(
             Symbol: symbol,
-            Quote: new QuoteDataResponse(
-                Symbol: symbol,
-                Timestamp: timestamp,
-                BidPrice: bid,
-                BidSize: 100,
-                AskPrice: ask,
-                AskSize: 100,
-                MidPrice: (bid + ask) / 2m,
-                Spread: ask - bid,
-                SequenceNumber: 1,
-                StreamId: null,
-                Venue: null,
-                Session: session),
-            Timestamp: timestamp);
+            Timestamp: timestamp,
+            BidPrice: bid,
+            BidSize: 100,
+            AskPrice: ask,
+            AskSize: 100,
+            MidPrice: (bid + ask) / 2m,
+            Spread: ask - bid,
+            LastPrice: sessionLast,
+            LastSize: null,
+            LastTradeTimestamp: null,
+            SequenceNumber: 1,
+            StreamId: null,
+            Venue: null,
+            Session: session);
     }
 
-    private static TickerStripViewModel CreateViewModel(IRemoteWorkstationClient remoteClient)
-        => new(
+    private static TickerStripViewModel CreateViewModel(
+        IRemoteWorkstationClient remoteClient,
+        params string[] symbols)
+    {
+        var viewModel = new TickerStripViewModel(
             WpfServices.MessagingService.Instance,
             Meridian.Ui.Services.SymbolManagementService.Instance,
             WpfServices.ConfigService.Instance,
             remoteClient);
+        foreach (var symbol in symbols)
+        {
+            viewModel.Items.Add(new TickerItemViewModel { Symbol = symbol });
+        }
+
+        return viewModel;
+    }
 
     [Fact]
     public void PollAllSymbolsAsync_DoesNotOverlapAndReleasesGuardAfterCompletion()
@@ -155,10 +224,9 @@ public sealed class TickerStripViewModelTests
             var remoteClient = new FakeRemoteWorkstationClient
             {
                 ResponseGate = gate,
-                Quote = CreateQuotesResponse("SPY", bid: 99m, ask: 101m, sessionLast: 100m)
+                Quotes = CreateSnapshot(CreateQuote("SPY", bid: 99m, ask: 101m, sessionLast: 100m))
             };
-            using var viewModel = CreateViewModel(remoteClient);
-            viewModel.UpdateSymbol("SPY", 99m, 101m, 100m, true);
+            using var viewModel = CreateViewModel(remoteClient, "SPY");
 
             var firstPoll = viewModel.PollAllSymbolsAsync();
             firstPoll.IsCompleted.Should().BeFalse();
@@ -176,7 +244,7 @@ public sealed class TickerStripViewModelTests
     {
         public string BaseUrl { get; private set; } = "http://remote.test";
         public bool IsSuccess { get; init; } = true;
-        public QuotesResponse? Quote { get; init; }
+        public QuotesSnapshotResponse? Quotes { get; init; }
         public string? LastGetEndpoint { get; private set; }
         public bool LastCancellationWasRequested { get; private set; }
         public TaskCompletionSource? ResponseGate { get; init; }
@@ -211,12 +279,12 @@ public sealed class TickerStripViewModelTests
             if (ResponseGate is not null)
                 await ResponseGate.Task.WaitAsync(ct);
 
-            if (!IsSuccess || Quote is null || Quote is not T typedQuote)
+            if (!IsSuccess || Quotes is not T typedQuotes)
             {
                 return ApiResponse<T>.Fail("Remote unavailable", statusCode: 503);
             }
 
-            return ApiResponse<T>.Ok(typedQuote);
+            return ApiResponse<T>.Ok(typedQuotes);
         }
 
         public Task<T?> PostAsync<T>(string endpoint, object? body = null, CancellationToken ct = default)
