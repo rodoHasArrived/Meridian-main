@@ -42,9 +42,9 @@ internal sealed class BacktestInputEvidence(string dataRoot, HistoricalSessionSc
     [
         .. _exclusions,
         .. _otherVersions.OrderBy(static row => row.Key.Symbol, StringComparer.Ordinal).ThenBy(static row => row.Key.Latest)
-            .Select(static row => FormattableString.Invariant(row.Key.Latest
-                ? $"{row.Value} stored bars for {row.Key.Symbol} were set aside: the source later reported other values, and the latest were used."
-                : $"{row.Value} later versions of stored bars for {row.Key.Symbol} were set aside: adjusted or undeclared prices keep their original version, so that one series does not mix two price scales."))
+            .Select(static row => row.Key.Latest
+                ? FormattableString.Invariant($"{row.Value} stored bars for {row.Key.Symbol} were set aside: the source later reported other values, and the latest were used.")
+                : FormattableString.Invariant($"{row.Value} later versions of stored bars for {row.Key.Symbol} were set aside: adjusted or undeclared prices keep their original version, so that one series does not mix two price scales."))
     ];
 
     private readonly List<string> _exclusions = [];
