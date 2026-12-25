@@ -17,6 +17,10 @@ public sealed partial class ProviderConnectionSupervisor
     private CancellationTokenSource? _attemptCts;
     private bool _restartAttempt;
 
+    // Set when an explicit connect failed in a way that trying again can fix, until the next connect
+    // or disconnect.
+    private bool _connectFailureIsRetryable;
+
     /// <summary>How one reconnect attempt ended, or that the cycle ended without another attempt.</summary>
     private readonly record struct ReconnectAttemptOutcome(bool AttemptCompleted, Exception? Failure);
 
@@ -47,6 +51,7 @@ public sealed partial class ProviderConnectionSupervisor
         await Task.Yield();
 
         var operationLockTaken = false;
+        var succeeded = false;
         try
         {
             await _operationGate.WaitAsync(reconnectCts.Token).ConfigureAwait(false);
@@ -113,6 +118,12 @@ public sealed partial class ProviderConnectionSupervisor
                         _reconnectEnabled = true;
                         _lifecycleState = ProviderConnectionLifecycleState.Connected;
                         waiter = EndAttemptLocked();
+
+                        // The handlers below take time, and the connection can be lost again before they
+                        // return. That loss has to start a new cycle, not join this one, which is over.
+                        _isReconnecting = false;
+                        _reconnectTask = null;
+                        succeeded = true;
                         snapshot = CreateSnapshotLocked(DateTimeOffset.UtcNow);
                     }
 
@@ -228,23 +239,52 @@ public sealed partial class ProviderConnectionSupervisor
         }
         finally
         {
+            // After a success the reconnect fields can already belong to the next cycle, which waits for
+            // the gate; publishing before the release keeps its states behind this one.
+            if (succeeded)
+                Publish(GetSnapshot());
+
             if (operationLockTaken)
                 _operationGate.Release();
 
             reconnectCts.Dispose();
 
-            ProviderConnectionSupervisorSnapshot snapshot;
-            TaskCompletionSource<ReconnectAttemptOutcome>? unserved;
-            lock (_sync)
-            {
-                _isReconnecting = false;
-                _reconnectTask = null;
-                unserved = EndAttemptLocked();
-                snapshot = CreateSnapshotLocked(DateTimeOffset.UtcNow);
-            }
+            if (!succeeded)
+                EndUnsuccessfulReconnect();
+        }
+    }
 
-            unserved?.TrySetResult(default);
-            Publish(snapshot);
+    private void EndUnsuccessfulReconnect()
+    {
+        ProviderConnectionSupervisorSnapshot snapshot;
+        TaskCompletionSource<ReconnectAttemptOutcome>? unserved;
+        lock (_sync)
+        {
+            _isReconnecting = false;
+            _reconnectTask = null;
+            unserved = EndAttemptLocked();
+            snapshot = CreateSnapshotLocked(DateTimeOffset.UtcNow);
+        }
+
+        unserved?.TrySetResult(default);
+        Publish(snapshot);
+    }
+
+    /// <summary>
+    /// Allows <c>ReconnectAsync</c> after a first connection that never succeeded. Without this only
+    /// a connection that was up before is retried. Returns false when there was no such failure, when a
+    /// retry cannot fix it, or when reconnecting is turned off.
+    /// </summary>
+    internal bool AllowReconnectAfterFailedConnect()
+    {
+        lock (_sync)
+        {
+            if (_disposed || _stopping || !_connectFailureIsRetryable || _maxReconnectAttempts == 0)
+                return false;
+
+            _connectFailureIsRetryable = false;
+            _reconnectEnabled = true;
+            return true;
         }
     }
 

@@ -347,10 +347,19 @@ credentials rejected; connection limit reached.
    comes back by itself. The log shows the first ten attempts and then one every hour or two.
 4. If a backup is configured and has not taken over, fail over to it.
 
-After failover, an Alpaca or Polygon primary keeps reconnecting without subscriptions. Once it has been
-back for the rule's `RecoveryThreshold` consecutive health checks, streaming moves back to it. NYSE,
-Interactive Brokers and Robinhood primaries are disconnected at failover. They cannot confirm
-subscriptions, so a switch back is refused while symbols are subscribed: restart the collector to return.
+After failover, an Alpaca or Polygon primary keeps reconnecting without subscriptions, also when the
+collector started on a backup because the primary's first connection failed. Once it has been back for the
+rule's `RecoveryThreshold` consecutive health checks, streaming moves back to it. A primary that rejected
+the credentials or configuration is disconnected at failover instead, and this alert does not fire for it:
+correct the cause and restart the collector. NYSE, Interactive Brokers and Robinhood primaries are
+disconnected at failover. They cannot confirm subscriptions, so a switch back is refused while symbols are
+subscribed: restart the collector to return.
+
+The collector allows 30 seconds for the first connection, backups included. A primary whose server refuses
+the connection is retried for about that long before a backup is tried, so the collector can exit with a
+connection timeout instead of starting on the backup. To start during such an outage, disable the primary's
+source first.
+
 If the backup was down as well, it is tried again after one to five minutes for as long as the primary is
 down.
 

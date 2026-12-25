@@ -26,6 +26,24 @@ public sealed partial class FailoverAwareMarketDataClient
             _failoverService.IsPrimaryProvider(_ruleId, providerId) &&
             _failoverService.IsProviderEnabled(providerId);
 
+    /// <summary>
+    /// A primary whose first connection failed is not reconnecting yet. Starts that, so that it can
+    /// become active again like one that was lost later. Returns false when a retry cannot help.
+    /// </summary>
+    private bool RetryFailedConnectAsStandby(string providerId, IMarketDataClient client)
+    {
+        if (client is not IFailedConnectRetry retry || !CanKeepAsStandby(providerId, client))
+            return false;
+
+        // Set first, so that a disconnect or an exclusion from here on also stops the retries.
+        _standbyPrimaryId = providerId;
+        if (retry.TryReconnectAfterFailedConnect())
+            return true;
+
+        _standbyPrimaryId = null;
+        return false;
+    }
+
     private void KeepStandbyPrimary(
         string providerId,
         IMarketDataClient client,

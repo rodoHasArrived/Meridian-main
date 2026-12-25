@@ -460,7 +460,8 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
                 CompleteConnectionTransactionAsync,
                 ct).ConfigureAwait(false);
 
-            if (reconnected)
+            // Lost again already: the reconnect of that loss reports the restoration.
+            if (reconnected && _connectionSupervisor.IsConnected)
             {
                 ConnectionRestored?.Invoke(this, EventArgs.Empty);
             }

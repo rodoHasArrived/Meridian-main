@@ -632,9 +632,9 @@ public sealed partial class FailoverAwareMarketDataClient : IMarketDataClient, I
                         throw;
                     }
 
-                    keepPrevious = (previousWasRetrying || IsDownAndRetrying(previousClient)) &&
-                        CanKeepAsStandby(previousId, previousClient);
-                    if (keepPrevious)
+                    var canKeepPrevious = CanKeepAsStandby(previousId, previousClient);
+                    keepPrevious = canKeepPrevious && (previousWasRetrying || IsDownAndRetrying(previousClient));
+                    if (canKeepPrevious)
                         previousSubscriptions = (_depthSubIds.ToDictionary(), _tradeSubIds.ToDictionary());
 
                     transitionCommitted = transition.TryComplete(() =>
@@ -703,7 +703,7 @@ public sealed partial class FailoverAwareMarketDataClient : IMarketDataClient, I
                 // 4. Disconnect the old provider gracefully, or leave a down primary reconnecting.
                 try
                 {
-                    if (keepPrevious)
+                    if (keepPrevious || RetryFailedConnectAsStandby(previousId, previousClient))
                         KeepStandbyPrimary(previousId, previousClient, previousSubscriptions);
                     else
                         await previousClient.DisconnectAsync(CancellationToken.None).ConfigureAwait(false);
@@ -756,7 +756,8 @@ public sealed partial class FailoverAwareMarketDataClient : IMarketDataClient, I
         var coordinatorProviderId = _failoverService.GetActiveProviderId(_ruleId);
         if (!switched ||
             coordinatorProviderId is null ||
-            ProviderIdentity.EqualsId(coordinatorProviderId, failedProviderId) ||
+            (ProviderIdentity.EqualsId(coordinatorProviderId, failedProviderId) &&
+                ProbeTransport(failedProviderId) != StreamingTransportLiveness.Live) ||
             !ProviderIdentity.EqualsId(coordinatorProviderId, _activeProviderId))
         {
             _log.Error("All failover providers exhausted during connect; no provider available");
@@ -768,7 +769,7 @@ public sealed partial class FailoverAwareMarketDataClient : IMarketDataClient, I
             ProviderConnectionLifecycleState.Connected,
             isConnected: true,
             connectedAt: DateTimeOffset.UtcNow);
-        _log.Information("Failover connect succeeded to {ProviderId}", _activeProviderId);
+        _log.Information("Connected to {ProviderId} after the failed connect", _activeProviderId);
     }
 
     /// <summary>

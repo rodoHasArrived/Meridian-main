@@ -306,7 +306,11 @@ A composite `IMarketDataClient` that wraps multiple provider clients and delegat
 - Tracks all active subscriptions (depth and trades) in concurrent dictionaries
 - Returns existing per-symbol subscription IDs for duplicate requests so the active provider is not subscribed twice for the same stream
 - On failover: connects new provider, re-subscribes all active symbols, then disconnects the old provider
-- On connect failure: iterates backup providers until one succeeds
+- On connect failure: iterates backup providers until one succeeds. If the failed provider's own connection
+  comes back in the meantime, it stays active and no further backup is tried
+- Keeps a primary that is down, and that can confirm subscriptions (Alpaca, Polygon), reconnecting without
+  subscriptions after a failover, so that auto-recovery can return to it. This includes a primary whose
+  first connection failed, unless a retry cannot fix the failure
 - Reports reconnection gaps for the feed as a whole: the reconnects of the active provider, and the time
   from the loss of one provider until another took over. A primary that reconnects while a backup is active
   missed nothing, so its own gap is ignored

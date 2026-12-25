@@ -194,6 +194,7 @@ public sealed partial class ProviderConnectionSupervisor : IAsyncDisposable
 
                 lifetimeToken = EnsureLifetimeLocked();
                 _reconnectEnabled = false;
+                _connectFailureIsRetryable = false;
                 _reconnectAttempts = 0;
                 _lastError = null;
                 _lastFailureKind = null;
@@ -333,6 +334,7 @@ public sealed partial class ProviderConnectionSupervisor : IAsyncDisposable
 
                 _stopping = true;
                 _reconnectEnabled = false;
+                _connectFailureIsRetryable = false;
                 _lifecycleState = ProviderConnectionLifecycleState.Disconnecting;
                 reconnectTask = _reconnectTask;
                 lifetimeCts = _lifetimeCts;
@@ -611,7 +613,11 @@ public sealed partial class ProviderConnectionSupervisor : IAsyncDisposable
             _lastError = error.Message;
             _lastFailureKind = ProviderFailureClassifier.Classify(error);
             if (!_stopping)
+            {
                 _lifecycleState = ProviderConnectionLifecycleState.Failed;
+                _connectFailureIsRetryable = ProviderFailureClassifier.IsRetryable(_lastFailureKind.Value);
+            }
+
             lifetimeCts = _lifetimeCts;
             snapshot = CreateSnapshotLocked(DateTimeOffset.UtcNow);
         }

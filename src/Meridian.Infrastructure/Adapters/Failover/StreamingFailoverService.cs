@@ -385,6 +385,10 @@ public sealed partial class StreamingFailoverService : IDisposable
     /// two-phase: the coordinator commits its active provider only after the runtime confirms the
     /// connection and subscription hand-off.
     /// </summary>
+    /// <returns>
+    /// <see langword="true"/> when the rule has a working provider: another one took over, or the failed
+    /// provider's own transport came back while a candidate was being tried.
+    /// </returns>
     public async Task<bool> FailoverAfterConnectionFailureAsync(
         string ruleId,
         string failedProviderId,
@@ -427,6 +431,17 @@ public sealed partial class StreamingFailoverService : IDisposable
                     _pendingTransitions.TryGetValue(pendingTransitionId, out var pendingTransition))
                 {
                     transition = pendingTransition;
+                }
+                else if (IsTransportLive(ruleId, failedProviderKey))
+                {
+                    // It reconnected while a candidate was being tried. The failure recorded for it may
+                    // be newer than its restoration, so the stale failures are cleared here as well.
+                    RecordTransportRestored(ruleId, failedProviderKey);
+                    _log.Information(
+                        "Provider {ProviderId} reconnected before a backup took over on rule {RuleId}; no failover needed",
+                        failedProviderKey,
+                        ruleId);
+                    return true;
                 }
                 else
                 {
@@ -1089,22 +1104,30 @@ public sealed partial class StreamingFailoverService : IDisposable
         var result = StreamingTransportLiveness.Unknown;
         foreach (var probe in _transportProbes.Values)
         {
-            StreamingTransportLiveness observed;
-            try
-            {
-                observed = probe(providerId);
-            }
-            catch (Exception ex)
-            {
-                _log.Warning(ex, "Streaming transport probe failed for provider {ProviderId}", providerId);
-                continue;
-            }
-
+            var observed = Probe(probe, providerId);
             if (observed > result)
                 result = observed;
         }
 
         return result;
+    }
+
+    /// <summary>Whether this rule's own connection to its active provider is up.</summary>
+    private bool IsTransportLive(string ruleId, string providerId)
+        => _transportProbes.TryGetValue(ruleId, out var probe) &&
+            Probe(probe, providerId) == StreamingTransportLiveness.Live;
+
+    private StreamingTransportLiveness Probe(Func<string, StreamingTransportLiveness> probe, string providerId)
+    {
+        try
+        {
+            return probe(providerId);
+        }
+        catch (Exception ex)
+        {
+            _log.Warning(ex, "Streaming transport probe failed for provider {ProviderId}", providerId);
+            return StreamingTransportLiveness.Unknown;
+        }
     }
 
     private void RaiseFailoverTriggered(FailoverTriggeredEvent evt)

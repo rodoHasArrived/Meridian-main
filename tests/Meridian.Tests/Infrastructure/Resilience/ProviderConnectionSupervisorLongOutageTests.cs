@@ -88,6 +88,70 @@ public sealed class ProviderConnectionSupervisorLongOutageTests
     }
 
     [Fact]
+    public async Task LossReportedWhileASuccessIsStillPublished_StartsAnotherReconnect()
+    {
+        // A server that accepts the connection and closes it at once, with a slow handler in between.
+        await using var supervisor = Create(NoDelay);
+        await LoseConnectionAsync(supervisor);
+        var attempts = 0;
+        Task Transact(CancellationToken ct)
+        {
+            Interlocked.Increment(ref attempts);
+            return Task.CompletedTask;
+        }
+
+        var next = new TaskCompletionSource<Task<bool>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        supervisor.StateChanged += snapshot =>
+        {
+            if (!snapshot.IsConnected || next.Task.IsCompleted)
+                return;
+            supervisor.MarkConnectionLost(new WebSocketException("closed at once"));
+            next.TrySetResult(supervisor.ReconnectAsync(Transact));
+        };
+
+        (await supervisor.ReconnectAsync(Transact).WaitAsync(TestTimeout)).Should().BeTrue();
+        (await (await next.Task.WaitAsync(TestTimeout)).WaitAsync(TestTimeout)).Should().BeTrue();
+
+        attempts.Should().Be(2, "the second loss needs an attempt of its own");
+        supervisor.IsConnected.Should().BeTrue();
+        supervisor.IsReconnecting.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task FailedFirstConnect_IsRetriedOnlyWhenAllowed_AndOnlyWhenARetryCanHelp()
+    {
+        await using var supervisor = Create(NoDelay);
+        supervisor.AllowReconnectAfterFailedConnect().Should().BeFalse("nothing failed yet");
+
+        await FluentActions.Awaiting(() => supervisor.ConnectAsync(_ => throw new AuthenticationException("key revoked")))
+            .Should().ThrowAsync<AuthenticationException>();
+        supervisor.AllowReconnectAfterFailedConnect().Should().BeFalse("a retry sends the same key");
+
+        await FluentActions.Awaiting(() => supervisor.ConnectAsync(_ => throw new WebSocketException("provider unreachable")))
+            .Should().ThrowAsync<WebSocketException>();
+        (await supervisor.ReconnectAsync(static _ => Task.CompletedTask)).Should().BeFalse("the caller decides about the first connection");
+        supervisor.AllowReconnectAfterFailedConnect().Should().BeTrue();
+        (await supervisor.ReconnectAsync(static _ => Task.CompletedTask).WaitAsync(TestTimeout)).Should().BeTrue();
+        supervisor.IsConnected.Should().BeTrue();
+        supervisor.AllowReconnectAfterFailedConnect().Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(ProviderConnectionSupervisor.UnlimitedReconnectAttempts, true)]
+    public async Task FailedFirstConnect_IsNotRetriedAfterADisconnect_OrWithReconnectingTurnedOff(int limit, bool disconnect)
+    {
+        await using var supervisor = Create(NoDelay, limit);
+        await FluentActions.Awaiting(() => supervisor.ConnectAsync(_ => throw new WebSocketException("provider unreachable")))
+            .Should().ThrowAsync<WebSocketException>();
+
+        if (disconnect)
+            await supervisor.DisconnectAsync(static _ => Task.CompletedTask);
+
+        supervisor.AllowReconnectAfterFailedConnect().Should().BeFalse();
+    }
+
+    [Fact]
     public async Task ZeroAttempts_NeverReconnects()
     {
         await using var supervisor = Create(NoDelay, maxReconnectAttempts: 0);

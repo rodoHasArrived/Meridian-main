@@ -153,6 +153,93 @@ public sealed class FailoverStandbyPrimaryTests
         harness.Client.ActiveProviderId.Should().Be("primary");
     }
 
+    [Theory]
+    [InlineData(3)]
+    [InlineData(1)]
+    public async Task PrimaryThatReconnectsWhileTheBackupIsBeingTried_StaysActive(int failoverThreshold)
+    {
+        await using var harness = new Harness(failoverThreshold, secondBackup: true);
+        var backupAnswer = await StartHandOffAsync(harness);
+
+        harness.Primary.Reachable = true;
+        harness.Primary.AllowAttempts(1);
+        await WaitUntilAsync(() => harness.Client.GetConnectionDiagnosticsSnapshot().IsConnected);
+        backupAnswer.SetResult();
+        await WaitUntilAsync(() => harness.Backup.DisconnectCalls == 1);
+
+        harness.Service.CandidateRetryDelay = TimeSpan.Zero;
+        for (var evaluation = 0; evaluation < 5; evaluation++)
+        {
+            EvaluateHealth(harness);
+            await Task.Delay(20);
+        }
+
+        harness.Client.ActiveProviderId.Should().Be("primary", "its connection is up");
+        harness.Primary.DisconnectCalls.Should().Be(0);
+        harness.Backup.ConnectCalls.Should().Be(1);
+        harness.SecondBackup.ConnectCalls.Should().Be(0, "nothing is left to fail over from");
+        harness.Service.GetProviderHealthSnapshots().Single(static health => health.ProviderId == "primary")
+            .ConsecutiveFailures.Should().BeLessThan(failoverThreshold);
+    }
+
+    [Fact]
+    public async Task ExplicitConnect_Succeeds_WhenThePrimaryReturnsWhileTheBackupIsBeingTried()
+    {
+        await using var harness = new Harness();
+        await harness.Client.ConnectAsync();
+        harness.Backup.Reachable = false;
+        var backupAnswer = harness.Backup.HoldConnects();
+        harness.Primary.LoseConnection();
+
+        var connect = harness.Client.ConnectAsync();
+        await WaitUntilAsync(() => harness.Backup.ConnectCalls == 1);
+        harness.Primary.Reachable = true;
+        harness.Primary.AllowAttempts(1);
+        await WaitUntilAsync(() => harness.Client.GetConnectionDiagnosticsSnapshot().IsConnected);
+        backupAnswer.SetResult();
+
+        await connect.WaitAsync(TestTimeout);
+        harness.Client.ActiveProviderId.Should().Be("primary");
+        harness.Client.GetConnectionDiagnosticsSnapshot().IsConnected.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task PrimaryThatWasDownAtStart_KeepsRetrying_AndBecomesActive()
+    {
+        await using var harness = new Harness();
+        harness.Primary.Reachable = false;
+        await harness.Client.ConnectAsync().WaitAsync(TestTimeout);
+        harness.Client.ActiveProviderId.Should().Be("backup");
+        harness.Client.SubscribeTrades(new SymbolConfig("AAPL")).Should().BePositive();
+
+        await WaitUntilAsync(() => harness.Primary.GetConnectionDiagnosticsSnapshot().IsReconnecting);
+        harness.Primary.AllowAttempts(12);
+        await WaitUntilAsync(() => harness.Primary.Attempts == 13);
+        harness.Primary.DisconnectCalls.Should().Be(0);
+
+        harness.Primary.Reachable = true;
+        harness.Primary.AllowAttempts(1);
+        await WaitUntilAsync(() => harness.Primary.GetConnectionDiagnosticsSnapshot().IsConnected);
+        harness.Service.ObserveReturnedPrimaries();
+        harness.Service.ObserveReturnedPrimaries();
+        harness.Service.RecordSuccess("backup");
+
+        await WaitUntilAsync(() => harness.Client.ActiveProviderId == "primary" && harness.Backup.DisconnectCalls == 1);
+        harness.Primary.Subscriptions.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task PrimaryThatWasRejectedAtStart_IsDisconnected()
+    {
+        await using var harness = new Harness();
+        harness.Primary.Refusal = new System.Security.Authentication.AuthenticationException("key revoked");
+        await harness.Client.ConnectAsync().WaitAsync(TestTimeout);
+
+        harness.Client.ActiveProviderId.Should().Be("backup");
+        harness.Primary.DisconnectCalls.Should().Be(1);
+        harness.Primary.GetConnectionDiagnosticsSnapshot().IsReconnecting.Should().BeFalse();
+    }
+
     [Fact]
     public async Task ReconnectionGaps_CoverOnlyTheTimeWithoutAProvider()
     {
@@ -172,6 +259,18 @@ public sealed class FailoverStandbyPrimaryTests
 
         harness.Backup.RaiseGap();
         gaps.Should().ContainSingle().Which.ProviderName.Should().Be("backup");
+    }
+
+    // Both providers are down; the hand-off to the backup waits for its answer, which is a refusal.
+    private static async Task<TaskCompletionSource> StartHandOffAsync(Harness harness)
+    {
+        await harness.Client.ConnectAsync();
+        harness.Backup.Reachable = false;
+        var backupAnswer = harness.Backup.HoldConnects();
+        harness.Primary.LoseConnection();
+        harness.Primary.AllowAttempts(10);
+        await WaitUntilAsync(() => harness.Backup.ConnectCalls == 1);
+        return backupAnswer;
     }
 
     private static async Task SharedOutageAsync(Harness harness)
@@ -209,17 +308,21 @@ public sealed class FailoverStandbyPrimaryTests
     {
         private readonly ConnectionHealthMonitor _monitor = new();
 
-        public Harness()
+        public Harness(int failoverThreshold = 3, bool secondBackup = false)
         {
+            var clients = new Dictionary<string, IMarketDataClient> { ["primary"] = Primary, ["backup"] = Backup };
+            if (secondBackup)
+                clients["backup-2"] = SecondBackup;
             Service = new StreamingFailoverService(_monitor);
-            Service.RegisterProvider("primary");
-            Service.RegisterProvider("backup");
+            foreach (var providerId in clients.Keys)
+                Service.RegisterProvider(providerId);
             Service.Start(new DataSourcesConfig(
                 EnableFailover: true,
                 HealthCheckIntervalSeconds: 3600,
-                FailoverRules: [new FailoverRuleConfig(RuleId, "primary", ["backup"], FailoverThreshold: 3, RecoveryThreshold: 2)]));
+                FailoverRules: [new FailoverRuleConfig(
+                    RuleId, "primary", clients.Keys.Skip(1).ToArray(), failoverThreshold, RecoveryThreshold: 2)]));
             Client = new FailoverAwareMarketDataClient(
-                new Dictionary<string, IMarketDataClient> { ["primary"] = Primary, ["backup"] = Backup },
+                clients,
                 Service,
                 RuleId,
                 "primary");
@@ -228,18 +331,20 @@ public sealed class FailoverStandbyPrimaryTests
         public StreamingFailoverService Service { get; }
         public SupervisedClient Primary { get; } = new("primary");
         public SupervisedClient Backup { get; } = new("backup");
+        public SupervisedClient SecondBackup { get; } = new("backup-2");
         public FailoverAwareMarketDataClient Client { get; }
 
         public async ValueTask DisposeAsync()
         {
             await Client.DisposeAsync();
+            await SecondBackup.DisposeAsync();
             Service.Dispose();
             _monitor.Dispose();
         }
     }
 
     /// <summary>A client on the real supervisor whose retry delays end only when the test allows it.</summary>
-    private sealed class SupervisedClient : IMarketDataClient, ISubscriptionReadiness, IReconnectionGapSource
+    private sealed class SupervisedClient : IMarketDataClient, ISubscriptionReadiness, IReconnectionGapSource, IFailedConnectRetry
     {
         private readonly string _id;
         private readonly SemaphoreSlim _attempts = new(0);
@@ -258,7 +363,10 @@ public sealed class FailoverStandbyPrimaryTests
             _supervisor.StateChanged += _ => ConnectionDiagnosticsChanged?.Invoke(GetConnectionDiagnosticsSnapshot());
         }
 
+        private volatile TaskCompletionSource? _connectAnswer;
+
         public volatile bool Reachable = true;
+        public Exception? Refusal { get; set; }
         public int DisconnectCalls;
         public int ConnectCalls;
         public int Attempts => _supervisor.GetSnapshot().ReconnectAttempts;
@@ -273,8 +381,27 @@ public sealed class FailoverStandbyPrimaryTests
 
         public void AllowAttempts(int count) => _attempts.Release(count);
 
-        private Task Transact(CancellationToken ct)
-            => Reachable ? Task.CompletedTask : throw new WebSocketException("provider unreachable");
+        /// <summary>Makes every connection attempt wait until the returned source is completed.</summary>
+        public TaskCompletionSource HoldConnects()
+            => _connectAnswer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public bool TryReconnectAfterFailedConnect()
+        {
+            if (!_supervisor.AllowReconnectAfterFailedConnect())
+                return false;
+            _ = _supervisor.ReconnectAsync(Transact);
+            return true;
+        }
+
+        private async Task Transact(CancellationToken ct)
+        {
+            if (_connectAnswer is { } answer)
+                await answer.Task.WaitAsync(ct);
+            if (Refusal is { } refusal)
+                throw refusal;
+            if (!Reachable)
+                throw new WebSocketException("provider unreachable");
+        }
 
         public void RaiseGap() => ReconnectionGapDetected?.Invoke(
             new ReconnectionGap(_id, DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow, ReconnectAttempts: 1));

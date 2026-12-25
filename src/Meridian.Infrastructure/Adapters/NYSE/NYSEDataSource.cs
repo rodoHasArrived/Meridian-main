@@ -576,7 +576,9 @@ public sealed class NYSEDataSource : DataSourceBase, IRealtimeDataSource, IHisto
 
         if (success)
         {
-            Status = DataSourceStatus.Connected;
+            // Lost again already: the handler of that loss owns the status now.
+            if (_wsManager.IsConnected)
+                Status = DataSourceStatus.Connected;
             MigrationDiagnostics.IncReconnectSuccess(Id);
             return;
         }

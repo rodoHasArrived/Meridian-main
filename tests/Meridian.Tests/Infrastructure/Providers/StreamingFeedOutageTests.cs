@@ -53,6 +53,73 @@ public sealed class StreamingFeedOutageTests
     }
 
     [Fact]
+    public async Task ConnectionClosedWhileItsReconnectIsStillHandled_IsReconnectedAgain()
+    {
+        await using var server = await FeedServer.StartAsync();
+        await using var client = new SilentAlpacaClient(server.WebSocketUri, FastReconnect);
+        await client.ConnectAsync().WaitAsync(TestTimeout);
+        var handled = 0;
+        client.ReconnectionGapDetected += _ =>
+        {
+            // The server drops the first reconnected socket before its handlers are done.
+            if (Interlocked.Increment(ref handled) == 1)
+            {
+                server.DropConnections();
+                SpinWait.SpinUntil(() => client.GetConnectionDiagnosticsSnapshot().LifecycleState
+                    is not ProviderConnectionLifecycleState.Connected, TestTimeout).Should().BeTrue();
+                Thread.Sleep(100);
+            }
+        };
+
+        server.DropConnections();
+
+        await WaitUntilAsync(() => server.Connections == 3 && client.GetConnectionDiagnosticsSnapshot().IsConnected);
+    }
+
+    [Fact]
+    public async Task FailedFirstConnection_CanBeRetriedInTheBackground()
+    {
+        await using var server = await FeedServer.StartAsync();
+        server.AcceptToken = "nobody-yet";
+        await using var client = new SilentAlpacaClient(server.WebSocketUri, FastReconnect);
+        await FluentActions.Awaiting(() => client.ConnectAsync().WaitAsync(TestTimeout)).Should().ThrowAsync<WebSocketException>();
+
+        ((IFailedConnectRetry)client).TryReconnectAfterFailedConnect().Should().BeTrue();
+        await WaitUntilAsync(() => client.GetConnectionDiagnosticsSnapshot().ReconnectAttempts >= 2);
+        server.AcceptToken = null;
+
+        await WaitUntilAsync(() => client.GetConnectionDiagnosticsSnapshot().IsConnected);
+        ((IFailedConnectRetry)client).TryReconnectAfterFailedConnect().Should().BeFalse("it is connected");
+    }
+
+    [Fact]
+    public async Task SocketClosedJustBeforeTheConnectionCounts_IsReportedAsLost()
+    {
+        await using var manager = new WebSocketConnectionManager("test", FastReconnect);
+        var lost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        manager.ConnectionLost += () =>
+        {
+            lost.TrySetResult();
+            return Task.CompletedTask;
+        };
+        var supervisor = (ProviderConnectionSupervisor)ReadField(manager, "_supervisor");
+
+        // The transaction has made its last check of the socket when the close arrives; the receive
+        // loop's report then comes too early to count.
+        await supervisor.ConnectAsync(_ =>
+        {
+            var socket = new ClientWebSocket();
+            socket.Abort();
+            WriteField(manager, "_webSocket", socket);
+            supervisor.MarkConnectionLost().Should().BeFalse();
+            return Task.CompletedTask;
+        });
+
+        await lost.Task.WaitAsync(TestTimeout);
+        supervisor.LifecycleState.Should().Be(ProviderConnectionLifecycleState.Degraded);
+    }
+
+    [Fact]
     public async Task Nyse_RevokedToken_IsReplacedOnce_AndTheConnectionSucceeds()
     {
         await using var server = await FeedServer.StartAsync();
@@ -216,12 +283,19 @@ public sealed class StreamingFeedOutageTests
             await Task.Delay(10, timeout.Token);
     }
 
-    /// <summary>The real client with short heartbeats, on a server that never answers.</summary>
-    private sealed class SilentAlpacaClient(Uri uri) : AlpacaMarketDataClient(
+    private static WebSocketConnectionConfig FastReconnect => WebSocketConnectionConfig.Default with
+    {
+        MaxRetries = 1,
+        RetryBaseDelay = TimeSpan.FromMilliseconds(10),
+        MaxRetryDelay = TimeSpan.FromMilliseconds(20)
+    };
+
+    /// <summary>The real client, by default with short heartbeats, on a server that never answers.</summary>
+    private sealed class SilentAlpacaClient(Uri uri, WebSocketConnectionConfig? config = null) : AlpacaMarketDataClient(
         new TradeDataCollector(new TestMarketEventPublisher()),
         new QuoteCollector(new TestMarketEventPublisher()),
         new AlpacaOptions("synthetic-key", "synthetic-secret"),
-        WebSocketConnectionConfig.Default with
+        config ?? WebSocketConnectionConfig.Default with
         {
             MaxReconnectAttempts = 0,
             HeartbeatInterval = TimeSpan.FromMilliseconds(50),
@@ -265,6 +339,10 @@ public sealed class StreamingFeedOutageTests
         private int _tokensIssued;
         private int _connections;
         private int _pings;
+        private volatile WebSocket? _socket;
+
+        /// <summary>Closes the current connection from the server's side.</summary>
+        public void DropConnections() => _socket!.Abort();
 
         public string? AcceptToken { get; set; }
         public string? TokenResponse { get; set; }
@@ -303,8 +381,9 @@ public sealed class StreamingFeedOutageTests
                 return;
             }
 
-            Interlocked.Increment(ref _connections);
             using var socket = await context.WebSockets.AcceptWebSocketAsync();
+            _socket = socket;
+            Interlocked.Increment(ref _connections);
             var buffer = new byte[4096];
             try
             {

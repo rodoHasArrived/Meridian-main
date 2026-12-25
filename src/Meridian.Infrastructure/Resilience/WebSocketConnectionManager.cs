@@ -911,13 +911,27 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
 
     private Task RaiseConnectionLostIfActiveAsync(Exception? error = null, long? expectedAttemptId = null)
     {
-        if (!_supervisor.MarkConnectionLost(error, expectedAttemptId))
-            return Task.CompletedTask;
+        if (_supervisor.MarkConnectionLost(error, expectedAttemptId) && ConnectionLost is { } handler)
+            QueueConnectionLostHandler(handler);
 
-        var handler = ConnectionLost;
-        if (handler == null)
-            return Task.CompletedTask;
+        return Task.CompletedTask;
+    }
 
+    /// <summary>
+    /// Starts the automatic reconnect for a first connection that failed, as if it had been up and was
+    /// lost. Returns false when it did not fail or when a retry cannot fix the failure.
+    /// </summary>
+    internal bool TryReconnectAfterFailedConnect()
+    {
+        if (ConnectionLost is not { } handler || !_supervisor.AllowReconnectAfterFailedConnect())
+            return false;
+
+        QueueConnectionLostHandler(handler);
+        return true;
+    }
+
+    private void QueueConnectionLostHandler(Func<Task> handler)
+    {
         // Do not execute reconnect cleanup on the receive or heartbeat task that
         // detected the loss. The supervisor tracks and gates the reconnect itself.
         _ = Task.Run(async () =>
@@ -938,8 +952,6 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
                 _log.Error(ex, "{Provider} connection-lost handler failed", _providerName);
             }
         });
-
-        return Task.CompletedTask;
     }
 
     private void OnSupervisorStateChanged(ProviderConnectionSupervisorSnapshot snapshot)
@@ -955,15 +967,21 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
                 _providerName,
                 snapshot.LifecycleState);
 
-            if (snapshot.LifecycleState == ProviderConnectionLifecycleState.Connected &&
-                _webSocket?.State == WebSocketState.Open)
+            if (snapshot.LifecycleState == ProviderConnectionLifecycleState.Connected && _webSocket is { } socket)
             {
-                StateChanged?.Invoke(WebSocketState.Open);
+                if (socket.State == WebSocketState.Open)
+                    StateChanged?.Invoke(WebSocketState.Open);
 
                 // A long outage is reported as Failed while it keeps retrying; a new explicit
                 // connection passes through Connecting, so both states here mean a reconnect.
                 if (previousState is ProviderConnectionLifecycleState.Reconnecting or ProviderConnectionLifecycleState.Failed)
                     PublishReconnectCompletion(snapshot);
+
+                // The server can close the socket after the last check of the connection attempt. The
+                // receive loop then reports it before the connection counts as established, so that
+                // report is dropped, and nothing repeats it.
+                if (socket.State != WebSocketState.Open)
+                    _ = RaiseConnectionLostIfActiveAsync();
             }
             else if (snapshot.LifecycleState == ProviderConnectionLifecycleState.Disconnected)
             {

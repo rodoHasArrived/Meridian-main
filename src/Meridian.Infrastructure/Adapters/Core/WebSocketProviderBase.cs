@@ -36,7 +36,8 @@ public abstract class WebSocketProviderBase :
     IMarketDataClient,
     IProviderConnectionDiagnosticsSource,
     IProviderRateLimitDiagnosticsSource,
-    IReconnectionGapSource
+    IReconnectionGapSource,
+    IFailedConnectRetry
 {
     private readonly WebSocketConnectionManager _connectionManager;
     private Uri? _wsUri;
@@ -276,6 +277,9 @@ public abstract class WebSocketProviderBase :
         await ResubscribeAsync(ct).ConfigureAwait(false);
         _connectionManager.StartReceiveLoop(HandleMessageAsync);
     }
+
+    bool IFailedConnectRetry.TryReconnectAfterFailedConnect()
+        => _connectionManager.TryReconnectAfterFailedConnect();
 
     private async Task OnConnectionLostAsync()
     {
