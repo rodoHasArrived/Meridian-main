@@ -57,7 +57,7 @@ Policy requirements:
 
 1. **Additive changes are preferred.** New optional/nullable members are allowed when old clients can ignore them safely.
 2. **Non-additive changes require migration notes.** Any DTO member removal, rename, type narrowing, enum member removal, route removal, or route parameter rename is treated as potential breaking continuity impact.
-3. **Migration notes must be explicit.** For each non-additive change, add a dated entry in **Migration Notes** documenting:
+3. **Migration notes must be explicit.** For each non-additive change, add a dated note in [Contract Migration Notes](contract-migration-notes/README.md) documenting:
    - impacted continuity DTOs/routes,
    - compatibility shim/deprecation window (or waiver reference),
    - downstream consumer action required (desktop, web, automation, or external integrations).
@@ -159,7 +159,9 @@ inspect tracked surfaces and blocking findings.
 
 ## Migration Notes
 
-Use this section for every potential contract-breaking change. Entries must be append-only.
+Record every potential contract-breaking change as a new file in
+[Contract Migration Notes](contract-migration-notes/README.md). Appending here made any two open pull
+requests with a note conflict. The entries below predate that directory; keep them unchanged.
 
 - 2026-04-21: Established initial compatibility matrix and CI policy gate for workstation contracts/services/ledger/endpoints. No runtime break introduced in this change.
 - 2026-04-25: Wired the contract compatibility gate into `.github/workflows/pr-checks.yml` so pull requests and releases both enforce the matrix. No runtime contract break introduced. *(Superseded: as of 2026-12-16 that workflow no longer exists and no workflow runs the gate.)*
@@ -226,7 +228,7 @@ When your PR touches any scoped surface above:
 
 - [ ] I confirmed whether the change is additive vs. breaking.
 - [ ] I updated this matrix when compatibility behavior/policy changed.
-- [ ] If breaking, I added a dated item under **Migration Notes** and concrete migration instructions in the PR body.
+- [ ] If breaking, I added a file under [Contract Migration Notes](contract-migration-notes/README.md) and concrete migration instructions in the PR body.
 - [ ] I validated required tests for contract changes.
 - [ ] I answered: “Is this behavior shared?” If yes, the behavior lives in shared contracts/read models/services, not duplicated in both web and WPF clients.
 - [ ] For shared DTO/endpoint changes, I included paired cross-surface tests or an explicit no-impact evidence note.
