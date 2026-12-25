@@ -24,7 +24,8 @@ WORKDIR /src
 COPY Meridian.sln Directory.Build.props Directory.Packages.props global.json ./
 COPY src/Meridian/Meridian.csproj src/Meridian/
 COPY src/Meridian.Application/Meridian.Application.csproj src/Meridian.Application/
-COPY src/Meridian.Contracts/Meridian.Contracts.csproj src/Meridian.Contracts/
+COPY src/Meridian.Contracts/Meridian.Contracts.csproj src/Meridian.Contracts/WorkflowContractSources.props src/Meridian.Contracts/
+COPY src/Meridian.Contracts.Workflows/Meridian.Contracts.Workflows.csproj src/Meridian.Contracts.Workflows/
 COPY src/Meridian.Core/Meridian.Core.csproj src/Meridian.Core/
 COPY src/Meridian.Domain/Meridian.Domain.csproj src/Meridian.Domain/
 COPY src/Meridian.Infrastructure/Meridian.Infrastructure.csproj src/Meridian.Infrastructure/

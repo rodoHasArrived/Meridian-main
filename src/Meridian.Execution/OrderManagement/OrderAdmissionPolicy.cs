@@ -25,6 +25,7 @@ internal sealed partial class OrderAdmissionPolicy
     private readonly IOrderMarketReferenceSource? _marketReferences;
     private readonly IOrderInstrumentCoverageSource? _instrumentCoverage;
     private readonly IOrderAccountPermissionSource? _accountPermissions;
+    private readonly IOrderConnectionAuthority? _orderConnections;
     private readonly TimeProvider _clock;
     private readonly ILiveStrategyOrderAuthorization? _liveStrategyAuthorization;
     private readonly bool _requireLiveStrategyAuthorization;
@@ -45,12 +46,14 @@ internal sealed partial class OrderAdmissionPolicy
         OrderAuthorityOptions? authorityOptions = null,
         ILiveStrategyOrderAuthorization? liveStrategyAuthorization = null,
         bool requireLiveStrategyAuthorization = false,
-        IOrderAccountPermissionSource? accountPermissions = null)
+        IOrderAccountPermissionSource? accountPermissions = null,
+        IOrderConnectionAuthority? orderConnections = null)
     {
         ArgumentNullException.ThrowIfNull(gateway);
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _gateway = gateway;
         _accountPermissions = accountPermissions;
+        _orderConnections = orderConnections;
         _configuration = configuration;
         _executionMode = gateway is IExecutionGatewayModeProvider modeProvider
             ? modeProvider.ExecutionMode
@@ -182,6 +185,9 @@ internal sealed partial class OrderAdmissionPolicy
                 new OrderAdmissionRefusal(placementGate.RejectReason, "execution placement gate"));
         }
 
+        if (EvaluateOrderConnection() is { } connectionRefusal)
+            return new OrderAdmissionDecision(riskRequest, usesFaceValue, null, null, connectionRefusal);
+
         // Order authority sits where the live readiness gate always ran; for legacy (unattributed)
         // orders it is exactly that gate, so the refusal order of the other gates is unchanged.
         var authority = await _authority.EvaluatePreflightAsync(prepared, ct, observationOnly).ConfigureAwait(false);
@@ -253,6 +259,14 @@ internal sealed partial class OrderAdmissionPolicy
                 ? rootAuthority.RunId : null
         };
     }
+
+    /// <summary>
+    /// Refuses exposure through a broker connection the operator has turned off. In-process paper
+    /// execution uses no broker connection. Cancellation paths never call this.
+    /// </summary>
+    internal OrderAdmissionRefusal? EvaluateOrderConnection() =>
+        _gateway is IBrokerageGateway broker && _orderConnections?.EvaluateNewOrder(broker) is { } refusal
+            ? new(refusal.Reason, "broker connection", refusal.ReasonCode) : null;
 
     /// <summary>
     /// Re-evaluates controls after reserving risk validation and before order registration. The

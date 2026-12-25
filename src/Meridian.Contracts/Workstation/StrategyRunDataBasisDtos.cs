@@ -41,12 +41,12 @@ public sealed record StrategyRunBasisIssue(string Key, string Label, string? Bas
 /// <summary>Values of <see cref="StrategyRunDiff.CompatibilityLevel"/>.</summary>
 public static class StrategyRunCompatibilityLevels
 {
-    /// <summary>Same strategy, engine, dates, instruments, starting capital and data, with full detail on both sides.</summary>
+    /// <summary>Same strategy, engine, dates, instruments, starting capital, data, currency, and cost and fill assumptions, with full detail on both sides.</summary>
     public const string Compatible = "Compatible";
     public const string CrossStrategy = "CrossStrategy";
     public const string CrossEngine = "CrossEngine";
 
-    /// <summary>The dates, instruments, starting capital or data are known to differ.</summary>
+    /// <summary>The dates, instruments, starting capital, data, currency, or cost and fill assumptions are known to differ.</summary>
     public const string DifferentBasis = "DifferentBasis";
     public const string EvidenceLimited = "EvidenceLimited";
 

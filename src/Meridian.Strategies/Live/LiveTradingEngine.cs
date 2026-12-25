@@ -24,7 +24,7 @@ namespace Meridian.Strategies.Live;
 /// delivery-or-accounted execution-report subscription into <c>OnOrderFill</c>, closing the
 /// trading loop without allowing one slow run to block every other run.
 /// </summary>
-public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivitySource, IAsyncDisposable
+public sealed partial class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivitySource, IStrategyIdleRunCloser, IAsyncDisposable
 {
     private const string ActorId = "live-trading-engine";
 
@@ -54,6 +54,8 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
     // the host placeholder. Registering the shared host instance a second time is safe:
     // AggregatePortfolioService deduplicates by instance.
     private readonly Meridian.Execution.Services.PortfolioRegistry? _portfolioRegistry;
+    private readonly IStrategyDecisionAgreementSource? _decisionAgreement;
+    private readonly StrategyRunBudgetRegistry? _runBudgets;
     private readonly Lock _pumpLock = new();
     private readonly object _disposeSync = new();
     private Task? _reportPumpTask;
@@ -81,7 +83,9 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
         DesignerPaperExecution? designerPaper = null,
         Meridian.Storage.Ledger.ILedgerJournalLogFactory? ledgerJournals = null,
         Func<PaperFillPricing?>? paperFillPricing = null,
-        IStrategyRunObservationStore? observations = null)
+        IStrategyRunObservationStore? observations = null,
+        IStrategyDecisionAgreementSource? decisionAgreement = null,
+        StrategyRunBudgetRegistry? runBudgets = null)
     {
         _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
         _feed = feed ?? throw new ArgumentNullException(nameof(feed));
@@ -104,6 +108,8 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
         _artifacts = artifacts;
         _liveAuthorizations = liveAuthorizations;
         _paperFillPricing = paperFillPricing;
+        _decisionAgreement = decisionAgreement;
+        _runBudgets = runBudgets;
     }
 
     /// <summary>Run ids owned by this engine, including restored paused runs.</summary>
@@ -321,7 +327,10 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
                 _orderGateway.BrokerName);
             var context = new LiveStrategyExecutionContext(_orderGateway, _feedAdapter, runPortfolioState, universe,
                 BacktestDefaults.DefaultBrokerageAccountId, accountingFinancialAccountId,
-                accountingStrategyRunId: accountingFinancialAccountId is null ? null : run.RunId, runBook);
+                accountingStrategyRunId: accountingFinancialAccountId is null ? null : run.RunId, runBook)
+            {
+                DecisionAgreement = _decisionAgreement
+            };
             if (!firstActivation && paperOrders is null &&
                 await FindUnrecoverableHoldingsAsync(run, context, ct).ConfigureAwait(false) is { } holdingsBlock)
                 return await DeferAsync(run, holdingsBlock, ct).ConfigureAwait(false);
@@ -334,6 +343,10 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
             // that was active before without a record, leaves it unrecorded.
             if (run.RunType == RunType.Paper)
                 run = run.WithPaperFillPricing(_paperFillPricing?.Invoke());
+
+            if (run.Budget is not null && _runBudgets is null)
+                return await DeferAsync(run, "This host cannot enforce the run's budget.", ct).ConfigureAwait(false);
+            var budget = run.Budget is { } approved ? new StrategyRunBudgetTracker(approved) : null;
 
             var session = new LiveStrategyRunSession(
                 run,
@@ -348,7 +361,8 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
                 fillReportQueueCapacity: fillQueueCapacity,
                 paperOrders: paperOrders,
                 ledgerJournals: _ledgerJournals,
-                mayHaveBeenActive: activationHistory != StrategyRunActivationHistory.NeverActive);
+                mayHaveBeenActive: activationHistory != StrategyRunActivationHistory.NeverActive,
+                budget: budget);
 
             session.SetObservationStore(_observations);
 
@@ -373,6 +387,13 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
                     return RunLaunchResult.Deferred("The live trading engine is shutting down.");
                 }
 
+                if (_endedIdleRuns.Contains(run.RunId))
+                {
+                    activeRun.CompleteReportAdmission();
+                    session.CompleteExecutionReportAdmission();
+                    return RunLaunchResult.Deferred("Run has already ended.");
+                }
+
                 if (!_activeRuns.TryAdd(run.RunId, activeRun))
                 {
                     activeRun.CompleteReportAdmission();
@@ -388,6 +409,9 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
                     session.CompleteExecutionReportAdmission();
                     return RunLaunchResult.Deferred("This strategy already has an active run.");
                 }
+
+                if (budget is not null)
+                    _runBudgets!.Track(run.RunId, budget);
             }
 
             try
@@ -1192,6 +1216,12 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
         // `failureReason ?? "..."`, which substitutes for null but not for a whitespace reason, and a
         // blank one would make the lifecycle transition below throw and cost the run its visible state.
         reason = string.IsNullOrWhiteSpace(reason) ? "No live strategy implementation available." : reason.Trim();
+        lock (_disposeSync)
+        {
+            // This attempt read the run before it was ended. Recording it would reopen the run.
+            if (_endedIdleRuns.Contains(run.RunId))
+                return RunLaunchResult.Deferred("Run has already ended.");
+        }
 
         _logger.LogWarning(
             "Run {RunId} (strategy {StrategyId}) was not activated: {Reason}",
@@ -1222,6 +1252,9 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
                 run.RunId,
                 reason);
         }
+
+        if (run.Budget is { } unused)
+            _runBudgets?.TrackIdle(run.RunId, unused);
 
         await RecordAuditAsync(run, "LiveRunActivationDeferred", "Deferred", reason, ct).ConfigureAwait(false);
         return RunLaunchResult.Deferred(reason);
