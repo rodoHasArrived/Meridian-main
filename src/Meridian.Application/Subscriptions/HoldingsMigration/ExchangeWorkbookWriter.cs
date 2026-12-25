@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml;
+using Meridian.FinancialOperations.FileExchange;
 using Meridian.FinancialOperations.Reconciliation.Connectors;
 
 namespace Meridian.Application.Subscriptions.HoldingsMigration;

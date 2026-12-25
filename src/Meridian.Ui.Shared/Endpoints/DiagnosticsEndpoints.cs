@@ -266,7 +266,7 @@ public static class DiagnosticsEndpoints
             var lifecycle = services.GetService<IRuntimeLifecycleControlPlane>();
             var providerRegistry = services.GetService<ProviderRegistry>();
             var stats = errorTracker?.GetStatistics();
-            var pipelineStats = eventPipeline?.GetStatistics();
+            var pipelineStats = LivePipelineRegistry.Process.Current?.Statistics() ?? eventPipeline?.GetStatistics();
             var jsonlStats = jsonlSink?.GetStatistics();
             var metricsSnapshot = (eventPipeline?.EventMetrics ?? eventMetrics)?.GetSnapshot();
             var providerConnectionDiagnostics = ProviderConnectionDiagnosticsProjection.BuildUniqueSummaries(providerRegistry);

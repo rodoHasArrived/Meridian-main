@@ -15,7 +15,7 @@ namespace Meridian.Tests.Ui;
 /// stores: preview is read-only, acceptance is bound to the preview, repeats are idempotent,
 /// revisions are reported rather than applied, and nothing is posted.
 /// </summary>
-public sealed class JournalFileImportServiceTests
+public sealed partial class JournalFileImportServiceTests
 {
     private const string Fund = "interop-fund";
     private const string Actor = "importer";
@@ -24,7 +24,13 @@ public sealed class JournalFileImportServiceTests
 
     private sealed record Fixture(JournalFileImportService Service, InMemoryManualJournalEntryDraftStore Drafts);
 
-    private static async Task<Fixture> CreateAsync()
+    private static async Task<Fixture> CreateAsync(JournalFileImportRegistry? registry = null)
+    {
+        var drafts = new InMemoryManualJournalEntryDraftStore();
+        return new(await CreateServiceAsync(drafts, registry), drafts);
+    }
+
+    private static async Task<JournalFileImportService> CreateServiceAsync(IManualJournalEntryDraftStore drafts, JournalFileImportRegistry? registry)
     {
         var audit = new InMemoryAccountingActionAuditStore();
         var configuration = new AccountingConfigurationService(new InMemoryAccountingConfigurationStore(), audit);
@@ -35,9 +41,8 @@ public sealed class JournalFileImportServiceTests
                  })
             await configuration.UpsertChartNodeAsync(new UpsertChartOfAccountsNodeRequest(Fund,
                 new ChartOfAccountsNodeDto(path.Replace(':', '-').ToLowerInvariant(), path, path, type), "maker"));
-        var drafts = new InMemoryManualJournalEntryDraftStore();
         var workbench = new ManualJournalEntryWorkbenchService(drafts, configuration, audit);
-        return new(new JournalFileImportService(workbench, drafts), drafts);
+        return new JournalFileImportService(workbench, drafts, registry: registry);
     }
 
     private static JournalFileImportProfileDto Profile(int revision = 1) => new(

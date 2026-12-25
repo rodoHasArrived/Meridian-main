@@ -290,7 +290,7 @@ public sealed partial class FilePlaidConnectionRepository : IPlaidConnectionRepo
 
         await using var lease = await AcquireTransferJournalLeaseAsync(ct).ConfigureAwait(false);
         var existing = await ReadTransfersForPaymentAsync(paymentId, ct).ConfigureAwait(false);
-        if (existing.Any(static record => BlocksFurtherTransfers(record.Status)))
+        if (BlocksFurtherTransfers(existing))
         {
             return false;
         }
@@ -306,14 +306,6 @@ public sealed partial class FilePlaidConnectionRepository : IPlaidConnectionRepo
         Directory.CreateDirectory(_directory);
         return ExclusiveFileLock.AcquireAsync(_transferPath + ".lock", LockTimeout, ct);
     }
-
-    /// <summary>
-    /// A payment that has reached Plaid (Authorized write-ahead, Created, or Uncertain) may not start
-    /// another transfer: a repeat could move money twice. Rejected and Blocked attempts never reached
-    /// <c>/transfer/create</c> and do not block a later attempt.
-    /// </summary>
-    public static bool BlocksFurtherTransfers(PlaidTransferStatusDto status)
-        => status is PlaidTransferStatusDto.Authorized or PlaidTransferStatusDto.Created or PlaidTransferStatusDto.Uncertain;
 
     private async Task AppendTransferAsync(PlaidTransferResult result, CancellationToken ct)
     {
