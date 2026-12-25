@@ -72,6 +72,28 @@ public sealed partial class OrderManagementSystem
         }
     }
 
+    /// <summary>
+    /// Flushes the waiting records of every submission before a cancel-all incident names any of them.
+    /// It covers all of them because a dispatch can be announced to the sweep before its order is in
+    /// the book. A failing or slow disk must not hold back the sweep, so this gives up after the same
+    /// second an incident write does. Each submission still flushes its own records and handles a failure.
+    /// </summary>
+    private async Task EnsureJournalDurableBeforeSweepAsync()
+    {
+        if (_journal is null)
+            return;
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+        var token = deadline.Token;
+        try
+        {
+            await Task.Run(() => _journal.EnsureAllDurableAsync(token), token).WaitAsync(token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _logger.LogError(ex, "Execution journal flush before cancel-all did not finish; the sweep continues");
+        }
+    }
+
     private readonly struct JournalAttempt(OrderManagementSystem oms, string orderId, Guid? attemptId) : IAsyncDisposable
     {
         public ValueTask DisposeAsync() => new(oms.CompleteJournalAttemptAsync(orderId, attemptId));

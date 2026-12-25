@@ -45,6 +45,7 @@ Until the dispatch flush, the first two records are only in memory and journal r
 - An operator ticket, a scoped paper intent and an approved release flush their intent when it is recorded, because a restart relies on finding it.
 - A risk-warning audit entry, a permission approval request, a broker recovery record and a rejected session order each wait for the order's earlier records to be flushed.
 - An amendment of an order that is still being dispatched flushes the order's records before it is refused or recorded.
+- A cancel-all sweep flushes the waiting records of every submission before its incident names an order from the book. It waits at most one second and continues if the flush fails.
 - A critical risk breach flushes the order's records before it opens the circuit breaker and sweeps the book. If that flush fails, the breaker opens anyway.
 - A risk rule that parks an order flushes the order's records before it writes the approval request. If that flush fails, nothing is parked and the submission fails.
 - A risk validator that does not implement `ISubmissionRetainingRiskValidator` cannot ask for that flush, so the OMS flushes before calling it.

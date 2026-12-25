@@ -217,6 +217,68 @@ public sealed partial class OrderJournalDurabilityTests
         atFirstAudit!.Where(entry => entry.OrderId == "order").Select(entry => entry.Kind).Should().Equal("Intent", "OpeningCheckpoint");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CancelAllIncident_NamesAnOrderStillBeingDispatchedOnlyAfterTheOrdersRecords(bool listed)
+    {
+        await ReplaceOmsAsync(CreateSweepingOms);
+        List<bool>? flushes = null;
+        KillSwitchSweepResult? sweep = null;
+        async Task SweepAsync()
+        {
+            flushes = WatchJournalFlushes(IncidentNamesTheOrder);
+            sweep = await _oms.CancelAllAsync();
+            IncidentNamesTheOrder().Should().BeTrue();
+        }
+
+        if (listed)
+        {
+            // The order is in the book here, and its dispatch record is not appended yet.
+            _coverage.OnLookupAfterCheckpoint = () =>
+            {
+                _coverage.OnLookupAfterCheckpoint = null;
+                SweepAsync().GetAwaiter().GetResult();
+            };
+        }
+        else
+        {
+            _risk.OnValidate = _ => WhileDispatchIsUnlistedAsync(SweepAsync);
+        }
+
+        await _oms.PlaceOrderAsync(Order("order"));
+
+        sweep!.StillWorking.Should().Contain(failure => failure.OrderId == "order");
+        flushes![0].Should().BeFalse("a crash would leave an incident about an order the journal has never heard of");
+        (await ReplayAsync()).Should().Contain(entry => entry.OrderId == "order" && entry.Kind == "Intent");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CancelAll_StillFinishesAndKeepsItsIncidentWhenTheJournalCannotBeWritten(bool stalls)
+    {
+        await ReplaceOmsAsync(CreateSweepingOms);
+        using var diskAnswers = new ManualResetEventSlim();
+        _risk.OnValidate = _ => WhileDispatchIsUnlistedAsync(async () =>
+        {
+            FailJournalFlushes(1);
+            if (stalls)
+                Wal(_journal).FlushFault = () => diskAnswers.Wait(TimeSpan.FromSeconds(30));
+            try
+            {
+                var sweep = await _oms.CancelAllAsync().WaitAsync(TimeSpan.FromSeconds(15));
+                sweep.EvidenceRetained.Should().BeTrue();
+                IncidentNamesTheOrder().Should().BeTrue();
+            }
+            finally { diskAnswers.Set(); }
+        });
+
+        (await _oms.PlaceOrderAsync(Order("order"))).Success.Should().BeTrue("the dispatch flush writes the waiting records again");
+
+        (await ReplayAsync()).Where(entry => entry.OrderId == "order").Select(entry => entry.Kind).Should().ContainInOrder(PreDispatchKinds);
+    }
+
     [Fact]
     public async Task OrderRefusedAfterItsDispatchRecord_HasTheRefusalOnDiskBeforeItsRecoveryRecordSettles()
     {
@@ -306,6 +368,25 @@ public sealed partial class OrderJournalDurabilityTests
         ExecutionOperatorControlService? controls = null) =>
         new(_gateway, NullLogger<OrderManagementSystem>.Instance, riskValidator: risk, operatorControls: controls,
             auditTrail: _audit, escalationQueue: queue, journal: _journal, instrumentCoverage: _coverage);
+
+    private OrderManagementSystem CreateSweepingOms() =>
+        new(_gateway, NullLogger<OrderManagementSystem>.Instance, riskValidator: _risk, auditTrail: _audit, journal: _journal,
+            instrumentCoverage: _coverage, options: new OrderManagementSystemOptions { CancelAllInFlightSettleTimeout = TimeSpan.FromMilliseconds(50) });
+
+    // A dispatch is announced to sweeps just before its order joins the book. Nothing can be hooked in
+    // between, so this announces it during risk validation, when the same records are waiting.
+    private async Task<RiskValidationResult> WhileDispatchIsUnlistedAsync(Func<Task> action)
+    {
+        var registry = (OrderDispatchRegistry)typeof(OrderManagementSystem)
+            .GetField("_dispatchRegistry", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(_oms)!;
+        using var dispatch = registry.CreateLease();
+        dispatch.Begin("order");
+        await action();
+        return RiskValidationResult.Approved();
+    }
+
+    private bool IncidentNamesTheOrder() =>
+        Directory.EnumerateFiles(Path.Combine(_root, "audit", "wal"), "*.wal").Any(path => Holds(path, "local:order"));
 
     private ExecutionOperatorControlService CreateControls() =>
         new(new ExecutionOperatorControlOptions(Path.GetDirectoryName(ControlsPath)!), NullLogger<ExecutionOperatorControlService>.Instance);

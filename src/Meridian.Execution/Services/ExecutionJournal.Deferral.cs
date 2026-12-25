@@ -32,6 +32,18 @@ public sealed partial class ExecutionJournal
     }
 
     /// <summary>
+    /// Puts every waiting entry on disk, whichever attempt it belongs to. <paramref name="ct"/> stops
+    /// the wait for the journal, not a flush that has begun: interrupting one would fault its segment.
+    /// </summary>
+    internal async Task EnsureAllDurableAsync(CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        { await FlushDeferredLockedAsync(CancellationToken.None).ConfigureAwait(false); }
+        finally { _gate.Release(); }
+    }
+
+    /// <summary>
     /// The orders in <paramref name="scope"/> that have any entry here, including entries that are
     /// still waiting for a flush and that <see cref="ReadAsync"/> leaves out. Use it to decide that the
     /// journal does not know an order: the OMS lists an order as soon as its first entries are appended.
