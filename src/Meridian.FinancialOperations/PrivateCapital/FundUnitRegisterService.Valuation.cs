@@ -126,7 +126,8 @@ public sealed partial class FundUnitRegisterService
             var atDate = date.ToArray();
             var classIds = atDate.Select(static item => item.ShareClassId).Distinct(StringComparer.Ordinal).OrderBy(static id => id, StringComparer.Ordinal).ToArray();
             var activities = atDate.Select(static item => item.Activity.ActivityId).ToArray();
-            var struck = atDate.Sum(static item => item.Activity.Dealing!.Strike.NetAssetsBefore ?? 0m);
+            var candidates = StruckNetAssets(classes, atDate.GroupBy(static item => item.ShareClassId, static item => item.Activity, StringComparer.Ordinal), date.Key);
+            var struck = candidates[0];
             FundLedgerValuationCheckRow Row(decimal? ledgerNav, FundLedgerValuationCheckStatus status, string? reason) =>
                 new(date.Key, classIds, activities, struck, ledgerNav, ledgerNav - struck, status, reason);
 
@@ -153,6 +154,8 @@ public sealed partial class FundUnitRegisterService
                     $"Account '{position.Foreign[0]}' is evidenced in another functional currency than {scope.Currency}."));
                 continue;
             }
+            // Every dealing on the date has to agree, so the one furthest from the ledger is reported.
+            struck = candidates.MaxBy(candidate => Math.Abs(position.NetAssets - candidate));
             var variance = position.NetAssets - struck;
             rows.Add(Math.Abs(variance) <= limit
                 ? Row(position.NetAssets, FundLedgerValuationCheckStatus.Agrees, null)
@@ -162,21 +165,58 @@ public sealed partial class FundUnitRegisterService
         return new(scope, limit, rows);
     }
 
-    /// <summary>What the ledger check adds to a statement's blockers; empty without a configured ledger.</summary>
+    /// <summary>
+    /// The book's net assets before any dealing valued on the date, as each dealing states them. The
+    /// first figure adds each class's first dealing. A class can deal again on a later day at the same
+    /// valuation; that valuation already holds what the earlier dealing moved, so it is taken back to
+    /// the same point and gives a further figure for the book instead of being added to it.
+    /// </summary>
+    private static IReadOnlyList<decimal> StruckNetAssets(IReadOnlyList<FundUnitRegisterState> classes,
+        IEnumerable<IGrouping<string, FundUnitActivity>> byClass, DateOnly date)
+    {
+        var groups = byClass.Select(static group => (ShareClassId: group.Key, Dealings: group.ToArray())).ToArray();
+        var first = groups.Sum(static group => group.Dealings[0].Dealing!.Strike.NetAssetsBefore ?? 0m);
+        var figures = new List<decimal> { first };
+        foreach (var (classId, dealings) in groups.Where(static group => group.Dealings.Length > 1))
+        {
+            var distributions = InEffectDistributions(classes.Single(state => state.ShareClassId == classId)).Where(item => item.EffectiveDate <= date).ToArray();
+            var opening = dealings[0].Dealing!.Strike.NetAssetsBefore ?? 0m;
+            var dealt = 0m;
+            for (var index = 1; index < dealings.Length; index++)
+            {
+                var earlier = dealings[index - 1].Dealing!.Strike;
+                dealt += (earlier.NetAssetsAfter ?? 0m) - (earlier.NetAssetsBefore ?? 0m);
+                var distributed = distributions.Where(item => Follows(item, dealings[0]) && !Follows(item, dealings[index]))
+                    .Sum(static item => item.Distribution!.Allocation.AllocatedTotal ?? 0m);
+                figures.Add(first - opening + (dealings[index].Dealing!.Strike.NetAssetsBefore ?? 0m) - dealt + distributed);
+            }
+        }
+        return figures;
+    }
+
+    /// <summary>
+    /// What the ledger check adds to a statement's blockers; empty without a configured ledger. Like the
+    /// register's own blockers, a dealing counts for every statement ending on or after its dealing date:
+    /// the units it priced are in each later opening balance.
+    /// </summary>
     private async Task<IReadOnlyList<string>> LedgerStatementBlockersAsync(PrivateCapitalScopeDto scope, string shareClassId, DateOnly periodEnd, CancellationToken ct)
     {
         if (journals is null)
             return [];
         var classId = PrivateCapitalAuthorityRules.Id(shareClassId, nameof(shareClassId));
         var check = await CheckLedgerValuationsAsync(scope, null, ct).ConfigureAwait(false);
-        return check.Rows.Where(row => row.Status == FundLedgerValuationCheckStatus.Differs && row.ValuationDate <= periodEnd && row.ShareClassIds.Contains(classId))
+        if (check.Agrees)
+            return [];
+        var dealt = InEffectDealings(await LoadAsync(scope, classId, null, ct).ConfigureAwait(false))
+            .Where(item => item.EffectiveDate <= periodEnd).Select(static item => item.ActivityId).ToHashSet();
+        return check.Rows.Where(row => row.Status == FundLedgerValuationCheckStatus.Differs && row.ActivityIds.Any(dealt.Contains))
             .Select(static row => $"The dealing valued on {row.ValuationDate:yyyy-MM-dd} no longer agrees with the ledger. {row.Reason} Correct the dealing or the journal first.")
             .ToArray();
     }
 
     private static IEnumerable<FundUnitActivity> InEffectDealings(FundUnitRegisterState state) =>
         state.View(DateOnly.MaxValue).Activities.Where(static item => item.Status == FundUnitActivityStatus.Approved && item.Dealing is not null
-            && item.Dealing.Strike.Status == FundDealingStrikeStatus.Struck).OrderBy(static item => item.Dealing!.Input.ValuationDate);
+            && item.Dealing.Strike.Status == FundDealingStrikeStatus.Struck).OrderBy(static item => item.Dealing!.Input.ValuationDate).ThenBy(static item => item.EffectiveDate);
 
     private static bool HoldsUnits(FundUnitActivity? dealing) => dealing?.Dealing!.Strike.UnitsAfter > 0m;
 

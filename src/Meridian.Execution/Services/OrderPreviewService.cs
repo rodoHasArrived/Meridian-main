@@ -35,7 +35,7 @@ public sealed class OrderPreviewService : IOrderPreviewService
         ExecutionOperatorControlService? controls = null, IPortfolioState? portfolio = null,
         IOrderSessionPolicy? sessions = null, TimeProvider? clock = null,
         IOrderInstrumentCoverageSource? coverage = null, ILiveOrderReadinessGate? liveReadiness = null,
-        IOrderAccountPermissionSource? accountPermissions = null)
+        IOrderAccountPermissionSource? accountPermissions = null, IOrderConnectionAuthority? orderConnections = null)
     {
         _gateway = gateway;
         _orders = orders;
@@ -47,7 +47,8 @@ public sealed class OrderPreviewService : IOrderPreviewService
         _coverage = coverage;
         _admission = new OrderAdmissionPolicy(gateway, logger, configuration, securityMaster, controls,
             liveReadinessGate: liveReadiness, portfolioState: portfolio, sessionPolicy: sessions,
-            marketReferences: prices, instrumentCoverage: coverage, clock: _clock, accountPermissions: accountPermissions);
+            marketReferences: prices, instrumentCoverage: coverage, clock: _clock, accountPermissions: accountPermissions,
+            orderConnections: orderConnections);
     }
 
     public async Task<OrderPreviewResult> PreviewAsync(OrderRequest request, CancellationToken ct = default)

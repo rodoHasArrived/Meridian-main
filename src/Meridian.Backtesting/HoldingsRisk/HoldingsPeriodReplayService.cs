@@ -144,7 +144,7 @@ public sealed class HoldingsPeriodReplayService(StrategyBuilderDiscoveryService 
         if (lines.Count > MaximumHoldings)
             return Nothing($"{lines.Count} holdings exceed the limit of {MaximumHoldings} for one replay.");
 
-        await HoldingPricing.PriceAsync([.. lines.Select(static line => line.Priced)], book, bars, now, request.OptionRatePercent, request.OptionDividendYieldPercent, ct).ConfigureAwait(false);
+        await HoldingPricing.PriceAsync([.. lines.Select(static line => line.Priced)], book, ScenarioInputs.FromSecurityMaster(bars), now, request.OptionRatePercent, request.OptionDividendYieldPercent, ct).ConfigureAwait(false);
         foreach (var line in lines.Where(static line => line.Excluded is not null))
             line.LeftOut = Tokens.LeftOutPricing;
 

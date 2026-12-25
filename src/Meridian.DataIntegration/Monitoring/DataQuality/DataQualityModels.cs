@@ -199,6 +199,9 @@ public sealed record ProviderDiscrepancy(
     /// </summary>
     public bool IsInformational { get; init; }
 
+    /// <summary>The symbol both providers reported.</summary>
+    public string Symbol { get; init; } = string.Empty;
+
     /// <summary>Thresholds and asset class in use when the discrepancy was detected.</summary>
     public CrossProviderToleranceResolution? PolicyResolution { get; init; }
 
