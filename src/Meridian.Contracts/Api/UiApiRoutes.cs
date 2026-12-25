@@ -653,6 +653,7 @@ public static class UiApiRoutes
     public const string ReferenceDataBondOpportunityStudyMonitor = "/api/reference-data/bonds/opportunities/studies/{studyId:guid}/monitor";
     public const string ReferenceDataBondOpportunityStudyMonitorReview = "/api/reference-data/bonds/opportunities/studies/{studyId:guid}/monitor/review";
     public const string ReferenceDataBondMarketObservations = "/api/reference-data/bonds/market-observations";
+    public const string ReferenceDataBondMarketObservationsCsv = "/api/reference-data/bonds/market-observations/csv";
     public const string ReferenceDataBondConnectionReadiness = "/api/reference-data/bonds/connection-readiness";
     public const string ReferenceDataBondComparisonPreview = "/api/reference-data/bonds/comparisons/preview";
     public const string ReferenceDataBondIdentifierDiscovery = "/api/reference-data/bonds/identifier-discovery";

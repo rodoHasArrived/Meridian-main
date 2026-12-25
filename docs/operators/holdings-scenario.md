@@ -22,6 +22,15 @@ Reopening runs it again on the holdings and prices you have then. To have today'
 [keep it](#keep-a-result-and-see-what-changed). From an
 order ticket in Trading, **See how this order would change a market fall** opens the draft here in a new tab.
 
+### On the desktop
+
+Open Portfolio → Aggregate portfolio and select the **What if the market moves** tab under the positions. It uses the same
+calculation, asks for the same inputs and shows the results kept in the browser, and the browser shows those kept
+here. To act on a kept one, select its row and then a button below the list. It covers the account selected in the
+operating context, or every position you can read when none is; the panel says which. Tables take the place of the bar
+chart and heatmap. Comparing sets of trades is in the browser only.
+The desktop does not keep the inputs when you leave the page.
+
 ## Read the result
 
 | Figure | Meaning |

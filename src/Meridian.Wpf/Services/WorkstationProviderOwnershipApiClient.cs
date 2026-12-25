@@ -13,6 +13,8 @@ public interface IWorkstationProviderOwnershipApiClient
 {
     Task<ApiResponse<ProviderConnectionDto[]>> GetConnectionsAsync(CancellationToken ct = default);
     Task<ApiResponse<ProviderConnectionDto>> CreateOwnedConnectionAsync(CreateOwnedProviderConnectionRequest request, CancellationToken ct = default);
+    /// <summary>Replaces the accounts the connection's login reaches. A list other than the expected one refuses it.</summary>
+    Task<ApiResponse<ProviderConnectionDto>> SetAccountsAsync(string connectionId, SetProviderConnectionAccountsRequest request, CancellationToken ct = default);
     Task<ApiResponse<ProviderRuntimeCredentialBinding>> BindRuntimeCredentialAsync(string connectionId, BindProviderRuntimeCredentialRequest request, CancellationToken ct = default);
     /// <summary>Whether the retained binding has reached running instances of the host.</summary>
     Task<ApiResponse<ProviderRuntimeCredentialApplicationStatus>> GetRuntimeCredentialStatusAsync(string connectionId, string providerId, CancellationToken ct = default);
@@ -44,6 +46,9 @@ public sealed class WorkstationProviderOwnershipApiClient : IWorkstationProvider
 
     public Task<ApiResponse<ProviderConnectionDto>> CreateOwnedConnectionAsync(CreateOwnedProviderConnectionRequest request, CancellationToken ct = default)
         => _apiClient.PostWithResponseAsync<ProviderConnectionDto>(UiApiRoutes.ProviderRoutingConnections, request, ct);
+
+    public Task<ApiResponse<ProviderConnectionDto>> SetAccountsAsync(string connectionId, SetProviderConnectionAccountsRequest request, CancellationToken ct = default)
+        => _apiClient.PutWithResponseAsync<ProviderConnectionDto>(Route(UiApiRoutes.ProviderRoutingConnectionAccounts, connectionId), request, ct);
 
     public Task<ApiResponse<ProviderRuntimeCredentialBinding>> BindRuntimeCredentialAsync(string connectionId, BindProviderRuntimeCredentialRequest request, CancellationToken ct = default)
         => _apiClient.PutWithResponseAsync<ProviderRuntimeCredentialBinding>(Route(UiApiRoutes.ProviderRoutingConnectionRuntimeCredentials, connectionId), request, ct);

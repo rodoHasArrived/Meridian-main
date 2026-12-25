@@ -64,6 +64,12 @@ public interface IFundAccountStore
         => Task.FromException<CustodianHoldingSnapshotDto?>(new NotSupportedException("Accepted custodian snapshots are unavailable."));
     Task<IReadOnlyList<BankStatementLineDto>> GetBankStatementLinesAsync(Guid accountId, DateOnly? fromDate, DateOnly? toDate, CancellationToken ct = default);
 
+    /// <summary>
+    /// Every line of every statement and feed delivery whose header carries <paramref name="statementDate"/>,
+    /// whatever dates the lines themselves have. All revisions are returned; the caller decides which one counts.
+    /// </summary>
+    Task<IReadOnlyList<BankStatementLineDto>> GetBankStatementLinesForStatementDateAsync(Guid accountId, DateOnly statementDate, CancellationToken ct = default);
+
     // Reconciliation
     Task InsertReconciliationRunAsync(AccountReconciliationRunDto run, IReadOnlyList<AccountReconciliationResultDto> results, CancellationToken ct = default);
     Task<IReadOnlyList<AccountReconciliationRunDto>> GetReconciliationRunsAsync(Guid accountId, CancellationToken ct = default);

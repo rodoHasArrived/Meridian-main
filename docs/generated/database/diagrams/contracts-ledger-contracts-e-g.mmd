@@ -1,0 +1,444 @@
+classDiagram
+    %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_AccountingSystem_ExternalGlBookPolicy["ExternalGlBookPolicy"] {
+        +string Actor
+        +bool ConfirmationRequired
+        +ExternalGlDestination Destination
+        +DateTimeOffset RecordedAtUtc
+    }
+    class Meridian_Contracts_AccountingSystem_ExternalGlDestination["ExternalGlDestination"] {
+        +string ConnectionId
+        +string Environment
+        +string ExternalLedgerId
+        +string ProviderId
+    }
+    class Meridian_Contracts_AccountingSystem_ExternalGlDocumentProgress["ExternalGlDocumentProgress"] {
+        +string IdempotencyKey
+        +DateTimeOffset? LastPostAttemptAtUtc
+        +IReadOnlyList~ExternalGlReceiptObservation~ Observations
+        +int PostAttempts
+        +ExternalGlPostingStatus Status
+    }
+    class Meridian_Contracts_AccountingSystem_ExternalGlErrorCode["ExternalGlErrorCode"] {
+    }
+    class Meridian_Contracts_AccountingSystem_ExternalGlLineReceipt["ExternalGlLineReceipt"] {
+        +decimal? Credit
+        +decimal? Debit
+        +ExternalGlErrorCode? ErrorCode
+        +string? ExternalAccountId
+        +IReadOnlyDictionary~string__string~? ExternalDimensions
+        +Guid MeridianLineId
+        +string? ProviderLineId
+        +ExternalGlLineStatus Status
+    }
+    class Meridian_Contracts_AccountingSystem_ExternalGlLineStatus["ExternalGlLineStatus"] {
+    }
+    class Meridian_Contracts_AccountingSystem_ExternalGlMappingVersion["ExternalGlMappingVersion"] {
+        +string CertifiedBy
+        +IReadOnlyList~string~ Evidence
+        +ExternalGlMappingProfileDto Profile
+        +string Version
+    }
+    class Meridian_Contracts_AccountingSystem_ExternalGlPackageListItem["ExternalGlPackageListItem"] {
+        +bool Approved
+        +bool Certified
+        +string PackageId
+        +DateTimeOffset PreparedAtUtc
+        +ExternalGlPostingPurpose Purpose
+        +ExternalGlPostingStatus Status
+    }
+    class Meridian_Contracts_AccountingSystem_ExternalGlPostingDecision["ExternalGlPostingDecision"] {
+        +string Actor
+        +string Notes
+        +string PayloadHash
+        +DateTimeOffset RecordedAtUtc
+    }
+    class Meridian_Contracts_AccountingSystem_ExternalGlPostingDocument["ExternalGlPostingDocument"] {
+        +string Currency
+        +DateOnly EffectiveDate
+        +string IdempotencyKey
+        +long JournalSequence
+        +IReadOnlyList~ExternalGlPostingLine~ Lines
+        +Guid MeridianJournalId
+        +Guid? ReversesJournalId
+        +string? SupersedesIdempotencyKey
+    }
+    class Meridian_Contracts_AccountingSystem_ExternalGlPostingLine["ExternalGlPostingLine"] {
+        +decimal Credit
+        +decimal Debit
+        +string ExternalAccountId
+        +IReadOnlyDictionary~string__string~ ExternalDimensions
+        +string MeridianAccount
+        +LedgerDimensionSetDto MeridianDimensions
+        +Guid MeridianLineId
+    }
+    class Meridian_Contracts_AccountingSystem_ExternalGlPostingPackage["ExternalGlPostingPackage"] {
+        +ExternalGlPostingDecision? Approval
+        +ExternalGlPostingDecision? Certification
+        +string PackageId
+        +ExternalGlPostingPayload Payload
+        +string PayloadHash
+        +DateTimeOffset PreparedAtUtc
+        +string PreparedBy
+        +IReadOnlyList~ExternalGlDocumentProgress~ Progress
+        +ExternalGlPostingStatus Status
+    }
+    class Meridian_Contracts_AccountingSystem_ExternalGlPostingPayload["ExternalGlPostingPayload"] {
+        +ExternalGlDestination Destination
+        +IReadOnlyList~ExternalGlPostingDocument~ Documents
+        +ExternalGlMappingVersion Mapping
+        +string? PredecessorPackageId
+        +ExternalGlPostingPurpose Purpose
+        +string Rationale
+        +ExternalGlPostingScope Scope
+        +ExternalGlSourceCheckpoint Source
+    }
+    class Meridian_Contracts_AccountingSystem_ExternalGlPostingPurpose["ExternalGlPostingPurpose"] {
+    }
+    class Meridian_Contracts_AccountingSystem_ExternalGlPostingScope["ExternalGlPostingScope"] {
+        +string CompanyId
+        +string FundProfileId
+        +Guid LedgerBookId
+        +Guid PeriodId
+        +string TenantId
+    }
+    class Meridian_Contracts_AccountingSystem_ExternalGlPostingStatus["ExternalGlPostingStatus"] {
+    }
+    class Meridian_Contracts_AccountingSystem_ExternalGlProviderReceipt["ExternalGlProviderReceipt"] {
+        +ExternalGlErrorCode? ErrorCode
+        +ExternalGlReceiptKind Kind
+        +IReadOnlyList~ExternalGlLineReceipt~ Lines
+        +string? ProviderBatchId
+        +string? ProviderDocumentId
+        +string? ProviderErrorCode
+        +DateTimeOffset? ProviderRecordedAtUtc
+        +string? ProviderTraceId
+        +bool SafeToReplay
+    }
+    class Meridian_Contracts_AccountingSystem_ExternalGlReceiptKind["ExternalGlReceiptKind"] {
+    }
+    class Meridian_Contracts_AccountingSystem_ExternalGlReceiptObservation["ExternalGlReceiptObservation"] {
+        +bool IsLookup
+        +DateTimeOffset ObservedAtUtc
+        +ExternalGlProviderReceipt Receipt
+    }
+    class Meridian_Contracts_AccountingSystem_ExternalGlSourceCheckpoint["ExternalGlSourceCheckpoint"] {
+        +string ContentHash
+        +long LastJournalSequence
+        +DateOnly PeriodEnd
+        +DateOnly PeriodStart
+    }
+    class Meridian_Contracts_Ledger_ExecuteAccountingRuleTestCasesRequestDto["ExecuteAccountingRuleTestCasesRequestDto"] {
+        +string Actor
+        +string? CompanyId
+        +string? CorrelationId
+        +string FundProfileId
+        +Guid? LedgerBookId
+        +string? TenantId
+        +IReadOnlyList~AccountingRuleTestCaseDto~ TestCases
+    }
+    class Meridian_Contracts_Ledger_ExternalGlExportCertificationDto["ExternalGlExportCertificationDto"] {
+        +string Actor
+        +string CertificationId
+        +IReadOnlyList~string~ EvidenceLinks
+        +DateTimeOffset RecordedAtUtc
+        +AccountingCertificationStateDto State
+        +string Summary
+    }
+    class Meridian_Contracts_Ledger_ExternalGlExportLineDto["ExternalGlExportLineDto"] {
+        +string AccountName
+        +decimal Credit
+        +string Currency
+        +decimal Debit
+        +IReadOnlyList~string~ EvidenceLinks
+        +string ExportLineId
+        +string ExternalAccountId
+        +LedgerDimensionSetDto? ExternalDimensions
+        +string MeridianAccountCode
+        +LedgerDimensionSetDto? MeridianDimensions
+        +decimal NetAmount
+        +string ReconciliationRowId
+    }
+    class Meridian_Contracts_Ledger_ExternalGlExportPackageDto["ExternalGlExportPackageDto"] {
+        +ExternalGlExportCertificationDto? Certification
+        +string? CompanyId
+        +DateTimeOffset CreatedAtUtc
+        +string CreatedBy
+        +IReadOnlyList~string~ EvidenceLinks
+        +string ExportPackageId
+        +string FundProfileId
+        +IReadOnlyList~ExternalGlExportLineDto~ GeneratedLines
+        +IReadOnlyList~Guid~ JournalEntryIds
+        +Guid? LedgerBookId
+        +string? MappingContentHash
+        +string? MappingProfileId
+    }
+    class Meridian_Contracts_Ledger_ExternalGlExportPackageManifestDto["ExternalGlExportPackageManifestDto"] {
+        +AccountingCertificationStateDto CertificationState
+        +string? CompanyId
+        +string ContentHash
+        +string ContentType
+        +IReadOnlyList~string~ EvidenceLinks
+        +string ExportPackageId
+        +bool ExternalPostingAllowed
+        +string FileName
+        +string FundProfileId
+        +DateTimeOffset GeneratedAtUtc
+        +IReadOnlyList~ExternalGlExportLineDto~ GeneratedLines
+        +Guid? LedgerBookId
+    }
+    class Meridian_Contracts_Ledger_ExternalGlExportReconciliationSafeguardStateDto["ExternalGlExportReconciliationSafeguardStateDto"] {
+    }
+    class Meridian_Contracts_Ledger_ExternalGlMappingProfileDto["ExternalGlMappingProfileDto"] {
+        +IReadOnlyDictionary~string__string~ AccountMappings
+        +AccountingCertificationStateDto CertificationState
+        +ExternalGlDestination? CertifiedPostingDestination
+        +IReadOnlyList~DimensionMappingProfileDto~ DimensionMappings
+        +string DisplayName
+        +string ProfileId
+        +string ProviderId
+        +DateTimeOffset UpdatedAtUtc
+    }
+    class Meridian_Contracts_Ledger_FactorPaydownPreparationDto["FactorPaydownPreparationDto"] {
+        +IReadOnlyDictionary~string__string~ Components
+        +OpenLotFactorPaydownInstructionDto Instruction
+        +AssetLotMutationInstructionDto LotMutation
+        +string PreparationFingerprint
+        +ProjectAssetAccountingEventRequestDto ProjectRequest
+    }
+    class Meridian_Contracts_Ledger_FinalizeFiscalYearCloseRequestDto["FinalizeFiscalYearCloseRequestDto"] {
+        +Guid CommandId
+        +string ExpectedPlanHashSha256
+        +string Reason
+        +Guid? SupersedesReceiptId
+    }
+    class Meridian_Contracts_Ledger_FinancialStatementPackageDto["FinancialStatementPackageDto"] {
+        +ReportCertificationDto? Certification
+        +AccountingCertificationStateDto CertificationState
+        +LedgerDimensionSetDto Dimensions
+        +IReadOnlyList~string~ EvidenceLinks
+        +string FundProfileId
+        +Guid? LedgerBookId
+        +IReadOnlyList~ReportLineProvenanceDto~ LineProvenance
+        +string PackageId
+        +string PeriodId
+        +RestatementWorkflowDto? Restatement
+        +IReadOnlyList~string~ StatementIds
+    }
+    class Meridian_Contracts_Ledger_FiscalYearCloseBalanceDto["FiscalYearCloseBalanceDto"] {
+        +string AccountName
+        +string AccountType
+        +decimal Balance
+        +decimal CreditTotal
+        +decimal DebitTotal
+        +LedgerDimensionSetDto? Dimensions
+        +string? FinancialAccountId
+        +Guid? SecurityId
+        +string? Symbol
+    }
+    class Meridian_Contracts_Ledger_FiscalYearCloseBlockerCodes["FiscalYearCloseBlockerCodes"] {
+    }
+    class Meridian_Contracts_Ledger_FiscalYearCloseBlockerDto["FiscalYearCloseBlockerDto"] {
+        +string Code
+        +string Message
+        +Guid? PeriodId
+    }
+    class Meridian_Contracts_Ledger_FiscalYearCloseBookEvidenceDto["FiscalYearCloseBookEvidenceDto"] {
+        +AccountingBasisKindDto AccountingBasis
+        +string AccountingPolicyId
+        +string AccountingPolicyVersion
+        +DateTimeOffset BookUpdatedAt
+        +string FunctionalCurrency
+        +Guid OwningEntityId
+    }
+    class Meridian_Contracts_Ledger_FiscalYearClosePeriodEvidenceDto["FiscalYearClosePeriodEvidenceDto"] {
+        +DateOnly EndDate
+        +string Label
+        +Guid PeriodId
+        +int PeriodNo
+        +long PeriodVersion
+        +string? SnapshotHashSha256
+        +long? SnapshotVersion
+        +DateOnly StartDate
+        +string Status
+    }
+    class Meridian_Contracts_Ledger_FiscalYearClosePlanDto["FiscalYearClosePlanDto"] {
+        +IReadOnlyList~FiscalYearCloseBlockerDto~ Blockers
+        +FiscalYearCloseBookEvidenceDto? Book
+        +bool CanFinalizeFiscalYearClose
+        +int FiscalYear
+        +DateOnly? FiscalYearEnd
+        +DateOnly? FiscalYearStart
+        +bool IsReady
+        +Guid LedgerBookId
+        +IReadOnlyList~FiscalYearCloseBalanceDto~ NextYearOpeningBalances
+        +decimal OpeningEquity
+        +IReadOnlyList~FiscalYearClosePeriodEvidenceDto~ Periods
+        +string? PlanHashSha256
+    }
+    class Meridian_Contracts_Ledger_FiscalYearCloseReceiptDto["FiscalYearCloseReceiptDto"] {
+        +AccountingBasisKindDto AccountingBasis
+        +string AccountingPolicyId
+        +string AccountingPolicyVersion
+        +string AuthorizedBy
+        +IReadOnlyList~Guid~ ClosingJournalEntryIds
+        +string ControllerRole
+        +string FunctionalCurrency
+        +FiscalYearClosePlanDto Plan
+        +string Reason
+        +Guid ReceiptId
+        +DateTimeOffset RecordedAt
+        +Guid? SupersedesReceiptId
+    }
+    class Meridian_Contracts_Ledger_FixedAssetPositionDto["FixedAssetPositionDto"] {
+        +Guid AssetId
+        +decimal AwaitingPosting
+        +decimal ChargedAfterRetirement
+        +decimal Cost
+        +string Currency
+        +decimal DecliningBalanceFactor
+        +DateOnly? DepreciatedThrough
+        +string DisplayName
+        +string EvidenceUri
+        +DateOnly InServiceDate
+        +string? Issue
+        +string Method
+    }
+    class Meridian_Contracts_Ledger_FixedAssetRevisionDto["FixedAssetRevisionDto"] {
+        +DateOnly? DepreciatedThrough
+        +string EvidenceUri
+        +DateTimeOffset RegisteredAtUtc
+        +string RegisteredBy
+        +DateOnly? RetiredOn
+    }
+    class Meridian_Contracts_Ledger_FixedAssetWorkbenchDto["FixedAssetWorkbenchDto"] {
+        +IReadOnlyList~FixedAssetPositionDto~ Assets
+        +bool CanManage
+        +bool CanSetUpScheduling
+        +string Currency
+        +string FundProfileId
+        +Guid LedgerBookId
+        +IReadOnlyList~DepreciationRunDto~ Runs
+        +IReadOnlyList~DepreciationScheduleDto~ Schedules
+        +string? SchedulingIssue
+    }
+    class Meridian_Contracts_Ledger_FundFeePreviewDto["FundFeePreviewDto"] {
+        +string Currency
+        +string Fingerprint
+        +IReadOnlyList~FundFeePreviewRunDto~ Runs
+        +IReadOnlyList~string~ Warnings
+    }
+    class Meridian_Contracts_Ledger_FundFeePreviewRunDto["FundFeePreviewRunDto"] {
+        +decimal? Amount
+        +string? Basis
+        +string? Blocker
+        +string Certainty
+        +DateOnly EffectiveDate
+        +bool PeriodMissing
+        +bool Reduces
+        +DateOnly? WindowStart
+    }
+    class Meridian_Contracts_Ledger_FundFeeRunDto["FundFeeRunDto"] {
+        +decimal? Amount
+        +string? Basis
+        +DateOnly EffectiveDate
+        +string? ExpenseId
+        +Guid? JournalEntryId
+        +string? JournalStatus
+        +string Kind
+        +string? LockOwner
+        +string OccurrenceId
+        +string? PeriodId
+        +string? Reason
+        +bool Reduces
+    }
+    class Meridian_Contracts_Ledger_FundFeeScheduleDto["FundFeeScheduleDto"] {
+        +DateOnly? AccrueFrom
+        +string Cadence
+        +DateTimeOffset CreatedAtUtc
+        +string CreatedBy
+        +DateTimeOffset? EndedAtUtc
+        +string? EndedBy
+        +string? EndReason
+        +string EntityId
+        +DateOnly FirstRunOn
+        +string Kind
+        +DateOnly? LastRunOn
+        +bool MonthEnd
+    }
+    class Meridian_Contracts_Ledger_FundFeeTermsDto["FundFeeTermsDto"] {
+        +decimal? AnnualAmount
+        +bool Crystallize
+        +string? ExpenseId
+        +decimal? HighWaterMark
+        +DateOnly? HighWaterMarkDate
+        +decimal? HurdleAmount
+        +DateOnly? OpeningBalanceDate
+        +decimal? RatePercent
+        +decimal? YearBasisDays
+    }
+    class Meridian_Contracts_Ledger_FundFeeWorkbenchDto["FundFeeWorkbenchDto"] {
+        +bool CanManage
+        +bool CanSetUpScheduling
+        +string Currency
+        +string FundProfileId
+        +Guid LedgerBookId
+        +IReadOnlyList~FundFeeRunDto~ Runs
+        +IReadOnlyList~FundFeeScheduleDto~ Schedules
+        +string? SchedulingIssue
+    }
+    class Meridian_Contracts_Ledger_GeneratePrivateCapitalNoticeRequest["GeneratePrivateCapitalNoticeRequest"] {
+        +string? CommitmentId
+        +Guid OperationId
+    }
+    class Meridian_Contracts_Ledger_GeneratedPostingLineDto["GeneratedPostingLineDto"] {
+        +string AccountPath
+        +decimal Amount
+        +string AmountFormulaId
+        +string Currency
+        +string? Description
+        +LedgerDimensionSetDto? Dimensions
+        +string? EconomicComponentId
+        +string LineId
+        +AccountingTemplateLineSideDto Side
+    }
+    Meridian_Contracts_AccountingSystem_ExternalGlBookPolicy --> Meridian_Contracts_AccountingSystem_ExternalGlDestination
+    Meridian_Contracts_AccountingSystem_ExternalGlDocumentProgress --> Meridian_Contracts_AccountingSystem_ExternalGlPostingStatus
+    Meridian_Contracts_AccountingSystem_ExternalGlDocumentProgress --> Meridian_Contracts_AccountingSystem_ExternalGlReceiptObservation
+    Meridian_Contracts_AccountingSystem_ExternalGlLineReceipt --> Meridian_Contracts_AccountingSystem_ExternalGlErrorCode
+    Meridian_Contracts_AccountingSystem_ExternalGlLineReceipt --> Meridian_Contracts_AccountingSystem_ExternalGlLineStatus
+    Meridian_Contracts_AccountingSystem_ExternalGlMappingVersion --> Meridian_Contracts_Ledger_ExternalGlMappingProfileDto
+    Meridian_Contracts_AccountingSystem_ExternalGlPackageListItem --> Meridian_Contracts_AccountingSystem_ExternalGlPostingPurpose
+    Meridian_Contracts_AccountingSystem_ExternalGlPackageListItem --> Meridian_Contracts_AccountingSystem_ExternalGlPostingStatus
+    Meridian_Contracts_AccountingSystem_ExternalGlPostingDocument --> Meridian_Contracts_AccountingSystem_ExternalGlPostingLine
+    Meridian_Contracts_AccountingSystem_ExternalGlPostingPackage --> Meridian_Contracts_AccountingSystem_ExternalGlDocumentProgress
+    Meridian_Contracts_AccountingSystem_ExternalGlPostingPackage --> Meridian_Contracts_AccountingSystem_ExternalGlPostingDecision
+    Meridian_Contracts_AccountingSystem_ExternalGlPostingPackage --> Meridian_Contracts_AccountingSystem_ExternalGlPostingPayload
+    Meridian_Contracts_AccountingSystem_ExternalGlPostingPackage --> Meridian_Contracts_AccountingSystem_ExternalGlPostingStatus
+    Meridian_Contracts_AccountingSystem_ExternalGlPostingPayload --> Meridian_Contracts_AccountingSystem_ExternalGlDestination
+    Meridian_Contracts_AccountingSystem_ExternalGlPostingPayload --> Meridian_Contracts_AccountingSystem_ExternalGlMappingVersion
+    Meridian_Contracts_AccountingSystem_ExternalGlPostingPayload --> Meridian_Contracts_AccountingSystem_ExternalGlPostingDocument
+    Meridian_Contracts_AccountingSystem_ExternalGlPostingPayload --> Meridian_Contracts_AccountingSystem_ExternalGlPostingPurpose
+    Meridian_Contracts_AccountingSystem_ExternalGlPostingPayload --> Meridian_Contracts_AccountingSystem_ExternalGlPostingScope
+    Meridian_Contracts_AccountingSystem_ExternalGlPostingPayload --> Meridian_Contracts_AccountingSystem_ExternalGlSourceCheckpoint
+    Meridian_Contracts_AccountingSystem_ExternalGlProviderReceipt --> Meridian_Contracts_AccountingSystem_ExternalGlErrorCode
+    Meridian_Contracts_AccountingSystem_ExternalGlProviderReceipt --> Meridian_Contracts_AccountingSystem_ExternalGlLineReceipt
+    Meridian_Contracts_AccountingSystem_ExternalGlProviderReceipt --> Meridian_Contracts_AccountingSystem_ExternalGlReceiptKind
+    Meridian_Contracts_AccountingSystem_ExternalGlReceiptObservation --> Meridian_Contracts_AccountingSystem_ExternalGlProviderReceipt
+    Meridian_Contracts_Ledger_ExternalGlExportPackageDto --> Meridian_Contracts_Ledger_ExternalGlExportCertificationDto
+    Meridian_Contracts_Ledger_ExternalGlExportPackageDto --> Meridian_Contracts_Ledger_ExternalGlExportLineDto
+    Meridian_Contracts_Ledger_ExternalGlExportPackageDto --> Meridian_Contracts_Ledger_ExternalGlExportReconciliationSafeguardStateDto
+    Meridian_Contracts_Ledger_ExternalGlExportPackageManifestDto --> Meridian_Contracts_Ledger_ExternalGlExportLineDto
+    Meridian_Contracts_Ledger_ExternalGlExportPackageManifestDto --> Meridian_Contracts_Ledger_ExternalGlExportReconciliationSafeguardStateDto
+    Meridian_Contracts_Ledger_ExternalGlMappingProfileDto --> Meridian_Contracts_AccountingSystem_ExternalGlDestination
+    Meridian_Contracts_Ledger_FiscalYearClosePlanDto --> Meridian_Contracts_Ledger_FiscalYearCloseBalanceDto
+    Meridian_Contracts_Ledger_FiscalYearClosePlanDto --> Meridian_Contracts_Ledger_FiscalYearCloseBlockerDto
+    Meridian_Contracts_Ledger_FiscalYearClosePlanDto --> Meridian_Contracts_Ledger_FiscalYearCloseBookEvidenceDto
+    Meridian_Contracts_Ledger_FiscalYearClosePlanDto --> Meridian_Contracts_Ledger_FiscalYearClosePeriodEvidenceDto
+    Meridian_Contracts_Ledger_FiscalYearCloseReceiptDto --> Meridian_Contracts_Ledger_FiscalYearClosePlanDto
+    Meridian_Contracts_Ledger_FixedAssetPositionDto --> Meridian_Contracts_Ledger_FixedAssetRevisionDto
+    Meridian_Contracts_Ledger_FixedAssetWorkbenchDto --> Meridian_Contracts_Ledger_FixedAssetPositionDto
+    Meridian_Contracts_Ledger_FundFeePreviewDto --> Meridian_Contracts_Ledger_FundFeePreviewRunDto
+    Meridian_Contracts_Ledger_FundFeeScheduleDto --> Meridian_Contracts_Ledger_FundFeeTermsDto
+    Meridian_Contracts_Ledger_FundFeeWorkbenchDto --> Meridian_Contracts_Ledger_FundFeeRunDto
+    Meridian_Contracts_Ledger_FundFeeWorkbenchDto --> Meridian_Contracts_Ledger_FundFeeScheduleDto

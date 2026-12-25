@@ -1,0 +1,11 @@
+{
+  "destructive_changes": [
+    {
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_051__tax_lot_account_case_insensitive_keys.sql",
+      "reason": "Requires independent human schema/storage review. DROP INDEX IF EXISTS immediately precedes CREATE INDEX for the same three tax_lots/tax_lot_policies index names in one transaction, replacing coalesce(financial_account_id, '') with lower(coalesce(financial_account_id, '')) so storage uniqueness and lookups agree with LedgerAccount's case-insensitive FinancialAccountId equality. No table, column, row or value is removed or rewritten; a leading DO block raises before any DDL when retained rows already collide under the case-insensitive key, naming the conflicting group and row counts for operator resolution. Follows the ledger set's drop/recreate reapply idiom (drift policy: reapply). Hosted PostgreSQL execution of the duplicate-label, cross-case lookup and populated pre-check tests is required before release.",
+      "review_after": "2027-04-17",
+      "rule_id": "migration-drop-object"
+    }
+  ],
+  "version": 1
+}

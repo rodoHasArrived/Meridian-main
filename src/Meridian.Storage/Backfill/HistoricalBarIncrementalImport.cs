@@ -406,7 +406,7 @@ public static class HistoricalBarIncrementalImport
 
         var bars = new List<HistoricalBar>();
         var replayer = new JsonlReplayer(barDirectory);
-        await foreach (var evt in replayer.ReadEventsAsync(ct).ConfigureAwait(false))
+        await foreach (var evt in HistoricalBarVersions.SelectAsync(replayer.ReadEventsAsync(ct), ct).ConfigureAwait(false))
         {
             if (evt.Payload is HistoricalBar bar)
                 bars.Add(bar);

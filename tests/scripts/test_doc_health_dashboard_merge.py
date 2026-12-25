@@ -143,6 +143,30 @@ class DocHealthDashboardMergeTests(unittest.TestCase):
         self.assertGreater(details["total_lines"], 0)
         self.assertTrue(all("line_count" in item for item in details["all_files"]))
 
+    def test_ignored_files_do_not_change_the_dashboard(self) -> None:
+        # A local schema-control run leaves generated pages in an ignored directory. They were counted,
+        # so the committed percentages depended on which commands had run on that machine.
+        self.append(".gitignore", "/build/schema-control/\n")
+        self.commit("ignore local output")
+        before = self.tracked()
+        for number in range(20):
+            self.write(f"build/schema-control/candidate/docs/page-{number}.md", "no heading\n")
+        self.generate()
+        self.assertEqual(before, self.tracked())
+        self.assertEqual("", self.git("status", "--porcelain").stdout)
+
+    def test_new_untracked_documents_count_before_they_are_committed(self) -> None:
+        self.write("docs/new.md", "# New\n")
+        self.assertEqual(5, dashboard.analyse(self.repo).total_files)
+        (self.repo / "docs/a.md").unlink()
+        self.assertEqual(4, dashboard.analyse(self.repo).total_files, "a deleted tracked file does not count")
+
+    def test_a_directory_without_its_own_git_checkout_is_walked(self) -> None:
+        nested = self.repo / "exported"
+        (nested / "docs").mkdir(parents=True)
+        (nested / "docs/page.md").write_text("# Page\n", encoding="utf-8")
+        self.assertEqual(1, dashboard.analyse(nested).total_files)
+
     def test_summary_reports_absolute_counts(self) -> None:
         summary = dashboard.generate_summary(dashboard.analyse(self.repo))
         self.assertIn("4 files", summary)

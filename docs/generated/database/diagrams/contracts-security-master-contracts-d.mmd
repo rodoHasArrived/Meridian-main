@@ -1,0 +1,103 @@
+classDiagram
+    %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_DataQualityRuleCategory["DataQualityRuleCategory"] {
+    }
+    class Meridian_Contracts_SecurityMaster_DataQualityRuleSeverity["DataQualityRuleSeverity"] {
+    }
+    class Meridian_Contracts_SecurityMaster_DataQualityRuleViolationDto["DataQualityRuleViolationDto"] {
+        +DataQualityRuleCategory Category
+        +DateTimeOffset DetectedAt
+        +string? FieldPath
+        +string Message
+        +string RuleId
+        +string RuleName
+        +Guid SecurityId
+        +DataQualityRuleSeverity Severity
+    }
+    class Meridian_Contracts_SecurityMaster_DataVendorDataType["DataVendorDataType"] {
+    }
+    class Meridian_Contracts_SecurityMaster_DataVendorEntitlementDto["DataVendorEntitlementDto"] {
+        +string? AccountId
+        +decimal? AumThresholdUsd
+        +string? ClientId
+        +string? ContactEmail
+        +string? ContractReference
+        +DateTimeOffset CreatedAt
+        +string CreatedBy
+        +DataVendorDataType DataType
+        +int? DefaultMaxDaysStale
+        +DateTimeOffset EffectiveFrom
+        +DateTimeOffset? EffectiveTo
+        +Guid EntitlementId
+    }
+    class Meridian_Contracts_SecurityMaster_DataVendorEntitlementStatus["DataVendorEntitlementStatus"] {
+    }
+    class Meridian_Contracts_SecurityMaster_DayCountConvention["DayCountConvention"] {
+    }
+    class Meridian_Contracts_SecurityMaster_DayCountConventions["DayCountConventions"] {
+    }
+    class Meridian_Contracts_SecurityMaster_DayCountPeriodContext["DayCountPeriodContext"] {
+        +Func~DateOnly__bool~? IsBusinessDay
+        +int? PeriodsPerYear
+        +IReadOnlyList~DayCountReferencePeriod~ ReferencePeriods
+        +DateOnly? TerminationDate
+    }
+    class Meridian_Contracts_SecurityMaster_DayCountReferencePeriod["DayCountReferencePeriod"] {
+        +DateOnly End
+        +DateOnly Start
+    }
+    class Meridian_Contracts_SecurityMaster_DeactivateSecurityRequest["DeactivateSecurityRequest"] {
+        +DateTimeOffset EffectiveTo
+        +long ExpectedVersion
+        +string? Reason
+        +Guid SecurityId
+        +string? SourceRecordId
+        +string SourceSystem
+        +string UpdatedBy
+    }
+    class Meridian_Contracts_SecurityMaster_DeclareSecurityUnderlyingLinkRequest["DeclareSecurityUnderlyingLinkRequest"] {
+        +string? CreatedBy
+        +string? Notes
+        +string? Reference
+        +SecurityUnderlyingRole Role
+        +Guid SecurityId
+        +Guid? UnderlyingSecurityId
+        +DateTimeOffset ValidFrom
+        +DateTimeOffset? ValidTo
+        +decimal? Weight
+    }
+    class Meridian_Contracts_SecurityMaster_DeclaredScheduleRefusal["DeclaredScheduleRefusal"] {
+        +DeclaredScheduleRefusalCode Code
+        +string Message
+    }
+    class Meridian_Contracts_SecurityMaster_DeclaredScheduleRefusalCode["DeclaredScheduleRefusalCode"] {
+    }
+    class Meridian_Contracts_SecurityMaster_DeclaredScheduleResolution["DeclaredScheduleResolution"] {
+        +ScheduleConventionTerms Conventions
+        +DeclaredScheduleRefusal? Refusal
+        +ScheduleSpec? Spec
+        +DeclaredScheduleStatus Status
+    }
+    class Meridian_Contracts_SecurityMaster_DeclaredScheduleStatus["DeclaredScheduleStatus"] {
+    }
+    class Meridian_Contracts_SecurityMaster_DefineSecurityCurveRequest["DefineSecurityCurveRequest"] {
+        +string? CreatedBy
+        +string Currency
+        +string CurveKey
+        +string DayCount
+        +string? Description
+        +string? IndexName
+        +SecurityCurveInterpolation Interpolation
+        +SecurityCurveKind Kind
+        +SecurityCurveRatePolicy RatePolicy
+        +string Source
+        +string? Tenor
+    }
+    Meridian_Contracts_SecurityMaster_DataQualityRuleViolationDto --> Meridian_Contracts_SecurityMaster_DataQualityRuleCategory
+    Meridian_Contracts_SecurityMaster_DataQualityRuleViolationDto --> Meridian_Contracts_SecurityMaster_DataQualityRuleSeverity
+    Meridian_Contracts_SecurityMaster_DataVendorEntitlementDto --> Meridian_Contracts_SecurityMaster_DataVendorDataType
+    Meridian_Contracts_SecurityMaster_DataVendorEntitlementDto --> Meridian_Contracts_SecurityMaster_DataVendorEntitlementStatus
+    Meridian_Contracts_SecurityMaster_DayCountPeriodContext --> Meridian_Contracts_SecurityMaster_DayCountReferencePeriod
+    Meridian_Contracts_SecurityMaster_DeclaredScheduleRefusal --> Meridian_Contracts_SecurityMaster_DeclaredScheduleRefusalCode
+    Meridian_Contracts_SecurityMaster_DeclaredScheduleResolution --> Meridian_Contracts_SecurityMaster_DeclaredScheduleRefusal
+    Meridian_Contracts_SecurityMaster_DeclaredScheduleResolution --> Meridian_Contracts_SecurityMaster_DeclaredScheduleStatus

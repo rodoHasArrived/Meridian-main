@@ -626,8 +626,15 @@ If the accounts cannot be read, the panel says why and offers no new account:
 A save is refused if someone else changed the list after you opened it. Find the accounts again and
 choose again. Finding and saving need credential, provider and configuration administration.
 
-The desktop app has no account list screen yet. To save the list without the browser, send it with the
-connection to `POST /api/provider-routing/connections`:
+In the desktop app, open the credential page, load the owned connections under **Ownership
+administration**, select one and open **Accounts this login reaches**. Add, name or remove accounts, turn
+**Sync** on or off, then save. The desktop app does not ask the provider for accounts, so type each number
+exactly as the provider reports it. If the list changed first, load the connections and edit again.
+
+If a binding names an account you turn off or remove, routes that depend on it can be refused.
+
+To save the list without either screen, send it with the connection to
+`POST /api/provider-routing/connections`:
 
 ```json
 {

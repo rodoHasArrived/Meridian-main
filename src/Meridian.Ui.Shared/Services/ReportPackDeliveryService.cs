@@ -2795,7 +2795,7 @@ public sealed partial class ReportPackDeliveryService
             .ToArray();
     }
 
-    // Mirrors ReportingStatusProjectionService: Lineage is a non-nullable reference, so only
+    // Lineage is a non-nullable reference, so only
     // populated snapshot/checkpoint ids prove a section's retained lineage binding.
     private static int CountLineageLinkedSections(
         System.Collections.Immutable.ImmutableArray<ReportingSectionManifest> sections) =>

@@ -498,7 +498,7 @@ ingest amendments cannot change this field, even where other direct edits are pe
 
 `DeadLetterSink` and `DroppedEventAuditTrail` append each record in place instead of rewriting the whole file, and records that queue behind a write share the next one. One background writer does the appends and completes each caller as soon as its own record is on disk, so a caller never waits for a later batch. At most 10,000 records wait for the disk at once, so sustained backpressure cannot pile up pending audit writes; drops over that cap are still counted and are reported as `AuditRecordsNotWritten`. A dead-letter write that fails keeps its record in memory and is retried by a later record (after a one-second back-off), by `FlushAsync`, and on disposal; `TotalPersisted`, `PendingRetryCount` and `TotalLost` report the outcome.
 
-`PersistentDedupLedger` compacts its own file once it holds twice the lines the last rewrite kept (never below 100,000 lines), so the file no longer grows for the life of the deployment. Only an instance that loaded the whole file compacts, and a legacy admission whose own line is not yet appended is left out of the rewrite.
+`PersistentDedupLedger` compacts its own file once it holds twice the lines the last rewrite kept (never below 100,000 lines), so the file no longer grows for the life of the deployment. Only an instance that loaded the whole file compacts. The rewrite runs in the background and copies the lines whose identity and time the ledger still holds; commits wait for it only while the last appended lines are copied and the file is renamed. In memory an identity is 128 bits of its key's SHA-256, so the readable key exists only in the file, whose format is unchanged.
 
 Historical backfill enforces its adaptive concurrency: after a provider rate limit, workers beyond the reduced limit wait for a slot instead of continuing at the original parallelism.
 
@@ -1667,7 +1667,9 @@ Core workstation host. Do not introduce a second listener or independent monitor
   every 30 seconds and publishes alerts for `/api/health/events` and `/api/health/objectives`.
   `QualityMonitoringPublisher` also feeds the composition's `ProviderLatencyService`
   from one in sixteen timed trade/quote samples, on its consumer task rather than the publish
-  path. Without streaming failover, `CollectorModeRunner` feeds a `ConnectionHealthMonitor` from
+  path. The same samples fill `mdc_provider_receive_lag_seconds`, and samples it had to skip count in
+  `mdc_quality_samples_dropped_total`. `CompositeDataQualityReadService` refreshes the stored-file
+  report in the background and serves the previous one meanwhile; only the first caller waits. Without streaming failover, `CollectorModeRunner` feeds a `ConnectionHealthMonitor` from
   the client's transport diagnostics through `ConnectionDiagnosticsHealthFeed` (only for clients
   that report a real lifecycle) and, with or without failover, publishes the monitor through
   `ConnectionHealthRegistry`. Shared pipeline

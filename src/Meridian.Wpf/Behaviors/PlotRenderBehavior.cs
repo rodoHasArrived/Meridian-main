@@ -152,6 +152,8 @@ public static class PlotRenderBehavior
         if (usesDateAxis)
             plot.Axes.DateTimeTicksBottom();
 
+        // The control is reused, and clearing it keeps the previous chart's range.
+        plot.Axes.AutoScale();
         wpfPlot.Refresh();
     }
 

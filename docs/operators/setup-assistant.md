@@ -137,14 +137,37 @@ reason when it refuses.
 
 | Host configuration | Shown as |
 | --- | --- |
-| Gateway `paper`, paper orders not switched on. **This is the default.** | Not configured |
-| Gateway `paper`, paper orders switched on | Verified |
+| Gateway `paper`, paper orders switched on. **New installations start this way.** | Verified |
+| Gateway `paper`, paper orders not switched on, as in configuration files created before 2026-12-24 | Not configured |
 | Gateway `paper` with live execution on: every order is refused | Rejected by host |
 | A broker gateway with live execution off: the paper gateway runs, and every order is refused | Rejected by host |
 | A broker gateway with live execution on: orders go to that broker account | Not configured, whatever the connection test says |
 
-To accept simulated orders, merge this into the host configuration file and restart. It does not enable
-live trading:
+New installations accept paper orders. Meridian writes the setting when it creates the configuration
+file. The installers, `--quickstart`, `--preset`, the setup wizards, the sample configuration,
+`--generate-config` templates and the demo workspace include it. Live execution stays off.
+
+**Copying the sample file by hand turns paper orders on**, whatever an earlier file said. If you replace
+a lost configuration file that way, set the value to `false` first when it should refuse them.
+
+An installation counts as new only when nothing suggests an earlier one. Meridian and the installers
+look in the new file's folder, the working folder, the `config` folder of each, and their parent
+folders. Any of these there keeps paper orders refused:
+
+- a configuration file, or a retained, backed-up or damaged copy of one
+- a record of a completed save, or that a host started with a configuration file
+- an environment-specific file, such as `appsettings.Production.json`, that states whether paper orders
+  are accepted
+
+They stay refused until you switch them on. A host running without a configuration file refuses them
+too; after its first save creates the file, restart it.
+
+Rerunning setup or generating a template over an existing file keeps that file's `Execution` and
+`PaperTrading` sections, including any live execution switch.
+
+**Upgrading does not change an existing configuration file.** To accept paper orders there, merge this
+into the file and restart. To refuse them on a new installation, set the value to `false`. It does
+not enable live trading:
 
 ```json
 {

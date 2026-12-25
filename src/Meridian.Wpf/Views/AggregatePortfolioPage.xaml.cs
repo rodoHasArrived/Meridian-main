@@ -32,7 +32,7 @@ public partial class AggregatePortfolioPage : Page
 
         _operatingContext = TryResolveOperatingContext();
         _viewModel = new AggregatePortfolioViewModel(ApiClientService.Instance, _authenticationSession);
-        _viewModel.LossStudy.FundAccountId = WorkstationOperatingContextScopeResolver.ResolveFundAccountIdString(_operatingContext?.CurrentContext);
+        _viewModel.StudyAccountId = WorkstationOperatingContextScopeResolver.ResolveFundAccountIdString(_operatingContext?.CurrentContext);
         if (_operatingContext is not null)
             _operatingContext.ActiveContextChanged += OnActiveContextChanged;
         DataContext = _viewModel;
@@ -43,7 +43,7 @@ public partial class AggregatePortfolioPage : Page
         => Dispatcher.InvokeAsync(() =>
         {
             if (_viewModel is not null)
-                _viewModel.LossStudy.FundAccountId = WorkstationOperatingContextScopeResolver.ResolveFundAccountIdString(_operatingContext?.CurrentContext);
+                _viewModel.StudyAccountId = WorkstationOperatingContextScopeResolver.ResolveFundAccountIdString(_operatingContext?.CurrentContext);
         });
 
     private static WorkstationOperatingContextService? TryResolveOperatingContext()
