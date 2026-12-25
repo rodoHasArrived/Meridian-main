@@ -30,6 +30,7 @@ Consumers on this contract:
 | Consumer | Amount |
 |----------|--------|
 | `CapitalCallPlanBuilder` | Per-investor capital-call notices. The last open investor takes the residual. A call amount finer than the currency's minor unit is rejected. |
+| `FeeScheduleAccrualEventProducer` and `FundEconomicsJournalFactory` | Management fee, performance fee and expense accrual drafts, in the fund's currency |
 | `CorporateActionDividendEventProducer` | Declared dividend and withholding-tax drafts |
 | `AccountingConfigurationService` posting-rule dry run | `PercentageOfSourceAmount` formula lines and weighted allocation slices. The last slice takes the residual. |
 | `DailyPortfolioPricingProjector` | Cost basis, market value and the fair-value adjustment of a daily valuation, in the book's base currency |
@@ -186,8 +187,6 @@ These were found but not changed in this batch. Each needs a methodology or migr
 - **Legacy bond coupons.** `AssetOperationsProjectionBuilder.LegacyBond` treats an undeclared
   `FixedCouponRate` as percent, but stored bonds hold both 4.25 and 0.0425. Refusing the projection
   would blank coupons for every bond without a declared unit, so it needs a reviewed cutover.
-- **Fee drafts.** `FeeScheduleAccrualRequest` and `FundEconomics.fs` carry no currency, so fee
-  drafts still round to 2 decimals.
 - **Bank-cash reconciliation.** `ReconciliationCashMovementInput` drops `BankTransactionDto.Currency`.
 - **Retained report cuts.** `ReportPackRunReadService` labels every retained cut `USD` and adds them
   across funds. Retained report lines carry no currency, so a fix needs a contract field.

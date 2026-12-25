@@ -581,7 +581,8 @@ public sealed partial class AutomatedJournalIntakeRunner
             request.EndingNavBeforeFees,
             request.HighWaterMark,
             request.ManagementFeeRate,
-            request.PerformanceFeeRate));
+            request.PerformanceFeeRate,
+            request.Currency));
         var events = AttachFeeScheduleEvidence(
             production.Events,
             feeEvidence.EvidenceLinks.Select(static link => link.Route).ToArray(),
