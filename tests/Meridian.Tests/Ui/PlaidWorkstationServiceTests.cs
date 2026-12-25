@@ -725,7 +725,8 @@ public sealed partial class PlaidWorkstationServiceTests
             "operator"));
         var pending = await fixture.Banking.InitiatePaymentAsync(
             fixture.EntityId,
-            new InitiatePaymentRequest(42m, DateOnly.FromDateTime(DateTime.UtcNow), "wire-1", "Plaid transfer test", "USD"));
+            new InitiatePaymentRequest(42m, DateOnly.FromDateTime(DateTime.UtcNow), "wire-1", "Plaid transfer test", "USD",
+                Direction: PaymentDirection.Credit, ExternalBankAccountId: "plaid-account-1"));
 
         var blocked = await fixture.Service.CreateSandboxTransferAsync(new PlaidTransferRequest(
             "item-1",
@@ -924,12 +925,13 @@ public sealed partial class PlaidWorkstationServiceTests
         var fixture = await PlaidFixture.CreateAsync(enableTransfers: true);
         await LinkAccountAsync(fixture);
         await SyncIdentityAsync(fixture);
-        var paymentId = await ApprovedPaymentAsync(fixture);
+        var paymentId = await ApprovedPaymentAsync(fixture, accountId: "someone-elses-account");
 
         var result = await fixture.Service.CreateSandboxTransferAsync(
             TransferRequest(fixture, paymentId) with { PlaidAccountId = "someone-elses-account" });
 
         result.Status.Should().Be(PlaidTransferStatusDto.Blocked);
+        result.Message.Should().Contain("does not belong to the requested Plaid item");
         fixture.Client.AuthorizeCalls.Should().Be(0);
     }
 
@@ -949,11 +951,15 @@ public sealed partial class PlaidWorkstationServiceTests
             SyncInvestments: false,
             SyncIdentity: true));
 
-    private static async Task<Guid> ApprovedPaymentAsync(PlaidFixture fixture)
+    private static async Task<Guid> ApprovedPaymentAsync(
+        PlaidFixture fixture,
+        PaymentDirection? direction = PaymentDirection.Credit,
+        string? accountId = "plaid-account-1")
     {
         var pending = await fixture.Banking.InitiatePaymentAsync(
             fixture.EntityId,
-            new InitiatePaymentRequest(42m, DateOnly.FromDateTime(DateTime.UtcNow), "wire-1", "Plaid transfer test", "USD"));
+            new InitiatePaymentRequest(42m, DateOnly.FromDateTime(DateTime.UtcNow), "wire-1", "Plaid transfer test", "USD",
+                Direction: direction, ExternalBankAccountId: accountId));
         await fixture.Banking.ApprovePaymentAsync(
             pending.PendingPaymentId,
             new ApprovePaymentRequest("approved", "reviewer"));
@@ -1038,12 +1044,12 @@ public sealed partial class PlaidWorkstationServiceTests
     }
 
     private static async Task<WebApplication> CreateEndpointAppAsync(
-        PlaidFixture fixture, bool includeActor, IPlaidIngestionService? ingestionService = null)
+        PlaidFixture fixture, bool includeActor, IPlaidIngestionService? ingestionService = null, IPlaidTransferService? transferService = null)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
         builder.Services.AddSingleton<IPlaidIngestionService>(ingestionService ?? fixture.Service);
-        builder.Services.AddSingleton<IPlaidTransferService>(fixture.Service);
+        builder.Services.AddSingleton<IPlaidTransferService>(transferService ?? fixture.Service);
         builder.Services.AddSingleton(PlaidOptions.Default);
         builder.Services.AddMutationRateLimiter(forceEnable: true);
         var app = builder.Build();
@@ -1241,12 +1247,44 @@ public sealed partial class PlaidWorkstationServiceTests
 
         public PlaidTransferAuthorizationContext? LastAuthorizationContext { get; private set; }
         public Exception? CreateTransferException { get; set; }
+        public string AuthorizationId { get; set; } = "auth-1";
+
+        public int TransferReads { get; private set; }
+        public string TransferStatus { get; set; } = "pending";
+        public Func<PlaidTransferObservation, PlaidTransferObservation>? TransferObservation { get; set; }
+
+        /// <summary>The transfer Plaid holds for the authorization, or null when Plaid does not find one.</summary>
+        public string? TransferForAuthorization { get; set; }
+
+        /// <summary>Any other failure to read a transfer, which says nothing about whether it exists.</summary>
+        public Exception? TransferReadException { get; set; }
+
+        public Func<Task>? DuringTransferRead { get; set; }
+
+        public Task<PlaidTransferObservation> GetTransferByAuthorizationAsync(PlaidClientCredentials credentials, string authorizationId, CancellationToken ct = default)
+            => ReadAsync(authorizationId == "auth-1" ? TransferForAuthorization : null);
+
+        public Task<PlaidTransferObservation> GetTransferAsync(PlaidClientCredentials credentials, string transferId, CancellationToken ct = default)
+            => ReadAsync(transferId);
+
+        private async Task<PlaidTransferObservation> ReadAsync(string? transferId)
+        {
+            TransferReads++;
+            if (DuringTransferRead is { } during)
+                await during();
+            if (TransferReadException is { } exception)
+                throw exception;
+            if (transferId is null)
+                throw new PlaidTransferNotFoundException();
+            var observed = new PlaidTransferObservation(transferId, TransferStatus, "auth-1", "plaid-account-1", "credit", 42m);
+            return TransferObservation?.Invoke(observed) ?? observed;
+        }
 
         public Task<(string AuthorizationId, bool Approved, string? DecisionRationale)> AuthorizeTransferAsync(PlaidClientCredentials credentials, string accessToken, PlaidTransferRequest request, PlaidTransferAuthorizationContext context, CancellationToken ct = default)
         {
             AuthorizeCalls++;
             LastAuthorizationContext = context;
-            return Task.FromResult(("auth-1", true, (string?)null));
+            return Task.FromResult((AuthorizationId, true, (string?)null));
         }
 
         public Task<(string TransferId, string Status)> CreateTransferAsync(PlaidClientCredentials credentials, string accessToken, PlaidTransferRequest request, string authorizationId, CancellationToken ct = default)

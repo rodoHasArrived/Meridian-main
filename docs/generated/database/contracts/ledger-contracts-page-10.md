@@ -2,11 +2,88 @@
 
 # `ledger-contracts` data objects - page 10 of 10
 
-Objects 721-740 of 740. References crossing pages remain available in the dependency manifest.
+Objects 721-749 of 749. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_ReportDimensionScopeDto["ReportDimensionScopeDto"] {
+        +string CertificationEvidenceToken
+        +LedgerDimensionSetDto Dimensions
+        +bool HasExplicitScope
+        +Guid? LedgerBookId
+        +IReadOnlyList~string~ ScopedDimensionKeys
+        +string ScopeHash
+    }
+    class Meridian_Contracts_Ledger_ReportExportArtifactDto["ReportExportArtifactDto"] {
+        +string ArtifactId
+        +string ArtifactKind
+        +AccountingCertificationStateDto CertificationState
+        +string ContentHash
+        +LedgerDimensionSetDto Dimensions
+        +ReportDimensionScopeDto? DimensionScope
+        +string DisplayName
+        +IReadOnlyList~string~ EvidenceLinks
+        +string Format
+        +DateTimeOffset GeneratedAtUtc
+        +Guid? LedgerBookId
+        +string Route
+    }
+    class Meridian_Contracts_Ledger_ReportExportArtifactManifestDto["ReportExportArtifactManifestDto"] {
+        +string ArtifactId
+        +string ArtifactKind
+        +AccountingCertificationStateDto CertificationState
+        +string ContentHash
+        +string ContentType
+        +LedgerDimensionSetDto Dimensions
+        +ReportDimensionScopeDto? DimensionScope
+        +string DisplayName
+        +IReadOnlyList~string~ EvidenceLinks
+        +bool ExternalPostingAllowed
+        +string FileName
+        +string Format
+    }
+    class Meridian_Contracts_Ledger_ReportLineProvenanceDto["ReportLineProvenanceDto"] {
+        +decimal Amount
+        +string Currency
+        +LedgerDimensionSetDto Dimensions
+        +IReadOnlyList~string~ EvidenceLinks
+        +string LineId
+        +string LineLabel
+        +string SourceKind
+        +string StatementId
+    }
+    class Meridian_Contracts_Ledger_RestatementWorkflowDto["RestatementWorkflowDto"] {
+        +ManualJournalEntryStatusDto ApprovalState
+        +IReadOnlyList~string~ EvidenceLinks
+        +string PriorPackageId
+        +string ReasonCode
+        +DateTimeOffset RequestedAtUtc
+        +string RequestedBy
+        +string RestatementId
+    }
+    class Meridian_Contracts_Ledger_RetainBookFxSettlementSetRequestDto["RetainBookFxSettlementSetRequestDto"] {
+        +Guid CashBookId
+        +decimal CashRelievedBasis
+        +BookFxSettlementJournalDto CashSettlement
+        +string EvidenceReference
+        +string FinancialAccountId
+        +Guid GaapBookId
+        +decimal GaapCostBasis
+        +BookFxSettlementJournalDto GaapSettlement
+        +BookFxSettlementJournalDto GaapTrade
+        +decimal GrossProceeds
+        +Guid RateSetId
+        +int RateSetRevision
+    }
+    class Meridian_Contracts_Ledger_RetainPrivateCapitalCallRequest["RetainPrivateCapitalCallRequest"] {
+        +string ExpectedPlanHash
+        +PreviewPrivateCapitalCallRequest Preview
+    }
+    class Meridian_Contracts_Ledger_RetryIntercompanyProposalRequest["RetryIntercompanyProposalRequest"] {
+        +string Reason
+        +Guid RequestId
+    }
     class Meridian_Contracts_Ledger_ReviewCloseEvidenceRequestDto["ReviewCloseEvidenceRequestDto"] {
         +OperationsActionOriginDto ActionOrigin
         +string Actor
@@ -93,6 +170,12 @@ classDiagram
         +IReadOnlyList~IntercompanyNettingClearingAccountDto~ ClearingAccounts
         +Guid RequestId
         +DateOnly SettlementDate
+    }
+    class Meridian_Contracts_Ledger_SaveJournalFileImportProfileRequestDto["SaveJournalFileImportProfileRequestDto"] {
+        +string? Actor
+        +int ExpectedRevision
+        +string FundProfileId
+        +JournalFileImportProfileDto Profile
     }
     class Meridian_Contracts_Ledger_SaveManualJournalEntryDraftRequest["SaveManualJournalEntryDraftRequest"] {
         +string Actor
@@ -205,4 +288,6 @@ classDiagram
         +bool PeriodIsLocked
         +string? TenantId
     }
+    Meridian_Contracts_Ledger_ReportExportArtifactDto --> Meridian_Contracts_Ledger_ReportDimensionScopeDto
+    Meridian_Contracts_Ledger_ReportExportArtifactManifestDto --> Meridian_Contracts_Ledger_ReportDimensionScopeDto
 ```

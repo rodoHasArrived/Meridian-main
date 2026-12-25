@@ -3894,7 +3894,7 @@ export function usePromotionGateViewModel(
     }
   }, [isCurrentCommandRevision, services]);
 
-  const updateField = useCallback((field: PromotionGateField | import("./trading-screen.promotion-evidence").LiveAuthorizationField, value: string) => {
+  const updateField = useCallback((field: PromotionGateField | import("./trading-screen.promotion-evidence").LiveAuthorizationField | import("./trading-screen.promotion-evidence").RunBudgetField, value: string) => {
     commandRevisionRef.current += 1;
     setForm((current) => ({ ...current, [field]: value }));
     setErrorText(null);
@@ -3904,7 +3904,7 @@ export function usePromotionGateViewModel(
 
     if (field === "runId") {
       setEvaluation(null);
-      setForm((current) => ({ ...current, approvalChecklist: [], acknowledgedDisclosures: [], liveSymbols: "", liveNotional: "", liveExpiry: "" }));
+      setForm((current) => ({ ...current, approvalChecklist: [], acknowledgedDisclosures: [], liveSymbols: "", liveNotional: "", liveExpiry: "", budgetGross: "", budgetLoss: "", budgetTraded: "" }));
     }
   }, []);
 
@@ -4423,6 +4423,11 @@ function buildPromotionHistoryRows(history: PromotionRecord[]): PromotionHistory
     if (record.liveAuthorization) {
       const grant = record.liveAuthorization;
       parts.push(`${grant.allowedSymbols.join(", ")} · ${grant.currency} ${grant.maxOrderNotional} per order · expires ${grant.expiresAt}`);
+    }
+
+    if (record.runBudget) {
+      const { maxGrossNotional, maxLoss, maxCumulativeNotional } = record.runBudget;
+      parts.push(`run budget: positions ${maxGrossNotional} · loss ${maxLoss}${maxCumulativeNotional == null ? "" : ` · total traded ${maxCumulativeNotional}`}`);
     }
 
     const label = parts.join(" | ");

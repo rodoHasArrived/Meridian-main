@@ -67,6 +67,8 @@ do_not_edit: true
 | `SRC-CONTRACTS` | Meridian contracts | `W12-ENTITY-001` | Effective entity lifecycle and audited book-control migration |
 | `SRC-CONTRACTS` | Meridian contracts | `W12-ICPAIR-001` | Durable reviewed counterpart proposals and aged intercompany breaks |
 | `SRC-CONTRACTS` | Meridian contracts | `W12-ICINCOME-001` | Policy-governed intercompany revenue and expense elimination |
+| `SRC-CONTRACTS-WORKFLOWS` | Meridian workflow contracts | `W5-ACCT-001` | Accounting records and operational evidence |
+| `SRC-CONTRACTS-WORKFLOWS` | Meridian workflow contracts | `W4-RPT-001` | Governed report pack readiness |
 | `SRC-CORE` | Meridian core | `W9-GOV-008` | Route-level authorization, fail-closed tenancy, and hash-chained accounting audit |
 | `SRC-CORE` | Meridian core | `W1-DATA-001` | Provider trust gate and data confidence baseline |
 | `SRC-CORE` | Meridian core | `W2-TRD-001` | Paper trading cockpit reliability |
