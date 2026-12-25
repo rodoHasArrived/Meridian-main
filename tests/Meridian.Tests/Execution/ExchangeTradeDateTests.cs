@@ -18,6 +18,8 @@ public sealed class ExchangeTradeDateTests
     [InlineData("2026-01-10T01:00:00Z", "2026-01-12")]
     [InlineData("2026-01-10T17:00:00Z", "2026-01-12")]
     [InlineData("2026-12-25T15:00:00Z", "2026-12-28")]
+    // The evening before an unscheduled closure belongs to the session after it.
+    [InlineData("2018-12-05T01:30:00Z", "2018-12-06")]
     public void For_UsesTheExchangeSession(string occurredAt, string expected) =>
         ExchangeTradeDate.For(DateTimeOffset.Parse(occurredAt), new TradingCalendar()).Should().Be(DateOnly.Parse(expected));
 

@@ -178,6 +178,8 @@ export interface StatementFetchSchedule {
   periodStart: string | null;
   periodEnd: string | null;
   accountingScope: StatementReconciliationAccountingScope | null;
+  /** Moves to the next open ledger period once the current one has settled and been fetched. */
+  rollForward?: boolean;
 }
 
 export interface StatementReconciliationAccountingScope {
@@ -228,4 +230,5 @@ export interface StatementFetchScheduleUpsertRequest {
   sourceKind?: StatementImportSourceKind | null;
   periodStart: string;
   periodEnd: string;
+  rollForward?: boolean;
 }

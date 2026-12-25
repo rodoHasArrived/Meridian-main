@@ -203,7 +203,10 @@ public sealed partial class TradeDataCollector
                 changed |= session.Update(entry, session.Lifecycle.Resolve(source, entry.Original).Effective);
             var result = session.Lifecycle.Resolve(source, change, affected.Select(entry => entry.Original));
             if (changed && view.Owner == (source, change.Feed))
+            {
                 Rebuild(session, source, symbol, change.Feed, change.Timestamp, change.Identity());
+                NotifyTradeChanged(change.Symbol);
+            }
             return result.Status;
         }
     }

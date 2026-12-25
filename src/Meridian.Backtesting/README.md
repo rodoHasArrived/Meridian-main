@@ -41,6 +41,11 @@ Batch variants append `/batch/<zero-based index>`. Walk-forward windows append
 `/walk-forward-training/<window index>` for the training batch and
 `/walk-forward-test/<window index>` for the out-of-sample run. Each child writes its own journal.
 
+The runs of one study share one reading of the stored daily bars (`StudyReplayInputs`), so every run
+sees the bars as the study first read them, and the next study reads the files again. Folders that
+also hold ticks, and studies over 500,000 bars, are read by each run. Create one instance per study
+and never keep it longer. Each run on a sealed working set still verifies the stored files itself.
+
 Canonical cash-dividend entitlement receipts retain versioned position evidence, the native unit
 and lot multiplier, and the ledger functional currency. Declaration and cash settlement leave
 position quantity and carrying basis unchanged; the entitlement remains fixed through later sales.
@@ -93,8 +98,16 @@ by name. It retains nothing, and no risk control reads it. See the
 volatility, rates and time for `POST /api/portfolio/scenario`. It decides what may be priced and names
 what may not; `HoldingScenarios` in `Meridian.FSharp` does the arithmetic. Each option starts from the
 volatility that returns its own mark, so the baseline is the value the portfolio page shows. A share's
-mark also prices the options on it. It retains nothing, and no risk control reads it. See the
+mark also prices the options on it. No risk control reads it. See the
 [operator guide](../../docs/operators/holdings-scenario.md).
+
+Every evaluation reads through `ScenarioInputs`, which remembers each mark and reference it returned.
+`HoldingsScenarioRecordService` keeps a result with that `HoldingsScenarioBaseline` in
+`risk/holdings-scenarios/<account or whole-book>/`, write once, through the store margin stress runs use
+(`WriteOnceJsonStore` in `Meridian.Storage`). `HoldingsScenarioService.Since.cs` reruns a kept baseline and
+explains the difference from today's book. `HoldingsScenarioService.Choices.cs` puts several sets of trades
+through the same conditions, on either. To change the arithmetic, raise `ModelVersion`: kept results are
+never recalculated in place, and the comparison reports when today's model disagrees with one.
 
 ## Holdings period replay
 

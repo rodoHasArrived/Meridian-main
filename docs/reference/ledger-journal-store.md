@@ -213,9 +213,16 @@ this section, so check for targets that were configured earlier. An out-of-range
 interval, or an incomplete or duplicate target, stops startup.
 
 Each daily run reauthorizes retained ownership, uses a stable operation ID across restart, and
-compares through the existing persistent break queue. It never resolves or signs off a break. It does
-not refresh the broker account first: a retained observation older than `ProviderStaleAfterMinutes`
-(30 by default) is reported as stale. Posted cash and canonical lot quantities/costs are separate
+compares through the existing persistent break queue. It never resolves or signs off a break. When the
+retained broker observation is older than `ProviderStaleAfterMinutes` (30 by default), or the last sync
+returned no portfolio, the worker first syncs the linked broker account as the fund's owner. If that
+sync fails, the target is retried at each `RetryMinutes` until the last attempt of the UTC day, which
+compares the older observation and reports it as stale. An attempt whose next retry would fall within
+about two minutes of midnight UTC counts as the last one. An account with no saved broker link that has
+never synced is not synced: Meridian could only guess its broker account from the fund account's own
+details. An activity-only source such as a FIX drop copy never returns a portfolio, so its activity
+alone counts as current: the comparison runs without waiting for the last attempt and still reports
+that the broker balance is missing. Posted cash and canonical lot quantities/costs are separate
 comparison evidence; missing or unsupported lot history is shown as unavailable rather than becoming
 a zero position.
 

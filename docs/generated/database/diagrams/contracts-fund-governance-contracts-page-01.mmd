@@ -539,6 +539,10 @@ classDiagram
         +string LoadedBy
         +string SourceFormat
     }
+    class Meridian_Contracts_FundStructure_DecideEntityMasterLinkProposalRequestDto["DecideEntityMasterLinkProposalRequestDto"] {
+        +long ExpectedVersion
+        +string Reason
+    }
     class Meridian_Contracts_FundStructure_DecideIntercompanyRateFixingRequest["DecideIntercompanyRateFixingRequest"] {
         +IntercompanyRateFixingActionDto Action
         +string ExpectedValueDigest
@@ -589,71 +593,46 @@ classDiagram
         +Guid? SuccessorEntityId
         +Guid TransitionId
     }
-    class Meridian_Contracts_FundStructure_EntityTimelineDto["EntityTimelineDto"] {
-        +IReadOnlyList~ResolvedIntercompanyAccountingArrangementDto~ AccountingArrangements
-        +IReadOnlyList~IntercompanyAgreementDetailDto~ Agreements
-        +DateTimeOffset AsOf
-        +IReadOnlyList~LedgerBookDto~ Books
-        +bool CanAttestExternalLifecycleReview
-        +LegalEntitySummaryDto Entity
-        +IReadOnlyList~EntityLifecycleRevisionDto~ LifecycleRevisions
-        +Guid OrganizationId
-        +IReadOnlyList~OwnershipLinkDto~ OwnershipLinks
-        +IReadOnlyList~string~ Warnings
+    class Meridian_Contracts_FundStructure_EntityMasterDivergenceKindDto["EntityMasterDivergenceKindDto"] {
     }
-    class Meridian_Contracts_FundStructure_EntityTimelineJsonContext["EntityTimelineJsonContext"] {
+    class Meridian_Contracts_FundStructure_EntityMasterDivergenceReportDto["EntityMasterDivergenceReportDto"] {
+        +DateOnly AsOf
+        +IReadOnlyList~EntityMasterDivergenceRowDto~ Divergences
+        +int LinkedEntityCount
+        +int UnlinkedEntityCount
     }
-    class Meridian_Contracts_FundStructure_ExpireOwnershipLinkRequest["ExpireOwnershipLinkRequest"] {
-        +DateTimeOffset EffectiveTo
-        +string ExpiredBy
-        +string? Notes
-        +Guid OwnershipLinkId
+    class Meridian_Contracts_FundStructure_EntityMasterDivergenceRowDto["EntityMasterDivergenceRowDto"] {
+        +Guid FundStructureEntityId
+        +string FundStructureEntityName
+        +IReadOnlyList~Guid~ GroupUltimateParentEntityIds
+        +EntityMasterDivergenceKindDto Kind
+        +Guid MasterEntityId
+        +Guid? MasterUltimateParentEntityId
+        +IReadOnlyList~Guid~ OwnerFundIds
     }
-    class Meridian_Contracts_FundStructure_FundAccountsDto["FundAccountsDto"] {
-        +IReadOnlyList~AccountSummaryDto~ BankAccounts
-        +IReadOnlyList~AccountSummaryDto~ BrokerageAccounts
-        +IReadOnlyList~AccountSummaryDto~ CustodianAccounts
-        +Guid FundId
-        +IReadOnlyList~AccountSummaryDto~ OtherAccounts
+    class Meridian_Contracts_FundStructure_EntityMasterLinkJsonContext["EntityMasterLinkJsonContext"] {
     }
-    class Meridian_Contracts_FundStructure_FundOperatingSliceDto["FundOperatingSliceDto"] {
-        +IReadOnlyList~AccountSummaryDto~ Accounts
-        +FundSummaryDto Fund
-        +IReadOnlyList~InvestmentPortfolioSummaryDto~ InvestmentPortfolios
-        +IReadOnlyList~FundSleeveOperatingViewDto~ Sleeves
-        +IReadOnlyList~VehicleOperatingViewDto~ Vehicles
+    class Meridian_Contracts_FundStructure_EntityMasterLinkProposalDto["EntityMasterLinkProposalDto"] {
+        +DateTimeOffset? DecidedAtUtc
+        +string? DecidedBy
+        +string? DecisionReason
+        +Guid FundStructureEntityId
+        +bool IndependentReviewRequired
+        +EntityMasterLinkProposalKindDto Kind
+        +string LifecycleContentHash
+        +string LifecycleRecordedBy
+        +long LifecycleRevision
+        +Guid ProposalId
+        +DateTimeOffset ProposedAtUtc
+        +string ProposedBy
     }
-    class Meridian_Contracts_FundStructure_FundOperatingStructureQuery["FundOperatingStructureQuery"] {
-        +bool ActiveOnly
-        +DateTimeOffset? AsOf
-        +Guid BusinessId
-        +Guid? FundId
-        +Guid? InvestmentPortfolioId
-        +Guid? OrganizationId
-        +Guid? SleeveId
-        +Guid? VehicleId
+    class Meridian_Contracts_FundStructure_EntityMasterLinkProposalKindDto["EntityMasterLinkProposalKindDto"] {
     }
-    class Meridian_Contracts_FundStructure_FundOperatingViewDto["FundOperatingViewDto"] {
-        +BusinessSummaryDto Business
-        +IReadOnlyList~FundOperatingSliceDto~ Funds
-        +OrganizationSummaryDto Organization
-        +FundStructureSharedDataAccessDto? SharedDataAccess
-        +IReadOnlyList~AccountSummaryDto~ UnassignedAccounts
-        +IReadOnlyList~InvestmentPortfolioSummaryDto~ UnassignedInvestmentPortfolios
+    class Meridian_Contracts_FundStructure_EntityMasterLinkProposalStatusDto["EntityMasterLinkProposalStatusDto"] {
     }
-    class Meridian_Contracts_FundStructure_FundSleeveOperatingViewDto["FundSleeveOperatingViewDto"] {
-        +IReadOnlyList~AccountSummaryDto~ Accounts
-        +IReadOnlyList~InvestmentPortfolioSummaryDto~ InvestmentPortfolios
-        +SleeveSummaryDto Sleeve
-    }
-    class Meridian_Contracts_FundStructure_FundStructureAssignmentDto["FundStructureAssignmentDto"] {
-        +Guid AssignmentId
-        +string AssignmentReference
-        +string AssignmentType
-        +DateTimeOffset EffectiveFrom
-        +DateTimeOffset? EffectiveTo
-        +bool IsPrimary
-        +Guid NodeId
+    class Meridian_Contracts_FundStructure_EntityMasterLinkStoreDocumentDto["EntityMasterLinkStoreDocumentDto"] {
+        +IReadOnlyList~FundStructureEntityMasterLinkDto~ Links
+        +IReadOnlyList~EntityMasterLinkProposalDto~ Proposals
     }
     Meridian_Contracts_FundStructure_AccountReadinessIssueDto --> Meridian_Contracts_FundStructure_AccountReadinessSeverityDto
     Meridian_Contracts_FundStructure_AccountReadinessSnapshotDto --> Meridian_Contracts_FundStructure_AccountProviderLinkStatusDto
@@ -669,7 +648,6 @@ classDiagram
     Meridian_Contracts_FundStructure_AccountSyncHistoryEntryDto --> Meridian_Contracts_FundStructure_AccountSyncStatusDto
     Meridian_Contracts_FundStructure_AccountingStructureViewDto --> Meridian_Contracts_FundStructure_AccountSummaryDto
     Meridian_Contracts_FundStructure_AccountingStructureViewDto --> Meridian_Contracts_FundStructure_BusinessSummaryDto
-    Meridian_Contracts_FundStructure_AccountingStructureViewDto --> Meridian_Contracts_FundStructure_FundStructureAssignmentDto
     Meridian_Contracts_FundStructure_AdvisoryClientViewDto --> Meridian_Contracts_FundStructure_AccountSummaryDto
     Meridian_Contracts_FundStructure_AdvisoryClientViewDto --> Meridian_Contracts_FundStructure_ClientSummaryDto
     Meridian_Contracts_FundStructure_AdvisoryStructureViewDto --> Meridian_Contracts_FundStructure_AccountSummaryDto
@@ -701,11 +679,8 @@ classDiagram
     Meridian_Contracts_FundStructure_CustodianStatementBatchDto --> Meridian_Contracts_FundStructure_CustodianStatementAuthorityDto
     Meridian_Contracts_FundStructure_EntityLifecycleReviewPayloadDto --> Meridian_Contracts_FundStructure_EntityLifecycleStateDto
     Meridian_Contracts_FundStructure_EntityLifecycleRevisionDto --> Meridian_Contracts_FundStructure_EntityLifecycleStateDto
-    Meridian_Contracts_FundStructure_EntityTimelineDto --> Meridian_Contracts_FundStructure_EntityLifecycleRevisionDto
-    Meridian_Contracts_FundStructure_FundAccountsDto --> Meridian_Contracts_FundStructure_AccountSummaryDto
-    Meridian_Contracts_FundStructure_FundOperatingSliceDto --> Meridian_Contracts_FundStructure_AccountSummaryDto
-    Meridian_Contracts_FundStructure_FundOperatingSliceDto --> Meridian_Contracts_FundStructure_FundSleeveOperatingViewDto
-    Meridian_Contracts_FundStructure_FundOperatingViewDto --> Meridian_Contracts_FundStructure_AccountSummaryDto
-    Meridian_Contracts_FundStructure_FundOperatingViewDto --> Meridian_Contracts_FundStructure_BusinessSummaryDto
-    Meridian_Contracts_FundStructure_FundOperatingViewDto --> Meridian_Contracts_FundStructure_FundOperatingSliceDto
-    Meridian_Contracts_FundStructure_FundSleeveOperatingViewDto --> Meridian_Contracts_FundStructure_AccountSummaryDto
+    Meridian_Contracts_FundStructure_EntityMasterDivergenceReportDto --> Meridian_Contracts_FundStructure_EntityMasterDivergenceRowDto
+    Meridian_Contracts_FundStructure_EntityMasterDivergenceRowDto --> Meridian_Contracts_FundStructure_EntityMasterDivergenceKindDto
+    Meridian_Contracts_FundStructure_EntityMasterLinkProposalDto --> Meridian_Contracts_FundStructure_EntityMasterLinkProposalKindDto
+    Meridian_Contracts_FundStructure_EntityMasterLinkProposalDto --> Meridian_Contracts_FundStructure_EntityMasterLinkProposalStatusDto
+    Meridian_Contracts_FundStructure_EntityMasterLinkStoreDocumentDto --> Meridian_Contracts_FundStructure_EntityMasterLinkProposalDto
