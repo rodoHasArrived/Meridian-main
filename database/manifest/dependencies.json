@@ -9322,6 +9322,36 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondMarketCsvImportRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondMarketCsvImportResult"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondMarketCsvIssueDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondMarketCsvRowDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondMarketCsvRowStatus"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.FixedIncome.BondMarketDataJsonContext"
     },
     {
@@ -18148,6 +18178,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.ReferenceRates.IRateFixingAuthorityDeclaration"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.ReferenceRates.IReferenceFxFixingSource"
     },
     {
@@ -18155,6 +18191,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.ReferenceRates.IReferenceRateSourceDescriptor"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.ReferenceRates.RateFixingAuthority"
     },
     {
       "kind": "contract-set-member",
@@ -54635,6 +54677,36 @@
       "label": "",
       "source": "contract:Meridian.Contracts.FixedIncome.BondLifecycleDto",
       "target": "contract:Meridian.Contracts.FixedIncome.BondLifecycleStat"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondMarketCsvImportResult",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondMarketCsvIssueDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondMarketCsvImportResult",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondMarketCsvRowDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondMarketCsvRowDto",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondMarketCsvRowStatus"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondMarketCsvRowDto",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondMarketObservationKind"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondMarketCsvRowDto",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondMarketValueUnit"
     },
     {
       "kind": "contract-reference",
@@ -101738,6 +101810,36 @@
       "label": "Meridian.Contracts.FixedIncome.BondLifecycleStat"
     },
     {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondMarketCsvImportRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondMarketCsvImportRequest"
+    },
+    {
+      "classification": "result",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondMarketCsvImportResult",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondMarketCsvImportResult"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondMarketCsvIssueDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondMarketCsvIssueDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondMarketCsvRowDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondMarketCsvRowDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondMarketCsvRowStatus",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondMarketCsvRowStatus"
+    },
+    {
       "classification": "class",
       "id": "contract:Meridian.Contracts.FixedIncome.BondMarketDataJsonContext",
       "kind": "contract-type",
@@ -110565,6 +110667,12 @@
     },
     {
       "classification": "service_contract",
+      "id": "contract:Meridian.Contracts.ReferenceRates.IRateFixingAuthorityDeclaration",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.ReferenceRates.IRateFixingAuthorityDeclaration"
+    },
+    {
+      "classification": "service_contract",
       "id": "contract:Meridian.Contracts.ReferenceRates.IReferenceFxFixingSource",
       "kind": "contract-type",
       "label": "Meridian.Contracts.ReferenceRates.IReferenceFxFixingSource"
@@ -110574,6 +110682,12 @@
       "id": "contract:Meridian.Contracts.ReferenceRates.IReferenceRateSourceDescriptor",
       "kind": "contract-type",
       "label": "Meridian.Contracts.ReferenceRates.IReferenceRateSourceDescriptor"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.ReferenceRates.RateFixingAuthority",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.ReferenceRates.RateFixingAuthority"
     },
     {
       "classification": "record",
