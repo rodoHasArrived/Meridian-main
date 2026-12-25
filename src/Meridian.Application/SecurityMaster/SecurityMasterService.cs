@@ -35,6 +35,7 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
     private readonly ISecurityFieldProvenanceStore? _fieldProvenance;
     private readonly ISecurityMasterTermsCapabilityVerifier _termsCapabilityVerifier;
     private readonly IGovernedTermAmendmentPolicy _governedTermAmendmentPolicy;
+    private readonly ISecurityMasterGovernanceRequirements? _governanceRequirements;
     private readonly ISecurityMasterRevisionStore? _revisionStore;
     private readonly ISecurityMasterSourceAdmissionPolicy? _sourceAdmissionPolicy;
     private readonly ISecurityMasterHeldAmendmentStore? _heldAmendments;
@@ -63,8 +64,10 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
         IGovernedTermAmendmentPolicy? governedTermAmendmentPolicy = null,
         ISecurityMasterRevisionStore? revisionStore = null,
         ISecurityMasterSourceAdmissionPolicy? sourceAdmissionPolicy = null,
-        ISecurityMasterHeldAmendmentStore? heldAmendments = null)
+        ISecurityMasterHeldAmendmentStore? heldAmendments = null,
+        ISecurityMasterGovernanceRequirements? governanceRequirements = null)
     {
+        _governanceRequirements = governanceRequirements;
         _sourceAdmissionPolicy = sourceAdmissionPolicy;
         _heldAmendments = heldAmendments;
         _governedTermAmendmentPolicy = governedTermAmendmentPolicy ?? PermissiveGovernedTermAmendmentPolicy.Instance;
@@ -85,11 +88,29 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
         _termsCapabilityVerifier = termsCapabilityVerifier ?? new SecurityMasterTermsCapabilityVerifier(options, logger);
     }
 
+    /// <summary>
+    /// The direct create. Refused with <see cref="GovernedCreationRequiredException"/> while the
+    /// Institutional governance profile is in force, whoever calls it; only an approved creation draft
+    /// (<see cref="CreateApprovedRevisionAsync"/>) creates a security then.
+    /// </summary>
     public async Task<SecurityDetailDto> CreateAsync(CreateSecurityRequest request, CancellationToken ct = default)
-        => (await ExecuteCreateAsync(request, ct).ConfigureAwait(false)).Security;
+    {
+        EnsureDirectCreationPermitted();
+        return (await ExecuteCreateAsync(request, ct).ConfigureAwait(false)).Security;
+    }
 
-    public Task<SecurityMasterCreateResult> CreateWithConflictsAsync(CreateSecurityRequest request, CancellationToken ct)
-        => ExecuteCreateAsync(request, ct);
+    /// <summary>The import's create, under the same rule as <see cref="CreateAsync"/>.</summary>
+    public async Task<SecurityMasterCreateResult> CreateWithConflictsAsync(CreateSecurityRequest request, CancellationToken ct)
+    {
+        EnsureDirectCreationPermitted();
+        return await ExecuteCreateAsync(request, ct).ConfigureAwait(false);
+    }
+
+    private void EnsureDirectCreationPermitted()
+    {
+        if (_governanceRequirements?.Current.Profile == SecurityMasterGovernanceProfile.Institutional)
+            throw new GovernedCreationRequiredException();
+    }
 
     /// <summary>
     /// The operator-direct amendment. Refused with <see cref="GovernedTermAmendmentRequiredException"/>
@@ -248,7 +269,8 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
         // strict-mapping error the write-mode kind mapping would raise first.
         var assetClassOverride = GetProfileBackedAssetClassOverride(currentProjection, request.AssetSpecificTermsPatch);
         var assetTermsOverride = GetProfileBackedAssetSpecificTermsOverride(currentProjection, request.AssetSpecificTermsPatch);
-        var result = SecurityMasterCommandFacade.Amend(currentRecord, MapRequestOrRefuse(() => SecurityMasterMapping.ToAmendCommand(request, kindSourceProjection)));
+        EnsureAmendTermsAreDeclared(request, currentProjection, kindSourceProjection);
+        var result = SecurityMasterCommandFacade.Amend(currentRecord, MapRequestOrRefuse(() => ToAmendCommand(request, kindSourceProjection)));
         var projection = SecurityEconomicDefinitionAdapter.CarryRetainedEconomicTerms(
             currentProjection,
             CreateProjectionFromResult(
@@ -256,6 +278,8 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
                 currentProjection.Aliases,
                 assetClassOverride,
                 assetTermsOverride));
+        if (request.AssetSpecificTermsPatch is null || LeavesCouponAbsent(currentProjection, request.AssetSpecificTermsPatch))
+            projection = KeepAbsentCouponAbsent(currentProjection, projection);
         EnsureProfileBackedTermsAreCatalogValid(projection, request.EffectiveFrom);
         SecurityAssetPackAdmission.EnsureAdmitted(projection, request.EffectiveFrom, currentProjection.AssetSpecificTerms);
 

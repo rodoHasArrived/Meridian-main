@@ -74,6 +74,29 @@ public sealed class ContractualCashFlowEndpointTests
             Arg.Any<CancellationToken>());
     }
 
+    [Theory]
+    [InlineData(true, HttpStatusCode.NoContent)]
+    [InlineData(false, HttpStatusCode.Conflict)]
+    public async Task Source_put_stores_the_session_identity_and_reports_a_blocked_update(bool stored, HttpStatusCode expected)
+    {
+        var id = Guid.Parse("73e4272b-fbe1-49cb-9722-8f3174b45f05");
+        var service = Substitute.For<ISecurityMasterCashFlowService>();
+        service.UpsertCashFlowSourceAsync(Arg.Any<UpsertCashFlowSourceRequest>(), Arg.Any<CancellationToken>()).Returns(stored);
+        await using var app = await CreateApp(Substitute.For<IContractualCashFlowPreviewService>(),
+            UserPermission.ModifySecurityMaster | UserPermission.ViewSecurityMaster, cashFlow: service);
+        using var client = app.GetTestClient();
+
+        var response = await client.PutAsJsonAsync($"/api/security-master/{id:D}/cashflow-source",
+            new UpsertCashFlowSourceRequest(id, StructuredCashFlowSourceKind.ClientProvided, true, "Pat at Client Co", "someone.else"), Json);
+
+        response.StatusCode.Should().Be(expected);
+        if (!stored)
+            (await response.Content.ReadAsStringAsync()).Should().Contain("ClientCashFlowSourceInForce").And.Contain("nothing was changed");
+        await service.Received(1).UpsertCashFlowSourceAsync(
+            Arg.Is<UpsertCashFlowSourceRequest>(request => request.Actor == "cashflow.operator" && request.ClientConfirmedBy == "Pat at Client Co"),
+            Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public async Task Preview_is_a_permissioned_read_and_invalid_scenarios_are_400()
     {

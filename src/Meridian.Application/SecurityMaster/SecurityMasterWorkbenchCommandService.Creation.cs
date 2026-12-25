@@ -116,9 +116,8 @@ public sealed partial class SecurityMasterWorkbenchCommandService
 
     /// <summary>
     /// Refuses a creation naming an identifier another security, or another open creation draft, already
-    /// carries, so a duplicate is stopped before a reviewer is asked to approve it. Tickers and provider
-    /// symbols are reassigned over time, so only an active holder counts for them; every other kind keeps
-    /// its owner after the security matures.
+    /// carries, so a duplicate is stopped before a reviewer is asked to approve it. See
+    /// <see cref="SecurityIdentifierOwnership"/> for who owns a reassigned ticker.
     /// </summary>
     private async Task EnsureIdentifiersHaveNoOwnerAsync(CreateSecurityRequest security, CancellationToken ct)
     {
@@ -133,14 +132,10 @@ public sealed partial class SecurityMasterWorkbenchCommandService
 
         if (_projectionStore is not null)
         {
+            var now = DateTimeOffset.UtcNow;
             foreach (var identifier in identifiers)
             {
-                var reassignable = identifier.Kind is SecurityIdentifierKind.Ticker
-                    || SecurityIdentifierNormalizer.IsProviderScoped(identifier.Kind);
-                var claims = await _projectionStore.FindIdentityClaimsAsync(
-                    identifier.Kind, identifier.Value, identifier.Provider, DateTimeOffset.UtcNow,
-                    ignoreValidityWindow: !reassignable, ct).ConfigureAwait(false);
-                var owner = claims?.FirstOrDefault(claim => claim.IsActive || !reassignable);
+                var owner = (await SecurityIdentifierOwnership.FindOwnersAsync(_projectionStore, identifier, now, ct).ConfigureAwait(false)).FirstOrDefault();
                 if (owner is not null)
                 {
                     throw new ArgumentException(
@@ -148,6 +143,14 @@ public sealed partial class SecurityMasterWorkbenchCommandService
                         + $"'{owner.SecurityId:D}'; edit that security instead of creating another.",
                         nameof(security));
                 }
+            }
+
+            var primary = identifiers.FirstOrDefault(static identifier => identifier.IsPrimary);
+            if (await SecurityIdentifierOwnership.FindFormerPrimaryHolderAsync(_projectionStore, primary, now, ct).ConfigureAwait(false) is { } former)
+            {
+                throw SecurityCreationRefusedException.For(
+                    SecurityCreationRefusedException.IdentifierOwned, former.Describe(primary!),
+                    ["identifiers", $"identifiers.{primary!.Kind}"], "Choose another primary identifier.", nameof(security));
             }
         }
 

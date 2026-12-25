@@ -3,6 +3,7 @@ using FluentAssertions;
 using Meridian.Application.SecurityMaster;
 using Meridian.Contracts.EntityMaster;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.Contracts.Workstation;
 using Meridian.Core.Serialization;
 using Meridian.Infrastructure.Adapters.Edgar;
 using Meridian.Storage.EntityMaster;
@@ -25,7 +26,7 @@ public sealed class EdgarIngestOrchestratorTests
         var orchestrator = CreateOrchestrator(provider, store, new FakeSecurityMasterQueryService(), service);
 
         var result = await orchestrator.IngestAsync(
-            new EdgarIngestRequest(MaxFilers: 1, DryRun: true),
+            new EdgarIngestRequest(MaxFilers: 1, DryRun: true) { InitiatedBy = "ops.edgar" },
             CancellationToken.None);
 
         result.SecuritiesCreated.Should().Be(1);
@@ -76,7 +77,7 @@ public sealed class EdgarIngestOrchestratorTests
         var service = new FakeSecurityMasterService();
         var orchestrator = CreateOrchestrator(provider, new FakeEdgarStore(), new FakeSecurityMasterQueryService(), service);
 
-        var result = await orchestrator.IngestAsync(new EdgarIngestRequest(MaxFilers: 1), CancellationToken.None);
+        var result = await orchestrator.IngestAsync(new EdgarIngestRequest(MaxFilers: 1) { InitiatedBy = "ops.edgar" }, CancellationToken.None);
 
         result.SecuritiesCreated.Should().Be(0);
         service.CreatedRequests.Should().BeEmpty();
@@ -89,7 +90,7 @@ public sealed class EdgarIngestOrchestratorTests
         var service = new FakeSecurityMasterService();
         var orchestrator = CreateOrchestrator(provider, new FakeEdgarStore(), new FakeSecurityMasterQueryService(), service);
 
-        var result = await orchestrator.IngestAsync(new EdgarIngestRequest(MaxFilers: 1), CancellationToken.None);
+        var result = await orchestrator.IngestAsync(new EdgarIngestRequest(MaxFilers: 1) { InitiatedBy = "ops.edgar" }, CancellationToken.None);
 
         result.SecuritiesCreated.Should().Be(1);
         service.CreatedRequests.Should().ContainSingle();
@@ -114,7 +115,7 @@ public sealed class EdgarIngestOrchestratorTests
         var orchestrator = CreateOrchestrator(provider, new FakeEdgarStore(), new FakeSecurityMasterQueryService(), service);
 
         var result = await orchestrator.IngestAsync(
-            new EdgarIngestRequest(MaxFilers: 1, IncludeXbrl: true),
+            new EdgarIngestRequest(MaxFilers: 1, IncludeXbrl: true) { InitiatedBy = "ops.edgar" },
             CancellationToken.None);
 
         result.FactsStored.Should().Be(1);
@@ -137,7 +138,7 @@ public sealed class EdgarIngestOrchestratorTests
         var orchestrator = CreateOrchestrator(provider, store, new FakeSecurityMasterQueryService(), service);
 
         var result = await orchestrator.IngestAsync(
-            new EdgarIngestRequest(MaxFilers: 1, IncludeFilingDocuments: true),
+            new EdgarIngestRequest(MaxFilers: 1, IncludeFilingDocuments: true) { InitiatedBy = "ops.edgar" },
             CancellationToken.None);
 
         result.SecurityDataStored.Should().Be(1);
@@ -166,7 +167,7 @@ public sealed class EdgarIngestOrchestratorTests
         var service = new FakeSecurityMasterService();
         var orchestrator = CreateOrchestrator(provider, new FakeEdgarStore(), query, service);
 
-        var result = await orchestrator.IngestAsync(new EdgarIngestRequest(MaxFilers: 1), CancellationToken.None);
+        var result = await orchestrator.IngestAsync(new EdgarIngestRequest(MaxFilers: 1) { InitiatedBy = "ops.edgar" }, CancellationToken.None);
 
         result.SecuritiesCreated.Should().Be(0);
         result.SecuritiesAmended.Should().Be(1);
@@ -192,7 +193,7 @@ public sealed class EdgarIngestOrchestratorTests
         var service = new FakeSecurityMasterService();
         var orchestrator = CreateOrchestrator(provider, new FakeEdgarStore(), query, service);
 
-        var result = await orchestrator.IngestAsync(new EdgarIngestRequest(MaxFilers: 1), CancellationToken.None);
+        var result = await orchestrator.IngestAsync(new EdgarIngestRequest(MaxFilers: 1) { InitiatedBy = "ops.edgar" }, CancellationToken.None);
 
         result.SecuritiesCreated.Should().Be(1);
         result.SecuritiesAmended.Should().Be(0);
@@ -214,7 +215,7 @@ public sealed class EdgarIngestOrchestratorTests
         var service = new FakeSecurityMasterService();
         var orchestrator = CreateOrchestrator(provider, new FakeEdgarStore(), query, service, resolver: resolver);
 
-        var result = await orchestrator.IngestAsync(new EdgarIngestRequest(MaxFilers: 1), CancellationToken.None);
+        var result = await orchestrator.IngestAsync(new EdgarIngestRequest(MaxFilers: 1) { InitiatedBy = "ops.edgar" }, CancellationToken.None);
 
         result.SecuritiesCreated.Should().Be(1);
         service.AmendRequests.Should().BeEmpty("an ambiguous CIK never chooses a security");
@@ -245,7 +246,7 @@ public sealed class EdgarIngestOrchestratorTests
         var entities = new InMemoryEntityMasterStore();
         var orchestrator = CreateOrchestrator(provider, new FakeEdgarStore(), query, service, entities);
 
-        var result = await orchestrator.IngestAsync(new EdgarIngestRequest(MaxFilers: 1, DryRun: dryRun));
+        var result = await orchestrator.IngestAsync(new EdgarIngestRequest(MaxFilers: 1, DryRun: dryRun) { InitiatedBy = "ops.edgar" });
 
         result.Errors.Should().ContainSingle().Which.Should().Contain(existing.SecurityId.ToString()).And.Contain("ticker reuse");
         result.SecuritiesSkipped.Should().Be(1);
@@ -269,7 +270,7 @@ public sealed class EdgarIngestOrchestratorTests
         var service = new FakeSecurityMasterService();
         var orchestrator = CreateOrchestrator(provider, new FakeEdgarStore(), new FakeSecurityMasterQueryService(), service);
 
-        var result = await orchestrator.IngestAsync(new EdgarIngestRequest(MaxFilers: 2));
+        var result = await orchestrator.IngestAsync(new EdgarIngestRequest(MaxFilers: 2) { InitiatedBy = "ops.edgar" });
 
         result.SecuritiesSkipped.Should().Be(2);
         result.Errors.Should().HaveCount(2).And.OnlyContain(e => e.Contains("conflicting EDGAR ticker"));
@@ -291,7 +292,7 @@ public sealed class EdgarIngestOrchestratorTests
         var resolver = new FakeSecurityResolver(SecurityCanonicalResolution.Resolve(existing.SecurityId), SecurityIdentifierKind.Ticker);
         var orchestrator = CreateOrchestrator(FakeEdgarProvider.WithTickerBackedCompany(), new FakeEdgarStore(), query, new FakeSecurityMasterService(), resolver: resolver);
 
-        var result = await orchestrator.IngestAsync(new EdgarIngestRequest(MaxFilers: 1, DryRun: true));
+        var result = await orchestrator.IngestAsync(new EdgarIngestRequest(MaxFilers: 1, DryRun: true) { InitiatedBy = "ops.edgar" });
 
         result.SecuritiesSkipped.Should().Be(1);
         result.Errors.Should().ContainSingle().Which.Should().Contain("no longer has that active ticker");
@@ -315,7 +316,7 @@ public sealed class EdgarIngestOrchestratorTests
         var service = new FakeSecurityMasterService();
         var orchestrator = CreateOrchestrator(FakeEdgarProvider.WithTickerBackedCompany(), new FakeEdgarStore(), query, service, resolver: resolver);
 
-        var result = await orchestrator.IngestAsync(new EdgarIngestRequest(MaxFilers: 1, DryRun: dryRun));
+        var result = await orchestrator.IngestAsync(new EdgarIngestRequest(MaxFilers: 1, DryRun: dryRun) { InitiatedBy = "ops.edgar" });
 
         result.Errors.Should().ContainSingle().Which.Should().Contain("no longer has that active CIK");
         result.SecuritiesSkipped.Should().Be(1);
@@ -335,7 +336,7 @@ public sealed class EdgarIngestOrchestratorTests
         var service = new FakeSecurityMasterService();
         var orchestrator = CreateOrchestrator(FakeEdgarProvider.WithTickerBackedCompany(), new FakeEdgarStore(), query, service, resolver: resolver);
 
-        var result = await orchestrator.IngestAsync(new EdgarIngestRequest(MaxFilers: 1));
+        var result = await orchestrator.IngestAsync(new EdgarIngestRequest(MaxFilers: 1) { InitiatedBy = "ops.edgar" });
 
         result.Errors.Should().ContainSingle().Which.Should().Contain("Ambiguous");
         service.AmendRequests.Should().BeEmpty();
@@ -358,7 +359,7 @@ public sealed class EdgarIngestOrchestratorTests
         var service = new FakeSecurityMasterService();
         var orchestrator = CreateOrchestrator(FakeEdgarProvider.WithTickerBackedCompany(), new FakeEdgarStore(), query, service, resolver: resolver);
 
-        var result = await orchestrator.IngestAsync(new EdgarIngestRequest(MaxFilers: 1));
+        var result = await orchestrator.IngestAsync(new EdgarIngestRequest(MaxFilers: 1) { InitiatedBy = "ops.edgar" });
 
         result.Errors.Should().BeEmpty();
         result.SecuritiesSkipped.Should().Be(1);
@@ -380,7 +381,7 @@ public sealed class EdgarIngestOrchestratorTests
         var service = new FakeSecurityMasterService();
         var orchestrator = CreateOrchestrator(FakeEdgarProvider.WithTickerBackedCompany(), new FakeEdgarStore(), query, service, entities);
 
-        var result = await orchestrator.IngestAsync(new EdgarIngestRequest(MaxFilers: 1));
+        var result = await orchestrator.IngestAsync(new EdgarIngestRequest(MaxFilers: 1) { InitiatedBy = "ops.edgar" });
 
         result.Errors.Should().ContainSingle().Which.Should().Contain(original.EntityId.ToString());
         result.IssuersLinked.Should().Be(0);
@@ -398,8 +399,8 @@ public sealed class EdgarIngestOrchestratorTests
         var service = new FakeSecurityMasterService();
         var orchestrator = CreateOrchestrator(provider, new FakeEdgarStore(), new FakeSecurityMasterQueryService(), service, entityMaster);
 
-        var first = await orchestrator.IngestAsync(new EdgarIngestRequest(MaxFilers: 1), CancellationToken.None);
-        var second = await orchestrator.IngestAsync(new EdgarIngestRequest(MaxFilers: 1), CancellationToken.None);
+        var first = await orchestrator.IngestAsync(new EdgarIngestRequest(MaxFilers: 1) { InitiatedBy = "ops.edgar" }, CancellationToken.None);
+        var second = await orchestrator.IngestAsync(new EdgarIngestRequest(MaxFilers: 1) { InitiatedBy = "ops.edgar" }, CancellationToken.None);
 
         first.IssuersLinked.Should().Be(1);
         second.IssuersLinked.Should().Be(0, "the security is already linked to the same issuer");
@@ -418,11 +419,123 @@ public sealed class EdgarIngestOrchestratorTests
         var orchestrator = CreateOrchestrator(
             FakeEdgarProvider.WithTickerBackedCompany(), new FakeEdgarStore(), new FakeSecurityMasterQueryService(), new FakeSecurityMasterService(), entityMaster);
 
-        var result = await orchestrator.IngestAsync(new EdgarIngestRequest(MaxFilers: 1, DryRun: true), CancellationToken.None);
+        var result = await orchestrator.IngestAsync(new EdgarIngestRequest(MaxFilers: 1, DryRun: true) { InitiatedBy = "ops.edgar" }, CancellationToken.None);
 
         result.IssuersLinked.Should().Be(0);
         (await entityMaster.FindByCikAsync("0000789019")).Should().BeNull();
     }
+
+    [Fact]
+    public async Task IngestAsync_RecordsWhoStartedTheRun_AndRefusesAnAnonymousWrite()
+    {
+        var service = new FakeSecurityMasterService();
+        var orchestrator = CreateOrchestrator(
+            FakeEdgarProvider.WithTickerBackedCompany(), new FakeEdgarStore(), new FakeSecurityMasterQueryService(), service);
+
+        await FluentActions.Invoking(() => orchestrator.IngestAsync(new EdgarIngestRequest { MaxFilers = 1 }))
+            .Should().ThrowAsync<ArgumentException>().WithMessage("*name the person or workload*");
+        service.CreatedRequests.Should().BeEmpty();
+
+        await orchestrator.IngestAsync(new EdgarIngestRequest(MaxFilers: 1) { InitiatedBy = " ops.edgar " });
+        var created = service.CreatedRequests.Should().ContainSingle().Which;
+        created.UpdatedBy.Should().Be("ops.edgar");
+        created.SourceSystem.Should().Be("edgar");
+        System.Text.Json.JsonSerializer.Serialize(new EdgarIngestRequest { InitiatedBy = "ops.edgar" })
+            .Should().NotContain("ops.edgar", "a request body can neither carry nor claim the initiator");
+    }
+
+    [Fact]
+    public async Task IngestAsync_UnderTheInstitutionalProfile_StagesNewSecuritiesInsteadOfCreatingThem()
+    {
+        var service = new FakeSecurityMasterService();
+        var revisions = new Meridian.Application.SecurityMaster.InMemorySecurityMasterRevisionStore();
+        var orchestrator = Institutional(service, new FakeSecurityMasterQueryService(), revisions);
+        var drafts = new List<CreateSecurityRequest>();
+        async Task<Guid> Stage(CreateSecurityRequest request, CancellationToken ct)
+        {
+            drafts.Add(request);
+            var draft = await revisions.CreateDraftAsync(request.SecurityId, request.UpdatedBy, SecurityMasterSecurityCreation.FieldPath,
+                request.EffectiveFrom, "EDGAR", null, new SecurityMasterRevisionFieldValue("{}"), ct);
+            return draft.RevisionId;
+        }
+
+        var run = new EdgarIngestRequest(MaxFilers: 1) { InitiatedBy = "ops.edgar" };
+        var preview = await orchestrator.IngestAsync(run with { DryRun = true }, Stage, CancellationToken.None);
+        var first = await orchestrator.IngestAsync(run, Stage, CancellationToken.None);
+        var second = await orchestrator.IngestAsync(run, Stage, CancellationToken.None);
+        var unstaffed = await Institutional(service, new FakeSecurityMasterQueryService(), revisions: null).IngestAsync(run);
+
+        (preview.CreationDraftsStaged, first.CreationDraftsStaged, first.SecuritiesCreated).Should().Be((1, 1, 0));
+        drafts.Should().ContainSingle().Which.UpdatedBy.Should().Be("ops.edgar");
+        (second.CreationDraftsStaged, second.CreationDraftsPending, second.Errors.Count).Should().Be((0, 1, 0));
+        unstaffed.CreationsRefused.Should().Be(1);
+        unstaffed.Errors.Should().ContainSingle().Which.Should().StartWith("GovernedCreationRequired");
+        service.CreatedRequests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task IngestAsync_ARejectedDraft_IsNotStagedAgain_UntilTheSourceChanges()
+    {
+        var revisions = new InMemorySecurityMasterRevisionStore();
+        async Task<Guid> Stage(CreateSecurityRequest request, CancellationToken ct)
+            => (await revisions.CreateDraftAsync(request.SecurityId, request.UpdatedBy, SecurityMasterSecurityCreation.FieldPath,
+                request.EffectiveFrom, "EDGAR", null, new SecurityMasterRevisionFieldValue(
+                    SecurityMasterSecurityCreation.Serialize(new(request, null, "EDGAR", request.UpdatedBy))), ct)).RevisionId;
+        var source = FakeEdgarProvider.WithTickerBackedCompany();
+        var renamed = new FakeEdgarProvider
+        {
+            Associations = [source.Associations[0] with { Name = "MICROSOFT CORPORATION" }],
+            Filers = source.Filers,
+            Facts = source.Facts
+        };
+        var run = new EdgarIngestRequest(MaxFilers: 1) { InitiatedBy = "ops.edgar" };
+        Task<EdgarIngestResult> IngestAsync(FakeEdgarProvider provider, bool dryRun = false)
+            => Institutional(new FakeSecurityMasterService(), new FakeSecurityMasterQueryService(), revisions, provider)
+                .IngestAsync(run with { DryRun = dryRun }, Stage, CancellationToken.None);
+
+        await IngestAsync(source);
+        var draft = (await revisions.ListByStatesAsync([SecurityMasterRevisionStateDto.Draft], 10)).Single();
+        await revisions.TransitionAsync(draft.RevisionId, SecurityMasterRevisionStateDto.Draft, SecurityMasterRevisionStateDto.Rejected, "ops.reviewer");
+        var preview = await IngestAsync(source, dryRun: true);
+        var rerun = await IngestAsync(source);
+
+        foreach (var result in new[] { preview, rerun })
+        {
+            (result.CreationDraftsStaged, result.CreationDraftsPending, result.CreationDraftsRejected, result.SecuritiesSkipped, result.Errors.Count)
+                .Should().Be((0, 0, 1, 1, 0));
+        }
+
+        (await revisions.ListBySecurityAsync(draft.SecurityId)).Should().ContainSingle("the reviewer already decided this proposal");
+
+        var changed = await IngestAsync(renamed);
+        (changed.CreationDraftsStaged, changed.CreationDraftsRejected).Should().Be((1, 0), "a changed source is a new proposal");
+    }
+
+    [Fact]
+    public async Task IngestAsync_UnderTheInstitutionalProfile_StillEnrichesAnExistingSecurity()
+    {
+        var existing = CreateSecurityDetail(Guid.NewGuid(),
+            [new SecurityIdentifierDto(SecurityIdentifierKind.Ticker, "MSFT", true, DateTimeOffset.UtcNow.AddDays(-1), Provider: "edgar")]);
+        var service = new FakeSecurityMasterService();
+        var query = new FakeSecurityMasterQueryService();
+        query.AddIdentifier(existing, SecurityIdentifierKind.Ticker, "MSFT", null);
+
+        var result = await Institutional(service, query, revisions: null)
+            .IngestAsync(new EdgarIngestRequest(MaxFilers: 1) { InitiatedBy = "ops.edgar" });
+
+        (result.SecuritiesAmended, result.CreationsRefused, result.Errors.Count).Should().Be((1, 0, 0));
+        service.AmendRequests.Should().ContainSingle().Which.UpdatedBy.Should().Be("ops.edgar");
+    }
+
+    private static EdgarIngestOrchestrator Institutional(
+        ISecurityMasterService service, ContractSecurityMasterQueryService query, ISecurityMasterRevisionStore? revisions,
+        FakeEdgarProvider? provider = null)
+        => new(provider ?? FakeEdgarProvider.WithTickerBackedCompany(), new FakeEdgarStore(), query, service,
+            NullLogger<EdgarIngestOrchestrator>.Instance,
+            governanceRequirements: Meridian.Tests.SecurityMaster.GovernanceRequirementsFor.NonProduction(
+                new Meridian.Tests.SecurityMaster.MutableWorkbenchOptionsMonitor(
+                    new SecurityMasterWorkbenchOptions { GovernanceProfile = SecurityMasterGovernanceProfile.Institutional })),
+            revisions: revisions);
 
     private static EdgarIngestOrchestrator CreateOrchestrator(
         IEdgarReferenceDataProvider provider,

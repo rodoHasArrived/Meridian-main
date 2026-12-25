@@ -2,7 +2,7 @@
 
 **Status:** active guidance  
 **Owner:** core-team  
-**Reviewed:** 2026-11-25
+**Reviewed:** 2026-12-24
 
 ## Definition
 
@@ -240,10 +240,66 @@ a principal-only strip that states one (`SC002` in the quality scan).
 
 Strip projections are analytical. Accruals, accounting events (`SM_STRUCTURED_CREDIT_STRIP_UNSUPPORTED`)
 and ledger posting stay refused until the accounting owner decides how a strip's income is recognized.
-
-A flat StructuredCredit create naming a term the class does not store is refused instead of dropping it.
 Retained calculation receipts replay as they were computed. The arithmetic for a record with complete
 conventions is unchanged, so the model version is too.
+
+## Terms a write may state
+
+A create or term amendment that names a populated term the class does not store is refused with
+`SM_TERM_UNDECLARED`, and the refusal lists the fields. Before this, 26 of 32 classes accepted the write
+and dropped the value. The rule covers asset terms, their nested members (`legs.0.spred`) and common
+terms, for people and feeds alike. Names are case-sensitive, except swap legs and dated schedules, which
+their readers match in any case.
+
+- Accepted: every key and alias the class schema declares, the envelope keys, and the legacy schedule
+  spellings the class reads (`couponSteps`, `factorSchedules`).
+- A bond's legacy nested `coupon` object is accepted only when it repeats the flat keys.
+- A profile envelope is stored verbatim and is governed by its approved profile, so it is not checked here.
+- An amendment built from the stored document may resubmit an undeclared key that document already carries,
+  unchanged. It is dropped, as before, and named in the log.
+
+A Fixed or InflationLinked bond must state `couponRate`, `0` included, or the write is refused with
+`SM_BOND_COUPON_REQUIRED`. ZeroCoupon, Floating and Step bonds need no fixed rate. Bonds stored without a
+rate stay readable and calculate as 0. The stored document keeps the rate null through every later write
+that leaves the coupon type and the missing rate as they are, so `MA002` still reports it.
+
+`MA002` covers a missing fixed rate and a missing real rate. `VC004` lists stored 0% coupons for review as
+Info: 0% can be right, so it opens no exception case.
+
+A governed field edit is checked when it is staged by the same Write-mode mapping that publishes it, so an
+edit that cannot publish is refused before anyone reviews it. A coupon type and its terms are one edit,
+because neither can publish alone. Stage `assetSpecificTerms.couponStructure` with the type and the terms
+it needs:
+
+- `{"couponType":"Fixed","couponRate":4.25}` turns a ZeroCoupon bond into a fixed one.
+- `{"couponType":"ZeroCoupon"}` turns a 0% Fixed bond into a zero-coupon one and clears the rate.
+
+Stored terms the new type does not use are cleared. A stored term it does use is kept unless the edit states
+it, so a floating bond keeps its margin and day count when only the index changes. That includes a term an
+imported bond holds without a coupon type, or only in the older nested `coupon` object. State `null` to
+clear a term. A stored value that cannot be read is refused by name until the edit states it. While a coupon structure edit is open, the single coupon fields cannot be staged, and the reverse.
+
+## Who may create a security
+
+The governance profile decides, and the rule is the same for people, the desktop and every automated ingest.
+
+- `Standard`: a new security is created directly by whoever or whatever adds it.
+- `Institutional`: a new security needs two people. It starts as a creation draft in the first person's
+  name. A different person approves it, and it exists only once it is published. An automated ingest names
+  the validated person or workload that ran it, and that name cannot approve the draft.
+
+The rule covers the browser, the API, the desktop create and import, and the EDGAR, Polygon, Nasdaq
+Trader, CSV and JSON ingests. A host that cannot stage a draft refuses with `GovernedCreationRequired` and
+creates nothing. The Security Master service refuses a direct create itself, so a caller cannot skip the
+rule. A staged draft is never counted or shown as a created security.
+
+## Who recorded a cash-flow source
+
+`PUT /api/security-master/{id}/cashflow-source` stores the signed-in person as `recordedBy` beside
+`clientConfirmedBy`, the confirmer the request names. The two can differ, and neither is inferred from the
+other. Every accepted assignment is also a row in the append-only `security_cashflow_source_history` table
+(migration 081); assignments older than it have no recorder. A provider or calculated source does not
+replace a client-provided one: the request answers `409` and changes nothing unless it sets `force`.
 
 ## Ledger accounts are read by SecurityId
 

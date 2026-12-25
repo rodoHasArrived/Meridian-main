@@ -49,7 +49,9 @@ public sealed class SecurityAssetTermsSchemaEncodeSweepTests
         new Dictionary<string, string[]>(StringComparer.Ordinal)
         {
             // The twin is a Collar: cap_floor_cap_strike_required / cap_floor_floor_strike_required.
-            ["CapFloor"] = ["capStrike", "floorStrike"]
+            ["CapFloor"] = ["capStrike", "floorStrike"],
+            // An omitted couponType is Fixed, and a fixed coupon must state its rate, 0 included.
+            ["Bond"] = ["couponRate"]
         };
 
     /// <summary>
@@ -60,10 +62,7 @@ public sealed class SecurityAssetTermsSchemaEncodeSweepTests
     private static readonly IReadOnlyDictionary<string, string> WrittenOptionalDefaults =
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            ["Bond.couponType"] = "\"Fixed\"",
-            // The defaulted Fixed structure carries its rate explicitly; an absent coupon is a
-            // zero-coupon assertion under ADR-025's documented default, not an unknown.
-            ["Bond.couponRate"] = "0"
+            ["Bond.couponType"] = "\"Fixed\""
         };
 
     private static JsonObject MinimalSubmission(string assetClass)
@@ -83,6 +82,9 @@ public sealed class SecurityAssetTermsSchemaEncodeSweepTests
             }
         }
 
+        // The full twin is a floater. Without its couponType the minimal bond is Fixed.
+        if (assetClass == "Bond")
+            terms["couponRate"] = 4.25m;
         return terms;
     }
 

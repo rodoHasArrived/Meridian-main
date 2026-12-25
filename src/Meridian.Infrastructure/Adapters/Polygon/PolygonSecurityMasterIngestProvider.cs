@@ -1,6 +1,7 @@
 using Meridian.Core.ReferenceData;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Meridian.Contracts.Domain;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Http;
@@ -243,22 +244,24 @@ public sealed class PolygonSecurityMasterIngestProvider : IDisposable
             identifiers.Add(new(SecurityIdentifierKind.Figi, ticker.CompositeFigi, IsPrimary: false, ValidFrom: now, Provider: "polygon"));
         }
 
-        // Build CommonTerms JSON with available fields
+        // Only keys the Security Master stores: a create refuses any other. Polygon's locale, type,
+        // share-class FIGI and currency evidence stay on the PolygonReferenceSource the caller retains.
         var commonTerms = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
         {
             ["displayName"] = ticker.Name ?? ticker.Ticker,
-            ["currency"] = currency.Code,
-            ["exchangeCode"] = ticker.PrimaryExchange,
-            ["locale"] = ticker.Locale?.ToUpperInvariant()
+            ["currency"] = currency.Code
         };
+        // primary_exchange is documented as an ISO 10383 MIC. Anything else is a venue label, never a MIC.
+        if (Mic.TryParse(ticker.PrimaryExchange, out var listingMic))
+            commonTerms["primaryListingMic"] = listingMic.Value;
+        else if (!string.IsNullOrWhiteSpace(ticker.PrimaryExchange))
+            commonTerms["exchange"] = ticker.PrimaryExchange.Trim();
 
         var commonJson = JsonSerializer.SerializeToElement(commonTerms);
-        var assetSpecificJson = JsonSerializer.SerializeToElement(new
-        {
-            polygonType = ticker.Type,
-            polygonCurrencyPresent = present,
-            polygonShareClassFigi = ticker.ShareClassFigi
-        });
+        var assetSpecificTerms = new Dictionary<string, object?>(StringComparer.Ordinal);
+        if (ticker.Type == "ETF")
+            assetSpecificTerms["fundType"] = "ETF";
+        var assetSpecificJson = JsonSerializer.SerializeToElement(assetSpecificTerms);
 
         var request = new CreateSecurityRequest(
             SecurityId: securityId,
@@ -322,9 +325,6 @@ public sealed class PolygonSecurityMasterIngestProvider : IDisposable
 
         [JsonPropertyName("name")]
         public string? Name { get; set; }
-
-        [JsonPropertyName("locale")]
-        public string? Locale { get; set; }
 
         [JsonPropertyName("primary_exchange")]
         public string? PrimaryExchange { get; set; }

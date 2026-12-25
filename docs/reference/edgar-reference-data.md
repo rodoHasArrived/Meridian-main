@@ -31,6 +31,28 @@ dotnet run --project src/Meridian/Meridian.csproj -- --security-master-ingest --
 | `GET` | `/api/reference-data/edgar/facts/{cik}` | Reads the local XBRL facts partition |
 | `GET` | `/api/reference-data/edgar/security-data/{cik}` | Reads parsed debt offering and fund holding security data |
 
+### Who ran it, and who may create
+
+- A run that writes must name the person or workload that started it. The API takes it from the signed-in
+  session and answers `401` without one; a request body cannot supply it. The CLI needs a validated
+  authority. A dry run needs none.
+- That name is the author (`updatedBy`) of every security, amendment and issuer link the run writes.
+  The source system stays `edgar`.
+- Under the Standard governance profile, new securities are created directly, as before.
+- Under the Institutional profile, no security is created by the ingest. Each new one is staged as a
+  governed creation draft, the same draft `POST /api/security-master/import/plan?stageDrafts=true`
+  stages, and exists only after an independent reviewer approves it and it is published. Identifier
+  enrichment of existing securities continues. Issuers of drafted securities are linked by the first
+  run after publication. Polygon, Nasdaq Trader and file imports follow the same rule; see
+  [New securities and the governance profile](cli-reference.md#new-securities-and-the-governance-profile).
+
+| Result field | Meaning |
+| --- | --- |
+| `creationDraftsStaged` | New drafts from this run. In a dry run, the drafts it would stage. |
+| `creationDraftsPending` | New securities skipped because an earlier draft is still open. |
+| `creationDraftsRejected` | New securities skipped because a reviewer rejected, or an operator discarded, a draft with the same content. The security is staged again once EDGAR reports something different. |
+| `creationsRefused` | New securities refused because the caller cannot stage drafts. `errors` then has one `GovernedCreationRequired` entry. |
+
 ## Local Storage
 
 Files are written under `StorageOptions.RootPath/reference-data/edgar`:

@@ -203,7 +203,33 @@ event store. Every `--security-master-ingest` source and
 `--security-master-normalize-corporate-actions` therefore stops with `ConfigurationInvalid` from the
 command line, even when `MERIDIAN_SECURITY_MASTER_CONNECTION_STRING` is set. The handlers implement
 preview modes, but they cannot run from this host. Import through the workstation Security Master
-routes, for example `POST /api/security-master/import`, until the command graph is wired.
+routes, for example `POST /api/security-master/import`, until the command graph is wired. Polygon is the
+exception: it starts its own storage services from the configuration file when a load has rows to write.
+
+#### New securities and the governance profile
+
+`SecurityMasterWorkbench:GovernanceProfile` decides what an ingest does with a security it has not seen
+before. The command line reads it from the configuration file and environment variables, as the web host does.
+
+| Profile | Polygon, Nasdaq Trader, CSV and JSON |
+| --- | --- |
+| `Standard` | Creates the security. A file import needs a validated CLI authority; the provider feeds do not. |
+| `Institutional` | Never creates it. Every source needs a validated CLI authority, recorded as the person who proposed it. On a host with the Security Master workbench, each new security becomes a governed creation draft. A different person must approve it, and it exists only after it is published. |
+
+EDGAR follows the same rule; see [EDGAR reference data](edgar-reference-data.md).
+
+Under `Institutional` the summary adds four counts:
+
+| Count | Meaning |
+| --- | --- |
+| Creation drafts staged | New drafts from this run. They are not part of `Imported`. |
+| Drafts awaiting review | Rows whose draft an earlier run left open. Part of `Skipped`. A rerun finds the draft by its identifiers and does not stage a second one. If the terms changed, the message lists them; discard the draft to propose the new terms. |
+| Drafts rejected before | Rows a reviewer rejected, or an operator discarded, that the source still states unchanged. Part of `Skipped`. They are staged again once the source changes. |
+| Creations refused | New securities on a host that cannot stage drafts. Part of `Failed`, with one `GovernedCreationRequired` error. |
+
+A run that stages every new row succeeds. A refused creation exits with `ValidationFailed`, and a missing
+authority with `AuthenticationFailed`. The standalone command host composes neither the workbench nor an
+authority, so it refuses. Plan the file with `POST /api/security-master/import/plan?stageDrafts=true` instead.
 
 ## Known help-text gaps
 

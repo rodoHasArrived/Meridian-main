@@ -38,7 +38,9 @@ public sealed partial class SecurityMasterCreateValidator : ISecurityMasterCreat
         var dryRun = await _service.DryRunCreateAsync(request, ct).ConfigureAwait(false);
         if (dryRun.Refusal is not null)
         {
-            return RefusalIssues(dryRun.Refusal);
+            return dryRun.RefusalCode is { } code
+                ? [Issue(code, dryRun.Refusal, dryRun.RefusedFields)]
+                : RefusalIssues(dryRun.Refusal);
         }
 
         if (_validation is null || dryRun.Projection is null)
@@ -63,8 +65,8 @@ public sealed partial class SecurityMasterCreateValidator : ISecurityMasterCreat
         return matches.Select(match => Issue(match.Groups["code"].Value, match.Groups["message"].Value.Trim().TrimEnd(';').Trim())).ToArray();
     }
 
-    private static SecurityValidationIssueDto Issue(string code, string message)
-        => new(SecurityValidationSeverityDto.Error, code, "Create refused", message, [], "Correct the row and plan it again.", []);
+    private static SecurityValidationIssueDto Issue(string code, string message, IReadOnlyList<string>? affectedFields = null)
+        => new(SecurityValidationSeverityDto.Error, code, "Create refused", message, affectedFields ?? [], "Correct the row and plan it again.", []);
 
     [GeneratedRegex(@"\[(?<code>[^\]\s]+)\]\s*(?<message>[^\[]*)", RegexOptions.CultureInvariant)]
     private static partial Regex CodedPart();

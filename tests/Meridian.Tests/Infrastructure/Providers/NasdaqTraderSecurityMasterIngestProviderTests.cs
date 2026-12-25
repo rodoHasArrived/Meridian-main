@@ -157,7 +157,7 @@ public sealed class NasdaqTraderSecurityMasterIngestProviderTests
             "the Equity contract needs prospectus terms before a security can be classified Preferred");
         series.AssetSpecificTerms.GetProperty("otherClassification").GetString()
             .Should().Be(NasdaqTraderSecurityMasterIngestProvider.PreferredStockLabel);
-        series.CommonTerms.GetProperty("exchangeCode").GetString().Should().Be("XNYS");
+        series.CommonTerms.GetProperty("primaryListingMic").GetString().Should().Be("XNYS");
     }
 
     [Theory]

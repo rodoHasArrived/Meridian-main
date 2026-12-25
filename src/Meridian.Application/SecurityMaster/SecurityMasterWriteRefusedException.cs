@@ -27,4 +27,10 @@ public sealed class SecurityMasterWriteRefusedException : InvalidOperationExcept
         : base(message, innerException)
     {
     }
+
+    /// <summary>The stable issue code of the refusal, when it has one of its own.</summary>
+    public string? Code { get; init; }
+
+    /// <summary>The submitted fields the refusal is about, as dotted request paths.</summary>
+    public IReadOnlyList<string> AffectedFields { get; init; } = [];
 }
