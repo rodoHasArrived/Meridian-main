@@ -35,6 +35,11 @@ export function lifecycleActionNotes(action: JournalEntryLifecycleAction, draft:
   }
 }
 
+const REJECTABLE_BANK_ISSUES = new Set([
+  "manual-je.bank-movement-duplicate",
+  "manual-je.capital-authority-required"
+]);
+
 export function buildManualJournalLifecycleCommands(
   draft: ManualJournalEntryDraft,
   busyAction: JournalEntryLifecycleAction | null,
@@ -51,13 +56,13 @@ export function buildManualJournalLifecycleCommands(
         ? "Resolve critical validation issues before lifecycle transitions."
         : null;
 
-  // The bank transaction is already in the books, so this draft can only be rejected.
-  const isBankDuplicate = ["Draft", "NeedsFix", "Approved"].includes(draft.status) &&
-    draft.validationIssues.some((issue) => issue.code === "manual-je.bank-movement-duplicate");
+  // These bank drafts can no longer be submitted or posted, so the server accepts a rejection where they stand.
+  const isRejectableBankDraft = Boolean(draft.bankMovement) && ["Draft", "NeedsFix", "Approved"].includes(draft.status) &&
+    draft.validationIssues.some((issue) => REJECTABLE_BANK_ISSUES.has(issue.code));
 
   return [
     lifecycleCommand("Approve", "Approve", "Move a submitted journal entry to approved.", draft.status === "Submitted" ? commonBlocker : `Requires Submitted status; current status is ${draft.status}.`, "success", busyAction),
-    lifecycleCommand("Reject", "Reject", "Reject a submitted journal entry for correction.", draft.status === "Submitted" || isBankDuplicate ? null : `Requires Submitted status; current status is ${draft.status}.`, "danger", busyAction),
+    lifecycleCommand("Reject", "Reject", "Reject a submitted journal entry for correction.", draft.status === "Submitted" || isRejectableBankDraft ? null : `Requires Submitted status; current status is ${draft.status}.`, "danger", busyAction),
     lifecycleCommand("Post", "Post", "Post an approved journal entry without mutating it afterward.", draft.status === "Approved" ? commonBlocker : `Requires Approved status; current status is ${draft.status}.`, "success", busyAction),
     lifecycleCommand("Reverse", "Reverse", "Generate a separate reversal draft for a posted journal entry.", draft.status === "Posted" ? commonBlocker : `Requires Posted status; current status is ${draft.status}.`, "warning", busyAction),
     lifecycleCommand("Rebook", "Rebook", "Generate a separate rebook draft using the current posted lines.", draft.status === "Posted" ? commonBlocker : `Requires Posted status; current status is ${draft.status}.`, "warning", busyAction),
