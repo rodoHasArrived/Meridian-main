@@ -910,6 +910,15 @@
       "sha256": "f4d79bc0adef3b9d06b75c3f857874001747612040401255b7ada1a9d4d14283"
     },
     {
+      "filename": "008_asset_accounting_event_security_revision.sql",
+      "immutable": true,
+      "migration_set_id": "asset-operations",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/AssetOperations/Migrations/008_asset_accounting_event_security_revision.sql",
+      "schema": "asset_operations",
+      "sha256": "b03e57b9b4d074db77ada7050b1716790ab87db1fff5a55c6bb75fd5b8c3df7c"
+    },
+    {
       "filename": "V_ledger_001__journal_entries.sql",
       "immutable": true,
       "migration_set_id": "ledger",
@@ -2171,7 +2180,7 @@
     }
   ],
   "findings": [],
-  "fingerprint": "47b14a20a9459a4b502e20deef314d9fad5f1ada7846743046e964071d9b09a2",
+  "fingerprint": "ba6fc8a81a7c89fd2840798967bcc7471b689f829e96114ebb16bf28849c0b2b",
   "format": "meridian.migration-manifest.v1",
   "migration_sets": [
     {
@@ -2479,7 +2488,7 @@
   ],
   "summary": {
     "errors": 0,
-    "files": 241,
+    "files": 242,
     "migration_sets": 13,
     "waivers": 70,
     "warnings": 0

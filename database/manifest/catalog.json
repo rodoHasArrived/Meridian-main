@@ -1,5 +1,5 @@
 {
-  "database_fingerprint": "06b9a1c48cf4f1c5b367dd002b164af00201d2c8f8817c64cfd505924bacdfff",
+  "database_fingerprint": "dce7d25a0e33a412b70366cc77432d96bf365e4902a768051db1e4606c84c42e",
   "dependencies": [
     {
       "fingerprint": "e279d558691afb7877ace3a75b68e4c7ff3a0f0cf4d2f09daa2c58690a98e75d",
@@ -42979,6 +42979,10 @@
       "object": "index:asset_operations.ix_asset_accounting_event_posted_journal"
     },
     {
+      "fingerprint": "2e00beafd4218521e5c4697da30d34f8af78adff288d28e7346cfb466f735eb9",
+      "object": "index:asset_operations.ix_asset_accounting_event_security_revision"
+    },
+    {
       "fingerprint": "24865f7bbe71411e3fd0d419b3f0ffcd3fe76b1ac927ce2c390e3d0cb3048b1e",
       "object": "index:asset_operations.ix_asset_accounting_event_tax_lot_batch"
     },
@@ -47743,7 +47747,7 @@
       "object": "rls:security_master.warrant_projection"
     },
     {
-      "fingerprint": "b1cd0c2a6865a24f1f2a24070a6929cc0c758ef169272a3975085e93c618898e",
+      "fingerprint": "eed1144d4be6afe8188cb4d78365e80e6718b2edcc53fe97e84c2877e7447598",
       "object": "schema:asset_operations"
     },
     {
@@ -47835,7 +47839,7 @@
       "object": "sequence:security_master.security_master_quality_reports_id_seq"
     },
     {
-      "fingerprint": "de633d9a86de9370e27e5bb236cb70d086876709f8dda263a6c0dc525d4a9f3a",
+      "fingerprint": "5b7533fc043ae8caafd437201748f842ed1ac4e660de2e56b9da4c4bcf2c6ed3",
       "object": "table:asset_operations.asset_accounting_event_projections"
     },
     {
@@ -50405,7 +50409,7 @@
       "enums": [],
       "exists": true,
       "extensions": [],
-      "fingerprint": "b1cd0c2a6865a24f1f2a24070a6929cc0c758ef169272a3975085e93c618898e",
+      "fingerprint": "eed1144d4be6afe8188cb4d78365e80e6718b2edcc53fe97e84c2877e7447598",
       "foreign_tables": [],
       "functions": [
         {
@@ -51079,7 +51083,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "de633d9a86de9370e27e5bb236cb70d086876709f8dda263a6c0dc525d4a9f3a",
+          "fingerprint": "5b7533fc043ae8caafd437201748f842ed1ac4e660de2e56b9da4c4bcf2c6ed3",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -51175,6 +51179,33 @@
               "options": [],
               "owner": "meridian",
               "predicate": "posted_journal_entry_id IS NOT NULL",
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": false,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE INDEX ix_asset_accounting_event_security_revision ON asset_operations.asset_accounting_event_projections USING btree (security_id, expected_security_version, ledger_book_id, event_id, event_version, spine_version DESC)",
+              "expression": null,
+              "fingerprint": "2e00beafd4218521e5c4697da30d34f8af78adff288d28e7346cfb466f735eb9",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "security_id",
+                "expected_security_version",
+                "ledger_book_id",
+                "event_id",
+                "event_version",
+                "spine_version"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ix_asset_accounting_event_security_revision",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
               "primary": false,
               "ready": true,
               "security_labels": [],
@@ -57210,7 +57241,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "de633d9a86de9370e27e5bb236cb70d086876709f8dda263a6c0dc525d4a9f3a",
+          "fingerprint": "5b7533fc043ae8caafd437201748f842ed1ac4e660de2e56b9da4c4bcf2c6ed3",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -57306,6 +57337,33 @@
               "options": [],
               "owner": "meridian",
               "predicate": "posted_journal_entry_id IS NOT NULL",
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": false,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE INDEX ix_asset_accounting_event_security_revision ON asset_operations.asset_accounting_event_projections USING btree (security_id, expected_security_version, ledger_book_id, event_id, event_version, spine_version DESC)",
+              "expression": null,
+              "fingerprint": "2e00beafd4218521e5c4697da30d34f8af78adff288d28e7346cfb466f735eb9",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "security_id",
+                "expected_security_version",
+                "ledger_book_id",
+                "event_id",
+                "event_version",
+                "spine_version"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ix_asset_accounting_event_security_revision",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
               "primary": false,
               "ready": true,
               "security_labels": [],

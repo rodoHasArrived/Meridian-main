@@ -2,11 +2,39 @@
 
 # `security-master-contracts` data objects - page 9 of 9
 
-Objects 641-711 of 711. References crossing pages remain available in the dependency manifest.
+Objects 641-717 of 717. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_SecurityTermsProjectionReadDto["SecurityTermsProjectionReadDto"] {
+        +string AssetClass
+        +IReadOnlyList~SecurityTermsProjectionChildRowsDto~ ChildTables
+        +IReadOnlyDictionary~string__JsonElement~ Columns
+        +IReadOnlyList~SecurityTermsProjectionSatelliteRowDto~ SatelliteTables
+        +Guid SecurityId
+        +string TableName
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityTermsProjectionReadJsonContext["SecurityTermsProjectionReadJsonContext"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityTermsProjectionSatelliteRowDto["SecurityTermsProjectionSatelliteRowDto"] {
+        +IReadOnlyDictionary~string__JsonElement~? Row
+        +string TableName
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityTermsUpgradeKind["SecurityTermsUpgradeKind"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityTermsValidTime["SecurityTermsValidTime"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityTermsValidTimeSegment["SecurityTermsValidTimeSegment"] {
+        +SecurityEconomicDefinitionRecord Definition
+        +SecurityTermsEventKind Kind
+        +DateTimeOffset RecordedAt
+        +long RecordedStreamVersion
+        +Guid SecurityId
+        +long StreamVersion
+        +DateTimeOffset ValidFrom
+        +DateTimeOffset? ValidTo
+    }
     class Meridian_Contracts_SecurityMaster_SecurityUnderlyingGraphDto["SecurityUnderlyingGraphDto"] {
         +DateTimeOffset AsOfUtc
         +IReadOnlyList~SecurityUnderlyingLinkDto~ Dependents
@@ -504,6 +532,7 @@ classDiagram
         +DateTimeOffset ValidFrom
         +DateTimeOffset? ValidTo
     }
+    Meridian_Contracts_SecurityMaster_SecurityTermsProjectionReadDto --> Meridian_Contracts_SecurityMaster_SecurityTermsProjectionSatelliteRowDto
     Meridian_Contracts_SecurityMaster_SecurityUnderlyingGraphDto --> Meridian_Contracts_SecurityMaster_SecurityUnderlyingLinkDto
     Meridian_Contracts_SecurityMaster_SecurityUnderlyingLinkDto --> Meridian_Contracts_SecurityMaster_SecurityUnderlyingLinkSource
     Meridian_Contracts_SecurityMaster_SecurityUnderlyingLinkDto --> Meridian_Contracts_SecurityMaster_SecurityUnderlyingRole

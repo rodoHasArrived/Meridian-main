@@ -1,5 +1,24 @@
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_SecurityDistributionCorporateActionTerms["SecurityDistributionCorporateActionTerms"] {
+        +Guid? DistributedSecurityId
+        +string EventType
+        +decimal? UnitsPerHeldUnit
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityEconomicDefinitionRecord["SecurityEconomicDefinitionRecord"] {
+        +string AssetClass
+        +string? AssetFamily
+        +JsonElement Classification
+        +JsonElement CommonTerms
+        +string Currency
+        +string DisplayName
+        +JsonElement EconomicTerms
+        +DateTimeOffset EffectiveFrom
+        +DateTimeOffset? EffectiveTo
+        +IReadOnlyList~SecurityIdentifierDto~ Identifiers
+        +string? IssuerType
+        +string? LegacyAssetClass
+    }
     class Meridian_Contracts_SecurityMaster_SecurityEconomicDisposition["SecurityEconomicDisposition"] {
         +string? Code
         +SecurityEconomicDispositionKind Kind
@@ -406,24 +425,7 @@ classDiagram
     class Meridian_Contracts_SecurityMaster_SecurityMasterExchangeReconcileRequest["SecurityMasterExchangeReconcileRequest"] {
         +string PackageContent
     }
-    class Meridian_Contracts_SecurityMaster_SecurityMasterExchangeReconciliation["SecurityMasterExchangeReconciliation"] {
-        +IReadOnlyList~SecurityMasterExchangeControlTotalComparison~ ControlTotals
-        +int OmissionsCarried
-        +IReadOnlyDictionary~SecurityMasterExchangeOutcome__int~ OutcomeCounts
-        +string PackageContentSha256
-        +DateTimeOffset ReconciledAtUtc
-        +IReadOnlyList~SecurityMasterExchangeReconciliationRow~ Rows
-        +int SecuritiesCompared
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityMasterExchangeReconciliationRow["SecurityMasterExchangeReconciliationRow"] {
-        +IReadOnlyList~Guid~ CandidateSecurityIds
-        +Guid? DestinationSecurityId
-        +IReadOnlyList~string~ DifferingFields
-        +IReadOnlyList~string~ MissingIdentifiers
-        +SecurityMasterExchangeOutcome Outcome
-        +string? PrimaryIdentifier
-        +Guid SourceSecurityId
-    }
+    Meridian_Contracts_SecurityMaster_SecurityEconomicDefinitionRecord --> Meridian_Contracts_SecurityMaster_SecurityIdentifierDto
     Meridian_Contracts_SecurityMaster_SecurityEconomicDisposition --> Meridian_Contracts_SecurityMaster_SecurityEconomicDispositionKind
     Meridian_Contracts_SecurityMaster_SecurityFactorComparison --> Meridian_Contracts_SecurityMaster_SecurityFactorHistoryPoint
     Meridian_Contracts_SecurityMaster_SecurityFactorDriftReport --> Meridian_Contracts_SecurityMaster_SecurityFactorDriftRow
@@ -457,7 +459,3 @@ classDiagram
     Meridian_Contracts_SecurityMaster_SecurityMasterExchangePackage --> Meridian_Contracts_SecurityMaster_SecurityMasterCrosswalkEntry
     Meridian_Contracts_SecurityMaster_SecurityMasterExchangePackage --> Meridian_Contracts_SecurityMaster_SecurityMasterExchangeControlTotal
     Meridian_Contracts_SecurityMaster_SecurityMasterExchangePackage --> Meridian_Contracts_SecurityMaster_SecurityMasterExchangeOmission
-    Meridian_Contracts_SecurityMaster_SecurityMasterExchangeReconciliation --> Meridian_Contracts_SecurityMaster_SecurityMasterExchangeControlTotalComparison
-    Meridian_Contracts_SecurityMaster_SecurityMasterExchangeReconciliation --> Meridian_Contracts_SecurityMaster_SecurityMasterExchangeOutcome
-    Meridian_Contracts_SecurityMaster_SecurityMasterExchangeReconciliation --> Meridian_Contracts_SecurityMaster_SecurityMasterExchangeReconciliationRow
-    Meridian_Contracts_SecurityMaster_SecurityMasterExchangeReconciliationRow --> Meridian_Contracts_SecurityMaster_SecurityMasterExchangeOutcome

@@ -2,7 +2,7 @@
 
 # `security-master-contracts` data objects - page 6 of 9
 
-Objects 401-480 of 711. References crossing pages remain available in the dependency manifest.
+Objects 401-480 of 717. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -272,6 +272,15 @@ classDiagram
         +SecurityDetailDto Security
         +SecurityCashFlowSourceDto Source
     }
+    class Meridian_Contracts_SecurityMaster_SecurityCashFlowReceiptMatch["SecurityCashFlowReceiptMatch"] {
+        +DateTimeOffset AsOf
+        +string ContentSha256
+        +string ModelVersion
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityCashFlowReceiptSearch["SecurityCashFlowReceiptSearch"] {
+        +bool Complete
+        +IReadOnlyList~SecurityCashFlowReceiptMatch~ Matches
+    }
     class Meridian_Contracts_SecurityMaster_SecurityCashFlowRowValidation["SecurityCashFlowRowValidation"] {
     }
     class Meridian_Contracts_SecurityMaster_SecurityCashFlowSourceDto["SecurityCashFlowSourceDto"] {
@@ -457,25 +466,6 @@ classDiagram
         +SecurityStatusDto Status
         +long Version
     }
-    class Meridian_Contracts_SecurityMaster_SecurityDistributionCorporateActionTerms["SecurityDistributionCorporateActionTerms"] {
-        +Guid? DistributedSecurityId
-        +string EventType
-        +decimal? UnitsPerHeldUnit
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityEconomicDefinitionRecord["SecurityEconomicDefinitionRecord"] {
-        +string AssetClass
-        +string? AssetFamily
-        +JsonElement Classification
-        +JsonElement CommonTerms
-        +string Currency
-        +string DisplayName
-        +JsonElement EconomicTerms
-        +DateTimeOffset EffectiveFrom
-        +DateTimeOffset? EffectiveTo
-        +IReadOnlyList~SecurityIdentifierDto~ Identifiers
-        +string? IssuerType
-        +string? LegacyAssetClass
-    }
     Meridian_Contracts_SecurityMaster_SecurityAssetElementShape --> Meridian_Contracts_SecurityMaster_SecurityAssetTermField
     Meridian_Contracts_SecurityMaster_SecurityAssetProfileDefinitionDto --> Meridian_Contracts_SecurityMaster_SecurityAssetProfileAccountingImpactHintDto
     Meridian_Contracts_SecurityMaster_SecurityAssetProfileDefinitionDto --> Meridian_Contracts_SecurityMaster_SecurityAssetProfileDateOrderRuleDto
@@ -508,6 +498,7 @@ classDiagram
     Meridian_Contracts_SecurityMaster_SecurityAssetTermsCodecBindings --> Meridian_Contracts_SecurityMaster_SecurityClassCodecBinding
     Meridian_Contracts_SecurityMaster_SecurityCashFlowCalculationReceipt --> Meridian_Contracts_SecurityMaster_SecurityCashFlowSourceDto
     Meridian_Contracts_SecurityMaster_SecurityCashFlowCalculationReceipt --> Meridian_Contracts_SecurityMaster_SecurityDetailDto
+    Meridian_Contracts_SecurityMaster_SecurityCashFlowReceiptSearch --> Meridian_Contracts_SecurityMaster_SecurityCashFlowReceiptMatch
     Meridian_Contracts_SecurityMaster_SecurityCashFlowTermBinding --> Meridian_Contracts_SecurityMaster_SecurityCashFlowTermRole
     Meridian_Contracts_SecurityMaster_SecurityCashFlowTermRoles --> Meridian_Contracts_SecurityMaster_SecurityCashFlowTermRole
     Meridian_Contracts_SecurityMaster_SecurityClassCodecBinding --> Meridian_Contracts_SecurityMaster_SecurityCodecInputs
