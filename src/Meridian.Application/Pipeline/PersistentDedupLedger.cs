@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Buffers.Binary;
 using System.Buffers.Text;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -653,7 +654,7 @@ public sealed class PersistentDedupLedger : IDedupStore, IAsyncDisposable
     /// the semantic identity fields per event type.
     /// </summary>
     /// <remarks>
-    /// Trade, quote, book snapshot and bar payloads have explicit identities. Other payloads
+    /// Trade, quote, book snapshot, integrity and bar payloads have explicit identities. Other payloads
     /// use sequence identity, which suppresses replays that retain the original sequence, or,
     /// when the event carries no sequence, timestamp identity.
     /// </remarks>
@@ -696,9 +697,13 @@ public sealed class PersistentDedupLedger : IDedupStore, IAsyncDisposable
 
             Contracts.Domain.Models.BboQuotePayload quote => CreateQuoteKey(resolvedPrefix, quote),
 
-            Contracts.Domain.Models.LOBSnapshot snap =>
-                // L2: use sequence + timestamp
-                resolvedPrefix + $"seq:{snap.SequenceNumber}",
+            Contracts.Domain.Models.LOBSnapshot snap => CreateBookKey(resolvedPrefix, snap),
+
+            Contracts.Domain.Models.IntegrityEvent integrity => CreateIntegrityKey(resolvedPrefix, FormattableString.Invariant(
+                $"{integrity.Timestamp.UtcTicks}|{integrity.SequenceNumber}|{integrity.ErrorCode}|{integrity.StreamId?.Length}:{integrity.StreamId}|{integrity.Venue?.Length}:{integrity.Venue}|{integrity.Description}")),
+
+            Contracts.Domain.Models.DepthIntegrityEvent depth => CreateIntegrityKey(resolvedPrefix, FormattableString.Invariant(
+                $"depth|{depth.Timestamp.UtcTicks}|{depth.SequenceNumber}|{(int)depth.Kind}|{depth.Position}|{(int)depth.Operation}|{(int)depth.Side}|{depth.StreamId?.Length}:{depth.StreamId}|{depth.Venue?.Length}:{depth.Venue}|{depth.Description}")),
 
             Contracts.Domain.Models.HistoricalBar historical when evt.Sequence <= 0 ||
                 historical.AggregateWindow?.MeasurementIdentitySuffix().Length > 0 =>
@@ -743,7 +748,7 @@ public sealed class PersistentDedupLedger : IDedupStore, IAsyncDisposable
 
     private static string CreateTradeKey(string prefix, Contracts.Domain.Models.Trade trade)
     {
-        if (trade.Origin is not null || trade.ExactSize.HasValue)
+        if (trade.Origin is not null || trade.ExactSize.HasValue || trade.ArrivalId is not null)
             return prefix + "native:" + trade.NativeIdentity();
         Span<byte> hashBuf = stackalloc byte[32];
         HashTradeIdentityCore(trade, hashBuf);
@@ -788,6 +793,96 @@ public sealed class PersistentDedupLedger : IDedupStore, IAsyncDisposable
         Span<byte> buffer = stackalloc byte[maxBytes];
         var written = WriteQuoteIdentity(quote, buffer);
         Sha256Digest.ComputeBytes(buffer[..written], destination);
+    }
+
+    // Several integrity events can describe one update: the depth collector publishes the failure and
+    // then the resync request with the same instant and sequence. What each one says is therefore
+    // part of its identity, or the second is suppressed as a duplicate of the first.
+    private static string CreateIntegrityKey(string prefix, string identity)
+        => prefix + "integrity:v2:" + Sha256Digest.ComputeUtf8(identity);
+
+    // Book identity v2. The depth collector numbers the snapshots of an unsequenced feed itself, and
+    // starts again at 1 after a restart or a book reset. A key made of that number alone matched the
+    // previous run's entries for the whole TTL and suppressed new snapshots (DL-01). The instant and
+    // the book content separate them, while a replay of one stored snapshot keeps all of its parts.
+    private static string CreateBookKey(string prefix, Contracts.Domain.Models.LOBSnapshot snapshot)
+    {
+        var maxBytes = 64 + MaxStringBytes(snapshot.StreamId) + MaxStringBytes(snapshot.Venue)
+            + MaxLevelBytes(snapshot.Bids) + MaxLevelBytes(snapshot.Asks);
+        var rented = ArrayPool<byte>.Shared.Rent(maxBytes);
+        try
+        {
+            var buffer = rented.AsSpan();
+            var pos = 0;
+            WriteInt64(snapshot.Timestamp.UtcTicks, buffer, ref pos);
+            WriteInt64(snapshot.SequenceNumber, buffer, ref pos);
+            WriteInt64((long)snapshot.MarketState, buffer, ref pos);
+            WritePrefixedString(snapshot.StreamId, buffer, ref pos);
+            WritePrefixedString(snapshot.Venue, buffer, ref pos);
+            WriteLevels(snapshot.Bids, buffer, ref pos);
+            WriteLevels(snapshot.Asks, buffer, ref pos);
+
+            Span<byte> hash = stackalloc byte[32];
+            Sha256Digest.ComputeBytes(buffer[..pos], hash);
+            return CreateHashedKey(prefix + "book:v2:", hash[..16]);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(rented);
+        }
+
+        static int MaxStringBytes(string? value) => sizeof(int) + Encoding.UTF8.GetMaxByteCount(value?.Length ?? 0);
+
+        static int MaxLevelBytes(IReadOnlyList<Contracts.Domain.Models.OrderBookLevel>? levels)
+        {
+            var total = sizeof(int);
+            for (var i = 0; i < (levels?.Count ?? 0); i++)
+                total += 40 + MaxStringBytes(levels![i].MarketMaker);
+            return total;
+        }
+
+        static void WriteLevels(IReadOnlyList<Contracts.Domain.Models.OrderBookLevel>? levels, Span<byte> buffer, ref int pos)
+        {
+            var count = levels?.Count ?? 0;
+            WriteInt32(count, buffer, ref pos);
+            for (var i = 0; i < count; i++)
+            {
+                var level = levels![i];
+                WriteInt32(level.Level, buffer, ref pos);
+                WriteInt32((int)level.Side, buffer, ref pos);
+                WriteDecimal(level.Price, buffer, ref pos);
+                WriteDecimal(level.Size, buffer, ref pos);
+                WritePrefixedString(level.MarketMaker, buffer, ref pos);
+            }
+        }
+
+        static void WriteDecimal(decimal value, Span<byte> buffer, ref int pos)
+        {
+            Span<int> bits = stackalloc int[4];
+            decimal.GetBits(NormalizeScale(value), bits);
+            foreach (var part in bits)
+                WriteInt32(part, buffer, ref pos);
+        }
+
+        static void WritePrefixedString(string? value, Span<byte> buffer, ref int pos)
+        {
+            // -1 keeps an absent value apart from an empty one.
+            var written = value is null ? -1 : Encoding.UTF8.GetBytes(value, buffer[(pos + sizeof(int))..]);
+            WriteInt32(written, buffer, ref pos);
+            pos += Math.Max(written, 0);
+        }
+
+        static void WriteInt32(int value, Span<byte> buffer, ref int pos)
+        {
+            BinaryPrimitives.WriteInt32LittleEndian(buffer[pos..], value);
+            pos += sizeof(int);
+        }
+
+        static void WriteInt64(long value, Span<byte> buffer, ref int pos)
+        {
+            BinaryPrimitives.WriteInt64LittleEndian(buffer[pos..], value);
+            pos += sizeof(long);
+        }
     }
 
     private static string CreatePrefix(string? source, string? symbol, MarketEventType type)

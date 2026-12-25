@@ -2,11 +2,52 @@
 
 # `ledger-contracts` data objects - page 9 of 10
 
-Objects 641-720 of 747. References crossing pages remain available in the dependency manifest.
+Objects 641-720 of 752. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_PaymentIntentWorkflowStatusDto["PaymentIntentWorkflowStatusDto"] {
+    }
+    class Meridian_Contracts_Ledger_PostPostingRuleJournalCandidateRequestDto["PostPostingRuleJournalCandidateRequestDto"] {
+        +AssetAcquisitionTermsCompletionDto? AcquisitionTermsCompletion
+        +OperationsActionOriginDto ActionOrigin
+        +string Actor
+        +IReadOnlyList~RetainedEvidenceIdentityDto~ ApprovalEvidence
+        +string ApprovalId
+        +string? ApprovalNotes
+        +PostingRuleJournalCandidateRequestDto Candidate
+        +string? CompanyId
+        +string? CorrelationId
+        +IReadOnlyList~string~ EvidenceLinks
+        +ReviewedPostingRuleDto? ExpectedPostingRule
+        +IReadOnlyList~PostingLineAccountBindingDto~? ExpectedResolvedAccounts
+    }
+    class Meridian_Contracts_Ledger_PostedBalanceExplanationDriverDto["PostedBalanceExplanationDriverDto"] {
+        +string? ActivityType
+        +decimal Change
+        +decimal CurrentAmount
+        +int EntryCount
+        +bool IsClassified
+        +string Key
+        +string Label
+        +int MissingEvidenceCount
+        +decimal PriorAmount
+    }
+    class Meridian_Contracts_Ledger_PostedBalanceExplanationDto["PostedBalanceExplanationDto"] {
+        +string AccountKey
+        +bool ArithmeticReconciled
+        +int CancelledInheritedEntryCount
+        +decimal? Change
+        +decimal? ClassifiedChange
+        +decimal? CurrentBalance
+        +IReadOnlyList~PostedBalanceExplanationDriverDto~ Drivers
+        +string EngineVersion
+        +IReadOnlyList~PostedBalanceExplanationEntryDto~ Entries
+        +string EvidenceVerification
+        +string? ExplanationHash
+        +IReadOnlyList~string~ Limitations
+    }
     class Meridian_Contracts_Ledger_PostedBalanceExplanationEntryDto["PostedBalanceExplanationEntryDto"] {
         +string? ActivityType
         +decimal Change
@@ -765,49 +806,17 @@ classDiagram
         +string SourceDigest
         +int Version
     }
-    class Meridian_Contracts_Ledger_ReopenClosePeriodRequestDto["ReopenClosePeriodRequestDto"] {
-        +OperationsActionOriginDto ActionOrigin
-        +string Actor
-        +string ApprovalReference
-        +string? CorrelationId
-        +IReadOnlyList~string~ EvidenceLinks
-        +long ExpectedWorkflowVersion
-        +string ImpactSummary
-        +string IncidentId
-        +string Justification
-        +string Rationale
-        +string Role
-        +Guid WorkflowId
-    }
-    class Meridian_Contracts_Ledger_ReopenLedgerPeriodRequest["ReopenLedgerPeriodRequest"] {
-        +OperationsActionOriginDto ActionOrigin
-        +string ApprovalReference
-        +IReadOnlyList~string~ EvidenceLinks
-        +string Reason
-        +string ReopenedBy
-        +string Role
-    }
-    class Meridian_Contracts_Ledger_ReportCertificationDto["ReportCertificationDto"] {
-        +string Actor
-        +string CertificationId
-        +IReadOnlyList~string~ EvidenceLinks
-        +DateTimeOffset RecordedAtUtc
-        +AccountingCertificationStateDto State
-        +string Summary
-    }
-    class Meridian_Contracts_Ledger_ReportDimensionScopeDto["ReportDimensionScopeDto"] {
-        +string CertificationEvidenceToken
-        +LedgerDimensionSetDto Dimensions
-        +bool HasExplicitScope
-        +Guid? LedgerBookId
-        +IReadOnlyList~string~ ScopedDimensionKeys
-        +string ScopeHash
-    }
+    Meridian_Contracts_Ledger_PostPostingRuleJournalCandidateRequestDto --> Meridian_Contracts_Ledger_PostingLineAccountBindingDto
+    Meridian_Contracts_Ledger_PostPostingRuleJournalCandidateRequestDto --> Meridian_Contracts_Ledger_PostingRuleJournalCandidateRequestDto
+    Meridian_Contracts_Ledger_PostedBalanceExplanationDto --> Meridian_Contracts_Ledger_PostedBalanceExplanationDriverDto
+    Meridian_Contracts_Ledger_PostedBalanceExplanationDto --> Meridian_Contracts_Ledger_PostedBalanceExplanationEntryDto
+    Meridian_Contracts_Ledger_PostedBalanceExplanationDto --> Meridian_Contracts_Ledger_PostedComparisonMeasureDto
     Meridian_Contracts_Ledger_PostedBalanceExplanationEntryDto --> Meridian_Contracts_Ledger_PostedBalanceExplanationEvidenceDto
     Meridian_Contracts_Ledger_PostedJournalRuleLineageDto --> Meridian_Contracts_Ledger_PostedJournalRuleComparisonDto
     Meridian_Contracts_Ledger_PostedJournalRuleLineageDto --> Meridian_Contracts_Ledger_PostedJournalRuleLineageStateDto
     Meridian_Contracts_Ledger_PostedJournalRuleLineageDto --> Meridian_Contracts_Ledger_PostingRuleDto
     Meridian_Contracts_Ledger_PostedJournalRuleLineageDto --> Meridian_Contracts_Ledger_PostingRuleEvidenceDto
+    Meridian_Contracts_Ledger_PostedPeriodComparisonDto --> Meridian_Contracts_Ledger_PostedBalanceExplanationDto
     Meridian_Contracts_Ledger_PostedPeriodComparisonDto --> Meridian_Contracts_Ledger_PostedComparisonMeasureDto
     Meridian_Contracts_Ledger_PostedPeriodComparisonDto --> Meridian_Contracts_Ledger_PostedPeriodComparisonLineDto
     Meridian_Contracts_Ledger_PostedPeriodComparisonDto --> Meridian_Contracts_Ledger_PostedPeriodComparisonRangeDto

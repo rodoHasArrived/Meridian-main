@@ -1,0 +1,227 @@
+"""report-failed-step.py and the scripts/ci.sh run_step capture that calls it, on synthetic output."""
+from __future__ import annotations
+
+import importlib.util
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import textwrap
+import unittest
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+SCRIPT = REPO_ROOT / "build/scripts/ci/report-failed-step.py"
+SPEC = importlib.util.spec_from_file_location("report_failed_step", SCRIPT)
+assert SPEC and SPEC.loader
+MODULE = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(MODULE)
+
+SUMMARY_SPEC = importlib.util.spec_from_file_location(
+    "summarize_ci_artifacts_for_failed_step", REPO_ROOT / "build/scripts/ci/summarize-ci-artifacts.py")
+assert SUMMARY_SPEC and SUMMARY_SPEC.loader
+SUMMARY = importlib.util.module_from_spec(SUMMARY_SPEC)
+sys.modules[SUMMARY_SPEC.name] = SUMMARY
+SUMMARY_SPEC.loader.exec_module(SUMMARY)
+
+SECRET = "".join(("s3cret", "-Synthetic", "-Pw"))
+
+
+def run(lines: list[str], *extra: str, step: str = "Enforce no-new-god-file ratchet") -> tuple[str, str]:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        log = Path(tmp) / "step.log"
+        log.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        report = Path(tmp) / "out" / "failed-step.md"
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT), "--lane", "verify-dotnet", "--step", step, "--exit-code", "1",
+             "--log", str(log), "--report", str(report), *extra],
+            capture_output=True, text=True, check=False)
+        assert result.returncode == 0, result.stderr
+        return result.stdout, report.read_text(encoding="utf-8")
+
+
+class FindingTests(unittest.TestCase):
+    def test_ratchet_finding_skips_the_advice_after_it(self) -> None:
+        kind, lines = MODULE.finding([
+            "File-size ratchet FAILED:",
+            "- NEW god file: src/Ui/Extensions.cs has 2001 lines (> 2000). Split it.",
+            "Baseline trend: 46 tracked file(s).",
+            "TIGHT: 9 of 46 tracked file(s) are within 25 line(s) of their cap.",
+            "- src/screens/data-screen.tsx: 2184/2184 (0 line(s) spare)",
+        ])
+        self.assertEqual("finding", kind)
+        self.assertEqual(["File-size ratchet FAILED:",
+                          "- NEW god file: src/Ui/Extensions.cs has 2001 lines (> 2000). Split it."], lines)
+
+    def test_one_line_verdict_keeps_the_files_listed_above_it(self) -> None:
+        _, lines = MODULE.finding([
+            "> node scripts/workstation-governance.mjs && tsc --noEmit && vite build",
+            "src/screens/a.tsx:57 bareMoneyFormatter: render amounts with FinancialValue.",
+            "src/screens/b.tsx:68 bareMoneyFormatter: render amounts with FinancialValue.",
+            '{"status":"failed","newViolations":2}',
+        ])
+        self.assertEqual(["src/screens/a.tsx:57 bareMoneyFormatter: render amounts with FinancialValue.",
+                          "src/screens/b.tsx:68 bareMoneyFormatter: render amounts with FinancialValue.",
+                          '{"status":"failed","newViolations":2}'], lines)
+
+    def test_verdict_naming_a_file_needs_no_context(self) -> None:
+        _, lines = MODULE.finding([
+            "Bash: GNU bash 5.2; expected Bash for scripts/ci.sh",
+            "  FAIL Python package PyYAML: expected 6.0.5 (build/scripts/ci/requirements.txt)",
+        ])
+        self.assertEqual(["  FAIL Python package PyYAML: expected 6.0.5 (build/scripts/ci/requirements.txt)"], lines)
+
+    def test_vitest_failures_win_over_test_console_output(self) -> None:
+        kind, lines = MODULE.finding(MODULE.read_lines_from_text("\n".join([
+            "stderr | src/app.test.tsx > App > has no basic accessibility violations",
+            "An update to AppRoot inside a test was not wrapped in act(...).",
+            " ✓ src/a.test.ts (12 tests) 33ms",
+            " FAIL  src/design-system/ratchets.test.ts > ratchets > lets no screen add raw tables",
+            " FAIL  src/design-system/ratchets.test.ts > ratchets > lets no screen add raw tables",
+            "[dashboard-test-runner] Invalid evidence: Browser report records a failure.",
+        ])))
+        self.assertEqual("tests", kind)
+        self.assertEqual(["FAIL  src/design-system/ratchets.test.ts > ratchets > lets no screen add raw tables"], lines)
+
+    def test_compile_errors_are_named_once(self) -> None:
+        error = "/w/src/A.cs(3,5): error CS0246: The type or namespace name 'Scope' could not be found [/w/src/A.csproj]"
+        kind, lines = MODULE.finding([error, "Build FAILED.", error])
+        self.assertEqual("compile", kind)
+        self.assertEqual(1, len(lines))
+        self.assertIn("error CS0246", lines[0])
+
+    def test_workflow_commands_in_the_output_are_dropped(self) -> None:
+        lines = MODULE.read_lines_from_text("::group::inner\n::error::from the step\nFAILED: one check\n")
+        self.assertEqual(["FAILED: one check"], lines)
+
+
+class OutputTests(unittest.TestCase):
+    def test_annotation_and_report_name_the_step_and_finding(self) -> None:
+        stdout, report = run(["File-size ratchet FAILED:", "- NEW god file: src/A.cs has 2001 lines."],
+                             "--annotate")
+        self.assertEqual(
+            "::error title=verify-dotnet%3A Enforce no-new-god-file ratchet failed (exit 1)::"
+            "File-size ratchet FAILED:%0A- NEW god file: src/A.cs has 2001 lines.\n", stdout)
+        self.assertIn("`Enforce no-new-god-file ratchet` exited 1.", report)
+        self.assertIn("- NEW god file: src/A.cs has 2001 lines.", report)
+
+    def test_without_annotate_nothing_is_printed(self) -> None:
+        stdout, report = run(["error: one check failed"])
+        self.assertEqual("", stdout)
+        self.assertIn("error: one check failed", report)
+
+    def test_message_cannot_start_another_workflow_command(self) -> None:
+        stdout, _ = run(["check failed: 100% wrong", "  ::warning::injected"], "--annotate")
+        self.assertEqual(1, len(stdout.splitlines()))
+        self.assertIn("100%25 wrong", stdout)
+
+    def test_credentials_are_redacted(self) -> None:
+        stdout, report = run([f"connection failed: Host=db;Password={SECRET};Database=x"], "--annotate")
+        self.assertNotIn(SECRET, stdout)
+        self.assertNotIn(SECRET, report)
+        self.assertIn("[redacted]", stdout)
+
+    def test_report_fences_cannot_be_closed_by_the_output(self) -> None:
+        _, report = run(["check failed:", "- ```injected", "- second"])
+        self.assertEqual(2, report.count("```"))
+
+    def test_missing_or_empty_output_still_exits_zero(self) -> None:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            report = Path(tmp) / "failed-step.md"
+            result = subprocess.run(
+                [sys.executable, str(SCRIPT), "--lane", "verify-docs", "--step", "S", "--exit-code", "2",
+                 "--log", str(Path(tmp) / "absent.log"), "--report", str(report), "--annotate"],
+                capture_output=True, text=True, check=False)
+            self.assertEqual(0, result.returncode)
+            self.assertIn("printed nothing", result.stdout)
+            self.assertIn("printed nothing", report.read_text(encoding="utf-8"))
+
+    def test_only_the_end_of_a_large_log_is_read(self) -> None:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            log = Path(tmp) / "step.log"
+            log.write_text("early failure: not shown\n" + "x\n" * (MODULE.MAX_LOG_BYTES // 2 + 10)
+                           + "late failure: shown\n", encoding="utf-8")
+            lines = MODULE.read_lines(log)
+        self.assertNotIn("early failure: not shown", lines)
+        self.assertEqual("late failure: shown", lines[-1])
+
+
+class LaneSummaryTests(unittest.TestCase):
+    def test_failed_lane_summary_includes_the_report(self) -> None:
+        summary = SUMMARY.build_summary(
+            lane="verify-dotnet", exit_code=1, steps=[SUMMARY.StepResult("Restore", 1, 3)],
+            dotnet_totals=[], failed_dotnet=[], known_findings=[], interesting_lines=[],
+            failed_step_report="#### What the failed step reported\n\nbody\n")
+        self.assertIn("#### What the failed step reported", summary)
+
+    def test_passing_lane_summary_ignores_a_stale_report(self) -> None:
+        summary = SUMMARY.build_summary(
+            lane="verify-dotnet", exit_code=0, steps=[], dotnet_totals=[], failed_dotnet=[],
+            known_findings=[], interesting_lines=[], failed_step_report="#### What the failed step reported\n")
+        self.assertNotIn("What the failed step reported", summary)
+
+
+def run_step_harness() -> str:
+    """scripts/ci.sh's capture block and run_step, unchanged, with the lane's variables stubbed."""
+    text = (REPO_ROOT / "scripts/ci.sh").read_text(encoding="utf-8")
+    match = re.search(r'^ci_step_log=""\n.*?^run_step\(\) \{\n.*?^\}\n', text, re.S | re.M)
+    assert match, "scripts/ci.sh no longer defines the step capture block before run_step"
+    return match.group(0)
+
+
+@unittest.skipIf(os.name == "nt", "scripts/ci.sh runs under bash on Linux and macOS runners")
+class RunStepCaptureTests(unittest.TestCase):
+    def harness(self, tmp: Path, *, actions: bool, command: str) -> subprocess.CompletedProcess[str]:
+        script = textwrap.dedent(f"""\
+            set -Eeuo pipefail
+            selected_lane=verify-docs
+            python_cmd={sys.executable!s}
+            ci_summary_dir={tmp / "summary"}
+            ci_steps_tsv={tmp / "steps.tsv"}
+            mkdir -p "$ci_summary_dir"
+            """) + run_step_harness() + textwrap.dedent(f"""\
+            status=0
+            run_step "Synthetic step" bash -c {command!r} || status=$?
+            echo "status=$status"
+            """)
+        env = {**os.environ, "RUNNER_TEMP": str(tmp)}
+        env.pop("GITHUB_ACTIONS", None)
+        if actions:
+            env["GITHUB_ACTIONS"] = "true"
+        return subprocess.run(["bash", "-c", script], cwd=REPO_ROOT, env=env, capture_output=True,
+                              text=True, check=False)
+
+    def test_failed_step_in_actions_is_annotated_and_keeps_its_exit_code(self) -> None:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            root = Path(tmp)
+            result = self.harness(root, actions=True,
+                                  command='echo "check FAILED:"; echo "- src/a.cs is wrong" >&2; exit 7')
+            self.assertIn("status=7", result.stdout)
+            self.assertIn("::error title=verify-docs%3A Synthetic step failed (exit 7)::check FAILED:%0A- src/a.cs is wrong",
+                          result.stdout)
+            self.assertIn("Synthetic step\t7\t", (root / "steps.tsv").read_text(encoding="utf-8"))
+            self.assertIn("- src/a.cs is wrong", (root / "summary/failed-step.md").read_text(encoding="utf-8"))
+            self.assertFalse((root / "meridian-ci-verify-docs-step.log").exists())
+
+    def test_passing_step_in_actions_leaves_no_report_or_log(self) -> None:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            root = Path(tmp)
+            result = self.harness(root, actions=True, command='echo fine')
+            self.assertIn("status=0", result.stdout)
+            self.assertNotIn("::error", result.stdout)
+            self.assertFalse((root / "summary/failed-step.md").exists())
+            self.assertFalse((root / "meridian-ci-verify-docs-step.log").exists())
+
+    def test_local_runs_do_not_capture_or_annotate(self) -> None:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            root = Path(tmp)
+            result = self.harness(root, actions=False, command='echo "check FAILED:" >&2; exit 4')
+            self.assertIn("status=4", result.stdout)
+            self.assertIn("check FAILED:", result.stderr)
+            self.assertNotIn("::error", result.stdout)
+            self.assertFalse((root / "summary/failed-step.md").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
