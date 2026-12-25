@@ -20,17 +20,31 @@ public static class NewInstallationDefaults
     private const string Section = "Execution";
 
     /// <summary>
-    /// True when nothing suggests that <paramref name="path"/> replaces an earlier configuration: no
-    /// file there, no copy or save record of one beside it, no configuration file in its folder or a
-    /// parent folder where Meridian would have looked, and no other settings file that states whether
-    /// paper orders are accepted.
+    /// Where the default configuration search starts; null means the working directory. Tests set it
+    /// so that a developer's own configuration file does not decide their result.
     /// </summary>
-    public static bool IsNewInstallation(string path)
+    internal static string? SearchDirectory { get; set; }
+
+    /// <summary>
+    /// True when nothing suggests that <paramref name="path"/> replaces an earlier configuration. In
+    /// its own folder and in every folder Meridian searches for its configuration, there is no
+    /// configuration file, no copy or save record of one, no record that a host started with one, and
+    /// no environment-specific file that states whether paper orders are accepted.
+    /// </summary>
+    public static bool IsNewInstallation(string path) => IsNewInstallation(path, SearchDirectory ?? Environment.CurrentDirectory);
+
+    internal static bool IsNewInstallation(string path, string searchDirectory)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         path = Path.GetFullPath(path);
-        return !File.Exists(path) && !HasEarlierCopy(path) && !HasConfigurationInAnotherFolder(path)
-            && !OtherSettingsFiles(path).Any(MayStatePaperOrders);
+        var folder = Path.GetDirectoryName(path)!;
+        var searched = DefaultConfigPathResolver.EnumerateSearchedFolders(folder)
+            .Concat(DefaultConfigPathResolver.EnumerateSearchedFolders(searchDirectory))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        return !HasEarlierFile(folder, Path.GetFileName(path))
+            && !searched.Any(candidate => HasEarlierFile(candidate, DefaultConfigPathResolver.DefaultConfigFileName) || HasStartRecord(candidate))
+            && !EnvironmentSettingsFiles(path, searched).Any(MayStatePaperOrders);
     }
 
     /// <summary>Adds the settings unless the configuration already has an execution section.</summary>
@@ -102,20 +116,29 @@ public static class NewInstallationDefaults
             document[Section] = CreateSection();
     }
 
-    private static bool HasEarlierCopy(string path)
+    private static bool HasEarlierFile(string folder, string name)
     {
-        var directory = Path.GetDirectoryName(path);
-        if (!Directory.Exists(directory))
-            return false;
-        var name = Path.GetFileName(path);
-        string[] copies = [name + ".last-known-good", name + ".invalid-", name + ".backup"];
-        return Directory.EnumerateFiles(directory, name + ".*").Select(Path.GetFileName)
-                .Any(file => copies.Any(copy => file!.StartsWith(copy, StringComparison.OrdinalIgnoreCase)))
-            || HasCompletedSave(path + ".runtime-revision.json");
+        var path = Path.Combine(folder, name);
+        if (File.Exists(path) || HasCompletedSave(path + ".runtime-revision.json"))
+            return true;
+        string[] copies = [".last-known-good", ".invalid-", ".backup", ".host-started"];
+        // A parent folder may belong to someone else, so one that cannot be listed is passed over.
+        return Directory.Exists(folder)
+            && Directory.EnumerateFiles(folder, name + ".*", new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = 0 })
+                .Select(file => Path.GetFileName(file)[name.Length..])
+                .Any(suffix => copies.Any(copy => suffix.StartsWith(copy, StringComparison.OrdinalIgnoreCase)));
     }
 
-    // The host prepares this record before its first save, so only a committed one shows an earlier file.
-    private static bool HasCompletedSave(string record)
+    // Kept in the data root when the configuration folder is read-only.
+    private static bool HasStartRecord(string folder)
+        => new[] { Environment.GetEnvironmentVariable("MDC_DATA_ROOT")?.Trim(), MeridianPathDefaults.DefaultDataRoot }
+            .Any(dataRoot => !string.IsNullOrEmpty(dataRoot) && File.Exists(Path.Combine(folder, dataRoot, ".started-with-configuration")));
+
+    /// <summary>
+    /// True when a save record shows that a configuration file existed. The host prepares the record
+    /// before each save, so one left by a first save that failed shows nothing.
+    /// </summary>
+    public static bool HasCompletedSave(string record)
     {
         if (!File.Exists(record))
             return false;
@@ -124,7 +147,8 @@ public static class NewInstallationDefaults
             using var document = JsonDocument.Parse(File.ReadAllText(record), ReadOptions);
             return document.RootElement.ValueKind != JsonValueKind.Object
                 || document.RootElement.EnumerateObject().Any(property =>
-                    property.Name.Equals("committedAtUtc", StringComparison.OrdinalIgnoreCase) && property.Value.ValueKind != JsonValueKind.Null);
+                    property.Name.Equals("committedAtUtc", StringComparison.OrdinalIgnoreCase) && property.Value.ValueKind != JsonValueKind.Null
+                    || property.Name.Equals("replacesEarlierFile", StringComparison.OrdinalIgnoreCase) && property.Value.ValueKind == JsonValueKind.True);
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
@@ -132,24 +156,8 @@ public static class NewInstallationDefaults
         }
     }
 
-    // DefaultConfigPathResolver searches these places, so a file in one of them is the configuration
-    // this installation has been using.
-    private static bool HasConfigurationInAnotherFolder(string path)
+    private static IEnumerable<string> EnvironmentSettingsFiles(string path, string[] searched)
     {
-        for (var folder = Path.GetDirectoryName(path); folder is not null; folder = Path.GetDirectoryName(folder))
-        {
-            if (File.Exists(Path.Combine(folder, DefaultConfigPathResolver.DefaultConfigFileName))
-                || File.Exists(Path.Combine(folder, "config", DefaultConfigPathResolver.DefaultConfigFileName)))
-                return true;
-        }
-
-        return false;
-    }
-
-    private static IEnumerable<string> OtherSettingsFiles(string path)
-    {
-        // The host also reads settings files from its working directory, below this one.
-        var working = Directory.GetCurrentDirectory();
         string?[] environments =
         [
             Environment.GetEnvironmentVariable("MDC_ENVIRONMENT"),
@@ -157,11 +165,9 @@ public static class NewInstallationDefaults
             Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT"),
             "Production"
         ];
-        var names = environments.Where(name => !string.IsNullOrWhiteSpace(name)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        var beside = names.Select(name => Path.ChangeExtension(path, null) + "." + name + Path.GetExtension(path));
-        return beside
-            .Concat(names.Select(name => Path.Combine(working, $"appsettings.{name}.json")))
-            .Append(Path.Combine(working, "appsettings.json"))
+        return environments.Where(name => !string.IsNullOrWhiteSpace(name)).Distinct(StringComparer.OrdinalIgnoreCase)
+            .SelectMany(name => searched.Select(folder => Path.Combine(folder, $"appsettings.{name}.json"))
+                .Append(Path.ChangeExtension(path, null) + "." + name + Path.GetExtension(path)))
             .Where(File.Exists);
     }
 

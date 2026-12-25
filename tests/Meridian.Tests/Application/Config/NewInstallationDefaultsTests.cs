@@ -152,6 +152,63 @@ public sealed class NewInstallationDefaultsTests
         State(path).Should().Be(SetupPaperOrderState.PaperOrdersDisabled, "this file takes over from one that refuses them");
     }
 
+    [Theory]
+    [InlineData("appsettings.json.last-known-good", "config/appsettings.json")]
+    [InlineData("appsettings.json.runtime-revision.json", "config/appsettings.json")]
+    [InlineData("config/appsettings.json.backup-20261224", "appsettings.json")]
+    [InlineData("config/appsettings.json.invalid-1.bak", "appsettings.generated.json")]
+    [InlineData("appsettings.json.host-started", "appsettings.json")]
+    [InlineData("config/appsettings.json.host-started", "appsettings.generated.json")]
+    [InlineData("data/.started-with-configuration", "config/appsettings.json")]
+    [InlineData("config/appsettings.Production.json", "appsettings.generated.json")]
+    [InlineData("appsettings.Production.json", "config/appsettings.json")]
+    public async Task SignInAnyFolderMeridianSearches_IsAnEarlierInstallation(string sign, string created)
+    {
+        const string content = """{ "CommittedAtUtc": "2026-12-24T00:00:00Z", "Execution:Brokerage:BrokerFlows:paper:PaperOrderFlowEnabled": false }""";
+        using var artifacts = new TempFolder();
+        var path = Path.Combine(artifacts.RootPath, created);
+        NewInstallationDefaults.IsNewInstallation(path).Should().BeTrue();
+
+        await WriteAsync(artifacts, sign, content);
+
+        NewInstallationDefaults.IsNewInstallation(path).Should().BeFalse();
+        // A file written elsewhere still belongs to the installation in the working directory.
+        using var elsewhere = new TempFolder();
+        path = Path.Combine(elsewhere.RootPath, "new.json");
+        NewInstallationDefaults.IsNewInstallation(path).Should().BeTrue();
+        NewInstallationDefaults.IsNewInstallation(path, artifacts.RootPath).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FailedSave_KeepsTheNoteThatAnEarlierSaveCompleted(bool earlierSave)
+    {
+        using var artifacts = new TempFolder();
+        var path = Path.Combine(artifacts.RootPath, "appsettings.json");
+        var store = new ConfigStore(path);
+        if (earlierSave)
+        {
+            await store.UpdateAsync(config => config with { Compress = true });
+            File.Delete(path);
+        }
+
+        // A directory at the target path makes the final replace fail after the save record is prepared.
+        Directory.CreateDirectory(path);
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            var save = () => store.SaveAsync(new AppConfig(DataRoot: "data"));
+            await save.Should().ThrowAsync<Exception>();
+        }
+
+        Directory.Delete(path);
+        using (var record = JsonDocument.Parse(await File.ReadAllTextAsync(path + ".runtime-revision.json")))
+            record.RootElement.GetProperty("committedAtUtc").ValueKind.Should().Be(JsonValueKind.Null, "the save failed after preparing its record");
+        await store.SaveAsync(new AppConfig(DataRoot: "data"));
+
+        State(path).Should().Be(earlierSave ? SetupPaperOrderState.PaperOrdersDisabled : SetupPaperOrderState.Admitted);
+    }
+
     [Fact]
     public async Task SaveRecordOfAFailedFirstSave_DoesNotEndTheNewInstallation()
     {

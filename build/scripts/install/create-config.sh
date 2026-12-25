@@ -19,27 +19,41 @@ fi
 
 folder="$(mkdir -p "$(dirname "$target")" && cd "$(dirname "$target")" && pwd -P)"
 name="$(basename "$target")"
-stem="${name%.json}"
 earlier=""
 
-shopt -s nullglob
-for copy in "$folder/$name".last-known-good* "$folder/$name".invalid-* "$folder/$name".backup* "$folder/$name".runtime-revision.json; do
-  # A pattern without a wildcard is kept even when nothing matches.
-  if [[ -e "$copy" ]]; then earlier="$copy"; fi
-done
-for other in "$folder/$stem".*.json; do
-  case "$(basename "$other")" in
-    "$stem".sample.json | "$stem".schema.json | "$name".*) continue ;;
-  esac
-  if grep -q "PaperOrderFlowEnabled" "$other"; then earlier="$other"; fi
-done
-parent="$folder"
-while :; do
-  for other in "$parent/appsettings.json" "$parent/config/appsettings.json"; do
-    if [[ -e "$other" ]]; then earlier="$other"; fi
+# Notes $1 when it exists.
+sign() { if [[ -e "$1" ]]; then earlier="$1"; fi; }
+
+# Looks in folder $1 for the file named $2, copies and records of it, and environment files beside it.
+look_for() {
+  local base="${1%/}/$2" other
+  for other in "$base" "$base".last-known-good* "$base".invalid-* "$base".backup* "$base".host-started* "$base".runtime-revision.json; do
+    sign "$other"
   done
-  [[ "$parent" == "/" || "$parent" == "$(dirname "$parent")" ]] && break
-  parent="$(dirname "$parent")"
+  for other in "${base%.json}".*.json; do
+    case "${other##*/}" in
+      *.sample.json | *.schema.json | *.generated.json | "$2".*) continue ;;
+    esac
+    # A file that cannot be read may refuse paper orders too.
+    if grep -qi "PaperOrderFlowEnabled" "$other" || [[ $? -gt 1 ]]; then earlier="$other"; fi
+  done
+}
+
+shopt -s nullglob
+look_for "$folder" "$name"
+# Meridian searches a folder, its config folder and the same in each parent.
+for start in "$folder" "$(pwd -P)"; do
+  while :; do
+    for place in "$start" "${start%/}/config"; do
+      look_for "$place" appsettings.json
+      for data in "${MDC_DATA_ROOT:-data}" data; do
+        [[ "$data" == /* ]] || data="${place%/}/$data"
+        sign "$data/.started-with-configuration"
+      done
+    done
+    [[ "$start" == "$(dirname "$start")" ]] && break
+    start="$(dirname "$start")"
+  done
 done
 
 if [[ -n "$earlier" ]]; then

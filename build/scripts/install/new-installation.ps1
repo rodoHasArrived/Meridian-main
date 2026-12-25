@@ -2,35 +2,52 @@
 # an earlier configuration does not. Keep the signs in step with
 # NewInstallationDefaults.IsNewInstallation (src/Meridian.Core/Config).
 
+function Find-EarlierConfigurationFile {
+    <# Looks in a folder for the named file, copies and records of it, and environment files beside it. #>
+    param([Parameter(Mandatory)][string]$Folder, [Parameter(Mandatory)][string]$Name)
+
+    $stem = [System.IO.Path]::GetFileNameWithoutExtension($Name)
+    # A parent folder may belong to someone else, so one that cannot be listed is passed over.
+    foreach ($file in Get-ChildItem -LiteralPath $Folder -Filter "$stem.*" -File -Force -ErrorAction SilentlyContinue) {
+        if ($file.Name -eq $Name) { return $file.FullName }
+        foreach ($suffix in @('.last-known-good', '.invalid-', '.backup', '.host-started', '.runtime-revision.json')) {
+            if ($file.Name.StartsWith("$Name$suffix", [System.StringComparison]::OrdinalIgnoreCase)) {
+                return $file.FullName
+            }
+        }
+        $isEnvironmentFile = $file.Name -like "$stem.*.json" -and $file.Name -notlike "$Name.*" -and
+            $file.Name -notin @("$stem.sample.json", "$stem.schema.json", "$stem.generated.json")
+        if ($isEnvironmentFile) {
+            # A file that cannot be read may refuse paper orders too.
+            try { $states = Select-String -LiteralPath $file.FullName -Pattern 'PaperOrderFlowEnabled' -SimpleMatch -Quiet -ErrorAction Stop }
+            catch { $states = $true }
+            if ($states) { return $file.FullName }
+        }
+    }
+
+    return $null
+}
+
 function Get-EarlierConfigurationSign {
     <# Returns the path that shows an earlier configuration, or $null for a new installation. #>
     param([Parameter(Mandatory)][string]$ConfigPath)
 
-    $fullPath = [System.IO.Path]::GetFullPath($ConfigPath)
+    $fullPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ConfigPath)
     $folder = [System.IO.Path]::GetDirectoryName($fullPath)
-    $name = [System.IO.Path]::GetFileName($fullPath)
-    $stem = [System.IO.Path]::GetFileNameWithoutExtension($fullPath)
+    $sign = Find-EarlierConfigurationFile -Folder $folder -Name ([System.IO.Path]::GetFileName($fullPath))
+    if ($sign) { return $sign }
 
-    if (Test-Path -LiteralPath $folder -PathType Container) {
-        foreach ($file in Get-ChildItem -LiteralPath $folder -File) {
-            foreach ($suffix in @('.last-known-good', '.invalid-', '.backup', '.runtime-revision.json')) {
-                if ($file.Name.StartsWith("$name$suffix", [System.StringComparison]::OrdinalIgnoreCase)) {
-                    return $file.FullName
+    # Meridian searches a folder, its config folder and the same in each parent.
+    foreach ($start in @($folder, (Get-Location -PSProvider FileSystem).ProviderPath)) {
+        for ($parent = $start; $parent; $parent = [System.IO.Path]::GetDirectoryName($parent)) {
+            foreach ($place in @($parent, [System.IO.Path]::Combine($parent, 'config'))) {
+                $sign = Find-EarlierConfigurationFile -Folder $place -Name 'appsettings.json'
+                if ($sign) { return $sign }
+                foreach ($data in @($env:MDC_DATA_ROOT, 'data')) {
+                    if ([string]::IsNullOrWhiteSpace($data)) { continue }
+                    $record = [System.IO.Path]::Combine($place, $data.Trim(), '.started-with-configuration')
+                    if ([System.IO.File]::Exists($record)) { return $record }
                 }
-            }
-            $isOtherSettings = $file.Name -like "$stem.*.json" -and
-                $file.Name -notin @("$stem.sample.json", "$stem.schema.json")
-            if ($isOtherSettings -and (Select-String -LiteralPath $file.FullName -Pattern 'PaperOrderFlowEnabled' -SimpleMatch -Quiet)) {
-                return $file.FullName
-            }
-        }
-    }
-
-    for ($parent = $folder; $parent; $parent = [System.IO.Path]::GetDirectoryName($parent)) {
-        foreach ($relative in @('appsettings.json', 'config/appsettings.json')) {
-            $candidate = Join-Path $parent $relative
-            if (Test-Path -LiteralPath $candidate -PathType Leaf) {
-                return $candidate
             }
         }
     }

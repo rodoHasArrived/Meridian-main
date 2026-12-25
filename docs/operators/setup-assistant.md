@@ -147,11 +147,20 @@ New installations accept paper orders. Meridian writes the setting when it creat
 file. The installers, `--quickstart`, `--preset`, the setup wizards, the sample configuration,
 `--generate-config` templates and the demo workspace include it. Live execution stays off.
 
-An installation counts as new only when nothing suggests an earlier one: no configuration file, no
-retained, backed-up or damaged copy or save record beside it, no `appsettings.json` in its folder or a
-parent folder where Meridian looks, and no environment-specific file that states whether paper orders
-are accepted. Otherwise paper orders stay refused until you switch them on. A host running without a
-configuration file refuses them too; after its first save creates the file, restart it.
+**Copying the sample file by hand turns paper orders on**, whatever an earlier file said. If you replace
+a lost configuration file that way, set the value to `false` first when it should refuse them.
+
+An installation counts as new only when nothing suggests an earlier one. Meridian and the installers
+look in the new file's folder, the working folder, the `config` folder of each, and their parent
+folders. Any of these there keeps paper orders refused:
+
+- a configuration file, or a retained, backed-up or damaged copy of one
+- a record of a completed save, or that a host started with a configuration file
+- an environment-specific file, such as `appsettings.Production.json`, that states whether paper orders
+  are accepted
+
+They stay refused until you switch them on. A host running without a configuration file refuses them
+too; after its first save creates the file, restart it.
 
 Rerunning setup or generating a template over an existing file keeps that file's `Execution` and
 `PaperTrading` sections, including any live execution switch.

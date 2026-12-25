@@ -36,6 +36,10 @@ public static class DefaultConfigPathResolver
         return Path.Combine(directory, DefaultConfigFileName);
     }
 
+    /// <summary>Every folder the search looks in, whether or not it exists.</summary>
+    internal static IEnumerable<string> EnumerateSearchedFolders(string startDirectory)
+        => EnumerateDirectories(startDirectory).SelectMany(directory => new[] { Path.Combine(directory, "config"), directory });
+
     private static IEnumerable<string> EnumerateDirectories(string startDirectory)
     {
         for (var current = new DirectoryInfo(startDirectory); current is not null; current = current.Parent)

@@ -199,7 +199,10 @@ check_docker() {
 
 setup_config() {
     if [ ! -f config/appsettings.json ]; then
-        success "  $(build/scripts/install/create-config.sh config/appsettings.sample.json config/appsettings.json)"
+        local created
+        # Assigned on its own line: inside another command's arguments a failure would be ignored.
+        created="$(bash build/scripts/install/create-config.sh config/appsettings.sample.json config/appsettings.json)"
+        success "  $created"
         warn "  Edit config/appsettings.json and set your API credentials"
     else
         info "  config/appsettings.json already exists"
