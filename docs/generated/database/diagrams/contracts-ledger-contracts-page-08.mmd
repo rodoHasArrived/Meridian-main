@@ -1,5 +1,27 @@
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_LedgerBasisReconciliationStatusDto["LedgerBasisReconciliationStatusDto"] {
+    }
+    class Meridian_Contracts_Ledger_LedgerBookControlModeDto["LedgerBookControlModeDto"] {
+    }
+    class Meridian_Contracts_Ledger_LedgerBookControlPreflightDto["LedgerBookControlPreflightDto"] {
+        +IReadOnlyList~LedgerControlDecisionDto~ Decisions
+        +string Digest
+        +Guid LedgerBookId
+        +string PolicyVersion
+        +DateTimeOffset PreparedAtUtc
+        +long ProfileVersion
+    }
+    class Meridian_Contracts_Ledger_LedgerBookControlProfileDto["LedgerBookControlProfileDto"] {
+        +DateTimeOffset? ActivatedAtUtc
+        +string? ActivatedBy
+        +DateTimeOffset CreatedAtUtc
+        +Guid LedgerBookId
+        +string? MigrationReceiptId
+        +LedgerBookControlModeDto Mode
+        +string PolicyVersion
+        +long Version
+    }
     class Meridian_Contracts_Ledger_LedgerBookDto["LedgerBookDto"] {
         +AccountingBasisKindDto AccountingBasis
         +string AccountingPolicyId
@@ -640,44 +662,8 @@ classDiagram
         +string Status
         +string Summary
     }
-    class Meridian_Contracts_Ledger_PaymentIntentCashDirectionDto["PaymentIntentCashDirectionDto"] {
-    }
-    class Meridian_Contracts_Ledger_PaymentIntentExpectedCashMovementDto["PaymentIntentExpectedCashMovementDto"] {
-        +string? AccountScope
-        +decimal Amount
-        +string? ApprovalPolicy
-        +string? BusinessPurpose
-        +string? CapitalAccountId
-        +string Currency
-        +PaymentIntentCashDirectionDto Direction
-        +DateOnly EffectiveDate
-        +string? FundEventId
-        +string? FundEventType
-        +string? InvestorId
-        +string? Payee
-    }
-    class Meridian_Contracts_Ledger_PaymentIntentReconciliationLinkDto["PaymentIntentReconciliationLinkDto"] {
-        +string? EvidenceRoute
-        +string LinkId
-        +string? ReconciliationCaseId
-        +string? ReconciliationRunId
-        +string Status
-        +string Summary
-    }
-    class Meridian_Contracts_Ledger_PaymentIntentWorkflowDto["PaymentIntentWorkflowDto"] {
-        +IReadOnlyList~PaymentIntentApprovalStepDto~ ApprovalChain
-        +IReadOnlyList~PaymentIntentAuditEventDto~ AuditHistory
-        +IReadOnlyList~PaymentIntentBankEvidenceDto~ BankEvidence
-        +string EvidenceRoute
-        +string ExecutionDeferredReason
-        +PaymentIntentExpectedCashMovementDto ExpectedCashMovement
-        +string FundEventId
-        +string FundProfileId
-        +Guid JournalEntryId
-        +Guid? LedgerBookId
-        +string PaymentIntentId
-        +string ReadinessReason
-    }
+    Meridian_Contracts_Ledger_LedgerBookControlPreflightDto --> Meridian_Contracts_Ledger_LedgerControlDecisionDto
+    Meridian_Contracts_Ledger_LedgerBookControlProfileDto --> Meridian_Contracts_Ledger_LedgerBookControlModeDto
     Meridian_Contracts_Ledger_LedgerBookIdentityHistoryDto --> Meridian_Contracts_Ledger_LedgerBookIdentityRevisionDto
     Meridian_Contracts_Ledger_LedgerBookRolloutAssessmentDto --> Meridian_Contracts_Ledger_LedgerBookRolloutBookStatusDto
     Meridian_Contracts_Ledger_LedgerBookRolloutAssessmentDto --> Meridian_Contracts_Ledger_LedgerBookRolloutIssueDto
@@ -737,9 +723,3 @@ classDiagram
     Meridian_Contracts_Ledger_OperationalFinanceScopeDto --> Meridian_Contracts_Ledger_OperationalFinanceScopeKindDto
     Meridian_Contracts_Ledger_OperationalFinanceTraceNodeDto --> Meridian_Contracts_Ledger_LedgerDimensionSetDto
     Meridian_Contracts_Ledger_OperationalFinanceTraceNodeDto --> Meridian_Contracts_Ledger_OperationalFinanceTraceStageDto
-    Meridian_Contracts_Ledger_PaymentIntentExpectedCashMovementDto --> Meridian_Contracts_Ledger_PaymentIntentCashDirectionDto
-    Meridian_Contracts_Ledger_PaymentIntentWorkflowDto --> Meridian_Contracts_Ledger_PaymentIntentApprovalStepDto
-    Meridian_Contracts_Ledger_PaymentIntentWorkflowDto --> Meridian_Contracts_Ledger_PaymentIntentAuditEventDto
-    Meridian_Contracts_Ledger_PaymentIntentWorkflowDto --> Meridian_Contracts_Ledger_PaymentIntentBankEvidenceDto
-    Meridian_Contracts_Ledger_PaymentIntentWorkflowDto --> Meridian_Contracts_Ledger_PaymentIntentExpectedCashMovementDto
-    Meridian_Contracts_Ledger_PaymentIntentWorkflowDto --> Meridian_Contracts_Ledger_PaymentIntentReconciliationLinkDto

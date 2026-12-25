@@ -1404,6 +1404,7 @@ public static class UiApiRoutes
     public const string LedgerAccountingPolicyResolution = "/api/ledger/accounting-policies/resolution";
     public const string LedgerAccountingPolicyComparison = "/api/ledger/accounting-policies/comparison";
     public const string LedgerAuditIntegrity = "/api/ledger/audit-integrity";
+    public const string LedgerAuditChecks = "/api/ledger/audit-checks";
     public const string LedgerCloseManagementPeriodPlan = "/api/ledger/close-management/period-plan/{workflowId:guid}";
     public const string LedgerCloseManagementPeriodPlanConfiguration = "/api/ledger/close-management/period-plan/configuration";
     public const string LedgerCloseManagementTemplates = "/api/ledger/close-management/templates";

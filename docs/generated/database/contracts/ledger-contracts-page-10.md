@@ -2,11 +2,47 @@
 
 # `ledger-contracts` data objects - page 10 of 10
 
-Objects 721-752 of 752. References crossing pages remain available in the dependency manifest.
+Objects 721-756 of 756. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_ProposeIntercompanySettlementRequest["ProposeIntercompanySettlementRequest"] {
+        +decimal Amount
+        +Guid ConfirmationId
+        +string Currency
+        +string ExpectedBalanceDigest
+        +long ExpectedConfirmationVersion
+        +string? PartyOneOffsetAccountNodeId
+        +string? PartyTwoOffsetAccountNodeId
+        +string? Reason
+        +Guid RequestId
+        +DateOnly SettlementDate
+    }
+    class Meridian_Contracts_Ledger_RealizedGainLossReportDto["RealizedGainLossReportDto"] {
+        +AccountingCertificationStateDto CertificationState
+        +string Currency
+        +LedgerDimensionSetDto Dimensions
+        +IReadOnlyList~string~ EvidenceLinks
+        +string FundProfileId
+        +Guid? LedgerBookId
+        +string PeriodId
+        +decimal RealizedGainLoss
+        +string ReportId
+    }
+    class Meridian_Contracts_Ledger_RefreshIntercompanyProposalRequest["RefreshIntercompanyProposalRequest"] {
+        +int ExpectedDraftVersion
+        +string PreviewFingerprint
+        +string Reason
+        +Guid RequestId
+    }
+    class Meridian_Contracts_Ledger_RejectedIntercompanyDraftEvidenceDto["RejectedIntercompanyDraftEvidenceDto"] {
+        +Guid JournalEntryId
+        +Guid LedgerBookId
+        +Guid ProposalId
+        +string SourceDigest
+        +int Version
+    }
     class Meridian_Contracts_Ledger_ReopenClosePeriodRequestDto["ReopenClosePeriodRequestDto"] {
         +OperationsActionOriginDto ActionOrigin
         +string Actor

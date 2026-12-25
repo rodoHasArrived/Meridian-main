@@ -14,7 +14,7 @@ Use `Meridian.Storage.Ledger.LedgerJournalStoreOptions`:
 | `SchemaName` | `ledger` | Schema that owns journal and period tables. |
 | `EnablePeriodLocking` | `true` | Adds `FOR UPDATE` when period records are saved inside serializable transactions. A hard close is refused when it is `false`. |
 | `ChartEnforcement` | `Report` | What an append does with a line whose account neither the book's configured chart nor the standard posting chart knows: `Report` logs and accepts it, `Enforce` refuses the journal, `Off` skips the check. |
-| `PostingAuditCheck` | `WholeLedger` | How much of the audit chain each posting checks. `WholeLedger` checks all of it; `NewestLink` checks the newest event and relies on full checks. See [Ledger audit checks](#ledger-audit-checks). No environment variable sets it yet. |
+| `PostingAuditCheck` | `WholeLedger` | How much of the audit chain each posting checks. `WholeLedger` checks all of it; `NewestLink` checks the newest event and relies on full checks. Production composition selects `NewestLink`. See [Ledger audit checks](#ledger-audit-checks). |
 
 Production composition also recognizes these environment variables:
 
@@ -23,6 +23,7 @@ Production composition also recognizes these environment variables:
 | `MERIDIAN_LEDGER_CONNECTION_STRING` | Enables PostgreSQL ledger journal persistence and PostgreSQL-backed Operations Continuity workflow/audit storage. |
 | `MERIDIAN_LEDGER_SCHEMA` | Overrides the schema used by ledger and Operations Continuity tables; defaults to `ledger`. |
 | `MERIDIAN_LEDGER_ENABLE_PERIOD_LOCKING` | Enables or disables explicit period row locking; defaults to `true`. It does not change whether a period is open or closed. |
+| `MERIDIAN_LEDGER_POSTING_AUDIT_CHECK` | Sets `PostingAuditCheck`; defaults to `NewestLink`. See [Ledger audit checks](#ledger-audit-checks) for this and the two schedule variables. |
 | `MERIDIAN_LEDGER_CHART_ENFORCEMENT` | Sets `ChartEnforcement`; defaults to `Report`, and an unknown value also means `Report`. By default an unrecognized account is therefore a log warning, not a refusal. |
 
 `LedgerStoreExtensions.AddLedgerJournalStore(string connStr)` registers
@@ -140,17 +141,28 @@ while it runs.
 
 | When | What is checked |
 | --- | --- |
-| A posting, with `PostingAuditCheck = WholeLedger` (default) | The whole ledger |
-| A posting, with `PostingAuditCheck = NewestLink` | The newest audit event, the chain head, and that the latest full check did not fail |
+| A posting, with `PostingAuditCheck = WholeLedger` | The whole ledger |
+| A posting, with `PostingAuditCheck = NewestLink` (production default) | The newest audit event, the chain head, and that the latest full check did not fail |
 | A period is created, closed, reopened or changed | The whole ledger, whatever the setting. The result is retained |
 
-With `NewestLink`, an older row edited in the database stays unnoticed until the next full check. No
-schedule runs full checks yet, so do not select `NewestLink` in a deployment unless something else
-calls `RunLedgerAuditCheckAsync`.
+With `NewestLink`, an older row edited in the database stays unnoticed until the next full check.
+`LedgerAuditCheckWorker` runs those checks:
+
+- at least every `MERIDIAN_LEDGER_AUDIT_CHECK_INTERVAL_HOURS` hours (default 24);
+- earlier, once `MERIDIAN_LEDGER_AUDIT_CHECK_NEW_JOURNALS` journals were posted since the latest check
+  (default 1,000; `0` turns this off).
+
+A user with `AdminMaintenance` can run one at any time from **Accounting → Configuration → Full ledger
+check**, or with `POST /api/ledger/audit-checks`. `GET` on the same route returns the latest result,
+the number of journals posted since, and whether the check is overdue. A check is overdue one hour
+after it was due. That warns in the panel and the log, and does not block posting.
+
+`MERIDIAN_LEDGER_POSTING_AUDIT_CHECK=WholeLedger` returns to the full check on every posting. A host
+graph that does not run process-wide workers always uses it.
 
 **A failed check blocks postings made with `NewestLink`** on every host that shares the database. To
 unblock posting, investigate the difference, restore the affected rows from a trusted copy, and run a
-check that passes. A period change that passes also counts, because it makes the full check. The check
+check that passes, or wait for the next scheduled one. A period change that passes also counts, because it makes the full check. The check
 that started last decides, so a slow check that began before the failure cannot unblock posting.
 Results cannot be updated or deleted. A check that could not run, for example because the database
 was unreachable, retains nothing and blocks nothing.

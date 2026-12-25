@@ -50,6 +50,20 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerAuditCheckStore
         return await ReadLatestAuditCheckAsync(connection, transaction: null, ct).ConfigureAwait(false);
     }
 
+    /// <inheritdoc />
+    public async Task<LedgerAuditCheckProgress> GetLedgerAuditCheckProgressAsync(CancellationToken ct = default)
+    {
+        await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        var latest = await ReadLatestAuditCheckAsync(connection, transaction: null, ct).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"""
+            select count(*) from {Qualified("ledger_event_audit_events")}
+            where chain_sequence > @covered and subject_kind = 'journal';
+            """;
+        command.Parameters.AddWithValue("covered", latest?.ChainedEvents ?? 0);
+        return new LedgerAuditCheckProgress(latest, (long)(await command.ExecuteScalarAsync(ct).ConfigureAwait(false))!);
+    }
+
     /// <summary>The check a posting makes, which <see cref="LedgerJournalStoreOptions.PostingAuditCheck"/> selects.</summary>
     private Task<LedgerAuditHead> LockAndCheckLedgerAuditForPostingAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, CancellationToken ct)

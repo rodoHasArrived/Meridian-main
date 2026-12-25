@@ -2,7 +2,7 @@
 
 # `ledger-contracts` data objects - page 7 of 10
 
-Objects 481-560 of 752. References crossing pages remain available in the dependency manifest.
+Objects 481-560 of 756. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -463,6 +463,10 @@ classDiagram
     }
     class Meridian_Contracts_Ledger_LedgerAgreementDimensions["LedgerAgreementDimensions"] {
     }
+    class Meridian_Contracts_Ledger_LedgerAuditCheckProgress["LedgerAuditCheckProgress"] {
+        +LedgerAuditCheckResult? Latest
+        +long NewJournals
+    }
     class Meridian_Contracts_Ledger_LedgerAuditCheckResult["LedgerAuditCheckResult"] {
         +long ChainedEvents
         +long CheckId
@@ -474,6 +478,30 @@ classDiagram
         +DateTimeOffset StartedAtUtc
         +bool Succeeded
         +LedgerAuditCheckTrigger Trigger
+    }
+    class Meridian_Contracts_Ledger_LedgerAuditCheckResultDto["LedgerAuditCheckResultDto"] {
+        +long ChainedEvents
+        +long CheckId
+        +DateTimeOffset CompletedAtUtc
+        +string? Detail
+        +long? FailedSequence
+        +string? FailureKind
+        +string? RequestedBy
+        +DateTimeOffset StartedAtUtc
+        +bool Succeeded
+        +string Trigger
+    }
+    class Meridian_Contracts_Ledger_LedgerAuditCheckSchedule["LedgerAuditCheckSchedule"] {
+        +TimeSpan Interval
+        +int NewJournals
+    }
+    class Meridian_Contracts_Ledger_LedgerAuditCheckStatusDto["LedgerAuditCheckStatusDto"] {
+        +double IntervalHours
+        +bool IsOverdue
+        +LedgerAuditCheckResultDto? Latest
+        +long NewJournals
+        +int NewJournalsLimit
+        +bool PostingBlocked
     }
     class Meridian_Contracts_Ledger_LedgerAuditCheckTrigger["LedgerAuditCheckTrigger"] {
     }
@@ -549,28 +577,6 @@ classDiagram
         +Guid? SecurityId
         +string? Symbol
     }
-    class Meridian_Contracts_Ledger_LedgerBasisReconciliationStatusDto["LedgerBasisReconciliationStatusDto"] {
-    }
-    class Meridian_Contracts_Ledger_LedgerBookControlModeDto["LedgerBookControlModeDto"] {
-    }
-    class Meridian_Contracts_Ledger_LedgerBookControlPreflightDto["LedgerBookControlPreflightDto"] {
-        +IReadOnlyList~LedgerControlDecisionDto~ Decisions
-        +string Digest
-        +Guid LedgerBookId
-        +string PolicyVersion
-        +DateTimeOffset PreparedAtUtc
-        +long ProfileVersion
-    }
-    class Meridian_Contracts_Ledger_LedgerBookControlProfileDto["LedgerBookControlProfileDto"] {
-        +DateTimeOffset? ActivatedAtUtc
-        +string? ActivatedBy
-        +DateTimeOffset CreatedAtUtc
-        +Guid LedgerBookId
-        +string? MigrationReceiptId
-        +LedgerBookControlModeDto Mode
-        +string PolicyVersion
-        +long Version
-    }
     Meridian_Contracts_Ledger_IntercompanyOverviewAccrualSchedulesSectionDto --> Meridian_Contracts_Ledger_IntercompanyOverviewSectionStatusDto
     Meridian_Contracts_Ledger_IntercompanyOverviewBreaksSectionDto --> Meridian_Contracts_Ledger_IntercompanyOverviewSectionStatusDto
     Meridian_Contracts_Ledger_IntercompanyOverviewConfirmationsSectionDto --> Meridian_Contracts_Ledger_IntercompanyOverviewSectionStatusDto
@@ -619,14 +625,14 @@ classDiagram
     Meridian_Contracts_Ledger_JournalFileImportReceiptRecordDto --> Meridian_Contracts_Ledger_JournalFileImportReceiptStateDto
     Meridian_Contracts_Ledger_LedgerAccountRunningBalanceDto --> Meridian_Contracts_Ledger_LedgerAccountRunningBalancePointDto
     Meridian_Contracts_Ledger_LedgerAdjustmentApprovalMetadataDto --> Meridian_Contracts_Ledger_LedgerAdjustmentApprovalStatusDto
+    Meridian_Contracts_Ledger_LedgerAuditCheckProgress --> Meridian_Contracts_Ledger_LedgerAuditCheckResult
     Meridian_Contracts_Ledger_LedgerAuditCheckResult --> Meridian_Contracts_Ledger_LedgerAuditCheckTrigger
+    Meridian_Contracts_Ledger_LedgerAuditCheckStatusDto --> Meridian_Contracts_Ledger_LedgerAuditCheckResultDto
     Meridian_Contracts_Ledger_LedgerBasisBridgeSectionDto --> Meridian_Contracts_Ledger_LedgerBasisBridgeSectionKindDto
     Meridian_Contracts_Ledger_LedgerBasisDifferenceAttributionDto --> Meridian_Contracts_Ledger_LedgerBasisDifferenceKindDto
     Meridian_Contracts_Ledger_LedgerBasisReconciliationBookDto --> Meridian_Contracts_Ledger_LedgerBasisPolicyAttributionDto
     Meridian_Contracts_Ledger_LedgerBasisReconciliationDto --> Meridian_Contracts_Ledger_LedgerBasisBridgeSectionDto
     Meridian_Contracts_Ledger_LedgerBasisReconciliationDto --> Meridian_Contracts_Ledger_LedgerBasisReconciliationBookDto
     Meridian_Contracts_Ledger_LedgerBasisReconciliationDto --> Meridian_Contracts_Ledger_LedgerBasisReconciliationLineDto
-    Meridian_Contracts_Ledger_LedgerBasisReconciliationDto --> Meridian_Contracts_Ledger_LedgerBasisReconciliationStatusDto
     Meridian_Contracts_Ledger_LedgerBasisReconciliationLineDto --> Meridian_Contracts_Ledger_LedgerBasisDifferenceAttributionDto
-    Meridian_Contracts_Ledger_LedgerBookControlProfileDto --> Meridian_Contracts_Ledger_LedgerBookControlModeDto
 ```
