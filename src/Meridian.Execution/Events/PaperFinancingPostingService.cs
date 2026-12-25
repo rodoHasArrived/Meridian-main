@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Meridian.Contracts.Ledger;
+using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
 using Meridian.Execution.Serialization;
 using Meridian.Ledger;
@@ -18,6 +19,7 @@ public sealed partial class PaperFinancingPostingService : IAsyncDisposable
     private readonly ITradeFillLedgerPostingTarget _target;
     private readonly Func<Guid, CancellationToken, Task<LedgerAccountingPeriod?>> _readPeriod;
     private readonly Func<Guid, CancellationToken, Task<LedgerBookRecord?>> _readBook;
+    private readonly Func<CancellationToken, Task<string?>>? _ownerTenant;
     private readonly string _snapshotPath;
     private readonly string _initializationMarkerPath;
     private readonly WriteAheadLog _wal;
@@ -34,12 +36,14 @@ public sealed partial class PaperFinancingPostingService : IAsyncDisposable
     public PaperFinancingPostingService(string rootDirectory, TradeFillLedgerPostingContext context,
         ITradeFillLedgerPostingTarget target,
         Func<Guid, CancellationToken, Task<LedgerAccountingPeriod?>> readPeriod,
-        Func<Guid, CancellationToken, Task<LedgerBookRecord?>> readBook)
+        Func<Guid, CancellationToken, Task<LedgerBookRecord?>> readBook,
+        Func<CancellationToken, Task<string?>>? ownerTenant = null)
     {
         _context = (context ?? throw new ArgumentNullException(nameof(context))).Validate();
         _target = target ?? throw new ArgumentNullException(nameof(target));
         _readPeriod = readPeriod ?? throw new ArgumentNullException(nameof(readPeriod));
         _readBook = readBook ?? throw new ArgumentNullException(nameof(readBook));
+        _ownerTenant = ownerTenant;
         _rootDirectory = Path.GetFullPath(rootDirectory);
         var root = Path.Combine(new TradeFillPostingStoreOptions(_rootDirectory, context).ScopeDirectory, "financing");
         Directory.CreateDirectory(root);
@@ -99,6 +103,8 @@ public sealed partial class PaperFinancingPostingService : IAsyncDisposable
             if (charge.Amount >= 10000000000000000000000000000m
                 || decimal.Round(charge.Amount, 10, MidpointRounding.AwayFromZero) != charge.Amount)
                 throw new LedgerValidationException("The financing amount must fit the journal's numeric(38,10) precision exactly.");
+            var tenant = _ownerTenant is null ? null : await _ownerTenant(ct).ConfigureAwait(false);
+            using var authority = tenant is null ? null : FundScopeTenantAuthority.Enter(tenant, "paper-financing-posting");
             var period = await _readPeriod(_context.PeriodId, ct).ConfigureAwait(false)
                 ?? throw new LedgerValidationException("The financing accounting period is unavailable.");
             if (period.PeriodId != _context.PeriodId || period.LedgerBookId != _context.LedgerBookId)
@@ -177,6 +183,9 @@ public sealed partial class PaperFinancingPostingService : IAsyncDisposable
     private async Task PostCoreAsync(PaperFinancingPostingState state)
     {
         var write = AccountingPostingCommandValidator.NormalizeAndValidate(BuildWrite(state.Charge, state.NativeCurrency));
+        // Sessions are also loaded outside any request, where the ledger refuses a caller without a tenant.
+        var tenant = _ownerTenant is null ? null : await _ownerTenant(CancellationToken.None).ConfigureAwait(false);
+        using var authority = tenant is null ? null : FundScopeTenantAuthority.Enter(tenant, "paper-financing-posting");
         var confirmation = await _target.PostAndConfirmAsync(write, CancellationToken.None).ConfigureAwait(false);
         DurableLedgerPostingTarget.VerifyRetainedEntry(confirmation.RetainedRecord, write);
         if (!state.Posted)
