@@ -4,6 +4,10 @@
 # C# formatting is enforced with LF by .editorconfig and dotnet format.
 *.cs text eol=lf
 
+# Migration runners store a checksum of each SQL file, line endings included, and compare it at
+# every start. A CRLF checkout would make a Windows build see every applied migration as changed.
+*.sql text eol=lf
+
 # Native dependency-lock candidates hash the raw checked-out restore inputs.
 # Match dependency-locks.py's case-insensitive input names and suffixes without
 # changing unrelated text files or archived evidence's nested byte policies.

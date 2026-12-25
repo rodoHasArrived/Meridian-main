@@ -63,6 +63,7 @@ public sealed class FundAccountEndpointAuthorizationTests
         result.GetProperty("observation").GetProperty("amount").GetString().Should().Be("104.125");
         result.GetProperty("statement").GetProperty("batchId").GetGuid().Should().Be(statement.BatchId);
         result.GetProperty("difference").GetString().Should().Be("4.125");
+        result.GetProperty("comparisonStatus").GetString().Should().Contain("the bank did not say when it was last updated");
         (await accounts.GetReconciliationRunsAsync(accountId, timeout.Token)).Should().BeEmpty();
         (await accounts.GetBalanceHistoryAsync(accountId, ct: timeout.Token)).Should().HaveCount(2);
     }
@@ -111,6 +112,11 @@ public sealed class FundAccountEndpointAuthorizationTests
         using var manual = await client.PostAsJsonAsync($"/api/fund-accounts/{accountId}/balance-snapshots",
             new RecordAccountBalanceSnapshotRequest(accountId, date, "USD", 0m, " plaidcurrentdepositv1 "), timeout.Token);
         manual.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        using var claimed = await client.PostAsJsonAsync($"/api/fund-accounts/{accountId}/balance-snapshots",
+            new RecordAccountBalanceSnapshotRequest(accountId, date.AddDays(-1), "USD", 1m, "Manual",
+                ProviderBalanceAt: DateTimeOffset.UtcNow, FetchedAt: DateTimeOffset.UtcNow), timeout.Token);
+        var typedIn = await claimed.Content.ReadFromJsonAsync<AccountBalanceSnapshotDto>(timeout.Token);
+        (typedIn!.ProviderBalanceAt, typedIn.FetchedAt).Should().Be((null, null), "only provider ingestion can supply these times");
         var review = await client.GetFromJsonAsync<BankBalanceReviewDto>($"/api/fund-accounts/{accountId}/bank-balance-review", JsonOptions, timeout.Token);
 
         review!.Observation!.Amount.Should().Be(75m);
@@ -365,6 +371,61 @@ public sealed class FundAccountEndpointAuthorizationTests
         var response = await app.GetTestClient().GetAsync(UiApiRoutes.PortfolioBrokerFinancingCapacity);
 
         response.StatusCode.Should().Be(HttpStatusCode.NotImplemented);
+    }
+
+    // One of the fund's two broker accounts is synced through the real sync service. Its margin debit
+    // is shown beside the outside loan, and the account with no report is counted, not taken as zero.
+    [Fact]
+    public async Task ExternalLiabilityTotals_ShowBrokerMarginBesideOutsideBorrowingWithoutAddingThem()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"meridian-external-liability-{Guid.NewGuid():N}");
+        try
+        {
+            var now = new DateTimeOffset(2026, 12, 21, 15, 0, 0, TimeSpan.Zero);
+            var synced = BuildAccount(Guid.NewGuid(), TreasuryFund, "PA-SYNCED") with { AccountType = AccountTypeDto.Brokerage };
+            var unreported = BuildAccount(Guid.NewGuid(), TreasuryFund, "PA-UNREPORTED") with { AccountType = AccountTypeDto.Brokerage };
+            var registry = TreasuryRegistry();
+            registry.IsAccessibleAsync(TreasuryFund.ToString("D"), "tenant-test", "company-test", Arg.Any<CancellationToken>()).Returns(true);
+            await using var app = await CreateAppAsync([synced, unreported],
+                [(AccessScopeKindDto.Fund, TreasuryFund), (AccessScopeKindDto.Account, synced.AccountId), (AccessScopeKindDto.Account, unreported.AccountId)],
+                UserPermission.ManageDirectLending | UserPermission.ViewTrades,
+                includeTenantScope: true,
+                configureServices: services =>
+                {
+                    services.AddSingleton(registry);
+                    services.AddSingleton<TimeProvider>(new FixedClock(now));
+                    services.AddSingleton(new Meridian.FinancialOperations.Banking.ExternalLiabilityService(
+                        new Meridian.Storage.FundAccounts.FilePrivateCapitalRecordStore(root), new FixedClock(now)));
+                    services.AddSingleton<IFundAccountService>(provider => provider.GetRequiredService<InMemoryFundAccountService>());
+                    services.AddSingleton(provider => new BrokeragePortfolioSyncService(
+                        new BrokeragePortfolioSyncOptions(root, TimeSpan.FromMinutes(30), "alpaca"),
+                        catalogs: [],
+                        portfolioAdapters: [new MarginAccountPortfolioAdapter(now.AddMinutes(-1))],
+                        activityAdapters: [new NoActivityAdapter()],
+                        services: provider,
+                        logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<BrokeragePortfolioSyncService>.Instance));
+                });
+            await app.Services.GetRequiredService<BrokeragePortfolioSyncService>()
+                .RunSyncAsync(synced.AccountId, new WorkstationBrokerageSyncRunRequestDto("alpaca", "PA-SYNCED", "tests"));
+            using var client = app.GetTestClient();
+            using var recorded = await client.PostAsJsonAsync(UiApiRoutes.FundAccountExternalLiabilities + "?fundProfileId=treasury-demo",
+                new { lenderName = "First Bank", facilityKind = "CreditLine", currency = "USD", asOfDate = "2026-12-20", source = "Manual", principalOutstanding = "100" });
+            recorded.StatusCode.Should().Be(HttpStatusCode.Created);
+
+            var totals = await client.GetFromJsonAsync<JsonElement>(UiApiRoutes.FundAccountExternalLiabilityTotals + "?fundProfileId=treasury-demo");
+
+            totals.GetProperty("externalLiabilities").EnumerateArray().Should().ContainSingle()
+                .Which.GetProperty("principalOutstanding").GetString().Should().Be("100");
+            totals.GetProperty("brokerMargin").EnumerateArray().Should().ContainSingle()
+                .Which.GetProperty("borrowed").GetDecimal().Should().Be(12_500m);
+            totals.GetProperty("brokerMarginAccountsNotReported").GetInt32().Should().Be(1);
+            totals.GetRawText().Should().NotContain("12600");
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
     }
 
     // Two accounts are synced through the real sync service; the caller may see one. The route

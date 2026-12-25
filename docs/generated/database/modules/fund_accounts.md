@@ -26,6 +26,8 @@ erDiagram
         text source
         timestamp_with_time_zone recorded_at
         text external_reference
+        timestamp_with_time_zone provider_balance_at
+        timestamp_with_time_zone fetched_at
     }
     fund_accounts_account_definition {
         uuid account_id PK
@@ -506,7 +508,7 @@ erDiagram
 
 | Relation | Kind | Columns | Primary key | Foreign keys | Indexes | Comment |
 | --- | --- | ---: | --- | ---: | ---: | --- |
-| `account_balance_snapshot` | table | 14 | `snapshot_id` | 1 | 2 | - |
+| `account_balance_snapshot` | table | 16 | `snapshot_id` | 1 | 2 | - |
 | `account_definition` | table | 23 | `account_id` | 0 | 6 | - |
 | `account_margin_snapshot` | table | 32 | `margin_snapshot_id` | 1 | 3 | - |
 | `account_reconciliation_breaks` | table | 13 | `result_id` | 2 | 3 | - |

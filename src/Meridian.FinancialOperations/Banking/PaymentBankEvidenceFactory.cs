@@ -109,7 +109,9 @@ internal static class PaymentBankEvidenceFactory
             paymentCurrency,
             externalRef,
             recordedBy,
-            isVoided);
+            isVoided,
+            pending.Direction,
+            pending.ExternalBankAccountId);
 
         return new BankTransactionDto(
             BankTransactionId: Guid.NewGuid(),
@@ -168,7 +170,9 @@ internal static class PaymentBankEvidenceFactory
         string currency,
         string? externalRef,
         string? recordedBy,
-        bool isVoided)
+        bool isVoided,
+        PaymentDirection? direction,
+        string? externalBankAccountId)
     {
         var canonical = new StringBuilder();
         Append(canonical, pendingPaymentId.ToString("D"));
@@ -183,6 +187,13 @@ internal static class PaymentBankEvidenceFactory
         Append(canonical, externalRef);
         Append(canonical, recordedBy);
         Append(canonical, isVoided ? "1" : "0");
+        // Appended only when the intent carries them, so evidence retained for earlier intents keeps
+        // its idempotency identity.
+        if (direction is { } approvedDirection)
+        {
+            Append(canonical, approvedDirection.ToString());
+            Append(canonical, externalBankAccountId);
+        }
 
         // Deliberately NOT routed through Sha256Digest (which lowercases): this hash is the
         // idempotency identity persisted on bank_transactions for payment evidence, so changing

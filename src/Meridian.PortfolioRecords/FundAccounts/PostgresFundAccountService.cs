@@ -149,7 +149,9 @@ public sealed class PostgresFundAccountService : IFundAccountService, IAccountMa
             DateTimeOffset.UtcNow,
             request.ExternalReference,
             request.UnrealizedPnl,
-            request.RealizedPnl);
+            request.RealizedPnl,
+            request.ProviderBalanceAt,
+            request.FetchedAt);
 
         await _store.InsertBalanceSnapshotAsync(dto, ct).ConfigureAwait(false);
         return dto;
