@@ -116,9 +116,14 @@ for `POST /api/portfolio/period-replay`, or finds the stretch that would have co
 `HoldingPricing` with the scenario (what may be repriced, and from which volatility) and `StoredCloses`
 with the loss study (sources, price bases and the shared calendar), so all three leave out the same
 holdings for the same reasons. Moves are always measured from the period's first close. An option that
-expires on the way keeps its exercise value. A stand-in is used only when the caller names one. It
-retains nothing, and no risk control reads it. See the
-[operator guide](../../docs/operators/holdings-period-replay.md).
+expires on the way keeps its exercise value. A stand-in is used only when the caller names one. No risk
+control reads it. See the [operator guide](../../docs/operators/holdings-period-replay.md).
+
+A replay reads holdings, identities and closes through `ReplayInputs`. `HoldingsReplayRecordService` keeps a
+result with a `HoldingsReplayBaseline`, which holds the closes on the dates replayed and not the history a
+search looked through. A comparison with today pins those dates and closes, and reports stored closes that
+were corrected since. Kept scenarios and replays share `KeptStudyFiles` (one file per study, by account) and
+`HoldingsAttribution` (how a difference is split).
 
 ## Source-sensitive research
 

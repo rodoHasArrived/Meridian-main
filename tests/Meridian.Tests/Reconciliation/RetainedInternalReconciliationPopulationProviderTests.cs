@@ -71,7 +71,9 @@ public sealed class RetainedInternalReconciliationPopulationProviderTests
                 resolutions++;
                 return bank;
             });
-        (await provider.GetPopulationsAsync(context)).BankActivity.Should().BeSameAs(evidence);
+        var resolved = await provider.GetPopulationsAsync(context);
+        resolved.BankActivity.Should().BeSameAs(evidence);
+        resolved.BookBaseCurrency.Should().Be("USD", "the ledger book's base currency, not the account's EUR");
         snapshots.ReceivedCalls().Should().BeEmpty();
         bank.ClearReceivedCalls();
         (await provider.GetPopulationsAsync(context with

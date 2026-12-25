@@ -925,15 +925,43 @@ The browser editor is under **Settings → Operations**.
 | GET | `/api/reconciliation/tolerance-profiles/{profileId}/versions/{version}` | The exact thresholds of one version, as a statement run recorded it | Same as above |
 | POST | `/api/reconciliation/tolerance-profiles/{profileId}/preview` | What saving proposed `rules` would change (field by field, tighter or looser) and reach (fetch schedules, retained imports), plus what it cannot establish. Saves nothing | `ModifyConfig` |
 | POST | `/api/reconciliation/tolerance-profiles` | Create a profile at version 1 (`profileId`, `rules`, `reason`); `201` | `ModifyConfig` |
-| PUT | `/api/reconciliation/tolerance-profiles/{profileId}` | Add a version (`expectedVersion`, `rules`, `reason`, `acknowledgeLoosening`) | `ModifyConfig` |
+| PUT | `/api/reconciliation/tolerance-profiles/{profileId}` | Add a version (`expectedVersion`, `rules`, `reason`, `acknowledgeLoosening`); a loosening is held as `pending` instead | `ModifyConfig` |
+| POST | `/api/reconciliation/tolerance-profiles/{profileId}/pending/approve` | Approve the pending loosening (`proposedVersion`, `proposalId`, `reason`, optional `effectiveFrom`, `acknowledgeEarlierPeriods`). The approver must not be its maker | `ModifyConfig` |
+| POST | `/api/reconciliation/tolerance-profiles/{profileId}/pending/withdraw` | Discard the pending loosening (`proposedVersion`, `proposalId`, `reason`) | `ModifyConfig` |
 
 Behavior:
 
 - Statement runs and the CLI resolve profiles through the store, so a saved version applies to the
   next run without a restart. A run that names no profile uses `statement-default`. Each run keeps the
   profile id and version it recorded; versions are never rewritten.
-- A version that widens what matches (a larger threshold, a new rule) is refused with
-  `loosening_not_acknowledged` (`400`) unless `acknowledgeLoosening` is `true`.
+- A version that widens what matches (a larger threshold, a new rule, a wider candidate window, a
+  higher or removed `absorbedVarianceCap`) is refused with `loosening_not_acknowledged` (`400`) unless
+  `acknowledgeLoosening` is `true`. Even then it is not saved: the profile returns with `pending` set,
+  and the current version is unchanged until another user approves it. Approval by its maker is
+  `self_approval` (`403`); a second loosening while one waits is `pending_revision_exists` (`409`); an
+  approval after the profile changed is `stale_pending_revision` (`409`), and so is a decision whose
+  `proposalId` is missing or is not the waiting proposal's (`pending.proposalId`); acting with nothing pending is
+  `no_pending_revision` (`404`). When a later approved version is not yet in force, `pending` also carries
+  `inForceVersion` and `changesFromInForce`, the change from the version in force today. An approved version records `approvedBy`, `approvedAtUtc` and
+  `effectiveFrom`, and applies only to statement periods ending on or after `effectiveFrom`. An
+  `effectiveFrom` before the approval date (`effective_date_in_past`, `400`), or before the current version
+  starts (`effective_date_before_current_version`, `400`), needs `acknowledgeEarlierPeriods`; the refusal
+  lists every change against the versions it would replace. Without a date the approval uses
+  `pending.defaultEffectiveFrom`, the later of the approval date and the current version's `effectiveFrom`.
+  `pending.inForcePeriods` gives the version in force for each span of period ends and the change from it.
+- Creating a profile needs no second person, whatever its limits.
+- A version that only narrows what matches is saved at once and keeps the `effectiveFrom` of the version it
+  narrows, so no statement period becomes looser than the version in force for it.
+- `rules` may carry `candidateDateWindowDays` (0 to 31 business days, default 2) and
+  `absorbedVarianceCap` (non-negative base-currency amount, default none). Rule amounts are in the run's
+  comparison currency: US dollars, or the account's own currency for a bank-statement run. A bank run's
+  total is converted to the ledger book's base currency before `absorbedVarianceCap` is checked, or raises
+  `TOLERANCE_AGGREGATE_NOT_COMPARABLE` when no dated rate is available.
+- A position rule may carry `basisPointMarketValueTolerance` (0 to 10,000, default none). The larger of it
+  and `marketValueTolerance` applies, and a stated price may differ by the same basis points.
+- A run's `matchSummary` states `toleranceAbsorbedByCurrency`. `toleranceAbsorbedTotal` and
+  `toleranceAbsorbedLargest` are in `toleranceAbsorbedCurrency`, and are null when the differences are not
+  known to share one currency.
 - Thresholds must be non-negative, settlement windows at most 31 days, basis points at most 10,000,
   rule ids unique, and every category needs at least one rule (`invalid_rules`, `400`).
 - `stale_version`, `duplicate_profile`, `unsupported_schema` (a store written by a newer Meridian) and
@@ -2265,8 +2293,8 @@ Source: [src/Meridian.Ui.Shared/Endpoints/ProviderEndpoints.cs](../../src/Meridi
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/api/config/data-sources` | GET | `(ConfigStore store) => …` | `Produces(200)`; `Results.Json` | `WithName("GetDataSourcesAlias")`; `WithDescription("Alias for /api/config/datasources for backward compatibility.")` | [L724](../../src/Meridian.Ui.Shared/Endpoints/ProviderEndpoints.cs#L724) |
-| `/api/config/data-sources` | POST | `async (HttpContext context, ConfigStore store, DataSourceConfigRequest req) => …` | `Produces(200)`; `Produces(400)`; `Produces(StatusCodes.Status401Unauthorized)`; `Produces(StatusCodes.Status403Forbidden)`; `Results.BadRequest`; `Results.Ok` | `WithName("UpsertDataSourceAlias")`; `WithDescription("Alias for /api/config/datasources POST for backward compatibility.")` | [L742](../../src/Meridian.Ui.Shared/Endpoints/ProviderEndpoints.cs#L742) |
+| `/api/config/data-sources` | GET | `(ConfigStore store) => …` | `Produces(200)`; `Results.Json` | `WithName("GetDataSourcesAlias")`; `WithDescription("Alias for /api/config/datasources for backward compatibility.")` | [L738](../../src/Meridian.Ui.Shared/Endpoints/ProviderEndpoints.cs#L738) |
+| `/api/config/data-sources` | POST | `async (HttpContext context, ConfigStore store, DataSourceConfigRequest req) => …` | `Produces(200)`; `Produces(400)`; `Produces(StatusCodes.Status401Unauthorized)`; `Produces(StatusCodes.Status403Forbidden)`; `Results.BadRequest`; `Results.Ok` | `WithName("UpsertDataSourceAlias")`; `WithDescription("Alias for /api/config/datasources POST for backward compatibility.")` | [L756](../../src/Meridian.Ui.Shared/Endpoints/ProviderEndpoints.cs#L756) |
 
 ### ProviderModuleEndpoints
 
@@ -2372,8 +2400,8 @@ Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs](../../src/Mer
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/workstation` | GET | `(IWebHostEnvironment environment) => …` | — | — | [L1335](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1335) |
-| `/workstation/{*path}` | GET | `(string? path, IWebHostEnvironment environment) => …` | `Results.NotFound`; `Results.File` | — | [L1338](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1338) |
+| `/workstation` | GET | `(IWebHostEnvironment environment) => …` | — | — | [L1336](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1336) |
+| `/workstation/{*path}` | GET | `(string? path, IWebHostEnvironment environment) => …` | `Results.NotFound`; `Results.File` | — | [L1339](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1339) |
 
 ### WorkstationEndpoints.OperatorTriage
 
@@ -2423,10 +2451,10 @@ Source: [src/Meridian/UiServer.cs](../../src/Meridian/UiServer.cs)
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/api/connectivity/fix-drop-copy/status` | GET | `(HttpContext context) => …` | `Results.Ok` | — | [L806](../../src/Meridian/UiServer.cs#L806) |
-| `/api/system/lifecycle` | GET | `(HttpContext context) => …` | `Results.Ok` | — | [L819](../../src/Meridian/UiServer.cs#L819) |
-| `/api/system/shutdown` | POST | `async (HttpContext context) => …`<br>Body reads: `DeserializeAsync` | `Results.Json` | — | [L853](../../src/Meridian/UiServer.cs#L853) |
-| `/api/system/shutdown/{operationId}` | GET | `(string operationId, HttpContext context) => …` | `Results.Ok` | — | [L907](../../src/Meridian/UiServer.cs#L907) |
-| `/api/system/shutdown/receipts/latest` | GET | `async (HttpContext context) => …` | `Results.Ok` | — | [L928](../../src/Meridian/UiServer.cs#L928) |
+| `/api/connectivity/fix-drop-copy/status` | GET | `(HttpContext context) => …` | `Results.Ok` | — | [L809](../../src/Meridian/UiServer.cs#L809) |
+| `/api/system/lifecycle` | GET | `(HttpContext context) => …` | `Results.Ok` | — | [L822](../../src/Meridian/UiServer.cs#L822) |
+| `/api/system/shutdown` | POST | `async (HttpContext context) => …`<br>Body reads: `DeserializeAsync` | `Results.Json` | — | [L856](../../src/Meridian/UiServer.cs#L856) |
+| `/api/system/shutdown/{operationId}` | GET | `(string operationId, HttpContext context) => …` | `Results.Ok` | — | [L910](../../src/Meridian/UiServer.cs#L910) |
+| `/api/system/shutdown/receipts/latest` | GET | `async (HttpContext context) => …` | `Results.Ok` | — | [L931](../../src/Meridian/UiServer.cs#L931) |
 
 <!-- END GENERATED HTTP DECLARATION REFERENCE -->

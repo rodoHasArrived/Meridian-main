@@ -420,9 +420,8 @@ public static partial class WorkstationEndpoints
             }
 
             var asOf = DateTimeOffset.UtcNow;
-            var ledgerBookId = ParseOptionalGuid(context.Request.Query["ledgerBookId"].FirstOrDefault());
-            var items = await GetBreakQueueItemsAsync(repository, queueScope, status: null, fundAccountId: null, ledgerBookId: ledgerBookId, ct: context.RequestAborted).ConfigureAwait(false);
-            var summary = BuildReconciliationCalibrationSummary(items, asOf);
+            var (items, autoMatch) = await ReadCalibrationInputsAsync(context, repository, queueScope).ConfigureAwait(false);
+            var summary = BuildReconciliationCalibrationSummary(items, asOf, autoMatch);
             return Results.Json(summary, jsonOptions);
         })
         .WithName("GetReconciliationCalibrationSummary")

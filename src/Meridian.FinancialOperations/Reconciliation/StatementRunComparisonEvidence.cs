@@ -19,9 +19,17 @@ internal enum StatementMatcherRevision
     V4 = 4,
     /// <summary>Sent every unconverted position to review, even when the book stated no value to compare.</summary>
     V5 = 5,
-    /// <summary>Sends an unconverted position to review only when the book states a value to compare.</summary>
+    /// <summary>
+    /// Sends an unconverted position to review only when the book states a value to compare. Measured settlement
+    /// and candidate windows in calendar days and set no limit on the total accepted inside tolerance.
+    /// </summary>
     V6 = 6,
-    Current = V6
+    /// <summary>
+    /// Measures those windows in business days, and applies the profile's candidate window and its limit on
+    /// differences accepted inside tolerance.
+    /// </summary>
+    V7 = 7,
+    Current = V7
 }
 
 /// <summary>Retains the executed policy and population availability, never the later current policy.</summary>
@@ -37,10 +45,15 @@ internal static class StatementRunComparisonEvidence
             : string.Create(CultureInfo.InvariantCulture, $"statement-run-matcher-v{(int)matcher}");
         if (bankFeed.HasValue)
             revision += bankFeed.Value ? "+booked-bank-v1" : "+statement-bank-v1";
+        // Earlier revisions fingerprinted the profile before it carried a candidate window or a limit on
+        // absorbed differences. Their fingerprints keep that shape so retained runs still verify.
+        object policy = !legacy && matcher >= StatementMatcherRevision.V7
+            ? tolerance
+            : new { tolerance.ProfileId, tolerance.Version, tolerance.CashRules, tolerance.PositionRules, tolerance.TransactionRules };
         return mapping is null
-            ? Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(new { MatcherRevision = revision, Tolerance = tolerance }))
+            ? Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(new { MatcherRevision = revision, Tolerance = policy }))
             : Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(new
-            { MatcherRevision = revision, Tolerance = tolerance, ExecutedMappingFingerprint = mapping }));
+            { MatcherRevision = revision, Tolerance = policy, ExecutedMappingFingerprint = mapping }));
     }
 
     /// <summary>

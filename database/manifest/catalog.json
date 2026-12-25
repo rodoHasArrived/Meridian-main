@@ -1,5 +1,5 @@
 {
-  "database_fingerprint": "32bfafa6fc33962c9c80b2871c3d2828dce1b7771c867116bba6e79230224d57",
+  "database_fingerprint": "e1e926024fcf40585205eab9c7a1a8695aa49f38a6dc4759f4c30f528e1b13c1",
   "dependencies": [
     {
       "fingerprint": "e279d558691afb7877ace3a75b68e4c7ff3a0f0cf4d2f09daa2c58690a98e75d",
@@ -13478,18 +13478,6 @@
       "target_schema": "security_master"
     },
     {
-      "fingerprint": "90ff237a09c7346961a04bb027486450964355cae382f4c1b287fac810385524",
-      "kind": "normal",
-      "source": "security_master.ck_security_raw_prices_quote_currency on security_master.security_raw_prices",
-      "source_kind": "table constraint",
-      "source_name": null,
-      "source_schema": "security_master",
-      "target": "security_master.security_raw_prices.quote_currency",
-      "target_kind": "table column",
-      "target_name": "security_raw_prices",
-      "target_schema": "security_master"
-    },
-    {
       "fingerprint": "83dcefa50abea855290bdbff7f8a1a3449e64e63191ed7965b5aaee1dec974fb",
       "kind": "normal",
       "source": "security_master.commitment_guarantee_covenant_projection_security_id_fkey on security_master.commitment_guarantee_covenant_projection",
@@ -25047,7 +25035,7 @@
       "object": "column:security_master.cap_floor_projection.cap_floor_type"
     },
     {
-      "fingerprint": "e8b6915bc932ce3be3a23e68b1a85c97a8c984df7554d1d3b12709caf838d273",
+      "fingerprint": "6af30918ed0369374241181678cb8816397df79bd86940c1a5ac855510894bb2",
       "object": "column:security_master.cap_floor_projection.cap_strike"
     },
     {
@@ -25067,7 +25055,7 @@
       "object": "column:security_master.cap_floor_projection.effective_date"
     },
     {
-      "fingerprint": "3d9749b92e840837eb7dc6857a56c9e7e0aca44738d87436865352315a478169",
+      "fingerprint": "e6dbcf892d9184f1e7469587eb98bacf987047a2c98e6ba01845d3816c347504",
       "object": "column:security_master.cap_floor_projection.floor_strike"
     },
     {
@@ -25075,11 +25063,11 @@
       "object": "column:security_master.cap_floor_projection.maturity_date"
     },
     {
-      "fingerprint": "f40e529d898f002421d35f375d4e7329990e7ab162ba642521b59a8b141d480d",
+      "fingerprint": "9430d1dcb6b81dbff0fff66bbd59330b0003aaa49b560c73ae37cce06cc406c0",
       "object": "column:security_master.cap_floor_projection.notional"
     },
     {
-      "fingerprint": "7a013ddbbf232eff5c53e1c738541db7b511a6161ad43c344784f42e482b331f",
+      "fingerprint": "e40894ee9ede0555a91f77d942373647e0949c65eb55ad3a347843f7b4e58567",
       "object": "column:security_master.cap_floor_projection.premium_amount"
     },
     {
@@ -25407,7 +25395,7 @@
       "object": "column:security_master.cash_sweep_projection.version"
     },
     {
-      "fingerprint": "d2db240d88598ebda8b0133218312f4b7ec857cfa8f6c8ed2c276aef45e3836f",
+      "fingerprint": "aaef22abb204d41fb42f9f1d153281c17ccc5613a914f44d1b026c825f27f9b1",
       "object": "column:security_master.cash_sweep_projection.yield_rate"
     },
     {
@@ -25467,7 +25455,7 @@
       "object": "column:security_master.certificate_of_deposit_projection.callable_date"
     },
     {
-      "fingerprint": "f9b27f4d1897bd9e89a97260b2db613126d11bad88a8d7f73809689d2d1fbba0",
+      "fingerprint": "a9576eca2eaef60631f6c07bd4f0ecb48d2cfb6818f869cae9b730ba93d24ba1",
       "object": "column:security_master.certificate_of_deposit_projection.coupon_rate"
     },
     {
@@ -25511,7 +25499,7 @@
       "object": "column:security_master.cfd_projection.display_name"
     },
     {
-      "fingerprint": "a3958fada00f5a226a52d664a3562ae4b4f5901d1780e030b76e946fbe6f9ac2",
+      "fingerprint": "5fa0b8775342db7eac180d8d8eb3174dd263884a48834950f300303e241f78fa",
       "object": "column:security_master.cfd_projection.leverage"
     },
     {
@@ -25543,7 +25531,7 @@
       "object": "column:security_master.commercial_paper_projection.day_count"
     },
     {
-      "fingerprint": "66cdba2e869c1f9d0d8a72c707c5dc96c72f78f7d8ab1212749af471fa28b62e",
+      "fingerprint": "30214891a338358123e3e7613f64b676d1f4a5b47d49e01e150e55df01830e19",
       "object": "column:security_master.commercial_paper_projection.discount_rate"
     },
     {
@@ -25603,7 +25591,7 @@
       "object": "column:security_master.commitment_guarantee_projection.collateral"
     },
     {
-      "fingerprint": "d84224a97033a101032f371ebb440d0407fe21cd1913aad1aeac6b8386467ca3",
+      "fingerprint": "e7ed23c107da095250bd8ddac1d8650bfde21cdefcad6cc96a0561b10414b97a",
       "object": "column:security_master.commitment_guarantee_projection.committed_amount"
     },
     {
@@ -25627,7 +25615,7 @@
       "object": "column:security_master.commitment_guarantee_projection.expiry_date"
     },
     {
-      "fingerprint": "48aa8c315f268d69c9a995b53ad9615d3314f0e511ceaa86a0947fae84474e03",
+      "fingerprint": "3bd5fe68a900565f7cb42693606827bac723a66ebf0390a7a452a68a5b39ec5d",
       "object": "column:security_master.commitment_guarantee_projection.fee_rate"
     },
     {
@@ -25639,7 +25627,7 @@
       "object": "column:security_master.commitment_guarantee_projection.security_id"
     },
     {
-      "fingerprint": "64d60044ac0b79381f83305b2cc66cb8ed9273cef97e747728e34abd4f2897d9",
+      "fingerprint": "7f87d9fd3ee47f8413ae8f21969088c8fb9504b8b59f75c729598c7738170960",
       "object": "column:security_master.commitment_guarantee_projection.unfunded_amount"
     },
     {
@@ -25651,7 +25639,7 @@
       "object": "column:security_master.commodity_projection.commodity_type"
     },
     {
-      "fingerprint": "888bb6db952251b3a94f206a2c051b7483e6ce7fc43c87d3549083cdbbdede4d",
+      "fingerprint": "be9f2b9d031a7c45cca142968f4934681cd26cc96f8ea8a8bd9e3a8272b0236a",
       "object": "column:security_master.commodity_projection.contract_size"
     },
     {
@@ -26527,7 +26515,7 @@
       "object": "column:security_master.credit_default_swap_projection.effective_date"
     },
     {
-      "fingerprint": "66cfb8f507b293a893684c97e78777330d8aa239224110fbc80038c73807d839",
+      "fingerprint": "4f43854c76bbd925fd23893c9f5db84ebe29e187e5d50fa901fcf1d43875655b",
       "object": "column:security_master.credit_default_swap_projection.fixed_coupon_bps"
     },
     {
@@ -26539,7 +26527,7 @@
       "object": "column:security_master.credit_default_swap_projection.maturity_date"
     },
     {
-      "fingerprint": "fd6255088902a6b4c0cd3385e1d5c0ec3b8e0343e41dbef9d8ba187b0914ff3d",
+      "fingerprint": "a5487b0763516d365d68b8676f7cfefceb8ff914146823f6535fdb524329cdfa",
       "object": "column:security_master.credit_default_swap_projection.notional"
     },
     {
@@ -26555,7 +26543,7 @@
       "object": "column:security_master.credit_default_swap_projection.protection_side"
     },
     {
-      "fingerprint": "2f70933a88afd2a08a0743eb0185c9576cc93c0fd441ee060eec1786864e5a19",
+      "fingerprint": "e694cd049a60b5c0430d4be83098911f6bf02cb233daaa0e0153fbc94a125d0a",
       "object": "column:security_master.credit_default_swap_projection.recovery_rate_assumption"
     },
     {
@@ -26579,7 +26567,7 @@
       "object": "column:security_master.credit_default_swap_projection.seniority"
     },
     {
-      "fingerprint": "58839dd8cd21ec69232e59c1f68f1aa51af661b4f73629423d97d4d155f9a512",
+      "fingerprint": "6c3c5264dc5a45e96d777b8c9ebf1c60f0e943c8520c412db5559be815dbf800",
       "object": "column:security_master.credit_default_swap_projection.upfront_points"
     },
     {
@@ -26759,7 +26747,7 @@
       "object": "column:security_master.deposit_projection.institution_name"
     },
     {
-      "fingerprint": "5226a16100e14d63798eb7e8f045e7fbe1b615a4ab22f64fd3653738c0ae5d19",
+      "fingerprint": "7edec9b1eae0a85573abfa705093556d943139fb124598588c77897bca4c3699",
       "object": "column:security_master.deposit_projection.interest_rate"
     },
     {
@@ -26839,7 +26827,7 @@
       "object": "column:security_master.direct_loan_projection.currency"
     },
     {
-      "fingerprint": "7c8c3349ce39c1d56415c2141f0dcb171ef53b6982ebb83a2ef9f1275081b808",
+      "fingerprint": "34f219ff972557526252619417ccc62d49ec95b5646d67122ec7336cdafd16a3",
       "object": "column:security_master.direct_loan_projection.current_coupon_rate"
     },
     {
@@ -26871,7 +26859,7 @@
       "object": "column:security_master.direct_loan_projection.security_id"
     },
     {
-      "fingerprint": "980b221d27afd6a413d089da249c25694a9dd345765d364fa43e3e5b0b238e94",
+      "fingerprint": "fa686b713b19b5c8cfb3942722ad85d1ecd185c9f3a79922068b441ebcabf26a",
       "object": "column:security_master.direct_loan_projection.spread_bps"
     },
     {
@@ -27067,11 +27055,11 @@
       "object": "column:security_master.fx_forward_projection.display_name"
     },
     {
-      "fingerprint": "a5aee164df181735fb9a38294e827fcfa05af2dd64a03c0217539277344f112b",
+      "fingerprint": "802b2c26f2ae19c29dbebb7ae77014d6ac82bbcc7f7d271ec02c6863e363597b",
       "object": "column:security_master.fx_forward_projection.forward_rate"
     },
     {
-      "fingerprint": "93851014dff902a3952fa3a7978b36f654b4f6d75fa96aa55f570c883030df27",
+      "fingerprint": "bf358e4a6415fa9ddd58b505b9f01c6e05c22d3a49d1cb9a57df60af3407779e",
       "object": "column:security_master.fx_forward_projection.notional"
     },
     {
@@ -27771,11 +27759,11 @@
       "object": "column:security_master.ndf_projection.fixing_source"
     },
     {
-      "fingerprint": "f4075686da9009e5a092667a0a39c917986753aa4b9ae59493507cc0402182d1",
+      "fingerprint": "6603ff8c40013131497483cb409da2e96b3a09a58fa72f5f7fe244b070c047fa",
       "object": "column:security_master.ndf_projection.forward_rate"
     },
     {
-      "fingerprint": "f3f7849c4efb287354dc54931d51d1427558d97f66442981072cec62f042a2a5",
+      "fingerprint": "5dd2978c9814b5b7b4605e4630e39f698a155554cbdc96be7e0d1ac92b149c89",
       "object": "column:security_master.ndf_projection.notional"
     },
     {
@@ -28623,7 +28611,7 @@
       "object": "column:security_master.payment_allocation.target_type"
     },
     {
-      "fingerprint": "74f13ef6e768ef0f83b2e11de205e150965e88db486d7e9d95056a0485664bd5",
+      "fingerprint": "ad812345ac2252dbe1a5b362cacbe5bbf0f5d55773b73f7b44acc7af8a91df0a",
       "object": "column:security_master.private_company_equity_projection.cost_basis"
     },
     {
@@ -28639,11 +28627,11 @@
       "object": "column:security_master.private_company_equity_projection.issuer"
     },
     {
-      "fingerprint": "2a22933e6edcfe08cc88d1a687ea3ed4f5ac5d05639c553a080f98b65257368c",
+      "fingerprint": "a38309d95e557180cd925d670f15563163f25304708aabeabacf1e5ce6f810ae",
       "object": "column:security_master.private_company_equity_projection.latest_valuation"
     },
     {
-      "fingerprint": "cfc26c9e273be8b23c6570ab3a9cd6482a0b73354d2de9525d9ae6cf94fdc654",
+      "fingerprint": "6b2c294ae8971fe5e8832617309bd4eb13942b6d14610879ed7ff49bfacadc36",
       "object": "column:security_master.private_company_equity_projection.ownership_percent"
     },
     {
@@ -28671,7 +28659,7 @@
       "object": "column:security_master.private_company_equity_projection.version"
     },
     {
-      "fingerprint": "303361e13e1ca4851f853d58d4eddb4122fdfa822daa83da69e295680b6695f3",
+      "fingerprint": "190d5f6c0dfb00b33b318b280a9b2bde90bd3a717da6977ab123a62527700a5f",
       "object": "column:security_master.private_fund_interest_projection.commitment"
     },
     {
@@ -28683,7 +28671,7 @@
       "object": "column:security_master.private_fund_interest_projection.display_name"
     },
     {
-      "fingerprint": "a8f6431d0ea4a4135149dccb12782108873d645b45eb06916c1a2a68acfaa757",
+      "fingerprint": "126508e7bcfbc702d0709f8b3487fae5e190374ba77c52e11b570fd496a233f0",
       "object": "column:security_master.private_fund_interest_projection.funded_amount"
     },
     {
@@ -28711,7 +28699,7 @@
       "object": "column:security_master.private_fund_interest_projection.strategy"
     },
     {
-      "fingerprint": "79843651117f10751a393bb171b98e0f39a93b9aeda12ba92043a2a1351a3c5e",
+      "fingerprint": "5c86852dfe559a701940739da8d2a26b0eefc952855cba5eec96a3b1897edcbf",
       "object": "column:security_master.private_fund_interest_projection.unfunded_amount"
     },
     {
@@ -28875,7 +28863,7 @@
       "object": "column:security_master.real_estate_holding_projection.address_or_market"
     },
     {
-      "fingerprint": "2cba50fc9010eae9ad8084cd4e3eb142fea7395732ecc5967d33e33496bf1325",
+      "fingerprint": "7bb2be1d00c1808808e09ce101f310e191ca9e1d500c2ab4fdf00b0df9065499",
       "object": "column:security_master.real_estate_holding_projection.appraisal_value"
     },
     {
@@ -28891,7 +28879,7 @@
       "object": "column:security_master.real_estate_holding_projection.display_name"
     },
     {
-      "fingerprint": "34fa808a5b35da0d76da447ace0fcb65eae56ed1cbd5560d5e741b2007df49b8",
+      "fingerprint": "bfcabeffcd6b52947d48e9a78576a148a4a8aecb7ea95705fb93e7a701139bd5",
       "object": "column:security_master.real_estate_holding_projection.ownership_percent"
     },
     {
@@ -29071,7 +29059,7 @@
       "object": "column:security_master.repo_projection.end_date"
     },
     {
-      "fingerprint": "d4d0c699d90dbd03b20ad43e3a15ea35eeb607e233fb9be6a9b050a825f06397",
+      "fingerprint": "19197bf0a0042980095bb0b5b43871dd373f8a703263c40ba86686641fe04da8",
       "object": "column:security_master.repo_projection.haircut"
     },
     {
@@ -29079,7 +29067,7 @@
       "object": "column:security_master.repo_projection.primary_identifier_value"
     },
     {
-      "fingerprint": "4ec7abc9a62468d6926c352a7f457047b60b72ffa3cba29720d483e99d4900f1",
+      "fingerprint": "b77641d6e6b18c1f32b0a2c61dc489da5196f5336e6a8c67c91183661648a36a",
       "object": "column:security_master.repo_projection.repo_rate"
     },
     {
@@ -29343,52 +29331,12 @@
       "object": "column:security_master.security_cashflow_source_assignments.last_updated_utc"
     },
     {
-      "fingerprint": "23dc378acbaa8d1580af3fa4d72761573fc53f28c7579c21affb0105daf55964",
-      "object": "column:security_master.security_cashflow_source_assignments.recorded_by"
-    },
-    {
       "fingerprint": "a74106ddec0227854c36263cdd550195c383d7bc6296e7615863c79655a0ebfd",
       "object": "column:security_master.security_cashflow_source_assignments.security_id"
     },
     {
       "fingerprint": "6d8016ce70b0cd8633292a6dc3786faea460adcda053ff6729f5bc4346fdb981",
       "object": "column:security_master.security_cashflow_source_assignments.source_kind"
-    },
-    {
-      "fingerprint": "95ace892a894c6ecdf210abbd2aaf16522408fc6c512fafa5fb53190dfb279a2",
-      "object": "column:security_master.security_cashflow_source_history.client_confirmed_at"
-    },
-    {
-      "fingerprint": "19d8f4e34e30574e54502ea474e2efab845e3d90b9ccf241c7df8816ee4ad28e",
-      "object": "column:security_master.security_cashflow_source_history.client_confirmed_by"
-    },
-    {
-      "fingerprint": "665105ce1dd51a16df3a5b5c15188cc8283f459258c599b347dc35e9700f3f01",
-      "object": "column:security_master.security_cashflow_source_history.history_id"
-    },
-    {
-      "fingerprint": "b12f2e075ce8987bc4da6c7f9e5a6415cbf11123dadb79f45dbcb543bac3e755",
-      "object": "column:security_master.security_cashflow_source_history.is_client_override"
-    },
-    {
-      "fingerprint": "cfa693b634b7e3c74c551faebee281f947c9dbcfac95d0354022fd2c08727cb7",
-      "object": "column:security_master.security_cashflow_source_history.last_updated_utc"
-    },
-    {
-      "fingerprint": "9496d57450ff853f21c10fb06889b372ddd9cee0e9a9627708eefcee38ac94d0",
-      "object": "column:security_master.security_cashflow_source_history.recorded_at"
-    },
-    {
-      "fingerprint": "6f2761471a9a6adc7cfa3c90d159a919842db33be11f530ad257475c3f257bee",
-      "object": "column:security_master.security_cashflow_source_history.recorded_by"
-    },
-    {
-      "fingerprint": "27e31c58056faca7f94a6a53a21a37c23a294f9e50182a79c163b6c0a5521701",
-      "object": "column:security_master.security_cashflow_source_history.security_id"
-    },
-    {
-      "fingerprint": "70cb645fbc9be060f1c4b965f9d8abf518d02a6e832bf370b3bbc74c17c38b8c",
-      "object": "column:security_master.security_cashflow_source_history.source_kind"
     },
     {
       "fingerprint": "6df8318700d679b6e4bb5b3819dd6ea2e9457f2d76658570b190dcfe604d9b32",
@@ -30339,10 +30287,6 @@
       "object": "column:security_master.security_raw_prices.quotation_evidence"
     },
     {
-      "fingerprint": "8327ecfe8f75e3e46944add160e97576eaeeca8ab8876c07b7db0a69db84a8fe",
-      "object": "column:security_master.security_raw_prices.quote_currency"
-    },
-    {
       "fingerprint": "05e663a913cf9e98ebdf7d0bad03bd6b9d3c48c3ec6277a3d499ccdf7333a154",
       "object": "column:security_master.security_raw_prices.recorded_at"
     },
@@ -31183,7 +31127,7 @@
       "object": "column:security_master.structured_credit_factor_schedule_projection.security_id"
     },
     {
-      "fingerprint": "1eb223e061b05786b37022dd64b9073f5f9728a52087ee42eff21622abe1e87e",
+      "fingerprint": "d61a208eea39806c3604cbb34a11563c23c3374068c965cc743f421fc46828cc",
       "object": "column:security_master.structured_credit_projection.attachment_point"
     },
     {
@@ -31199,11 +31143,11 @@
       "object": "column:security_master.structured_credit_projection.currency"
     },
     {
-      "fingerprint": "556351c692a8c2c004afd52b84c22e8210a112f7f2086021b1f988447578e681",
+      "fingerprint": "83888d54290619d17c023e20ebf93c97767bb8d29efddcabbd118e370a97b18c",
       "object": "column:security_master.structured_credit_projection.current_factor"
     },
     {
-      "fingerprint": "099d41e704408997bf55383246d480b873d497b593312699340a9a12e5554227",
+      "fingerprint": "3f5ba3034d7616ab5da91af055e960db5f98d86a63ae49862f690efc18c6e684",
       "object": "column:security_master.structured_credit_projection.detachment_point"
     },
     {
@@ -31223,7 +31167,7 @@
       "object": "column:security_master.structured_credit_projection.non_call_period_end"
     },
     {
-      "fingerprint": "e7bf64dee0c4279cad8635ce096aa42bf94570f35be1d4c7ca5209bbd0fc6570",
+      "fingerprint": "82d6424dfc8b88546a9a21fa5be6d898b17149634fbffa175220927a18ca0b85",
       "object": "column:security_master.structured_credit_projection.original_face"
     },
     {
@@ -31259,7 +31203,7 @@
       "object": "column:security_master.structured_credit_projection.version"
     },
     {
-      "fingerprint": "583a5370843f12da9af0ce8d11bbb207957d4ba52fdd7c90ad03a374d30dabaa",
+      "fingerprint": "b3fec571be86e5b13756b6ce5e13d0c0ca0a8416727fce97aca90b1037675382",
       "object": "column:security_master.structured_credit_projection.weighted_average_coupon"
     },
     {
@@ -31271,11 +31215,11 @@
       "object": "column:security_master.structured_credit_projection.weighted_average_maturity_months"
     },
     {
-      "fingerprint": "b6d37c989f23484610915ac3226f14e39d90a90c1b487f20c23932a957bd42b9",
+      "fingerprint": "4851c2ec1ac2b87b3509db40a31bea9f01cfda2590cdb082c447f89903d22a67",
       "object": "column:security_master.structured_note_projection.barrier_level"
     },
     {
-      "fingerprint": "0a186639ce9a45bf12862db20a620006f8fcfab135c539b8e71df9e69b4ccbf2",
+      "fingerprint": "474c68cfaa3d7b32c4475bba6fe00c679d01866869f089c604fd5f911405e60c",
       "object": "column:security_master.structured_note_projection.coupon_rate"
     },
     {
@@ -31283,7 +31227,7 @@
       "object": "column:security_master.structured_note_projection.currency"
     },
     {
-      "fingerprint": "627e0d8017b53178adc9bccfc3ad33404fe587fdff4db66fb49df559401ba054",
+      "fingerprint": "b387a6aa903e8eaf8f3ce1d8700b574748796f1f310172cf7dd4d8e3cdcf4702",
       "object": "column:security_master.structured_note_projection.denomination"
     },
     {
@@ -31303,7 +31247,7 @@
       "object": "column:security_master.structured_note_projection.maturity_date"
     },
     {
-      "fingerprint": "ff5d111047eb281bb664c2e35906842842f89d1ac5ad73314c3c66b102c4cdc7",
+      "fingerprint": "1779a119de3cc2c733620a1bb6d20dcd5787b94f3229e0cf4a67a4a1daf78929",
       "object": "column:security_master.structured_note_projection.participation_rate"
     },
     {
@@ -31315,11 +31259,11 @@
       "object": "column:security_master.structured_note_projection.primary_identifier_value"
     },
     {
-      "fingerprint": "21fb95a0b8186c61ac66fe180b65115fc8c5555b977e6151fa1e61224eae72fc",
+      "fingerprint": "de56cd5e2944bf765a1bd495b74dcdedfac42df7486ca17ab188f1c449888fd7",
       "object": "column:security_master.structured_note_projection.principal_protection_pct"
     },
     {
-      "fingerprint": "364fe20034b7d2aa6b27845192a3736ea703afc9f38d0c632397ac646447f1a1",
+      "fingerprint": "862670be0876036678a58a8ef5a1264c61aa49ce31ec091d7eac62d4ad2e4e03",
       "object": "column:security_master.structured_note_projection.return_cap"
     },
     {
@@ -31399,7 +31343,7 @@
       "object": "column:security_master.swaption_projection.floating_index"
     },
     {
-      "fingerprint": "631b5d2d33dca37f36783b5ed057a1e87764ef046c2d11576fe47bd48936c37a",
+      "fingerprint": "c0f0d3c578bf7b54ce4f9179ec7520dfcd95a067f0adae43dce37a55095d1563",
       "object": "column:security_master.swaption_projection.notional"
     },
     {
@@ -31419,7 +31363,7 @@
       "object": "column:security_master.swaption_projection.settlement_type"
     },
     {
-      "fingerprint": "f61b63ca35aa05b8d7fc4f88e0f9fdab3d42ffce6de3487a125b37724d0a3ebc",
+      "fingerprint": "804ac82c824f6e2eb745851421bd0e5cb1137142f9c5084821b15433b163146f",
       "object": "column:security_master.swaption_projection.strike_rate"
     },
     {
@@ -31447,7 +31391,7 @@
       "object": "column:security_master.treasury_bill_projection.cusip"
     },
     {
-      "fingerprint": "0c8fba4ed46282652895a6fe4164caf5c496dbf62c2141af298bf65974f732fa",
+      "fingerprint": "fa55c323e001448af9c0cb5009a9ac68ece8106c7e3b19861b227dc6c8c1af05",
       "object": "column:security_master.treasury_bill_projection.discount_rate"
     },
     {
@@ -31483,7 +31427,7 @@
       "object": "column:security_master.warrant_projection.expiry_date"
     },
     {
-      "fingerprint": "265fb59ca5db3132883d88459353cf96f7b8c9268d768f4a7103256c1223f150",
+      "fingerprint": "c23ea873373c4746cd453fdda206405b5c4944912e1d466a0e89921341e5ea46",
       "object": "column:security_master.warrant_projection.multiplier"
     },
     {
@@ -31495,7 +31439,7 @@
       "object": "column:security_master.warrant_projection.security_id"
     },
     {
-      "fingerprint": "9114aed90a6dbe45e51faccb64e44755d874de78adbe44472a307e586e21fd49",
+      "fingerprint": "433fa19149bc498c1fa0a8105d282ee8940cac8bd37a888d26bf5b464fd4fbdb",
       "object": "column:security_master.warrant_projection.strike"
     },
     {
@@ -31561,10 +31505,6 @@
     {
       "fingerprint": "1627e1a683e5a50f99f4331fc42e298023c64f6c8f24e994095ed835808e76d5",
       "object": "comment:column:security_master.security_raw_prices.quotation_evidence"
-    },
-    {
-      "fingerprint": "4756c215a46f6e8f30c351d4bffff0dfb82a1349086ddd33fe22d2003b943bbd",
-      "object": "comment:column:security_master.security_raw_prices.quote_currency"
     },
     {
       "fingerprint": "9af3a9c01d3e7201b7b8f1bded226afb864952fa26ac93e83eb83a6d100e473d",
@@ -31921,10 +31861,6 @@
     {
       "fingerprint": "9bb929ffc1fe3efad198ba9a7117c445544745396d866b6e870fb067219f10b2",
       "object": "comment:table:security_master.security_alias_revisions"
-    },
-    {
-      "fingerprint": "1591b3070438b239e5e13c53cffb4ed37ed24390de4b4b8926c03251f893dbbc",
-      "object": "comment:table:security_master.security_cashflow_source_history"
     },
     {
       "fingerprint": "04ebc252aad8c9a1362ba630d083932b86da9ed2d727a062f8c1630d6e63ff12",
@@ -36435,10 +36371,6 @@
       "object": "constraint:security_master.security_cashflow_source_assignments.security_cashflow_source_assignments_security_id_fkey"
     },
     {
-      "fingerprint": "98b893d20f2d574d2f02b17ecb68513ab24ba8163d0338a74e59ef4f21e8f649",
-      "object": "constraint:security_master.security_cashflow_source_history.security_cashflow_source_history_pkey"
-    },
-    {
       "fingerprint": "24d50bdc739d205709e1850ed9c80c72cc837ef444752e4a23083b2cd2db769d",
       "object": "constraint:security_master.security_close_price_approvals.security_close_price_approvals_pkey"
     },
@@ -36729,10 +36661,6 @@
     {
       "fingerprint": "ee9d92193961b5d2a862c5c336eaf163970655b64ae0a5910b784cd72d18cbd6",
       "object": "constraint:security_master.security_rate_repair_state.security_rate_repair_state_version_check"
-    },
-    {
-      "fingerprint": "01c66222b42f5e8acf478b0d40e0d0788c4c10db36dab225b276e6afb603b592",
-      "object": "constraint:security_master.security_raw_prices.ck_security_raw_prices_quote_currency"
     },
     {
       "fingerprint": "9c6301c712828862ab58a9dfb10a7c4f4c256b85441d529a58ea3993a14e0419",
@@ -41443,10 +41371,6 @@
       "object": "dependency:security_master.ck_security_master_redirects_distinct on security_master.security_master_redirects->security_master.security_master_redirects.survivor_security_id:normal"
     },
     {
-      "fingerprint": "90ff237a09c7346961a04bb027486450964355cae382f4c1b287fac810385524",
-      "object": "dependency:security_master.ck_security_raw_prices_quote_currency on security_master.security_raw_prices->security_master.security_raw_prices.quote_currency:normal"
-    },
-    {
       "fingerprint": "83dcefa50abea855290bdbff7f8a1a3449e64e63191ed7965b5aaee1dec974fb",
       "object": "dependency:security_master.commitment_guarantee_covenant_projection_security_id_fkey on security_master.commitment_guarantee_covenant_projection->security_master.commitment_guarantee_projection.security_id:normal"
     },
@@ -42927,10 +42851,6 @@
       "object": "function:security_master.protect_security_revision_review_context()"
     },
     {
-      "fingerprint": "12ee5967c47078aff34cf15ef0411852effb68fc8c482d65ad9f6816f3e31f88",
-      "object": "function:security_master.reject_cashflow_source_history_mutation()"
-    },
-    {
       "fingerprint": "90fa5c4cd199058391785424968576d30f93f6768a7f76a7273a3741e8390008",
       "object": "function:security_master.reject_factor_observation_mutation()"
     },
@@ -43057,10 +42977,6 @@
     {
       "fingerprint": "dcb30580fde63f42744c0f1fd1d3d0cea93b7f7bf872ca31de113a5d90a31bd1",
       "object": "index:asset_operations.ix_asset_accounting_event_posted_journal"
-    },
-    {
-      "fingerprint": "2e00beafd4218521e5c4697da30d34f8af78adff288d28e7346cfb466f735eb9",
-      "object": "index:asset_operations.ix_asset_accounting_event_security_revision"
     },
     {
       "fingerprint": "24865f7bbe71411e3fd0d419b3f0ffcd3fe76b1ac927ce2c390e3d0cb3048b1e",
@@ -44299,10 +44215,6 @@
       "object": "index:ledger.ix_ledger_event_audit_balance_checkpoint_lookup"
     },
     {
-      "fingerprint": "eea2b53b6f7af8e0135ee8ba329854f0dfd9703ff6be986b6254bcaba5b7ab0d",
-      "object": "index:ledger.ix_legacy_intercompany_attribution_scope"
-    },
-    {
       "fingerprint": "4bc40ce3eab2e5d5e81b5f4cc67ec2e08269595ef5ed0cfebb7080764da5391f",
       "object": "index:ledger.ix_manual_journal_entry_drafts_book"
     },
@@ -44847,10 +44759,6 @@
       "object": "index:reporting.ix_reporting_artifact_blobs_stored_at"
     },
     {
-      "fingerprint": "78a1eb7b821fe19d9df43d5227d91fba67e0840276d5a91344e234226d64b5e2",
-      "object": "index:reporting.ix_reporting_artifact_catalog_package"
-    },
-    {
       "fingerprint": "ada068a6614acc7b715f933eaebd16f61850516af97421234cccde2dd50bcce0",
       "object": "index:reporting.ix_reporting_delivery_jobs_due"
     },
@@ -44873,10 +44781,6 @@
     {
       "fingerprint": "0db7a34a5e9279f1a4dabc3ccefc606f792b7f45b425dfa2971f7a79511a6602",
       "object": "index:reporting.ix_reporting_governed_runs_scope"
-    },
-    {
-      "fingerprint": "5881b0b408e4471d83b17530d0014134b22236e0073585fd826e1bc5e17d3a28",
-      "object": "index:reporting.ix_reporting_governed_runs_series"
     },
     {
       "fingerprint": "76788b3de901a13ac61b89c66739654807566ed19b85d97c00cbe2a29976deb3",
@@ -45447,10 +45351,6 @@
       "object": "index:security_master.ix_corporate_actions_security_ex_date"
     },
     {
-      "fingerprint": "e52f308a3a37d5d8816f9358dda5d5e7a8f65043e9ccc26c9c2777de6cb1d9a7",
-      "object": "index:security_master.ix_corporate_actions_supersedes"
-    },
-    {
       "fingerprint": "c6880a4c18a4b7f62f5873ecbd97a6a5bf77837d0d3b8bce5da1331de4d1c9b1",
       "object": "index:security_master.ix_data_vendor_entitlements_effective_to"
     },
@@ -45607,10 +45507,6 @@
       "object": "index:security_master.ix_security_aliases_security_id"
     },
     {
-      "fingerprint": "1f7311bf7f18e050b97935380919b17b8f49a5c39bb647a44625a8e3044918bd",
-      "object": "index:security_master.ix_security_cashflow_source_history_security"
-    },
-    {
       "fingerprint": "b63b0653fd6336c298770174de17b367a511a446d55b077ba44fff3b93a7c639",
       "object": "index:security_master.ix_security_cashflow_sources_source_kind"
     },
@@ -45629,10 +45525,6 @@
     {
       "fingerprint": "447b5afab77264d1243fd3c1cd2ccbb050eedd258dfdbe1bc28a41ab2a71f20a",
       "object": "index:security_master.ix_security_events_payload_type_version"
-    },
-    {
-      "fingerprint": "66eb0842be7619ff6a0f2cdef1cf63fd288be1e1ef2dbc381d8fb2adbacfe614",
-      "object": "index:security_master.ix_security_events_security_id_sequence"
     },
     {
       "fingerprint": "ac11b117f27a2e82b7f5637c83846891776a9ba5b8312fc4c450aa6ab8360081",
@@ -46029,10 +45921,6 @@
     {
       "fingerprint": "b6dcb4e8186e4d1c1b226cd29af094abaad0697a8d20e8bf424fb09b369b7b32",
       "object": "index:security_master.security_cashflow_source_assignments_pkey"
-    },
-    {
-      "fingerprint": "7398e100562d59796b8718b416ef4be5a887496ba77cf34428ce22c7cccf2396",
-      "object": "index:security_master.security_cashflow_source_history_pkey"
     },
     {
       "fingerprint": "77f6dd879bb8f1aa75c2946cacb16af3bb69d211443455a4b46a25ab7c86dbce",
@@ -47643,10 +47531,6 @@
       "object": "rls:security_master.security_cashflow_source_assignments"
     },
     {
-      "fingerprint": "9c6e82da69e8a8c9830331a61ddb67c7ecfa95700f5f88b97d261a0d5bf1f64c",
-      "object": "rls:security_master.security_cashflow_source_history"
-    },
-    {
       "fingerprint": "f8cc0ccef442f01cc5b40ef46975f49198331e765b6c5c6f55a83c2aa96c0b51",
       "object": "rls:security_master.security_close_price_approvals"
     },
@@ -47839,7 +47723,7 @@
       "object": "rls:security_master.warrant_projection"
     },
     {
-      "fingerprint": "eed1144d4be6afe8188cb4d78365e80e6718b2edcc53fe97e84c2877e7447598",
+      "fingerprint": "b1cd0c2a6865a24f1f2a24070a6929cc0c758ef169272a3975085e93c618898e",
       "object": "schema:asset_operations"
     },
     {
@@ -47863,7 +47747,7 @@
       "object": "schema:identity_access"
     },
     {
-      "fingerprint": "b616c34870d98126b0cabcd0ca37045a2aa7d6bf26b3ee4a2cd68c6616952507",
+      "fingerprint": "8e6ec6b48d494eb91b00f5f2f0f2a8b4e56a905cb2bfa740eb4461007609be70",
       "object": "schema:ledger"
     },
     {
@@ -47883,11 +47767,11 @@
       "object": "schema:reconciliation_casework"
     },
     {
-      "fingerprint": "33a0abf15576d69caf34328b0fab70053c28bc31511aad8b7ca277b1d75db27d",
+      "fingerprint": "fd01385871bc70096891ee9f15cc510c431fc88d6f33113c90a5b0be542fe6a8",
       "object": "schema:reporting"
     },
     {
-      "fingerprint": "46f1849f7a26e9f831404890841a26a8be050bb9aff043b65805b4b330be8e22",
+      "fingerprint": "ba36d8b59fb348cb3cc1a472dbdf5658f2c7a3a15c0111fc53a01e1730a99167",
       "object": "schema:security_master"
     },
     {
@@ -47919,10 +47803,6 @@
       "object": "sequence:security_master.loan_event_position_seq"
     },
     {
-      "fingerprint": "54005863b8cafc6fd152e1b2ffc892e8285a478b5499b2eca474c78ec2600ebc",
-      "object": "sequence:security_master.security_cashflow_source_history_history_id_seq"
-    },
-    {
       "fingerprint": "3753b3f3c05a46b08877ae59750468677790a16c55ed41d1f74a636543b4ac8e",
       "object": "sequence:security_master.security_events_global_sequence_seq"
     },
@@ -47935,7 +47815,7 @@
       "object": "sequence:security_master.security_master_quality_reports_id_seq"
     },
     {
-      "fingerprint": "5b7533fc043ae8caafd437201748f842ed1ac4e660de2e56b9da4c4bcf2c6ed3",
+      "fingerprint": "de633d9a86de9370e27e5bb236cb70d086876709f8dda263a6c0dc525d4a9f3a",
       "object": "table:asset_operations.asset_accounting_event_projections"
     },
     {
@@ -48523,7 +48403,7 @@
       "object": "table:ledger.ledger_journal_schema_migrations"
     },
     {
-      "fingerprint": "8d2f22a66d016b26ab4f8a034550c2ef1a472a67f4a812c5eae4cfeb58388b62",
+      "fingerprint": "a880826560b4b80033252f6daff8c0591235982fa4a21f804f10e2194dc58b2f",
       "object": "table:ledger.legacy_intercompany_attributions"
     },
     {
@@ -48679,7 +48559,7 @@
       "object": "table:reporting.reporting_artifact_blobs"
     },
     {
-      "fingerprint": "c78bcb64cb202f08c6a964d7ea6b3bf9dea22a1734a5a6e1a2e0bf9ae45185d0",
+      "fingerprint": "9ed982663042f629c75dc58fc5d034bca864214a9418cea5d8208df7f7ac9de3",
       "object": "table:reporting.reporting_artifact_catalog"
     },
     {
@@ -48699,7 +48579,7 @@
       "object": "table:reporting.reporting_governance_audit"
     },
     {
-      "fingerprint": "f5f76d0a291777ce27982b474122712e0efefc71554dcc6fe8a825db6b94bc43",
+      "fingerprint": "4707e1f206b21e0d1ee18eaddd406f89c62122cd384f109bd0e46d405aef5c19",
       "object": "table:reporting.reporting_governed_runs"
     },
     {
@@ -48763,7 +48643,7 @@
       "object": "table:security_master.bond_projection"
     },
     {
-      "fingerprint": "c694aaccce95c5d96cdcde47f969168017e1e0afe2dfe213d33e21a6af01b61f",
+      "fingerprint": "fdb1e2e06430f0a8cc449b15a3132c88f72ab0672cc98712803e10e2b4390320",
       "object": "table:security_master.cap_floor_projection"
     },
     {
@@ -48791,7 +48671,7 @@
       "object": "table:security_master.cash_dividend_attestations"
     },
     {
-      "fingerprint": "ecf3ffe56db7c7fc98a9b110e739659988f38bcb7f2fe57fe4da4d4b6d6c4125",
+      "fingerprint": "7ec3e512e1862b663d1c39c9b2bf5ea4e6f12848928310aba7243c2229aa89ba",
       "object": "table:security_master.cash_sweep_projection"
     },
     {
@@ -48799,15 +48679,15 @@
       "object": "table:security_master.cash_transaction"
     },
     {
-      "fingerprint": "77fd74842a76407f286f1266c78b672b6b57a98c8bc5949cfd02f8b48feec57a",
+      "fingerprint": "c1003f72b8a2c935f07783ceee9d67cc17e0cc81987da9a50ea52663e3d95ce2",
       "object": "table:security_master.certificate_of_deposit_projection"
     },
     {
-      "fingerprint": "d19b62409929eff9d2430ca5960347c74ece1735f224869d1f77dfa45050a0a8",
+      "fingerprint": "6c3ed50e93f4d31745b1b6a1f955b2aca23320becf8913ddf3952e5edc62d324",
       "object": "table:security_master.cfd_projection"
     },
     {
-      "fingerprint": "72c6323c316ed961f7a825dec4fd55067b91d84ca06463bbf2170e4d96983137",
+      "fingerprint": "173a84df7f2b02c03112425819de2664a8e3edbce8e27de412c2f05a43d05733",
       "object": "table:security_master.commercial_paper_projection"
     },
     {
@@ -48815,11 +48695,11 @@
       "object": "table:security_master.commitment_guarantee_covenant_projection"
     },
     {
-      "fingerprint": "014b3cde128584b2c9949b78479405690f72374fdbb2c336ad989df82a57d781",
+      "fingerprint": "2f767cc9eef3c11265770e37a891b15758af197d420d7021b28185c6e695f74f",
       "object": "table:security_master.commitment_guarantee_projection"
     },
     {
-      "fingerprint": "86d3dde8fb1989d8ed5ee3ad2c839433068c2ec6577dbb3747a24a309762506c",
+      "fingerprint": "e3e6e26335ba1425b229def6defe9c47e48be96b566b1b38345159dd5e42241e",
       "object": "table:security_master.commodity_projection"
     },
     {
@@ -48871,11 +48751,11 @@
       "object": "table:security_master.corporate_action_source_proposals"
     },
     {
-      "fingerprint": "2dde9a7fddebefc768192d49df81b46c8794d3457845411f85275828fc75a0a2",
+      "fingerprint": "a460bd56a630d960114b0b5c29866a15e137a6231283ab1f43c1ade2f93206c1",
       "object": "table:security_master.corporate_actions"
     },
     {
-      "fingerprint": "bc5a338e82f9758b1fa0e8ba1f0854a6eb7ea2d71d80739a00195ca4fd3fd20f",
+      "fingerprint": "26f49a2fb742878a9507bb831e4f8fb1851e4bae539404b75dab211e8f78dd2c",
       "object": "table:security_master.credit_default_swap_projection"
     },
     {
@@ -48891,7 +48771,7 @@
       "object": "table:security_master.data_vendor_entitlements"
     },
     {
-      "fingerprint": "8188446185235f139d348c89ce8aa4145957bca37220f8e4712c64dc78a4260a",
+      "fingerprint": "595d62e46abb8763840b4614c03c1e0d1641d5fe7fc6a5062cacb487d5e6af39",
       "object": "table:security_master.deposit_projection"
     },
     {
@@ -48907,7 +48787,7 @@
       "object": "table:security_master.direct_loan_principal_schedule_projection"
     },
     {
-      "fingerprint": "901d5f3c9cc924f4aaebce8b3768b7c037e97bfd64692662215e5436ce55abe6",
+      "fingerprint": "300f0406620df8c0e532748340cad29758cf91a7cbe88d29f6237bf85f5ebb81",
       "object": "table:security_master.direct_loan_projection"
     },
     {
@@ -48927,7 +48807,7 @@
       "object": "table:security_master.future_projection"
     },
     {
-      "fingerprint": "9f7dfb5c6b23938e135a17c09c84634d5f25fba40fec98f47d67b1492d358b9e",
+      "fingerprint": "b7453c93eda3a25864643da4d3a6524ee5a6de918e088a7af2c11dd1b20ead26",
       "object": "table:security_master.fx_forward_projection"
     },
     {
@@ -48987,7 +48867,7 @@
       "object": "table:security_master.money_market_fund_projection"
     },
     {
-      "fingerprint": "af83adeee13b8e1075f2dcc44b84a894317c4dbf0103eac3189c73bc9c6d5f47",
+      "fingerprint": "954776bacfd20acba2b5dbfb5e1be88d3446f14d5ae6d6d71444cb3664dd630e",
       "object": "table:security_master.ndf_projection"
     },
     {
@@ -49055,11 +48935,11 @@
       "object": "table:security_master.payment_allocation"
     },
     {
-      "fingerprint": "bcbeb71a9820ec217b1c1d2b59cc88c69eb1f9f7d22e11a11a165cabce6cc9c7",
+      "fingerprint": "92d34f78d8abb3733c640b7a7b363638977491c57a1983d231dcfd31760245a9",
       "object": "table:security_master.private_company_equity_projection"
     },
     {
-      "fingerprint": "204ba1b0eb499b28d4e754e297a966561418a151ed0fab81a0f2f11318b3ab58",
+      "fingerprint": "1ee5400557f9410e3b344d9175b5a0735d1e0114e503a5770ee0d4794806e427",
       "object": "table:security_master.private_fund_interest_projection"
     },
     {
@@ -49079,7 +48959,7 @@
       "object": "table:security_master.read_model_checkpoint"
     },
     {
-      "fingerprint": "56c6e27d284e24c191ad2668da5335c4b3aea4e2db008885db4f774fb2bb313a",
+      "fingerprint": "151336b6c6617fa25cae932573255ec5158fe308537e2894fd8adce1638ddcaf",
       "object": "table:security_master.real_estate_holding_projection"
     },
     {
@@ -49095,7 +48975,7 @@
       "object": "table:security_master.reconciliation_run"
     },
     {
-      "fingerprint": "a991c14dbef9c2c4dae477f80287d6ed5f9229d865863f3f5c6d6604fc927e85",
+      "fingerprint": "7a502e6250549dda41fec284c318d8f2fdb5bc85ac4d65251a801537acbb1654",
       "object": "table:security_master.repo_projection"
     },
     {
@@ -49115,12 +48995,8 @@
       "object": "table:security_master.security_aliases"
     },
     {
-      "fingerprint": "2efd7f733e002989ecbbe79e42fd8db79b003aa38bc2c6fc0f4e055b75878193",
+      "fingerprint": "a172d887e80fd5ee35720a4e3642e964bcc4d531968f13560b3e9597a9df38fb",
       "object": "table:security_master.security_cashflow_source_assignments"
-    },
-    {
-      "fingerprint": "e51753307a49bfd9a6748e97568f3cd4227517605d467716f3344a3cb4e847c8",
-      "object": "table:security_master.security_cashflow_source_history"
     },
     {
       "fingerprint": "14cedf4f3e6dbb763273d0b8623106e943691e6cea8920eb0d6ace82e27b3d2f",
@@ -49139,7 +49015,7 @@
       "object": "table:security_master.security_curves"
     },
     {
-      "fingerprint": "f38313d8c9941dc59f52efdc2619002dd31cf3ca91277c0239e526a6446db377",
+      "fingerprint": "05a22d1e8bc0a59c295baa6947515984aa0dd819489fed83b61f703aa648905f",
       "object": "table:security_master.security_events"
     },
     {
@@ -49219,7 +49095,7 @@
       "object": "table:security_master.security_rate_repair_state"
     },
     {
-      "fingerprint": "16a2637322533868abd7eca0d17b46a700c4b78fab4d678af94d1681bba9a1b7",
+      "fingerprint": "509ce79a2944e6b5a5d1fab4047485af61485acdb2b418a3f57a9fafd6008d83",
       "object": "table:security_master.security_raw_prices"
     },
     {
@@ -49291,11 +49167,11 @@
       "object": "table:security_master.structured_credit_factor_schedule_projection"
     },
     {
-      "fingerprint": "b6a5c95911277a5ec163deafc92f99e50171edbb22887b97ad7b375bbda3d1d9",
+      "fingerprint": "4236038ff1ba8a4e5a51c74f864cc999356160a682b6e5a54353f540e80983b4",
       "object": "table:security_master.structured_credit_projection"
     },
     {
-      "fingerprint": "8f6f3ad6d8935d3ce1d46145031000975cab545d65af51e652daac6cb99f995e",
+      "fingerprint": "a1c2a72b3e038f9eeeb384eb5e27788d4001c1a1af48180ddd5805a6ed90b16c",
       "object": "table:security_master.structured_note_projection"
     },
     {
@@ -49303,15 +49179,15 @@
       "object": "table:security_master.swap_projection"
     },
     {
-      "fingerprint": "833e6f01eccd4f2417ced4223b527d8d5df77dc2e0fdcddc8728784edeee3786",
+      "fingerprint": "74b11c4addb4e4fa57254bb86f2f70e9ff98b2b0f777d3d266536bb58489f504",
       "object": "table:security_master.swaption_projection"
     },
     {
-      "fingerprint": "4b8154d044fb79b1315844b989b32b4105e8c39e35f7aeefe74bef7683f51c51",
+      "fingerprint": "c2e9c2ec390215c269c8badf1e525eef1cf5665aa2f242b60dde52db04f01afa",
       "object": "table:security_master.treasury_bill_projection"
     },
     {
-      "fingerprint": "dcaa8a2e7f9fcd38ce36efe7f7c04c17d35e46c0e0720fbba8ca463e44aafbbb",
+      "fingerprint": "9a257696bc08fa562c02c5b661628563d5f90ada9f8a432bbd324e82c1a25a6c",
       "object": "table:security_master.warrant_projection"
     },
     {
@@ -49983,14 +49859,6 @@
       "object": "trigger:security_master.security_alias_revisions.security_alias_revisions_no_truncate"
     },
     {
-      "fingerprint": "a54292f0c2b2fe1bb79c17f155a4e3856aeff980efe0f63b02a8e5c6106aebfc",
-      "object": "trigger:security_master.security_cashflow_source_history.security_cashflow_source_history_append_only"
-    },
-    {
-      "fingerprint": "5cb8c13c08fe2de0eda02a03e063d554f694d5379bc0ee7d9a12fdee2a1d6fb8",
-      "object": "trigger:security_master.security_cashflow_source_history.security_cashflow_source_history_no_truncate"
-    },
-    {
       "fingerprint": "e0c5c260fa51c9cf0c9c9f9037ac30f4698c9cd10b8c0dea67233a2d07098704",
       "object": "trigger:security_master.security_close_price_approvals.security_close_price_approvals_append_guard"
     },
@@ -50517,7 +50385,7 @@
       "enums": [],
       "exists": true,
       "extensions": [],
-      "fingerprint": "eed1144d4be6afe8188cb4d78365e80e6718b2edcc53fe97e84c2877e7447598",
+      "fingerprint": "b1cd0c2a6865a24f1f2a24070a6929cc0c758ef169272a3975085e93c618898e",
       "foreign_tables": [],
       "functions": [
         {
@@ -51191,7 +51059,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "5b7533fc043ae8caafd437201748f842ed1ac4e660de2e56b9da4c4bcf2c6ed3",
+          "fingerprint": "de633d9a86de9370e27e5bb236cb70d086876709f8dda263a6c0dc525d4a9f3a",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -51287,33 +51155,6 @@
               "options": [],
               "owner": "meridian",
               "predicate": "posted_journal_entry_id IS NOT NULL",
-              "primary": false,
-              "ready": true,
-              "security_labels": [],
-              "unique": false,
-              "valid": true
-            },
-            {
-              "comment": null,
-              "definition": "CREATE INDEX ix_asset_accounting_event_security_revision ON asset_operations.asset_accounting_event_projections USING btree (security_id, expected_security_version, ledger_book_id, event_id, event_version, spine_version DESC)",
-              "expression": null,
-              "fingerprint": "2e00beafd4218521e5c4697da30d34f8af78adff288d28e7346cfb466f735eb9",
-              "included_columns": [],
-              "is_replica_identity": false,
-              "key_columns": [
-                "security_id",
-                "expected_security_version",
-                "ledger_book_id",
-                "event_id",
-                "event_version",
-                "spine_version"
-              ],
-              "live": true,
-              "method": "btree",
-              "name": "ix_asset_accounting_event_security_revision",
-              "options": [],
-              "owner": "meridian",
-              "predicate": null,
               "primary": false,
               "ready": true,
               "security_labels": [],
@@ -57349,7 +57190,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "5b7533fc043ae8caafd437201748f842ed1ac4e660de2e56b9da4c4bcf2c6ed3",
+          "fingerprint": "de633d9a86de9370e27e5bb236cb70d086876709f8dda263a6c0dc525d4a9f3a",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -57445,33 +57286,6 @@
               "options": [],
               "owner": "meridian",
               "predicate": "posted_journal_entry_id IS NOT NULL",
-              "primary": false,
-              "ready": true,
-              "security_labels": [],
-              "unique": false,
-              "valid": true
-            },
-            {
-              "comment": null,
-              "definition": "CREATE INDEX ix_asset_accounting_event_security_revision ON asset_operations.asset_accounting_event_projections USING btree (security_id, expected_security_version, ledger_book_id, event_id, event_version, spine_version DESC)",
-              "expression": null,
-              "fingerprint": "2e00beafd4218521e5c4697da30d34f8af78adff288d28e7346cfb466f735eb9",
-              "included_columns": [],
-              "is_replica_identity": false,
-              "key_columns": [
-                "security_id",
-                "expected_security_version",
-                "ledger_book_id",
-                "event_id",
-                "event_version",
-                "spine_version"
-              ],
-              "live": true,
-              "method": "btree",
-              "name": "ix_asset_accounting_event_security_revision",
-              "options": [],
-              "owner": "meridian",
-              "predicate": null,
               "primary": false,
               "ready": true,
               "security_labels": [],
@@ -122291,7 +122105,7 @@
       "enums": [],
       "exists": true,
       "extensions": [],
-      "fingerprint": "b616c34870d98126b0cabcd0ca37045a2aa7d6bf26b3ee4a2cd68c6616952507",
+      "fingerprint": "8e6ec6b48d494eb91b00f5f2f0f2a8b4e56a905cb2bfa740eb4461007609be70",
       "foreign_tables": [],
       "functions": [
         {
@@ -147733,36 +147547,10 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "8d2f22a66d016b26ab4f8a034550c2ef1a472a67f4a812c5eae4cfeb58388b62",
+          "fingerprint": "a880826560b4b80033252f6daff8c0591235982fa4a21f804f10e2194dc58b2f",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
-            {
-              "comment": null,
-              "definition": "CREATE INDEX ix_legacy_intercompany_attribution_scope ON ledger.legacy_intercompany_attributions USING btree (tenant_id, ledger_book_id, journal_entry_id, line_id, revision)",
-              "expression": null,
-              "fingerprint": "eea2b53b6f7af8e0135ee8ba329854f0dfd9703ff6be986b6254bcaba5b7ab0d",
-              "included_columns": [],
-              "is_replica_identity": false,
-              "key_columns": [
-                "tenant_id",
-                "ledger_book_id",
-                "journal_entry_id",
-                "line_id",
-                "revision"
-              ],
-              "live": true,
-              "method": "btree",
-              "name": "ix_legacy_intercompany_attribution_scope",
-              "options": [],
-              "owner": "meridian",
-              "predicate": null,
-              "primary": false,
-              "ready": true,
-              "security_labels": [],
-              "unique": false,
-              "valid": true
-            },
             {
               "comment": null,
               "definition": "CREATE UNIQUE INDEX legacy_intercompany_attributi_tenant_id_ledger_book_id_jour_key ON ledger.legacy_intercompany_attributions USING btree (tenant_id, ledger_book_id, journal_entry_id, line_id, revision)",
@@ -181797,36 +181585,10 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "8d2f22a66d016b26ab4f8a034550c2ef1a472a67f4a812c5eae4cfeb58388b62",
+          "fingerprint": "a880826560b4b80033252f6daff8c0591235982fa4a21f804f10e2194dc58b2f",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
-            {
-              "comment": null,
-              "definition": "CREATE INDEX ix_legacy_intercompany_attribution_scope ON ledger.legacy_intercompany_attributions USING btree (tenant_id, ledger_book_id, journal_entry_id, line_id, revision)",
-              "expression": null,
-              "fingerprint": "eea2b53b6f7af8e0135ee8ba329854f0dfd9703ff6be986b6254bcaba5b7ab0d",
-              "included_columns": [],
-              "is_replica_identity": false,
-              "key_columns": [
-                "tenant_id",
-                "ledger_book_id",
-                "journal_entry_id",
-                "line_id",
-                "revision"
-              ],
-              "live": true,
-              "method": "btree",
-              "name": "ix_legacy_intercompany_attribution_scope",
-              "options": [],
-              "owner": "meridian",
-              "predicate": null,
-              "primary": false,
-              "ready": true,
-              "security_labels": [],
-              "unique": false,
-              "valid": true
-            },
             {
               "comment": null,
               "definition": "CREATE UNIQUE INDEX legacy_intercompany_attributi_tenant_id_ledger_book_id_jour_key ON ledger.legacy_intercompany_attributions USING btree (tenant_id, ledger_book_id, journal_entry_id, line_id, revision)",
@@ -203121,7 +202883,7 @@
       "enums": [],
       "exists": true,
       "extensions": [],
-      "fingerprint": "33a0abf15576d69caf34328b0fab70053c28bc31511aad8b7ca277b1d75db27d",
+      "fingerprint": "fd01385871bc70096891ee9f15cc510c431fc88d6f33113c90a5b0be542fe6a8",
       "foreign_tables": [],
       "functions": [
         {
@@ -205953,34 +205715,10 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "c78bcb64cb202f08c6a964d7ea6b3bf9dea22a1734a5a6e1a2e0bf9ae45185d0",
+          "fingerprint": "9ed982663042f629c75dc58fc5d034bca864214a9418cea5d8208df7f7ac9de3",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
-            {
-              "comment": null,
-              "definition": "CREATE INDEX ix_reporting_artifact_catalog_package ON reporting.reporting_artifact_catalog USING btree (tenant_id, package_id, artifact_id)",
-              "expression": null,
-              "fingerprint": "78a1eb7b821fe19d9df43d5227d91fba67e0840276d5a91344e234226d64b5e2",
-              "included_columns": [],
-              "is_replica_identity": false,
-              "key_columns": [
-                "tenant_id",
-                "package_id",
-                "artifact_id"
-              ],
-              "live": true,
-              "method": "btree",
-              "name": "ix_reporting_artifact_catalog_package",
-              "options": [],
-              "owner": "meridian",
-              "predicate": null,
-              "primary": false,
-              "ready": true,
-              "security_labels": [],
-              "unique": false,
-              "valid": true
-            },
             {
               "comment": null,
               "definition": "CREATE UNIQUE INDEX reporting_artifact_catalog_pkey ON reporting.reporting_artifact_catalog USING btree (tenant_id, package_id, artifact_id)",
@@ -208957,7 +208695,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "f5f76d0a291777ce27982b474122712e0efefc71554dcc6fe8a825db6b94bc43",
+          "fingerprint": "4707e1f206b21e0d1ee18eaddd406f89c62122cd384f109bd0e46d405aef5c19",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -208977,30 +208715,6 @@
               "live": true,
               "method": "btree",
               "name": "ix_reporting_governed_runs_scope",
-              "options": [],
-              "owner": "meridian",
-              "predicate": null,
-              "primary": false,
-              "ready": true,
-              "security_labels": [],
-              "unique": false,
-              "valid": true
-            },
-            {
-              "comment": null,
-              "definition": "CREATE INDEX ix_reporting_governed_runs_series ON reporting.reporting_governed_runs USING btree (tenant_id, series_id, revision)",
-              "expression": null,
-              "fingerprint": "5881b0b408e4471d83b17530d0014134b22236e0073585fd826e1bc5e17d3a28",
-              "included_columns": [],
-              "is_replica_identity": false,
-              "key_columns": [
-                "tenant_id",
-                "series_id",
-                "revision"
-              ],
-              "live": true,
-              "method": "btree",
-              "name": "ix_reporting_governed_runs_series",
               "options": [],
               "owner": "meridian",
               "predicate": null,
@@ -216159,34 +215873,10 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "c78bcb64cb202f08c6a964d7ea6b3bf9dea22a1734a5a6e1a2e0bf9ae45185d0",
+          "fingerprint": "9ed982663042f629c75dc58fc5d034bca864214a9418cea5d8208df7f7ac9de3",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
-            {
-              "comment": null,
-              "definition": "CREATE INDEX ix_reporting_artifact_catalog_package ON reporting.reporting_artifact_catalog USING btree (tenant_id, package_id, artifact_id)",
-              "expression": null,
-              "fingerprint": "78a1eb7b821fe19d9df43d5227d91fba67e0840276d5a91344e234226d64b5e2",
-              "included_columns": [],
-              "is_replica_identity": false,
-              "key_columns": [
-                "tenant_id",
-                "package_id",
-                "artifact_id"
-              ],
-              "live": true,
-              "method": "btree",
-              "name": "ix_reporting_artifact_catalog_package",
-              "options": [],
-              "owner": "meridian",
-              "predicate": null,
-              "primary": false,
-              "ready": true,
-              "security_labels": [],
-              "unique": false,
-              "valid": true
-            },
             {
               "comment": null,
               "definition": "CREATE UNIQUE INDEX reporting_artifact_catalog_pkey ON reporting.reporting_artifact_catalog USING btree (tenant_id, package_id, artifact_id)",
@@ -219110,7 +218800,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "f5f76d0a291777ce27982b474122712e0efefc71554dcc6fe8a825db6b94bc43",
+          "fingerprint": "4707e1f206b21e0d1ee18eaddd406f89c62122cd384f109bd0e46d405aef5c19",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -219130,30 +218820,6 @@
               "live": true,
               "method": "btree",
               "name": "ix_reporting_governed_runs_scope",
-              "options": [],
-              "owner": "meridian",
-              "predicate": null,
-              "primary": false,
-              "ready": true,
-              "security_labels": [],
-              "unique": false,
-              "valid": true
-            },
-            {
-              "comment": null,
-              "definition": "CREATE INDEX ix_reporting_governed_runs_series ON reporting.reporting_governed_runs USING btree (tenant_id, series_id, revision)",
-              "expression": null,
-              "fingerprint": "5881b0b408e4471d83b17530d0014134b22236e0073585fd826e1bc5e17d3a28",
-              "included_columns": [],
-              "is_replica_identity": false,
-              "key_columns": [
-                "tenant_id",
-                "series_id",
-                "revision"
-              ],
-              "live": true,
-              "method": "btree",
-              "name": "ix_reporting_governed_runs_series",
               "options": [],
               "owner": "meridian",
               "predicate": null,
@@ -224288,12 +223954,6 @@
           "object_type": "column"
         },
         {
-          "comment": "Currency the source states for this price, for example GBP or GBX (pence). Null means unstated.",
-          "fingerprint": "4756c215a46f6e8f30c351d4bffff0dfb82a1349086ddd33fe22d2003b943bbd",
-          "object": "security_master.security_raw_prices.quote_currency",
-          "object_type": "column"
-        },
-        {
           "comment": "Loss attachment point as a fraction of the deal balance (0..1).",
           "fingerprint": "9af3a9c01d3e7201b7b8f1bded226afb864952fa26ac93e83eb83a6d100e473d",
           "object": "security_master.structured_credit_projection.attachment_point",
@@ -224501,12 +224161,6 @@
           "comment": "Append-only Security Master alias revisions. Recorded-as-of reads select the latest available revision at or before the cutoff. Pre-migration current-row baselines retain their creation metadata but are available only from history_available_from; earlier alias history is unknown.",
           "fingerprint": "9bb929ffc1fe3efad198ba9a7117c445544745396d866b6e870fb067219f10b2",
           "object": "security_master.security_alias_revisions",
-          "object_type": "table"
-        },
-        {
-          "comment": "Append-only cash-flow source assignments: the claimed client confirmer beside the authenticated recorder. A null recorded_by predates migration 083.",
-          "fingerprint": "1591b3070438b239e5e13c53cffb4ed37ed24390de4b4b8926c03251f893dbbc",
-          "object": "security_master.security_cashflow_source_history",
           "object_type": "table"
         },
         {
@@ -226376,18 +226030,6 @@
           "target": "security_master.security_master_redirects.survivor_security_id",
           "target_kind": "table column",
           "target_name": "security_master_redirects",
-          "target_schema": "security_master"
-        },
-        {
-          "fingerprint": "90ff237a09c7346961a04bb027486450964355cae382f4c1b287fac810385524",
-          "kind": "normal",
-          "source": "security_master.ck_security_raw_prices_quote_currency on security_master.security_raw_prices",
-          "source_kind": "table constraint",
-          "source_name": null,
-          "source_schema": "security_master",
-          "target": "security_master.security_raw_prices.quote_currency",
-          "target_kind": "table column",
-          "target_name": "security_raw_prices",
           "target_schema": "security_master"
         },
         {
@@ -229863,7 +229505,7 @@
       "enums": [],
       "exists": true,
       "extensions": [],
-      "fingerprint": "46f1849f7a26e9f831404890841a26a8be050bb9aff043b65805b4b330be8e22",
+      "fingerprint": "ba36d8b59fb348cb3cc1a472dbdf5658f2c7a3a15c0111fc53a01e1730a99167",
       "foreign_tables": [],
       "functions": [
         {
@@ -230080,37 +229722,6 @@
           "security_definer": false,
           "security_labels": [],
           "signature": "protect_security_revision_review_context()",
-          "strict": false,
-          "volatility": "volatile"
-        },
-        {
-          "acl": [
-            {
-              "grantable": false,
-              "grantee": "PUBLIC",
-              "grantor": "meridian",
-              "privilege": "execute"
-            },
-            {
-              "grantable": false,
-              "grantee": "meridian",
-              "grantor": "meridian",
-              "privilege": "execute"
-            }
-          ],
-          "comment": null,
-          "definition_hash": "b413d0c2ce851b4eea5167a4e24517d6cb81a4875b7984d5887eb7286ce5ff02",
-          "fingerprint": "12ee5967c47078aff34cf15ef0411852effb68fc8c482d65ad9f6816f3e31f88",
-          "kind": "function",
-          "language": "plpgsql",
-          "name": "reject_cashflow_source_history_mutation",
-          "owner": "meridian",
-          "parallel_safety": "unsafe",
-          "result_type": "trigger",
-          "schema": "security_master",
-          "security_definer": false,
-          "security_labels": [],
-          "signature": "reject_cashflow_source_history_mutation()",
           "strict": false,
           "volatility": "volatile"
         },
@@ -232478,9 +232089,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(18,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "e8b6915bc932ce3be3a23e68b1a85c97a8c984df7554d1d3b12709caf838d273",
+              "fingerprint": "6af30918ed0369374241181678cb8816397df79bd86940c1a5ac855510894bb2",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -232494,9 +232105,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(18,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "3d9749b92e840837eb7dc6857a56c9e7e0aca44738d87436865352315a478169",
+              "fingerprint": "e6dbcf892d9184f1e7469587eb98bacf987047a2c98e6ba01845d3816c347504",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -232510,9 +232121,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "f40e529d898f002421d35f375d4e7329990e7ab162ba642521b59a8b141d480d",
+              "fingerprint": "9430d1dcb6b81dbff0fff66bbd59330b0003aaa49b560c73ae37cce06cc406c0",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -232590,9 +232201,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "7a013ddbbf232eff5c53e1c738541db7b511a6161ad43c344784f42e482b331f",
+              "fingerprint": "e40894ee9ede0555a91f77d942373647e0949c65eb55ad3a347843f7b4e58567",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -232661,7 +232272,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "c694aaccce95c5d96cdcde47f969168017e1e0afe2dfe213d33e21a6af01b61f",
+          "fingerprint": "fdb1e2e06430f0a8cc449b15a3132c88f72ab0672cc98712803e10e2b4390320",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -235648,9 +235259,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(18,8)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "d2db240d88598ebda8b0133218312f4b7ec857cfa8f6c8ed2c276aef45e3836f",
+              "fingerprint": "aaef22abb204d41fb42f9f1d153281c17ccc5613a914f44d1b026c825f27f9b1",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -235719,7 +235330,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "ecf3ffe56db7c7fc98a9b110e739659988f38bcb7f2fe57fe4da4d4b6d6c4125",
+          "fingerprint": "7ec3e512e1862b663d1c39c9b2bf5ea4e6f12848928310aba7243c2229aa89ba",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -236350,9 +235961,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(12,6)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "f9b27f4d1897bd9e89a97260b2db613126d11bad88a8d7f73809689d2d1fbba0",
+              "fingerprint": "a9576eca2eaef60631f6c07bd4f0ecb48d2cfb6818f869cae9b730ba93d24ba1",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -236453,7 +236064,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "77fd74842a76407f286f1266c78b672b6b57a98c8bc5949cfd02f8b48feec57a",
+          "fingerprint": "c1003f72b8a2c935f07783ceee9d67cc17e0cc81987da9a50ea52663e3d95ce2",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -236668,9 +236279,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(18,8)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "a3958fada00f5a226a52d664a3562ae4b4f5901d1780e030b76e946fbe6f9ac2",
+              "fingerprint": "5fa0b8775342db7eac180d8d8eb3174dd263884a48834950f300303e241f78fa",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -236739,7 +236350,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "d19b62409929eff9d2430ca5960347c74ece1735f224869d1f77dfa45050a0a8",
+          "fingerprint": "6c3ed50e93f4d31745b1b6a1f955b2aca23320becf8913ddf3952e5edc62d324",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -236910,9 +236521,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(18,8)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "66cdba2e869c1f9d0d8a72c707c5dc96c72f78f7d8ab1212749af471fa28b62e",
+              "fingerprint": "30214891a338358123e3e7613f64b676d1f4a5b47d49e01e150e55df01830e19",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -237013,7 +236624,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "72c6323c316ed961f7a825dec4fd55067b91d84ca06463bbf2170e4d96983137",
+          "fingerprint": "173a84df7f2b02c03112425819de2664a8e3edbce8e27de412c2f05a43d05733",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -237446,9 +237057,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "d84224a97033a101032f371ebb440d0407fe21cd1913aad1aeac6b8386467ca3",
+              "fingerprint": "e7ed23c107da095250bd8ddac1d8650bfde21cdefcad6cc96a0561b10414b97a",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -237462,9 +237073,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "64d60044ac0b79381f83305b2cc66cb8ed9273cef97e747728e34abd4f2897d9",
+              "fingerprint": "7f87d9fd3ee47f8413ae8f21969088c8fb9504b8b59f75c729598c7738170960",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -237510,9 +237121,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(18,8)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "48aa8c315f268d69c9a995b53ad9615d3314f0e511ceaa86a0947fae84474e03",
+              "fingerprint": "3bd5fe68a900565f7cb42693606827bac723a66ebf0390a7a452a68a5b39ec5d",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -237597,7 +237208,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "014b3cde128584b2c9949b78479405690f72374fdbb2c336ad989df82a57d781",
+          "fingerprint": "2f767cc9eef3c11265770e37a891b15758af197d420d7021b28185c6e695f74f",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -237812,9 +237423,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(24,8)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "888bb6db952251b3a94f206a2c051b7483e6ce7fc43c87d3549083cdbbdede4d",
+              "fingerprint": "be9f2b9d031a7c45cca142968f4934681cd26cc96f8ea8a8bd9e3a8272b0236a",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -237915,7 +237526,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "86d3dde8fb1989d8ed5ee3ad2c839433068c2ec6577dbb3747a24a309762506c",
+          "fingerprint": "e3e6e26335ba1425b229def6defe9c47e48be96b566b1b38345159dd5e42241e",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -244729,7 +244340,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "2dde9a7fddebefc768192d49df81b46c8794d3457845411f85275828fc75a0a2",
+          "fingerprint": "a460bd56a630d960114b0b5c29866a15e137a6231283ab1f43c1ade2f93206c1",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -244772,28 +244383,6 @@
               "options": [],
               "owner": "meridian",
               "predicate": null,
-              "primary": false,
-              "ready": true,
-              "security_labels": [],
-              "unique": false,
-              "valid": true
-            },
-            {
-              "comment": null,
-              "definition": "CREATE INDEX ix_corporate_actions_supersedes ON security_master.corporate_actions USING btree (supersedes_corp_act_id) WHERE (supersedes_corp_act_id IS NOT NULL)",
-              "expression": null,
-              "fingerprint": "e52f308a3a37d5d8816f9358dda5d5e7a8f65043e9ccc26c9c2777de6cb1d9a7",
-              "included_columns": [],
-              "is_replica_identity": false,
-              "key_columns": [
-                "supersedes_corp_act_id"
-              ],
-              "live": true,
-              "method": "btree",
-              "name": "ix_corporate_actions_supersedes",
-              "options": [],
-              "owner": "meridian",
-              "predicate": "supersedes_corp_act_id IS NOT NULL",
               "primary": false,
               "ready": true,
               "security_labels": [],
@@ -245044,9 +244633,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "fd6255088902a6b4c0cd3385e1d5c0ec3b8e0343e41dbef9d8ba187b0914ff3d",
+              "fingerprint": "a5487b0763516d365d68b8676f7cfefceb8ff914146823f6535fdb524329cdfa",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -245060,9 +244649,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(18,8)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "66cfb8f507b293a893684c97e78777330d8aa239224110fbc80038c73807d839",
+              "fingerprint": "4f43854c76bbd925fd23893c9f5db84ebe29e187e5d50fa901fcf1d43875655b",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -245172,9 +244761,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(18,8)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "58839dd8cd21ec69232e59c1f68f1aa51af661b4f73629423d97d4d155f9a512",
+              "fingerprint": "6c3c5264dc5a45e96d777b8c9ebf1c60f0e943c8520c412db5559be815dbf800",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -245188,9 +244777,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(18,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "2f70933a88afd2a08a0743eb0185c9576cc93c0fd441ee060eec1786864e5a19",
+              "fingerprint": "e694cd049a60b5c0430d4be83098911f6bf02cb233daaa0e0153fbc94a125d0a",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -245275,7 +244864,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "bc5a338e82f9758b1fa0e8ba1f0854a6eb7ea2d71d80739a00195ca4fd3fd20f",
+          "fingerprint": "26f49a2fb742878a9507bb831e4f8fb1851e4bae539404b75dab211e8f78dd2c",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -246705,9 +246294,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(12,6)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "5226a16100e14d63798eb7e8f045e7fbe1b615a4ab22f64fd3653738c0ae5d19",
+              "fingerprint": "7edec9b1eae0a85573abfa705093556d943139fb124598588c77897bca4c3699",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -246808,7 +246397,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "8188446185235f139d348c89ce8aa4145957bca37220f8e4712c64dc78a4260a",
+          "fingerprint": "595d62e46abb8763840b4614c03c1e0d1641d5fe7fc6a5062cacb487d5e6af39",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -247643,9 +247232,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(18,8)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "980b221d27afd6a413d089da249c25694a9dd345765d364fa43e3e5b0b238e94",
+              "fingerprint": "fa686b713b19b5c8cfb3942722ad85d1ecd185c9f3a79922068b441ebcabf26a",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -247659,9 +247248,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(12,6)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "7c8c3349ce39c1d56415c2141f0dcb171ef53b6982ebb83a2ef9f1275081b808",
+              "fingerprint": "34f219ff972557526252619417ccc62d49ec95b5646d67122ec7336cdafd16a3",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -247762,7 +247351,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "901d5f3c9cc924f4aaebce8b3768b7c037e97bfd64692662215e5436ce55abe6",
+          "fingerprint": "300f0406620df8c0e532748340cad29758cf91a7cbe88d29f6237bf85f5ebb81",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -249382,9 +248971,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "93851014dff902a3952fa3a7978b36f654b4f6d75fa96aa55f570c883030df27",
+              "fingerprint": "bf358e4a6415fa9ddd58b505b9f01c6e05c22d3a49d1cb9a57df60af3407779e",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -249398,9 +248987,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "a5aee164df181735fb9a38294e827fcfa05af2dd64a03c0217539277344f112b",
+              "fingerprint": "802b2c26f2ae19c29dbebb7ae77014d6ac82bbcc7f7d271ec02c6863e363597b",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -249517,7 +249106,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "9f7dfb5c6b23938e135a17c09c84634d5f25fba40fec98f47d67b1492d358b9e",
+          "fingerprint": "b7453c93eda3a25864643da4d3a6524ee5a6de918e088a7af2c11dd1b20ead26",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -254710,9 +254299,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "f3f7849c4efb287354dc54931d51d1427558d97f66442981072cec62f042a2a5",
+              "fingerprint": "5dd2978c9814b5b7b4605e4630e39f698a155554cbdc96be7e0d1ac92b149c89",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -254726,9 +254315,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "f4075686da9009e5a092667a0a39c917986753aa4b9ae59493507cc0402182d1",
+              "fingerprint": "6603ff8c40013131497483cb409da2e96b3a09a58fa72f5f7fe244b070c047fa",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -254845,7 +254434,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "af83adeee13b8e1075f2dcc44b84a894317c4dbf0103eac3189c73bc9c6d5f47",
+          "fingerprint": "954776bacfd20acba2b5dbfb5e1be88d3446f14d5ae6d6d71444cb3664dd630e",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -262020,9 +261609,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(18,8)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "cfc26c9e273be8b23c6570ab3a9cd6482a0b73354d2de9525d9ae6cf94fdc654",
+              "fingerprint": "6b2c294ae8971fe5e8832617309bd4eb13942b6d14610879ed7ff49bfacadc36",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -262036,9 +261625,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "74f13ef6e768ef0f83b2e11de205e150965e88db486d7e9d95056a0485664bd5",
+              "fingerprint": "ad812345ac2252dbe1a5b362cacbe5bbf0f5d55773b73f7b44acc7af8a91df0a",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -262052,9 +261641,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "2a22933e6edcfe08cc88d1a687ea3ed4f5ac5d05639c553a080f98b65257368c",
+              "fingerprint": "a38309d95e557180cd925d670f15563163f25304708aabeabacf1e5ce6f810ae",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -262139,7 +261728,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "bcbeb71a9820ec217b1c1d2b59cc88c69eb1f9f7d22e11a11a165cabce6cc9c7",
+          "fingerprint": "92d34f78d8abb3733c640b7a7b363638977491c57a1983d231dcfd31760245a9",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -262348,9 +261937,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "303361e13e1ca4851f853d58d4eddb4122fdfa822daa83da69e295680b6695f3",
+              "fingerprint": "190d5f6c0dfb00b33b318b280a9b2bde90bd3a717da6977ab123a62527700a5f",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -262364,9 +261953,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "a8f6431d0ea4a4135149dccb12782108873d645b45eb06916c1a2a68acfaa757",
+              "fingerprint": "126508e7bcfbc702d0709f8b3487fae5e190374ba77c52e11b570fd496a233f0",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -262380,9 +261969,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "79843651117f10751a393bb171b98e0f39a93b9aeda12ba92043a2a1351a3c5e",
+              "fingerprint": "5c86852dfe559a701940739da8d2a26b0eefc952855cba5eec96a3b1897edcbf",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -262483,7 +262072,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "204ba1b0eb499b28d4e754e297a966561418a151ed0fab81a0f2f11318b3ab58",
+          "fingerprint": "1ee5400557f9410e3b344d9175b5a0735d1e0114e503a5770ee0d4794806e427",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -263991,9 +263580,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(18,8)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "34fa808a5b35da0d76da447ace0fcb65eae56ed1cbd5560d5e741b2007df49b8",
+              "fingerprint": "bfcabeffcd6b52947d48e9a78576a148a4a8aecb7ea95705fb93e7a701139bd5",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -264007,9 +263596,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "2cba50fc9010eae9ad8084cd4e3eb142fea7395732ecc5967d33e33496bf1325",
+              "fingerprint": "7bb2be1d00c1808808e09ce101f310e191ca9e1d500c2ab4fdf00b0df9065499",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -264126,7 +263715,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "56c6e27d284e24c191ad2668da5335c4b3aea4e2db008885db4f774fb2bb313a",
+          "fingerprint": "151336b6c6617fa25cae932573255ec5158fe308537e2894fd8adce1638ddcaf",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -265423,9 +265012,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(18,8)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "4ec7abc9a62468d6926c352a7f457047b60b72ffa3cba29720d483e99d4900f1",
+              "fingerprint": "b77641d6e6b18c1f32b0a2c61dc489da5196f5336e6a8c67c91183661648a36a",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -265455,9 +265044,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(18,8)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "d4d0c699d90dbd03b20ad43e3a15ea35eeb607e233fb9be6a9b050a825f06397",
+              "fingerprint": "19197bf0a0042980095bb0b5b43871dd373f8a703263c40ba86686641fe04da8",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -265526,7 +265115,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "a991c14dbef9c2c4dae477f80287d6ed5f9229d865863f3f5c6d6604fc927e85",
+          "fingerprint": "7a502e6250549dda41fec284c318d8f2fdb5bc85ac4d65251a801537acbb1654",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -267506,22 +267095,6 @@
               "security_labels": [],
               "type_name": "timestamptz",
               "type_schema": "pg_catalog"
-            },
-            {
-              "collation": "pg_catalog.default",
-              "comment": null,
-              "data_type": "text",
-              "default": null,
-              "fingerprint": "23dc378acbaa8d1580af3fa4d72761573fc53f28c7579c21affb0105daf55964",
-              "generated": null,
-              "generated_expression": null,
-              "identity": null,
-              "name": "recorded_by",
-              "nullable": true,
-              "ordinal_position": 7,
-              "security_labels": [],
-              "type_name": "text",
-              "type_schema": "pg_catalog"
             }
           ],
           "comment": null,
@@ -267571,7 +267144,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "2efd7f733e002989ecbbe79e42fd8db79b003aa38bc2c6fc0f4e055b75878193",
+          "fingerprint": "a172d887e80fd5ee35720a4e3642e964bcc4d531968f13560b3e9597a9df38fb",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -267633,376 +267206,6 @@
           "schema": "security_master",
           "security_labels": [],
           "sequence": null,
-          "triggers": []
-        },
-        {
-          "acl": [
-            {
-              "grantable": false,
-              "grantee": "meridian",
-              "grantor": "meridian",
-              "privilege": "delete"
-            },
-            {
-              "grantable": false,
-              "grantee": "meridian",
-              "grantor": "meridian",
-              "privilege": "insert"
-            },
-            {
-              "grantable": false,
-              "grantee": "meridian",
-              "grantor": "meridian",
-              "privilege": "references"
-            },
-            {
-              "grantable": false,
-              "grantee": "meridian",
-              "grantor": "meridian",
-              "privilege": "select"
-            },
-            {
-              "grantable": false,
-              "grantee": "meridian",
-              "grantor": "meridian",
-              "privilege": "trigger"
-            },
-            {
-              "grantable": false,
-              "grantee": "meridian",
-              "grantor": "meridian",
-              "privilege": "truncate"
-            },
-            {
-              "grantable": false,
-              "grantee": "meridian",
-              "grantor": "meridian",
-              "privilege": "update"
-            }
-          ],
-          "columns": [
-            {
-              "collation": null,
-              "comment": null,
-              "data_type": "bigint",
-              "default": null,
-              "fingerprint": "665105ce1dd51a16df3a5b5c15188cc8283f459258c599b347dc35e9700f3f01",
-              "generated": null,
-              "generated_expression": null,
-              "identity": "always",
-              "name": "history_id",
-              "nullable": false,
-              "ordinal_position": 1,
-              "security_labels": [],
-              "type_name": "int8",
-              "type_schema": "pg_catalog"
-            },
-            {
-              "collation": null,
-              "comment": null,
-              "data_type": "uuid",
-              "default": null,
-              "fingerprint": "27e31c58056faca7f94a6a53a21a37c23a294f9e50182a79c163b6c0a5521701",
-              "generated": null,
-              "generated_expression": null,
-              "identity": null,
-              "name": "security_id",
-              "nullable": false,
-              "ordinal_position": 2,
-              "security_labels": [],
-              "type_name": "uuid",
-              "type_schema": "pg_catalog"
-            },
-            {
-              "collation": "pg_catalog.default",
-              "comment": null,
-              "data_type": "text",
-              "default": null,
-              "fingerprint": "70cb645fbc9be060f1c4b965f9d8abf518d02a6e832bf370b3bbc74c17c38b8c",
-              "generated": null,
-              "generated_expression": null,
-              "identity": null,
-              "name": "source_kind",
-              "nullable": false,
-              "ordinal_position": 3,
-              "security_labels": [],
-              "type_name": "text",
-              "type_schema": "pg_catalog"
-            },
-            {
-              "collation": null,
-              "comment": null,
-              "data_type": "timestamp with time zone",
-              "default": null,
-              "fingerprint": "cfa693b634b7e3c74c551faebee281f947c9dbcfac95d0354022fd2c08727cb7",
-              "generated": null,
-              "generated_expression": null,
-              "identity": null,
-              "name": "last_updated_utc",
-              "nullable": true,
-              "ordinal_position": 4,
-              "security_labels": [],
-              "type_name": "timestamptz",
-              "type_schema": "pg_catalog"
-            },
-            {
-              "collation": null,
-              "comment": null,
-              "data_type": "boolean",
-              "default": null,
-              "fingerprint": "b12f2e075ce8987bc4da6c7f9e5a6415cbf11123dadb79f45dbcb543bac3e755",
-              "generated": null,
-              "generated_expression": null,
-              "identity": null,
-              "name": "is_client_override",
-              "nullable": false,
-              "ordinal_position": 5,
-              "security_labels": [],
-              "type_name": "bool",
-              "type_schema": "pg_catalog"
-            },
-            {
-              "collation": "pg_catalog.default",
-              "comment": null,
-              "data_type": "text",
-              "default": null,
-              "fingerprint": "19d8f4e34e30574e54502ea474e2efab845e3d90b9ccf241c7df8816ee4ad28e",
-              "generated": null,
-              "generated_expression": null,
-              "identity": null,
-              "name": "client_confirmed_by",
-              "nullable": true,
-              "ordinal_position": 6,
-              "security_labels": [],
-              "type_name": "text",
-              "type_schema": "pg_catalog"
-            },
-            {
-              "collation": null,
-              "comment": null,
-              "data_type": "timestamp with time zone",
-              "default": null,
-              "fingerprint": "95ace892a894c6ecdf210abbd2aaf16522408fc6c512fafa5fb53190dfb279a2",
-              "generated": null,
-              "generated_expression": null,
-              "identity": null,
-              "name": "client_confirmed_at",
-              "nullable": true,
-              "ordinal_position": 7,
-              "security_labels": [],
-              "type_name": "timestamptz",
-              "type_schema": "pg_catalog"
-            },
-            {
-              "collation": "pg_catalog.default",
-              "comment": null,
-              "data_type": "text",
-              "default": null,
-              "fingerprint": "6f2761471a9a6adc7cfa3c90d159a919842db33be11f530ad257475c3f257bee",
-              "generated": null,
-              "generated_expression": null,
-              "identity": null,
-              "name": "recorded_by",
-              "nullable": true,
-              "ordinal_position": 8,
-              "security_labels": [],
-              "type_name": "text",
-              "type_schema": "pg_catalog"
-            },
-            {
-              "collation": null,
-              "comment": null,
-              "data_type": "timestamp with time zone",
-              "default": "now()",
-              "fingerprint": "9496d57450ff853f21c10fb06889b372ddd9cee0e9a9627708eefcee38ac94d0",
-              "generated": null,
-              "generated_expression": null,
-              "identity": null,
-              "name": "recorded_at",
-              "nullable": false,
-              "ordinal_position": 9,
-              "security_labels": [],
-              "type_name": "timestamptz",
-              "type_schema": "pg_catalog"
-            }
-          ],
-          "comment": "Append-only cash-flow source assignments: the claimed client confirmer beside the authenticated recorder. A null recorded_by predates migration 083.",
-          "constraints": [
-            {
-              "columns": [
-                "history_id"
-              ],
-              "comment": null,
-              "deferrable": false,
-              "definition": "PRIMARY KEY (history_id)",
-              "delete_action": null,
-              "fingerprint": "98b893d20f2d574d2f02b17ecb68513ab24ba8163d0338a74e59ef4f21e8f649",
-              "initially_deferred": false,
-              "match_type": null,
-              "name": "security_cashflow_source_history_pkey",
-              "no_inherit": true,
-              "referenced_columns": [],
-              "referenced_schema": null,
-              "referenced_table": null,
-              "type": "primary_key",
-              "update_action": null,
-              "validated": true
-            }
-          ],
-          "definition": null,
-          "definition_hash": null,
-          "fingerprint": "e51753307a49bfd9a6748e97568f3cd4227517605d467716f3344a3cb4e847c8",
-          "foreign_options": [],
-          "foreign_server": null,
-          "indexes": [
-            {
-              "comment": null,
-              "definition": "CREATE INDEX ix_security_cashflow_source_history_security ON security_master.security_cashflow_source_history USING btree (security_id, history_id)",
-              "expression": null,
-              "fingerprint": "1f7311bf7f18e050b97935380919b17b8f49a5c39bb647a44625a8e3044918bd",
-              "included_columns": [],
-              "is_replica_identity": false,
-              "key_columns": [
-                "security_id",
-                "history_id"
-              ],
-              "live": true,
-              "method": "btree",
-              "name": "ix_security_cashflow_source_history_security",
-              "options": [],
-              "owner": "meridian",
-              "predicate": null,
-              "primary": false,
-              "ready": true,
-              "security_labels": [],
-              "unique": false,
-              "valid": true
-            },
-            {
-              "comment": null,
-              "definition": "CREATE UNIQUE INDEX security_cashflow_source_history_pkey ON security_master.security_cashflow_source_history USING btree (history_id)",
-              "expression": null,
-              "fingerprint": "7398e100562d59796b8718b416ef4be5a887496ba77cf34428ce22c7cccf2396",
-              "included_columns": [],
-              "is_replica_identity": false,
-              "key_columns": [
-                "history_id"
-              ],
-              "live": true,
-              "method": "btree",
-              "name": "security_cashflow_source_history_pkey",
-              "options": [],
-              "owner": "meridian",
-              "predicate": null,
-              "primary": true,
-              "ready": true,
-              "security_labels": [],
-              "unique": true,
-              "valid": true
-            }
-          ],
-          "is_partition": false,
-          "kind": "table",
-          "name": "security_cashflow_source_history",
-          "options": [],
-          "owner": "meridian",
-          "persistence": "permanent",
-          "policies": [],
-          "replica_identity": "default",
-          "rls_enabled": false,
-          "rls_forced": false,
-          "schema": "security_master",
-          "security_labels": [],
-          "sequence": null,
-          "triggers": [
-            {
-              "comment": null,
-              "definition": "CREATE TRIGGER security_cashflow_source_history_append_only BEFORE DELETE OR UPDATE ON security_master.security_cashflow_source_history FOR EACH ROW EXECUTE FUNCTION security_master.reject_cashflow_source_history_mutation()",
-              "definition_hash": "343417358a7d093e5abbc0cf4962b269c85a05bc3bb7457a1da0de367a5feda9",
-              "enabled": "origin",
-              "events": [
-                "delete",
-                "update"
-              ],
-              "fingerprint": "a54292f0c2b2fe1bb79c17f155a4e3856aeff980efe0f63b02a8e5c6106aebfc",
-              "function_schema": "security_master",
-              "function_signature": "reject_cashflow_source_history_mutation()",
-              "level": "row",
-              "name": "security_cashflow_source_history_append_only",
-              "relation": "security_cashflow_source_history",
-              "schema": "security_master",
-              "timing": "before"
-            },
-            {
-              "comment": null,
-              "definition": "CREATE TRIGGER security_cashflow_source_history_no_truncate BEFORE TRUNCATE ON security_master.security_cashflow_source_history FOR EACH STATEMENT EXECUTE FUNCTION security_master.reject_cashflow_source_history_mutation()",
-              "definition_hash": "d2a9543867af56cc0cb083691c261da4e12d0b8c3a2065439f6b860e06e62eba",
-              "enabled": "origin",
-              "events": [
-                "truncate"
-              ],
-              "fingerprint": "5cb8c13c08fe2de0eda02a03e063d554f694d5379bc0ee7d9a12fdee2a1d6fb8",
-              "function_schema": "security_master",
-              "function_signature": "reject_cashflow_source_history_mutation()",
-              "level": "statement",
-              "name": "security_cashflow_source_history_no_truncate",
-              "relation": "security_cashflow_source_history",
-              "schema": "security_master",
-              "timing": "before"
-            }
-          ]
-        },
-        {
-          "acl": [
-            {
-              "grantable": false,
-              "grantee": "meridian",
-              "grantor": "meridian",
-              "privilege": "select"
-            },
-            {
-              "grantable": false,
-              "grantee": "meridian",
-              "grantor": "meridian",
-              "privilege": "update"
-            },
-            {
-              "grantable": false,
-              "grantee": "meridian",
-              "grantor": "meridian",
-              "privilege": "usage"
-            }
-          ],
-          "columns": [],
-          "comment": null,
-          "constraints": [],
-          "definition": null,
-          "definition_hash": null,
-          "fingerprint": "54005863b8cafc6fd152e1b2ffc892e8285a478b5499b2eca474c78ec2600ebc",
-          "foreign_options": [],
-          "foreign_server": null,
-          "indexes": [],
-          "is_partition": false,
-          "kind": "sequence",
-          "name": "security_cashflow_source_history_history_id_seq",
-          "options": [],
-          "owner": "meridian",
-          "persistence": "permanent",
-          "policies": [],
-          "replica_identity": "nothing",
-          "rls_enabled": false,
-          "rls_forced": false,
-          "schema": "security_master",
-          "security_labels": [],
-          "sequence": {
-            "cache": 1,
-            "cycle": false,
-            "data_type": "bigint",
-            "increment": 1,
-            "maximum": 9223372036854775807,
-            "minimum": 1,
-            "start": 1
-          },
           "triggers": []
         },
         {
@@ -270194,7 +269397,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "f38313d8c9941dc59f52efdc2619002dd31cf3ca91277c0239e526a6446db377",
+          "fingerprint": "05a22d1e8bc0a59c295baa6947515984aa0dd819489fed83b61f703aa648905f",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -270212,29 +269415,6 @@
               "live": true,
               "method": "btree",
               "name": "ix_security_events_payload_type_version",
-              "options": [],
-              "owner": "meridian",
-              "predicate": null,
-              "primary": false,
-              "ready": true,
-              "security_labels": [],
-              "unique": false,
-              "valid": true
-            },
-            {
-              "comment": null,
-              "definition": "CREATE INDEX ix_security_events_security_id_sequence ON security_master.security_events USING btree (security_id, stream_version)",
-              "expression": null,
-              "fingerprint": "66eb0842be7619ff6a0f2cdef1cf63fd288be1e1ef2dbc381d8fb2adbacfe614",
-              "included_columns": [],
-              "is_replica_identity": false,
-              "key_columns": [
-                "security_id",
-                "stream_version"
-              ],
-              "live": true,
-              "method": "btree",
-              "name": "ix_security_events_security_id_sequence",
               "options": [],
               "owner": "meridian",
               "predicate": null,
@@ -277030,46 +276210,10 @@
               "security_labels": [],
               "type_name": "numeric",
               "type_schema": "pg_catalog"
-            },
-            {
-              "collation": "pg_catalog.default",
-              "comment": "Currency the source states for this price, for example GBP or GBX (pence). Null means unstated.",
-              "data_type": "text",
-              "default": null,
-              "fingerprint": "8327ecfe8f75e3e46944add160e97576eaeeca8ab8876c07b7db0a69db84a8fe",
-              "generated": null,
-              "generated_expression": null,
-              "identity": null,
-              "name": "quote_currency",
-              "nullable": true,
-              "ordinal_position": 10,
-              "security_labels": [],
-              "type_name": "text",
-              "type_schema": "pg_catalog"
             }
           ],
           "comment": null,
           "constraints": [
-            {
-              "columns": [
-                "quote_currency"
-              ],
-              "comment": null,
-              "deferrable": false,
-              "definition": "CHECK (quote_currency ~ '^[A-Z]{3}$'::text)",
-              "delete_action": null,
-              "fingerprint": "01c66222b42f5e8acf478b0d40e0d0788c4c10db36dab225b276e6afb603b592",
-              "initially_deferred": false,
-              "match_type": null,
-              "name": "ck_security_raw_prices_quote_currency",
-              "no_inherit": false,
-              "referenced_columns": [],
-              "referenced_schema": null,
-              "referenced_table": null,
-              "type": "check",
-              "update_action": null,
-              "validated": true
-            },
             {
               "columns": [
                 "price_unit"
@@ -277137,7 +276281,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "16a2637322533868abd7eca0d17b46a700c4b78fab4d678af94d1681bba9a1b7",
+          "fingerprint": "509ce79a2944e6b5a5d1fab4047485af61485acdb2b418a3f57a9fafd6008d83",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -283766,9 +282910,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "e7bf64dee0c4279cad8635ce096aa42bf94570f35be1d4c7ca5209bbd0fc6570",
+              "fingerprint": "82d6424dfc8b88546a9a21fa5be6d898b17149634fbffa175220927a18ca0b85",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -283782,9 +282926,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(18,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "556351c692a8c2c004afd52b84c22e8210a112f7f2086021b1f988447578e681",
+              "fingerprint": "83888d54290619d17c023e20ebf93c97767bb8d29efddcabbd118e370a97b18c",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -283910,9 +283054,9 @@
             {
               "collation": null,
               "comment": "Loss attachment point as a fraction of the deal balance (0..1).",
-              "data_type": "numeric(18,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "1eb223e061b05786b37022dd64b9073f5f9728a52087ee42eff21622abe1e87e",
+              "fingerprint": "d61a208eea39806c3604cbb34a11563c23c3374068c965cc743f421fc46828cc",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -283926,9 +283070,9 @@
             {
               "collation": null,
               "comment": "Loss detachment point as a fraction of the deal balance (0..1), at or above attachment_point.",
-              "data_type": "numeric(18,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "099d41e704408997bf55383246d480b873d497b593312699340a9a12e5554227",
+              "fingerprint": "3f5ba3034d7616ab5da91af055e960db5f98d86a63ae49862f690efc18c6e684",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -283942,9 +283086,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(18,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "583a5370843f12da9af0ce8d11bbb207957d4ba52fdd7c90ad03a374d30dabaa",
+              "fingerprint": "b3fec571be86e5b13756b6ce5e13d0c0ca0a8416727fce97aca90b1037675382",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -284045,7 +283189,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "b6a5c95911277a5ec163deafc92f99e50171edbb22887b97ad7b375bbda3d1d9",
+          "fingerprint": "4236038ff1ba8a4e5a51c74f864cc999356160a682b6e5a54353f540e80983b4",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -284314,9 +283458,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "627e0d8017b53178adc9bccfc3ad33404fe587fdff4db66fb49df559401ba054",
+              "fingerprint": "b387a6aa903e8eaf8f3ce1d8700b574748796f1f310172cf7dd4d8e3cdcf4702",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -284330,9 +283474,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(18,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "21fb95a0b8186c61ac66fe180b65115fc8c5555b977e6151fa1e61224eae72fc",
+              "fingerprint": "de56cd5e2944bf765a1bd495b74dcdedfac42df7486ca17ab188f1c449888fd7",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -284346,9 +283490,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(18,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "ff5d111047eb281bb664c2e35906842842f89d1ac5ad73314c3c66b102c4cdc7",
+              "fingerprint": "1779a119de3cc2c733620a1bb6d20dcd5787b94f3229e0cf4a67a4a1daf78929",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -284362,9 +283506,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(18,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "364fe20034b7d2aa6b27845192a3736ea703afc9f38d0c632397ac646447f1a1",
+              "fingerprint": "862670be0876036678a58a8ef5a1264c61aa49ce31ec091d7eac62d4ad2e4e03",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -284378,9 +283522,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(18,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "0a186639ce9a45bf12862db20a620006f8fcfab135c539b8e71df9e69b4ccbf2",
+              "fingerprint": "474c68cfaa3d7b32c4475bba6fe00c679d01866869f089c604fd5f911405e60c",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -284410,9 +283554,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(18,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "b6d37c989f23484610915ac3226f14e39d90a90c1b487f20c23932a957bd42b9",
+              "fingerprint": "4851c2ec1ac2b87b3509db40a31bea9f01cfda2590cdb082c447f89903d22a67",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -284481,7 +283625,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "8f6f3ad6d8935d3ce1d46145031000975cab545d65af51e652daac6cb99f995e",
+          "fingerprint": "a1c2a72b3e038f9eeeb384eb5e27788d4001c1a1af48180ddd5805a6ed90b16c",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -284998,9 +284142,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(18,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "f61b63ca35aa05b8d7fc4f88e0f9fdab3d42ffce6de3487a125b37724d0a3ebc",
+              "fingerprint": "804ac82c824f6e2eb745851421bd0e5cb1137142f9c5084821b15433b163146f",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -285062,9 +284206,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "631b5d2d33dca37f36783b5ed057a1e87764ef046c2d11576fe47bd48936c37a",
+              "fingerprint": "c0f0d3c578bf7b54ce4f9179ec7520dfcd95a067f0adae43dce37a55095d1563",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -285197,7 +284341,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "833e6f01eccd4f2417ced4223b527d8d5df77dc2e0fdcddc8728784edeee3786",
+          "fingerprint": "74b11c4addb4e4fa57254bb86f2f70e9ff98b2b0f777d3d266536bb58489f504",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -285406,9 +284550,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(18,8)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "0c8fba4ed46282652895a6fe4164caf5c496dbf62c2141af298bf65974f732fa",
+              "fingerprint": "fa55c323e001448af9c0cb5009a9ac68ece8106c7e3b19861b227dc6c8c1af05",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -285477,7 +284621,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "4b8154d044fb79b1315844b989b32b4105e8c39e35f7aeefe74bef7683f51c51",
+          "fingerprint": "c2e9c2ec390215c269c8badf1e525eef1cf5665aa2f242b60dde52db04f01afa",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -285670,9 +284814,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "9114aed90a6dbe45e51faccb64e44755d874de78adbe44472a307e586e21fd49",
+              "fingerprint": "433fa19149bc498c1fa0a8105d282ee8940cac8bd37a888d26bf5b464fd4fbdb",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -285702,9 +284846,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(18,8)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "265fb59ca5db3132883d88459353cf96f7b8c9268d768f4a7103256c1223f150",
+              "fingerprint": "c23ea873373c4746cd453fdda206405b5c4944912e1d466a0e89921341e5ea46",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -285773,7 +284917,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "dcaa8a2e7f9fcd38ce36efe7f7c04c17d35e46c0e0720fbba8ca463e44aafbbb",
+          "fingerprint": "9a257696bc08fa562c02c5b661628563d5f90ada9f8a432bbd324e82c1a25a6c",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -286623,14 +285767,6 @@
         },
         {
           "enabled": false,
-          "fingerprint": "9c6e82da69e8a8c9830331a61ddb67c7ecfa95700f5f88b97d261a0d5bf1f64c",
-          "forced": false,
-          "policies": [],
-          "relation": "security_cashflow_source_history",
-          "schema": "security_master"
-        },
-        {
-          "enabled": false,
           "fingerprint": "f8cc0ccef442f01cc5b40ef46975f49198331e765b6c5c6f55a83c2aa96c0b51",
           "forced": false,
           "policies": [],
@@ -287102,59 +286238,6 @@
           "is_partition": false,
           "kind": "sequence",
           "name": "loan_event_position_seq",
-          "options": [],
-          "owner": "meridian",
-          "persistence": "permanent",
-          "policies": [],
-          "replica_identity": "nothing",
-          "rls_enabled": false,
-          "rls_forced": false,
-          "schema": "security_master",
-          "security_labels": [],
-          "sequence": {
-            "cache": 1,
-            "cycle": false,
-            "data_type": "bigint",
-            "increment": 1,
-            "maximum": 9223372036854775807,
-            "minimum": 1,
-            "start": 1
-          },
-          "triggers": []
-        },
-        {
-          "acl": [
-            {
-              "grantable": false,
-              "grantee": "meridian",
-              "grantor": "meridian",
-              "privilege": "select"
-            },
-            {
-              "grantable": false,
-              "grantee": "meridian",
-              "grantor": "meridian",
-              "privilege": "update"
-            },
-            {
-              "grantable": false,
-              "grantee": "meridian",
-              "grantor": "meridian",
-              "privilege": "usage"
-            }
-          ],
-          "columns": [],
-          "comment": null,
-          "constraints": [],
-          "definition": null,
-          "definition_hash": null,
-          "fingerprint": "54005863b8cafc6fd152e1b2ffc892e8285a478b5499b2eca474c78ec2600ebc",
-          "foreign_options": [],
-          "foreign_server": null,
-          "indexes": [],
-          "is_partition": false,
-          "kind": "sequence",
-          "name": "security_cashflow_source_history_history_id_seq",
           "options": [],
           "owner": "meridian",
           "persistence": "permanent",
@@ -289285,9 +288368,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(18,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "e8b6915bc932ce3be3a23e68b1a85c97a8c984df7554d1d3b12709caf838d273",
+              "fingerprint": "6af30918ed0369374241181678cb8816397df79bd86940c1a5ac855510894bb2",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -289301,9 +288384,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(18,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "3d9749b92e840837eb7dc6857a56c9e7e0aca44738d87436865352315a478169",
+              "fingerprint": "e6dbcf892d9184f1e7469587eb98bacf987047a2c98e6ba01845d3816c347504",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -289317,9 +288400,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "f40e529d898f002421d35f375d4e7329990e7ab162ba642521b59a8b141d480d",
+              "fingerprint": "9430d1dcb6b81dbff0fff66bbd59330b0003aaa49b560c73ae37cce06cc406c0",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -289397,9 +288480,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "7a013ddbbf232eff5c53e1c738541db7b511a6161ad43c344784f42e482b331f",
+              "fingerprint": "e40894ee9ede0555a91f77d942373647e0949c65eb55ad3a347843f7b4e58567",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -289468,7 +288551,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "c694aaccce95c5d96cdcde47f969168017e1e0afe2dfe213d33e21a6af01b61f",
+          "fingerprint": "fdb1e2e06430f0a8cc449b15a3132c88f72ab0672cc98712803e10e2b4390320",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -292455,9 +291538,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(18,8)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "d2db240d88598ebda8b0133218312f4b7ec857cfa8f6c8ed2c276aef45e3836f",
+              "fingerprint": "aaef22abb204d41fb42f9f1d153281c17ccc5613a914f44d1b026c825f27f9b1",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -292526,7 +291609,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "ecf3ffe56db7c7fc98a9b110e739659988f38bcb7f2fe57fe4da4d4b6d6c4125",
+          "fingerprint": "7ec3e512e1862b663d1c39c9b2bf5ea4e6f12848928310aba7243c2229aa89ba",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -293157,9 +292240,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(12,6)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "f9b27f4d1897bd9e89a97260b2db613126d11bad88a8d7f73809689d2d1fbba0",
+              "fingerprint": "a9576eca2eaef60631f6c07bd4f0ecb48d2cfb6818f869cae9b730ba93d24ba1",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -293260,7 +292343,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "77fd74842a76407f286f1266c78b672b6b57a98c8bc5949cfd02f8b48feec57a",
+          "fingerprint": "c1003f72b8a2c935f07783ceee9d67cc17e0cc81987da9a50ea52663e3d95ce2",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -293475,9 +292558,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(18,8)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "a3958fada00f5a226a52d664a3562ae4b4f5901d1780e030b76e946fbe6f9ac2",
+              "fingerprint": "5fa0b8775342db7eac180d8d8eb3174dd263884a48834950f300303e241f78fa",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -293546,7 +292629,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "d19b62409929eff9d2430ca5960347c74ece1735f224869d1f77dfa45050a0a8",
+          "fingerprint": "6c3ed50e93f4d31745b1b6a1f955b2aca23320becf8913ddf3952e5edc62d324",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -293717,9 +292800,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(18,8)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "66cdba2e869c1f9d0d8a72c707c5dc96c72f78f7d8ab1212749af471fa28b62e",
+              "fingerprint": "30214891a338358123e3e7613f64b676d1f4a5b47d49e01e150e55df01830e19",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -293820,7 +292903,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "72c6323c316ed961f7a825dec4fd55067b91d84ca06463bbf2170e4d96983137",
+          "fingerprint": "173a84df7f2b02c03112425819de2664a8e3edbce8e27de412c2f05a43d05733",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -294253,9 +293336,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "d84224a97033a101032f371ebb440d0407fe21cd1913aad1aeac6b8386467ca3",
+              "fingerprint": "e7ed23c107da095250bd8ddac1d8650bfde21cdefcad6cc96a0561b10414b97a",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -294269,9 +293352,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "64d60044ac0b79381f83305b2cc66cb8ed9273cef97e747728e34abd4f2897d9",
+              "fingerprint": "7f87d9fd3ee47f8413ae8f21969088c8fb9504b8b59f75c729598c7738170960",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -294317,9 +293400,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(18,8)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "48aa8c315f268d69c9a995b53ad9615d3314f0e511ceaa86a0947fae84474e03",
+              "fingerprint": "3bd5fe68a900565f7cb42693606827bac723a66ebf0390a7a452a68a5b39ec5d",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -294404,7 +293487,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "014b3cde128584b2c9949b78479405690f72374fdbb2c336ad989df82a57d781",
+          "fingerprint": "2f767cc9eef3c11265770e37a891b15758af197d420d7021b28185c6e695f74f",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -294619,9 +293702,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(24,8)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "888bb6db952251b3a94f206a2c051b7483e6ce7fc43c87d3549083cdbbdede4d",
+              "fingerprint": "be9f2b9d031a7c45cca142968f4934681cd26cc96f8ea8a8bd9e3a8272b0236a",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -294722,7 +293805,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "86d3dde8fb1989d8ed5ee3ad2c839433068c2ec6577dbb3747a24a309762506c",
+          "fingerprint": "e3e6e26335ba1425b229def6defe9c47e48be96b566b1b38345159dd5e42241e",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -301536,7 +300619,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "2dde9a7fddebefc768192d49df81b46c8794d3457845411f85275828fc75a0a2",
+          "fingerprint": "a460bd56a630d960114b0b5c29866a15e137a6231283ab1f43c1ade2f93206c1",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -301579,28 +300662,6 @@
               "options": [],
               "owner": "meridian",
               "predicate": null,
-              "primary": false,
-              "ready": true,
-              "security_labels": [],
-              "unique": false,
-              "valid": true
-            },
-            {
-              "comment": null,
-              "definition": "CREATE INDEX ix_corporate_actions_supersedes ON security_master.corporate_actions USING btree (supersedes_corp_act_id) WHERE (supersedes_corp_act_id IS NOT NULL)",
-              "expression": null,
-              "fingerprint": "e52f308a3a37d5d8816f9358dda5d5e7a8f65043e9ccc26c9c2777de6cb1d9a7",
-              "included_columns": [],
-              "is_replica_identity": false,
-              "key_columns": [
-                "supersedes_corp_act_id"
-              ],
-              "live": true,
-              "method": "btree",
-              "name": "ix_corporate_actions_supersedes",
-              "options": [],
-              "owner": "meridian",
-              "predicate": "supersedes_corp_act_id IS NOT NULL",
               "primary": false,
               "ready": true,
               "security_labels": [],
@@ -301851,9 +300912,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "fd6255088902a6b4c0cd3385e1d5c0ec3b8e0343e41dbef9d8ba187b0914ff3d",
+              "fingerprint": "a5487b0763516d365d68b8676f7cfefceb8ff914146823f6535fdb524329cdfa",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -301867,9 +300928,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(18,8)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "66cfb8f507b293a893684c97e78777330d8aa239224110fbc80038c73807d839",
+              "fingerprint": "4f43854c76bbd925fd23893c9f5db84ebe29e187e5d50fa901fcf1d43875655b",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -301979,9 +301040,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(18,8)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "58839dd8cd21ec69232e59c1f68f1aa51af661b4f73629423d97d4d155f9a512",
+              "fingerprint": "6c3c5264dc5a45e96d777b8c9ebf1c60f0e943c8520c412db5559be815dbf800",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -301995,9 +301056,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(18,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "2f70933a88afd2a08a0743eb0185c9576cc93c0fd441ee060eec1786864e5a19",
+              "fingerprint": "e694cd049a60b5c0430d4be83098911f6bf02cb233daaa0e0153fbc94a125d0a",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -302082,7 +301143,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "bc5a338e82f9758b1fa0e8ba1f0854a6eb7ea2d71d80739a00195ca4fd3fd20f",
+          "fingerprint": "26f49a2fb742878a9507bb831e4f8fb1851e4bae539404b75dab211e8f78dd2c",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -303512,9 +302573,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(12,6)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "5226a16100e14d63798eb7e8f045e7fbe1b615a4ab22f64fd3653738c0ae5d19",
+              "fingerprint": "7edec9b1eae0a85573abfa705093556d943139fb124598588c77897bca4c3699",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -303615,7 +302676,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "8188446185235f139d348c89ce8aa4145957bca37220f8e4712c64dc78a4260a",
+          "fingerprint": "595d62e46abb8763840b4614c03c1e0d1641d5fe7fc6a5062cacb487d5e6af39",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -304450,9 +303511,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(18,8)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "980b221d27afd6a413d089da249c25694a9dd345765d364fa43e3e5b0b238e94",
+              "fingerprint": "fa686b713b19b5c8cfb3942722ad85d1ecd185c9f3a79922068b441ebcabf26a",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -304466,9 +303527,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(12,6)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "7c8c3349ce39c1d56415c2141f0dcb171ef53b6982ebb83a2ef9f1275081b808",
+              "fingerprint": "34f219ff972557526252619417ccc62d49ec95b5646d67122ec7336cdafd16a3",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -304569,7 +303630,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "901d5f3c9cc924f4aaebce8b3768b7c037e97bfd64692662215e5436ce55abe6",
+          "fingerprint": "300f0406620df8c0e532748340cad29758cf91a7cbe88d29f6237bf85f5ebb81",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -306189,9 +305250,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "93851014dff902a3952fa3a7978b36f654b4f6d75fa96aa55f570c883030df27",
+              "fingerprint": "bf358e4a6415fa9ddd58b505b9f01c6e05c22d3a49d1cb9a57df60af3407779e",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -306205,9 +305266,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "a5aee164df181735fb9a38294e827fcfa05af2dd64a03c0217539277344f112b",
+              "fingerprint": "802b2c26f2ae19c29dbebb7ae77014d6ac82bbcc7f7d271ec02c6863e363597b",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -306324,7 +305385,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "9f7dfb5c6b23938e135a17c09c84634d5f25fba40fec98f47d67b1492d358b9e",
+          "fingerprint": "b7453c93eda3a25864643da4d3a6524ee5a6de918e088a7af2c11dd1b20ead26",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -311411,9 +310472,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "f3f7849c4efb287354dc54931d51d1427558d97f66442981072cec62f042a2a5",
+              "fingerprint": "5dd2978c9814b5b7b4605e4630e39f698a155554cbdc96be7e0d1ac92b149c89",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -311427,9 +310488,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "f4075686da9009e5a092667a0a39c917986753aa4b9ae59493507cc0402182d1",
+              "fingerprint": "6603ff8c40013131497483cb409da2e96b3a09a58fa72f5f7fe244b070c047fa",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -311546,7 +310607,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "af83adeee13b8e1075f2dcc44b84a894317c4dbf0103eac3189c73bc9c6d5f47",
+          "fingerprint": "954776bacfd20acba2b5dbfb5e1be88d3446f14d5ae6d6d71444cb3664dd630e",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -318721,9 +317782,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(18,8)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "cfc26c9e273be8b23c6570ab3a9cd6482a0b73354d2de9525d9ae6cf94fdc654",
+              "fingerprint": "6b2c294ae8971fe5e8832617309bd4eb13942b6d14610879ed7ff49bfacadc36",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -318737,9 +317798,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "74f13ef6e768ef0f83b2e11de205e150965e88db486d7e9d95056a0485664bd5",
+              "fingerprint": "ad812345ac2252dbe1a5b362cacbe5bbf0f5d55773b73f7b44acc7af8a91df0a",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -318753,9 +317814,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "2a22933e6edcfe08cc88d1a687ea3ed4f5ac5d05639c553a080f98b65257368c",
+              "fingerprint": "a38309d95e557180cd925d670f15563163f25304708aabeabacf1e5ce6f810ae",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -318840,7 +317901,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "bcbeb71a9820ec217b1c1d2b59cc88c69eb1f9f7d22e11a11a165cabce6cc9c7",
+          "fingerprint": "92d34f78d8abb3733c640b7a7b363638977491c57a1983d231dcfd31760245a9",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -319049,9 +318110,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "303361e13e1ca4851f853d58d4eddb4122fdfa822daa83da69e295680b6695f3",
+              "fingerprint": "190d5f6c0dfb00b33b318b280a9b2bde90bd3a717da6977ab123a62527700a5f",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -319065,9 +318126,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "a8f6431d0ea4a4135149dccb12782108873d645b45eb06916c1a2a68acfaa757",
+              "fingerprint": "126508e7bcfbc702d0709f8b3487fae5e190374ba77c52e11b570fd496a233f0",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -319081,9 +318142,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "79843651117f10751a393bb171b98e0f39a93b9aeda12ba92043a2a1351a3c5e",
+              "fingerprint": "5c86852dfe559a701940739da8d2a26b0eefc952855cba5eec96a3b1897edcbf",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -319184,7 +318245,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "204ba1b0eb499b28d4e754e297a966561418a151ed0fab81a0f2f11318b3ab58",
+          "fingerprint": "1ee5400557f9410e3b344d9175b5a0735d1e0114e503a5770ee0d4794806e427",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -320692,9 +319753,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(18,8)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "34fa808a5b35da0d76da447ace0fcb65eae56ed1cbd5560d5e741b2007df49b8",
+              "fingerprint": "bfcabeffcd6b52947d48e9a78576a148a4a8aecb7ea95705fb93e7a701139bd5",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -320708,9 +319769,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "2cba50fc9010eae9ad8084cd4e3eb142fea7395732ecc5967d33e33496bf1325",
+              "fingerprint": "7bb2be1d00c1808808e09ce101f310e191ca9e1d500c2ab4fdf00b0df9065499",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -320827,7 +319888,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "56c6e27d284e24c191ad2668da5335c4b3aea4e2db008885db4f774fb2bb313a",
+          "fingerprint": "151336b6c6617fa25cae932573255ec5158fe308537e2894fd8adce1638ddcaf",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -322124,9 +321185,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(18,8)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "4ec7abc9a62468d6926c352a7f457047b60b72ffa3cba29720d483e99d4900f1",
+              "fingerprint": "b77641d6e6b18c1f32b0a2c61dc489da5196f5336e6a8c67c91183661648a36a",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -322156,9 +321217,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(18,8)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "d4d0c699d90dbd03b20ad43e3a15ea35eeb607e233fb9be6a9b050a825f06397",
+              "fingerprint": "19197bf0a0042980095bb0b5b43871dd373f8a703263c40ba86686641fe04da8",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -322227,7 +321288,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "a991c14dbef9c2c4dae477f80287d6ed5f9229d865863f3f5c6d6604fc927e85",
+          "fingerprint": "7a502e6250549dda41fec284c318d8f2fdb5bc85ac4d65251a801537acbb1654",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -324207,22 +323268,6 @@
               "security_labels": [],
               "type_name": "timestamptz",
               "type_schema": "pg_catalog"
-            },
-            {
-              "collation": "pg_catalog.default",
-              "comment": null,
-              "data_type": "text",
-              "default": null,
-              "fingerprint": "23dc378acbaa8d1580af3fa4d72761573fc53f28c7579c21affb0105daf55964",
-              "generated": null,
-              "generated_expression": null,
-              "identity": null,
-              "name": "recorded_by",
-              "nullable": true,
-              "ordinal_position": 7,
-              "security_labels": [],
-              "type_name": "text",
-              "type_schema": "pg_catalog"
             }
           ],
           "comment": null,
@@ -324272,7 +323317,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "2efd7f733e002989ecbbe79e42fd8db79b003aa38bc2c6fc0f4e055b75878193",
+          "fingerprint": "a172d887e80fd5ee35720a4e3642e964bcc4d531968f13560b3e9597a9df38fb",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -324335,323 +323380,6 @@
           "security_labels": [],
           "sequence": null,
           "triggers": []
-        },
-        {
-          "acl": [
-            {
-              "grantable": false,
-              "grantee": "meridian",
-              "grantor": "meridian",
-              "privilege": "delete"
-            },
-            {
-              "grantable": false,
-              "grantee": "meridian",
-              "grantor": "meridian",
-              "privilege": "insert"
-            },
-            {
-              "grantable": false,
-              "grantee": "meridian",
-              "grantor": "meridian",
-              "privilege": "references"
-            },
-            {
-              "grantable": false,
-              "grantee": "meridian",
-              "grantor": "meridian",
-              "privilege": "select"
-            },
-            {
-              "grantable": false,
-              "grantee": "meridian",
-              "grantor": "meridian",
-              "privilege": "trigger"
-            },
-            {
-              "grantable": false,
-              "grantee": "meridian",
-              "grantor": "meridian",
-              "privilege": "truncate"
-            },
-            {
-              "grantable": false,
-              "grantee": "meridian",
-              "grantor": "meridian",
-              "privilege": "update"
-            }
-          ],
-          "columns": [
-            {
-              "collation": null,
-              "comment": null,
-              "data_type": "bigint",
-              "default": null,
-              "fingerprint": "665105ce1dd51a16df3a5b5c15188cc8283f459258c599b347dc35e9700f3f01",
-              "generated": null,
-              "generated_expression": null,
-              "identity": "always",
-              "name": "history_id",
-              "nullable": false,
-              "ordinal_position": 1,
-              "security_labels": [],
-              "type_name": "int8",
-              "type_schema": "pg_catalog"
-            },
-            {
-              "collation": null,
-              "comment": null,
-              "data_type": "uuid",
-              "default": null,
-              "fingerprint": "27e31c58056faca7f94a6a53a21a37c23a294f9e50182a79c163b6c0a5521701",
-              "generated": null,
-              "generated_expression": null,
-              "identity": null,
-              "name": "security_id",
-              "nullable": false,
-              "ordinal_position": 2,
-              "security_labels": [],
-              "type_name": "uuid",
-              "type_schema": "pg_catalog"
-            },
-            {
-              "collation": "pg_catalog.default",
-              "comment": null,
-              "data_type": "text",
-              "default": null,
-              "fingerprint": "70cb645fbc9be060f1c4b965f9d8abf518d02a6e832bf370b3bbc74c17c38b8c",
-              "generated": null,
-              "generated_expression": null,
-              "identity": null,
-              "name": "source_kind",
-              "nullable": false,
-              "ordinal_position": 3,
-              "security_labels": [],
-              "type_name": "text",
-              "type_schema": "pg_catalog"
-            },
-            {
-              "collation": null,
-              "comment": null,
-              "data_type": "timestamp with time zone",
-              "default": null,
-              "fingerprint": "cfa693b634b7e3c74c551faebee281f947c9dbcfac95d0354022fd2c08727cb7",
-              "generated": null,
-              "generated_expression": null,
-              "identity": null,
-              "name": "last_updated_utc",
-              "nullable": true,
-              "ordinal_position": 4,
-              "security_labels": [],
-              "type_name": "timestamptz",
-              "type_schema": "pg_catalog"
-            },
-            {
-              "collation": null,
-              "comment": null,
-              "data_type": "boolean",
-              "default": null,
-              "fingerprint": "b12f2e075ce8987bc4da6c7f9e5a6415cbf11123dadb79f45dbcb543bac3e755",
-              "generated": null,
-              "generated_expression": null,
-              "identity": null,
-              "name": "is_client_override",
-              "nullable": false,
-              "ordinal_position": 5,
-              "security_labels": [],
-              "type_name": "bool",
-              "type_schema": "pg_catalog"
-            },
-            {
-              "collation": "pg_catalog.default",
-              "comment": null,
-              "data_type": "text",
-              "default": null,
-              "fingerprint": "19d8f4e34e30574e54502ea474e2efab845e3d90b9ccf241c7df8816ee4ad28e",
-              "generated": null,
-              "generated_expression": null,
-              "identity": null,
-              "name": "client_confirmed_by",
-              "nullable": true,
-              "ordinal_position": 6,
-              "security_labels": [],
-              "type_name": "text",
-              "type_schema": "pg_catalog"
-            },
-            {
-              "collation": null,
-              "comment": null,
-              "data_type": "timestamp with time zone",
-              "default": null,
-              "fingerprint": "95ace892a894c6ecdf210abbd2aaf16522408fc6c512fafa5fb53190dfb279a2",
-              "generated": null,
-              "generated_expression": null,
-              "identity": null,
-              "name": "client_confirmed_at",
-              "nullable": true,
-              "ordinal_position": 7,
-              "security_labels": [],
-              "type_name": "timestamptz",
-              "type_schema": "pg_catalog"
-            },
-            {
-              "collation": "pg_catalog.default",
-              "comment": null,
-              "data_type": "text",
-              "default": null,
-              "fingerprint": "6f2761471a9a6adc7cfa3c90d159a919842db33be11f530ad257475c3f257bee",
-              "generated": null,
-              "generated_expression": null,
-              "identity": null,
-              "name": "recorded_by",
-              "nullable": true,
-              "ordinal_position": 8,
-              "security_labels": [],
-              "type_name": "text",
-              "type_schema": "pg_catalog"
-            },
-            {
-              "collation": null,
-              "comment": null,
-              "data_type": "timestamp with time zone",
-              "default": "now()",
-              "fingerprint": "9496d57450ff853f21c10fb06889b372ddd9cee0e9a9627708eefcee38ac94d0",
-              "generated": null,
-              "generated_expression": null,
-              "identity": null,
-              "name": "recorded_at",
-              "nullable": false,
-              "ordinal_position": 9,
-              "security_labels": [],
-              "type_name": "timestamptz",
-              "type_schema": "pg_catalog"
-            }
-          ],
-          "comment": "Append-only cash-flow source assignments: the claimed client confirmer beside the authenticated recorder. A null recorded_by predates migration 083.",
-          "constraints": [
-            {
-              "columns": [
-                "history_id"
-              ],
-              "comment": null,
-              "deferrable": false,
-              "definition": "PRIMARY KEY (history_id)",
-              "delete_action": null,
-              "fingerprint": "98b893d20f2d574d2f02b17ecb68513ab24ba8163d0338a74e59ef4f21e8f649",
-              "initially_deferred": false,
-              "match_type": null,
-              "name": "security_cashflow_source_history_pkey",
-              "no_inherit": true,
-              "referenced_columns": [],
-              "referenced_schema": null,
-              "referenced_table": null,
-              "type": "primary_key",
-              "update_action": null,
-              "validated": true
-            }
-          ],
-          "definition": null,
-          "definition_hash": null,
-          "fingerprint": "e51753307a49bfd9a6748e97568f3cd4227517605d467716f3344a3cb4e847c8",
-          "foreign_options": [],
-          "foreign_server": null,
-          "indexes": [
-            {
-              "comment": null,
-              "definition": "CREATE INDEX ix_security_cashflow_source_history_security ON security_master.security_cashflow_source_history USING btree (security_id, history_id)",
-              "expression": null,
-              "fingerprint": "1f7311bf7f18e050b97935380919b17b8f49a5c39bb647a44625a8e3044918bd",
-              "included_columns": [],
-              "is_replica_identity": false,
-              "key_columns": [
-                "security_id",
-                "history_id"
-              ],
-              "live": true,
-              "method": "btree",
-              "name": "ix_security_cashflow_source_history_security",
-              "options": [],
-              "owner": "meridian",
-              "predicate": null,
-              "primary": false,
-              "ready": true,
-              "security_labels": [],
-              "unique": false,
-              "valid": true
-            },
-            {
-              "comment": null,
-              "definition": "CREATE UNIQUE INDEX security_cashflow_source_history_pkey ON security_master.security_cashflow_source_history USING btree (history_id)",
-              "expression": null,
-              "fingerprint": "7398e100562d59796b8718b416ef4be5a887496ba77cf34428ce22c7cccf2396",
-              "included_columns": [],
-              "is_replica_identity": false,
-              "key_columns": [
-                "history_id"
-              ],
-              "live": true,
-              "method": "btree",
-              "name": "security_cashflow_source_history_pkey",
-              "options": [],
-              "owner": "meridian",
-              "predicate": null,
-              "primary": true,
-              "ready": true,
-              "security_labels": [],
-              "unique": true,
-              "valid": true
-            }
-          ],
-          "is_partition": false,
-          "kind": "table",
-          "name": "security_cashflow_source_history",
-          "options": [],
-          "owner": "meridian",
-          "persistence": "permanent",
-          "policies": [],
-          "replica_identity": "default",
-          "rls_enabled": false,
-          "rls_forced": false,
-          "schema": "security_master",
-          "security_labels": [],
-          "sequence": null,
-          "triggers": [
-            {
-              "comment": null,
-              "definition": "CREATE TRIGGER security_cashflow_source_history_append_only BEFORE DELETE OR UPDATE ON security_master.security_cashflow_source_history FOR EACH ROW EXECUTE FUNCTION security_master.reject_cashflow_source_history_mutation()",
-              "definition_hash": "343417358a7d093e5abbc0cf4962b269c85a05bc3bb7457a1da0de367a5feda9",
-              "enabled": "origin",
-              "events": [
-                "delete",
-                "update"
-              ],
-              "fingerprint": "a54292f0c2b2fe1bb79c17f155a4e3856aeff980efe0f63b02a8e5c6106aebfc",
-              "function_schema": "security_master",
-              "function_signature": "reject_cashflow_source_history_mutation()",
-              "level": "row",
-              "name": "security_cashflow_source_history_append_only",
-              "relation": "security_cashflow_source_history",
-              "schema": "security_master",
-              "timing": "before"
-            },
-            {
-              "comment": null,
-              "definition": "CREATE TRIGGER security_cashflow_source_history_no_truncate BEFORE TRUNCATE ON security_master.security_cashflow_source_history FOR EACH STATEMENT EXECUTE FUNCTION security_master.reject_cashflow_source_history_mutation()",
-              "definition_hash": "d2a9543867af56cc0cb083691c261da4e12d0b8c3a2065439f6b860e06e62eba",
-              "enabled": "origin",
-              "events": [
-                "truncate"
-              ],
-              "fingerprint": "5cb8c13c08fe2de0eda02a03e063d554f694d5379bc0ee7d9a12fdee2a1d6fb8",
-              "function_schema": "security_master",
-              "function_signature": "reject_cashflow_source_history_mutation()",
-              "level": "statement",
-              "name": "security_cashflow_source_history_no_truncate",
-              "relation": "security_cashflow_source_history",
-              "schema": "security_master",
-              "timing": "before"
-            }
-          ]
         },
         {
           "acl": [
@@ -326842,7 +325570,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "f38313d8c9941dc59f52efdc2619002dd31cf3ca91277c0239e526a6446db377",
+          "fingerprint": "05a22d1e8bc0a59c295baa6947515984aa0dd819489fed83b61f703aa648905f",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -326860,29 +325588,6 @@
               "live": true,
               "method": "btree",
               "name": "ix_security_events_payload_type_version",
-              "options": [],
-              "owner": "meridian",
-              "predicate": null,
-              "primary": false,
-              "ready": true,
-              "security_labels": [],
-              "unique": false,
-              "valid": true
-            },
-            {
-              "comment": null,
-              "definition": "CREATE INDEX ix_security_events_security_id_sequence ON security_master.security_events USING btree (security_id, stream_version)",
-              "expression": null,
-              "fingerprint": "66eb0842be7619ff6a0f2cdef1cf63fd288be1e1ef2dbc381d8fb2adbacfe614",
-              "included_columns": [],
-              "is_replica_identity": false,
-              "key_columns": [
-                "security_id",
-                "stream_version"
-              ],
-              "live": true,
-              "method": "btree",
-              "name": "ix_security_events_security_id_sequence",
               "options": [],
               "owner": "meridian",
               "predicate": null,
@@ -333519,46 +332224,10 @@
               "security_labels": [],
               "type_name": "numeric",
               "type_schema": "pg_catalog"
-            },
-            {
-              "collation": "pg_catalog.default",
-              "comment": "Currency the source states for this price, for example GBP or GBX (pence). Null means unstated.",
-              "data_type": "text",
-              "default": null,
-              "fingerprint": "8327ecfe8f75e3e46944add160e97576eaeeca8ab8876c07b7db0a69db84a8fe",
-              "generated": null,
-              "generated_expression": null,
-              "identity": null,
-              "name": "quote_currency",
-              "nullable": true,
-              "ordinal_position": 10,
-              "security_labels": [],
-              "type_name": "text",
-              "type_schema": "pg_catalog"
             }
           ],
           "comment": null,
           "constraints": [
-            {
-              "columns": [
-                "quote_currency"
-              ],
-              "comment": null,
-              "deferrable": false,
-              "definition": "CHECK (quote_currency ~ '^[A-Z]{3}$'::text)",
-              "delete_action": null,
-              "fingerprint": "01c66222b42f5e8acf478b0d40e0d0788c4c10db36dab225b276e6afb603b592",
-              "initially_deferred": false,
-              "match_type": null,
-              "name": "ck_security_raw_prices_quote_currency",
-              "no_inherit": false,
-              "referenced_columns": [],
-              "referenced_schema": null,
-              "referenced_table": null,
-              "type": "check",
-              "update_action": null,
-              "validated": true
-            },
             {
               "columns": [
                 "price_unit"
@@ -333626,7 +332295,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "16a2637322533868abd7eca0d17b46a700c4b78fab4d678af94d1681bba9a1b7",
+          "fingerprint": "509ce79a2944e6b5a5d1fab4047485af61485acdb2b418a3f57a9fafd6008d83",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -339631,9 +338300,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "e7bf64dee0c4279cad8635ce096aa42bf94570f35be1d4c7ca5209bbd0fc6570",
+              "fingerprint": "82d6424dfc8b88546a9a21fa5be6d898b17149634fbffa175220927a18ca0b85",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -339647,9 +338316,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(18,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "556351c692a8c2c004afd52b84c22e8210a112f7f2086021b1f988447578e681",
+              "fingerprint": "83888d54290619d17c023e20ebf93c97767bb8d29efddcabbd118e370a97b18c",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -339775,9 +338444,9 @@
             {
               "collation": null,
               "comment": "Loss attachment point as a fraction of the deal balance (0..1).",
-              "data_type": "numeric(18,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "1eb223e061b05786b37022dd64b9073f5f9728a52087ee42eff21622abe1e87e",
+              "fingerprint": "d61a208eea39806c3604cbb34a11563c23c3374068c965cc743f421fc46828cc",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -339791,9 +338460,9 @@
             {
               "collation": null,
               "comment": "Loss detachment point as a fraction of the deal balance (0..1), at or above attachment_point.",
-              "data_type": "numeric(18,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "099d41e704408997bf55383246d480b873d497b593312699340a9a12e5554227",
+              "fingerprint": "3f5ba3034d7616ab5da91af055e960db5f98d86a63ae49862f690efc18c6e684",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -339807,9 +338476,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(18,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "583a5370843f12da9af0ce8d11bbb207957d4ba52fdd7c90ad03a374d30dabaa",
+              "fingerprint": "b3fec571be86e5b13756b6ce5e13d0c0ca0a8416727fce97aca90b1037675382",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -339910,7 +338579,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "b6a5c95911277a5ec163deafc92f99e50171edbb22887b97ad7b375bbda3d1d9",
+          "fingerprint": "4236038ff1ba8a4e5a51c74f864cc999356160a682b6e5a54353f540e80983b4",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -340179,9 +338848,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "627e0d8017b53178adc9bccfc3ad33404fe587fdff4db66fb49df559401ba054",
+              "fingerprint": "b387a6aa903e8eaf8f3ce1d8700b574748796f1f310172cf7dd4d8e3cdcf4702",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -340195,9 +338864,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(18,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "21fb95a0b8186c61ac66fe180b65115fc8c5555b977e6151fa1e61224eae72fc",
+              "fingerprint": "de56cd5e2944bf765a1bd495b74dcdedfac42df7486ca17ab188f1c449888fd7",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -340211,9 +338880,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(18,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "ff5d111047eb281bb664c2e35906842842f89d1ac5ad73314c3c66b102c4cdc7",
+              "fingerprint": "1779a119de3cc2c733620a1bb6d20dcd5787b94f3229e0cf4a67a4a1daf78929",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -340227,9 +338896,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(18,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "364fe20034b7d2aa6b27845192a3736ea703afc9f38d0c632397ac646447f1a1",
+              "fingerprint": "862670be0876036678a58a8ef5a1264c61aa49ce31ec091d7eac62d4ad2e4e03",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -340243,9 +338912,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(18,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "0a186639ce9a45bf12862db20a620006f8fcfab135c539b8e71df9e69b4ccbf2",
+              "fingerprint": "474c68cfaa3d7b32c4475bba6fe00c679d01866869f089c604fd5f911405e60c",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -340275,9 +338944,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(18,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "b6d37c989f23484610915ac3226f14e39d90a90c1b487f20c23932a957bd42b9",
+              "fingerprint": "4851c2ec1ac2b87b3509db40a31bea9f01cfda2590cdb082c447f89903d22a67",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -340346,7 +339015,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "8f6f3ad6d8935d3ce1d46145031000975cab545d65af51e652daac6cb99f995e",
+          "fingerprint": "a1c2a72b3e038f9eeeb384eb5e27788d4001c1a1af48180ddd5805a6ed90b16c",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -340863,9 +339532,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(18,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "f61b63ca35aa05b8d7fc4f88e0f9fdab3d42ffce6de3487a125b37724d0a3ebc",
+              "fingerprint": "804ac82c824f6e2eb745851421bd0e5cb1137142f9c5084821b15433b163146f",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -340927,9 +339596,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "631b5d2d33dca37f36783b5ed057a1e87764ef046c2d11576fe47bd48936c37a",
+              "fingerprint": "c0f0d3c578bf7b54ce4f9179ec7520dfcd95a067f0adae43dce37a55095d1563",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -341062,7 +339731,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "833e6f01eccd4f2417ced4223b527d8d5df77dc2e0fdcddc8728784edeee3786",
+          "fingerprint": "74b11c4addb4e4fa57254bb86f2f70e9ff98b2b0f777d3d266536bb58489f504",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -341271,9 +339940,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(18,8)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "0c8fba4ed46282652895a6fe4164caf5c496dbf62c2141af298bf65974f732fa",
+              "fingerprint": "fa55c323e001448af9c0cb5009a9ac68ece8106c7e3b19861b227dc6c8c1af05",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -341342,7 +340011,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "4b8154d044fb79b1315844b989b32b4105e8c39e35f7aeefe74bef7683f51c51",
+          "fingerprint": "c2e9c2ec390215c269c8badf1e525eef1cf5665aa2f242b60dde52db04f01afa",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -341535,9 +340204,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "9114aed90a6dbe45e51faccb64e44755d874de78adbe44472a307e586e21fd49",
+              "fingerprint": "433fa19149bc498c1fa0a8105d282ee8940cac8bd37a888d26bf5b464fd4fbdb",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -341567,9 +340236,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(18,8)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "265fb59ca5db3132883d88459353cf96f7b8c9268d768f4a7103256c1223f150",
+              "fingerprint": "c23ea873373c4746cd453fdda206405b5c4944912e1d466a0e89921341e5ea46",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -341638,7 +340307,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "dcaa8a2e7f9fcd38ce36efe7f7c04c17d35e46c0e0720fbba8ca463e44aafbbb",
+          "fingerprint": "9a257696bc08fa562c02c5b661628563d5f90ada9f8a432bbd324e82c1a25a6c",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -342092,41 +340761,6 @@
           "level": "statement",
           "name": "security_alias_revisions_no_truncate",
           "relation": "security_alias_revisions",
-          "schema": "security_master",
-          "timing": "before"
-        },
-        {
-          "comment": null,
-          "definition": "CREATE TRIGGER security_cashflow_source_history_append_only BEFORE DELETE OR UPDATE ON security_master.security_cashflow_source_history FOR EACH ROW EXECUTE FUNCTION security_master.reject_cashflow_source_history_mutation()",
-          "definition_hash": "343417358a7d093e5abbc0cf4962b269c85a05bc3bb7457a1da0de367a5feda9",
-          "enabled": "origin",
-          "events": [
-            "delete",
-            "update"
-          ],
-          "fingerprint": "a54292f0c2b2fe1bb79c17f155a4e3856aeff980efe0f63b02a8e5c6106aebfc",
-          "function_schema": "security_master",
-          "function_signature": "reject_cashflow_source_history_mutation()",
-          "level": "row",
-          "name": "security_cashflow_source_history_append_only",
-          "relation": "security_cashflow_source_history",
-          "schema": "security_master",
-          "timing": "before"
-        },
-        {
-          "comment": null,
-          "definition": "CREATE TRIGGER security_cashflow_source_history_no_truncate BEFORE TRUNCATE ON security_master.security_cashflow_source_history FOR EACH STATEMENT EXECUTE FUNCTION security_master.reject_cashflow_source_history_mutation()",
-          "definition_hash": "d2a9543867af56cc0cb083691c261da4e12d0b8c3a2065439f6b860e06e62eba",
-          "enabled": "origin",
-          "events": [
-            "truncate"
-          ],
-          "fingerprint": "5cb8c13c08fe2de0eda02a03e063d554f694d5379bc0ee7d9a12fdee2a1d6fb8",
-          "function_schema": "security_master",
-          "function_signature": "reject_cashflow_source_history_mutation()",
-          "level": "statement",
-          "name": "security_cashflow_source_history_no_truncate",
-          "relation": "security_cashflow_source_history",
           "schema": "security_master",
           "timing": "before"
         },

@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Meridian.FSharp.Ledger;
 
 namespace Meridian.FinancialOperations.Reconciliation;
@@ -11,6 +12,22 @@ public sealed record StatementToleranceProfile(
 {
     public const string DefaultProfileId = "statement-default";
     public const int DefaultProfileVersion = 1;
+
+    /// <summary>Business days either side of a trade date within which an unmatched pair is still offered for review.</summary>
+    public const int DefaultCandidateDateWindowDays = 2;
+
+    /// <summary>
+    /// Business days either side of a trade date within which an unmatched transaction pair is still
+    /// offered to an operator as a candidate. Widening it is a loosening.
+    /// </summary>
+    public int CandidateDateWindowDays { get; init; } = DefaultCandidateDateWindowDays;
+
+    /// <summary>
+    /// The most a run may accept inside tolerance in total, in base currency, summed over the absolute
+    /// amount differences of its within-tolerance matches. Null sets no limit. A run whose total exceeds it
+    /// raises one review break that cites every absorbed match.
+    /// </summary>
+    public decimal? AbsorbedVarianceCap { get; init; }
 
     public static StatementToleranceProfile Default { get; } = new(
         DefaultProfileId,
@@ -42,7 +59,16 @@ public sealed record PositionToleranceRule(
     decimal MarketValueTolerance,
     decimal PriceTolerance)
 {
-    internal PositionTolerance Limits => new(QuantityTolerance, MarketValueTolerance, PriceTolerance);
+    /// <summary>
+    /// Basis points of the expected market value. The larger of this and <see cref="MarketValueTolerance"/>
+    /// applies. A stated price may then differ by the same basis points. Null or zero adds nothing.
+    /// Omitted from JSON when null so fingerprints of runs retained before it existed still verify.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? BasisPointMarketValueTolerance { get; init; }
+
+    internal PositionTolerance Limits =>
+        new(QuantityTolerance, MarketValueTolerance, PriceTolerance, BasisPointMarketValueTolerance);
 
     public bool Allows(decimal expectedQuantity, decimal actualQuantity, decimal expectedMarketValue, decimal actualMarketValue, decimal expectedPrice, decimal actualPrice) =>
         Limits.Allows(expectedQuantity, actualQuantity, expectedMarketValue, actualMarketValue, expectedPrice, actualPrice);
@@ -66,6 +92,13 @@ public sealed record TransactionToleranceRule(
 public interface IStatementToleranceProfileProvider
 {
     ValueTask<StatementToleranceProfile> GetProfileAsync(string profileId, CancellationToken ct = default);
+
+    /// <summary>
+    /// The version that applies to a statement period ending on <paramref name="periodEnd"/>. A provider
+    /// without effective dates returns its current version.
+    /// </summary>
+    ValueTask<StatementToleranceProfile> GetProfileAsync(string profileId, DateOnly periodEnd, CancellationToken ct = default)
+        => GetProfileAsync(profileId, ct);
 }
 
 /// <summary>
