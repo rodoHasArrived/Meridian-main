@@ -16,6 +16,7 @@ using Meridian.Contracts.Workstation;
 using Meridian.Ledger;
 using Meridian.Reporting;
 using Meridian.Storage.Export;
+using Meridian.Storage.FundAccounts;
 using Meridian.Storage.Ledger;
 using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Models;
@@ -184,9 +185,10 @@ public sealed partial class FundOperationsWorkspaceReadService
             var latestSnapshot = await fundAccountService
                 .GetLatestBalanceSnapshotAsync(account.AccountId, ct)
                 .ConfigureAwait(false);
-            var bankLines = await fundAccountService
-                .GetBankStatementLinesAsync(account.AccountId, ct: ct)
+            var evidence = await fundAccountService
+                .GetBankStatementEvidenceAsync(account.AccountId, new BankStatementEvidenceScope.Latest(), ct)
                 .ConfigureAwait(false);
+            var bankLines = evidence.Lines;
             var latestLine = BankStatementClosingBalanceAuthority.SelectLatestLine(bankLines, account.BaseCurrency);
 
             snapshots.Add(new BankAccountSnapshot(
@@ -198,7 +200,7 @@ public sealed partial class FundOperationsWorkspaceReadService
                 CurrentBalance: latestSnapshot?.CashBalance ?? BankStatementClosingBalanceAuthority.SelectClosingBalance(bankLines, account.BaseCurrency),
                 PendingSettlement: latestSnapshot?.PendingSettlement ?? 0m,
                 LastStatementDate: BankStatementClosingBalanceAuthority.LatestStatementDate(bankLines),
-                StatementLineCount: bankLines.Count,
+                StatementLineCount: evidence.RetainedLineCount ?? bankLines.Count,
                 LatestTransactionType: latestLine?.TransactionType,
                 LatestTransactionAmount: latestLine?.Amount));
         }

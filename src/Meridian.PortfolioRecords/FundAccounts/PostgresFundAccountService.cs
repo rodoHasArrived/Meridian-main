@@ -243,6 +243,10 @@ public sealed class PostgresFundAccountService : IFundAccountService, IAccountMa
         Guid accountId, DateOnly statementDate, CancellationToken ct = default)
         => _store.GetBankStatementLinesForStatementDateAsync(accountId, statementDate, ct);
 
+    public Task<BankStatementEvidence> GetBankStatementEvidenceAsync(
+        Guid accountId, BankStatementEvidenceScope scope, CancellationToken ct = default)
+        => _store.GetBankStatementEvidenceAsync(accountId, scope, ct);
+
     // ── Reconciliation ─────────────────────────────────────────────────────────
 
     public async Task<AccountReconciliationRunDto> ReconcileAccountAsync(

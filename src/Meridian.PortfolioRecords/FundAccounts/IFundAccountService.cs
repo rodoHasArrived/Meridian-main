@@ -1,4 +1,5 @@
 using Meridian.Contracts.FundStructure;
+using Meridian.Storage.FundAccounts;
 
 namespace Meridian.PortfolioRecords.FundAccounts;
 
@@ -78,6 +79,17 @@ public interface IFundAccountService
         Guid accountId, DateOnly statementDate, CancellationToken ct = default)
         => BankStatementClosingBalanceAuthority.ForStatementDate(
             await GetBankStatementLinesAsync(accountId, ct: ct).ConfigureAwait(false), statementDate).ToArray();
+
+    /// <summary>
+    /// The bank lines that can decide one question about the account, for
+    /// <see cref="BankStatementClosingBalanceAuthority"/> to choose from. The default returns the whole history.
+    /// </summary>
+    async Task<BankStatementEvidence> GetBankStatementEvidenceAsync(
+        Guid accountId, BankStatementEvidenceScope scope, CancellationToken ct = default)
+    {
+        var lines = await GetBankStatementLinesAsync(accountId, ct: ct).ConfigureAwait(false);
+        return new(lines, lines.Count);
+    }
 
     // ── Reconciliation ────────────────────────────────────────────────────────────
 
