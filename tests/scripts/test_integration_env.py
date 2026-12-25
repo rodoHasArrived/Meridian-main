@@ -201,17 +201,17 @@ class ContainerLifecycleTests(unittest.TestCase):
         self.assertIn(f"{env.ROLE_LABEL}={env.ROLE_VALUE}", run)
         self.assertIn(f"{env.CHECKOUT_LABEL}={env.checkout_id(ROOT)}", run)
         self.assertIn(f"127.0.0.1:{env.DEFAULT_CONTAINER_PORT}:5432", run)
-        self.assertEqual(docker.databases, {"meridian", "meridian_tax_lot", "meridian_storage", "meridian_companion"})
+        self.assertEqual(docker.databases, {"meridian", "meridian_tax_lot", "meridian_companion"})
 
     def test_up_twice_is_idempotent(self):
-        docker = FakeDocker(container=owned(), databases=("meridian", "meridian_tax_lot", "meridian_storage", "meridian_companion"))
+        docker = FakeDocker(container=owned(), databases=("meridian", "meridian_tax_lot", "meridian_companion"))
         code, out, _ = invoke(arguments("up"), docker, reachable=True)
         self.assertEqual(code, 0)
         self.assertIn("Reusing", out)
         self.assertEqual(docker.mutating(), [])
 
     def test_interrupted_up_resumes_by_starting_the_stopped_container_and_creating_only_missing_databases(self):
-        docker = FakeDocker(container=owned(running=False), databases=("meridian", "meridian_tax_lot", "meridian_storage"))
+        docker = FakeDocker(container=owned(running=False), databases=("meridian", "meridian_tax_lot"))
         code, _, _ = invoke(arguments("up"), docker)
         self.assertEqual(code, 0)
         self.assertEqual(docker.mutating(), [
@@ -275,7 +275,7 @@ class RunTests(unittest.TestCase):
                 raise KeyboardInterrupt
             self.launched.append((name, command, environment))
             return launch_code(name) if callable(launch_code) else launch_code
-        docker = FakeDocker(databases=("meridian", "meridian_tax_lot", "meridian_storage", "meridian_companion"))
+        docker = FakeDocker(databases=("meridian", "meridian_tax_lot", "meridian_companion"))
         args = arguments("run", external=True, results_dir=self.results, **overrides)
         original = env.action_run
         with mock.patch.dict(env.ACTIONS, {"run": lambda *a: original(*a, launch=launch)}):

@@ -166,6 +166,9 @@ public static class UiApiRoutes
     public const string ProviderRoutingInstitutions = "/api/provider-routing/institutions";
     public const string ProviderRoutingConnectionEntitlements = "/api/provider-routing/connection-entitlements";
     public const string ProviderRoutingConnectionInstitution = "/api/provider-routing/connections/{connectionId}/institution";
+    public const string ProviderRoutingConnectionAccounts = "/api/provider-routing/connections/{connectionId}/accounts";
+    public const string ProviderRoutingConnectionAccountDiscovery = "/api/provider-routing/connections/{connectionId}/accounts/discover";
+    public const string ProviderRoutingAccountLookup = "/api/provider-routing/account-lookup";
     public const string ProviderRoutingManifestConnectionLink = "/api/provider-routing/manifest-connections/{connectionId}/link";
     public const string ProviderRoutingBindings = "/api/provider-routing/bindings";
     public const string PortfolioBrokerReportedAccounts = "/api/portfolio/broker-reported-accounts";
@@ -883,6 +886,10 @@ public static class UiApiRoutes
     public const string PortfolioSymbolExposure = "/api/portfolio/symbols/{symbol}/exposure";
     public const string PortfolioLossStudy = "/api/portfolio/loss-study";
     public const string PortfolioScenario = "/api/portfolio/scenario";
+    public const string PortfolioScenarioChoices = "/api/portfolio/scenario/choices";
+    public const string PortfolioScenarioRecords = "/api/portfolio/scenario/records";
+    public const string PortfolioScenarioRecordById = "/api/portfolio/scenario/records/{recordId}";
+    public const string PortfolioScenarioRecordSince = "/api/portfolio/scenario/records/{recordId}/since";
     public const string PortfolioPeriodReplay = "/api/portfolio/period-replay";
     public const string PortfolioWatchConditions = "/api/portfolio/watch-conditions";
     public const string PortfolioWatchConditionById = "/api/portfolio/watch-conditions/{conditionId}";

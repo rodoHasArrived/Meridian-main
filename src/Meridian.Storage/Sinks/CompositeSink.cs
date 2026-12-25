@@ -99,6 +99,11 @@ public sealed class CompositeSink : IRecoverableStorageSink, IRecoveredEventSink
     private readonly ChildDelivery[]? _deliveries;
     private readonly SemaphoreSlim _flushGate = new(1, 1);
 
+    // Children whose last flush failed. A buffering sink accepts appends while it cannot store
+    // them, so an accepted append proves nothing about such a child: only a flush that succeeds
+    // may clear its failures or close its circuit.
+    private readonly bool[] _flushFailed;
+
     // Appends that some child took but whose missed copies could not be recorded. Zero in normal
     // operation, which keeps the _appendProgress lookup off the hot path.
     private int _interruptedAppends;
@@ -181,6 +186,7 @@ public sealed class CompositeSink : IRecoverableStorageSink, IRecoveredEventSink
         _sinkTypeNames = new string[_sinks.Count];
         _sinkLabels = new string[_sinks.Count];
         _breakers = new CircuitBreaker[_sinks.Count];
+        _flushFailed = new bool[_sinks.Count];
         for (var i = 0; i < _sinks.Count; i++)
         {
             _sinkTypeNames[i] = _sinks[i].GetType().Name;
@@ -430,7 +436,7 @@ public sealed class CompositeSink : IRecoverableStorageSink, IRecoveredEventSink
             await _sinks[i].AppendAsync(evt, ct).ConfigureAwait(false);
 
             // Success: reset consecutive failures (full reset on degraded, or close the circuit on half-open).
-            if (breaker.ConsecutiveFailures > 0)
+            if (breaker.ConsecutiveFailures > 0 && !Volatile.Read(ref _flushFailed[i]))
             {
                 if (isHalfOpen)
                 {
@@ -481,6 +487,11 @@ public sealed class CompositeSink : IRecoverableStorageSink, IRecoveredEventSink
     /// Flushes every child sink whose circuit is not open. Throws when any attempted flush fails,
     /// and also when no sink was flushed at all because every circuit is open: a flush that
     /// persisted nothing must not let callers treat buffered events as durable.
+    /// <para>
+    /// With a backlog directory, a failed flush counts towards the child's circuit breaker like a
+    /// failed append while another child stores the events, so a child that accepts appends but can
+    /// never store them does not stop the healthy ones for good. Without one its events could only be lost, so every flush keeps failing.
+    /// </para>
     /// <para>
     /// With a backlog directory, success also means that everything a skipped child has not stored
     /// is durably recorded, and part of the flush redelivers recorded events to children that can
@@ -582,7 +593,7 @@ public sealed class CompositeSink : IRecoverableStorageSink, IRecoveredEventSink
         var taken = _deliveries[i].TakeUnflushed();
         try
         {
-            await _sinks[i].FlushAsync(ct).ConfigureAwait(false);
+            await FlushSinkAsync(i, ct).ConfigureAwait(false);
         }
         catch
         {
@@ -591,9 +602,66 @@ public sealed class CompositeSink : IRecoverableStorageSink, IRecoveredEventSink
         }
     }
 
+    private void RecordFlushFailure(int i, Exception ex)
+    {
+        var breaker = _breakers[i];
+        var tripsBefore = breaker.TripCount;
+        Volatile.Write(ref _flushFailed[i], true);
+        breaker.RecordFailure();
+        if (breaker.TripCount > tripsBefore)
+        {
+            _logger.LogError(ex,
+                "Sink {SinkIndex}/{SinkCount} ({SinkType}) circuit breaker OPENED after {ConsecutiveFailures} consecutive failures, the last one a flush. " +
+                "Writes will be skipped until {CircuitResetTime}",
+                i + 1, _sinks.Count, _sinkTypeNames[i], breaker.ConsecutiveFailures, breaker.OpenUntil);
+        }
+    }
+
+    // Redelivery follows a flush that succeeded, so a failure here is this child's own.
+    private async Task FlushRedeliveredAsync(int i, CancellationToken ct)
+    {
+        try
+        {
+            await FlushSinkAsync(i, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            RecordFlushFailure(i, ex);
+            throw;
+        }
+    }
+
+    // Every flush of a child with a backlog goes through here, so a success ends its run of failed
+    // flushes. The caller records a failure: only it knows whether another child still stores events.
+    private async Task FlushSinkAsync(int i, CancellationToken ct)
+    {
+        var breaker = _breakers[i];
+        try
+        {
+            await _sinks[i].FlushAsync(ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            StorageSinkMetrics.WriteFailures.WithLabels(_sinkLabels[i]).Inc();
+            throw;
+        }
+
+        if (Volatile.Read(ref _flushFailed[i]))
+        {
+            Volatile.Write(ref _flushFailed[i], false);
+            breaker.RecordSuccess();
+        }
+    }
+
     // Records what a skipped child accepted but never flushed.
     private async Task RecordUnflushedAsync(int i, CancellationToken ct)
     {
+        if (_sinks[i] is IReclaimableStorageSink reclaimable)
+        {
+            await ReclaimUnflushedAsync(reclaimable, _deliveries![i], ct).ConfigureAwait(false);
+            return;
+        }
+
         var taken = _deliveries![i].TakeUnflushed();
         var recorded = 0;
         try
@@ -606,6 +674,51 @@ public sealed class CompositeSink : IRecoverableStorageSink, IRecoveredEventSink
             _deliveries[i].Restore(taken.GetRange(recorded, taken.Count - recorded));
             throw;
         }
+    }
+
+    // The child gives up each event as the backlog records it, so exactly one of them owns it and a
+    // shutdown cannot store it a second time. Events it no longer buffers are stored.
+    private static async Task ReclaimUnflushedAsync(
+        IReclaimableStorageSink child, ChildDelivery delivery, CancellationToken ct)
+    {
+        var taken = delivery.TakeUnflushed();
+        var recorded = new HashSet<MarketEvent>(ReferenceEqualityComparer.Instance);
+        try
+        {
+            await child.ReclaimUnflushedAsync(async (evt, token) =>
+            {
+                await delivery.Backlog.ReclaimAsync(evt, token).ConfigureAwait(false);
+                recorded.Add(evt);
+            }, ct).ConfigureAwait(false);
+            await delivery.Backlog.SettleReclaimedAsync(ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            delivery.Restore(taken.FindAll(evt => !recorded.Contains(evt)));
+            throw;
+        }
+    }
+
+    private async Task<Exception?> TryRecordUnflushedAsync(int i, CancellationToken ct)
+    {
+        try
+        {
+            await RecordUnflushedAsync(i, ct).ConfigureAwait(false);
+            return null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return ex;
+        }
+    }
+
+    // Recorded events the child took but could not store must not also be written at shutdown. Not
+    // cancellable: a cancelled pass is often the last one before shutdown. A failure leaves them with
+    // the child, and the next flush tries again.
+    private async Task ReclaimOfferedAsync(int i)
+    {
+        if (_sinks[i] is IReclaimableStorageSink && _deliveries![i].Backlog.ChildHoldsOfferedEvents)
+            await TryRecordUnflushedAsync(i, CancellationToken.None).ConfigureAwait(false);
     }
 
     // Best effort: everything here is already durable in a backlog, so nothing that goes wrong
@@ -633,15 +746,18 @@ public sealed class CompositeSink : IRecoverableStorageSink, IRecoveredEventSink
                         var outcome = await AppendToSinkAsync(index, evt, token).ConfigureAwait(false);
                         return new RedeliveryOutcome(outcome.Accepted, _breakers[index].Status != CircuitStatus.Open);
                     },
-                    token => _sinks[index].FlushAsync(token),
+                    token => FlushRedeliveredAsync(index, token),
                     _timeProvider,
                     RedeliveryBudget,
                     ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
+                await ReclaimOfferedAsync(i).ConfigureAwait(false);
                 return;
             }
+
+            await ReclaimOfferedAsync(i).ConfigureAwait(false);
 
             // Waiting as long as the pass took leaves live events at least half of the time.
             delivery.NextRedelivery = _timeProvider.GetUtcNow() + (result == RedeliveryResult.Refused
@@ -657,6 +773,7 @@ public sealed class CompositeSink : IRecoverableStorageSink, IRecoveredEventSink
     private async Task FlushChildrenAsync(CancellationToken ct)
     {
         List<Exception>? exceptions = null;
+        List<(int Sink, Exception Failure)>? flushFailures = null;
         var flushed = 0;
 
         for (var i = 0; i < _sinks.Count; i++)
@@ -669,17 +786,8 @@ public sealed class CompositeSink : IRecoverableStorageSink, IRecoveredEventSink
                 if (_failurePolicy == FailurePolicy.FailOnAnyFailure)
                     (exceptions ??= new List<Exception>()).Add(
                         new InvalidOperationException($"Sink {_sinkTypeNames[i]} cannot flush while its circuit breaker is open."));
-                if (_deliveries is not null)
-                {
-                    try
-                    {
-                        await RecordUnflushedAsync(i, ct).ConfigureAwait(false);
-                    }
-                    catch (Exception ex) when (ex is not OperationCanceledException)
-                    {
-                        (exceptions ??= new List<Exception>()).Add(ex);
-                    }
-                }
+                if (_deliveries is not null && await TryRecordUnflushedAsync(i, ct).ConfigureAwait(false) is { } failure)
+                    (exceptions ??= new List<Exception>()).Add(failure);
                 continue;
             }
 
@@ -693,8 +801,25 @@ public sealed class CompositeSink : IRecoverableStorageSink, IRecoveredEventSink
                 _logger.LogWarning(ex,
                     "Sink {SinkIndex}/{SinkCount} ({SinkType}) failed to flush",
                     i + 1, _sinks.Count, _sinkTypeNames[i]);
-                (exceptions ??= new List<Exception>()).Add(ex);
+                (flushFailures ??= []).Add((i, ex));
             }
+        }
+
+        foreach (var (sink, flushFailure) in flushFailures ?? [])
+        {
+            // Isolate a child only while another one stores the events. When a shared fault fails
+            // them all, open circuits would stop every write for the whole break; the caller's next
+            // retry finds the sinks as soon as they recover.
+            if (_deliveries is not null && flushed > 0)
+                RecordFlushFailure(sink, flushFailure);
+
+            // Once this failure has opened the circuit, the child is skipped like any other
+            // open one: with a backlog its events are recorded and the flush can succeed.
+            var failure = _deliveries is not null && _breakers[sink].Status == CircuitStatus.Open
+                ? await TryRecordUnflushedAsync(sink, ct).ConfigureAwait(false)
+                : flushFailure;
+            if (failure is not null)
+                (exceptions ??= new List<Exception>()).Add(failure);
         }
 
         foreach (var delivery in _deliveries ?? [])

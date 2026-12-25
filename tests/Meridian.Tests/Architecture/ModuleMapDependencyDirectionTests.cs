@@ -40,6 +40,23 @@ public sealed class ModuleMapDependencyDirectionTests
     public void ExecutionAndBacktesting_DoNotReachApplication(string project)
         => AssertUnreachable(project, ["Meridian.Application"]);
 
+    // Meridian.Contracts.Workflows exists so that changing a workflow contract leaves these projects
+    // compiled. One reference, direct or through another project, takes that away for the project
+    // and everything above it.
+    [Theory]
+    [InlineData("Meridian.Contracts")]
+    [InlineData("Meridian.ProviderSdk")]
+    [InlineData("Meridian.Domain")]
+    [InlineData("Meridian.Core")]
+    [InlineData("Meridian.Storage")]
+    [InlineData("Meridian.Infrastructure")]
+    [InlineData("Meridian.Ledger")]
+    [InlineData("Meridian.FSharp")]
+    [InlineData("Meridian.FSharp.Ledger")]
+    [InlineData("Meridian.Execution.Sdk")]
+    public void LowerLayerProject_DoesNotReachWorkflowContracts(string project)
+        => AssertUnreachable(project, ["Meridian.Contracts.Workflows"]);
+
     [Fact]
     public void Traversal_FollowsTransitiveReferences()
     {

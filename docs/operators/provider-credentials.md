@@ -307,6 +307,10 @@ Both clients call the shared `/api/provider-routing/templates` routes, which req
 3. Open the scoped credential vault and enter credentials. Enter the provider account identity when
    the template requires one; it belongs to this connection only. The draft stays out of the
    connection inventory until it is saved.
+   For Alpaca in the browser, you can open **Find the account number from its credentials** instead
+   of typing the number. Meridian uses the credentials for one read-only request, fills in the
+   account, and carries them into the vault step so you enter them once. The lookup saves nothing.
+   For live credentials, confirm that they are live first.
 4. Run **Test**. Alpaca verifies the account; Tiingo, Polygon, and OpenFIGI request a sample with the
    draft's credentials. Credential-free providers and adapters without scoped verification report
    what their setup check covers. Saving requires a passing test of the current credentials.
@@ -463,7 +467,7 @@ and in the `runtime` field of both reports.
 | --- | --- |
 | Market data | The connection whose credentials the running adapter was built with. |
 | Account sync | The connection selected for the provider in this host uses the shared adapter, in the environment that adapter reads. Any other Alpaca connection uses its own saved credentials. For other brokers, sync refuses every connection but the selected one. |
-| Orders | The gateway configured for execution, or Meridian's paper simulator. An Alpaca or Robinhood gateway starts with the selected connection's keys, but order routing does not check the selection again, or whether the connection is enabled. |
+| Orders | The gateway configured for execution, or Meridian's paper simulator. An Alpaca or Robinhood gateway starts with the selected connection's keys, but order routing does not check the selection again. It does check whether the connection is enabled: see [Turning a connection off](#turning-a-connection-off). |
 | Accounting import | QuickBooks, Xero and NetSuite. Import uses provider-wide credentials only, so it refuses every connection once the provider has an owned one. QuickBooks journal posting is separate and uses the connection named in the book policy. |
 | Statement download | Interactive Brokers Flex. Download follows the same rule as accounting import. Importing a statement file needs no credentials and still works. |
 | Bank linking and sync | Plaid. The host's [`Plaid:FinancialSync:Bindings`](#governed-plaid-synchronization) must name the connection. The selection is not consulted. An authorized connection shows **Not confirmed**, because its credentials and mapped accounts are checked on each link or sync. |
@@ -475,6 +479,70 @@ and in the `runtime` field of both reports.
 | Not in use | Something else is used, or the path refuses this connection. The reason says which. |
 | Not confirmed | Nothing rules the connection out, but nothing proves the adapter acts for it. A brokerage adapter stays here until it connects and says which account it reached. |
 | Not run by this host | This host has no such path. |
+
+#### Turning a connection off
+
+Disabling or retiring a brokerage connection stops new orders at once, without a restart, for its own
+account and every other account it lists. Meridian finds the connection by provider, external account and environment, using the
+account the running order gateway is connected to.
+
+- **Refused:** every new order, including one that would close a position, and any change to a working
+  order's price, trail or size upwards. The order preview shows the reason.
+- **Still allowed:** cancelling an order, cancel-all, the kill switch, recovery, and reducing the
+  quantity of a working order. The request may repeat the price the order already has; it is then
+  risk-checked like any request with a price. Orders already at the broker stay there until you
+  cancel them.
+- If another enabled connection names the same account and environment, orders continue, with three
+  exceptions:
+  - **Read-only connections.** A connection's mode is `ReadOnly` unless you set it. If a connection in
+    `Paper` or `Live` mode names the account, or did before it was retired, only connections in those
+    modes count. An enabled `ReadOnly` or `Research` connection then does not keep orders going. If no
+    connection for the account is, or was when it was retired, in `Paper` or `Live` mode, the mode is
+    ignored and any enabled connection allows orders. Changing a connection to `ReadOnly` therefore
+    does not stop orders by itself; disable it instead.
+  - **An account that has its own connection.** If the connection whose external account is this account
+    is disabled, another login that only lists the account does not keep its orders going. If its own
+    connection was retired, an enabled login that lists it can take over. A `ReadOnly` login cannot take
+    over from a `Paper` or `Live` connection, so save the login with `connectionMode` `Paper` or `Live`
+    **before** you retire the account's own connection. Retiring cannot be undone.
+  - **Connection type.** An enabled connection that is not of type `Brokerage` counts only when no
+    current `Brokerage` connection names the account.
+- **Connections of every tenant on the host count**, because the host has one order gateway. A connection
+  another organization saved for the same account can stop your orders, or keep them going after you
+  disable yours. You cannot see or change it, so the refusal says it may belong to someone else. Ask
+  whoever runs the host to check the saved connections.
+- The connection's type does not matter for stopping orders. `live` and `production` mean the same
+  environment, as do `paper` and `sandbox`; any other label is treated as a possible match.
+- If the gateway does not say which account it reached, Meridian checks every account it could have
+  reached. An Interactive Brokers login with several accounts never says which. Orders stop for **all**
+  of them when no connection is enabled, or when one account still has an enabled connection but the
+  rules above refuse its orders. Examples are an account whose own connection is disabled while a login
+  lists it, and an account whose `Live` connection is disabled while a `ReadOnly` one stays enabled. An
+  account whose connections are all off does not stop the others. To clear it, enable the disabled
+  connection, or replace it as described above.
+- A connection with no external account cannot be matched, so disabling it does not stop orders. A
+  gateway that no connection names keeps running on provider-wide credentials.
+- If the connection settings cannot be read, or their file is missing, new live orders are refused until they can. An order
+  session the broker has verified as paper continues: an Alpaca paper account, or an Interactive Brokers
+  session in which every account the broker reports is a `DU` paper account. The paper setting alone is
+  not enough, and every other gateway is treated as live.
+- Updating a connection without sending `connectionMode` keeps its saved mode.
+
+Meridian's paper simulator uses no broker connection and is not affected. In production and packaged
+builds, a connection that is selected for this host cannot be disabled while its adapter is running;
+the change is refused with a maintenance conflict. Use the kill switch to stop trading there.
+
+**Upgrade note (2026-12-24):** before this version, disabling a connection did not stop orders. After
+the upgrade these setups refuse new orders, closing orders included. Check for them first:
+
+| Setup | What to do |
+| --- | --- |
+| The account's only connection is disabled or retired, even if you turned it off only to stop syncing. | Enable it. If it was retired, add a new connection in the same mode. Where one login lists several accounts, turn off the single account to stop only its sync. |
+| A `Paper` or `Live` connection for the account is disabled or retired, and the one still enabled is `ReadOnly` (the default) or `Research`. | Save the enabled connection with `connectionMode` `Paper` or `Live`, or enable the other one. |
+| A disabled `Brokerage` connection shares the account with an enabled connection of another type. | Enable the brokerage connection, or retire it and check the mode of the one that is left. |
+| The account's own connection is disabled, and another enabled login lists the account. | Enable the account's own connection. To let the other login take over instead, first save that login with `connectionMode` `Paper` or `Live`, then retire the account's own connection. Retiring cannot be undone. |
+| An Interactive Brokers login reaches several accounts, and one that still has an enabled connection is in one of the setups above. | Correct that account. Until then, new orders are refused for every account of the login. |
+| A live host has no settings file, or cannot read it. | Restore the file. Orders resume without a restart. |
 
 #### Syncing several logins at one broker
 
@@ -501,8 +569,29 @@ linked to yet. Each listed account names its connection; give that connection wh
 #### Several accounts behind one login
 
 An Interactive Brokers login can manage several accounts. Save one connection and list them, instead of
-one connection per account. Send the list with the connection to
-`POST /api/provider-routing/connections`:
+one connection per account.
+
+In the browser, open **Settings**, choose the provider and the owned connection, and open
+**Accounts behind this login**:
+
+1. Choose **Find accounts**. Meridian asks the provider, with that connection's own login, which
+   accounts it reaches. It saves no account.
+2. Turn **Sync** on for each account you want, then choose **Save accounts**.
+3. Link each fund account to the connection and its account number.
+
+If the accounts cannot be read, the panel says why and offers no new account:
+
+- Interactive Brokers and Robinhood have one sign-in per host. Bind the connection as the host runtime
+  credential and restart the host first.
+- Alpaca reads with the connection's own saved credentials, so save them first.
+- A login that does not reach the connection's own account is treated as another login. Its accounts
+  are not shown.
+
+A save is refused if someone else changed the list after you opened it. Find the accounts again and
+choose again. Finding and saving need credential, provider and configuration administration.
+
+The desktop app has no account list screen yet. To save the list without the browser, send it with the
+connection to `POST /api/provider-routing/connections`:
 
 ```json
 {
@@ -519,17 +608,20 @@ one connection per account. Send the list with the connection to
 }
 ```
 
+- The example leaves out `connectionMode`, so a new connection is saved as `ReadOnly`. Send `Paper` or
+  `Live` if this login is to replace a `Paper` or `Live` connection for one of its accounts. Otherwise new
+  orders are refused once that connection is turned off.
 - Include the connection's own `externalAccountId`. It identifies the login and cannot change later.
 - Link each fund account to `ib-main` and to its own account number. Each one syncs, and succeeds or
   fails, separately.
-- `"enabled": false` stops account sync for that account only. It does **not** stop orders: order routing
-  does not read this list.
+- `"enabled": false` stops account sync for that account only. It does **not** stop orders. Turning off
+  the whole connection does: it stops new orders for every account on this list.
+- If a listed account also has a connection of its own, that connection decides its orders. See
+  [Turning a connection off](#turning-a-connection-off).
 - An update that leaves `accounts` out keeps the saved list. To go back to one account, send a list that
   holds only that account.
 - An account that is not on the list is refused, even when the login reaches it.
 - Existing connections have no list and work as before, with one account.
-
-The browser and desktop screens do not edit the list yet.
 
 #### What a connection's health means
 
