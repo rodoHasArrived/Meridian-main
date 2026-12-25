@@ -1,8 +1,18 @@
 using Meridian.Mcp;
-using Meridian.Mcp.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+
+McpProfile profile;
+try
+{
+    profile = McpProfiles.Resolve(args, Environment.GetEnvironmentVariable(McpProfiles.EnvironmentVariable));
+}
+catch (ArgumentException exception)
+{
+    Console.Error.WriteLine(exception.Message);
+    return 2;
+}
 
 var builder = Host.CreateApplicationBuilder(args);
 
@@ -10,18 +20,14 @@ var builder = Host.CreateApplicationBuilder(args);
 builder.Logging.SetMinimumLevel(LogLevel.Warning);
 builder.Logging.AddConsole(o => o.LogToStandardErrorThreshold = LogLevel.Trace);
 
-builder.Services.AddSingleton<RepoPathService>();
-// Shared across tool invocations so apply_repo_edit can see the plans preview_repo_edit recorded.
-builder.Services.AddSingleton<RepoEditPlanRegistry>();
-builder.Services.AddSingleton<RepoNavigationCatalog>();
-builder.Services.AddSingleton(_ => LedgerApiClient.CreateHttpClient());
-// Credential settings are evaluated only when a ledger read is invoked; other MCP tools do not
-// require an operator session. Session/tenant authority remains with the API's existing login flow.
-builder.Services.AddSingleton(sp => new LedgerApiClient(sp.GetRequiredService<HttpClient>()));
+builder.Services.AddMeridianMcpServices(profile);
 
 builder.Services
     .AddMcpServer()
     .WithStdioServerTransport()
-    .WithMeridianSurface();
+    .WithMeridianSurface(profile);
 
+// The active profile is stated on stderr so a mistyped option name is visible in the client's log.
+Console.Error.WriteLine($"Meridian MCP server profile: {profile}");
 await builder.Build().RunAsync();
+return 0;

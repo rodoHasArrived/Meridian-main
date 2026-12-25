@@ -173,6 +173,8 @@ export interface ReconciliationBreakQueueItem {
   tenantId?: string | null;
   companyId?: string | null;
   fundAccountId?: string | null;
+  /** The account number at the broker or bank. Mask it wherever it is shown or exported. */
+  externalAccountId?: string | null;
   explainabilitySummary?: string | null;
   routingTarget?: string | null;
   routingDetail?: string | null;

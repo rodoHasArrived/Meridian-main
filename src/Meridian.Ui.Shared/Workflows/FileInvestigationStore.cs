@@ -35,19 +35,26 @@ public interface IInvestigationStore
 
     Task<InvestigationDto> RemovePageAsync(string operatorKey, string investigationId, long expectedRevision, string route, CancellationToken ct = default);
 
+    /// <summary>Adds a figure once per source address; refuses with <c>already_present</c> or <c>figure_limit_reached</c>.</summary>
+    Task<InvestigationDto> AddFigureAsync(string operatorKey, string investigationId, long expectedRevision, InvestigationFigureDto figure, CancellationToken ct = default);
+
+    Task<InvestigationDto> RemoveFigureAsync(string operatorKey, string investigationId, long expectedRevision, string figureId, CancellationToken ct = default);
+
     Task DeleteAsync(string operatorKey, string investigationId, long expectedRevision, CancellationToken ct = default);
 }
 
 /// <summary>
 /// JSON-backed investigation store under Meridian's data root, keyed by tenant, company and user so one
 /// operator's investigations never reach another. An investigation is personal working state: it holds
-/// routes, labels, notes and the version each recognised record had when its page was added. It never
-/// holds a record's content, account scope, permissions or authority.
+/// routes, labels, notes, the version each recognised record had when its page was added, and the amount
+/// and source address of each figure the operator chose to keep. It never holds any other record
+/// content, permissions or authority.
 /// </summary>
 public sealed class FileInvestigationStore : JsonFileSnapshotStore<InvestigationSnapshot>, IInvestigationStore
 {
     public const int MaxInvestigationsPerOperator = 12;
     public const int MaxPagesPerInvestigation = 25;
+    public const int MaxFiguresPerInvestigation = 10;
     public const int MaxQuestionLength = 200;
     public const int MaxNotesLength = 4000;
     public const int MaxLabelLength = 200;
@@ -145,6 +152,41 @@ public sealed class FileInvestigationStore : JsonFileSnapshotStore<Investigation
             current => current with
             {
                 Pages = (current.Pages ?? []).Where(page => !string.Equals(page.Route, route, StringComparison.Ordinal)).ToArray()
+            },
+            ct);
+    }
+
+    public Task<InvestigationDto> AddFigureAsync(string operatorKey, string investigationId, long expectedRevision, InvestigationFigureDto figure, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(operatorKey);
+        ArgumentNullException.ThrowIfNull(figure);
+        var now = _timeProvider.GetUtcNow();
+        return Revise(operatorKey, investigationId, expectedRevision, current =>
+        {
+            var figures = current.Figures ?? [];
+            if (figures.Any(existing => string.Equals(existing.FigureId, figure.FigureId, StringComparison.Ordinal)))
+            {
+                throw new InvestigationException("already_present", "This figure is already in the investigation.", 409, current.Revision);
+            }
+
+            if (figures.Count >= MaxFiguresPerInvestigation)
+            {
+                throw new InvestigationException("figure_limit_reached",
+                    $"An investigation holds at most {MaxFiguresPerInvestigation} figures. Remove one first.", 409, current.Revision);
+            }
+
+            return current with { Figures = [.. figures, figure with { Label = Truncate(figure.Label, MaxLabelLength), AddedAt = now }] };
+        }, ct);
+    }
+
+    public Task<InvestigationDto> RemoveFigureAsync(string operatorKey, string investigationId, long expectedRevision, string figureId, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(operatorKey);
+        ArgumentException.ThrowIfNullOrWhiteSpace(figureId);
+        return Revise(operatorKey, investigationId, expectedRevision,
+            current => current with
+            {
+                Figures = (current.Figures ?? []).Where(figure => !string.Equals(figure.FigureId, figureId, StringComparison.Ordinal)).ToArray()
             },
             ct);
     }
@@ -257,7 +299,8 @@ public sealed class FileInvestigationStore : JsonFileSnapshotStore<Investigation
         stored.Revision,
         stored.CreatedAt,
         stored.UpdatedAt,
-        stored.Pages ?? []);
+        stored.Pages ?? [],
+        stored.Figures ?? []);
 
     private static string ResolveSnapshotPath(string dataRoot)
     {
@@ -277,7 +320,8 @@ public sealed record StoredInvestigation(
     long Revision,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
-    IReadOnlyList<InvestigationPageDto>? Pages);
+    IReadOnlyList<InvestigationPageDto>? Pages,
+    IReadOnlyList<InvestigationFigureDto>? Figures = null);
 
 public sealed record InvestigationSnapshot(int Version, IReadOnlyList<StoredInvestigation> Investigations);
 

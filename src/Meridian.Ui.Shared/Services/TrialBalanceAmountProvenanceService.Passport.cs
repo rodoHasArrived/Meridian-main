@@ -1,5 +1,6 @@
 using System.Globalization;
 using Meridian.Contracts.Workstation;
+using Meridian.Storage.Ledger;
 using static Meridian.Ui.Shared.Services.AmountPassportFacts;
 
 namespace Meridian.Ui.Shared.Services;
@@ -56,5 +57,35 @@ public sealed partial class TrialBalanceAmountProvenanceService
                 Component("permissions", true, "Inspection is allowed. The projection is read-only.")
             ],
             journals, EvidenceLinks(proof), [], proof.Warnings, !verified), proof);
+    }
+
+    /// <summary>
+    /// The same trial-balance row as it stands now: same account identity, fund, book and period, over every
+    /// journal posted so far. Null when the scope is not visible or the row no longer exists. A population
+    /// holding more than one accounting basis is returned under the basis "Multiple", so it never compares
+    /// equal to a single-basis figure.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The posted population could not be read as a whole.</exception>
+    internal async Task<(AmountPassportReferenceDto Reference, string Label)?> ReadCurrentBalanceAsync(
+        string subjectId, LedgerAmountScopeDto scope, CancellationToken ct = default)
+    {
+        var parts = subjectId.Split(':');
+        var authorized = await AuthorizeScopeAsync(scope, ct).ConfigureAwait(false);
+        if (authorized is null || parts.Length != 4 || parts[0] != "trial-balance")
+            return null;
+        var checkpoint = await ReadCheckpointAsync(authorized, null, ct).ConfigureAwait(false)
+            ?? throw new InvalidDataException("The posted trial-balance population could not be read.");
+        var rows = PostgresLedgerBookService.ProjectTrialBalanceCheckpoint(checkpoint.Records)
+            .Where(row => RowIdentity(row) == parts[2]).Take(2).ToArray();
+        if (rows.Length != 1)
+            return null;
+        var sequence = checkpoint.Last.GlobalSequence.ToString(CultureInfo.InvariantCulture);
+        var basis = checkpoint.HasSingleBasis ? checkpoint.Last.AccountingBasis.ToString() : "Multiple";
+        return (new AmountPassportReferenceDto(
+            new AmountPassportIdentityDto(LedgerKind, $"trial-balance:{sequence}:{parts[2]}:{checkpoint.Hash}",
+                new(scope.TenantId, scope.CompanyId, basis, scope.FundProfileId, scope.LedgerBookId, scope.PeriodId),
+                Timestamp(checkpoint.Last.Entry.Timestamp), sequence),
+            authorized.Book.BaseCurrency, CurrencyUnit, "calculated", rows[0].Balance == 0m, ExactValue: Exact(rows[0].Balance)),
+            rows[0].AccountName);
     }
 }

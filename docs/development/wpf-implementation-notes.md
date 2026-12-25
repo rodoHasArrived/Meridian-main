@@ -161,7 +161,7 @@ The shell applies the shared inbox payload as soon as the endpoint returns, befo
 
 **Data Quality symbol search recovery** — `DataQualityPage` now distinguishes an empty monitored-symbol library from a symbol-filter search miss. The `Quality by Symbol` panel shows the active filter scope, search-miss copy, and a `Clear Filter` recovery action backed by `DataQualityViewModel` in-memory filtering, so operators can recover without refreshing or leaving the page.
 
-**Data Browser filter recovery** — `DataBrowserPage` now refreshes its retained market-data window as search, data-type, venue, time-period, and date filters change. `DataBrowserViewModel` owns the time-period options, selected period, derived date range, scope copy, and `Reset Filters` command, so operators can scope the retained rows from the toolbar and recover hidden rows without leaving the page or issuing another backend request.
+**Data Browser stored files** — `DataBrowserPage` lists the market-data files stored on the host. `StoredFileCatalogClient` (`Meridian.Ui.Services`) reads them from `POST /api/workstation/data/query`, the route the browser's Data query page uses, so the same permission applies. The page never shows generated rows: a failed read empties the list and gives the reason, an uncounted file reads "Not counted", and a list cut at 10,000 files, or at a lower host row limit, says so. `DataBrowserViewModel` owns the filters, sort, paging, export and `Reset Filters` command over the loaded list. Saved filters are restored before the read starts, so a slow host does not overwrite what the operator types.
 
 **Storage preview scope strip** — `StoragePage` now annotates the live file-structure preview with a bound scope strip that shows the selected root, naming convention, and compression mode. `StorageViewModel.RefreshPreview()` normalizes relative Windows and POSIX-style preview roots, updates the sample tree, and exposes automation IDs for the preview scope, guidance, tree, estimate, and selector controls without adding another storage scan or persistence write.
 
@@ -408,9 +408,6 @@ Parameter passing follows the standard MVVM drill-in pattern: `NavigationService
 | `MessagingService` | Inter-component messaging bus |
 | `FirstRunService` | Setup wizard gating |
 | `WorkspaceService` | Workspace + session state persistence (re-export of shared base) |
-| `BackgroundTaskSchedulerService` | Scheduled background execution |
-| `OfflineTrackingPersistenceService` | Offline mode data tracking |
-| `PendingOperationsQueueService` | Offline operation queue |
 
 ### Shared services (from `Meridian.Ui.Services`)
 

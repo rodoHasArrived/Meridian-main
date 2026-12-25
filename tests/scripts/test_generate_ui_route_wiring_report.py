@@ -52,7 +52,7 @@ class SourceDiscoveryTests(unittest.TestCase):
             self.assertNotIn("Ignored", constants)
 
 
-class SourceTraversalTests(unittest.TestCase):
+class TemporarySourceTree(unittest.TestCase):
     def setUp(self) -> None:
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory(ignore_cleanup_errors=True)))
         self.source = self.root / "src"
@@ -67,6 +67,8 @@ class SourceTraversalTests(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
 
+
+class SourceTraversalTests(TemporarySourceTree):
     def test_backend_inventory_prunes_dependencies_builds_and_caches_before_descent(self) -> None:
         project = self.source / "Meridian.Ui"
         self.write_source(
@@ -114,6 +116,119 @@ class SourceTraversalTests(unittest.TestCase):
                          [path for path, _ in browser_files])
         self.assertEqual({"/api/real"}, wiring.collect_called_paths(browser_files, {}, {}))
         self.assertEqual({"/api/real"}, wiring.collect_wpf_paths({}))
+
+
+class DashboardCallSiteTests(TemporarySourceTree):
+    """A small dashboard whose modules use the idioms the real one does."""
+
+    GENERATED = {
+        "LoanActivate": "/api/loans/{loanId:guid}/activate",
+        "LoanHistory": "/api/loans/{loanId:guid}/history",
+        "SyncRuns": "/api/financial-sync/runs",
+        "StageCsv": "/api/stages/{stageId}/lots.csv",
+        "StageXlsx": "/api/stages/{stageId}/lots.xlsx",
+        "GovernedRun": "/api/reporting/runs/{runId}",
+        "Exposure": "/api/portfolio/exposure",
+    }
+
+    def states(self, modules: dict[str, str]) -> dict[str, str]:
+        for name, text in modules.items():
+            self.write_source(self.dashboard / name, text)
+        symbols = wiring.build_registry_symbols(self.GENERATED)
+        files = wiring.dashboard_files()
+        in_use, unused = wiring.split_unused_exports(
+            [(f, s) for f, s in files if not wiring.is_registry_module(f)])
+        called = [wiring.collect_called_paths(group, self.GENERATED, symbols) for group in (
+            in_use, [(f, s) for f, s in files if wiring.is_registry_module(f)], unused)]
+        paths = [*self.GENERATED.values(), "/api/portfolio/symbols/{symbol}/exposure", "/api/loans/"]
+        inventory = [{"path": path, "method": "GET", "files": ["A.cs"], "obsolete_reason": None} for path in paths]
+        classified = wiring.classify(inventory, called[0], called[1], set(), set(), called_by_unused_exports=called[2])
+        return {route["path"]: route["state"] for route in classified}
+
+    def test_a_constant_passed_through_a_local_wrapper_counts_only_while_the_client_function_is_used(self) -> None:
+        states = self.states({
+            "lib/api/loans.api.ts": (
+                'import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";\n'
+                'const forLoan = (route: string, id: string) => route.replace("{loanId:guid}", id);\n'
+                "export const activateLoan = (id: string) =>\n  command(forLoan(UI_API_ROUTES.LoanActivate, id));\n"
+                "export const getLoanHistory = (id: string) => getJson(forLoan(UI_API_ROUTES.LoanHistory, id));\n"),
+            "lib/api.ts": 'export { activateLoan, getLoanHistory } from "./api/loans.api";\n',
+            "screens/loans.tsx": 'import { activateLoan } from "@/lib/api";\nactivateLoan(id);\n',
+        })
+
+        self.assertEqual("wired", states["/api/loans/{loanId:guid}/activate"])
+        self.assertEqual("client-only", states["/api/loans/{loanId:guid}/history"])
+
+    def test_an_export_used_under_another_name_is_in_use_only_while_that_name_is(self) -> None:
+        client = {"lib/api/sync.api.ts": (
+            "export const syncEndpoints = {\n  runs: () => UI_API_ROUTES.SyncRuns\n};\n"
+            "export const getExposure = () => getJson(UI_API_ROUTES.Exposure);\n")}
+        renamed = 'import { syncEndpoints as endpoints } from "@/lib/api/sync.api";\n'
+        barrel = {"lib/api.ts": 'export { syncEndpoints as runEndpoints } from "./api/sync.api";\n'}
+        cases = (
+            ("wired", {"screens/sync.tsx": renamed + "getJson(endpoints.runs());\n"}),
+            ("client-only", {"screens/sync.tsx": renamed, "screens/other.tsx": "getJson(endpoints.other());\n"}),
+            ("wired", {**barrel, "screens/sync.tsx": 'import { runEndpoints } from "@/lib/api";\ngetJson(runEndpoints.runs());\n'}),
+            ("client-only", barrel),
+        )
+        for number, (expected, modules) in enumerate(cases):
+            with self.subTest(number):
+                for leftover in ("lib/api.ts", "screens/sync.tsx", "screens/other.tsx"):
+                    (self.dashboard / leftover).unlink(missing_ok=True)
+                states = self.states({**client, **modules})
+                self.assertEqual(expected, states["/api/financial-sync/runs"])
+                self.assertEqual("client-only", states["/api/portfolio/exposure"])
+
+    def test_aliases_of_the_generated_route_map_are_call_sites(self) -> None:
+        for alias in ('import { UI_API_ROUTES as routes } from "@/lib/ui-api-routes.generated";\n',
+                      'const routes = UI_API_ROUTES;\n'):
+            with self.subTest(alias):
+                self.assertEqual("wired", self.states(
+                    {"screens/sync.ts": alias + "getJson(routes.SyncRuns);\n"})["/api/financial-sync/runs"])
+
+    def test_registry_helpers_resolve_nested_conditionals_locals_and_named_routes(self) -> None:
+        states = self.states({
+            "lib/workstation-endpoints.stages.ts": (
+                "export function stageExportEndpoint(id: string, kind: Kind): string {\n"
+                '  const route = kind === "csv" ? UI_API_ROUTES.StageCsv\n'
+                '    : kind === "xlsx" ? UI_API_ROUTES.StageXlsx : UI_API_ROUTES.StageCsv;\n'
+                '  return routeWithParam(route, "stageId", id);\n}\n'
+                "export function symbolExposureEndpoint(symbol: string): string {\n"
+                '  return `${UI_API_ROUTES.Exposure.replace(/\\/exposure$/, "/symbols")}/${pathSegment(symbol, "symbol")}/exposure`;\n}\n'),
+            "lib/reporting-governance-routes.ts": (
+                "export function governedRunPath(runId: string): string {\n"
+                '  return replaceRouteToken(requiredGeneratedRoute("GovernedRun"), "runId", runId);\n}\n'),
+            "screens/stages.ts": 'open(stageExportEndpoint(id, "xlsx"), symbolExposureEndpoint(s), governedRunPath(r));\n',
+        })
+
+        for path in ("/api/stages/{stageId}/lots.csv", "/api/stages/{stageId}/lots.xlsx",
+                     "/api/reporting/runs/{runId}", "/api/portfolio/symbols/{symbol}/exposure"):
+            self.assertEqual("wired", states[path], path)
+
+    def test_a_helper_in_a_split_registry_file_is_not_wired_until_something_calls_it(self) -> None:
+        helper = {"lib/workstation-endpoints.sync.ts":
+                  "export function syncRunsEndpoint(): string {\n  return UI_API_ROUTES.SyncRuns;\n}\n"}
+
+        self.assertEqual("registry-only", self.states(helper)["/api/financial-sync/runs"])
+        self.assertEqual("wired", self.states(
+            {**helper, "screens/sync.ts": "getJson(syncRunsEndpoint());\n"})["/api/financial-sync/runs"])
+
+    def test_a_deeper_path_does_not_wire_its_parent(self) -> None:
+        states = self.states({"screens/loan.ts": "getJson(`/api/loans/${encodeURIComponent(id)}/history${query}`);\n"})
+
+        self.assertEqual("wired", states["/api/loans/{loanId:guid}/history"])
+        self.assertEqual("unwired", states["/api/loans/"])
+
+    def test_a_registry_key_does_not_match_a_longer_key_that_starts_with_it(self) -> None:
+        states = self.states({
+            "lib/workstation-endpoints.ts": (
+                "export const SYNC_ENDPOINTS = {\n  runs: UI_API_ROUTES.SyncRuns,\n"
+                "  runsExposure: UI_API_ROUTES.Exposure\n} as const;\n"),
+            "screens/sync.ts": "getJson(SYNC_ENDPOINTS.runsExposure);\n",
+        })
+
+        self.assertEqual("registry-only", states["/api/financial-sync/runs"])
+        self.assertEqual("wired", states["/api/portfolio/exposure"])
 
 
 class NormalizeTests(unittest.TestCase):

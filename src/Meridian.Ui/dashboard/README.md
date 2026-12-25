@@ -29,7 +29,7 @@ validates inputs. See [the bond workflow](../../../docs/operators/bond-workflows
 
 `BrokerStatementCash` loads only for the active statement run's Cash tab. Operators can
 filter unresolved differences, inspect native amounts and source identifiers, compare again
-and reopen earlier investigations. Read-only users see retained reviews. Accounting case
+create a case from a finding, and reopen earlier investigations. Read-only users see retained reviews. Accounting case
 shortcuts stay within the accounting queue. See the [operator procedure](../../../docs/operators/reconciliation-operations.md#broker-cash-against-a-statement).
 
 Trading → Positions offers [decision studies](../../../docs/reference/decision-studies.md#connected-workstations) for the selected account. Changing inputs clears the result and any outstanding confirmation in the browser.

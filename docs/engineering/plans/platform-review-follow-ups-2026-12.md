@@ -35,10 +35,11 @@ to the shared store once one exists.
 3. Point the cross-store search screen at the projection and add the remaining stores one at a
    time, each with a projection test.
 
-**Open decision.** `src/Meridian.Workflow/Workflows/FundWorkflowCommandHandler.cs` is a third
-approval model. It is registered but only tests call it. Keep or remove is deferred. Record the
-decision in the roadmap registry before slice 2, so the shared contract does not end up shaped
-around a model that will be deleted.
+**Decided 2026-12-24: removed.** `FundWorkflowCommandHandler` was a third approval model that was
+registered but called only by tests. The handler, its registration, its tests and its command
+contracts (`FundWorkflowCommands.cs`) are gone, so the shared contract does not need to fit it.
+The governed close and approval path stays `OperationsContinuityWorkflowService`. Roadmap item
+`PRD-200` still needs closing in the registry.
 
 **Validation.** Projection round-trip tests per adapted store; the search screen's existing tests.
 
