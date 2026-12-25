@@ -510,6 +510,7 @@ public static class UiApiRoutes
     public const string SecurityMasterCorporateActionSourceProposal = "/api/security-master/corporate-actions/source-proposals/{proposalId:guid}";
     public const string SecurityMasterCorporateActionSourceProposalAccept = "/api/security-master/corporate-actions/source-proposals/{proposalId:guid}/accept";
     public const string SecurityMasterCorporateActionSourceProposalReject = "/api/security-master/corporate-actions/source-proposals/{proposalId:guid}/reject";
+    public const string SecurityMasterCorporateActionSourceProposalImpact = "/api/security-master/corporate-actions/source-proposals/{proposalId:guid}/impact";
     public const string SecurityMasterCorporateActionCases = "/api/security-master/corporate-actions/cases";
     public const string SecurityMasterCorporateActionCase = "/api/security-master/corporate-actions/cases/{caseId:guid}";
     public const string SecurityMasterCorporateActionCaseEvidence = "/api/security-master/corporate-actions/cases/{caseId:guid}/evidence";

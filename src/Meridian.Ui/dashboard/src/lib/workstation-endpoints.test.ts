@@ -111,6 +111,7 @@ import {
   securityMasterCorporateActionCaseConflictEndpoint,
   securityMasterCorporateActionCaseConflictsEndpoint,
   securityMasterCorporateActionSourceProposalAcceptEndpoint,
+  securityMasterCorporateActionSourceProposalImpactEndpoint,
   securityMasterCorporateActionsEndpoint,
   securityMasterEntryEndpoint,
   securityMasterTradingParametersEndpoint,
@@ -204,6 +205,9 @@ describe("workstation API endpoint catalog", () => {
   it("builds canonical durable source-proposal acceptance routes", () => {
     expect(securityMasterCorporateActionSourceProposalAcceptEndpoint("proposal / 1")).toBe(
       "/api/security-master/corporate-actions/source-proposals/proposal%20%2F%201/accept"
+    );
+    expect(securityMasterCorporateActionSourceProposalImpactEndpoint("proposal / 1")).toBe(
+      "/api/security-master/corporate-actions/source-proposals/proposal%20%2F%201/impact"
     );
   });
 

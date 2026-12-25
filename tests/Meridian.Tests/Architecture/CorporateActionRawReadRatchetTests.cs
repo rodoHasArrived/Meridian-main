@@ -30,6 +30,8 @@ public sealed class CorporateActionRawReadRatchetTests
         ["src/Meridian.Execution/Services/PaperStockSplitService.cs"] = 1,
         ["src/Meridian.Application/SecurityMaster/SecurityMasterCostBasisAdjustmentService.cs"] = 1,
         ["src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionLotPlanProposer.cs"] = 1,
+        // Journals can name any version in the chain, including the replaced ones.
+        ["src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionImpactPreviewService.cs"] = 1,
         ["src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionCashDividendEligibilityResolver.cs"] = 1,
         ["src/Meridian.Ui.Shared/Services/AutomatedJournalEventProducers.cs"] = 1,
         ["src/Meridian.Ui.Shared/Services/DividendSettlementEventProducer.cs"] = 1,
