@@ -17548,6 +17548,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Plaid.PlaidItemAccessState"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Plaid.PlaidItemDto"
     },
     {
@@ -17603,6 +17609,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Plaid.PlaidRemovedTransactionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Plaid.PlaidRestoreAccessRequest"
     },
     {
       "kind": "contract-set-member",
@@ -109886,6 +109898,12 @@
       "label": "Meridian.Contracts.Plaid.PlaidInvestmentsSnapshot"
     },
     {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Plaid.PlaidItemAccessState",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Plaid.PlaidItemAccessState"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.Plaid.PlaidItemDto",
       "kind": "contract-type",
@@ -109944,6 +109962,12 @@
       "id": "contract:Meridian.Contracts.Plaid.PlaidRemovedTransactionDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Plaid.PlaidRemovedTransactionDto"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Plaid.PlaidRestoreAccessRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Plaid.PlaidRestoreAccessRequest"
     },
     {
       "classification": "request",
