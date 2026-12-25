@@ -75,6 +75,16 @@ Alerts are kept in memory (the latest 1,000) and the list starts empty after a r
 sent by email, chat or pager; use Alertmanager for that. The provider registry's own warnings, such as
 a provider being disabled, now arrive in the same list.
 
+## Scheduled Work
+
+Settings → Diagnostics → **Scheduled work** lists backfills, reports, statement collection, archive
+maintenance, recurring journals, daily valuations, bond studies, discovery screens and the daily
+broker-to-ledger comparison, with the last success, last result and next run. You see only the
+schedules you could open on their own pages. A source that cannot be read is named, because an empty
+list would look like nothing is scheduled. The rule for calling a run missed is listed under the table.
+The list is read-only (`GET /api/diagnostics/automation`). **Backup and recovery** on the same page
+shows the [last recorded backup and restore drill](failover-and-recovery.md) (`GET /api/diagnostics/recovery`).
+
 ## Recovery Objectives
 
 These apply to the supported local-workstation topology defined in
@@ -326,17 +336,24 @@ Recorded here rather than hidden because a metric that exists but is never updat
 to a validator, to one that works.
 
 SLO-ING-001 is now measured and alerted as declared. The live pipeline reports one persisted event
-in eight, from its publish to the end of its batch's WAL append, sink append and flush, into
-`mdc_processing_latency_microseconds` (buckets from 1 µs to 1 s) and the mean/min/max gauges;
+in eight, from its publish until its batch is on disk in the WAL and handed to storage, into
+`mdc_processing_latency_microseconds` (buckets from 1 µs to 60 s) and the mean/min/max gauges;
+`mdc_pipeline_stage_duration_seconds` splits a slow result into its `admit`, `wal_flush`,
+`sink_append`, `sink_flush`, `dedup_commit` and `wal_commit` steps, and the runtime's own
+`system_runtime_dotnet_gc_pause_time`, `system_runtime_dotnet_thread_pool_queue_length` and
+`system_runtime_dotnet_monitor_lock_contentions` on the same endpoint show whether the process was paused;
 backfill runs use run-scoped metrics and are excluded. `MeridianHighProviderLatency` fires when
 `histogram_quantile(0.99, …[5m])` stays above 5000 µs for 5 minutes, with a guard of at least 0.1
 samples per second so a quiet feed does not page on a handful of samples. Below that rate the
 objective is not alerted on.
 
-Two further objectives are measured over the wrong window: `mdc_drop_rate_percent` and
-`mdc_validation_pass_rate_percent` are computed from process-lifetime totals, not the rolling
-windows SLO-ING-002 and SLO-DC-001 declare, so a long clean history can mask a current burst and
-an early burst can hold an alert on after recovery.
+SLO-ING-002 is alerted on over a five-minute window: `MeridianHighDropRate` and `MeridianUnhealthy`
+divide the rate of `mdc_events_dropped_total` by the rate of all events. The `mdc_drop_rate_percent`
+gauge still averages over the life of the process; use it for a session total, not for alerting.
+
+One further objective is measured over the wrong window: `mdc_validation_pass_rate_percent` is computed
+from process-lifetime totals, not the rolling window SLO-DC-001 declares, so a long clean history can
+mask a current burst and an early burst can hold an alert on after recovery.
 
 ## Error Budget Policy
 

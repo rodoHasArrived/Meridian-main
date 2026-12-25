@@ -7,7 +7,7 @@
 // The cached status keeps this honest in two directions: an outcome the host already
 // recorded is never re-posted (which would overwrite its original completion time), and
 // a successful post is published so the masthead re-renders without a page reload.
-import { apiPostJson } from "@/lib/api";
+import { apiGetJson, apiPostJson } from "@/lib/api";
 import { WORKSTATION_API_ENDPOINTS } from "@/lib/workstation-endpoints";
 import type { FirstRunStatus } from "@/features/first-run/types";
 
@@ -87,6 +87,22 @@ export function recordActivationOutcome(key: ActivationOutcomeKey): Promise<void
   } catch {
     // Same contract as the rejection path above, for anything that fails before dispatch.
     return Promise.resolve();
+  }
+}
+
+/**
+ * Ask the host to look again for a finished first sync. The browser never reports this outcome: the
+ * host records it from syncs it retained. Does nothing once the step is done or is not offered.
+ */
+export async function refreshFirstSyncProgress(): Promise<void> {
+  const outcomes = cachedStatus?.outcomes;
+  if (!Array.isArray(outcomes) || !outcomes.some((outcome) => outcome?.key === "first-sync" && !outcome.isComplete)) return;
+  try {
+    const status = await apiGetJson<FirstRunStatus>(WORKSTATION_API_ENDPOINTS.firstRunStatus);
+    cachedStatus = status;
+    for (const listener of listeners) listener(status);
+  } catch {
+    // The checklist catches up on the next load.
   }
 }
 

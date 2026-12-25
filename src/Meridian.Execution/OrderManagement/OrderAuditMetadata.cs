@@ -282,6 +282,15 @@ internal static class OrderAuditMetadata
             {
                 metadata[$"{prefix}.limit"] = limit.ToString(CultureInfo.InvariantCulture);
             }
+
+            // What the two figures are, so a reader is not shown a number with no unit. Taken from
+            // the same rule's evaluation; left out when the rule did not say.
+            var measure = decision.Evaluations.FirstOrDefault(evaluation =>
+                string.Equals(evaluation.RuleName, violation.RuleName, StringComparison.Ordinal)
+                && evaluation.ObservedValue == violation.ObservedValue
+                && evaluation.LimitValue == violation.LimitValue)?.Measure;
+            if (!string.IsNullOrWhiteSpace(measure))
+                metadata[$"{prefix}.measure"] = measure;
         }
 
         return metadata;

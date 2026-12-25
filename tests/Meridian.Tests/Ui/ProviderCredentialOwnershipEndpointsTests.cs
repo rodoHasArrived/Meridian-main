@@ -5,6 +5,7 @@ using System.Threading.RateLimiting;
 using FluentAssertions;
 using Meridian.Application.ProviderRouting;
 using Meridian.Contracts.Api;
+using Meridian.Contracts.Configuration;
 using Meridian.Core.Config;
 using Meridian.DataIntegration.Credentials;
 using Meridian.Identity.Auth;
@@ -69,6 +70,113 @@ public sealed class ProviderCredentialOwnershipEndpointsTests : IDisposable
         (await saved.Content.ReadFromJsonAsync<ProviderConnectionDto>())!.Accounts.Should()
             .Equal(new ProviderConnectionAccountDto("DU-1"), new ProviderConnectionAccountDto("DU-2", Enabled: false));
         Config.LoadRequired().ProviderConnections!.Connections!.Single().Accounts.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task AccountLookup_ReturnsTheAccountBehindTheCredentials_AndSavesNothing()
+    {
+        var broker = new BrokerAccountStub();
+        await using var app = await CreateAppAsync(clients: broker);
+        var vault = app.Services.GetRequiredService<IProviderCredentialStore>().VaultPath;
+        var before = await File.ReadAllBytesAsync(vault);
+        // An owned connection of the family must not stop a second one from being set up.
+        await new ProviderConnectionService(Config).UpsertForTenantAsync(new("owned", "alpaca", "Paper", ExternalAccountId: "account-a"), "tenant-a", "paper");
+        async Task<ProviderAccountLookupResultDto> LookUpAsync(string provider, string environment, object credentials)
+        {
+            var response = await app.GetTestClient().PostAsJsonAsync(UiApiRoutes.ProviderRoutingAccountLookup, new { providerId = provider, environment, credentials });
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            (await response.Content.ReadAsStringAsync()).Should().NotContain("synthetic-secret");
+            return (await response.Content.ReadFromJsonAsync<ProviderAccountLookupResultDto>())!;
+        }
+
+        var found = await LookUpAsync("alpaca", "live", new { KeyId = "known-key", SecretKey = "synthetic-secret" });
+        var refused = await LookUpAsync("alpaca", "paper", new { KeyId = "unknown-key", SecretKey = "synthetic-secret" });
+        var incomplete = await LookUpAsync("alpaca", "paper", new { KeyId = "known-key" });
+        var unsupported = await LookUpAsync("polygon", "default", new { ApiKey = "synthetic-secret" });
+
+        (found.Status, found.ExternalAccountId, found.Environment).Should().Be((ProviderCredentialDraftStatusDto.Verified, "PA-9", "live"));
+        broker.Hosts.Should().Equal("api.alpaca.markets", "paper-api.alpaca.markets");
+        (refused.Status, refused.ExternalAccountId).Should().Be((ProviderCredentialDraftStatusDto.Rejected, null));
+        (incomplete.Status, incomplete.ExternalAccountId).Should().Be((ProviderCredentialDraftStatusDto.Rejected, null));
+        (unsupported.Status, unsupported.ExternalAccountId).Should().Be((ProviderCredentialDraftStatusDto.Unavailable, null));
+        (await File.ReadAllBytesAsync(vault)).Should().Equal(before);
+        Config.LoadRequired().ProviderConnections!.Connections.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task ConnectionAccounts_AreSavedByTheirOwner_AndRefusalsSayWhy()
+    {
+        await using var app = await CreateAppAsync();
+        var connections = new ProviderConnectionService(Config);
+        await connections.UpsertForTenantAsync(new("ib", "ibkr", "IB", "Brokerage", ExternalAccountId: "DU-1"), "tenant-a", "paper");
+        await connections.UpsertForTenantAsync(new("foreign", "ibkr", "IB", "Brokerage", ExternalAccountId: "DU-1"), "tenant-b", "paper");
+        Task<HttpResponseMessage> SaveAsync(string id, object request)
+            => app.GetTestClient().PutAsJsonAsync(UiApiRoutes.ProviderRoutingConnectionAccounts.Replace("{connectionId}", id), request);
+        ProviderConnectionAccountDto[] own = [new("DU-1")], two = [new("DU-1"), new("DU-2")];
+
+        var saved = await SaveAsync("ib", new { accounts = two, expectedAccounts = own });
+        var stale = await SaveAsync("ib", new { accounts = own, expectedAccounts = own });
+        var withoutOwn = await SaveAsync("ib", new { accounts = new[] { two[1] }, expectedAccounts = two });
+        var withoutExpected = await SaveAsync("ib", new { accounts = own });
+        var foreign = await SaveAsync("foreign", new { accounts = two, expectedAccounts = own });
+
+        saved.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await saved.Content.ReadFromJsonAsync<ProviderConnectionDto>())!.Accounts.Should().Equal(two);
+        stale.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await stale.Content.ReadAsStringAsync()).Should().Contain("changed since it was shown");
+        withoutOwn.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await withoutOwn.Content.ReadAsStringAsync()).Should().Contain("own external account");
+        withoutExpected.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        foreign.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        Config.LoadRequired().ProviderConnections!.Connections!.Single(connection => connection.ConnectionId == "ib").Accounts.Should().Equal(two);
+    }
+
+    [Fact]
+    public async Task AccountCommands_RequireAllAdministrativeGrants()
+    {
+        var broker = new BrokerAccountStub();
+        await using var app = await CreateAppAsync(UserPermission.ManageCredentials, clients: broker);
+        var http = app.GetTestClient();
+
+        (await http.PostAsJsonAsync(UiApiRoutes.ProviderRoutingAccountLookup,
+            new { providerId = "alpaca", credentials = new { KeyId = "known-key", SecretKey = "synthetic-secret" } })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await http.PostAsJsonAsync(UiApiRoutes.ProviderRoutingConnectionAccountDiscovery.Replace("{connectionId}", "ib"), new { }))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await http.PutAsJsonAsync(UiApiRoutes.ProviderRoutingConnectionAccounts.Replace("{connectionId}", "ib"),
+            new { accounts = Array.Empty<object>(), expectedAccounts = Array.Empty<object>() })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        broker.Hosts.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AccountDiscovery_AnswersForTheOwnersConnection_AndNotFoundForAnyOther()
+    {
+        await using var app = await CreateAppAsync();
+        var connections = new ProviderConnectionService(Config);
+        await connections.UpsertForTenantAsync(new("ib", "ibkr", "IB", "Brokerage", ExternalAccountId: "DU-1"), "tenant-a", "paper");
+        await connections.UpsertForTenantAsync(new("foreign", "ibkr", "IB", "Brokerage", ExternalAccountId: "DU-2"), "tenant-b", "paper");
+        Task<HttpResponseMessage> FindAsync(string id)
+            => app.GetTestClient().PostAsJsonAsync(UiApiRoutes.ProviderRoutingConnectionAccountDiscovery.Replace("{connectionId}", id), new { });
+
+        var own = await (await FindAsync("ib")).Content.ReadFromJsonAsync<ProviderConnectionAccountDiscoveryDto>();
+
+        // This host has no Interactive Brokers session, and says so rather than failing.
+        own!.Status.Should().Be(ProviderConnectionAccountDiscoveryStatus.NotReadable);
+        own.Accounts.Should().ContainSingle().Which.ExternalAccountId.Should().Be("DU-1");
+        (await FindAsync("foreign")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    private sealed class BrokerAccountStub : HttpMessageHandler, IHttpClientFactory
+    {
+        public List<string> Hosts { get; } = [];
+        public HttpClient CreateClient(string name) => new(this, disposeHandler: false);
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Hosts.Add(request.RequestUri!.Host);
+            return Task.FromResult(request.Headers.GetValues("APCA-API-KEY-ID").Single() == "known-key"
+                ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"id":"uuid-9","account_number":"PA-9"}""") }
+                : new HttpResponseMessage(HttpStatusCode.Unauthorized));
+        }
     }
 
     [Theory]
@@ -211,7 +319,8 @@ public sealed class ProviderCredentialOwnershipEndpointsTests : IDisposable
     }
 
     private async Task<WebApplication> CreateAppAsync(UserPermission permissions = Permissions, bool tenant = true, bool actor = true,
-        IProviderRuntimeCredentialApplier? applier = null, ProviderCredentialOwnershipPolicy? ownershipPolicy = null)
+        IProviderRuntimeCredentialApplier? applier = null, ProviderCredentialOwnershipPolicy? ownershipPolicy = null,
+        IHttpClientFactory? clients = null)
     {
         Directory.CreateDirectory(_root);
         await Config.SaveAsync(new AppConfig(DataRoot: _root));
@@ -227,6 +336,11 @@ public sealed class ProviderCredentialOwnershipEndpointsTests : IDisposable
         builder.Services.AddSingleton<ProviderRuntimeCredentialApplicationTracker>();
         builder.Services.AddSingleton<ProviderRuntimeCredentialMutationGuard>();
         builder.Services.AddSingleton<ProviderConnectionService>();
+        builder.Services.AddSingleton<Meridian.PortfolioRecords.FundAccounts.IFundAccountService, Meridian.PortfolioRecords.FundAccounts.InMemoryFundAccountService>();
+        builder.Services.AddSingleton(new BrokeragePortfolioSyncOptions(Path.Combine(_root, "sync"), TimeSpan.FromHours(1), "alpaca"));
+        builder.Services.AddSingleton<BrokeragePortfolioSyncService>();
+        if (clients is not null)
+            builder.Services.AddSingleton(clients);
         if (applier is not null)
             builder.Services.AddSingleton(applier);
         builder.Services.AddSingleton<ProviderRuntimeCredentialService>();

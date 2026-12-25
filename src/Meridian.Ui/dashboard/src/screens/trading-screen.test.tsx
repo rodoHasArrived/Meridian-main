@@ -875,7 +875,9 @@ describe("TradingScreen", () => {
     expect(screen.getByText("Paper: Not paper ready")).toBeInTheDocument();
     expect(screen.getByText("Brokerage: No account sync")).toBeInTheDocument();
     expect(screen.getByText("As of: Apr 26, 2026, 16:00 UTC")).toBeInTheDocument();
-    expect(screen.getByText("Replay verified")).toBeInTheDocument();
+    // A failing gate is titled by its problem, never by the condition it should meet.
+    expect(screen.getByText("Replay check blocked")).toBeInTheDocument();
+    expect(screen.queryByText("Replay verified")).not.toBeInTheDocument();
     expect(screen.getAllByText("Blocked").length).toBeGreaterThan(0);
     expect(screen.getByText("Replay mismatch in server gate.")).toBeInTheDocument();
     expect(screen.getByText("DK1 trust gate")).toBeInTheDocument();

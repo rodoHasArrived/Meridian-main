@@ -26,6 +26,8 @@ import { createProviderOpenApiImportState, providerRuntimeStateKey } from "./set
 import { SettingsAccessPostureSection, SettingsAppearanceSection } from "@/screens/settings-screen.profile-sections";
 import { SettingsNotificationsSection } from "@/screens/settings-screen.notification-preferences";
 import { SettingsAlpacaSection, SettingsRobinhoodSection } from "@/screens/settings-screen.brokerage-sections";
+import { AutomationBoardPanel } from "@/screens/settings-automation-board";
+import { RecoveryStatusPanel } from "@/screens/settings-recovery-status";
 import { SettingsDiagnosticsSection } from "@/screens/settings-screen.diagnostics-section";
 import { DiagnosticBundlePanel } from "@/screens/settings-diagnostic-bundle-panel";
 import { ServiceObjectivesPanel } from "@/screens/settings-service-objectives-panel";
@@ -34,6 +36,7 @@ import { createAssetProfileDraftState, type ApprovalPolicyRuleState, type AssetP
 import { SettingsScopedAccessSection, useSettingsScopedAccessSectionState } from "@/screens/settings-screen.scoped-access-section";
 import { SettingsOperationsSection, useSettingsOperationsSectionState } from "@/screens/settings-screen.operations-section";
 import { SettingsAssetProfileSection, useSettingsAssetProfileSectionState } from "@/screens/settings-screen.asset-profile-section";
+import { SettingsYourConnections } from "@/screens/settings-your-connections";
 import { SettingsProviderSection, useSettingsProviderSectionState } from "@/screens/settings-screen.provider-section";
 
 interface SettingsScreenProps {
@@ -727,6 +730,7 @@ function SettingsScreenContent({
       <SettingsAssetProfileSection vm={vm} submitAssetProfileDraft={submitAssetProfileDraft} selectedDraftStarterProfile={selectedDraftStarterProfile} assetProfileDraft={assetProfileDraft} selectAssetProfileStarter={selectAssetProfileStarter} approvedAssetProfiles={approvedAssetProfiles} setAssetProfileDraft={setAssetProfileDraft} approveAssetProfileDraft={approveAssetProfileDraft} loadAssetProfileLineage={loadAssetProfileLineage} setMutationConfirmation={setMutationConfirmation} rollbackAssetProfile={rollbackAssetProfile} submitProfileBackedSecurity={submitProfileBackedSecurity} selectedProfileBackedSecurityProfile={selectedProfileBackedSecurityProfile} profileBackedSecurity={profileBackedSecurity} selectProfileBackedSecurityProfile={selectProfileBackedSecurityProfile} setProfileBackedSecurity={setProfileBackedSecurity} additionalRequiredIdentifierPreferences={additionalRequiredIdentifierPreferences} updateProfileBackedSecurityField={updateProfileBackedSecurityField} />
       ) : null}
 
+      {activeTaskView === "providers" ? <SettingsYourConnections /> : null}
       {showProviderSection ? (
       <SettingsProviderSection requestedConnectionId={resolvedRouteState?.connectionId} vm={vm} showProviderSetupControls={showProviderSetupControls} inlineProviderManagementEnabled={inlineProviderManagementEnabled} showProviderAdvancedControls={showProviderAdvancedControls} onProviderRoutingRefresh={onProviderRoutingRefresh} showProviderFilters={showProviderFilters} providerSearch={providerSearch} setProviderSearch={setProviderSearch} providerCapabilityFilter={providerCapabilityFilter} setProviderCapabilityFilter={setProviderCapabilityFilter} providerHealthFilter={providerHealthFilter} setProviderHealthFilter={setProviderHealthFilter} providerVerificationFilter={providerVerificationFilter} setProviderVerificationFilter={setProviderVerificationFilter} providerSort={providerSort} setProviderSort={setProviderSort} activeProviderDisplayName={activeProviderDisplayName} visibleProviderGroups={visibleProviderGroups} session={session} onRefresh={onRefresh} activeTaskView={activeTaskView} providerRuntimeState={providerRuntimeState} providerOpenApiImportState={providerOpenApiImportState} updateProviderOpenApiImportState={updateProviderOpenApiImportState} submitProviderOpenApiImport={submitProviderOpenApiImport} loadProviderRuntimeEvidence={loadProviderRuntimeEvidence} setMutationConfirmation={setMutationConfirmation} runProviderRuntimeDueSync={runProviderRuntimeDueSync} createProviderRuntimeHandoff={createProviderRuntimeHandoff} replayProviderRuntimeQuarantine={replayProviderRuntimeQuarantine} resolveProviderRuntimeQuarantineRecord={resolveProviderRuntimeQuarantineRecord} />
       ) : null}
@@ -749,6 +753,8 @@ function SettingsScreenContent({
       <SettingsDiagnosticsSection vm={vm} overview={overview} recentEventsVm={recentEventsVm} showAdvancedDiagnosticsSection={showAdvancedDiagnosticsSection} visibleDiagnosticLinks={visibleDiagnosticLinks} />
       ) : null}
       {showDiagnosticsSection ? <ServiceObjectivesPanel /> : null}
+      {showDiagnosticsSection ? <AutomationBoardPanel /> : null}
+      {showDiagnosticsSection ? <RecoveryStatusPanel /> : null}
       {showDiagnosticsSection ? <DiagnosticBundlePanel /> : null}
       {showAdvancedDiagnosticsSection ? <SettingsEffectiveConfigurationSection /> : null}
       {showBacktestCostsSection ? <SettingsCostAndFillPresetsSection /> : null}

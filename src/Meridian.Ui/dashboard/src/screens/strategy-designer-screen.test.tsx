@@ -149,6 +149,7 @@ describe("StrategyDesignerScreen", () => {
     const run = screen.getByRole("button", { name: "Run backtest proof" });
     expect(run).toBeDisabled();
     expect(run).toHaveAccessibleDescription("Load the equity price filter template for this backtest.");
+    expect(within(screen.getByTestId("strategy-builder-backtest-proof")).getByText(/Promotion refuses simulated results/)).toBeInTheDocument();
   });
 
   it("saves and reopens the exact revision, blocks stale saves, and opens evidence from a retained run", async () => {

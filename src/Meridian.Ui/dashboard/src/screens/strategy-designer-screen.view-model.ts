@@ -1,4 +1,3 @@
-import { BACKTEST_EVIDENCE_BLOCKER } from "@/screens/strategy-designer-screen.copy";
 import { useCallback, useMemo, useState } from "react";
 import { formatFixed, formatMoney, formatNumber, formatPercent, formatPnl, formatCurrencyAmount, VALUE_STATE_LABELS } from "@/lib/format";
 import { STRATEGY_DESIGNER_API_ENDPOINTS } from "@/lib/workstation-endpoints";
@@ -441,11 +440,9 @@ export interface StrategyBuilderRunTraceEntryViewModel {
   isSelectedCell: boolean;
 }
 
+/** Whether a backtest can run, and why not, is decided in one place: `useHostedDesigner().blocker`. */
 export interface StrategyBuilderBacktestPanelViewModel {
-  statusLabel: string;
-  proofSummary: string;
   datasetFingerprint: string;
-  runCommand: StrategyDesignerCommandViewModel;
   routeActions: Array<{
     id: string;
     label: string;
@@ -1446,15 +1443,7 @@ export function buildStrategyBuilderWorkbenchViewModel({
     validationSummary,
     liveRegionMessage: `${document.name}. ${validationSummary}. ${selectedCell ? `${selectedCell.label} selected.` : "No cell selected."}`,
     backtest: {
-      statusLabel: "Blocked",
-      proofSummary: errorCount > 0 ? `Fix designer validation before QuantScript preview. ${BACKTEST_EVIDENCE_BLOCKER}` : BACKTEST_EVIDENCE_BLOCKER,
       datasetFingerprint,
-      runCommand: {
-        label: "Run backtest proof",
-        ariaLabel: `Run backtest proof blocked: ${BACKTEST_EVIDENCE_BLOCKER}`,
-        disabled: true,
-        disabledReason: errorCount > 0 ? `${BACKTEST_EVIDENCE_BLOCKER} Also: ${validationSummary}.` : BACKTEST_EVIDENCE_BLOCKER
-      },
       routeActions: [
         buildStrategyBuilderBackendLink("templates", "Templates", STRATEGY_DESIGNER_API_ENDPOINTS.templates, "GET"),
         buildStrategyBuilderBackendLink("field-catalog", "Field catalog", STRATEGY_DESIGNER_API_ENDPOINTS.fieldCatalog, "GET"),

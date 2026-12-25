@@ -41,7 +41,7 @@ import { formatCount as formatCountValue, formatNumber, formatRatioAsPercent as 
 import { buildStrategyEquityPathCompareItem, defaultGetRunEquityCurve } from "@/screens/strategy-screen.equity-paths.view-model";
 import {
   buildComparisonEvidenceText, buildRunComparisonOverlay, buildSelectionText, buildStrategyCommandStates, comparisonItems, describeLinkedComparison,
-  describeRunSelectionRefusal, formatArtifactCompleteness, formatCompatibilityWarnings, parseLinkedComparisonRunIds, RUN_COMPARE_MAX,
+  describeCompatibilityLevel, describeRunSelectionRefusal, formatArtifactCompleteness, formatCompatibilityWarnings, parseLinkedComparisonRunIds, RUN_COMPARE_MAX,
   toggleRunSelection, type RunCurveInput
 } from "@/screens/strategy-screen.comparison.view-model";
 
@@ -2511,7 +2511,7 @@ function buildRunDiffMetadataSummary(runDiff: RunDiff): string {
   const baseStrategy = `${formatText(runDiff.baseStrategyId)} @ ${formatText(runDiff.baseStrategyVersion)}`;
   const targetStrategy = `${formatText(runDiff.targetStrategyId)} @ ${formatText(runDiff.targetStrategyVersion)}`;
   return [
-    `Compatibility ${formatText(runDiff.compatibilityLevel)}`,
+    `Compatibility: ${describeCompatibilityLevel(runDiff.compatibilityLevel)}`,
     `Lineage ${formatText(runDiff.lineageRelation)}`,
     `Base ${baseStrategy} (run ${runDiff.baseRunId}, artifact ${formatText(runDiff.baseStrategyArtifactId)})`,
     `Target ${targetStrategy} (run ${runDiff.targetRunId}, artifact ${formatText(runDiff.targetStrategyArtifactId)})`

@@ -2,7 +2,21 @@ namespace Meridian.Execution.Sdk;
 
 public enum OrderSessionIntent { RegularOnly, QueueNextSession, ExtendedHours }
 
-public sealed record OrderCheck(string Code, string Status, string Message);
+public sealed record OrderCheck(string Code, string Status, string Message)
+{
+    /// <summary>
+    /// The market is open overnight and the order is eligible for it. Whether the broker accepts
+    /// overnight orders is a separate question, answered by
+    /// <see cref="BrokerageCapabilities.SupportsOvernightTrading"/>.
+    /// </summary>
+    public const string OvernightSession = "OVERNIGHT_SESSION_CHECKED";
+
+    /// <summary>
+    /// The late session after an early close is open and the order is eligible for it. Whether the
+    /// broker trades in it is answered by <see cref="BrokerageCapabilities.SupportsEarlyCloseLateSession"/>.
+    /// </summary>
+    public const string EarlyCloseLateSession = "EARLY_CLOSE_LATE_SESSION_CHECKED";
+}
 public sealed record OrderMarketReference(decimal Price, DateTimeOffset ObservedAt, string Source);
 public sealed record OrderPreviewResult(
     OrderRequest Request, string Fingerprint, DateTimeOffset EvaluatedAt, DateTimeOffset ExpiresAt,
@@ -22,6 +36,21 @@ public sealed record OrderImpact(
     string Quantity, string? CurrentQuantity, string? ProjectedQuantity, string? Price, string? PriceBasis,
     DateTimeOffset? ObservedAt, string? Currency, string? Unit, string? ContractMultiplier,
     string? EstimatedNotional, string? UnavailableReason, string Revision);
+
+/// <summary>
+/// A size of a blocked ticket that passes the checks, or why none is offered. It reserves nothing and
+/// grants no authority; the ticket must be previewed again at the new size.
+/// </summary>
+/// <param name="Status">
+/// <c>Found</c>, <c>NoneFound</c> (no checked size passed) or <c>NotOffered</c> (the refusal is not about
+/// size, or something could not be established).
+/// </param>
+/// <param name="Quantity">The size, as an exact decimal; null unless <c>Found</c>.</param>
+/// <param name="IsLargest">True only when every larger size up to the requested one was checked and refused.</param>
+/// <param name="SizesChecked">How many previews were run.</param>
+/// <param name="Detail">The result in words.</param>
+public sealed record OrderSizeSuggestion(
+    string Status, string RequestedQuantity, string? Quantity, bool IsLargest, int SizesChecked, string Detail);
 
 public interface IOrderPreviewService
 {

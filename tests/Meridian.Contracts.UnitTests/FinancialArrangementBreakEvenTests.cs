@@ -1,3 +1,4 @@
+using System.Globalization;
 using FluentAssertions;
 using Meridian.Contracts.CashFlows.Arrangements;
 using Meridian.Contracts.SecurityMaster;
@@ -29,6 +30,8 @@ public sealed class FinancialArrangementBreakEvenTests
         FinancialArrangementTemplates.FloatingRateLoan, "Quarter floater", "USD", Start, new DateOnly(2026, 4, 1), 200_000m, 0,
         DayCountConvention.Actual360, ArrangementRateUnit.Percent, new(ArrangementRepaymentKind.Bullet),
         Floating: new("SYNTH-SOFR", spreadPercent, Cap: capPercent, Fixings: [new ArrangementRateFixing(Start, 4m, "synthetic-fixing-feed")]));
+
+    private static decimal Number(string text) => decimal.Parse(text, CultureInfo.InvariantCulture);
 
     private static FinancialArrangementBreakEven Solve(FinancialArrangementDefinition baseline, FinancialArrangementDefinition alternative,
         ArrangementBreakEvenTerm term, decimal? discountPercent = 6m)
@@ -102,6 +105,77 @@ public sealed class FinancialArrangementBreakEvenTests
         result.SolvedDefinition!.Fees.Should().ContainSingle(f => f.FeeId == FinancialArrangementBreakEvenSolver.UpfrontFeeId
             && f.Kind == ArrangementFeeKind.Upfront && f.Basis == ArrangementFeeBasis.FixedAmount && f.Amount == 916.70m);
         result.Residual!.Value.Should().BeApproximately(0.0037m, 0.0001m, "916.70 − 916.6963 of fee rounding");
+    }
+
+    [Theory]
+    [InlineData("USD", "916.70", "0.0036667854", "0.03")]
+    [InlineData("JPY", "917", "0.3036667854", "3")]
+    [InlineData("BYR", "917", "0.3036667854", "3")]
+    [InlineData("KWD", "916.696", "-0.0003332146", "0.003")]
+    [InlineData("CLF", "916.6963", "-0.0000332146", "0.0003")]
+    [InlineData("jpy", "917", "0.3036667854", "3")]
+    public void The_solved_fee_is_a_whole_minor_unit_and_the_bound_is_one_unit_per_cash_date(string currency, string fee, string residual, string tolerance)
+    {
+        // The gap is 500 × (1/1.06 + 1/1.06²) = 916.6963332146. The solved terms pay on three dates: the fee, then two years.
+        var result = Solve(Bullet(6m) with { Currency = currency }, Bullet(5.5m) with { Currency = currency }, ArrangementBreakEvenTerm.UpfrontFee);
+
+        result.IsSolved.Should().BeTrue(string.Join("; ", result.Diagnostics.Select(d => d.Message)));
+        result.SolvedValue.Should().Be(Number(fee));
+        result.SolvedDefinition!.Fees.Should().ContainSingle(f => f.Amount == Number(fee));
+        result.Residual!.Value.Should().BeApproximately(Number(residual), 0.00000001m);
+        result.Tolerance.Should().Be(Number(tolerance));
+    }
+
+    [Theory]
+    [InlineData("USD", "0.02")]
+    [InlineData("JPY", "2")]
+    [InlineData("KWD", "0.002")]
+    [InlineData("CLF", "0.0002")]
+    public void A_solved_coupon_does_not_depend_on_the_currency_and_stays_within_its_bound(string currency, string tolerance)
+    {
+        // The billion-principal fixture above; only the bound follows the currency.
+        var baseline = Bullet(6m, upfrontFeePercent: 1m) with { Principal = 1_000_000_000m, Currency = currency };
+        var result = Solve(baseline, Bullet(6m) with { Principal = 1_000_000_000m, Currency = currency }, ArrangementBreakEvenTerm.FixedRate);
+
+        result.IsSolved.Should().BeTrue(string.Join("; ", result.Diagnostics.Select(d => d.Message)));
+        result.SolvedValue!.Value.Should().BeApproximately(6.5454368932m, 0.0000000001m);
+        result.Tolerance.Should().Be(Number(tolerance));
+        Math.Abs(result.Residual!.Value).Should().BeLessThan(0.0001m);
+    }
+
+    [Theory]
+    [InlineData("USD", "by 0.37;")]
+    [InlineData("KWD", "by 0.367;")]
+    [InlineData("JPY", null)]
+    public void A_gap_too_small_to_pay_needs_no_fee(string currency, string? excess)
+    {
+        // 1,000 at 6.02% costs 0.2 × (1/1.06 + 1/1.06²) = 0.3667 more than at 6%: payable in cents or fils, not in yen.
+        FinancialArrangementDefinition Small(decimal rate) => Bullet(rate) with { Principal = 1_000m, Currency = currency };
+        var result = Solve(Small(6m), Small(6.02m), ArrangementBreakEvenTerm.UpfrontFee);
+
+        if (excess is not null)
+        {
+            result.Diagnostics.Should().ContainSingle(d => d.Code == "BreakEvenNoNonnegativeFee").Which.Message.Should().Contain(excess);
+            return;
+        }
+        result.IsSolved.Should().BeTrue(string.Join("; ", result.Diagnostics.Select(d => d.Message)));
+        result.SolvedValue!.Value.ToString(CultureInfo.InvariantCulture).Should().Be("0");
+        result.SolvedDefinition.Should().BeEquivalentTo(Small(6.02m));
+    }
+
+    [Fact]
+    public void Evidence_saved_with_a_fee_solved_to_two_decimals_still_verifies()
+    {
+        // 916.70 is what the solver gave a yen loan before it used the currency's minor unit. The saved loan states it as an amount.
+        var loan = Bullet(5.5m) with
+        {
+            Currency = "JPY",
+            Fees = [new ArrangementFee(FinancialArrangementBreakEvenSolver.UpfrontFeeId, ArrangementFeeKind.Upfront, ArrangementFeeBasis.FixedAmount, 916.70m)]
+        };
+        var request = new FinancialArrangementPreviewRequest(loan);
+        var replay = FinancialArrangementEvidence.Replay(FinancialArrangementEvidence.Export(request, FinancialArrangementBuilder.Preview(request), "en-US"));
+
+        replay.Verified.Should().BeTrue(string.Join("; ", replay.Diagnostics.Select(d => d.Message)));
     }
 
     [Fact]

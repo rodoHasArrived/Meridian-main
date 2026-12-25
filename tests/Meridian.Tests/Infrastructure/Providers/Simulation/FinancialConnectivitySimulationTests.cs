@@ -69,6 +69,26 @@ public sealed class FinancialConnectivitySimulationTests
         OfflineProviderCertification.Check(sim.ScenarioId, sim, true).Outcome.Should().Be(CertificationOutcome.Passed);
     }
 
+    [Theory]
+    [InlineData("2027-03-01T00:00:00Z")]
+    [InlineData(null)]
+    public async Task WireMock_BankBalances_RetainTheConsentEndTheBankStates(string? stated)
+    {
+        var balances = JsonNode.Parse(Balances)!;
+        balances["item"]!["consent_expiration_time"] = stated;
+        using var sim = new ProviderSimulation(new("plaid-bank-consent-end-" + (stated is not null), 1,
+            "sandbox.plaid.com", [new("POST", "/accounts/balance/get", 200, balances.ToJsonString())], ClockUtc: Clock));
+        using var web = sim.CreateClient();
+        using var fixture = await BankFixture.CreateAsync(new PlaidHttpClient(web));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+
+        await fixture.Service.SyncItemAsync(new PlaidSyncRequest(ItemId,
+            SyncTransactions: false, SyncInvestments: false, SyncIdentity: false), deadline.Token);
+
+        (await fixture.Service.ListItemsAsync(deadline.Token)).Should().ContainSingle()
+            .Which.ConsentExpiresAt.Should().Be(stated is null ? null : DateTimeOffset.Parse(stated, System.Globalization.CultureInfo.InvariantCulture));
+    }
+
     [Fact]
     public async Task WireMock_BankTransferReversal_MultiPageFeedRetainsCurrencyAndDistinctFinancialEvents()
     {

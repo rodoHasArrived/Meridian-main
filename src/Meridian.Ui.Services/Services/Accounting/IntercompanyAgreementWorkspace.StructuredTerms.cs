@@ -11,7 +11,7 @@ namespace Meridian.Ui.Services.Services.Accounting;
 public sealed partial class IntercompanyAgreementWorkspace
 {
     private bool _useStructuredTerms, _useExternalReview;
-    private string _scheduleStart = "", _scheduleEnd = "", _calendar = "", _floatingIndex = "", _spread = "", _fixingLag = "", _feeAmount = "", _feeRate = "", _feeBase = "", _driver = "", _beneficiary = "", _guaranteeLimit = "";
+    private string _scheduleStart = "", _scheduleEnd = "", _calendar = "", _floatingIndex = "", _spread = "", _fixingLag = "", _indexFloor = "", _indexCap = "", _feeAmount = "", _feeRate = "", _feeBase = "", _driver = "", _beneficiary = "", _guaranteeLimit = "";
     private int _businessDays, _expiryDays = 30;
     private IntercompanyRateBasisDto _rateBasis;
     private IntercompanyFrequencyDto _frequency;
@@ -57,6 +57,10 @@ public sealed partial class IntercompanyAgreementWorkspace
     public string SpreadBps { get => _spread; set => Edit(ref _spread, value); }
     /// <summary>Floating loans: business days before each period start at which the fixing is observed. Blank = undeclared.</summary>
     public string FixingLagBusinessDays { get => _fixingLag; set => Edit(ref _fixingLag, value); }
+    /// <summary>Floating loans: lowest index fixing used, as an annual fraction. Blank = no floor.</summary>
+    public string IndexFloor { get => _indexFloor; set => Edit(ref _indexFloor, value); }
+    /// <summary>Floating loans: highest index fixing used, as an annual fraction. Blank = no cap.</summary>
+    public string IndexCap { get => _indexCap; set => Edit(ref _indexCap, value); }
     public string FixedFeeAmount { get => _feeAmount; set => Edit(ref _feeAmount, value); }
     public string AnnualFeeRate { get => _feeRate; set => Edit(ref _feeRate, value); }
     /// <summary>Fixed management fees: whether the amount covers each schedule period or one year (per annum uses <see cref="DayCount"/>).</summary>
@@ -121,7 +125,9 @@ public sealed partial class IntercompanyAgreementWorkspace
         {
             IntercompanyAgreementTypeDto.Loan => new(schedule, RateBasis, RateBasis == IntercompanyRateBasisDto.Fixed ? DecimalValue(FixedAnnualRate, "Annual rate") : null,
                 RateBasis == IntercompanyRateBasisDto.Floating ? FloatingIndexReference : null, RateBasis == IntercompanyRateBasisDto.Floating ? DecimalValue(SpreadBps, "Spread basis points") : null, DayCount, Compounding,
-                FixingLagBusinessDays: RateBasis == IntercompanyRateBasisDto.Floating ? LagValue(FixingLagBusinessDays) : null),
+                FixingLagBusinessDays: RateBasis == IntercompanyRateBasisDto.Floating ? LagValue(FixingLagBusinessDays) : null,
+                IndexFloor: RateBasis == IntercompanyRateBasisDto.Floating ? DecimalValue(IndexFloor, "Index floor") : null,
+                IndexCap: RateBasis == IntercompanyRateBasisDto.Floating ? DecimalValue(IndexCap, "Index cap") : null),
             IntercompanyAgreementTypeDto.ManagementFee => FeeTerms(schedule),
             IntercompanyAgreementTypeDto.CostShare => new(schedule, Allocations: string.IsNullOrWhiteSpace(AllocationDriverReference)
                 ? StructuredAllocations.Select(x => new IntercompanyAllocationDto(ParseId(x.EntityId, "Allocation entity"), DecimalValue(x.Percent, "Allocation percent") ?? throw new InvalidOperationException("Allocation percentage is required."))).ToArray() : null,
@@ -161,6 +167,8 @@ public sealed partial class IntercompanyAgreementWorkspace
         FloatingIndexReference = terms?.FloatingIndexReference ?? "";
         SpreadBps = Value(terms?.SpreadBps);
         FixingLagBusinessDays = terms?.FixingLagBusinessDays?.ToString(CultureInfo.InvariantCulture) ?? "";
+        IndexFloor = Value(terms?.IndexFloor);
+        IndexCap = Value(terms?.IndexCap);
         DayCount = terms?.DayCount ?? IntercompanyDayCountDto.Actual365;
         Compounding = terms?.Compounding ?? IntercompanyCompoundingDto.Simple;
         FixedFeeAmount = Value(terms?.FixedFeeAmount);
@@ -244,7 +252,9 @@ public sealed partial class IntercompanyAgreementWorkspace
     private static string StructuredSummary(IntercompanyStructuredTermsDto? terms)
         => terms is null ? "Terms format: Unstructured" : $"Terms format: StructuredV1 · schema {terms.SchemaVersion}\n"
             + $"Rate {terms.RateBasis} · fixed annual {Value(terms.FixedAnnualRate)} · {terms.FloatingIndexReference} + {Value(terms.SpreadBps)} bps"
-            + (terms.FixingLagBusinessDays is { } lag ? $" · fixed {lag} business days before each period start" : "") + $" · {terms.DayCount} · {terms.Compounding}\n"
+            + (terms.FixingLagBusinessDays is { } lag ? $" · fixed {lag} business days before each period start" : "")
+            + (terms.IndexFloor is { } floor ? $" · index floor {Value(floor)}" : "") + (terms.IndexCap is { } cap ? $" · index cap {Value(cap)}" : "")
+            + $" · {terms.DayCount} · {terms.Compounding}\n"
             + $"Schedule {terms.Schedule?.StartDate:yyyy-MM-dd}–{terms.Schedule?.EndDate:yyyy-MM-dd} · {terms.Schedule?.Frequency} · {terms.Schedule?.CalendarId} · {terms.Schedule?.BusinessDayConvention} · {terms.Schedule?.SettlementBusinessDays} business days\n"
             + $"Fee {Value(terms.FixedFeeAmount)}{(terms.FixedFeeBasis is { } basis ? $" {basis}" : "")} or annual {Value(terms.AnnualFeeRate)} · base {terms.CalculationBaseReference}\n"
             + $"Allocation driver {terms.AllocationDriverReference} · {string.Join(", ", (terms.Allocations ?? []).Select(x => $"{x.EntityId}: {Value(x.Percent)}%"))}\n"

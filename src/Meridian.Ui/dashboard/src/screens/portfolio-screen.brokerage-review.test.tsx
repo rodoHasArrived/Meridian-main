@@ -262,6 +262,32 @@ describe("Brokerage access and retained account evidence", () => {
     }
   });
 
+  it("shows each return with its method, basis and the reason one is withheld", async () => {
+    const figure = { currency: "USD", periodStart: "2026-11-01", periodEnd: "2026-12-09", subPeriodCount: 1, candidateRates: [], source: "brokerage-balance-snapshots" };
+    serve({ [`${base}/performance`]: { ...measured, coverage, returnFigures: [
+      { ...figure, convention: "TimeWeighted", status: "Reported", value: 0.05, annualizedValue: null, reasons: ["Measured from balances."] },
+      { ...figure, convention: "MoneyWeighted", status: "ReviewRequired", value: 0.99, annualizedValue: 0.99, reasons: ["Cash transaction(s) odd-7 could not be classified."] }
+    ] } });
+    render(<BrokerageAccountReview account={account} />);
+    await review();
+    const table = await screen.findByRole("table", { name: "Investment return by method" });
+    const timeWeighted = within(table).getByRole("row", { name: /Time-weighted/ });
+    expect(timeWeighted).toHaveTextContent("+5.00%");
+    expect(timeWeighted).toHaveTextContent("Broker balances, USD");
+    const moneyWeighted = within(table).getByRole("row", { name: /Money-weighted/ });
+    expect(moneyWeighted).toHaveTextContent("Withheld");
+    expect(moneyWeighted).toHaveTextContent("odd-7");
+    expect(moneyWeighted).not.toHaveTextContent("99");
+  });
+
+  it("withholds every return when the activity read has no proven coverage", async () => {
+    serve({ [`${base}/performance`]: { ...measured, returnFigures: [{ convention: "TimeWeighted", status: "Reported", value: 0.05, reasons: [] }] } });
+    render(<BrokerageAccountReview account={account} />);
+    await review();
+    expect(await screen.findByText(/Return withheld/)).toBeVisible();
+    expect(screen.queryByText(/5\.00%/)).toBeNull();
+  });
+
   it("aborts a pending review on account change", async () => {
     const request = vi.fn((_path: string, _options: RequestInit) => new Promise<Response>(() => {}));
     vi.stubGlobal("fetch", request);

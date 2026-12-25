@@ -109,6 +109,8 @@ public sealed partial class BrokeragePortfolioSyncService
 
         return activity.Subtype switch
         {
+            // Settlement of a purchase or sale is an exchange, not capital, income or a cost.
+            BrokerageActivitySubtype.TradeFill => "Trade",
             BrokerageActivitySubtype.CashDeposit => "Deposit",
             BrokerageActivitySubtype.CashWithdrawal => "Withdrawal",
             BrokerageActivitySubtype.CashTransfer or BrokerageActivitySubtype.AcatsCash => "Transfer",
@@ -248,6 +250,15 @@ public sealed partial class BrokeragePortfolioSyncService
         DateOnly? from,
         DateOnly? to,
         CancellationToken ct = default)
+        => (await ReadPerformanceAsync(fundAccountId, from, to, ct).ConfigureAwait(false)).Performance;
+
+    /// <summary>The figure with the rows it was measured from, so a bridge explains the same evidence.</summary>
+    private async Task<(BrokeragePortfolioPerformanceDto Performance, BrokerageCashFlowEntryDto[] Entries,
+        IReadOnlyList<AccountBalanceSnapshotDto> Timeline)> ReadPerformanceAsync(
+        Guid fundAccountId,
+        DateOnly? from,
+        DateOnly? to,
+        CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
 
@@ -312,13 +323,13 @@ public sealed partial class BrokeragePortfolioSyncService
 
         if (blocked || currency is null)
         {
-            return new BrokeragePortfolioPerformanceDto(
+            return (new BrokeragePortfolioPerformanceDto(
                 fundAccountId, projection?.Link.ProviderId, projection?.Link.ExternalAccountId,
                 projection?.Link.AccountKind ?? BrokerageAccountKindDto.Unknown, from, to,
                 HasSufficientHistory: false, BeginningEquity: null, EndingEquity: null, NetCashFlow: null,
                 CashAdjustedReturn: null, CashAdjustedReturnPercent: null, Points: [], Warnings: warnings,
                 ReturnFigures: [], SyncedAt: projection?.SyncedAt)
-            { LinkId = projection?.Link.LinkId, Coverage = coverage };
+            { LinkId = projection?.Link.LinkId, Coverage = coverage }, cashEntries, timeline);
         }
 
         var cashByDate = cashEntries
@@ -349,7 +360,7 @@ public sealed partial class BrokeragePortfolioSyncService
             ? cashAdjustedReturn.Value / beginningEquity!.Value
             : (decimal?)null;
 
-        return new BrokeragePortfolioPerformanceDto(
+        return (new BrokeragePortfolioPerformanceDto(
             FundAccountId: fundAccountId,
             ProviderId: projection?.Link.ProviderId,
             ExternalAccountId: projection?.Link.ExternalAccountId,
@@ -370,6 +381,6 @@ public sealed partial class BrokeragePortfolioSyncService
                 currency),
             Currency: currency,
             SyncedAt: projection?.SyncedAt)
-        { LinkId = projection?.Link.LinkId, Coverage = coverage };
+        { LinkId = projection?.Link.LinkId, Coverage = coverage }, cashEntries, timeline);
     }
 }
