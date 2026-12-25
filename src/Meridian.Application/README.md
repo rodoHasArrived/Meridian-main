@@ -858,7 +858,7 @@ before mutation when it is missing or invalid. Internal calls without an identit
 legacy new-run behavior and must not be treated as safe automatic retries.
 
 
-`DailyMarkToMarketService` uses the shared `ValuationFreshnessPolicy` for both impact previews and draft generation. Missing, future-dated, low-confidence, or over-age marks produce position-specific review reasons and prevent partial valuation batches from becoming approved support. Previewing returns affected position and valuation counts without retaining a draft.
+`DailyMarkToMarketService` uses the shared `ValuationFreshnessPolicy` for both impact previews and draft generation. Missing, future-dated, low-confidence, or over-age marks produce position-specific review reasons and prevent partial valuation batches from becoming approved support. A zero-quantity position releases the carrying value of a sold holding; if it has no admissible price it is reported as rejected without blocking held positions. Previewing returns affected position and valuation counts without retaining a draft.
 The valuation request carries the posting entity into the carrying-value read and projection.
 Retained mark evidence and draft identity preserve that entity through governed intake and posting.
 

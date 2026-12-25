@@ -299,7 +299,8 @@ editing for an existing connection still starts from the explicit connection sel
 Both clients call the shared `/api/provider-routing/templates` routes, which require
 `ManageCredentials`, `ManageProviders`, and `ModifyConfig` and a server-resolved tenant.
 
-1. Choose a template. Built-ins cover paper brokerage (Alpaca paper), historical equities (Tiingo),
+1. Choose a template. Built-ins cover paper brokerage (Alpaca paper), a real Alpaca
+   account read without orders (live, `ReadOnly`), historical equities (Tiingo),
    options chains (Polygon), reference data (OpenFIGI), and research-only backfill (Stooq).
 2. Review the settings, required capabilities, expected data semantics, suggested binding priority,
    and verification checklist. If the template changes after review, setup refuses to continue;
@@ -830,8 +831,46 @@ only when a response is never paged.
 
 Meridian cannot tell how a source really pages. An endpoint that declares cursor paging against a
 source that pages some other way returns no cursor, is read to its first page, and reads as complete.
-Imported OpenAPI definitions and the built-in templates declare cursor paging by default, so check
-the paging declaration against the provider's documentation before relying on a custom REST source.
+The built-in templates declare cursor paging by default, so check the paging declaration against the
+provider's documentation before relying on a custom REST source.
+
+An OpenAPI import declares cursor paging only when the description shows both a cursor query parameter
+and a next-cursor response field. Otherwise it warns with `openapi.pagination.unconfirmed` and leaves
+the cursor blank, so the endpoint cannot run until you state how it pages. Manifests imported earlier
+kept a guessed `$.nextCursor`; check those by hand. A path in the description's server address, such
+as `https://api.example.com/v2`, is now added to each endpoint path that does not already carry it.
+
+### Signing in to a custom REST source
+
+A manifest connection names its secret in `credentialSecretRef`. The host supplies the value; the
+manifest, its evidence and the logs never hold it. For the reference `acme-key`, set all three variables
+on the host process:
+
+| Variable | Value |
+| --- | --- |
+| `MERIDIAN_INTEGRATION_SECRET__ACME_KEY` | The secret |
+| `MERIDIAN_INTEGRATION_SECRET__ACME_KEY_ORIGIN` | The HTTPS origin it may be sent to, for example `https://api.example.com` |
+| `MERIDIAN_INTEGRATION_SECRET__ACME_KEY_TENANT` | The ID of the one tenant whose connections may use it. Case and surrounding spaces do not matter |
+
+The name is the reference upper-cased, with every character other than a letter or digit replaced by
+`_`. A reference cannot end in `-origin` or `-tenant`, or in the same word after `_`, `.`, `:` or `/`. The
+secret is sent only to that origin and only for that tenant, because a manifest is tenant-written: it
+could otherwise name another connection's secret and a different address, or read another tenant's data
+at the same address. To give two tenants a key at one provider, use two references.
+
+If any of the three is missing, or the tenant is not yours, no credential is sent. The reason names the
+variables to set. It is the same in each case, so it does not show whether another tenant uses the
+reference.
+
+| Manifest auth type | Sent as |
+| --- | --- |
+| `BearerToken` | `Authorization: Bearer <secret>` |
+| `Basic` | `Authorization: Basic`, from a secret written `user:password` |
+| `ApiKey`, `CustomHeader` | The header named in auth metadata `headerName` |
+| `OAuth2`, `ClientCredentials`, `Certificate` | Not supported; no credential is sent |
+
+A header the manifest already declares is not replaced. When no credential could be sent and the source
+answers 401 or 403, the run's issue says why.
 
 ## Quick credential validation checklist
 
