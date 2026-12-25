@@ -83,6 +83,7 @@ public static class UiApiRoutes
     public const string BackfillPresets = "/api/backfill/presets";
     public const string BackfillExecutions = "/api/backfill/executions";
     public const string BackfillExecutionReceipt = "/api/backfill/executions/{executionId}/receipts/{revisionId}";
+    public const string BackfillExecutionInterruption = "/api/backfill/executions/{executionId}/interruption";
     public const string BackfillStatistics = "/api/backfill/statistics";
     public const string BackfillSchedules = "/api/backfill/schedules";
     public const string BackfillSchedulesById = "/api/backfill/schedules/{id}";
@@ -377,6 +378,8 @@ public static class UiApiRoutes
     public const string DiagnosticsBundle = "/api/diagnostics/bundle";
     public const string DiagnosticsBundles = "/api/diagnostics/bundles";
     public const string DiagnosticsBundleDownload = "/api/diagnostics/bundles/{bundleId}/download";
+    public const string DiagnosticsAutomation = "/api/diagnostics/automation";
+    public const string DiagnosticsRecovery = "/api/diagnostics/recovery";
     public const string DiagnosticsMetrics = "/api/diagnostics/metrics";
     public const string DiagnosticsValidate = "/api/diagnostics/validate";
     public const string DiagnosticsProviderTest = "/api/diagnostics/providers/{providerName}/test";

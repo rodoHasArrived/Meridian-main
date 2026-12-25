@@ -26,6 +26,8 @@ import { createProviderOpenApiImportState, providerRuntimeStateKey } from "./set
 import { SettingsAccessPostureSection, SettingsAppearanceSection } from "@/screens/settings-screen.profile-sections";
 import { SettingsNotificationsSection } from "@/screens/settings-screen.notification-preferences";
 import { SettingsAlpacaSection, SettingsRobinhoodSection } from "@/screens/settings-screen.brokerage-sections";
+import { AutomationBoardPanel } from "@/screens/settings-automation-board";
+import { RecoveryStatusPanel } from "@/screens/settings-recovery-status";
 import { SettingsDiagnosticsSection } from "@/screens/settings-screen.diagnostics-section";
 import { DiagnosticBundlePanel } from "@/screens/settings-diagnostic-bundle-panel";
 import { ServiceObjectivesPanel } from "@/screens/settings-service-objectives-panel";
@@ -751,6 +753,8 @@ function SettingsScreenContent({
       <SettingsDiagnosticsSection vm={vm} overview={overview} recentEventsVm={recentEventsVm} showAdvancedDiagnosticsSection={showAdvancedDiagnosticsSection} visibleDiagnosticLinks={visibleDiagnosticLinks} />
       ) : null}
       {showDiagnosticsSection ? <ServiceObjectivesPanel /> : null}
+      {showDiagnosticsSection ? <AutomationBoardPanel /> : null}
+      {showDiagnosticsSection ? <RecoveryStatusPanel /> : null}
       {showDiagnosticsSection ? <DiagnosticBundlePanel /> : null}
       {showAdvancedDiagnosticsSection ? <SettingsEffectiveConfigurationSection /> : null}
       {showBacktestCostsSection ? <SettingsCostAndFillPresetsSection /> : null}

@@ -1,3 +1,4 @@
+import type { BackfillStorageCheck } from "./operations-visibility";
 import type { SecurityMasterChangeHistoryItem } from "@/lib/api/security-master-workbench.api";
 import type { SecurityMasterTrustPosture, SecurityMasterTrustSnapshotEconomicDefinition } from "./security-master-trust";
 import type { ProviderConnectionAccount } from "./provider-ownership.types";
@@ -1287,6 +1288,7 @@ export interface BackfillPreviewResult {
   notes: string[];
   quota?: BackfillQuotaEstimate;
   approvedAlternatives?: BackfillProviderAlternative[];
+  storage?: BackfillStorageCheck | null;
 }
 
 export interface BackfillProgressEntry {
@@ -1367,46 +1369,6 @@ export interface BackfillRemediationSla {
   provider: string;
   triggerSource: string | null;
   isCompatibilityDerived: boolean;
-}
-
-export interface BackfillExecutionHistoryRow {
-  executionId: string;
-  scheduleName: string;
-  trigger: string;
-  scheduleId: string;
-  status: string;
-  startedAt: string;
-  completedAt: string | null;
-  symbolsProcessed: number;
-  barsDownloaded: number;
-  errorMessage: string | null;
-  fromDate: string;
-  toDate: string;
-  symbols: string[];
-  autoRemediationTriggerReason: string | null;
-  autoRemediationAttemptCount: number;
-  autoRemediationLastOutcome: string | null;
-  autoRemediationIdempotencyKey: string | null;
-  autoRemediationSla: BackfillRemediationSla | null;
-  requestedProvider?: string | null;
-  scheduledAt?: string | null;
-  throttledUntil?: string | null;
-  submissionEstimate?: BackfillQuotaEstimate | null;
-  quotaReceipt?: BackfillQuotaReceipt | null;
-  batchReceipts?: BackfillBatchReceiptSummary[] | null;
-  routingAttempts?: BackfillRoutingAttempt[] | null;
-}
-
-export interface BackfillExecutionHistoryResponse {
-  executions: BackfillExecutionHistoryRow[];
-  total: number;
-  autoRemediation: {
-    total: number;
-    withReason: number;
-    lastOutcome: string | null;
-    defaultProvider: string;
-  };
-  timestamp: string;
 }
 
 // --- System Overview types ---
