@@ -451,6 +451,43 @@ that includes distinct subjects, refs and commits. This is not a durable FIFO qu
 who need every request executed must wait for completion before submitting the next.
 Production certification and release serialization retain their existing policies.
 
+### Disposable PostgreSQL durability off, and the nightly secret-scan false positive — December 25, 2026
+
+**Problem: the shared PostgreSQL server stalls.** Service-backed tests give each test a clone of a
+migrated template database and drop it with `DROP DATABASE ... WITH (FORCE)`, about 550 times per
+`integration-gate` job. Each forced drop requests an immediate checkpoint. In one retained server
+log, a checkpoint spent 33.051 s syncing 3,973 files. While it ran, a clone teardown hit Npgsql's
+30 s command timeout (run 47750862671), and the reporting deployment probe's 2 s deadline expired on
+whatever statement was running. That probe failure (`REPORTING_POSTGRES_UNREACHABLE` in
+`ReportingDistributionStoreTests.DeploymentProbe_IsNotBlockedByLockedSameNamedTablesInAnotherSchema`)
+happened four times from December 18 to 24, once on `main` (51368511945).
+
+**Change.** Before any suite runs, the shared `service-backed-integrations` action turns off
+`fsync`, `synchronous_commit` and `full_page_writes` on the service with `ALTER SYSTEM` and a
+reload. It then fails unless `SHOW` reports each setting as `off`. The container is disposable and
+no test restarts or crashes it, so these settings protect nothing there. Production Certification
+runs the same action and gets the same settings. The probe deadline, the teardown timeout and the
+test contracts are unchanged.
+
+**Validated locally.** The step's script ran against a PostgreSQL 16 cluster (with a `docker exec`
+shim) and left all three settings `off`. On that machine, 15 clone-and-forced-drop cycles of a
+400-table template took 2.9 s with durability on and 2.1 s with it off. That disk syncs fast; the
+hosted runner's 33 s sync is where the larger saving is expected. **Measure:** the
+`checkpoint complete` sync times in the integration-gate PostgreSQL log, and seven days without
+`REPORTING_POSTGRES_UNREACHABLE` or a teardown `TimeoutException`. **Rollback:** remove the step.
+
+**Problem: the nightly secret scan reports a false positive.** The complete Secret Scan was red on
+December 23 and 24 with `leaks found: 18`. All 18 are one prose line: row DATA-23 of
+`docs/engineering/open-source-acquisition-2026-12-20/acquisition-register.csv` says "no credential
+logs." beside its `LGPL-3.0-or-later` license column, and `generic-api-key` reads "credential" as a
+key name. `.gitleaksignore` already lists this finding for the commit that added it, 68c3d46f5. The
+complete scan's merge pass reports the line again for each of 18 merge commits, each under its
+own fingerprint.
+
+**Change.** `.gitleaks.toml` adds one exception to `generic-api-key`, bound to that file's path and
+to the stopword `LGPL-3.0-or-later`. Gitleaks 8.25.1 reported the line before the change and
+nothing after it. A synthetic key appended to the same file is still reported.
+
 ### Duplicate type-check, integration split and browser batches — December 24, 2026 (cicd-optimization-008, -023, -024, -025)
 
 Hosted jobs ran against a ceiling of 20 at once for most of December 24. In fully green pull
