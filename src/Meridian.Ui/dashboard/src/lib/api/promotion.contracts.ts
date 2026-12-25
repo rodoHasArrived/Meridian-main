@@ -19,6 +19,8 @@ export interface ApprovePromotionRequest {
     maxOrderNotional: number;
     /** Optional USD ceiling on the run's own gross exposure; omitted for no run capital budget. */
     maxGrossExposure?: number;
+    /** Optional USD loss limit on the run's own book; omitted for no run loss limit. */
+    maxRunLoss?: number;
     currency: "USD";
     expiresAt: string;
   };

@@ -1057,6 +1057,8 @@ export interface PromotionRecord {
     maxOrderNotional: number;
     /** The run's capital budget (USD gross exposure ceiling); absent on grants made without one. */
     maxGrossExposure?: number | null;
+    /** The run's loss limit (USD its own book may lose before opening orders are refused); absent on grants without one. */
+    maxRunLoss?: number | null;
     currency: string;
     expiresAt: string;
   } | null;
@@ -1286,6 +1288,8 @@ export interface RiskRuleConfig {
    * the collar never fires.
    */
   priceCollarPercent?: number | null;
+  /** DailyLossLimit only: the host-configured daily loss limit (read-only); null when unset. */
+  maxDailyLoss?: number | null;
 }
 
 export interface RiskRuleConfigUpdateRequest {

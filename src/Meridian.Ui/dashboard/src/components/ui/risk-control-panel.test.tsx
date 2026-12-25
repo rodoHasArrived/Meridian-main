@@ -43,6 +43,17 @@ vi.mock("@/lib/api", async () => {
           maxOrdersPerMinute: null
         });
       }
+      if (ruleName === "DailyLossLimit") {
+        // The host composes the daily loss rule but sets no limit.
+        return Promise.resolve({
+          ruleName: "DailyLossLimit",
+          defaultMaxPositionSize: null,
+          symbolPositionLimits: null,
+          maxDrawdownPercent: null,
+          maxOrdersPerMinute: null,
+          maxDailyLoss: null
+        });
+      }
       if (ruleName === "PriceCollar") {
         return Promise.resolve({
           ruleName: "PriceCollar",
@@ -106,6 +117,30 @@ describe("RiskControlPanel", () => {
     expect(document.getElementById("risk-control-status")).toHaveTextContent("Drawdown threshold saved.");
   });
 
+  it("says the daily loss limit is not set when the host composes it without one", async () => {
+    render(<MemoryRouter><RiskControlPanel /></MemoryRouter>);
+
+    await screen.findByText("Position limit");
+    expect(await screen.findByTestId("daily-loss-limit-note")).toHaveTextContent(
+      "Daily loss limit is not set, so it does not limit trading.");
+  });
+
+  it("loads the other risk controls when the host does not serve the daily loss limit", async () => {
+    const original = vi.mocked(api.getRiskRuleConfig).getMockImplementation()!;
+    vi.mocked(api.getRiskRuleConfig).mockImplementation((ruleName: string) =>
+      ruleName === "DailyLossLimit" ? Promise.reject(new Error("Not Found")) : original(ruleName));
+    try {
+      render(<MemoryRouter><RiskControlPanel /></MemoryRouter>);
+
+      await screen.findByText("Position limit");
+      expect(screen.queryByTestId("daily-loss-limit-note")).not.toBeInTheDocument();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(screen.getByLabelText("Drawdown threshold percent")).toHaveValue("5");
+    } finally {
+      vi.mocked(api.getRiskRuleConfig).mockImplementation(original);
+    }
+  });
+
   it("reloads on the header refresh without a refresh button of its own", async () => {
     const { rerender } = render(<GlobalRefreshProvider sequence={0}><RiskControlPanel /></GlobalRefreshProvider>);
     await screen.findByText("Position limit");
@@ -126,7 +161,8 @@ describe("RiskControlPanel", () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(input).toHaveValue("7.5");
     expect(api.getRiskRules).toHaveBeenCalledTimes(1);
-    expect(api.getRiskRuleConfig).toHaveBeenCalledTimes(3);
+    // Drawdown, fat-finger and price-collar settings, and the read-only daily loss limit.
+    expect(api.getRiskRuleConfig).toHaveBeenCalledTimes(4);
 
     await user.click(screen.getByRole("button", { name: "Save drawdown threshold" }));
     expect(await screen.findByRole("status")).toHaveTextContent("Drawdown threshold saved.");

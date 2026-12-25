@@ -80,7 +80,7 @@ public static partial class WorkstationEndpoints
             {
                 StrategyRetirementOutcome.Ok => Results.Json(result.PostMortem, jsonOptions),
                 StrategyRetirementOutcome.NotFound => Results.NotFound(),
-                StrategyRetirementOutcome.Conflict or StrategyRetirementOutcome.StopFailed => Results.Json(
+                StrategyRetirementOutcome.Conflict or StrategyRetirementOutcome.StopFailed or StrategyRetirementOutcome.RevocationFailed => Results.Json(
                     new { error = result.Errors.FirstOrDefault(), errors = result.Errors, postMortem = result.PostMortem },
                     jsonOptions, statusCode: StatusCodes.Status409Conflict),
                 _ => Results.Json(

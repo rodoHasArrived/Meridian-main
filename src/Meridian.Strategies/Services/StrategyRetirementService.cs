@@ -13,7 +13,10 @@ public enum StrategyRetirementOutcome
     NotFound,
     Invalid,
     Conflict,
-    StopFailed
+    StopFailed,
+
+    /// <summary>The run's live authorization could not be revoked, so the run was not retired.</summary>
+    RevocationFailed
 }
 
 /// <summary>The retained post-mortem, or why none was written.</summary>
@@ -31,7 +34,11 @@ public sealed record StrategyRetirementResult(
 /// A run that is still open is stopped first, through the same lifecycle stop the operator uses;
 /// if the stop does not close the run, nothing is retained and the retirement is refused. The
 /// post-mortem is written once per run under the store's lock and its presence marks the run
-/// retired. Retiring a run does not withdraw a live authorization: revoke that separately.
+/// retired. A live authorization granted to the run is revoked, with the retirement reason
+/// retained on the revocation, before the post-mortem is written; if it cannot be revoked nothing
+/// is retained and the retirement is refused. The live authorization also reads the post-mortem,
+/// so a retired run is never re-authorized even if the revocation were lost. Retiring an
+/// already-retired run revokes any authorization still standing.
 /// </remarks>
 public sealed class StrategyRetirementService
 {
@@ -44,12 +51,25 @@ public sealed class StrategyRetirementService
     private readonly Func<string, string, CancellationToken, Task<VerifiedOperationOutcome?>>? _stopRun;
     private readonly ILogger<StrategyRetirementService>? _logger;
     private readonly TimeProvider _time;
+    private readonly StrategyLiveAuthorizationService? _liveAuthorizations;
+    private readonly Func<string, IDisposable>? _holdRetiring;
 
     /// <param name="stopRun">
     /// Stops an open run given its strategy id and run id (the lifecycle manager's run-scoped
     /// stop). It returns null, stopping nothing, when the run is not the one the strategy holds,
     /// so retiring an orphaned run never halts another run of the same strategy. Null when the
     /// host has no lifecycle manager: an open run is then refused, never marked retired while trading.
+    /// </param>
+    /// <param name="liveAuthorizations">
+    /// Revokes the live authorization bound to a retired run. Null on hosts without live
+    /// authorization, where a run has none to revoke.
+    /// </param>
+    /// <param name="holdRetiring">
+    /// Marks a run as being retired until the returned handle is disposed (the lifecycle manager's
+    /// <see cref="StrategyLifecycleManager.HoldRetirement"/>). It is taken before the stop and
+    /// released after the post-mortem is retained or the retirement is refused, so a lifecycle
+    /// recovery cannot start the run again between its stop and its retired marker. Null on hosts
+    /// without a lifecycle manager, where nothing can recover the run.
     /// </param>
     public StrategyRetirementService(
         IStrategyRepository repository,
@@ -58,7 +78,9 @@ public sealed class StrategyRetirementService
         InvestmentThesisService? theses = null,
         Func<string, string, CancellationToken, Task<VerifiedOperationOutcome?>>? stopRun = null,
         ILogger<StrategyRetirementService>? logger = null,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        StrategyLiveAuthorizationService? liveAuthorizations = null,
+        Func<string, IDisposable>? holdRetiring = null)
     {
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _store = store ?? throw new ArgumentNullException(nameof(store));
@@ -67,6 +89,8 @@ public sealed class StrategyRetirementService
         _stopRun = stopRun;
         _logger = logger;
         _time = timeProvider ?? TimeProvider.System;
+        _liveAuthorizations = liveAuthorizations;
+        _holdRetiring = holdRetiring;
     }
 
     /// <summary>Retires <paramref name="runId"/> in <paramref name="scope"/> and retains its post-mortem.</summary>
@@ -101,8 +125,16 @@ public sealed class StrategyRetirementService
             return new(StrategyRetirementOutcome.Invalid, null, ["A backtest is research and is not retired. Retire the paper or live run it was promoted to."]);
 
         if (await FindAsync(run.RunId, scope, ct).ConfigureAwait(false) is { } earlier)
+        {
+            // A retirement interrupted after its post-mortem was retained may have left the grant
+            // standing; the authorization already refuses it, and this makes the revocation explicit.
+            await TryRevokeAsync(run, earlier.ReasonCode, earlier.ReasonText, earlier.RetiredBy, ct).ConfigureAwait(false);
             return new(StrategyRetirementOutcome.Conflict, earlier, [$"The run was already retired at {earlier.RetiredAt:u}."]);
+        }
 
+        // From here until the post-mortem is retained (or the retirement is refused), lifecycle
+        // recovery treats the run as retired.
+        using var retiring = _holdRetiring?.Invoke(run.RunId);
         var stopped = false;
         string? stopOperationId = null;
         if (run.EndedAt is null)
@@ -142,7 +174,15 @@ public sealed class StrategyRetirementService
             stopOperationId = outcome.OperationId;
         }
 
+        // The run is closed now, so nothing trades under the grant; revoking it retains why it ended.
+        var (revocation, revocationFailure) = await TryRevokeAsync(run, reasonCode!, reasonText!, actor, ct).ConfigureAwait(false);
+        if (revocationFailure is not null)
+            return new(StrategyRetirementOutcome.RevocationFailed, null,
+                ["The run's live authorization could not be revoked, so it was not retired.", revocationFailure]);
+
         var postMortem = await BuildAsync(run, reasonCode!, reasonText!, actor, scope, stopped, stopOperationId, ct).ConfigureAwait(false);
+        if (revocation is not null)
+            postMortem = postMortem with { RevokedLiveAuthorizationId = revocation.AuthorizationId };
         var appended = await _store.AppendAsync(run.RunId,
             existing => existing.Any(item => SameScope(item, scope)) ? null : postMortem, ct).ConfigureAwait(false);
         if (appended is null)
@@ -186,6 +226,32 @@ public sealed class StrategyRetirementService
         var load = await _store.LoadAsync(ct).ConfigureAwait(false);
         return load.PostMortems.FirstOrDefault(item =>
             string.Equals(item.RunId, runId, StringComparison.Ordinal) && SameScope(item, scope));
+    }
+
+    /// <summary>The retirement's revocation of the run's live authorization, or why it failed.</summary>
+    private async Task<(StrategyLiveAuthorizationRevocation? Revocation, string? Failure)> TryRevokeAsync(
+        StrategyRunEntry run, string reasonCode, string reasonText, string actor, CancellationToken ct)
+    {
+        if (_liveAuthorizations is null || run.RunType != RunType.Live)
+            return (null, null);
+        try
+        {
+            var revocation = await _liveAuthorizations.RevokeForRunAsync(
+                run, actor, $"Run retired ({reasonCode}): {reasonText}", ct).ConfigureAwait(false);
+            if (revocation is not null)
+            {
+                _logger?.LogInformation(
+                    "Revoked live authorization {AuthorizationId} of retired run {RunId}",
+                    revocation.AuthorizationId, run.RunId);
+            }
+            return (revocation, null);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // The exception can name host data paths; the caller (and the browser) gets a fixed text.
+            _logger?.LogWarning(ex, "Revoking the live authorization of retired run {RunId} failed.", run.RunId);
+            return (null, "The revocation record could not be written; see the host logs.");
+        }
     }
 
     private static bool SameScope(StrategyRunPostMortem item, StrategyRunReadScope scope) =>
@@ -264,4 +330,15 @@ public sealed class StrategyRetirementService
             expected,
             realizedSummary);
     }
+}
+
+/// <summary>How a run's retired marker is read when the retirement store holds damaged lines.</summary>
+internal static class StrategyRetirementMarker
+{
+    /// <summary>
+    /// Why a run cannot be treated as not retired: a damaged line may be its post-mortem, and a
+    /// marker that cannot be read must never be taken for no marker.
+    /// </summary>
+    public static string UnverifiableReason(int unreadableLines) =>
+        $"The retirement store holds {unreadableLines} record(s) that cannot be read, so retirement of this run cannot be ruled out. Restore the retirement store before trading or recovering it.";
 }

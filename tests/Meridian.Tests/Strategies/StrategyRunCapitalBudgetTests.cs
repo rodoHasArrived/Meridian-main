@@ -7,6 +7,7 @@ using Meridian.Execution.Services;
 using Meridian.Storage.Operations;
 using Meridian.Strategies.Artifacts;
 using Meridian.Strategies.Live.Strategies;
+using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Models;
 using Meridian.Strategies.Promotions;
 using Meridian.Strategies.Serialization;
@@ -150,6 +151,22 @@ public sealed class StrategyRunCapitalBudgetTests
             .Value.Code.Should().Be(StrategyRunCapitalBudgetCodes.Unmeasurable, "the caller gave no order terms");
         StrategyRunCapitalBudget.Evaluate(1_000_000m, Exposure([new("TSLA", 1m, 1m)]), "AAPL", OrderSide.Buy, 1m, "new", 100m, Marks)!
             .Value.Code.Should().Be(StrategyRunCapitalBudgetCodes.Unmeasurable, "a held symbol has no fresh mark");
+    }
+
+    [Fact]
+    public void WithoutARunBook_AReductionOfTheObservedHoldingFits_AndAnythingElseIsUnmeasurable()
+    {
+        // A recovered run keeps no book of its own; it observes 90 shares and has a 40-share exit working.
+        var observed = Exposure([new("AAPL", 90m, 1m)], [new("w-exit", "AAPL", -40m, null)]);
+
+        StrategyRunCapitalBudget.Evaluate(1m, null, "AAPL", OrderSide.Sell, 50m, "new", 5_000m, Marks, observed)
+            .Should().BeNull("50 more of the 90 observed shares only reduces the holding");
+        StrategyRunCapitalBudget.Evaluate(1_000_000m, null, "AAPL", OrderSide.Sell, 51m, "new", 5_100m, Marks, observed)!
+            .Value.Code.Should().Be(StrategyRunCapitalBudgetCodes.Unmeasurable, "one share beyond the holding opens a short");
+        StrategyRunCapitalBudget.Evaluate(1_000_000m, null, "AAPL", OrderSide.Buy, 1m, "new", 100m, Marks, observed)!
+            .Value.Code.Should().Be(StrategyRunCapitalBudgetCodes.Unmeasurable, "the run's own exposure is unknown");
+        StrategyRunCapitalBudget.Evaluate(1_000_000m, null, "AAPL", OrderSide.Sell, 1m, "new", 100m, Marks)!
+            .Value.Code.Should().Be(StrategyRunCapitalBudgetCodes.Unmeasurable, "without observed holdings nothing is a reduction");
     }
 
     [Fact]
@@ -299,6 +316,14 @@ public sealed partial class LiveTradingEngineTests
         public PromotionService Promotions { get; private set; } = null!;
         public JsonlPromotionRecordStore History { get; private set; } = null!;
         public PromotionApprovalRequest Request { get; private set; } = null!;
+        public string Root => _root;
+        public RehearsalClock Clock { get; private set; } = null!;
+        public StrategyRunStore Runs { get; private set; } = null!;
+        public StrategyArtifactRegistry Registry { get; private set; } = null!;
+
+        /// <summary>A second gate over the same retained state, as after a host restart.</summary>
+        public StrategyLiveAuthorizationService NewGate(IStrategyRetirementStore? retirements = null, IStrategyRepository? runs = null) =>
+            new(_root, runs ?? Runs, History, Registry, _broker, Clock, (id, _) => Task.FromResult(id == Account), retirements);
 
         public static async Task<BudgetGrantFixture> CreateAsync()
         {
@@ -307,12 +332,15 @@ public sealed partial class LiveTradingEngineTests
             var account = fixture.Account;
             var now = DateTimeOffset.UtcNow;
             var clock = new RehearsalClock(now);
+            fixture.Clock = clock;
             var registry = new StrategyArtifactRegistry(root);
+            fixture.Registry = registry;
             var strategy = new BuyAndHoldLiveStrategy();
             var parameters = new Dictionary<string, string> { ["symbols"] = "AAPL", ["quantity"] = "10" };
             fixture.ArtifactId = await registry.RetainAsync(StrategyArtifact.FromCode(strategy.StrategyId, strategy, parameters,
                 new BacktestRequest(new DateOnly(2025, 1, 6), new DateOnly(2025, 1, 7), Symbols: ["AAPL"])));
             var runs = new StrategyRunStore(new FileOperationalCaseHistoryStore(root));
+            fixture.Runs = runs;
             fixture.History = new JsonlPromotionRecordStore(Path.Combine(root, "promotions"), NullLogger<JsonlPromotionRecordStore>.Instance);
             var paper = (StrategyRunEntry.StartForFundAccount(strategy.StrategyId, strategy.Name, RunType.Paper,
                 account, parameterSet: parameters).WithStrategyArtifact(fixture.ArtifactId).Complete(BuildPassingResult()) with
@@ -350,5 +378,10 @@ public sealed partial class LiveTradingEngineTests
         public Dictionary<string, StrategyRunExposureSnapshot> Snapshots { get; } = new(StringComparer.Ordinal);
 
         public StrategyRunExposureSnapshot? CaptureRunExposure(string runId) => Snapshots.GetValueOrDefault(runId);
+
+        /// <summary>The observed holdings of runs without a book of their own.</summary>
+        public Dictionary<string, StrategyRunExposureSnapshot> ReductionBases { get; } = new(StringComparer.Ordinal);
+
+        public StrategyRunExposureSnapshot? CaptureRunReductionBasis(string runId) => ReductionBases.GetValueOrDefault(runId);
     }
 }

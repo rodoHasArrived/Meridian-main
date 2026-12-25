@@ -25,12 +25,15 @@ public sealed class StrategyLifecycleManager : IAsyncDisposable
     private readonly IPromotionRecordStore? _promotionRecordStore;
     private readonly ExecutionOperatorControlService? _operatorControls;
     private readonly BrokerageConfiguration? _brokerageConfiguration;
+    private readonly IStrategyRetirementStore? _retirements;
     private readonly Dictionary<string, (ILiveStrategy Strategy, StrategyRunEntry? CurrentRun)> _registered = new();
     private readonly Dictionary<string, SessionBinding> _sessions = new();
     // Replaced engine instances must not stay alive solely to remember their binding mode.
     private readonly ConditionalWeakTable<ILiveStrategy, object> _runBoundStrategies = new();
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _commandGates =
         new(StringComparer.Ordinal);
+    // Runs a retirement is stopping and has not yet marked retired, with how many retirements hold each.
+    private readonly ConcurrentDictionary<string, int> _retiringRuns = new(StringComparer.Ordinal);
     private readonly Lock _lock = new();
 
     /// <summary>Creates a new lifecycle manager.</summary>
@@ -42,18 +45,24 @@ public sealed class StrategyLifecycleManager : IAsyncDisposable
     }
 
     /// <summary>Creates a manager with the authority required to revalidate live recovery.</summary>
+    /// <param name="retirements">
+    /// Retirement post-mortems: a retired run is never resumed or recovered. Null on hosts without
+    /// retirement, where no run is retired.
+    /// </param>
     public StrategyLifecycleManager(
         IStrategyRepository repository,
         ILogger<StrategyLifecycleManager> logger,
         IPromotionRecordStore? promotionRecordStore,
         ExecutionOperatorControlService? operatorControls = null,
-        BrokerageConfiguration? brokerageConfiguration = null)
+        BrokerageConfiguration? brokerageConfiguration = null,
+        IStrategyRetirementStore? retirements = null)
     {
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _promotionRecordStore = promotionRecordStore;
         _operatorControls = operatorControls;
         _brokerageConfiguration = brokerageConfiguration;
+        _retirements = retirements;
     }
 
     /// <summary>Registers a strategy so it can be controlled by this manager.</summary>
@@ -319,6 +328,13 @@ public sealed class StrategyLifecycleManager : IAsyncDisposable
                 "Use the promotion workflow to approve a different run type.");
         }
 
+        if ((resumesPausedRun || recoveryAttempt) &&
+            await ReadRetirementRefusalAsync(priorRun!, ct).ConfigureAwait(false) is { } retired)
+        {
+            // Retirement is permanent: resuming or recovering the run would trade it again.
+            throw new InvalidOperationException($"Strategy '{strategyId}' run '{priorRun!.RunId}' {retired}");
+        }
+
         if (resumesPausedRun || recoveryAttempt)
         {
             await ValidateLiveRecoveryApprovalAsync(priorRun!, ct).ConfigureAwait(false);
@@ -449,9 +465,63 @@ public sealed class StrategyLifecycleManager : IAsyncDisposable
                 sessionToken => PauseCoreAsync(strategyId, sessionToken)));
     }
 
+    /// <summary>
+    /// Pauses <paramref name="strategyId"/> only while <paramref name="runId"/> is the run it holds
+    /// and is running, retaining <paramref name="reason"/> on the pause. Returns null and pauses
+    /// nothing when the strategy is not registered, holds another run, or is not running, so a
+    /// caller acting on one run never pauses a different run of the same strategy. The check and
+    /// the pause run under the same per-strategy command gate as every other lifecycle command.
+    /// </summary>
+    public Task<VerifiedOperationOutcome?> PauseRunAsync(
+        string strategyId,
+        string runId,
+        string reason,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(strategyId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(runId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+        return ExecuteSerializedAsync<VerifiedOperationOutcome?>(
+            strategyId,
+            ct,
+            token => WithSessionControlAsync<VerifiedOperationOutcome?>(strategyId, token, async sessionToken =>
+            {
+                ILiveStrategy? strategy;
+                lock (_lock)
+                {
+                    strategy = _registered.TryGetValue(strategyId, out var registered) ? registered.Strategy : null;
+                }
+
+                if (strategy is null || strategy.Status != StrategyStatus.Running)
+                {
+                    return null;
+                }
+
+                var (_, currentRun) = await GetRegisteredEntryWithHistoryAsync(strategyId, sessionToken)
+                    .ConfigureAwait(false);
+                string? sessionRunId;
+                lock (_lock)
+                {
+                    sessionRunId = _sessions.TryGetValue(strategyId, out var session) ? session.RunId : null;
+                }
+
+                if (!string.Equals(currentRun?.RunId, runId, StringComparison.Ordinal) ||
+                    (sessionRunId is not null && !string.Equals(sessionRunId, runId, StringComparison.Ordinal)))
+                {
+                    _logger.LogWarning(
+                        "Run-scoped pause of strategy {StrategyId} refused: run {RunId} is not the run it holds ({CurrentRunId})",
+                        strategyId, runId, currentRun?.RunId);
+                    return null;
+                }
+
+                return await PauseCoreAsync(strategyId, sessionToken, reason.Trim()).ConfigureAwait(false);
+            }));
+    }
+
     private async Task<VerifiedOperationOutcome> PauseCoreAsync(
         string strategyId,
-        CancellationToken ct)
+        CancellationToken ct,
+        string? reason = null)
     {
         var (strategy, currentRun) = await GetRegisteredEntryWithHistoryAsync(strategyId, ct)
             .ConfigureAwait(false);
@@ -470,7 +540,7 @@ public sealed class StrategyLifecycleManager : IAsyncDisposable
 
         var requested = currentRun.LastLifecycleEvent == StrategyRunLifecycleEventType.PauseRequested
             ? currentRun
-            : currentRun.PauseRequested(LifecycleActorId);
+            : currentRun.PauseRequested(LifecycleActorId, reason);
         if (currentRun.LastLifecycleEvent != StrategyRunLifecycleEventType.PauseRequested)
         {
             await _repository.RecordLifecycleEventAsync(
@@ -511,7 +581,7 @@ public sealed class StrategyLifecycleManager : IAsyncDisposable
         }
 
         var paused = StrategyLifecycleFactMapping.Attach(
-            requested.Paused(LifecycleActorId, "Strategy paused externally."),
+            requested.Paused(LifecycleActorId, reason ?? "Strategy paused externally."),
             StrategyRunLifecycleEventType.Paused, pauseTransition) with
         {
             TerminalStatus = StrategyRunStatus.Paused
@@ -1128,6 +1198,77 @@ public sealed class StrategyLifecycleManager : IAsyncDisposable
         {
             InputHashSha256 = StrategyRunEntry.ComputeBoundInputHash(run)
         };
+    }
+
+    /// <summary>
+    /// Marks <paramref name="runId"/> as being retired until the handle is disposed: resuming or
+    /// recovering it, or a run recovering it, is refused as if it were already retired. A
+    /// retirement takes this before it stops the run and releases it once its post-mortem (the
+    /// durable marker) is retained or the retirement is refused, so no recovery starts the run
+    /// again in between.
+    /// </summary>
+    public IDisposable HoldRetirement(string runId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(runId);
+        _retiringRuns.AddOrUpdate(runId, 1, static (_, holds) => holds + 1);
+        return new RetirementHold(this, runId);
+    }
+
+    private sealed class RetirementHold(StrategyLifecycleManager owner, string runId) : IDisposable
+    {
+        private int _released;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _released, 1) != 0)
+            {
+                return;
+            }
+
+            while (owner._retiringRuns.TryGetValue(runId, out var holds))
+            {
+                if (holds <= 1
+                        ? owner._retiringRuns.TryRemove(KeyValuePair.Create(runId, holds))
+                        : owner._retiringRuns.TryUpdate(runId, holds - 1, holds))
+                {
+                    return;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Why <paramref name="run"/> must not be resumed or recovered: a post-mortem (or a retirement
+    /// in progress) marks it, the run it recovers, or its original run retired; or the retirement
+    /// store holds a line that cannot be read, which may be that marker. Null when none applies.
+    /// </summary>
+    private async Task<string?> ReadRetirementRefusalAsync(StrategyRunEntry run, CancellationToken ct)
+    {
+        bool Marks(string? retiredRunId) => retiredRunId is not null &&
+            (string.Equals(retiredRunId, run.RunId, StringComparison.Ordinal) ||
+             (run.CorrelationId is { } original && string.Equals(retiredRunId, original, StringComparison.Ordinal)) ||
+             (run.RecoveryParentRunId is { } parent && string.Equals(retiredRunId, parent, StringComparison.Ordinal)));
+
+        const string retired = "was retired and cannot be resumed or recovered. Promote a new run to trade this strategy again.";
+        if (_retiringRuns.Keys.Any(Marks))
+        {
+            return "is being retired and cannot be resumed or recovered.";
+        }
+
+        if (_retirements is null)
+        {
+            return null;
+        }
+
+        var load = await _retirements.LoadAsync(ct).ConfigureAwait(false);
+        if (load.PostMortems.Any(postMortem => Marks(postMortem.RunId)))
+        {
+            return retired;
+        }
+
+        return load.UnreadableLines > 0
+            ? "cannot be resumed or recovered. " + StrategyRetirementMarker.UnverifiableReason(load.UnreadableLines)
+            : null;
     }
 
     private async Task ValidateLiveRecoveryApprovalAsync(StrategyRunEntry run, CancellationToken ct)

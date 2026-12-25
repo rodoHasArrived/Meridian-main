@@ -59,8 +59,12 @@ so a host running across midnight anchors at the start of the day. It is persist
 `<snapshot-name>.daily-pnl-anchor.json` beside the risk-rule snapshot with the book's identity: a
 restart keeps the day's loss for the same book, and a fresh in-memory paper book is re-anchored
 rather than measured against the book it replaced. An unset limit is listed under
-`controls.inactiveControls` (not required for live). Per-run loss limits are not enforced: orders
-carry no run identity at this seam.
+`controls.inactiveControls` (not required for live). With a limit set (or an unenforceable one),
+`RiskRuleRuntimeService` also reports a `DailyLossLimit` rule status measured through the same
+`IDailyPnlSource` (Healthy, Observe at 80%, Constrained at the limit or while the day cannot be
+measured) and a read-only `MaxDailyLoss` config; an unset limit gets no status, so a host that never
+set one keeps its readiness. Per-run loss limits are not enforced here: orders carry no run identity
+at this seam. They are enforced by the live strategy authorization (`MaxRunLoss`) instead.
 
 `RequiredLiveLimitsRule` refuses live orders while the order-notional or gross-exposure limit is unset,
 except confirmed reductions. Paper orders are unaffected. Trading readiness lists every limit that is

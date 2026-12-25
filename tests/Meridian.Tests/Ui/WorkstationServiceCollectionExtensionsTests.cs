@@ -663,6 +663,15 @@ public sealed class WorkstationServiceCollectionExtensionsTests
             refused.IsApproved.Should().BeFalse("a configured daily loss limit must reach the enforced validator");
             refused.Violations.Should().ContainSingle()
                 .Which.Code.Should().Be(Meridian.Risk.Rules.DailyLossLimitRule.LimitReachedCode);
+
+            // The risk-rule surface reports what the enforced rule measured.
+            var runtime = provider.GetRequiredService<RiskRuleRuntimeService>();
+            var status = (await runtime.GetAllStatusesAsync()).Should()
+                .ContainSingle(static rule => rule.RuleName == "DailyLossLimit").Subject;
+            status.State.Should().Be("Constrained");
+            status.IsBreached.Should().BeTrue();
+            status.Threshold.Should().Be("1000");
+            runtime.GetConfig("dailyLossLimit")!.MaxDailyLoss.Should().Be(1_000m);
         }
         finally
         {
@@ -718,6 +727,10 @@ public sealed class WorkstationServiceCollectionExtensionsTests
                 static control => control.RuleName == "DailyLossLimit",
                 "an unset limit approves every order, so readiness has to say so")
             .Which.RequiredForLive.Should().BeFalse("live routing is not gated on the daily loss limit");
+        (await provider.GetRequiredService<RiskRuleRuntimeService>().GetAllStatusesAsync())
+            .Should().NotContain(static rule => rule.RuleName == "DailyLossLimit",
+                "an unset limit is reported as inactive, not as a rule whose readiness needs review");
+        provider.GetRequiredService<RiskRuleRuntimeService>().GetConfig("DailyLossLimit")!.MaxDailyLoss.Should().BeNull();
         services.Should().ContainSingle(
             static descriptor => descriptor.ServiceType == typeof(Microsoft.Extensions.Hosting.IHostedService)
                 && descriptor.ImplementationType == typeof(DailyPnlAnchorSampler),

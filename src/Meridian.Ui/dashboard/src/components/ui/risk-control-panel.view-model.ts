@@ -46,6 +46,11 @@ export interface RiskControlPanelViewModel {
   priceCollarField: RiskControlDrawdownFieldViewModel;
   savePriceCollarAction: RiskControlCommandViewModel;
   refreshAction: RiskControlCommandViewModel;
+  /**
+   * Why the daily loss limit has no row: the host composes the rule but sets no limit, so it does
+   * not limit trading. Null when the rule has a row, or the host does not compose it.
+   */
+  dailyLossNote: string | null;
 }
 
 export interface RiskControlDrawdownFieldViewModel {
@@ -94,6 +99,25 @@ export interface RiskControlPanelCommandState {
 const DRAWDOWN_RULE_NAME = "DrawdownCircuitBreaker";
 const FAT_FINGER_RULE_NAME = "FatFinger";
 const PRICE_COLLAR_RULE_NAME = "PriceCollar";
+const DAILY_LOSS_RULE_NAME = "DailyLossLimit";
+
+/**
+ * The daily loss limit is set in host configuration, and the server reports its status only once
+ * a limit is set. Say so when the host composes the rule without one, so an operator does not
+ * read its missing row as a rule that is running.
+ */
+export function describeDailyLossLimit(
+  config: RiskRuleConfig | null | undefined,
+  statuses: RiskRuleStatus[]
+): string | null {
+  if (!config || statuses.some((status) => status.ruleName === DAILY_LOSS_RULE_NAME)) {
+    return null;
+  }
+
+  return typeof config.maxDailyLoss === "number"
+    ? null
+    : "Daily loss limit is not set, so it does not limit trading. Set Risk:DailyLossLimit:MaxDailyLoss in the host configuration to enforce one.";
+}
 
 const defaultServices: RiskControlPanelServices = {
   getRules: getRiskRules,
@@ -132,6 +156,7 @@ export function useRiskControlPanelViewModel(
   hasUnsavedEdits: boolean;
 } {
   const [statuses, setStatuses] = useState<RiskRuleStatus[]>([]);
+  const [dailyLossConfig, setDailyLossConfig] = useState<RiskRuleConfig | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<ApiErrorDisplay | null>(null);
@@ -172,17 +197,22 @@ export function useRiskControlPanelViewModel(
     setStatusTone("default");
 
     try {
-      const [rules, drawdownConfig, fatFingerConfig, priceCollarConfig] = await Promise.all([
+      const [rules, drawdownConfig, fatFingerConfig, priceCollarConfig, dailyLoss] = await Promise.all([
         services.getRules(),
         services.getConfig(DRAWDOWN_RULE_NAME),
         services.getConfig(FAT_FINGER_RULE_NAME),
-        services.getConfig(PRICE_COLLAR_RULE_NAME)
+        services.getConfig(PRICE_COLLAR_RULE_NAME),
+        // Hosts that do not compose the daily loss rule answer 404; that is not a load failure.
+        Promise.resolve()
+          .then(() => services.getConfig(DAILY_LOSS_RULE_NAME))
+          .catch(() => null)
       ]);
       if (!mountedRef.current || requestRevisionRef.current !== revision) {
         return;
       }
 
       setStatuses(rules);
+      setDailyLossConfig(dailyLoss ?? null);
       setDrawdownPercentState(formatDrawdown(drawdownConfig));
       setFatFingerQuantityState(formatFatFingerQuantity(fatFingerConfig));
       setFatFingerDeviationState(formatFatFingerDeviation(fatFingerConfig));
@@ -197,6 +227,7 @@ export function useRiskControlPanelViewModel(
       }
 
       setStatuses([]);
+      setDailyLossConfig(null);
       setDrawdownPercentState("");
       setFatFingerQuantityState("");
       setFatFingerDeviationState("");
@@ -451,8 +482,8 @@ export function useRiskControlPanelViewModel(
   }), [drawdownPercent, error, fatFingerDeviation, fatFingerQuantity, loading, priceCollar, saving, statusMessage, statusTone, statuses.length, submitted, submittedFatFinger, submittedPriceCollar]);
 
   const vm = useMemo(
-    () => buildRiskControlPanelViewModel(statuses, commandState, error),
-    [commandState, error, statuses]
+    () => buildRiskControlPanelViewModel(statuses, commandState, error, dailyLossConfig),
+    [commandState, dailyLossConfig, error, statuses]
   );
 
   return {
@@ -473,9 +504,11 @@ export function useRiskControlPanelViewModel(
 export function buildRiskControlPanelViewModel(
   statuses: RiskRuleStatus[],
   commandState: RiskControlPanelCommandState = defaultCommandState,
-  error: ApiErrorDisplay | null = null
+  error: ApiErrorDisplay | null = null,
+  dailyLossConfig: RiskRuleConfig | null = null
 ): RiskControlPanelViewModel {
   const command = buildRiskControlCommandState(commandState);
+  const dailyLossNote = describeDailyLossLimit(dailyLossConfig, statuses);
   if (statuses.length === 0) {
     return {
       panelAriaLabel: "Trading risk controls",
@@ -505,7 +538,8 @@ export function buildRiskControlPanelViewModel(
       saveFatFingerAction: command.saveFatFingerAction,
       priceCollarField: command.priceCollarField,
       savePriceCollarAction: command.savePriceCollarAction,
-      refreshAction: command.refreshAction
+      refreshAction: command.refreshAction,
+      dailyLossNote
     };
   }
 
@@ -558,7 +592,8 @@ export function buildRiskControlPanelViewModel(
     saveFatFingerAction: command.saveFatFingerAction,
     priceCollarField: command.priceCollarField,
     savePriceCollarAction: command.savePriceCollarAction,
-    refreshAction: command.refreshAction
+    refreshAction: command.refreshAction,
+    dailyLossNote
   };
 }
 

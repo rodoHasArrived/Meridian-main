@@ -25,7 +25,16 @@ public interface ILiveStrategyOrderAuthorization
 /// symbol without one makes the run's exposure unmeasurable.
 /// </param>
 public sealed record LiveStrategyOrderTerms(
-    string OrderId, OrderSide Side, decimal Quantity, Func<string, decimal?> MarkUsdPrice);
+    string OrderId, OrderSide Side, decimal Quantity, Func<string, decimal?> MarkUsdPrice)
+{
+    /// <summary>
+    /// The OMS's fresh USD reference price for trading a symbol on one side, or null when none is
+    /// fresh. A run loss limit marks a long holding at what selling it would fetch and a short at
+    /// what buying it back would cost. Null when the caller has no sided source; the loss limit then
+    /// falls back to <see cref="MarkUsdPrice"/>.
+    /// </summary>
+    public Func<string, OrderSide, decimal?>? MarkUsdPriceForSide { get; init; }
+}
 
 public sealed class LiveStrategyOrderAuthorizationLease(
     string? refusal,

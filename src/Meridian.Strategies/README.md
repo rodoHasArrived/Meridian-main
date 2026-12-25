@@ -586,8 +586,16 @@ appends one post-mortem per run to `strategies/retirements/retirements.jsonl` wi
 linked theses, the envelope comparison at retirement and the realized figures. A retained
 post-mortem marks the run retired: when the store is wired, `PromotionService` adds a `RUN_RETIRED`
 approval blocker and readiness gate and refuses the approval (`BlockerCode = RUN_RETIRED`), including
-a retry of an earlier approved decision. Retiring does not revoke a live authorization, and there is
-no lifecycle "retired" state, so lifecycle start/resume do not read the post-mortem. Promotion
+a retry of an earlier approved decision. Retiring a live run revokes the live authorization granted
+to it (`StrategyLiveAuthorizationService.RevokeForRunAsync`, reason `Run retired (<code>): <text>`)
+before the post-mortem is written, and records it as `RevokedLiveAuthorizationId`; when the
+revocation fails nothing is retained (`RevocationFailed`), and retiring an already-retired run
+revokes a grant still standing. The live authorization also reads the post-mortems, so a retired run
+is refused even if its revocation was never written, and `StrategyLifecycleManager` refuses to resume
+or recover a retired run (or a recovery of one). Both fail closed while the retirement store holds a
+line that cannot be read. From before its stop until its post-mortem is kept, a retirement holds the
+run (`StrategyLifecycleManager.HoldRetirement`), so no lifecycle recovery starts it again in between.
+There is no lifecycle "retired" state. Promotion
 approval is not yet a segregation-of-duties `SensitiveAction` in
 `src/Meridian.Audit/Compliance/ComplianceServices.cs`: adding it would require a second approver and
 block solo operation, so the cooling-off stands in for it.

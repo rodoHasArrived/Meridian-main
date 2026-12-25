@@ -565,7 +565,22 @@ no run-scoped book) an opening order is refused with `RUN_CAPITAL_BUDGET_UNMEASU
 would exceed the budget with `RUN_CAPITAL_BUDGET_EXCEEDED`. Working exits against one holding share
 it once, so stacked exits beyond the holding count as opening exposure. A refusal at preflight,
 dispatch or replacement keeps its code on the order result's `authorityDecision` (and, at preflight
-and dispatch, on the audit entry's reason). Grants without a budget are unchanged. Scoped Designer paper intents retain the exact strategy version, review, and
+and dispatch, on the audit entry's reason). Grants without a budget are unchanged. A grant may also
+carry a run loss limit (`MaxRunLoss`, USD): the run book's cash plus its holdings marked at the sided
+fresh reference (`LiveStrategyOrderTerms.MarkUsdPriceForSide`: a long at what selling fetches, a short
+at what buying back costs), less its starting capital, is the run's realized and marked result net of
+its costs. At or beyond the limit an opening order is refused with `RUN_LOSS_LIMIT_REACHED`; an
+order that only reduces what the run holds is always allowed; with a limit set, a result that cannot
+be measured refuses an opening order with `RUN_LOSS_LIMIT_UNMEASURABLE`. A run without a book of its
+own (recovered or restored, or observing a scoped account) has no measurable result or exposure, so
+with a loss limit or capital budget its opening orders are refused; its reductions are classified
+against the holdings it observes plus its own working orders
+(`IStrategyRunExposureSource.CaptureRunReductionBasis`), and when those cannot be read every order,
+exits included, is refused. When the lease finds the
+grant expired or the run executing an artifact other than the authorized one, the live engine pauses
+the run through `StrategyLifecycleManager.PauseRunAsync` with the drift as the retained reason; the
+order is refused either way, and a revocation (which takes the same run lock as the lease) admits no
+order once it is written. Scoped Designer paper intents retain the exact strategy version, review, and
 session with their own durable intent evidence.
 
 Retention and reporting:

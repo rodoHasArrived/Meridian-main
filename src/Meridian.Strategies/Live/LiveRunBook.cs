@@ -108,6 +108,18 @@ internal sealed class LiveRunBook
         }
     }
 
+    /// <summary>
+    /// The book's open holdings with its starting capital and cash, read under one lock so a fill
+    /// cannot land between them; unvalued.
+    /// </summary>
+    public (IReadOnlyList<Promotions.StrategyRunHolding> Holdings, Promotions.StrategyRunBookBalance Balance) SnapshotBook()
+    {
+        lock (_sync)
+        {
+            return (SnapshotHoldings(), new Promotions.StrategyRunBookBalance(InitialCapital, _cash));
+        }
+    }
+
     private LiveRunBookValuation ValueCore(Func<string, decimal?> markPrice)
     {
         var positions = new Dictionary<string, Position>(StringComparer.OrdinalIgnoreCase);

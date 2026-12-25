@@ -75,7 +75,14 @@ public sealed record StrategyRunPostMortem(
     string? StopOperationId,
     IReadOnlyList<StrategyRunThesisLinkDto> Theses,
     StrategyRunExpectedBehaviourDto? ExpectedBehaviour,
-    StrategyRunRealizedSummary Realized);
+    StrategyRunRealizedSummary Realized)
+{
+    /// <summary>
+    /// The live authorization the retirement revoked, with the retirement reason on its revocation.
+    /// Null when the run had none, and on every post-mortem retained before retirement revoked.
+    /// </summary>
+    public string? RevokedLiveAuthorizationId { get; init; }
+}
 
 /// <summary>The post-mortems the store holds and how many stored lines could not be read.</summary>
 public sealed record StrategyRunPostMortemLoad(IReadOnlyList<StrategyRunPostMortem> PostMortems, int UnreadableLines);

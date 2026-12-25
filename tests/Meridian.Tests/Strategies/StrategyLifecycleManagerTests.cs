@@ -1066,6 +1066,150 @@ public sealed class StrategyLifecycleManagerTests
     }
 
     // ------------------------------------------------------------------ //
+    // Retirement and run-scoped pause                                       //
+    // ------------------------------------------------------------------ //
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StartAsync_RecoveryOfARetiredRun_IsRefusedAndStartsNothing(bool afterRestart)
+    {
+        var dataRoot = Path.Combine(Path.GetTempPath(), "meridian-retired-recovery", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dataRoot);
+        try
+        {
+            var repository = new StrategyRunStore(new FileOperationalCaseHistoryStore(dataRoot));
+            var original = ConfiguredRun(RunType.Paper);
+            await repository.RecordRunAsync(original);
+            await repository.RecordRunAsync(original.Complete(null) with { TerminalStatus = StrategyRunStatus.Stopped });
+            var retirements = new JsonlStrategyRetirementStore(dataRoot);
+            await retirements.AppendAsync(original.RunId, _ => new StrategyRunPostMortem(
+                "pm-1", original.RunId, original.StrategyId, original.StrategyName, "Paper", null, null, null,
+                StrategyRetirementReasons.Decay, "Edge has gone.", "ops", DateTimeOffset.UtcNow, false, null, [], null,
+                new StrategyRunRealizedSummary(original.StartedAt, DateTimeOffset.UtcNow, "Stopped", null, null, null, null, 0, null)));
+
+            var store = afterRestart ? new StrategyRunStore(new FileOperationalCaseHistoryStore(dataRoot)) : repository;
+            var manager = new StrategyLifecycleManager(store, NullLogger<StrategyLifecycleManager>.Instance,
+                promotionRecordStore: null, retirements: afterRestart ? new JsonlStrategyRetirementStore(dataRoot) : retirements);
+            var strategy = new StubLiveStrategy(original.StrategyId, StrategyStatus.Stopped);
+            manager.Register(strategy);
+
+            var start = () => manager.StartAsync(original.StrategyId, new StubExecutionContext(), RunType.Paper);
+
+            (await start.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().Contain("retired");
+            strategy.StartCallCount.Should().Be(0);
+            (await store.GetLatestRunAsync(original.StrategyId))!.RunId.Should().Be(original.RunId, "no recovery run was recorded");
+        }
+        finally
+        {
+            Directory.Delete(dataRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task StartAsync_RecoveryWhileTheRunIsBeingRetired_IsRefused_UntilTheHoldIsReleased()
+    {
+        var dataRoot = Path.Combine(Path.GetTempPath(), "meridian-retiring-recovery", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dataRoot);
+        try
+        {
+            var repository = new StrategyRunStore(new FileOperationalCaseHistoryStore(dataRoot));
+            var original = ConfiguredRun(RunType.Paper);
+            await repository.RecordRunAsync(original);
+            await repository.RecordRunAsync(original.Complete(null) with { TerminalStatus = StrategyRunStatus.Stopped });
+            var manager = new StrategyLifecycleManager(repository, NullLogger<StrategyLifecycleManager>.Instance,
+                promotionRecordStore: null, retirements: new JsonlStrategyRetirementStore(dataRoot));
+            var strategy = new StubLiveStrategy(original.StrategyId, StrategyStatus.Stopped);
+            manager.Register(strategy);
+            var start = () => manager.StartAsync(original.StrategyId, new StubExecutionContext(), RunType.Paper);
+
+            // A retirement stopped the run and has not yet written its post-mortem.
+            var first = manager.HoldRetirement(original.RunId);
+            var second = manager.HoldRetirement(original.RunId);
+            (await start.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().Contain("being retired");
+            first.Dispose();
+            first.Dispose();
+            (await start.Should().ThrowAsync<InvalidOperationException>("another retirement still holds the run"))
+                .Which.Message.Should().Contain("being retired");
+            strategy.StartCallCount.Should().Be(0);
+
+            // The retirement was refused and released its hold: the run may be recovered again.
+            second.Dispose();
+            (await start()).State.Should().Be(OperationTerminalState.Succeeded);
+            strategy.StartCallCount.Should().Be(1);
+        }
+        finally
+        {
+            Directory.Delete(dataRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task StartAsync_RecoveryWithAnUnreadableRetirementRecord_FailsClosed()
+    {
+        var dataRoot = Path.Combine(Path.GetTempPath(), "meridian-unreadable-retirement", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dataRoot);
+        try
+        {
+            var repository = new StrategyRunStore(new FileOperationalCaseHistoryStore(dataRoot));
+            var original = ConfiguredRun(RunType.Paper);
+            await repository.RecordRunAsync(original);
+            await repository.RecordRunAsync(original.Complete(null) with { TerminalStatus = StrategyRunStatus.Stopped });
+            // A post-mortem line truncated on disk: it may be this run's retired marker.
+            var history = Path.Combine(dataRoot, "strategies", "retirements", "retirements.jsonl");
+            Directory.CreateDirectory(Path.GetDirectoryName(history)!);
+            await File.WriteAllTextAsync(history, "{\"postMortemId\":\"pm-1\",\"runId\":\"" + original.RunId + "\",\"reas\n");
+            var manager = new StrategyLifecycleManager(repository, NullLogger<StrategyLifecycleManager>.Instance,
+                promotionRecordStore: null, retirements: new JsonlStrategyRetirementStore(dataRoot));
+            var strategy = new StubLiveStrategy(original.StrategyId, StrategyStatus.Stopped);
+            manager.Register(strategy);
+
+            var start = () => manager.StartAsync(original.StrategyId, new StubExecutionContext(), RunType.Paper);
+
+            (await start.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().Contain("cannot be ruled out");
+            strategy.StartCallCount.Should().Be(0);
+        }
+        finally
+        {
+            Directory.Delete(dataRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task PauseRunAsync_PausesOnlyTheHeldRunningRun_AndRetainsTheReason()
+    {
+        var repository = new InMemoryStrategyRepository();
+        var manager = new StrategyLifecycleManager(repository, NullLogger<StrategyLifecycleManager>.Instance);
+        var strategy = new StubLiveStrategy("strategy-1", StrategyStatus.Registered);
+        manager.Register(strategy);
+        await manager.StartAsync("strategy-1", new StubExecutionContext(), RunType.Paper);
+        var runId = repository.RecordedRuns[^1].RunId;
+
+        (await manager.PauseRunAsync("strategy-1", "another-run", "Live authority drift: expired")).Should().BeNull();
+        strategy.PauseCallCount.Should().Be(0, "another run of the strategy is never paused");
+        (await manager.PauseRunAsync("unknown-strategy", runId, "Live authority drift: expired")).Should().BeNull();
+
+        var outcome = await manager.PauseRunAsync("strategy-1", runId, "Live authority drift: expired");
+
+        outcome!.State.Should().Be(OperationTerminalState.Succeeded);
+        strategy.Status.Should().Be(StrategyStatus.Paused);
+        repository.RecordedRuns.TakeLast(2).Should().SatisfyRespectively(
+            requested =>
+            {
+                requested.LastLifecycleEvent.Should().Be(StrategyRunLifecycleEventType.PauseRequested);
+                requested.Reason.Should().Be("Live authority drift: expired");
+            },
+            paused =>
+            {
+                paused.LastLifecycleEvent.Should().Be(StrategyRunLifecycleEventType.Paused);
+                paused.TerminalStatus.Should().Be(StrategyRunStatus.Paused);
+                paused.Reason.Should().Be("Live authority drift: expired");
+            });
+        (await manager.PauseRunAsync("strategy-1", runId, "again")).Should().BeNull("a paused run is not running");
+        strategy.PauseCallCount.Should().Be(1);
+    }
+
+    // ------------------------------------------------------------------ //
     // Helpers                                                               //
     // ------------------------------------------------------------------ //
 

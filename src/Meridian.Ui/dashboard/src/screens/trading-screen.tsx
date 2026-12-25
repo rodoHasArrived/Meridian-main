@@ -1662,9 +1662,9 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
               ) : null}
             </label>
             {promotionGate.evaluation && isLivePromotionTarget(promotionGate.evaluation) && (
-              <fieldset className="grid gap-3 rounded-lg border border-border/60 p-3 text-xs sm:grid-cols-4" disabled={promotionGate.busy}>
+              <fieldset className="grid gap-3 rounded-lg border border-border/60 p-3 text-xs sm:grid-cols-5" disabled={promotionGate.busy}>
                 <legend className="px-1 font-semibold">Live authorization</legend>
-                <p className="break-all text-muted-foreground sm:col-span-4">
+                <p className="break-all text-muted-foreground sm:col-span-5">
                   Strategy revision {promotionGate.evaluation.strategyArtifactId ?? "unavailable"}
                 </p>
                 <label className="grid gap-1">
@@ -1678,6 +1678,10 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
                 <label className="grid gap-1">
                   Run capital budget, USD (optional)
                   <Input type="number" min="0.01" step="0.01" value={promotionGate.form.liveGrossExposure ?? ""} onChange={(event) => promotionGate.updateField("liveGrossExposure", event.target.value)} />
+                </label>
+                <label className="grid gap-1">
+                  Run loss limit, USD (optional)
+                  <Input type="number" min="0.01" step="0.01" value={promotionGate.form.liveRunLoss ?? ""} onChange={(event) => promotionGate.updateField("liveRunLoss", event.target.value)} />
                 </label>
                 <label className="grid gap-1">
                   Expiry (local time)

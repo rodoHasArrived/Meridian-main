@@ -287,7 +287,10 @@ internal sealed partial class OrderAdmissionPolicy
                 return new("Live authorization requires measurable USD equity order notional.");
 
             var terms = new LiveStrategyOrderTerms(orderId ?? request.ClientOrderId ?? "", request.Side, request.Quantity,
-                MeasureLiveMark);
+                MeasureLiveMark)
+            {
+                MarkUsdPriceForSide = MeasureLiveMarkForSide
+            };
             return await _liveStrategyAuthorization.AcquireAsync(runId, artifactId, request.FundAccountId,
                 request.Symbol, () => MeasureLiveNotional(request, resolved), ct, terms).ConfigureAwait(false);
         }
@@ -305,6 +308,13 @@ internal sealed partial class OrderAdmissionPolicy
     private decimal? MeasureLiveMark(string symbol)
     {
         var reference = _marketReferences?.GetReference(symbol, OrderSide.Buy);
+        return IsFreshReference(reference) ? reference!.Price : null;
+    }
+
+    /// <summary>A fresh USD reference for trading <paramref name="symbol"/> on <paramref name="side"/>.</summary>
+    private decimal? MeasureLiveMarkForSide(string symbol, OrderSide side)
+    {
+        var reference = _marketReferences?.GetReference(symbol, side);
         return IsFreshReference(reference) ? reference!.Price : null;
     }
 

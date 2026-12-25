@@ -110,6 +110,9 @@ export function RiskControlPanel() {
               {vm.emptyRowsText}
             </p>
           )}
+          {vm.dailyLossNote ? (
+            <p data-testid="daily-loss-limit-note" className="text-xs leading-5 text-muted-foreground">{vm.dailyLossNote}</p>
+          ) : null}
         </div>
 
         <div className="rounded-[var(--radius-card)] border border-border/70 bg-background/35 p-3">

@@ -12,11 +12,15 @@ namespace Meridian.Strategies.Storage;
 /// Concurrency posture: every read of an existing history and every read-then-append holds an
 /// exclusive lock file (opened without sharing, as the promotion history is), so a second writer in
 /// this or another process waits; lines are appended by copy and rename and are never rewritten.
+/// A load is kept and returned again while the history's length and last write time are unchanged,
+/// so the live order path, which reads the retired marker on every order, parses the history only
+/// after it changes. Every append replaces the file and lengthens it, so a change is always seen.
 /// </summary>
 public sealed class JsonlStrategyRetirementStore : IStrategyRetirementStore
 {
     private readonly string _historyPath;
     private readonly string _lockPath;
+    private CachedLoad? _cached;
 
     public JsonlStrategyRetirementStore(string dataRoot)
     {
@@ -32,11 +36,27 @@ public sealed class JsonlStrategyRetirementStore : IStrategyRetirementStore
         // Nothing has been recorded: there is nothing to lock, and a read creates no directory.
         if (JsonlHistoryFile.IsAbsent(_historyPath))
             return new StrategyRunPostMortemLoad([], 0);
+        if (Volatile.Read(ref _cached) is { } cached && cached.Stamp == ReadStamp())
+            return cached.Load;
 
         await using var authorityLock = await JsonlPromotionRecordStore
             .AcquireAuthorityLockAsync(_lockPath, ct).ConfigureAwait(false);
-        return await LoadCoreAsync(ct).ConfigureAwait(false);
+        // Read under the lock, which every append holds, so the stamp describes what is loaded.
+        var stamp = ReadStamp();
+        var load = await LoadCoreAsync(ct).ConfigureAwait(false);
+        if (stamp is not null)
+            Volatile.Write(ref _cached, new CachedLoad(stamp.Value, load));
+        return load;
     }
+
+    /// <summary>The history's length and last write time, or null when it cannot be read.</summary>
+    private (long Length, DateTime WrittenUtc)? ReadStamp()
+    {
+        var file = new FileInfo(_historyPath);
+        return file.Exists ? (file.Length, file.LastWriteTimeUtc) : null;
+    }
+
+    private sealed record CachedLoad((long Length, DateTime WrittenUtc) Stamp, StrategyRunPostMortemLoad Load);
 
     /// <inheritdoc />
     public async Task<StrategyRunPostMortem?> AppendAsync(
@@ -59,6 +79,7 @@ public sealed class JsonlStrategyRetirementStore : IStrategyRetirementStore
             throw new InvalidOperationException("A post-mortem can only be appended for the run it was read for.");
 
         var json = JsonSerializer.Serialize(created, StrategyRetirementJsonContext.Default.StrategyRunPostMortem);
+        Volatile.Write(ref _cached, null);
         await AtomicFileWriter.AppendLinesAsync(_historyPath, [json], ct).ConfigureAwait(false);
         return created;
     }

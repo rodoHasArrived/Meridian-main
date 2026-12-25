@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { buildRiskControlPanelViewModel } from "@/components/ui/risk-control-panel.view-model";
+import { buildRiskControlPanelViewModel, describeDailyLossLimit } from "@/components/ui/risk-control-panel.view-model";
 import type { RiskRuleStatus } from "@/types";
 
 describe("buildRiskControlPanelViewModel", () => {
@@ -219,5 +219,27 @@ describe("buildRiskControlPanelViewModel", () => {
     expect(vm.priceCollarField.error).toBe(false);
     expect(vm.savePriceCollarAction.disabled).toBe(false);
     expect(vm.savePriceCollarAction.ariaLabel).toBe("Save price collar");
+  });
+
+  it("notes an unset daily loss limit only when the host composes the rule and reports no row for it", () => {
+    const unset = { ruleName: "DailyLossLimit", defaultMaxPositionSize: null, symbolPositionLimits: null,
+      maxDrawdownPercent: null, maxOrdersPerMinute: null, maxDailyLoss: null };
+    const row: RiskRuleStatus = {
+      ruleName: "DailyLossLimit",
+      state: "Constrained",
+      summary: "Daily loss limit reached.",
+      isBreached: true,
+      threshold: "1000",
+      currentValue: "1200.00",
+      asOf: "2026-12-24T00:00:00Z",
+      recentViolations: []
+    };
+
+    expect(describeDailyLossLimit(unset, [])).toContain("not set");
+    expect(describeDailyLossLimit({ ...unset, maxDailyLoss: 1000 }, [])).toBeNull();
+    expect(describeDailyLossLimit(unset, [row])).toBeNull();
+    expect(describeDailyLossLimit(null, [])).toBeNull();
+    expect(buildRiskControlPanelViewModel([row], undefined, null, unset).rows[0]?.tone).toBe("danger");
+    expect(buildRiskControlPanelViewModel([], undefined, null, unset).dailyLossNote).toContain("Risk:DailyLossLimit:MaxDailyLoss");
   });
 });

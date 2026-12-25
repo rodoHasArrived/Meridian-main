@@ -3171,6 +3171,32 @@ describe("promotion approval checklist", () => {
     expect(validatePromotionApproval({ ...form, liveGrossExposure: "abc" }, evaluation)).toContain("run capital budget");
   });
 
+  it("adds an entered run loss limit to the live mandate and refuses a non-positive one", () => {
+    const evaluation = { ...liveEligibleEvaluation, strategyArtifactId: "sa1-" + "a".repeat(64) };
+    const form = {
+      ...emptyPromotionGateForm,
+      runId: "run-live-source",
+      approvedBy: "operator-1",
+      approvalReason: "Live readiness evidence reviewed",
+      manualOverrideId: "override-9",
+      evidenceReferences: livePromotionEvidenceReferences.join("\n"),
+      approvalChecklist: livePromotionApprovalChecklist,
+      liveSymbols: "AAPL",
+      liveNotional: "1200",
+      liveRunLoss: " 750 ",
+      liveExpiry: "2099-01-01T12:00"
+    };
+
+    expect(validatePromotionApproval(form, evaluation)).toBeNull();
+    const grant = buildPromotionApprovalRequest(form, evaluation).liveAuthorization;
+    expect(grant?.maxRunLoss).toBe(750);
+    expect(grant).not.toHaveProperty("maxGrossExposure");
+    expect(buildPromotionApprovalRequest({ ...form, liveRunLoss: "" }, evaluation).liveAuthorization)
+      .not.toHaveProperty("maxRunLoss");
+    expect(validatePromotionApproval({ ...form, liveRunLoss: "0" }, evaluation)).toContain("run loss limit");
+    expect(validatePromotionApproval({ ...form, liveRunLoss: "-5" }, evaluation)).toContain("run loss limit");
+  });
+
   it("omits approvalChecklist from the request when the form list is empty", () => {
     const form = {
       ...emptyPromotionGateForm,

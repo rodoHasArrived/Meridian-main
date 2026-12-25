@@ -50,6 +50,8 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
     private readonly Func<PaperFillPricing?>? _paperFillPricing;
     private readonly CancellationTokenSource _engineCts = new();
     private readonly ConcurrentDictionary<string, ActiveRun> _activeRuns = new(StringComparer.Ordinal);
+    // Authority-drift pauses in flight, one per run, so a burst of refused orders asks once.
+    private readonly ConcurrentDictionary<string, Task> _authorityPauses = new(StringComparer.Ordinal);
     // Cross-strategy aggregation and the portfolio-aware risk rails read the registry, so
     // an active run's portfolio must appear under its real run id rather than only under
     // the host placeholder. Registering the shared host instance a second time is safe:
@@ -109,11 +111,73 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
         _paperFillPricing = paperFillPricing;
         // Capital budgets on live grants are measured from the runs this engine owns.
         liveAuthorizations?.AttachRunExposureSource(this);
+        // A live run whose grant expired or no longer matches its artifact is paused, not left
+        // running with every order refused.
+        liveAuthorizations?.AttachAuthorityDriftHandler(RequestAuthorityPause);
+    }
+
+    /// <summary>
+    /// Schedules a lifecycle pause of an owned live run whose live authority has drifted, with the
+    /// drift retained as the pause reason. Never waits: it is called under the run's authority lock
+    /// on the order path, and the pause takes the run's lifecycle gates. Already paused, stopping,
+    /// or not owned here: nothing to do.
+    /// </summary>
+    private void RequestAuthorityPause(string runId, string reason)
+    {
+        if (Volatile.Read(ref _disposed) != 0 ||
+            !_activeRuns.TryGetValue(runId, out var activeRun) ||
+            activeRun.Session.RunType != RunType.Live || activeRun.Session.IsPaused || activeRun.Stopping)
+            return;
+
+        CancellationToken engineToken;
+        try
+        {
+            engineToken = _engineCts.Token;
+        }
+        catch (ObjectDisposedException)
+        {
+            return;
+        }
+
+        var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!_authorityPauses.TryAdd(runId, pending.Task))
+            return;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var outcome = await _lifecycleManager.PauseRunAsync(
+                    activeRun.Session.StrategyId, runId, $"Live authority drift: {reason}", engineToken).ConfigureAwait(false);
+                if (outcome is null)
+                    _logger.LogInformation("Live run {RunId} was not paused for authority drift: it is no longer running here.", runId);
+                else
+                    _logger.LogWarning(
+                        "Authority-drift pause of live run {RunId} finished {Outcome}: {Reason}", runId, outcome.State, reason);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !engineToken.IsCancellationRequested)
+            {
+                _logger.LogWarning(ex, "Live run {RunId} could not be paused for authority drift; its orders stay refused.", runId);
+            }
+            catch (OperationCanceledException)
+            {
+                // Engine shutdown: the run is suspended with every other run.
+            }
+            finally
+            {
+                _authorityPauses.TryRemove(runId, out _);
+                pending.TrySetResult();
+            }
+        }, CancellationToken.None);
     }
 
     /// <inheritdoc/>
     Promotions.StrategyRunExposureSnapshot? Promotions.IStrategyRunExposureSource.CaptureRunExposure(string runId) =>
         _activeRuns.TryGetValue(runId, out var activeRun) ? activeRun.Session.CaptureExposure() : null;
+
+    /// <inheritdoc/>
+    Promotions.StrategyRunExposureSnapshot? Promotions.IStrategyRunExposureSource.CaptureRunReductionBasis(string runId) =>
+        _activeRuns.TryGetValue(runId, out var activeRun) ? activeRun.Session.CaptureReductionBasis() : null;
 
     /// <summary>Run ids owned by this engine, including restored paused runs.</summary>
     public IReadOnlyCollection<string> ActiveRunIds => _activeRuns.Keys.ToArray();
@@ -824,6 +888,10 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
                 _logger.LogError(ex, "One or more live sessions faulted during engine shutdown.");
             }
         }
+
+        // An authority-drift pause still in flight observes the cancellation; let it finish before
+        // the engine token is disposed. These tasks never fault.
+        await Task.WhenAll(_authorityPauses.Values.ToArray()).ConfigureAwait(false);
 
         // Container disposal will later dispose the manager. Release only these exact drained
         // instances so it cannot issue a second stop and finalize retained paused/open runs.
