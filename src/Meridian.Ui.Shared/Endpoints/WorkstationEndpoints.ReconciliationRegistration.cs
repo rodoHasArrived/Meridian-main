@@ -757,6 +757,7 @@ public static partial class WorkstationEndpoints
         .Produces<ReconciliationCaseworkOperationResult>(200);
 
         MapReconciliationBreakAdjustmentEndpoints(group, jsonOptions);
+        MapReconciliationMatchCheckEndpoints(group, jsonOptions);
 
         group.MapPost(WorkstationSubroute(UiApiRoutes.ReconciliationBreakReopen), async (string breakId, ReconciliationCaseworkCommand request, HttpContext context) =>
             await ApplyReconciliationCaseworkEndpointAsync(breakId, request with { Action = ReconciliationCaseworkAction.Reopen }, context, jsonOptions).ConfigureAwait(false))

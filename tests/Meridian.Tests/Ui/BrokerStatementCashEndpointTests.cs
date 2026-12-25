@@ -19,6 +19,7 @@ using Meridian.PortfolioRecords.Accounts;
 using Meridian.PortfolioRecords.FundAccounts;
 using Meridian.Storage.Archival;
 using Meridian.Storage.Ledger;
+using Meridian.Strategies.Services;
 using Meridian.Tests.Reconciliation.Connectors;
 using Meridian.Tests.TestHelpers;
 using Meridian.Ui.Shared.Endpoints;
@@ -33,7 +34,7 @@ namespace Meridian.Tests.Ui;
 /// A completed statement-to-book run and an independent scoped brokerage sync are the only
 /// inputs. Comparing or claiming a discrepancy must not write a journal or clear book cases.
 /// </summary>
-public sealed class BrokerStatementCashEndpointTests : IDisposable
+public sealed partial class BrokerStatementCashEndpointTests : IDisposable
 {
     private const string Provider = "testbroker";
     private const string External = "SYNTHETIC-MAY";
@@ -353,13 +354,13 @@ public sealed class BrokerStatementCashEndpointTests : IDisposable
             caseworkCommitStore: new FileStatementCaseworkCommitStore(_root, writer));
     }
 
-    private async Task SyncAsync(IServiceProvider services, CancellationToken ct)
+    private async Task SyncAsync(IServiceProvider services, CancellationToken ct, int expectedCash = 4)
     {
         var sync = services.GetRequiredService<BrokeragePortfolioSyncService>();
         await sync.LinkAccountAsync(_account, new(Provider, External), ct);
         _clock.Now = new DateTimeOffset(2026, 6, 3, 14, 0, 0, TimeSpan.Zero);
         var status = await sync.RunSyncAsync(_account, null, ct, Tenant, Company);
-        status.CashTransactionCount.Should().Be(4);
+        status.CashTransactionCount.Should().Be(expectedCash);
     }
 
     private Task<SharedEndpointGraph.EndpointTestApp> HostAsync(string tenant = Tenant, string company = Company,
@@ -392,6 +393,7 @@ public sealed class BrokerStatementCashEndpointTests : IDisposable
             services.AddSingleton(new FileBrokerStatementCashStore(_root));
             services.AddSingleton<IBrokerStatementCashSource>(sp => sp.GetRequiredService<BrokeragePortfolioSyncService>());
             services.AddSingleton<BrokerStatementCashService>();
+            services.AddSingleton<IReconciliationBreakQueueRepository>(Cases());
         }, context =>
         {
             if (anonymous)

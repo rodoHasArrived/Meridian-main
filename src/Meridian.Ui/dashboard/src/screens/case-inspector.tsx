@@ -19,6 +19,7 @@ import { buildReconciliationBreakRoutingHref } from "./accounting-screen.reconci
 import { caseMeasure, caseMeasureAmount, caseQueueResidual, caseResidual, caseResidualUnit, caseTolerance, reconciliationUnitLabel, reconciliationValueDecimals, reconciliationValueUnavailableReason } from "./reconciliation-case-values";
 import { equalExactDecimals } from "@/lib/exact-financial-value";
 import { CaseAdjustment, CaseFinancialImpact } from "./reconciliation-case-adjustment";
+import { CaseInquiryPack } from "./inquiry-pack-dialog";
 import { ReconciliationCaseEvidence, ReconciliationMatchCandidate } from "./reconciliation-case-evidence";
 import { ReconciliationCaseDiscussion } from "./accounting-screen.case-discussion";
 import { handoffDraft, handoffOwner, ReconciliationHandoffFields } from "./reconciliation-handoff";
@@ -366,6 +367,7 @@ export function CaseInspector({ caseId, initialCase, onChanged, services = defau
       <ReconciliationMatchCandidate item={item} />
       {!action ? <CaseAdjustment key={`${contextKey}:${item.version}`} item={item} onUpdated={acceptExternalUpdate}
         disabled={busy || loading || !!error || !!recovery.pending} /> : null}
+      {!error ? <CaseInquiryPack item={item} /> : null}
       <section aria-label="Case decisions" className="space-y-3">
         {!capabilities.length ? <p role="status">Decisions unavailable: the server has not supplied permitted commands for this case and your role.</p> : null}
         <div className="flex flex-wrap items-start gap-2">{primary ? renderDecision(primary) : null}
