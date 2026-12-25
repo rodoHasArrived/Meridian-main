@@ -70,6 +70,23 @@ public sealed class HistoricalBarsReaderEquivalenceTests : IDisposable
         bars.Should().ContainSingle().Which.TradeCount.Should().Be(2);
     }
 
+    [Theory]
+    [InlineData("1717425000000000")]
+    [InlineData("999999999999")]
+    [InlineData("-9223372036854775808")]
+    public async Task ATimestampOutsideTheCalendar_DoesNotStopTheFile(string timestamp)
+    {
+        Store("Trade/2024-06-03.jsonl",
+            Trade("2024-06-03T14:30:00Z", 10m),
+            $"{{\"type\":\"Status\",\"symbol\":\"AAPL\",\"timestamp\":{timestamp}}}",
+            Trade("2024-06-03T14:30:01Z", 11m));
+
+        var result = await new HistoricalDataQueryService(_root).GetBarsAsync(new HistoricalBarsQuery("AAPL", 1));
+
+        result.Success.Should().BeTrue();
+        result.Bars.Should().ContainSingle().Which.TradeCount.Should().Be(2);
+    }
+
     [Fact]
     public async Task FilesOfOtherEventTypes_AreNotOpened_AndUnclearOnesAre()
     {

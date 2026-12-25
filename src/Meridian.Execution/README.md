@@ -993,9 +993,7 @@ are configuration-bindable through `Execution:Margin:RegT` while preserving the 
 broker dispatch, under the same serialized admission gate that registers working exposure.
 Open-order capacity includes pending acknowledgements, pending cancellations, ambiguous submissions,
 and broker orders outside the local book; matching broker/client identities are counted once.
-An unavailable broker snapshot blocks admission when the open-order cap is enabled. The broker is asked before an order queues for the
-reservation gate, so one slow answer does not hold up other orders. That early answer (at most two seconds old)
-can only admit an order; a refusal always follows a read made under the gate. Definitive
+An unavailable broker snapshot blocks admission when the open-order cap is enabled. Definitive
 rejections release capacity, while ambiguous submissions retain it. The notional cap also checks
 quantity/price amendments, respects native dollar and face-value sizing and option multipliers,
 and refuses orders whose notional cannot be established (including unpriced multi-leg packages).

@@ -89,47 +89,6 @@ public sealed class BrokerageExecutionAdmissionLimitTests
     }
 
     [Fact]
-    public async Task RegisteredOms_ASlowBrokerRead_DoesNotHoldUpOtherOrders()
-    {
-        await using var fixture = new Fixture(config => config.MaxOpenOrders = 5);
-        var slow = new TaskCompletionSource<IReadOnlyList<BrokerOrder>>(TaskCreationOptions.RunContinuationsAsynchronously);
-        fixture.Broker.OpenOrderReads.Enqueue(slow.Task);
-
-        var waiting = fixture.SubmitAsync(Request("waiting"));
-        var other = await fixture.SubmitAsync(Request("other")).WaitAsync(TimeSpan.FromSeconds(30));
-
-        other.Success.Should().BeTrue();
-        waiting.IsCompleted.Should().BeFalse();
-        slow.SetResult([]);
-        (await waiting).Success.Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task RegisteredOms_AnEarlierBrokerRead_NeverRefusesByItself()
-    {
-        await using var fixture = new Fixture(config => config.MaxOpenOrders = 1);
-        // The order it lists has finished by the time this one is judged.
-        fixture.Broker.OpenOrderReads.Enqueue(Task.FromResult<IReadOnlyList<BrokerOrder>>([BrokerOrder("gone", "broker-gone")]));
-
-        (await fixture.SubmitAsync(Request("admitted"))).Success.Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task RegisteredOms_AnOrderSentAfterTheEarlierBrokerRead_StillUsesItsSlot()
-    {
-        await using var fixture = new Fixture(config => config.MaxOpenOrders = 1);
-        var slow = new TaskCompletionSource<IReadOnlyList<BrokerOrder>>(TaskCreationOptions.RunContinuationsAsynchronously);
-        fixture.Broker.OpenOrderReads.Enqueue(slow.Task);
-
-        var late = fixture.SubmitAsync(Request("late"));
-        (await fixture.SubmitAsync(Request("first")).WaitAsync(TimeSpan.FromSeconds(30))).Success.Should().BeTrue();
-        slow.SetResult([]);
-
-        (await late).ErrorMessage.Should().Contain("Open order count");
-        fixture.Broker.Submissions.Should().ContainSingle();
-    }
-
-    [Fact]
     public async Task RegisteredOms_DoesNotCountTrackedBrokerOrderTwice()
     {
         await using var fixture = new Fixture(config => config.MaxOpenOrders = 2);
@@ -405,11 +364,7 @@ public sealed class BrokerageExecutionAdmissionLimitTests
         }
         public Task<AccountInfo> GetAccountInfoAsync(CancellationToken ct = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<BrokerPosition>> GetPositionsAsync(CancellationToken ct = default) => throw new NotSupportedException();
-        /// <summary>Answers for the next reads, before <see cref="OpenOrders"/> applies.</summary>
-        public ConcurrentQueue<Task<IReadOnlyList<BrokerOrder>>> OpenOrderReads { get; } = new();
-
         public Task<IReadOnlyList<BrokerOrder>> GetOpenOrdersAsync(CancellationToken ct = default) =>
-            OpenOrderReads.TryDequeue(out var next) ? next :
             FailOpenOrderQuery
                 ? Task.FromException<IReadOnlyList<BrokerOrder>>(new IOException("Snapshot unavailable."))
                 : Task.FromResult(OpenOrders);

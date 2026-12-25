@@ -343,10 +343,13 @@ internal sealed class TradeMinuteScanner
         }
         else if (reader.TokenType == JsonTokenType.Number && reader.TryGetInt64(out var unix))
         {
-            // Heuristic: > ~1e12 looks like ms, otherwise treat as seconds.
-            result = unix > 1_000_000_000_000L
-                ? DateTimeOffset.FromUnixTimeMilliseconds(unix)
-                : DateTimeOffset.FromUnixTimeSeconds(unix);
+            // Heuristic: > ~1e12 looks like ms, otherwise treat as seconds. A number outside the calendar,
+            // such as microseconds, is no timestamp; it must not stop the rest of the file from being read.
+            var milliseconds = unix > 1_000_000_000_000L;
+            var limit = milliseconds ? DateTimeOffset.MaxValue.ToUnixTimeMilliseconds() : DateTimeOffset.MaxValue.ToUnixTimeSeconds();
+            var floor = DateTimeOffset.MinValue.ToUnixTimeSeconds();
+            if (unix >= floor && unix <= limit)
+                result = milliseconds ? DateTimeOffset.FromUnixTimeMilliseconds(unix) : DateTimeOffset.FromUnixTimeSeconds(unix);
         }
 
         reader.Skip();
