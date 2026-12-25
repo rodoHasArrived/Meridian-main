@@ -2126,9 +2126,10 @@ the header. Readiness status and access policy are unchanged. Focused coverage l
 `tests/Meridian.Tests/Ui/StatusDevelopmentSessionTests.cs`.
 
 `RiskRuleRuntimeService` reports rule status to the workstation *and* supplies the limits the
-enforced rules read, so the dashboard and the gate cannot disagree. `DrawdownGuardrailRule` takes
-this service directly; the order-rate rule is bound the other way round, through
-`RiskRuleRuntimeService.OrderRateUsageProbe`.
+enforced rules read, so the dashboard and the gate cannot disagree. It implements
+`Meridian.Execution.PreTradeRisk.IPreTradeRiskLimits`, which the Execution-owned
+`AddPreTradeRiskRules` composition and `DrawdownGuardrailRule` read; the order-rate rule is bound
+the other way round, through `RiskRuleRuntimeService.OrderRateUsageProbe`.
 The drawdown circuit breaker fails closed: without registered portfolio state the drawdown
 cannot be measured, so it rejects the order instead of approving it. Hosts register
 `IPortfolioState` on every path.
@@ -4512,7 +4513,8 @@ across every registered portfolio and violation reasons that can name traded sym
 trade reads rather than configuration reads. Order submission and the position close/upsize actions
 answer 202 with a `PendingApproval` outcome for a parked order rather than 400, so operators do not
 read a park as a failure and resubmit — each resubmission mints a new client order id.
-`AggregatePortfolioExposureProvider` feeds the portfolio-aware rules from the same aggregated
+`AggregatePortfolioExposureProvider` (owned by `Meridian.Execution/PreTradeRisk`, composed here
+through `AddPreTradeRiskRules`) feeds the portfolio-aware rules from the same aggregated
 cross-run positions the Portfolio workspace reports, valuing them at live marks only while those
 marks are fresh, reserving accepted-but-unfilled orders, and reporting option reference prices per
 contract while keeping the contract multiplier in exposure totals. `BrokeragePortfolioState` puts the

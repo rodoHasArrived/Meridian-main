@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Meridian.Execution.PreTradeRisk;
 using Meridian.Execution.Sdk;
 using Meridian.Risk;
 using Meridian.Risk.Rules;
@@ -105,7 +106,7 @@ public sealed class BracketChildLegExposureTests
             Working("take-profit", OrderSide.Sell, OrderType.Limit, limitPrice: 110m, parentOrderId: "parent"),
             Working("stop-loss", OrderSide.Sell, OrderType.StopMarket, stopPrice: 90m, parentOrderId: "parent"),
         ]);
-        var provider = new AggregatePortfolioExposureProvider(aggregate, orderManagerAccessor: () => orderManager);
+        var provider = new AggregatePortfolioExposureProvider(aggregate.AsExposurePositionSource(), orderManagerAccessor: () => orderManager);
 
         var snapshot = provider.GetSnapshot();
 

@@ -428,6 +428,37 @@ identity fallback. Host registrations can provide each narrow service independen
 - `PaperMatching/` - the paper order-matching policy, observation freshness and the paper cost model
   (`PaperTradingCostModel`, `PaperCostRates`).
 - `Live/` - `LiveMarketEventHub` and the `ILiveMarketEventFeed` contract.
+- `PreTradeRisk/` - enforced pre-trade risk composition (`AddPreTradeRiskRules`), the
+  `AggregatePortfolioExposureProvider` exposure feed, the `DrawdownGuardrailRule` adapter, and the
+  host seams they read (see [Pre-trade risk composition](#pre-trade-risk-composition)).
+
+## Pre-trade risk composition
+
+`services.AddPreTradeRiskRules()` registers the exposure feed, the governed-approval queue, the
+on-trip kill switch and the `CompositeRiskValidator` the OMS invokes, with every registration a
+`TryAdd`. It references `Meridian.Risk` (which consumes only `Execution.Sdk`) and no UI or
+Strategies assembly, so a headless host can compose pre-trade risk without `Meridian.Ui.Shared`.
+The host supplies three seams: `IPreTradeRiskLimits` (operator-tuned thresholds and the drawdown
+verdict), `IExposurePositionSource` (netted positions with per-account contributions) and
+`IBrokerageExposureSource` (broker-held evidence). The broker source is required whenever the
+composed `IExecutionGateway` is an `IBrokerageGateway`: without it the composition fails closed,
+and every order is rejected with `BROKER_PORTFOLIO_BLOCKED` rather than measured against local run
+projections. A paper or other non-brokerage gateway may omit it. The daily loss rule also needs
+`IDailyPnlSource` and `DailyLossLimitOptions`. The workstation binds the seams to
+`RiskRuleRuntimeService`, the strategy aggregation service (through
+`AggregatePortfolioExposurePositions.AsExposurePositionSource`) and `LiveBrokeragePortfolioSyncService`.
+
+Known limit: the broker source, threshold source and daily P&L source have implementations only
+in `Meridian.Ui.Shared` today. A headless host that routes to a brokerage gateway must supply its
+own `IBrokerageExposureSource` until brokerage portfolio synchronization moves out of the UI
+assembly.
+
+Rules evaluate by priority, then registration order: brokerage portfolio state, account
+entitlements, fat-finger, price collar and bracket child limbs, then drawdown, daily loss,
+order rate, required live limits, the position-limit back-stop (only when an `IPositionTracker` is
+registered), gross exposure, symbol concentration, order notional, and finally any host
+`IRiskRule` registrations. `tests/Meridian.Tests/Risk/PreTradeRiskCompositionParityTests.cs` pins
+that set for both the workstation and a headless composition.
 
 ## OMS ownership
 

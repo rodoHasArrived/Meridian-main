@@ -22,7 +22,7 @@ F# `BracketRules` orders checks so an inverted pair needs no quote and a crossed
 takes precedence over its limit. The C# rule obtains the requested observations and emits
 the existing rejection codes. The parent and its exit legs use the same price bands.
 
-The drawdown guardrail has one implementation: `Meridian.Ui.Shared.Services.DrawdownGuardrailRule`, which reports under the rule name `DrawdownCircuitBreaker`. The unused loss-since-inception `Meridian.Risk.Rules.DrawdownCircuitBreaker` class was removed on 2026-12-15.
+The drawdown guardrail has one implementation: `Meridian.Execution.PreTradeRisk.DrawdownGuardrailRule` (moved from `Meridian.Ui.Shared.Services` with the pre-trade risk composition), which reports under the rule name `DrawdownCircuitBreaker`. The unused loss-since-inception `Meridian.Risk.Rules.DrawdownCircuitBreaker` class was removed on 2026-12-15.
 
 The enforced guardrail measures drawdown from a persisted equity high-water mark, not loss since
 inception. The peak is held as peak cumulative P&L (floored at zero, so deposits and withdrawals do

@@ -5,6 +5,7 @@ using Meridian.Contracts.Workstation;
 using Meridian.Execution;
 using Meridian.Execution.Logging;
 using Meridian.Execution.Models;
+using Meridian.Execution.PreTradeRisk;
 using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
 using Meridian.Risk.Rules;
@@ -119,7 +120,7 @@ public sealed record RiskRuleConfigUpdateRequest(
 /// (<see cref="ExecutionOperatorControlService"/>) that the OMS runs earlier in the pipeline with
 /// its manual-override/bypass semantics.
 /// </summary>
-public sealed partial class RiskRuleRuntimeService
+public sealed partial class RiskRuleRuntimeService : IPreTradeRiskLimits
 {
     private const decimal DefaultDrawdownPercent = 5m;
     private const int DefaultMaxOrdersPerMinute = 60;
@@ -351,6 +352,9 @@ public sealed partial class RiskRuleRuntimeService
 
         return RiskValidationResult.Approved();
     }
+
+    /// <inheritdoc />
+    bool IPreTradeRiskLimits.IsConfirmedReduction(OrderRequest request) => IsConfirmedReduction(request);
 
     /// <summary>
     /// Whether the operator controls confirm that an order only reduces an existing position.

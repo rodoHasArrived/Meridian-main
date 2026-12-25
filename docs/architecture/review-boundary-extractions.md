@@ -13,6 +13,16 @@ separating adapters from their lower-level contracts and primitives.
   sanitization and governed escalation records now reside in the SDK with their existing namespaces.
   Circuit-breaker control, escalation queue and audit outcomes have explicit SDK interfaces.
   Runtime services implement those contracts and host aliases resolve the existing singleton instances.
+- Pre-trade risk composition moved from `Meridian.Ui.Shared` to `Meridian.Execution/PreTradeRisk`
+  (2026-12): `AddPreTradeRiskRules`, `AggregatePortfolioExposureProvider` and
+  `DrawdownGuardrailRule` keep their type names under the `Meridian.Execution.PreTradeRisk`
+  namespace. Their constructors now take the Execution seams (`IExposurePositionSource`,
+  `IBrokerageExposureSource`, `IPreTradeRiskLimits`) instead of Strategies and Ui.Shared types, so
+  previously compiled callers must be rebuilt; no type forwarders are possible because the full
+  names changed, and no out-of-repo caller is known. Source callers adapt the aggregation service
+  with `AsExposurePositionSource()`; `RiskRuleRuntimeService` and `LiveBrokeragePortfolioSyncService`
+  implement the other two seams. A host that composes an `IBrokerageGateway` without an
+  `IBrokerageExposureSource` fails closed: every order is rejected with `BROKER_PORTFOLIO_BLOCKED`.
 - Reconciliation import, durability and IB Flex adapters reside in `Meridian.DataIntegration`,
   so FinancialOperations no longer depends on the market-data provider-adapter assembly.
   Strategies likewise uses ProviderSdk contracts without an Infrastructure assembly reference.
