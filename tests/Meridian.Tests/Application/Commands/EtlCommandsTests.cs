@@ -62,6 +62,16 @@ public sealed class EtlCommandsTests
     }
 
     [Fact]
+    public void TryBuildDefinition_WithReversedDateLimits_ReturnsFalse()
+    {
+        var error = CommandTestConsole.CaptureErrorText(() => EtlCommands.TryBuildDefinition(
+            ["--etl-import", "--etl-source-kind", "local", "--etl-source-path", "input", "--etl-from", "2026-02-01", "--etl-to", "2026-01-31"],
+            out _).Should().BeFalse());
+
+        error.Should().Contain("must not be later");
+    }
+
+    [Fact]
     public void TryBuildDefinition_WithDateLimits_KeepsThem()
     {
         EtlCommands.TryBuildDefinition(

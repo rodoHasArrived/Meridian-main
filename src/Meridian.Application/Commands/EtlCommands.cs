@@ -146,6 +146,12 @@ internal sealed class EtlCommands : ICliCommand
         if (!TryReadDate(args, "--etl-from", out var from) || !TryReadDate(args, "--etl-to", out var to))
             return false;
 
+        if (from > to)
+        {
+            Console.Error.WriteLine("Error: --etl-from must not be later than --etl-to");
+            return false;
+        }
+
         var sourceKind = ParseSourceKind(sourceKindArg);
         var flowDirection = CliArguments.HasFlag(args, "--etl-roundtrip") ? EtlFlowDirection.RoundTrip : CliArguments.HasFlag(args, "--etl-export") ? EtlFlowDirection.Export : EtlFlowDirection.Import;
         var destinationKind = ParseDestinationKind(CliArguments.GetValue(args, "--etl-destination-kind") ?? "storage");
@@ -220,7 +226,7 @@ internal sealed class EtlCommands : ICliCommand
 
     internal static string FormatRunSummary(string jobId, EtlRunResult result) =>
         $"ETL job {jobId} {result.Outcome.State}. Files={result.FilesProcessed}, Records={result.RecordsProcessed}, " +
-        $"Accepted={result.RecordsAccepted}, Rejected={result.RecordsRejected}, Deduplicated={result.RecordsDeduplicated}. " +
+        $"Accepted={result.RecordsAccepted}, Rejected={result.RecordsRejected}, Deduplicated={result.RecordsDeduplicated}, OutsideDateRange={result.RecordsOutsideDateRange}. " +
         $"Operation={result.Outcome.OperationId}.";
 
     private static CliResult ReportRunResult(string jobId, EtlRunResult result)

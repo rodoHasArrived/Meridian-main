@@ -63,6 +63,8 @@ Normalized ETL extracts apply `FromDateUtc` and `ToDateUtc` as inclusive UTC cal
 dates to each stored event, including mixed-date and undated-file layouts. Gzip inputs
 remain gzip outputs. A bounded extract rejects records without a valid timestamp rather
 than copying evidence outside the requested range; unbounded extracts preserve the source bytes.
+ETL imports apply the same inclusive dates to each record's UTC timestamp. Records outside the range
+are counted but not stored, so a date-limited import refuses to delete its source files.
 Extracts and local directory deliveries are staged before guarded replacement, so narrower retries
 remove stale files and failed copies retain the previous output. Source/destination overlap is rejected;
 replacing an existing local extract requires `OverwriteIfExists`.
