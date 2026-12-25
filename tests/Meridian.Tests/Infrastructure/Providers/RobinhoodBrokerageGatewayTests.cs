@@ -274,36 +274,69 @@ public sealed class RobinhoodBrokerageGatewayTests : IDisposable
         await sut.DisposeAsync();
     }
 
-    [Fact]
-    public async Task SubmitOrderAsync_ServerError_ReturnsRejectedReport()
+    // This used to expect a rejected report for a 500. A server error can follow an accepted order,
+    // so reporting it as a rejection released the order's exposure and let a retry route it twice.
+    [Theory]
+    [InlineData(HttpStatusCode.InternalServerError, false)]
+    [InlineData(HttpStatusCode.ServiceUnavailable, true)]
+    [InlineData(HttpStatusCode.RequestTimeout, false)]
+    [InlineData(HttpStatusCode.RequestTimeout, true)]
+    [InlineData(HttpStatusCode.Conflict, false)]
+    [InlineData(HttpStatusCode.Conflict, true)]
+    public async Task SubmitOrderAsync_AmbiguousResponse_IsRaisedAsUncertain(HttpStatusCode status, bool option)
     {
-        var responses = new Queue<HttpResponseMessage>(new[]
-        {
-            new HttpResponseMessage(HttpStatusCode.OK) { Content = BuildAccountResponse() },
-            new HttpResponseMessage(HttpStatusCode.OK) { Content = BuildInstrumentListResponse() },
-            new HttpResponseMessage(HttpStatusCode.OK) { Content = BuildAccountResponse() },
-            new HttpResponseMessage(HttpStatusCode.InternalServerError) { Content = new StringContent("error") },
-        });
-        var sut = CreateSut(new SequentialStubHandler(responses));
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        await sut.ConnectAsync(cts.Token);
+        var handler = SubmissionHandler(status);
+        await using var sut = CreateSut(handler);
+        await sut.ConnectAsync();
 
-        var request = new OrderRequest
-        {
-            Symbol = "AAPL",
-            Side = OrderSide.Buy,
-            Type = OrderType.Market,
-            Quantity = 1m,
-            TimeInForce = TimeInForce.Day,
-        };
+        var act = () => sut.SubmitOrderAsync(SubmissionRequest(option));
 
-        var report = await sut.SubmitOrderAsync(request, cts.Token);
+        var error = (await act.Should().ThrowAsync<HttpRequestException>().WithMessage("*uncertain*")).Which;
+        error.StatusCode.Should().Be(status);
+        handler.Requests.Should().ContainSingle(request => request.Method == HttpMethod.Post);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest, false)]
+    [InlineData(HttpStatusCode.Forbidden, true)]
+    [InlineData(HttpStatusCode.TooManyRequests, false)]
+    [InlineData(HttpStatusCode.TooManyRequests, true)]
+    public async Task SubmitOrderAsync_DefiniteRefusal_ReturnsRejectedReport(HttpStatusCode status, bool option)
+    {
+        await using var sut = CreateSut(SubmissionHandler(status));
+        await sut.ConnectAsync();
+
+        var report = await sut.SubmitOrderAsync(SubmissionRequest(option));
 
         report.ReportType.Should().Be(ExecutionReportType.Rejected);
         report.OrderStatus.Should().Be(OrderStatus.Rejected);
-
-        await sut.DisposeAsync();
     }
+
+    private static RecordingHttpHandler SubmissionHandler(HttpStatusCode submitStatus) => new((request, _) =>
+        Task.FromResult(request.RequestUri?.AbsolutePath switch
+        {
+            "/accounts/" => new HttpResponseMessage(HttpStatusCode.OK) { Content = BuildAccountResponse() },
+            "/instruments/" => new HttpResponseMessage(HttpStatusCode.OK) { Content = BuildInstrumentListResponse() },
+            "/options/instruments/opt-close/" => new HttpResponseMessage(HttpStatusCode.OK) { Content = BuildOptionInstrumentResponse() },
+            "/orders/" or "/options/orders/" when request.Method == HttpMethod.Post =>
+                new HttpResponseMessage(submitStatus) { Content = new StringContent("error") },
+            _ => new HttpResponseMessage(HttpStatusCode.NotFound) { Content = new StringContent("unexpected") }
+        }));
+
+    private static OrderRequest SubmissionRequest(bool option) => new()
+    {
+        Symbol = "AAPL",
+        Side = OrderSide.Sell,
+        Type = OrderType.Market,
+        Quantity = 1m,
+        TimeInForce = TimeInForce.Day,
+        Metadata = option ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["asset_class"] = "option",
+            ["option_instrument_url"] = "https://api.robinhood.com/options/instruments/opt-close/",
+            ["position_effect"] = "close"
+        } : null
+    };
 
     [Fact]
     public async Task SubmitOrderAsync_WithOptionMetadata_RoutesThroughOptionsOrdersEndpoint()
