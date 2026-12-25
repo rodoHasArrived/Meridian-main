@@ -150,15 +150,22 @@ public sealed class SetupAssistantTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void TradingProfile_NeverMarksLiveExecutionReady(bool liveRoutingEnabledInHost)
+    [InlineData(false, SetupCapabilityStatus.Ready)]
+    [InlineData(true, SetupCapabilityStatus.ConfigurationInvalid)]
+    public void TradingProfile_NeverMarksLiveExecutionReady(bool liveRoutingEnabledInHost, SetupCapabilityStatus paper)
     {
-        var evidence = MinimalEvidence() with { Brokerage = new SetupBrokerageEvidence("paper", liveRoutingEnabledInHost) };
+        var evidence = MinimalEvidence() with
+        {
+            Brokerage = SetupBrokerageEvidence.FromConfiguration(new BrokerageConfiguration
+            {
+                LiveExecutionEnabled = liveRoutingEnabledInHost,
+                BrokerFlows = { ["paper"] = new BrokerFlowFlags { PaperOrderFlowEnabled = true } }
+            })
+        };
 
         var plan = SetupAssistantPlanner.Build(evidence, SetupAssistantProgress.Empty with { ProfileId = "trading-execution" }, Now);
 
-        Capability(plan, "paper-execution").Status.Should().Be(SetupCapabilityStatus.Ready);
+        Capability(plan, "paper-execution").Status.Should().Be(paper);
         var live = Capability(plan, "live-execution");
         live.Status.Should().Be(SetupCapabilityStatus.RestrictedByAuthorization);
         live.FirstUseRoute.Should().BeNull();
@@ -477,7 +484,7 @@ public sealed class SetupAssistantTests
         [],
         new SetupSchemaEvidence(false, false, false),
         "synthetic",
-        new SetupBrokerageEvidence("paper", false),
+        new SetupBrokerageEvidence("paper", false, new(SetupPaperOrderState.Admitted)),
         PriceHistory: new SetupPriceHistoryEvidence(SetupPriceHistoryState.DailyBarsStored, 1, ["SPY"], ["synthetic"]));
 
     private static IReadOnlyList<RuntimeLifecycleCheckDto> HealthyChecks() =>
@@ -529,7 +536,7 @@ public sealed class SetupAssistantTests
             config.CoreStore,
             provider,
             () => provider.GetService<BrokerageConfiguration>() is { } brokerage
-                ? new SetupBrokerageEvidence(brokerage.Gateway, brokerage.LiveExecutionEnabled)
+                ? SetupBrokerageEvidence.FromGateway(brokerage, provider.GetService<IExecutionGateway>())
                 : null,
             async (username, ct) =>
             {

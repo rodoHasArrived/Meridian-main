@@ -66,6 +66,6 @@ public static partial class WorkstationEndpoints
         // the mark, so a quote that arrives while this runs still counts.
         ScenarioMark? Mark(string symbol) =>
             ResolveObservedMark(symbol, quotes, trades) is ({ } price, var observed) && !(observed > clock.GetUtcNow()) ? new ScenarioMark(price, observed) : null;
-        return new HoldingsScenarioBook(positions, book.Currency, book.Value, Mark);
+        return new HoldingsScenarioBook(positions, book.Currency, book.Value, Mark, book.Cash);
     }
 }

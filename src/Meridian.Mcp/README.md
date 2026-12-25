@@ -303,6 +303,7 @@ operations reads.
 | Everything a reviewer reads before acting on a run | `get_strategy_run_review_packet` | `runId` (`fundAccountId` optional) |
 | Who reviewed this paper or live run, what they concluded, and whether that review still describes the run | `get_strategy_run_reviews` | `runId` (`maxAgeDays` optional) |
 | Which deployed runs need a reviewer now, and why | `get_strategy_run_review_queue` | none (`maxAgeDays`, `limit` optional) |
+| What a paper or live run has done so far, whether it is still running, and whether it is outside its research or past its loss tolerance | `get_strategy_run_monitoring` | `runId` (`asOf` optional) |
 | Which deployment configuration a paper or live run was approved under, and which drafts were written from a run | `get_strategy_run_deployment_drafts` | `runId` |
 | Whether a deployment draft can be cited by a promotion: its findings, capital beside the source run, and requested parameters | `get_strategy_deployment_draft` | `draftId` |
 

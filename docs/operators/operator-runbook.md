@@ -12,6 +12,10 @@ Those links are enforced: `build/scripts/ci/validate-observability-contract.py` 
 when an alert links to a section that does not exist here, so an operator paged at 03:00 cannot
 land on a missing anchor.
 
+Prometheus sends firing alerts to the Alertmanager in `docker-compose.monitoring.yml`. Its default
+configuration notifies nobody. Set `ALERTMANAGER_CONFIG_FILE` to a copy of
+`deploy/monitoring/alertmanager.yml` with your own receiver.
+
 The workstation also raises some of these alerts itself, without Prometheus. See
 [Checks Meridian runs on itself](./service-level-objectives.md#checks-meridian-runs-on-itself).
 
@@ -144,7 +148,8 @@ The process is up and scraping, but it is discarding more than 5% of events — 
 critical threshold that [High drop rate](#high-drop-rate) pages on. This is a degradation, not an
 outage, but it is losing data.
 
-This alert reads `mdc_drop_rate_percent`; symbol freshness is monitored separately by the
+This alert reads the share of events dropped over the last five minutes, not the lifetime average in
+`mdc_drop_rate_percent`; symbol freshness is monitored separately by the
 [freshness SLA alert](#freshness-sla-violation).
 
 **Probable causes:** storage sink blocking; pipeline backpressure; a provider burst exceeding
@@ -175,7 +180,8 @@ subscriptions than the host can process.
 **Immediate actions**
 
 1. `GET /api/backpressure` and read the queue utilization.
-2. Check disk I/O latency on the data root — a slow sink is the most common cause.
+2. Read `mdc_pipeline_stage_duration_seconds`: a slow `sink_flush` or `wal_flush` stage is the data
+   disk, and a slow `admit` stage is validation or dedup. A slow disk is the most common cause.
 3. Reduce symbol subscriptions if the host is genuinely oversubscribed.
 4. Check the configured `EventPipeline` channel capacity against the observed inbound rate.
 

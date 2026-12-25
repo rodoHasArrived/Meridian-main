@@ -29,6 +29,8 @@ public sealed class StrategyRunStore : IStrategyRepository
     private const string ExpectedPreviousCaseRecordHashDataKey = "expectedPreviousCaseRecordHashSha256";
 
     private readonly Dictionary<string, StrategyRunEntry> _runsById = new(StringComparer.Ordinal);
+    // Projected from every retained event, not only the latest one, so a deferral cannot erase it.
+    private readonly Dictionary<string, StrategyRunActivationHistory> _activationHistoryByRunId = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<StrategyRunEntry>> _runsByStrategy = new(StringComparer.Ordinal);
     private readonly List<StrategyRunEntry> _runsByLastUpdated = [];
     // These visibility-specific indexes let scoped queries merge only exact-scope and compatible
@@ -303,6 +305,17 @@ public sealed class StrategyRunStore : IStrategyRepository
                 ? entry.Metrics.Snapshots : [snapshot.FinalSnapshot]
             }
         };
+    }
+
+    /// <inheritdoc/>
+    public async Task<StrategyRunActivationHistory> GetActivationHistoryAsync(StrategyRunEntry run, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+        await RefreshFromHistoryAsync(ct).ConfigureAwait(false);
+        lock (_lock)
+        {
+            return _activationHistoryByRunId.TryGetValue(run.RunId, out var history) ? history : run.ReadActivationHistory();
+        }
     }
 
     private async Task<StrategyRunEntry> ArchiveLedgerAsync(StrategyRunEntry entry, CancellationToken ct)
@@ -1661,6 +1674,9 @@ public sealed class StrategyRunStore : IStrategyRepository
             RemoveIndexedEntry(existing);
         }
 
+        _activationHistoryByRunId[entry.RunId] = existing is null
+            ? entry.ReadActivationHistory()
+            : entry.AdvanceActivationHistory(existing, _activationHistoryByRunId[entry.RunId]);
         _runsById[entry.RunId] = entry;
         InsertIndexedEntry(entry);
     }

@@ -159,6 +159,8 @@ export interface IntercompanyAccrualSlice {
 export interface IntercompanyAccrualSliceFixing {
   fixingId: string; indexReference: string; fixingDate: string; indexRate: string; spreadBps: string;
   fixingLagBusinessDays: number; valueDigest: string;
+  /** Rule intercompany-accrual-v4 only: the index floor and cap applied before the spread. */
+  indexFloor?: string | null; indexCap?: string | null;
 }
 export interface IntercompanyAccrualComputation {
   status: "Ready" | "Unavailable" | string; ruleVersion: string; agreementId?: string | null; currency?: string | null;

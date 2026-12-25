@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { axe } from "jest-axe";
 import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { evaluateHoldingsScenario } from "@/lib/api/holdings-scenario.api";
+import { evaluateHoldingsScenario, listHoldingsScenarioRecords } from "@/lib/api/holdings-scenario.api";
 import { studyHoldingsLosses } from "@/lib/api/holdings-loss-study.api";
 import { replayHoldingsPeriod } from "@/lib/api/holdings-period-replay.api";
 import { PortfolioPeriodReplayPanel } from "@/screens/portfolio-period-replay";
@@ -10,7 +10,7 @@ import { PortfolioRiskStudies } from "@/screens/portfolio-risk-studies";
 import type { HoldingsPeriodReplay, HoldingsReplayHolding, HoldingsReplayMeasure } from "@/types/holdings-period-replay";
 
 vi.mock("@/lib/api/holdings-period-replay.api", () => ({ replayHoldingsPeriod: vi.fn() }));
-vi.mock("@/lib/api/holdings-scenario.api", () => ({ evaluateHoldingsScenario: vi.fn() }));
+vi.mock("@/lib/api/holdings-scenario.api", () => ({ evaluateHoldingsScenario: vi.fn(), listHoldingsScenarioRecords: vi.fn(), compareHoldingsChoices: vi.fn() }));
 vi.mock("@/lib/api/holdings-loss-study.api", () => ({ studyHoldingsLosses: vi.fn() }));
 const api = vi.mocked(replayHoldingsPeriod);
 const scenarioApi = vi.mocked(evaluateHoldingsScenario);
@@ -47,6 +47,7 @@ const run = () => fireEvent.click(screen.getByRole("button", { name: "Replay hol
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.mocked(listHoldingsScenarioRecords).mockResolvedValue({ records: [], unreadable: 0, notShown: 0 });
   api.mockResolvedValue(replay());
   scenarioApi.mockReturnValue(new Promise(() => undefined));
   lossApi.mockReturnValue(new Promise(() => undefined));

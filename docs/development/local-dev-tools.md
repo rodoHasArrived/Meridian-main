@@ -21,12 +21,12 @@ are plain Python in the existing tooling; nothing new to install.
 | See all task worktrees | `python build/python/cli/buildctl.py worktrees [--sizes]` | Read-only; never rewrites another worktree's index |
 | Start a task in its own worktree | `python build/python/cli/buildctl.py worktrees add ledger-fix` | Creates `claude/ledger-fix` and a worktree beside the checkout; current checkout untouched |
 | Reclaim build output | `python build/python/cli/buildctl.py clean [--execute]` | Preview by default; `--execute` deletes regenerable output only |
-| Failing tests of a red CI run | `python build/python/cli/buildctl.py ci-failures [--pr N\|--run ID] [--run-local] [--find-prs]` | GitHub GET requests only; caches the failed jobs' artifacts under `artifacts/ci-failures/<run>/`; `--run-local` runs `buildctl test` or Vitest |
+| Failing tests of a red CI run | `python build/python/cli/buildctl.py ci-failures [--pr N\|--run ID] [--compare] [--run-local] [--find-prs]` | GitHub GET requests only; caches the failed jobs' artifacts and logs under `artifacts/ci-failures/<run>/`; `--run-local` runs `buildctl test` or Vitest |
 
 Make wrappers: `make dev-db-up`, `make dev-db-down`, `make dev-db-status`, `make fixtures Q="..."`,
 `make defects Q=...`, `make gated-tests BASE=origin/main`, `make impact [FILE=...] [BASE=origin/main]`,
 `make first-ring [BASE=origin/main] [RUN=1]`, `make worktrees [SIZES=1]`, `make worktree-add TOPIC=... [PREFIX=codex]`,
-`make clean-generated [EXECUTE=1]`, `make ci-failures [PR=N|RUN=ID] [LOCAL=1] [FIND_PRS=1]`.
+`make clean-generated [EXECUTE=1]`, `make ci-failures [PR=N|RUN=ID] [LOCAL=1] [FIND_PRS=1] [COMPARE=1]`.
 
 ## Isolated PostgreSQL without Docker (`dev-db`)
 
@@ -368,13 +368,45 @@ Failed steps:
   isolated outputs) and the matching `targeted-test.yml` dispatch. Browser failures print
   `npx vitest run <file> -t <title>` from the dashboard directory. A roster slice that failed without
   a failed test (build break, crash, missing evidence) prints its slice filter. Failed steps print
-  the focused command from the same map the CI lane summary uses
-  (`build/scripts/ci/summarize-ci-artifacts.py`), or the lane. A failing class named in
+  what the step reported and the command `scripts/ci.sh` runs for it (see below), or the lane. A failing class named in
   `docs/ai/ai-known-errors.md` links that entry.
+- **Failures that are not tests.** A build break, a ratchet or stale generated files produce no test
+  result, so the command reads the job log (one GET request per failed job) and prints what the step
+  reported: compiler errors with a `buildctl build --project` command, a check's finding without the
+  advice printed after it, a failing script test with its `python3 -m unittest` command, or the stale
+  file names from the documentation artifact. Steps that ran after an earlier failure are marked,
+  because they usually clear with it:
+
+  ```text
+  Failed steps:
+    verify-dotnet: Enforce no-new-god-file ratchet
+      | File-size ratchet FAILED:
+      | - NEW god file: src/Meridian.Ui.Shared/Services/WorkstationServiceCollectionExtensions.cs has 2001 lines (> 2000). ...
+      python3 build/scripts/ci/check-file-size.py
+    verify-dotnet: Require the complete roster  (ran after a failure above; usually clears with it)
+  ```
+
+- **`--compare`** answers "is this failure mine?". A pull request run tests the merge with `main`, so
+  one break on `main` fails every open branch. It looks for each failure in up to 12 other failed runs
+  within three days (`--compare-runs`; three of `main`, one per other branch) and reports the latest
+  finished `main` run, ignoring cancelled ones:
+
+  | Verdict | Meaning |
+  | --- | --- |
+  | `main-recovered` | `main` failed the same way and is green again: merge it and rerun |
+  | `seen-on-main` | `main` failed the same way and has not recovered: look for the fix with `--find-prs` |
+  | `seen-on-other-branches` | Other branches failed the same way: a shared base, a date-dependent test or a flake |
+  | `same-check-other-cause` | The same check failed elsewhere for another reason, as a ratchet does: yours |
+  | `only-here` | Not seen in the runs compared: yours, unless `main` has newer merges with no finished run. The output then says so, and to reproduce on `origin/main` first |
+  | `not-comparable` | The output does not name what failed |
+  | `not-compared` | No failed run to compare with, or a log could not be read: no conclusion |
+
+  "The same way" means the same test with the same first message line, the same compiler error, or a
+  finding or stale file with the same name. It shows where a failure was seen, not its cause.
 - **Secrets.** Messages are shown with ANSI codes removed, runner paths made repository-relative,
   and connection-string passwords, tokens, URL credentials and the values (and password parts) of
   local secret-named environment variables replaced with `[redacted]`. The same applies to the
-  retained JSON.
+  retained JSON and job logs.
 - **`--run-local`** runs each focused command here (`buildctl test`, with its locking and TRX
   summary, or Vitest with a JSON report) and classifies every CI failure as `reproduced`,
   `passed-locally`, `skipped-locally`, `not-found-locally`, or `not-run-platform` (WPF projects off
@@ -398,6 +430,7 @@ lane or `bash scripts/ci.sh` before pushing the fix, and `Meridian CI / quality-
 
 ## Related
 
-Git hook installation, the read-only `push-readiness` check, and `pr-overlap` (open pull requests
+Git hook installation, the read-only `push-readiness` check (with `--merge-preview` for breaks that
+exist only after merging `main`), and `pr-overlap` (open pull requests
 touching the same `src/<Project>/` directories, and new uses of types or packages a branch removes)
 are documented in [git-hooks.md](git-hooks.md).

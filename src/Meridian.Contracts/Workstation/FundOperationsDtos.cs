@@ -83,7 +83,9 @@ public sealed record FundAccountHeadlineDto(
     string Currency,
     decimal? Amount,
     string? UnavailableReason,
-    IReadOnlyList<FundAccountHeadlineObservationDto> Observations);
+    IReadOnlyList<FundAccountHeadlineObservationDto> Observations,
+    /// <summary>Which accounts the amount leaves out or cannot fully classify; <see langword="null"/> when there are none.</summary>
+    IReadOnlyList<string>? Notes = null);
 
 /// <summary>Identity and economic date of a balance observation used for the subtotal.</summary>
 public sealed record FundAccountHeadlineObservationDto(
@@ -129,7 +131,9 @@ public sealed record FundAccountSummary(
     /// Currency the latest balance observation was reported in, or <see langword="null"/> when the
     /// account has no observation. Cash totals group on this before the account's base currency.
     /// </summary>
-    string? BalanceCurrency = null);
+    string? BalanceCurrency = null,
+    /// <summary>The latest balance was read from an institution's test environment, not from a real account.</summary>
+    bool IsTestBalance = false);
 
 /// <summary>
 /// Banking-focused projection for statement and balance review tabs.

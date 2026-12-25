@@ -32,3 +32,10 @@ Use `--cross-engine-check --scenario limit-ladder|stop-market-ladder|stop-limit-
 can differ from the requested rate because NautilusTrader rounds `Money` to currency precision.
 
 See [docs/integrations/external-engine-interop.md](../../docs/integrations/external-engine-interop.md).
+
+## LEAN exchange hours
+
+`extract_lean_market_hours.py` selects LEAN's US equity entry from `market-hours.json` into the reference
+file embedded in `Meridian.Platform`. It never edits a date or time. `--check` verifies the embedded file
+against a LEAN checkout. To compare Meridian's calendar with any LEAN file without changing the embedded
+one, use `dotnet run --project src/Meridian -- --calendar-check --lean-market-hours <file>`.

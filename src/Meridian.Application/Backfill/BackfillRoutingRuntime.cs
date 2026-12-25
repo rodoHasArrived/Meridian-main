@@ -15,7 +15,11 @@ public sealed class BackfillRoutingRuntime(ConfigStore store, IServiceProvider s
 {
     private static readonly Dictionary<string, string> EditableProviders = BackfillProviderCatalog.Providers
         .Where(provider => provider.Id != "openfigi")
-        .ToDictionary(provider => ProviderIdentity.NormalizeId(provider.Id), provider => provider.Id, StringComparer.Ordinal);
+        .Select(provider => provider.Id)
+        .Append(SyntheticMarketDataConfig.ProviderId)
+        .ToDictionary(id => ProviderIdentity.NormalizeId(id), id => id, StringComparer.Ordinal);
+
+    private static readonly string SyntheticId = ProviderIdentity.NormalizeId(SyntheticMarketDataConfig.ProviderId);
 
     private readonly object _gate = new();
     private BackfillRoutingSnapshot? _current;
@@ -25,11 +29,18 @@ public sealed class BackfillRoutingRuntime(ConfigStore store, IServiceProvider s
     private BackfillRoutingAdmission? _admission;
     private IDisposable? _attachment;
     private bool _disposed;
+    private bool _syntheticSetOutsideFile;
 
     public string Name => "Historical backfill routing";
     public bool ReconcilePendingPaths => true;
     public BackfillRoutingSnapshot? Current => Volatile.Read(ref _current);
     public BackfillRoutingAdmission? Admission => _admission;
+
+    /// <summary>
+    /// True when an environment variable or overlay file turns generated prices on for this host.
+    /// The saved switch cannot turn them off then, so they stay in every routing snapshot.
+    /// </summary>
+    public bool SyntheticSetOutsideFile => Volatile.Read(ref _syntheticSetOutsideFile);
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
@@ -51,6 +62,9 @@ public sealed class BackfillRoutingRuntime(ConfigStore store, IServiceProvider s
                 owned = [.. owned, .. active];
             }
 
+            // The registry holds what the host's prepared configuration enabled, not just the saved file.
+            _syntheticSetOutsideFile = active.Any(provider => ProviderId(provider) == SyntheticId)
+                && IsSyntheticSetOutsideFile(config);
             _owned = owned.ToArray();
             _available = active.Concat(_owned).DistinctBy(ProviderId).ToArray();
         }
@@ -103,8 +117,8 @@ public sealed class BackfillRoutingRuntime(ConfigStore store, IServiceProvider s
             var previousOptions = _applied.Providers ?? new BackfillProvidersConfig();
             var options = settings.Providers ?? new BackfillProvidersConfig();
             var unavailable = EditableProviders.OrderBy(pair => pair.Key, StringComparer.Ordinal).FirstOrDefault(pair =>
-                !BackfillProviderCatalog.Read(previousOptions, pair.Value).Enabled &&
-                BackfillProviderCatalog.Read(options, pair.Value).Enabled &&
+                !ReadRoute(previousOptions, pair.Value).Enabled &&
+                ReadRoute(options, pair.Value).Enabled &&
                 !_available.Any(provider => ProviderId(provider) == pair.Key)).Key;
             if (unavailable is not null)
             {
@@ -144,11 +158,43 @@ public sealed class BackfillRoutingRuntime(ConfigStore store, IServiceProvider s
                 providers.Add(new BackfillRoutingProvider(provider, provider.Priority));
                 continue;
             }
-            var option = BackfillProviderCatalog.Read(options, catalogId);
+            var option = _syntheticSetOutsideFile && ProviderId(provider) == SyntheticId
+                ? (Enabled: true, provider.Priority)
+                : ReadRoute(options, catalogId);
             if (option.Enabled)
                 providers.Add(new BackfillRoutingProvider(provider, option.Priority));
         }
         return new BackfillRoutingSnapshot(providers, settings, admission, DateTimeOffset.UtcNow);
+    }
+
+    private bool IsSyntheticSetOutsideFile(AppConfig saved)
+    {
+        if (saved.Backfill?.Providers?.Synthetic is not { Enabled: true } synthetic)
+            return true;
+
+        // The file also turns it on. Ask what the other layers would do if it did not.
+        var switchedOff = saved with
+        {
+            Backfill = saved.Backfill with { Providers = saved.Backfill.Providers with { Synthetic = synthetic with { Enabled = false } } }
+        };
+        return EffectiveConfigurationResolver.Resolve(switchedOff, store.ConfigPath, new ConfigEnvironmentOverride())
+            .Effective.Backfill?.Providers?.Synthetic?.Enabled == true;
+    }
+
+    /// <summary>
+    /// Generated prices are opt-in and stay outside <see cref="BackfillProviderCatalog"/>, whose
+    /// entries count as observed vendors. Only their switch and priority are routed here.
+    /// </summary>
+    private static (bool Enabled, int Priority) ReadRoute(BackfillProvidersConfig options, string id)
+    {
+        if (id == SyntheticMarketDataConfig.ProviderId)
+        {
+            var synthetic = options.Synthetic ?? new SyntheticMarketDataConfig();
+            return (synthetic.Enabled, Math.Max(0, synthetic.Priority));
+        }
+
+        var option = BackfillProviderCatalog.Read(options, id);
+        return (option.Enabled, option.Priority);
     }
 
     private static string ProviderId(IHistoricalDataProvider provider) => ProviderIdentity.NormalizeId(provider.Name);

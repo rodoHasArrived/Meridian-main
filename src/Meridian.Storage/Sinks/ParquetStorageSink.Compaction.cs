@@ -159,9 +159,6 @@ public sealed partial class ParquetStorageSink
                 previous.UnionWith(names.Split('|'));
         }
 
-        // Held for the whole merge, so retention never deletes the day file while it is being
-        // rewritten, nor deletes a rewrite it assessed before the merge.
-        await using var dayFileLock = await AcquireDayFileWriterLockAsync(dayPath, ct).ConfigureAwait(false);
         var schema = parts[0].Schema;
         var appendToExisting = File.Exists(dayPath) && await CanAppendToExistingFileAsync(dayPath, schema, ct).ConfigureAwait(false);
         var metadata = appendToExisting
@@ -219,36 +216,36 @@ public sealed partial class ParquetStorageSink
 
     /// <summary>
     /// Reads every row group of a part into one column per field. An unreadable part is
-    /// quarantined (never deleted) and <see langword="null"/> is returned.
+    /// quarantined (never deleted) and <see langword="null"/> is returned. A read that failed for a
+    /// reason outside the file throws, and the parts stay queued.
     /// </summary>
     private async Task<(ParquetSchema Schema, ParquetDataColumn[] Columns)?> TryReadPartAsync(string partPath, CancellationToken ct)
     {
         try
         {
-            await using var stream = new FileStream(
-                partPath,
-                FileMode.Open,
-                FileAccess.Read,
-                FileShare.Read,
-                bufferSize: 65536,
-                FileOptions.Asynchronous);
-            await using var reader = await ParquetReader.CreateAsync(stream, cancellationToken: ct).ConfigureAwait(false);
-            var fields = reader.Schema.GetDataFields();
-            if (reader.RowGroupCount == 0)
-                return (reader.Schema, Array.Empty<ParquetDataColumn>());
-
-            var perField = fields.Select(static _ => new List<ParquetDataColumn>()).ToArray();
-            for (var group = 0; group < reader.RowGroupCount; group++)
+            return await ReadParquetFileAsync(partPath, static async (reader, ct) =>
             {
-                using var rowGroup = reader.OpenRowGroupReader(group);
-                for (var i = 0; i < fields.Length; i++)
-                    perField[i].Add(await rowGroup.ReadColumnAsync(fields[i], ct).ConfigureAwait(false));
-            }
+                var fields = reader.Schema.GetDataFields();
+                if (reader.RowGroupCount == 0)
+                    return (reader.Schema, Array.Empty<ParquetDataColumn>());
 
-            var columns = perField.Select(static columns => columns.Count == 1 ? columns[0] : ParquetDataColumn.Concat(columns)).ToArray();
-            return (reader.Schema, columns);
+                var perField = fields.Select(static _ => new List<ParquetDataColumn>()).ToArray();
+                for (var group = 0; group < reader.RowGroupCount; group++)
+                {
+                    using var rowGroup = reader.OpenRowGroupReader(group);
+                    for (var i = 0; i < fields.Length; i++)
+                        perField[i].Add(await rowGroup.ReadColumnAsync(fields[i], ct).ConfigureAwait(false));
+                }
+
+                var columns = perField.Select(static columns => columns.Count == 1 ? columns[0] : ParquetDataColumn.Concat(columns)).ToArray();
+                return (reader.Schema, columns);
+            }, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (ParquetFileUnavailableException)
         {
             throw;
         }

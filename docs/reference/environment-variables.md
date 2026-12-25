@@ -14,10 +14,13 @@ files or their owning setup surface.
 
 This page names every `MERIDIAN_*` and `MDC_*` variable that `src/` reads by its literal name.
 `build/scripts/docs/check-config-reference-coverage.py` fails when one is missing or when a listed
-name no longer exists. Three kinds of name are not listed one by one:
+name no longer exists. Four kinds of name are not listed one by one:
 
 - declarative connector secrets, whose names are built from the connector
   (`MERIDIAN_CONNECTOR_SECRET__*`; see [Declarative connectors](../development/declarative-connectors.md));
+- REST integration secrets, with the origin each may be sent to (`..._ORIGIN`) and the one tenant that
+  may use it (`..._TENANT`), both required (`MERIDIAN_INTEGRATION_SECRET__*`; see
+  [Signing in to a custom REST source](../operators/provider-credentials.md#signing-in-to-a-custom-rest-source));
 - alternative spellings of provider credentials, summarized under
   [Historical Data Provider API Keys](#historical-data-provider-api-keys);
 - `Section__Key` overrides of host configuration sections, listed in
@@ -386,8 +389,8 @@ least 256 bits.
 |----------|------------|-------------|----------|---------|
 | `MDC_STORAGE_NAMING` | `Storage:NamingConvention` | File naming: `BySymbol`, `ByDate`, `ByType`, `Flat` | No | `BySymbol` |
 | `MDC_STORAGE_PARTITION` | `Storage:DatePartition` | Partitioning: `None`, `Daily`, `Hourly`, `Monthly` | No | `Daily` |
-| `MDC_STORAGE_RETENTION_DAYS` | `Storage:RetentionDays` | Market-data age limit (JSONL and Parquet day files); files under a preservation hold or a retained dependent are kept. See [Market-Data Retention](../operators/market-data-retention.md) | No | — (the writer deletes nothing by age; a `RetentionEnforcement` maintenance run uses 365 days) |
-| `MDC_STORAGE_MAX_MB` | `Storage:MaxTotalMegabytes` | Market-data capacity in MB (JSONL and Parquet day files); the writer deletes the oldest eligible files and can stay over budget | No | — (no limit) |
+| `MDC_STORAGE_RETENTION_DAYS` | `Storage:RetentionDays` | Market-data JSONL age limit; files under a preservation hold or a retained dependent are kept. See [Market-Data Retention](../operators/market-data-retention.md) | No | — (the writer deletes nothing by age; a `RetentionEnforcement` maintenance run uses 365 days) |
+| `MDC_STORAGE_MAX_MB` | `Storage:MaxTotalMegabytes` | Market-data JSONL capacity in MB; the writer deletes the oldest eligible files and can stay over budget | No | — (no limit) |
 
 ## Backfill Configuration
 

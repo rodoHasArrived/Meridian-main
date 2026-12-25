@@ -764,6 +764,9 @@ UI-side health monitoring service:
 | `/api/provider-routing/institutions` | GET | The tenant's connections grouped by the institution each one states: accounts reached, capability by connection, and the router's decision for every backup a binding lists. Each connection carries the same `runtime` answer. No institution is contacted |
 | `/api/provider-routing/connection-entitlements` | GET | For each owned connection and capability: what the adapter declares, what configuration would route, and what the institution last reported for the linked accounts (trading and account blocks, with times and whether each report is past the sync's staleness limit). Needs credential administration and trade viewing. Retained sync evidence only; it authorizes nothing and order admission does not read it |
 | `/api/provider-routing/connections/{connectionId}/institution` | PUT | States, corrects or clears the institution label on one owned connection; nothing else on the connection changes |
+| `/api/provider-routing/connections/{connectionId}/accounts/discover` | POST | Asks the institution, with this connection's own login, which accounts it reaches, and returns them beside the listed ones. Records connection health; saves no account. A login that does not reach the connection's own account returns none of its accounts |
+| `/api/provider-routing/connections/{connectionId}/accounts` | PUT | Saves which accounts the connection lists and which sync; nothing else changes. `expectedAccounts` is the list the operator was shown, and a save over a changed list is a 409 |
+| `/api/provider-routing/account-lookup` | POST | Uses submitted credentials for one read-only request and returns the account they belong to (Alpaca only). Reads no saved credential and saves nothing |
 | `/api/provider-routing/bindings` | GET | Capability bindings used by the routing engine |
 | `/api/provider-routing/trust-snapshots` | GET | Trust-score snapshots for configured routing connections |
 | `/api/provider-routing/preview` | POST | Deterministic route preview for a requested provider capability |
@@ -783,6 +786,26 @@ through `LegacyProviderRuntimeCredentialStore`, so they are reported as refusing
 Plaid linking and sync are reported from `PlaidSyncScopeResolver`, which also enforces them. A path is `Serving` only on
 evidence from the running adapter, never on configuration alone.
 
+`OrderConnectionRules` decides whether a disabled or retired connection stops new broker orders. Both
+the runtime report and `ConfiguredOrderConnectionAuthority` use it. The authority implements
+`IOrderConnectionAuthority` (`Meridian.Execution.Sdk`), which the OMS consults at admission, in the
+preview and again immediately before dispatch, and for amendments that are not a pure quantity
+reduction. Cancellation, the kill switch and recovery never consult it. A gateway account that no
+connection names is unaffected; unreadable settings refuse every session except a verified paper one.
+Once a connection whose mode passes `ProviderConnectionCapabilitySupport.ModeAllowsInstructions` names
+the account, current or retired, only such connections can allow its orders; when none does, the mode is
+ignored, because `ReadOnly` is the default. A disabled connection whose `ExternalAccountId` is the
+account is not overridden by a login that only lists it. A gateway that names no account, such as an
+Interactive Brokers login with several, is judged for every account it could have reached: at least one
+must have an enabled connection, and every one that has must allow orders. Accounts whose connections are
+all off do not count there. The rule ignores `TenantId`, because the host has one order gateway.
+
+`SharedResiliencePolicies` retries only read-only HTTP methods (GET, HEAD, OPTIONS, TRACE). A POST,
+PUT, PATCH or DELETE is sent once, because a lost response does not prove the first attempt was
+refused. A request whose repeat is harmless opts in with `RetryIsRepeatSafe` and states why; the
+NYSE client-credentials token call and the Robinhood cancel do. OpenFIGI lookups and historical
+downloads own their retries through `ProviderOwnsRetries`. The circuit breaker observes every request.
+
 `IConnectionBrokerageSyncSource` lets one host read several logins at one broker. When a fund
 account's link names a connection the host has not selected, `BrokeragePortfolioSyncService` opens a
 sync-only adapter from that connection's scoped vault record, uses it for one sync and disposes it.
@@ -797,7 +820,8 @@ the connection that listed it.
 One login can reach several accounts, as an Interactive Brokers session does.
 `ProviderConnectionConfig.Accounts` lists them, and each can be turned off; a connection without the
 list has one account, its `ExternalAccountId`. That account stays the login's identity: vault records,
-the host's selection and order routing use it alone, and the list never selects credentials.
+and the host's selection use it alone, and the list never selects credentials or an order route. Disabling
+the whole connection stops new orders for every listed account; turning one account off stops only its sync.
 `ConnectionBrokerageSyncRules.RequireAccounts` is what sync and discovery read. Each sync resolves its
 scope for the one account its fund-account link names, so an unlisted or turned-off account is refused
 before the broker is asked, and changing one account does not discard a read of another. A list that is

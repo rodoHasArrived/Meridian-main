@@ -6,6 +6,7 @@ using Meridian.Contracts.Reconciliation;
 using Meridian.Contracts.Workstation;
 using Meridian.Domain.Reconciliation;
 using Meridian.FinancialOperations.Reconciliation;
+using Meridian.PortfolioRecords.Accounts;
 using Meridian.Strategies.Services;
 using Meridian.Ui.Shared.Services;
 using NSubstitute;
@@ -164,7 +165,10 @@ internal sealed class BankProposalHarness
     public AccountingConfigurationWorkspaceDto Chart { get; set; }
     public StatementRunWorkflowResult Run { get; set; }
     public IStatementReconciliationIntakeAuthority Intake { get; } = Substitute.For<IStatementReconciliationIntakeAuthority>();
-    public BankJournalReviewAdapter Service { get; }
+    public BankJournalReviewAdapter Service { get; private set; }
+    public Dictionary<string, StatementRunWorkflowResult> OtherRuns { get; } = [];
+    public Dictionary<Guid, Guid?> Entities { get; } = [];
+    private readonly IStatementRunWorkflowService _runs = Substitute.For<IStatementRunWorkflowService>();
     public IAccountingConfigurationService Configuration { get; } = Substitute.For<IAccountingConfigurationService>();
 
     public Task<BankJournalReview> Review() => Service.ReviewAsync(Item, default);
@@ -174,19 +178,68 @@ internal sealed class BankProposalHarness
         Run = Run with { CaseMatchEvidence = new Dictionary<string, RetainedStatementMatchEvidence> { ["source"] = match } };
     }
 
+    /// <summary>Lets a transfer review find the other account's case, as the host does.</summary>
+    public void UseQueue(IReconciliationBreakQueueRepository queue)
+    {
+        var accounts = Substitute.For<IAccountQueryService>();
+        accounts.GetAccountAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(call => new AccountSummaryDto(call.Arg<Guid>(),
+            AccountTypeDto.Bank, Entities.GetValueOrDefault(call.Arg<Guid>()), null, null, null, "bank", "Account " + call.Arg<Guid>().ToString("D")[..4],
+            "USD", null, true, DateTimeOffset.UnixEpoch, null, null, null, null, null));
+        Service = new(_runs, Intake, Configuration, queue, accounts);
+    }
+
+    /// <summary>A case from another account's own statement run in the same fund, book and period.</summary>
+    public ReconciliationBreakQueueItem OtherCase(string breakId, string amount, string category = "Transfer", DateOnly? booking = null,
+        Guid? account = null, string? transactionId = null)
+    {
+        var date = booking ?? Booking;
+        var (run, id, receipt, line) = ("run-" + breakId, account ?? Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var bank = Bank with
+        {
+            AccountId = id,
+            StatementReceiptId = receipt,
+            StatementLineIds = [line],
+            StatementTotal = amount,
+            FeedTotal = amount,
+            Feed = [new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 1, date, amount)],
+            Classifications = [new(line, date, date.AddDays(1), amount, category, "bank-class-transfer-v1", "Test classification", true)]
+        };
+        var match = Match with
+        {
+            SourceAllocations = [Match.SourceAllocations[0] with { RecordDate = date, SettlementDate = date.AddDays(1), Amount = amount,
+                TransactionType = "xfer", ExternalTransactionId = transactionId ?? "movement-" + breakId }],
+            BankActivity = bank
+        };
+        OtherRuns[run] = Run with
+        {
+            Import = Run.Import with { ImportId = run, FundAccountId = id.ToString("D"), ExternalAccountId = "statement-" + breakId, ExpectedBankStatementReceiptId = receipt },
+            Breaks = [Run.Breaks[0] with { ImportId = run }],
+            BankReview = Run.BankReview! with { ReceiptId = receipt },
+            CaseMatchEvidence = new Dictionary<string, RetainedStatementMatchEvidence> { ["source"] = match }
+        };
+        return Item with
+        {
+            BreakId = breakId,
+            RunId = run,
+            SourceImportId = run,
+            FundAccountId = id.ToString("D"),
+            StatementEvidence = Item.StatementEvidence! with { RunId = run, Match = match }
+        };
+    }
+
     public BankProposalHarness(string category = "Bank fee", string amount = "-20")
     {
         var account = Guid.NewGuid();
         var scope = new StatementAccountingScope("fund", Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 5, 31));
         var receipt = Guid.NewGuid();
         var line = Guid.NewGuid();
-        var rule = category == "Bank fee" ? "bank-class-fee-v1" : "bank-class-interest-v1";
+        var rule = category switch { "Bank fee" => "bank-class-fee-v1", "Transfer" => "bank-class-transfer-v1", _ => "bank-class-interest-v1" };
         var at = DateTimeOffset.UnixEpoch;
         Bank = new("bank-transaction-id-v1", "Confirmed", 1, account, "USD", receipt, Guid.NewGuid(), 2, [line],
             [new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 1, Booking, amount)], [], amount, amount, "0",
             Sha256Digest.ComputeUtf8("bank"))
         {
-            Classifications = [new(line, Booking, Booking, amount, category, rule, "Test classification", false)]
+            Classifications = [new(line, Booking, Booking, amount, category, rule, "Test classification", category == "Transfer")]
         };
         Match = new("Unmatched", "No posted entry", null, "Net amount", [Bank.Rule],
             [new("source", "line", null, Booking, Booking, "0", amount, "USD", "0", category, "movement-1")],
@@ -225,10 +278,10 @@ internal sealed class BankProposalHarness
             [new("cash", "Assets:Cash", "Cash", "Asset"), new("fee", "Expenses:Bank fees", "Bank fees", "Expense"),
              new("income", "Income:Interest", "Interest", "Revenue")], [], [], [], [], TenantId: "tenant", CompanyId: "company");
         Configuration.GetWorkspaceAsync("fund", scope.LedgerBookId, Arg.Any<CancellationToken>(), "tenant", "company").Returns(_ => Chart);
-        var runs = Substitute.For<IStatementRunWorkflowService>();
-        runs.GetAsync("run", Arg.Any<CancellationToken>()).Returns(_ => Run);
+        _runs.GetAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call =>
+            call.Arg<string>() == "run" ? Run : OtherRuns.GetValueOrDefault(call.Arg<string>()));
         Intake.ResolveAccountingScopeAsync(Arg.Is<StatementReconciliationIntakeScopeRequest>(q =>
             q.TenantId == "tenant" && q.CompanyId == "company" && q.RequestedScope == scope), Arg.Any<CancellationToken>()).Returns(scope);
-        Service = new(runs, Intake, Configuration);
+        Service = new(_runs, Intake, Configuration);
     }
 }

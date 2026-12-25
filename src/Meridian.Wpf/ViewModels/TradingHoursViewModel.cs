@@ -7,14 +7,15 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media;
 using Meridian.Contracts.Api;
+using Meridian.Platform.Scheduling;
 using Meridian.Ui.Services;
 
 namespace Meridian.Wpf.ViewModels;
 
 /// <summary>
 /// ViewModel for the Trading Hours page.
-/// Fetches live market state from the calendar API; falls back to a local
-/// Eastern-Time calculation when the backend is offline.
+/// Fetches live market state from the calendar API; falls back to the same trading calendar
+/// in-process when the backend is offline.
 /// All status-banner logic, timezone handling, and holiday data loading live here.
 /// </summary>
 public sealed class TradingHoursViewModel : BindableBase
@@ -87,6 +88,10 @@ public sealed class TradingHoursViewModel : BindableBase
     private string _holidayEmptyStateDetail = "Waiting for the workstation calendar to return this year's market closures.";
     public string HolidayEmptyStateDetail { get => _holidayEmptyStateDetail; private set => SetProperty(ref _holidayEmptyStateDetail, value); }
 
+    private string _holidayReferenceText = string.Empty;
+    /// <summary>How the listed closures compare with an independent exchange-hours reference.</summary>
+    public string HolidayReferenceText { get => _holidayReferenceText; private set => SetProperty(ref _holidayReferenceText, value); }
+
     public ObservableCollection<HolidayDisplayItem> Holidays { get; } = new();
 
     public TradingHoursViewModel(ApiClientService apiClient)
@@ -102,9 +107,9 @@ public sealed class TradingHoursViewModel : BindableBase
         await LoadHolidaysAsync(ct);
     }
 
-    public void ApplyMarketStatusForTests(string state, string reason, DateTimeOffset? nextSession = null)
+    public void ApplyMarketStatusForTests(string state, string reason, DateTimeOffset? nextSession = null, bool isHalfDay = false)
     {
-        UpdateStatusBanner(state, reason, nextSession);
+        UpdateStatusBanner(state, reason, nextSession, isHalfDay);
         UpdateSessionRows(state);
     }
 
@@ -123,6 +128,9 @@ public sealed class TradingHoursViewModel : BindableBase
             "No US market holidays loaded",
             $"The calendar endpoint returned no usable {calendarYear} closure rows. Confirm exchange-holiday coverage before scheduling around market closures.");
     }
+
+    internal void ApplyHolidayReferenceForTests(CalendarReferenceCheck? check) =>
+        HolidayReferenceText = FormatHolidayReference(check);
 
     internal void ApplyHolidayCalendarUnavailableForTests(int? year = null)
     {
@@ -146,8 +154,10 @@ public sealed class TradingHoursViewModel : BindableBase
                 UpdateStatusBanner(
                     response.Market.State ?? "Closed",
                     response.Market.Reason ?? "",
-                    response.Market.NextSessionStart);
+                    response.Market.NextSessionStart,
+                    response.Market.IsHalfDay);
                 UpdateSessionRows(response.Market.State ?? "Closed");
+                await ApplyBrokerSessionSupportAsync(response.Market.State ?? "Closed", response.Market.IsHalfDay);
                 return;
             }
         }
@@ -160,56 +170,63 @@ public sealed class TradingHoursViewModel : BindableBase
                 ("message", ex.Message));
         }
 
-        ApplyLocalMarketStatus();
+        ApplyLocalMarketStatus(DateTimeOffset.UtcNow);
     }
 
-    private void ApplyLocalMarketStatus()
+    /// <summary>
+    /// Uses the calendar the service itself uses, so holidays, early closes and overnight trading
+    /// read the same when the service is unavailable.
+    /// </summary>
+    internal void ApplyLocalMarketStatus(DateTimeOffset now)
     {
-        var eastern = GetEasternTimeZone();
-        var now = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, eastern);
-        var time = TimeOnly.FromDateTime(now.DateTime);
-        var day = now.DayOfWeek;
-
-        string state;
-        string reason;
-
-        if (day is DayOfWeek.Saturday or DayOfWeek.Sunday)
-        {
-            state = "Closed";
-            reason = "Weekend";
-        }
-        else if (time >= new TimeOnly(4, 0) && time < new TimeOnly(9, 30))
-        {
-            state = "PreMarket";
-            reason = "Pre-market session";
-        }
-        else if (time >= new TimeOnly(9, 30) && time < new TimeOnly(16, 0))
-        {
-            state = "Open";
-            reason = "Regular trading session";
-        }
-        else if (time >= new TimeOnly(16, 0) && time < new TimeOnly(20, 0))
-        {
-            state = "AfterHours";
-            reason = "After-hours session";
-        }
-        else
-        {
-            state = "Closed";
-            reason = "Outside trading hours";
-        }
-
-        UpdateStatusBanner(state, reason, nextSession: null);
+        var status = new TradingCalendar().GetStatusAt(now);
+        var state = status.State.ToString();
+        UpdateStatusBanner(state, status.Reason, status.NextSessionStart, status.IsHalfDay);
         UpdateSessionRows(state);
     }
 
-    private void UpdateStatusBanner(string state, string reason, DateTimeOffset? nextSession)
+    /// <summary>
+    /// Adds what the connected broker declares for a session that not every broker trades. The
+    /// calendar says only that the exchanges are open.
+    /// </summary>
+    private async Task ApplyBrokerSessionSupportAsync(string state, bool isHalfDay)
+    {
+        if (state != "Overnight" && !(state == "AfterHours" && isHalfDay))
+            return;
+        try
+        {
+            var terms = (await _apiClient.GetWithResponseAsync<BrokerSessionTerms>(UiApiRoutes.ExecutionOrderTerms))
+                .DataOrLoggedNull("Load broker session terms");
+            ApplyBrokerSessionSupport(state, terms);
+        }
+        catch (Exception ex)
+        {
+            // The briefing already tells the operator to confirm with the broker.
+            global::Meridian.Wpf.Services.LoggingService.Instance.LogDebug(
+                "Broker session terms unavailable.",
+                ("exception", ex.GetType().Name),
+                ("message", ex.Message));
+        }
+    }
+
+    internal void ApplyBrokerSessionSupport(string state, BrokerSessionTerms? terms)
+    {
+        var accepted = state == "Overnight" ? terms?.SupportsOvernightTrading : terms?.SupportsEarlyCloseLateSession;
+        if (accepted is null || string.IsNullOrWhiteSpace(terms?.BrokerName))
+            return;
+        SessionBriefingDetail = accepted.Value && terms.SupportsExtendedHours != false
+            ? $"{terms.BrokerName} accepts extended-hours limit orders in this session."
+            : $"The exchanges are open, but {terms.BrokerName} orders are blocked in this session through this connection.";
+    }
+
+    private void UpdateStatusBanner(string state, string reason, DateTimeOffset? nextSession, bool isHalfDay = false)
     {
         var (label, dotColor, textColor) = state switch
         {
             "Open" => ("Open", GetResource("SuccessColorBrush", Brushes.LimeGreen), GetResource("SuccessColorBrush", Brushes.LimeGreen)),
             "PreMarket" => ("Pre-Market", GetResource("InfoColorBrush", Brushes.CornflowerBlue), GetResource("InfoColorBrush", Brushes.CornflowerBlue)),
             "AfterHours" => ("After-Hours", GetResource("WarningColorBrush", Brushes.Orange), GetResource("WarningColorBrush", Brushes.Orange)),
+            "Overnight" => ("Overnight", GetResource("WarningColorBrush", Brushes.Orange), GetResource("WarningColorBrush", Brushes.Orange)),
             _ => ("Closed", GetResource("ErrorColorBrush", Brushes.Red), GetResource("ErrorColorBrush", Brushes.Red))
         };
 
@@ -220,7 +237,7 @@ public sealed class TradingHoursViewModel : BindableBase
         MarketStatusTimeText = $"As of {Meridian.Ui.Services.FormatHelpers.FormatDisplayTimestamp(DateTimeOffset.UtcNow, "HH:mm")}";
         NextSessionText = FormatNextSessionText(nextSession);
 
-        var briefing = BuildSessionBriefing(state, reason, NextSessionText);
+        var briefing = BuildSessionBriefing(state, reason, NextSessionText, isHalfDay);
         SessionBriefingToneLabel = briefing.ToneLabel;
         SessionBriefingTitle = briefing.Title;
         SessionBriefingDetail = briefing.Detail;
@@ -246,6 +263,7 @@ public sealed class TradingHoursViewModel : BindableBase
     {
         var year = DateTime.UtcNow.Year;
         HolidaysHeaderText = $"US Market Holidays ({year})";
+        HolidayReferenceText = string.Empty;
         UpdateHolidayPresentation(
             "Loading holiday calendar",
             "Waiting for the workstation calendar to return this year's market closures.");
@@ -256,6 +274,7 @@ public sealed class TradingHoursViewModel : BindableBase
                 $"{UiApiRoutes.CalendarHolidays}?year={year}")).DataOrLoggedNull("Load market holiday calendar");
             if (response?.Holidays is not null)
             {
+                HolidayReferenceText = FormatHolidayReference(response.ReferenceCheck);
                 Holidays.Clear();
                 foreach (var h in response.Holidays)
                 {
@@ -298,6 +317,25 @@ public sealed class TradingHoursViewModel : BindableBase
         catch { return TimeZoneInfo.FindSystemTimeZoneById("Eastern Standard Time"); }
     }
 
+    private static string FormatHolidayReference(CalendarReferenceCheck? check)
+    {
+        if (check is null)
+        {
+            return string.Empty;
+        }
+
+        var summary = check.Status switch
+        {
+            "Agrees" => $"Closures, early closes and regular hours match {check.Source} through {check.ComparedThrough}.",
+            "Differs" => $"This calendar differs from {check.Source}. Check these dates before scheduling around them.",
+            _ => $"Not checked: {check.Source} does not cover this year."
+        };
+        return string.Join(Environment.NewLine,
+            [summary, .. (check.Differences ?? []).Select(static item => item.From == item.Through
+                ? $"{item.From}: {item.Detail}"
+                : $"{item.From} to {item.Through}: {item.Detail}")]);
+    }
+
     private static string FormatNextSessionText(DateTimeOffset? nextSession)
     {
         if (!nextSession.HasValue)
@@ -310,7 +348,7 @@ public sealed class TradingHoursViewModel : BindableBase
         return $"Next session: {local:ddd, MMM d} at {local:h:mm tt} ET";
     }
 
-    private static SessionBriefing BuildSessionBriefing(string state, string reason, string nextSessionText)
+    private static SessionBriefing BuildSessionBriefing(string state, string reason, string nextSessionText, bool isHalfDay)
     {
         var reasonText = string.IsNullOrWhiteSpace(reason) ? "Calendar status is available." : reason.Trim();
 
@@ -326,11 +364,21 @@ public sealed class TradingHoursViewModel : BindableBase
                 "Extended session is active before the open",
                 "Confirm watchlists, liquidity, and backfill freshness before the regular session starts.",
                 "Pre-market: 4:00 AM - 9:30 AM ET"),
+            "AfterHours" when isHalfDay => new SessionBriefing(
+                "Early-close late session",
+                "Late session is active after the early close",
+                "Not every broker trades in this session. Confirm the broker accepts orders before routing.",
+                "Late session: 1:00 PM - 5:00 PM ET"),
             "AfterHours" => new SessionBriefing(
                 "After-hours review",
                 "Extended session is active after the close",
                 "Review late fills, reconciliation notes, and overnight Strategy handoffs before the next open.",
-                "After-hours: 4:00 PM - 8:00 PM ET"),
+                "After-hours: 4:00 PM - 8:00 PM ET (1:00 PM - 5:00 PM after an early close)"),
+            "Overnight" => new SessionBriefing(
+                "Overnight trading",
+                "Overnight session is active",
+                "Liquidity is thin and only limit orders are accepted. Confirm the broker accepts overnight orders before routing.",
+                "Overnight: 9:00 PM - 4:00 AM ET"),
             _ => new SessionBriefing(
                 "Closed planning",
                 "Regular trading is closed",
@@ -386,14 +434,63 @@ internal sealed class CalendarMarketInfo
     [JsonPropertyName("reason")]
     public string? Reason { get; set; }
 
+    [JsonPropertyName("isHalfDay")]
+    public bool IsHalfDay { get; set; }
+
     [JsonPropertyName("nextSessionStart")]
     public DateTimeOffset? NextSessionStart { get; set; }
+}
+
+/// <summary>The session part of the order terms the connected broker declares.</summary>
+internal sealed class BrokerSessionTerms
+{
+    [JsonPropertyName("brokerName")]
+    public string? BrokerName { get; set; }
+
+    [JsonPropertyName("supportsExtendedHours")]
+    public bool? SupportsExtendedHours { get; set; }
+
+    [JsonPropertyName("supportsOvernightTrading")]
+    public bool? SupportsOvernightTrading { get; set; }
+
+    [JsonPropertyName("supportsEarlyCloseLateSession")]
+    public bool? SupportsEarlyCloseLateSession { get; set; }
 }
 
 internal sealed class CalendarHolidaysResponse
 {
     [JsonPropertyName("holidays")]
     public List<CalendarHolidayItem>? Holidays { get; set; }
+
+    [JsonPropertyName("referenceCheck")]
+    public CalendarReferenceCheck? ReferenceCheck { get; set; }
+}
+
+internal sealed class CalendarReferenceCheck
+{
+    [JsonPropertyName("source")]
+    public string? Source { get; set; }
+
+    [JsonPropertyName("status")]
+    public string? Status { get; set; }
+
+    [JsonPropertyName("comparedThrough")]
+    public string? ComparedThrough { get; set; }
+
+    [JsonPropertyName("differences")]
+    public List<CalendarReferenceDifference>? Differences { get; set; }
+}
+
+internal sealed class CalendarReferenceDifference
+{
+    [JsonPropertyName("from")]
+    public string? From { get; set; }
+
+    [JsonPropertyName("through")]
+    public string? Through { get; set; }
+
+    [JsonPropertyName("detail")]
+    public string? Detail { get; set; }
 }
 
 internal sealed class CalendarHolidayItem

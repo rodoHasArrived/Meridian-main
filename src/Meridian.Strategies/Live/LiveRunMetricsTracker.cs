@@ -28,6 +28,11 @@ internal sealed class LiveRunMetricsTracker
     private DrawdownAccumulator _drawdown;
     private ReturnMoments _dailyReturns;
     private decimal _totalCommissions;
+    // Running totals, so an observation at each day close does not re-read every fill of the run.
+    private decimal _tradedNotional;
+    private decimal _fillPrincipal;
+    private decimal _signedCommissions;
+    private int _fillsWithReportedCommission;
 
     public LiveRunMetricsTracker(decimal initialEquity, DateTimeOffset startedAt)
     {
@@ -39,6 +44,9 @@ internal sealed class LiveRunMetricsTracker
 
     public long EventsProcessed { get; set; }
 
+    /// <summary>When the session these figures belong to began.</summary>
+    public DateTimeOffset StartedAt => _startedAt;
+
     public void RecordFill(
         FillEvent fill,
         DateTimeOffset timestamp,
@@ -46,6 +54,15 @@ internal sealed class LiveRunMetricsTracker
         decimal contractMultiplier = 1m)
     {
         _fills.Add(fill);
+        _tradedNotional += Math.Abs((decimal)fill.FilledQuantity) * fill.FillPrice;
+        // Signed, as the comparison with research sums it, so a rebate reduces cost.
+        _signedCommissions += fill.Commission;
+        if (fill.ObservedCosts is { } costs)
+        {
+            _fillPrincipal += costs.Principal;
+            if (costs.CommissionReported)
+                _fillsWithReportedCommission++;
+        }
 
         // A face-value fill routes its quantity as face value and quotes its price as a
         // percentage of par (fixed income), so the booked cash movement scales the price to a
@@ -155,6 +172,25 @@ internal sealed class LiveRunMetricsTracker
         _previousEquity = equity;
     }
 
+    /// <summary>
+    /// What the session has recorded so far, for a running run's observation. Drawdown is measured
+    /// between day closes, as in the final result.
+    /// </summary>
+    public LiveRunProgress ReadProgress()
+    {
+        var drawdown = _drawdown.Current;
+        return new LiveRunProgress(
+            _initialEquity,
+            _startedAt,
+            drawdown.Amount,
+            drawdown.Fraction,
+            _fills.Count,
+            _tradedNotional,
+            _fillPrincipal,
+            _signedCommissions,
+            _fillsWithReportedCommission);
+    }
+
     public BacktestResult Build(
         string engineId,
         IReadOnlySet<string> universe,
@@ -249,3 +285,15 @@ internal sealed class LiveRunMetricsTracker
         return PerformanceStatistics.AnnualizedReturn(totalReturn, years);
     }
 }
+
+/// <summary>A session's totals so far.</summary>
+internal readonly record struct LiveRunProgress(
+    decimal StartingCapital,
+    DateTimeOffset StartedAt,
+    decimal MaxDrawdown,
+    decimal MaxDrawdownFraction,
+    int FillCount,
+    decimal TradedNotional,
+    decimal FillPrincipal,
+    decimal Commissions,
+    int FillsWithReportedCommission);
