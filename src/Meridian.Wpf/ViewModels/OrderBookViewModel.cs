@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Threading;
+using Meridian.Ui.Services.Services;
 using Meridian.Wpf.Contracts;
 using Meridian.Wpf.Models;
 using Palette = Meridian.Ui.Services.Services.ColorPalette;
@@ -38,14 +39,17 @@ public sealed class OrderBookViewModel : BindableBase, IPageActivationLifetime, 
         return brush;
     }
 
-    private readonly HttpClient _httpClient = new();
+    // A hung depth request must not freeze the ladder: give up and let the next tick retry.
+    private static readonly TimeSpan RefreshTimeout = TimeSpan.FromSeconds(10);
+
+    private readonly HttpClient _httpClient;
+    private readonly SingleFlightRefresh _refresh = new(RefreshTimeout);
     private readonly WpfServices.StatusService _statusService;
     private readonly WpfServices.ConnectionService _connectionService;
     private readonly WpfServices.LoggingService _loggingService;
 
     private readonly DispatcherTimer _refreshTimer;
     private CancellationTokenSource? _activationCts;
-    private CancellationTokenSource? _cts;
     private readonly string _baseUrl;
     private bool _isActive;
     private bool _isDisposed;
@@ -169,7 +173,17 @@ public sealed class OrderBookViewModel : BindableBase, IPageActivationLifetime, 
         WpfServices.StatusService statusService,
         WpfServices.ConnectionService connectionService,
         WpfServices.LoggingService loggingService)
+        : this(statusService, connectionService, loggingService, new HttpClient())
     {
+    }
+
+    internal OrderBookViewModel(
+        WpfServices.StatusService statusService,
+        WpfServices.ConnectionService connectionService,
+        WpfServices.LoggingService loggingService,
+        HttpClient httpClient)
+    {
+        _httpClient = httpClient;
         _statusService = statusService;
         _connectionService = connectionService;
         _loggingService = loggingService;
@@ -203,7 +217,11 @@ public sealed class OrderBookViewModel : BindableBase, IPageActivationLifetime, 
         _connectionService.StateChanged += OnConnectionStateChanged;
         UpdateConnectionStatus();
         await LoadSymbolsAsync(ActivationToken);
-        _refreshTimer.Start();
+
+        if (_isActive)
+        {
+            _refreshTimer.Start();
+        }
     }
 
     /// <summary>Stops the timer and unsubscribes from events.</summary>
@@ -211,7 +229,7 @@ public sealed class OrderBookViewModel : BindableBase, IPageActivationLifetime, 
 
     public void CancelActivation()
     {
-        CancelAndDispose(Interlocked.Exchange(ref _cts, null));
+        _refresh.Cancel();
         CancelAndDispose(Interlocked.Exchange(ref _activationCts, null));
     }
 
@@ -236,6 +254,8 @@ public sealed class OrderBookViewModel : BindableBase, IPageActivationLifetime, 
             return;
         }
 
+        // Drop the previous symbol's request so its answer cannot land in the new ladder.
+        _refresh.Cancel();
         Bids.Clear();
         Asks.Clear();
         RecentTrades.Clear();
@@ -286,11 +306,7 @@ public sealed class OrderBookViewModel : BindableBase, IPageActivationLifetime, 
     {
         try
         {
-            var refreshCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            var previousCts = Interlocked.Exchange(ref _cts, refreshCts);
-            CancelAndDispose(previousCts);
-
-            var status = await _statusService.GetStatusAsync(refreshCts.Token);
+            var status = await _statusService.GetStatusAsync(ct);
             if (status != null)
             {
                 // Static default watchlist: the status endpoint does not expose a symbol
@@ -316,27 +332,56 @@ public sealed class OrderBookViewModel : BindableBase, IPageActivationLifetime, 
         }
     }
 
-    private async Task RefreshOrderBookAsync(CancellationToken ct = default)
+    /// <summary>
+    /// Timer tick: refreshes the ladder and tape unless the previous refresh is still running.
+    /// Only a symbol change, deactivation or the time limit cancels a refresh in flight.
+    /// </summary>
+    internal async Task RefreshOrderBookAsync()
     {
         if (!_isActive)
             return;
 
-        if (string.IsNullOrEmpty(_selectedSymbol))
+        var symbol = _selectedSymbol;
+        if (string.IsNullOrEmpty(symbol))
             return;
 
+        var depthAnswered = false;
+        var outcome = await _refresh.TryRunAsync(
+            async ct =>
+            {
+                var fetchTape = await RefreshDepthAsync(symbol, ct);
+                depthAnswered = true;
+                if (fetchTape)
+                {
+                    await RefreshRecentTradesAsync(symbol, ct);
+                }
+            },
+            ActivationToken);
+
+        // The ladder on screen is no longer known to be current, so do not leave it there.
+        if (outcome == RefreshOutcome.TimedOut && !depthAnswered && _isActive && symbol == _selectedSymbol)
+        {
+            _loggingService.LogDebug(
+                "Order book depth request timed out; clearing ladder instead of showing stale depth.",
+                ("symbol", symbol));
+            ClearBookForUnavailableDepthService();
+        }
+    }
+
+    /// <returns>Whether the depth service answered, so the trade tape is worth requesting.</returns>
+    private async Task<bool> RefreshDepthAsync(string symbol, CancellationToken ct)
+    {
         try
         {
-            var refreshCts = CancellationTokenSource.CreateLinkedTokenSource(ActivationToken, ct);
-            var previousCts = Interlocked.Exchange(ref _cts, refreshCts);
-            CancelAndDispose(previousCts);
-
-            var response = await _httpClient.GetAsync(
-                $"{_baseUrl}{WpfServices.LiveDataApiPayloads.OrderBookRoute(_selectedSymbol, _depthLevels)}",
-                refreshCts.Token);
+            using var response = await _httpClient.GetAsync(
+                $"{_baseUrl}{WpfServices.LiveDataApiPayloads.OrderBookRoute(symbol, _depthLevels)}",
+                ct);
+            ct.ThrowIfCancellationRequested();
 
             if (response.IsSuccessStatusCode)
             {
-                var json = await response.Content.ReadAsStringAsync(refreshCts.Token);
+                var json = await response.Content.ReadAsStringAsync(ct);
+                ct.ThrowIfCancellationRequested();
                 var data = JsonSerializer.Deserialize<JsonElement>(json);
                 _depthServiceUnavailable = false;
                 ProcessOrderBookData(data);
@@ -346,29 +391,32 @@ public sealed class OrderBookViewModel : BindableBase, IPageActivationLifetime, 
             {
                 _loggingService.LogDebug(
                     "Order book depth request failed; clearing ladder instead of fabricating depth.",
-                    ("symbol", _selectedSymbol),
+                    ("symbol", symbol),
                     ("statusCode", ((int)response.StatusCode).ToString()));
                 ClearBookForUnavailableDepthService();
             }
 
-            await RefreshRecentTradesAsync(refreshCts.Token);
+            return true;
         }
-        catch (OperationCanceledException)
+        catch (Exception ex) when (ex is OperationCanceledException || ct.IsCancellationRequested)
         {
-            // Cancelled — ignore
+            // Superseded, stopped or timed out: this answer must not touch the view.
+            throw new OperationCanceledException(ex.Message, ex, ct);
         }
         catch (HttpRequestException ex)
         {
             _loggingService.LogDebug(
                 "Order book depth request failed; clearing ladder instead of fabricating depth.",
-                ("symbol", _selectedSymbol),
+                ("symbol", symbol),
                 ("exception", ex.GetType().Name),
                 ("message", ex.Message));
             ClearBookForUnavailableDepthService();
+            return false;
         }
         catch (Exception ex)
         {
             _loggingService.LogError("Failed to refresh order book", ex);
+            return false;
         }
     }
 
@@ -621,17 +669,19 @@ public sealed class OrderBookViewModel : BindableBase, IPageActivationLifetime, 
             level.IsHighlighted = level.RawSize >= threshold;
     }
 
-    private async Task RefreshRecentTradesAsync(CancellationToken ct = default)
+    private async Task RefreshRecentTradesAsync(string symbol, CancellationToken ct)
     {
         try
         {
-            var response = await _httpClient.GetAsync(
-                $"{_baseUrl}{WpfServices.LiveDataApiPayloads.TradesRoute(_selectedSymbol, 15)}",
-                _cts!.Token);
+            using var response = await _httpClient.GetAsync(
+                $"{_baseUrl}{WpfServices.LiveDataApiPayloads.TradesRoute(symbol, 15)}",
+                ct);
+            ct.ThrowIfCancellationRequested();
 
             if (response.IsSuccessStatusCode)
             {
-                var json = await response.Content.ReadAsStringAsync(_cts.Token);
+                var json = await response.Content.ReadAsStringAsync(ct);
+                ct.ThrowIfCancellationRequested();
                 var data = JsonSerializer.Deserialize<JsonElement>(json);
 
                 // GET /api/data/trades/{symbol} returns a TradesResponse envelope; the tape rows

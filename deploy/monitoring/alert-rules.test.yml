@@ -655,6 +655,73 @@ tests:
         alertname: MeridianPipelineConsumerFaulted
         exp_alerts: []
 
+  # --- MeridianPipelineConsumerFailing ----------------------------------------
+  - interval: 1m
+    name: MeridianPipelineConsumerFailing fires
+    input_series:
+      - series: 'mdc_pipeline_consumer_failures_total{pipeline="live"}'
+        values: "0+240x20"
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: MeridianPipelineConsumerFailing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              incident_priority: P1
+              pipeline: live
+            exp_annotations:
+              summary: "Pipeline live persistence is failing and retrying"
+              description: "The live pipeline failed to store events more than 10 times in 5 minutes. It keeps retrying the same events, and newer ones wait behind them."
+              runbook_url: "docs/operators/operator-runbook.md#pipeline-consumer-failing"
+              probable_causes: "Data root full or read-only, storage sink failing, write-ahead log or dedup ledger unavailable"
+              immediate_mitigation: "1. Read the 'Pipeline consumer iteration failed' and 'Pipeline checkpoint failed' lines in <data-root>/_logs. 2. Check free space and permissions on the data root. 3. Check mdc_sink_write_failures_total. The pipeline resumes by itself once the cause is fixed."
+
+  - interval: 1m
+    name: MeridianPipelineConsumerFailing stays silent on a healthy pipeline
+    input_series:
+      - series: 'mdc_pipeline_consumer_failures_total{pipeline="live"}'
+        values: "3+0x20"
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: MeridianPipelineConsumerFailing
+        exp_alerts: []
+
+  # --- MeridianPipelineStalled ------------------------------------------------
+  - interval: 1m
+    name: MeridianPipelineStalled fires
+    input_series:
+      - series: 'mdc_pipeline_queue_depth{pipeline="live"}'
+        values: "500+0x20"
+      - series: 'mdc_pipeline_events_consumed_total{pipeline="live"}'
+        values: "9000+0x20"
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: MeridianPipelineStalled
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              incident_priority: P1
+              pipeline: live
+            exp_annotations:
+              summary: "Pipeline live has queued events but finishes none"
+              description: "The live pipeline has held events for 5 minutes without finishing any."
+              runbook_url: "docs/operators/operator-runbook.md#pipeline-stalled"
+              probable_causes: "A disk operation that never returns, a hung storage sink, persistence failing on every retry"
+              immediate_mitigation: "1. Check disk latency and free space on the data root. 2. Check mdc_sink_write_failures_total and the last EventPipeline lines in <data-root>/_logs. 3. Restart the host if the disk is healthy; WAL recovery replays unacknowledged events."
+              rollback_criteria: "After restart mdc_pipeline_events_consumed_total increases and mdc_pipeline_queue_depth drains"
+
+  - interval: 1m
+    name: MeridianPipelineStalled stays silent on a healthy pipeline
+    input_series:
+      - series: 'mdc_pipeline_queue_depth{pipeline="live"}'
+        values: "500+0x20"
+      - series: 'mdc_pipeline_events_consumed_total{pipeline="live"}'
+        values: "9000+50x20"
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: MeridianPipelineStalled
+        exp_alerts: []
+
   # --- MeridianSinkWriteFailing -----------------------------------------------
   # Failed batches are restored and retried, so one failure that the next flush
   # clears must not page; a sink failing on every flush must.
