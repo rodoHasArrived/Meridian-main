@@ -37,6 +37,8 @@ public sealed class PreTradeRiskCompositionParityTests
         ("GrossExposureRule", "GrossExposure", 0),
         ("SymbolConcentrationRule", "SymbolConcentration", 0),
         ("OrderNotionalRule", "OrderNotional", 0),
+        // Composed when the host provides per-run budgets (the workstation always does).
+        ("StrategyRunBudgetRule", "StrategyRunBudget", 0),
         // Host-contributed IRiskRule registrations always follow the built-in rules.
         ("HostRule", "HostContributedRule", 0),
     ];
@@ -259,6 +261,7 @@ public sealed class PreTradeRiskCompositionParityTests
         services.AddSingleton(positions);
         services.AddSingleton(Substitute.For<Meridian.Risk.Rules.IDailyPnlSource>());
         services.AddSingleton(new Meridian.Risk.Rules.DailyLossLimitOptions());
+        services.AddSingleton(Substitute.For<Meridian.Execution.Sdk.IStrategyRunBudgetSource>());
         services.AddSingleton<Meridian.Execution.Models.IPortfolioState>(new PaperTradingPortfolio(100_000m));
         if (withPositionTracker)
         {
