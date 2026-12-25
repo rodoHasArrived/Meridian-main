@@ -549,7 +549,11 @@ stop its cash from being moved twice:
   be the same cash. If it is, do not record it again.
 - If it moves any amount between the loan's cash account and another cash account,
   activity recorded on or before the journal's date is not offered, because what is
-  left of it is not known. To use the case, reverse that journal first.
+  left of it is not known. That has no time limit. To use the case, reverse that
+  journal first.
+
+If the journal was rebooked, both its first and its corrected date count. The same
+rules apply when you undo the reversal of a linked move, or rebook one.
 
 Record the line by hand if it covers several loan activities, the activity is
 dated after the booking date, or it is more than 90 days old. The case does not

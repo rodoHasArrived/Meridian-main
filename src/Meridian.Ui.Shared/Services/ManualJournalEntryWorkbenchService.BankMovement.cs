@@ -94,11 +94,14 @@ public sealed partial class ManualJournalEntryWorkbenchService
                 "bankMovement", "Validate this draft and reject it. If the posted journal is wrong, reverse it first."));
         var open = LoanCashSettlements.FindOpen(posted).SingleOrDefault(cash => cash.JournalEntryId == loan.LoanJournalEntryId);
         var book = await _journalStore.GetLedgerBookAsync(bookId, ct).ConfigureAwait(false);
+        if (signed > 0m && await FundedACallAsync(draft, movement, book, signed, ct).ConfigureAwait(false))
+            issues.Add(Issue(BankMovementDuplicate, AccountingConfigurationValidationSeverityDto.Critical, PrivateCapitalPostingAuthority.DuplicateReceiptMessage,
+                "bankMovement", "Check that funding. If it is this deposit, validate this draft and reject it."));
         if (open is null || Math.Sign(open.OpenAmount) != Math.Sign(signed) || Math.Abs(open.OpenAmount) < Math.Abs(signed))
             issues.Add(Issue(LoanCashChanged, AccountingConfigurationValidationSeverityDto.Critical,
                 $"Loan journal {loan.LoanJournalEntryId:D} has {Math.Abs(open?.OpenAmount ?? 0m):0.##########} of its cash left to place, which does not cover this bank movement.",
                 "bankMovement", "Review the loan activity and its other bank movements, or reject this draft and review the case."));
-        else if (LoanCashSettlements.FindUnnamedMove(posted, open, movement.BookingDate) is { } unnamed)
+        else if (LoanCashSettlements.FindUnnamedMove(posted, open) is { } unnamed)
             issues.Add(Issue(LoanCashChanged, AccountingConfigurationValidationSeverityDto.Critical, BankJournalProposalPolicy.UnnamedMoveReason(unnamed),
                 "bankMovement", "Reverse that journal and place its cash from the bank case, or reject this draft."));
         else if (_accountQueries.Value is not { } accounts || !BankJournalProposalPolicy.OwnsBook(
@@ -107,6 +110,20 @@ public sealed partial class ManualJournalEntryWorkbenchService
             issues.Add(Issue(LoanCashEntity, AccountingConfigurationValidationSeverityDto.Critical,
                 "The loan book and this bank account could not be confirmed as the same legal entity.",
                 "bankMovement", "Check the legal entity of the bank account, or reject this draft and review the case."));
+    }
+
+    // An uploaded bank observation of the same deposit may have funded a capital call since the case was reviewed.
+    private async Task<bool> FundedACallAsync(ManualJournalEntryDraftDto draft, BankMovementJournalSource movement, LedgerBookRecord? book,
+        decimal amount, CancellationToken ct)
+    {
+        if (_privateCapitalAuthorityStore is null || BankJournalProposalPolicy.BookEntity(book?.FundStructureNodeKind, book?.FundStructureNodeId) is not { } entity ||
+            NormalizeOptional(draft.TenantId) is not { } tenant || NormalizeOptional(draft.CompanyId) is not { } company)
+            return false;
+        var scope = PrivateCapitalAuthorityRules.NormalizeScope(new(tenant, company, entity, draft.FundProfileId, book!.LedgerBookId, movement.Currency));
+        return PrivateCapitalPostingAuthority.HasPossibleDuplicateReceipt(
+            BankJournalReviewAdapter.StatementReceipt(scope, movement.BookingDate, movement.ValueDate, amount, movement.FinancialAccountId),
+            await _privateCapitalAuthorityStore.ListPostingReceiptsAsync(scope, ct).ConfigureAwait(false),
+            await ListBankTransactionsAsync(ct).ConfigureAwait(false));
     }
 
     // The cash can also reach the ledger outside this workbench, or as an ordinary journal, after the

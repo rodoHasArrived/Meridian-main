@@ -6,6 +6,7 @@ using Meridian.Contracts.Workstation;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
 using Meridian.Strategies.Services;
+using NSubstitute;
 
 namespace Meridian.Tests.Ui;
 
@@ -156,6 +157,20 @@ public sealed partial class BankJournalDraftTests
         MoveByHand(s, null, amount);
         (await s.Workbench.ValidateDraftAsync(new(draft, "preparer", LedgerBookId: draft.LedgerBookId))).ValidationIssues
             .Should().Contain(issue => issue.Code == code);
+    }
+
+    [Fact]
+    public async Task LoanCashDraft_WhenAnObservationOfTheSameDepositFundsACallFirst_CannotBeApproved()
+    {
+        var s = await StartDepositAsync();
+        var book = (await s.Journals.GetLedgerBookAsync(s.H.Item.LedgerBookId!.Value))!;
+        s.Journals.GetLedgerBookAsync(book.LedgerBookId, Arg.Any<CancellationToken>()).Returns(book with
+        { FundStructureNodeId = s.H.Entities[s.H.Bank.AccountId]!.Value, FundStructureNodeKind = FundStructureNodeKindDto.Entity });
+        var draft = (await s.Adjustments.PrepareAsync(s.Scope, await LoanRequestAsync(s, RecordLoan(s, 40m).Journal), "preparer")).Draft;
+        draft.ValidationIssues.Should().BeEmpty();
+        PostObservation(s, 40m, s.H.Booking);
+        (await s.Workbench.ValidateDraftAsync(new(draft, "preparer", LedgerBookId: draft.LedgerBookId))).ValidationIssues
+            .Should().Contain(issue => issue.Code == "manual-je.bank-movement-duplicate" && issue.Message.Contains("may already be recorded"));
     }
 
     [Fact]

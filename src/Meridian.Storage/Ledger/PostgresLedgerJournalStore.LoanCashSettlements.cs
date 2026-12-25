@@ -24,8 +24,9 @@ public sealed partial class PostgresLedgerJournalStore
         }
         // A correction names the journal it corrects, not the loan. Undoing a reversal, or rebooking a move,
         // takes the cash again, so it must not have reached another bank account since.
-        var settled = named ? LoanCashSettlements.FindLoanJournalId(entry)
-            : await FindCorrectedSettlementAsync(connection, transaction, write, bookId, LoanCashSettlements.FindLoanJournalId, ct).ConfigureAwait(false);
+        var move = named ? entry : (await FindCorrectedSettlementAsync(connection, transaction, write, bookId, LoanCashSettlements.FindLoanJournalId, ct)
+            .ConfigureAwait(false))?.Entry;
+        var settled = move is null ? null : LoanCashSettlements.FindLoanJournalId(move);
         if (settled is null && !named)
             return;
         // An older snapshot could hide a move that committed while this one waited for the lock.
@@ -44,6 +45,7 @@ public sealed partial class PostgresLedgerJournalStore
         { FinancialAccountIds = [account.FinancialAccountId!] }).ConfigureAwait(false)).SingleOrDefault(cash => cash.JournalEntryId == loanJournalId);
         if (named)
             await ValidateLoanCashMoveAsync(open).ConfigureAwait(false);
+        await RefuseHandEntriesAsync(open).ConfigureAwait(false);
         if (open is null || Math.Sign(open.OpenAmount) != Math.Sign(amount) || Math.Abs(open.OpenAmount) < Math.Abs(amount) ||
             open.RecordedOn > entry.Metadata.EffectiveDate)
             throw new LedgerValidationException(
@@ -60,12 +62,17 @@ public sealed partial class PostgresLedgerJournalStore
                 throw new LedgerValidationException(InvalidLoanCash);
             if (cash?.Currency is { } currency && entry.Lines.Any(line => line.Currency is { } used && used.FunctionalCurrency != currency))
                 throw new LedgerValidationException($"Loan journal {loanJournalId:D} holds {currency}, which is not the currency of this bank movement.");
-            var bookedOn = entry.Metadata.EffectiveDate ?? DateOnly.FromDateTime(entry.Timestamp.UtcDateTime);
+        }
+
+        async Task RefuseHandEntriesAsync(OpenLoanCash? cash)
+        {
+            // The bank's date is the first move's, however late its correction is posted.
+            var bookedOn = move!.Metadata.EffectiveDate ?? DateOnly.FromDateTime(move.Timestamp.UtcDateTime);
             var posted = await LoanCashSettlements.ReadAsync(ReadAsync, bookId, bookedOn).ConfigureAwait(false);
             if (LoanCashSettlements.FindPossibleMove(posted, amount, bookedOn) is { } recordedByHand)
                 throw new LedgerValidationException(
                     $"Posted journal {recordedByHand.Entry.JournalEntryId:D} moves the same amount for a loan without naming the activity, and may already record this cash. Review that journal first.");
-            if (cash is not null && LoanCashSettlements.FindUnnamedMove(posted, cash, bookedOn) is { } unnamed)
+            if (cash is not null && LoanCashSettlements.FindUnnamedMove(posted, cash) is { } unnamed)
                 throw new LedgerValidationException(
                     $"Posted journal {unnamed.Entry.JournalEntryId:D} moved loan cash without naming the loan, so what is left of loan journal {loanJournalId:D} is not known. Review that journal first.");
         }

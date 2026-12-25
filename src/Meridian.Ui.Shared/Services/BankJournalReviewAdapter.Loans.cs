@@ -38,7 +38,7 @@ internal sealed partial class BankJournalReviewAdapter
             LoanCashSettlements.FindPossibleMove(posted, signed, movement.BookingDate) is not null ||
             LoanCashSettlements.FindOpen(posted).SingleOrDefault(open => open.JournalEntryId == loanJournalId) is not { } cash ||
             Math.Sign(cash.OpenAmount) != Math.Sign(signed) || Math.Abs(cash.OpenAmount) < Math.Abs(signed) ||
-            LoanCashSettlements.FindUnnamedMove(posted, cash, movement.BookingDate) is not null)
+            LoanCashSettlements.FindUnnamedMove(posted, cash) is not null)
             throw new ReconciliationBreakAdjustmentConflictException(changed);
         var book = await journals.GetLedgerBookAsync(item.LedgerBookId!.Value, ct).ConfigureAwait(false);
         var bookEntity = BankJournalProposalPolicy.BookEntity(book?.FundStructureNodeKind, book?.FundStructureNodeId);

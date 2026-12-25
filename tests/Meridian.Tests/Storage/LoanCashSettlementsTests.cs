@@ -47,7 +47,7 @@ public sealed class LoanCashSettlementsTests
         Guid? Same(decimal signed, int day, params LedgerJournalEntryRecord[] posted) =>
             LoanCashSettlements.FindPossibleMove([receipt, .. posted], signed, new(2026, 5, day))?.Entry.JournalEntryId;
         Guid? Unknown(params LedgerJournalEntryRecord[] posted) => LoanCashSettlements.FindUnnamedMove([receipt, .. posted],
-            LoanCashSettlements.FindOpen([receipt]).Single(), new(2026, 5, 6))?.Entry.JournalEntryId;
+            LoanCashSettlements.FindOpen([receipt]).Single())?.Entry.JournalEntryId;
 
         Same(100m, 30, move).Should().Be(move.Entry.JournalEntryId);
         Same(100m, 31, move).Should().BeNull();
@@ -61,14 +61,57 @@ public sealed class LoanCashSettlementsTests
         Unknown(Unnamed(-1m, day: 1)).Should().BeNull("it is older than the activity");
         Unknown(Unnamed(1m, day: 5)).Should().BeNull();
         Unknown(Move(-1m, day: 5)).Should().BeNull("it names the loan, so its cash is counted");
+        Unknown(Unnamed(-1m, day: 31)).Should().NotBeNull("it may have used the cash however late it was entered");
+
+        // Corrected onto the loan's cash later, an entry counts from either date.
+        var elsewhere = Unnamed(-100m, day: 1, from: "Suspense");
+        var rebooked = Rebook(elsewhere, Unnamed(-100m, day: 28));
+        Same(100m, 30, elsewhere).Should().BeNull("it is not on an account that the loan uses");
+        Same(100m, 30, elsewhere, rebooked).Should().Be(elsewhere.Entry.JournalEntryId);
+        Unknown(elsewhere, rebooked).Should().Be(elsewhere.Entry.JournalEntryId);
+        // A named move that is rebooked without its loan looks unplaced, so its activity cannot be offered.
+        var named = Move(-100m, day: 5, receipt);
+        Unknown(named).Should().BeNull();
+        Unknown(named, Rebook(named, Unnamed(-100m, day: 6))).Should().Be(named.Entry.JournalEntryId);
     }
 
-    private static LedgerJournalEntryRecord Unnamed(decimal amount, int day)
+    [Fact]
+    public async Task Read_IncludesTheOriginalsOfCorrectionsOnOtherAccounts()
+    {
+        var receipt = Activity(100m, day: 2) with { RuleId = "loan.principal-payment-applied" };
+        var elsewhere = Unnamed(-100m, day: 1, from: "Suspense", to: "Clearing");
+        var rebooked = Rebook(elsewhere, Unnamed(-100m, day: 4));
+        LedgerJournalEntryRecord[] ledger = [receipt, elsewhere, rebooked];
+
+        var read = await LoanCashSettlements.ReadAsync(query => Task.FromResult<IReadOnlyList<LedgerJournalEntryRecord>>(ledger.Where(record =>
+            (query.RuleIds is null || query.RuleIds.Contains(record.RuleId)) &&
+            (query.JournalEntryId is null || query.JournalEntryId == record.Entry.JournalEntryId) &&
+            (query.AccountName is null || record.Entry.Lines.Any(line => line.Account.Name == query.AccountName &&
+                (query.FinancialAccountIds is null || query.FinancialAccountIds.Contains(line.Account.FinancialAccountId))))).ToArray()), Guid.NewGuid(), new(2026, 5, 6));
+
+        read.Should().BeEquivalentTo(ledger);
+        LoanCashSettlements.FindPossibleMove(read, 100m, new(2026, 5, 6))!.Entry.JournalEntryId.Should().Be(elsewhere.Entry.JournalEntryId);
+    }
+
+    // The workbench posts a rebook as one journal: the full inverse of the original, then the replacement.
+    private static LedgerJournalEntryRecord Rebook(LedgerJournalEntryRecord original, LedgerJournalEntryRecord replacement)
+    {
+        var entry = replacement.Entry;
+        var inverse = original.Entry.Lines.Select(line => new LedgerEntry(Guid.NewGuid(), entry.JournalEntryId, entry.Timestamp, line.Account,
+            line.Credit, line.Debit, entry.Description));
+        return replacement with
+        {
+            Entry = new JournalEntry(entry.JournalEntryId, entry.Timestamp, entry.Description, [.. inverse, .. entry.Lines], entry.Metadata),
+            SourceJournalEntryId = original.Entry.JournalEntryId
+        };
+    }
+
+    private static LedgerJournalEntryRecord Unnamed(decimal amount, int day, string from = "Cash", string to = "Cash")
     {
         var (id, at) = (Guid.NewGuid(), new DateTimeOffset(2026, 5, day, 0, 0, 0, TimeSpan.Zero));
-        LedgerEntry Line(string? account, decimal debit) => new(Guid.NewGuid(), id, at,
-            new LedgerAccount("Cash", LedgerAccountType.Asset, FinancialAccountId: account), Math.Max(debit, 0m), Math.Max(-debit, 0m), "Sweep");
-        return new(new JournalEntry(id, at, "Sweep", [Line(null, amount), Line("bank", -amount)], new(EffectiveDate: new(2026, 5, day))),
+        LedgerEntry Line(string name, string? account, decimal debit) => new(Guid.NewGuid(), id, at,
+            new LedgerAccount(name, LedgerAccountType.Asset, FinancialAccountId: account), Math.Max(debit, 0m), Math.Max(-debit, 0m), "Sweep");
+        return new(new JournalEntry(id, at, "Sweep", [Line(from, null, amount), Line(to, "bank", -amount)], new(EffectiveDate: new(2026, 5, day))),
             Guid.NewGuid(), Guid.NewGuid(), null, null, day, at);
     }
 

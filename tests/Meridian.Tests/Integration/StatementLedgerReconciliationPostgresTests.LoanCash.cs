@@ -88,17 +88,31 @@ public sealed partial class StatementLedgerReconciliationPostgresTests
         await journals.AppendAsync(Move(15m, receipt), ct);
         await RefusedAsync(Move(15m, receipt, tag: null) with { SourceJournalEntryId = reversal.Entry.JournalEntryId }, "*5 of its cash left to place*");
 
+        // Placed by hand since, the same cash cannot come back either, although the activity still has enough.
+        var placed = Move(-20m, drawdown);
+        await journals.AppendAsync(placed, ct);
+        var undone = Move(20m, drawdown, tag: null) with { SourceJournalEntryId = placed.Entry.JournalEntryId };
+        await journals.AppendAsync(undone, ct);
+        var byHand = ByHand(-20m);
+        await journals.AppendAsync(byHand, ct);
+        await RefusedAsync(Move(-20m, drawdown, tag: null) with { SourceJournalEntryId = undone.Entry.JournalEntryId }, "*may already record this cash*");
+        await journals.AppendAsync(ByHand(20m) with { SourceJournalEntryId = byHand.Entry.JournalEntryId }, ct);
+        await journals.AppendAsync(Move(-20m, drawdown, tag: null) with { SourceJournalEntryId = undone.Entry.JournalEntryId }, ct);
+        (await OpenAsync(drawdown)).Should().Be(-880m);
+
         // The other side must be a bank account's cash.
         await RefusedAsync(Move(-1m, drawdown, other: new LedgerAccount("Cash", LedgerAccountType.Asset, FinancialAccountId: otherLoan)), "*one bank account's cash*");
         await RefusedAsync(Move(-1m, drawdown, other: new LedgerAccount("Cash", LedgerAccountType.Asset)), "*one bank account's cash*");
-        await journals.AppendAsync(Move(-400m, drawdown), ct);
+        await journals.AppendAsync(Move(-380m, drawdown), ct);
         (await OpenAsync(drawdown)).Should().Be(-500m);
 
         // An entry made by hand cannot name the loan. It may be this cash, or have used part of it.
-        await journals.AppendAsync(With(db.Journal(-500m), new LedgerAccount("Cash", LedgerAccountType.Asset, FinancialAccountId: db.AccountId.ToString("D")),
-            new LedgerAccount("Cash", LedgerAccountType.Asset), metadata => metadata), ct);
+        await journals.AppendAsync(ByHand(-500m), ct);
         await RefusedAsync(Move(-500m, drawdown), "*may already record this cash*");
         await RefusedAsync(Move(-100m, drawdown), "*without naming the loan*");
+
+        LedgerJournalEntryWrite ByHand(decimal amount) => With(db.Journal(amount), new LedgerAccount("Cash", LedgerAccountType.Asset,
+            FinancialAccountId: db.AccountId.ToString("D")), new LedgerAccount("Cash", LedgerAccountType.Asset), metadata => metadata);
 
         async Task<decimal?> OpenAsync(LedgerJournalEntryWrite source) =>
             LoanCashSettlements.FindOpen(await BankJournalReviewAdapter.ReadLoanCashJournalsAsync(journals, db.Book.LedgerBookId, PeriodEnd, ct))

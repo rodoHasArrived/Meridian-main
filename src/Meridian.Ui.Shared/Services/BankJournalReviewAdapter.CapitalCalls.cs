@@ -32,17 +32,20 @@ internal sealed partial class BankJournalReviewAdapter
             return (null, [], blocked);
         var movement = item.StatementEvidence.Match.BankActivity!.Classifications![0];
         var amount = decimal.Parse(movement.Amount, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture);
-        var line = new BankTransactionDto(Guid.Empty, Guid.Parse(scope.EntityId), "CapitalCallFunding", movement.BookingDate, movement.BookingDate,
-            movement.ValueDate, amount, scope.Currency, JsonSerializer.Serialize(new
-            {
-                kind = PrivateCapitalPostingAuthority.StatementEvidenceKind,
-                financialAccountId = item.StatementEvidence.Match.BankActivity!.AccountId.ToString("D")
-            }), DateTimeOffset.UnixEpoch, false);
+        var line = StatementReceipt(scope, movement.BookingDate, movement.ValueDate, amount, item.StatementEvidence.Match.BankActivity!.AccountId);
         if (PrivateCapitalPostingAuthority.HasPossibleDuplicateReceipt(line, await capital.ListPostingReceiptsAsync(scope, ct).ConfigureAwait(false),
                 await banking.GetBankTransactionsAsync(line.EntityId, ct).ConfigureAwait(false)))
             return (null, [], PrivateCapitalPostingAuthority.DuplicateReceiptMessage);
         return (scope, await capital.ListCallsAsync(scope, ct).ConfigureAwait(false), null);
     }
+
+    /// <summary>This statement line as capital-call evidence, to compare with funding that was evidenced another way.</summary>
+    internal static BankTransactionDto StatementReceipt(PrivateCapitalScopeDto scope, DateOnly booking, DateOnly value, decimal amount, Guid financialAccountId) =>
+        new(Guid.Empty, Guid.Parse(scope.EntityId), "CapitalCallFunding", booking, booking, value, amount, scope.Currency, JsonSerializer.Serialize(new
+        {
+            kind = PrivateCapitalPostingAuthority.StatementEvidenceKind,
+            financialAccountId = financialAccountId.ToString("D")
+        }), DateTimeOffset.UnixEpoch, false);
 
     /// <summary>Turns the reviewer's chosen open item into posting terms. It creates no payment and posts no cash.</summary>
     internal Task<BankSettlementTerms> PrepareSettlementAsync(ReconciliationBreakQueueItem item, BankSettlementOption option,

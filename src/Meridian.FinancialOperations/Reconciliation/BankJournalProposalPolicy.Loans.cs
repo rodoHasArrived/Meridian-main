@@ -62,7 +62,7 @@ public static partial class BankJournalProposalPolicy
             return BankJournalReview.Block(signed > 0m
                 ? "If this is a loan repayment, record it in the loan book first."
                 : "If this is a loan drawdown, record it in the loan book first.");
-        var unnamed = open.Select(cash => LoanCashSettlements.FindUnnamedMove(posted, cash, movement.BookingDate)).ToArray();
+        var unnamed = open.Select(cash => LoanCashSettlements.FindUnnamedMove(posted, cash)).ToArray();
         open = open.Where((_, index) => unnamed[index] is null).ToArray();
         if (open.Length == 0)
             return BankJournalReview.Block(UnnamedMoveReason(unnamed[0]!));
