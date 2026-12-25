@@ -50,7 +50,8 @@ import {
 } from "@/lib/reporting-workspace";
 import { workstationRouteWithQuery } from "@/lib/workspace";
 import { isRetained, retainedAmount } from "@/screens/reporting-cut-cash-basis";
-import { ReportingPortfolioCuts, formatReportingMoney, formatReportingVariance } from "@/screens/reporting-portfolio-cuts";
+import { consolidationReadiness, ConsolidationFigures } from "@/screens/reporting-screen.consolidation-figures";
+import { ReportingPortfolioCuts, formatReportingMoney } from "@/screens/reporting-portfolio-cuts";
 import {
   hasRetainedReportingAsOfDate,
   presentReportingAsOfDate,
@@ -1251,7 +1252,7 @@ export function ReportingScreen({ data, accounting, onRefreshLivePortfolioViews 
             <CardHeader>
               <div className="eyebrow-label">Cross-fund</div>
               <CardTitle>Company, fund, and entity rollups</CardTitle>
-              <CardDescription>Reporting aggregates source-backed exposure, cash, P&L, and shadow NAV across available funds and entities.</CardDescription>
+              <CardDescription>Fund account cash, exposure and shadow NAV across available funds and entities. Strategy runs are shown apart and never added in.</CardDescription>
             </CardHeader>
             <CardContent>
               <div role="list" aria-label="Cross-fund consolidation rows" className="grid gap-3 lg:grid-cols-3">
@@ -1269,19 +1270,10 @@ export function ReportingScreen({ data, accounting, onRefreshLivePortfolioViews 
                       </span>
                       <span className="flex flex-wrap items-center justify-end gap-1.5">
                         <Badge variant="outline">{row.scope}</Badge>
-                        <Badge variant="outline">{row.isReady ? "Ready" : "Blocked"}</Badge>
+                        <Badge variant="outline">{consolidationReadiness(row)}</Badge>
                       </span>
                     </div>
-                    <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
-                      <ReportingCutMetric label="Funds" value={formatCount(row.fundCount)} />
-                      <ReportingCutMetric label="Entities" value={formatCount(row.entityCount)} />
-                      <ReportingCutMetric label="Gross" value={formatReportingMoney(row.grossExposure, row.currency)} />
-                      <ReportingCutMetric label="Net" value={formatReportingMoney(row.netExposure, row.currency)} />
-                      <ReportingCutMetric label="Cash" value={formatReportingMoney(row.totalCash, row.currency)} />
-                      <ReportingCutMetric label="P&L" value={formatReportingMoney(row.totalPnl, row.currency)} />
-                      <ReportingCutMetric label="Shadow NAV" value={formatReportingMoney(row.shadowNav, row.currency)} />
-                      <ReportingCutMetric label="Variance" value={formatReportingVariance(row.shadowNavVariance, row.currency)} />
-                    </dl>
+                    <ConsolidationFigures row={row} />
                     <p className="mt-2 text-xs leading-5 text-muted-foreground">{row.readinessSummary}</p>
                     <p className="mt-2 break-all font-mono text-xs text-muted-foreground">
                       {row.sourceCount} source{row.sourceCount === 1 ? "" : "s"} · {row.versionStamp ?? row.asOf}

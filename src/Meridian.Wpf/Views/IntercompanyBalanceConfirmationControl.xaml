@@ -76,6 +76,32 @@
                 <StackPanel><TextBlock Text="Accounting date (yyyy-MM-dd, blank = as of)" /><TextBox Text="{Binding AdjustmentDate, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Adjustment accounting date" /></StackPanel>
                 <Button Content="Draft adjustment" Command="{Binding DraftAdjustmentCommand}" VerticalAlignment="Center" />
             </WrapPanel>
+            <TextBlock Text="Settlement of the selected confirmed balance" FontWeight="SemiBold" Margin="0,10,0,0" />
+            <TextBlock Text="Settles part or all of a balance both sides confirmed, in the agreement currency only. Each side approves through its own book, never the proposer. Approval prepares journal drafts in ordinary review; nothing is posted here."
+                       TextWrapping="Wrap" />
+            <WrapPanel>
+                <StackPanel><TextBlock Text="Settlement amount" /><TextBox Text="{Binding SettlementAmount, UpdateSourceTrigger=PropertyChanged}" Width="200" AutomationProperties.Name="Settlement amount" /></StackPanel>
+                <StackPanel><TextBlock Text="Settlement date (yyyy-MM-dd, blank = as of)" /><TextBox Text="{Binding SettlementDate, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Settlement date" /></StackPanel>
+                <StackPanel><TextBlock Text="Party one offset account node" /><TextBox Text="{Binding SettlementPartyOneOffset, UpdateSourceTrigger=PropertyChanged}" Width="200" AutomationProperties.Name="Settlement party one offset account" /></StackPanel>
+                <StackPanel><TextBlock Text="Party two offset account node" /><TextBox Text="{Binding SettlementPartyTwoOffset, UpdateSourceTrigger=PropertyChanged}" Width="200" AutomationProperties.Name="Settlement party two offset account" /></StackPanel>
+                <StackPanel><TextBlock Text="Settlement reason (required to reject or cancel)" /><TextBox Text="{Binding SettlementReason, UpdateSourceTrigger=PropertyChanged}" Width="300" AutomationProperties.Name="Settlement reason" /></StackPanel>
+            </WrapPanel>
+            <WrapPanel>
+                <Button Content="Load settlements" Command="{Binding LoadSettlementsCommand}" />
+                <Button Content="Propose settlement" Command="{Binding ProposeSettlementCommand}" />
+                <Button Content="Approve this book's side" Command="{Binding ApproveSettlementCommand}" />
+                <Button Content="Reject settlement" Command="{Binding RejectSettlementCommand}" />
+                <Button Content="Cancel approved settlement" Command="{Binding CancelSettlementCommand}" />
+                <Button Content="Prepare this book's drafts" Command="{Binding PrepareSettlementDraftsCommand}" />
+            </WrapPanel>
+            <DataGrid ItemsSource="{Binding Settlements}" SelectedItem="{Binding SelectedSettlement}" MaxHeight="200" AutomationProperties.Name="Settlement instructions">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Amount" Binding="{Binding Amount}" Width="260" />
+                    <DataGridTextColumn Header="Status" Binding="{Binding StatusText}" Width="320" />
+                    <DataGridTextColumn Header="Settlement date" Binding="{Binding SettlementDate}" Width="140" />
+                    <DataGridTextColumn Header="Offset accounts" Binding="{Binding Offsets}" Width="220" />
+                </DataGrid.Columns>
+            </DataGrid>
             <TextBlock Text="Pin current balances for confirmation" FontWeight="SemiBold" Margin="0,10,0,0" />
             <WrapPanel>
                 <StackPanel><TextBlock Text="Approved accounting profile mapping this book" />

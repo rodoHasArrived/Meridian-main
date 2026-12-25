@@ -249,7 +249,26 @@ public sealed class LiveStrategyRunSessionObservationTests : IDisposable
         last.EventsProcessed.Should().Be(2);
     }
 
-    private async Task<Started> StartAsync(string runId, IStrategyRunObservationStore store, Sessions engine, bool refuse = false, TimeProvider? time = null, ILogger? logger = null)
+    [Fact]
+    public async Task OrderWithAnUnknownBrokerOutcome_StaysWorking_AndIsNeitherRefusedNorReportedDead()
+    {
+        var run = StrategyRunEntry.Start("buy-once", "Buy once", RunType.Paper);
+        await _runs.RecordRunAsync(run);
+        var store = new JsonlStrategyRunObservationStore(_root);
+
+        var started = await StartAsync(run.RunId, store, new Sessions(), uncertain: true);
+        await started.PublishAsync(_firstDay, 100m);
+        await started.PublishAsync(_firstDay.AddDays(1), 100m);
+        await WaitForAsync(store, run.RunId, observations: 2);
+
+        var close = (await store.LoadAsync(run.RunId)).Observations.Single(observation => observation.Kind == Tokens.ObservationDayClose);
+        (close.OrdersPlaced, close.OrdersRefused, close.OrdersWorking, close.FillCount).Should().Be((1, 0, 1, 0));
+        started.Strategy.Terminated.Should().BeEmpty("the broker may still hold the order, so the strategy must not send it again");
+        started.Complete();
+        await started.Execution;
+    }
+
+    private async Task<Started> StartAsync(string runId, IStrategyRunObservationStore store, Sessions engine, bool refuse = false, TimeProvider? time = null, ILogger? logger = null, bool uncertain = false)
     {
         var run = (await _runs.GetRunByIdAsync(runId))!;
         var feed = new Feed();
@@ -263,6 +282,8 @@ public sealed class LiveStrategyRunSessionObservationTests : IDisposable
             var request = call.ArgAt<ExecutionSdk.OrderRequest>(0);
             if (refuse)
                 return new ExecutionSdk.OrderResult { Success = false, OrderId = request.ClientOrderId!, ErrorMessage = "Synthetic refusal." };
+            if (uncertain)
+                return new ExecutionSdk.OrderResult { Success = false, OrderId = request.ClientOrderId!, RequiresOrderReconciliation = true, ErrorMessage = "Synthetic lost answer." };
             return new ExecutionSdk.OrderResult
             {
                 Success = true,
@@ -372,7 +393,7 @@ public sealed class LiveStrategyRunSessionObservationTests : IDisposable
         }
     }
 
-    private sealed class BuyOnceStrategy(string strategyId, bool hasBought, bool retry) : BacktestStrategyBase, ILiveStrategy
+    private sealed class BuyOnceStrategy(string strategyId, bool hasBought, bool retry) : BacktestStrategyBase, ILiveStrategy, ILiveOrderOutcomeObserver
     {
         private bool _bought = hasBought;
         private int _tradesSeen;
@@ -380,6 +401,9 @@ public sealed class LiveStrategyRunSessionObservationTests : IDisposable
         public string StrategyId => strategyId;
         public StrategyStatus Status { get; private set; } = StrategyStatus.Registered;
         public int TradesSeen => Volatile.Read(ref _tradesSeen);
+        public System.Collections.Concurrent.ConcurrentQueue<LiveOrderOutcome> Terminated { get; } = new();
+
+        public void OnOrderTerminated(Guid orderId, LiveOrderOutcome outcome) => Terminated.Enqueue(outcome);
 
         public override void OnTrade(Trade trade, IBacktestContext ctx)
         {

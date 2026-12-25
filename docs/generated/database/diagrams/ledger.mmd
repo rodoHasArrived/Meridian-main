@@ -459,6 +459,19 @@ erDiagram
         uuid target_journal_id
         text last_error
     }
+    ledger_intercompany_settlement_records {
+        text record_kind PK
+        uuid record_id PK
+        bigint version PK
+        text tenant_id
+        text company_id
+        text party_one_company_id
+        text party_two_company_id
+        uuid accounting_arrangement_id
+        uuid confirmation_id
+        jsonb payload
+        timestamp_with_time_zone recorded_at
+    }
     ledger_journal_entries {
         bigint global_sequence PK
         uuid journal_entry_id

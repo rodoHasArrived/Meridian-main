@@ -388,7 +388,8 @@ public sealed class AccountingPolicyService : IAccountingPolicyService
                     Description: "Two directly wholly owned entities; Primary basis; same currency; reciprocal receivable/payable only.")])),
             Consolidation(2, "Role-based multi-entity receivable/payable consolidation"),
             Consolidation(3, "Governed whole-book FX and multi-entity consolidation"),
-            Consolidation(4, "Governed FX and intercompany balance/income elimination")
+            Consolidation(4, "Governed FX and intercompany balance/income elimination"),
+            Consolidation(5, "Majority-owned members consolidated in full with governed FX and balance/income elimination")
         ];
 
         AccountingPolicyDto Consolidation(int version, string displayName)

@@ -35,7 +35,11 @@ public sealed record ProviderConnectionTemplateOption(
     bool IsBuiltIn,
     bool RequiresExternalAccount,
     ProviderTemplateReviewRow[] ReviewRows,
-    string[] VerificationChecks);
+    string[] VerificationChecks)
+{
+    /// <summary>The provider's credential fields, so setup can look up the account before a draft exists.</summary>
+    public ProviderCredentialFieldMetadataDto[] CredentialFields { get; init; } = [];
+}
 
 public sealed record SaveProviderConnectionTemplateRequest(string ConnectionId, string Name);
 

@@ -9,6 +9,7 @@ public sealed partial class FundOperationsWorkspaceReadService
         FundAccountSummary Summary,
         AccountBalanceSnapshotDto? LatestSnapshot,
         Guid? FundId,
+        DateTimeOffset EffectiveFrom,
         IReadOnlyList<AccountReconciliationRunDto> ReconciliationRuns,
         IReadOnlyList<AccountReconciliationResultDto> ReconciliationResults);
 }
