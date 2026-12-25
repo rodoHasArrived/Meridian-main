@@ -52,6 +52,14 @@ internal sealed class DesignerDocumentStrategy
     private readonly bool _readsSpotFields;
     private readonly DesignerDecisionRecorder _decisions;
 
+    // Daily-loss anchor for an authored MaxDailyLoss: the run's equity at the last observation of
+    // the previous session (or the first observation of the run), and the session it anchors.
+    // Held in memory only: a strategy rebuilt mid-session (host restart, resume sweep) re-anchors
+    // at its first observed equity, so a loss taken earlier in that session is not counted.
+    private DateOnly? _equitySessionDate;
+    private decimal? _sessionAnchorEquity;
+    private decimal? _lastObservedEquity;
+
     public DesignerDocumentStrategy(DesignerStrategyPlan plan, ILogger? logger = null)
     {
         _plan = plan ?? throw new ArgumentNullException(nameof(plan));
@@ -284,6 +292,7 @@ internal sealed class DesignerDocumentStrategy
     private void Rebalance(IBacktestContext ctx)
     {
         CancelStalePendingOrders(ctx, ctx.CurrentTime);
+        TrackSessionEquity(ctx);
 
         // One projection per pass, not one per symbol. On the live context every Positions access
         // rebuilds the whole shared portfolio into fresh Position records, and a spot-field plan
@@ -653,7 +662,8 @@ internal sealed class DesignerDocumentStrategy
             }
 
             var (quantity, sizing) = ResolveSizing(symbol, ctx);
-            if (quantity == 0L || !RiskGuardsAllowEntry(symbol, quantity, fields, ctx))
+            if (quantity == 0L || !RiskGuardsAllowEntry(symbol, quantity, fields, ctx)
+                || !AuthoredLimitsAllowEntry(symbol, quantity, ctx))
             {
                 continue;
             }
@@ -718,6 +728,128 @@ internal sealed class DesignerDocumentStrategy
             symbol);
         return false;
     }
+
+    /// <summary>
+    /// Records the equity the daily-loss limit measures from. The anchor is the last equity
+    /// observed before the session began, so a daily-bar replay, which decides once per session,
+    /// still measures that session's move rather than always reading zero.
+    /// </summary>
+    private void TrackSessionEquity(IBacktestContext ctx)
+    {
+        if (_plan.AuthoredRiskLimits?.MaxDailyLoss is null)
+        {
+            return;
+        }
+
+        var equity = ctx.PortfolioValue;
+        var session = DesignerSessionClock.SessionDate(ctx.CurrentTime);
+        if (_equitySessionDate != session)
+        {
+            _sessionAnchorEquity = _lastObservedEquity ?? equity;
+            _equitySessionDate = session;
+        }
+
+        _lastObservedEquity = equity;
+    }
+
+    /// <summary>
+    /// Applies the document's authored limits to an entry. Only entries are checked: an exit
+    /// reduces exposure, and refusing it would hold the run in the position the limit is about.
+    /// </summary>
+    /// <remarks>
+    /// Exposure is the run's own: positions it filled (<c>_ownedQuantities</c>) and its working
+    /// entries, never the shared portfolio. A held or working symbol with no price makes exposure
+    /// unmeasurable, and an unmeasurable limit refuses rather than assumes headroom.
+    /// </remarks>
+    private bool AuthoredLimitsAllowEntry(string symbol, long quantity, IBacktestContext ctx)
+    {
+        if (_plan.AuthoredRiskLimits is not { } limits)
+        {
+            return true;
+        }
+
+        if (limits.MaxDailyLoss is { } maxLoss && _sessionAnchorEquity is { } anchor)
+        {
+            var loss = Math.Max(0m, anchor - ctx.PortfolioValue);
+            if (loss >= maxLoss)
+            {
+                return RefuseAuthoredLimit(symbol, "AUTHORED_DAILY_LOSS_LIMIT",
+                    $"No order: the run has lost {Money(loss)} this session, at or above its {Money(maxLoss)} daily loss limit");
+            }
+        }
+
+        if (limits.MaxPositionNotional is null && limits.MaxGrossExposure is null)
+        {
+            return true;
+        }
+
+        var price = ResolvePrice(symbol, ctx);
+        if (price <= 0m)
+        {
+            return RefuseAuthoredLimit(symbol, "AUTHORED_LIMIT_UNMEASURABLE",
+                "No order: there is no price to measure the entry against the design's risk limits");
+        }
+
+        var orderNotional = Math.Abs(quantity) * price;
+        if (limits.MaxPositionNotional is { } maxPosition && orderNotional > maxPosition)
+        {
+            return RefuseAuthoredLimit(symbol, "AUTHORED_POSITION_NOTIONAL_LIMIT",
+                $"No order: {Math.Abs(quantity).ToString(CultureInfo.InvariantCulture)} share(s) at "
+                + $"{price.ToString(CultureInfo.InvariantCulture)} is {Money(orderNotional)}, above the "
+                + $"{Money(maxPosition)} max position notional");
+        }
+
+        if (limits.MaxGrossExposure is { } maxGross)
+        {
+            var gross = orderNotional;
+            var held = _ownedQuantities.Where(static pair => pair.Value != 0L)
+                .Select(static pair => (pair.Key, Quantity: pair.Value));
+            // A working entry counts even after a cancel request: it can still fill in the race.
+            var working = _pendingOrders.Where(static pair => pair.Value.IsEntry)
+                .Select(static pair => (pair.Key, Quantity: pair.Value.Remaining));
+            foreach (var (heldSymbol, heldQuantity) in held.Concat(working))
+            {
+                var heldPrice = ResolvePrice(heldSymbol, ctx);
+                if (heldPrice <= 0m)
+                {
+                    return RefuseAuthoredLimit(symbol, "AUTHORED_LIMIT_UNMEASURABLE",
+                        $"No order: {heldSymbol} has no price, so the run's gross exposure cannot be measured");
+                }
+
+                gross += Math.Abs(heldQuantity) * heldPrice;
+            }
+
+            if (gross > maxGross)
+            {
+                return RefuseAuthoredLimit(symbol, "AUTHORED_GROSS_EXPOSURE_LIMIT",
+                    $"No order: the entry would take the run's gross exposure to {Money(gross)}, above its "
+                    + $"{Money(maxGross)} limit");
+            }
+        }
+
+        return true;
+    }
+
+    private bool RefuseAuthoredLimit(string symbol, string reasonCode, string explanation)
+    {
+        _decisions.AppendReason(symbol, new DecisionReason(
+            RuleId: AuthoredRiskLimitsRuleId,
+            Weight: 0.0,
+            ReasonCode: reasonCode,
+            HumanExplanation: explanation,
+            Severity: DecisionSeverity.Warning));
+        _logger?.LogInformation(
+            "Designer document {DocumentId} declined an entry in {Symbol}: {ReasonCode}",
+            _plan.DocumentId,
+            symbol,
+            reasonCode);
+        return false;
+    }
+
+    private static string Money(decimal value) => value.ToString("0.00", CultureInfo.InvariantCulture);
+
+    /// <summary>Decision-trace rule id for refusals by the document's authored risk limits.</summary>
+    internal const string AuthoredRiskLimitsRuleId = "designer-risk-limits";
 
     private void SubmitOrder(
         IBacktestContext ctx, string symbol, long quantity, bool isEntry, string reason, OrderSizingExplanation? sizing = null)

@@ -150,6 +150,45 @@ describe("StrategyDesignerScreen", () => {
     expect(run).toHaveAccessibleDescription("Load the equity price filter template for this backtest.");
   });
 
+  it("edits authored costs and risk limits beside their defaults and saves them with the design", async () => {
+    const view = await prepareScopedProof("da6b82e6-2dd9-4733-8e77-a079e25be637");
+    const editor = screen.getByTestId("strategy-designer-authored-inputs");
+    const runTrace = () => screen.getByRole("list", { name: "Strategy Builder run trace" });
+    expect(within(runTrace()).queryByText("Authored cost assumptions")).not.toBeInTheDocument();
+    expect(within(runTrace()).queryByText("Authored risk limits")).not.toBeInTheDocument();
+
+    expect(within(editor).getByTestId("strategy-designer-default-costs"))
+      .toHaveTextContent("Default: $0.005/share (min $1), 5 bps slippage, NextBar fills, from the cost and fill preset.");
+    expect(within(editor).getAllByPlaceholderText("No limit")).toHaveLength(3);
+    expect(within(editor).getByText(/Not applicable in paper/)).toBeInTheDocument();
+
+    await view.user.click(within(editor).getByLabelText("Author cost assumptions in this design"));
+    expect(screen.getByLabelText(/^Cost and fill preset/)).toBeDisabled();
+    const slippage = within(editor).getByLabelText("Slippage (bps)");
+    expect(slippage).toHaveValue("5");
+    fireEvent.change(slippage, { target: { value: "-1" } });
+    expect(within(editor).getByRole("alert")).toHaveTextContent("Slippage cannot be negative.");
+    expect(screen.getByRole("button", { name: "Run backtest proof" }))
+      .toHaveAccessibleDescription("Fix the authored cost and risk limit fields.");
+
+    fireEvent.change(slippage, { target: { value: "40" } });
+    fireEvent.change(within(editor).getByLabelText("Max daily loss (USD)"), { target: { value: "750" } });
+    expect(within(editor).queryByRole("alert")).not.toBeInTheDocument();
+    await view.user.click(screen.getByRole("button", { name: "Save strategy design draft" }));
+
+    expect(saveStrategyDesignerDraft).toHaveBeenLastCalledWith(expect.objectContaining({
+      document: expect.objectContaining({
+        costAssumptions: expect.objectContaining({ slippageBasisPoints: 40 }),
+        riskLimits: { maxDailyLoss: 750 }
+      })
+    }));
+    const costStep = within(runTrace()).getByText("Authored cost assumptions").closest("[role=listitem]") as HTMLElement;
+    expect(costStep).toHaveTextContent("warning");
+    expect(costStep).toHaveTextContent("Not applicable in paper: paper fills are priced by the host paper cost model.");
+    expect(within(runTrace()).getByText("Authored risk limits").closest("[role=listitem]"))
+      .toHaveTextContent("refused in both the backtest and paper");
+  });
+
   it("saves and reopens the exact revision, blocks stale saves, and opens evidence from a retained run", async () => {
     const user = userEvent.setup();
     const account = "da6b82e6-2dd9-4733-8e77-a079e25be637";

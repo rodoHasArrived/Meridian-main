@@ -69,6 +69,20 @@ public static class DesignerStrategyVersion
             }),
             Realism = realismHash
         };
+
+        // Authored costs are already bound through the realism hash. Authored risk limits are
+        // not, so they wrap the original inputs; a document without them keeps its version.
+        if (DesignerAuthoredInputs.ToRiskLimitMap(document) is { } riskLimits)
+        {
+            return Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(new
+            {
+                Schema = "meridian.designer.strategy-version.risk-limits.v1",
+                Inputs = inputs,
+                RiskLimits = riskLimits.OrderBy(static pair => pair.Key, StringComparer.Ordinal)
+                    .Select(static pair => new[] { pair.Key, pair.Value })
+            }));
+        }
+
         return Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(inputs));
     }
 

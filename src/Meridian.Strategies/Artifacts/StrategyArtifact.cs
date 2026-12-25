@@ -88,6 +88,27 @@ public sealed record StrategyArtifact(
                 Append(canonical, transition.Condition);
                 Append(canonical, transition.MaxIterations?.ToString(CultureInfo.InvariantCulture));
             }
+
+            // The retained document's authored inputs are bound directly as well as through the
+            // realism and risk-limit inputs. Appended only when present, so artifacts of documents
+            // without them keep their ids.
+            var authoredCosts = DesignerAuthoredInputs.DescribeCosts(document);
+            if (authoredCosts.Count > 0)
+            {
+                Append(canonical, "designer-authored-costs.v1");
+                foreach (var (key, value) in authoredCosts)
+                {
+                    Append(canonical, key);
+                    Append(canonical, value);
+                }
+                Append(canonical, null);
+            }
+
+            if (DesignerAuthoredInputs.ToRiskLimitMap(document) is { } authoredLimits)
+            {
+                Append(canonical, "designer-authored-risk-limits.v1");
+                AppendMap(canonical, authoredLimits);
+            }
         }
 
         return IdPrefix + Sha256Digest.ComputeUtf8(canonical.ToString());
@@ -129,7 +150,8 @@ public sealed record StrategyArtifact(
         BacktestRequest? request = null) =>
         new(document.DocumentId, StrategyAuthoringRoute.Designer, DesignerDocumentRevision.ComputeHash(document),
             parameters ?? new Dictionary<string, string>(), document.Universe, document.DatasetReference,
-            request?.ToRealismDescriptor().ToCanonicalString(), DesignerDocument: document);
+            request?.ToRealismDescriptor().ToCanonicalString(), DesignerAuthoredInputs.ToRiskLimitMap(document),
+            DesignerDocument: document);
 
     /// <summary>
     /// Retains a scoped Designer executable independently of a particular replay window or dataset snapshot.
@@ -155,6 +177,7 @@ public sealed record StrategyArtifact(
             document.Universe,
             document.DatasetReference,
             realism.ToCanonicalString(),
+            DesignerAuthoredInputs.ToRiskLimitMap(document),
             DesignerDocument: document);
     }
 

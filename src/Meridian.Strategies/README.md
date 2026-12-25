@@ -296,6 +296,23 @@ retain their original representation. Simulated Designer evidence remains refuse
 promotion, and paper fills do not gain canonical posting authority. Focused proof:
 `ScopedDesignerArtifactTests` and `DesignerPaperRehearsalTests`.
 
+A Designer document may author its own `CostAssumptions` (a cost and fill settings record) and
+`RiskLimits` (max position notional, max gross exposure, max daily loss, in USD). Absent, nothing
+changes: the backtest uses the chosen or host default preset, and the revision hash, strategy
+version and artifact id are byte-for-byte the earlier ones. Present, the backtest prices fills with
+the authored costs instead of a preset (naming a preset as well is refused), the limits refuse
+entries in the backtest and in paper (exits are always allowed), and both are bound into the
+revision hash, the artifact's realism and risk-limit inputs, and the version diff. Paper fills are
+priced by the host paper cost model, so authored costs are reported as not applicable in paper.
+A host without the scoped Designer store backtests through QuantScript, which can apply neither, so
+it refuses a backtest of a design that authors costs or limits instead of running it on defaults.
+Limits are checked when an entry is placed, at the decision price; they do not cap a position that
+grows in value after entry. The daily-loss anchor is held in memory by the running strategy: a
+strategy rebuilt mid-session (host restart, resume sweep) re-anchors at its first observed equity,
+so a loss taken earlier in that session is not counted against the limit.
+`DesignerAuthoredInputs` owns validation and canonical forms. Focused proof:
+`DesignerAuthoredInputsTests` and `StrategyVersionDiffTests`.
+
 ### Shared SMA reference and retained comparison
 
 The existing `moving-average-crossover` catalog factory wraps the SDK's shared SMA decision implementation. Explicit `inputMode=bars` and `strategyVersion=sma-crossover-v1` support controlled replay/paper comparisons; omitted mode retains legacy trade input and existing 10/30/10 defaults. Partial and terminal order outcomes maintain one pending intent per symbol. The strategy registry advertises the reference parameters. See [execution workflows](../../docs/engineering/execution-workflows.md).

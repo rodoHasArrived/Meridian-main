@@ -124,6 +124,93 @@ public sealed class DesignerPaperRehearsalTests
         }
     }
 
+    [Fact]
+    public async Task AuthoredCosts_ReplaceThePresetAndLowerEquity_AndAuthoredLimitsRefuseEntries()
+    {
+        var root = Directory.CreateTempSubdirectory("meridian-designer-authored-costs-");
+        try
+        {
+            var from = new DateOnly(2024, 1, 2);
+            await WriteBarsAsync(root.FullName, from);
+            var history = new FileOperationalCaseHistoryStore(root.FullName);
+            var repository = new StrategyRunStore(history);
+            var designService = new StrategyDesignService();
+            var document = designService.GetTemplates().Single(item => item.TemplateId == "equity-price-filter")
+                .Document with
+            { Universe = [Symbol], Revision = "saved-revision" };
+            var evidence = new FileEvidenceArtifactStore(root.FullName, NullLogger<FileEvidenceArtifactStore>.Instance);
+            var sourceEvidence = await evidence.WriteManifestAsync(
+                new EvidencePacketDto(new EvidenceSubjectDto(document.DocumentId, "strategy", document.Name, "Strategy", null, "Strategy"),
+                    DateTimeOffset.UtcNow, [], [],
+                    new EvidenceCompletenessDto(100, EvidenceStatusDto.Ready, [], [], [], [], []), [], []),
+                new EvidencePacketExportRequest("fixture-author", "Retained synthetic replay input")
+                {
+                    TenantId = Tenant,
+                    Scope = Company
+                });
+            var reference = EvidenceVaultReference.CanonicalPrefix + sourceEvidence.VaultIdentity!.VaultId;
+            var actions = Substitute.For<ISecurityCorporateActionsQueryService>();
+            actions.GetCorporateActionsAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+                .Returns(Task.FromResult<IReadOnlyList<CorporateActionDto>>([]));
+            var securities = BuildSecurities();
+            using var provider = new ServiceCollection().AddLogging()
+                .AddSingleton(securities).AddMeridianBacktesting().BuildServiceProvider();
+            var artifacts = new StrategyArtifactRegistry(root.FullName);
+            var service = new DesignerBacktestService(root.FullName,
+                provider.GetRequiredService<Func<BacktestRequest, BacktestEngine>>(), repository, evidence, designService,
+                new TradingCalendar(), securities, actions, artifacts, new CostAndFillPresetStore(root.FullName));
+            var loop = new StrategyRunEvidenceLoop(["Buy ten shares after price exceeds 100."], [reference], [], [], [], []);
+            Task<StrategyRunEntry> Run(StrategyDesignDocument design, string? preset = null) =>
+                service.RunAsync(designService.Normalize(design), ReadScope, "fixture-operator", AccountId, from, from.AddDays(3),
+                    loop, default, preset);
+
+            var preset = await Run(document);
+            var expensive = document with
+            {
+                CostAssumptions = new CostAndFillSettingsDto("PerShare", 1m, 1m, null, 500m, 0.1m, 0.1m, "NextBar", "Conservative")
+            };
+            var authored = await Run(expensive);
+
+            preset.RetainedFillCount.Should().BeGreaterThan(0);
+            authored.RetainedFillCount.Should().Be(preset.RetainedFillCount, "the same decisions are priced differently");
+            authored.Metrics!.Request.SlippageBasisPoints.Should().Be(500m);
+            authored.Metrics.Request.CommissionRate.Should().Be(1m);
+            authored.Metrics.Metrics.FinalEquity.Should().BeLessThan(preset.Metrics!.Metrics.FinalEquity,
+                "500 bps of slippage and a dollar a share cost more than the default preset");
+            authored.ParameterSet![DesignerAuthoredInputs.CostSourceParameterKey].Should().Be(DesignerAuthoredInputs.AuthoredCostSource);
+            authored.ParameterSet.Should().NotContainKey(CostAndFillPresetParameterKeys.PresetId);
+            preset.ParameterSet!.Should().NotContainKey(DesignerAuthoredInputs.CostSourceParameterKey);
+            authored.StrategyArtifactId.Should().NotBe(preset.StrategyArtifactId);
+            DesignerStrategyVersion.Read(authored).Should().NotBe(DesignerStrategyVersion.Read(preset));
+            (await artifacts.GetAsync(authored.StrategyArtifactId!))!.ExecutionRealism.Should().Contain("SlippageBasisPoints=500|");
+
+            var limited = await Run(document with { RiskLimits = new StrategyDesignRiskLimits(MaxPositionNotional: 500m) });
+            limited.RetainedFillCount.Should().Be(0, "ten shares above 100 is more than the 500 position limit");
+            limited.Metrics!.Metrics.FinalEquity.Should().Be(limited.Metrics.Request.InitialCash);
+            (await artifacts.GetAsync(limited.StrategyArtifactId!))!.RiskLimits.Should()
+                .ContainKey(DesignerAuthoredInputs.MaxPositionNotionalKey).WhoseValue.Should().Be("500");
+
+            await FluentActions.Awaiting(() => Run(expensive, CostAndFillPresetStore.BuiltInPresetId))
+                .Should().ThrowAsync<DesignerBacktestBlockedException>().WithMessage("*authors its own cost assumptions*");
+            await FluentActions.Awaiting(() => Run(expensive with { CostAssumptions = expensive.CostAssumptions! with { SlippageBasisPoints = -1m } }))
+                .Should().ThrowAsync<DesignerBacktestBlockedException>().WithMessage("*Slippage cannot be negative*");
+            await FluentActions.Awaiting(() => Run(expensive with
+            {
+                CostAssumptions = expensive.CostAssumptions! with
+                {
+                    CommissionKind = "BrokerSchedule",
+                    CommissionScheduleId = "no-such-schedule",
+                    CommissionScheduleVersion = "1"
+                }
+            }))
+                .Should().ThrowAsync<DesignerBacktestBlockedException>().WithMessage("*broker fee schedule this host carries*");
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
     private const string EngineReached = "The replay input was accepted and the engine was requested.";
 
     /// <summary>Runs a replay whose engine only reports that the captured bars were accepted.</summary>

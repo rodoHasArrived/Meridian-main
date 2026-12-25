@@ -18,6 +18,7 @@ using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Live.Designer;
 using Meridian.Strategies.Models;
 using Meridian.Strategies.Services;
+using Meridian.Ui.Shared.Endpoints;
 using Meridian.Ui.Shared.Evidence;
 
 namespace Meridian.Ui.Shared.Services;
@@ -104,9 +105,10 @@ public sealed class DesignerBacktestService(
         if (manifests.Count == 0)
             throw new DesignerBacktestBlockedException("Select at least one retained Evidence Vault manifest.");
 
-        // Costs come from the chosen (or default) host preset, so Designer runs no longer differ
-        // silently from other launch routes. The fill model stays Designer's bar-midpoint replay.
-        var (costSettings, costPreset) = await ResolveCostPresetAsync(costPresetId, ct).ConfigureAwait(false);
+        // Costs come from the design itself when it authors them, otherwise from the chosen (or
+        // default) host preset, so Designer runs no longer differ silently from other launch
+        // routes. The fill model stays Designer's bar-midpoint replay.
+        var (costSettings, costPreset) = await ResolveCostsAsync(document, costPresetId, ct).ConfigureAwait(false);
 
         var symbol = document.Universe.Single();
         // Capture reads the configured host dataset before the running reference exists.
@@ -142,7 +144,12 @@ public sealed class DesignerBacktestService(
             ["manifestHashes"] = JsonSerializer.Serialize(manifests.OrderBy(static pair => pair.Key, StringComparer.Ordinal)),
             ["engineVersion"] = typeof(BacktestEngine).Module.ModuleVersionId.ToString("D")
         };
-        if (costPreset is not null)
+        if (DesignerAuthoredInputs.HasCostAssumptions(document))
+        {
+            // Recorded only for authored costs, so runs without them keep their input hash.
+            parameters[DesignerAuthoredInputs.CostSourceParameterKey] = DesignerAuthoredInputs.AuthoredCostSource;
+        }
+        else if (costPreset is not null)
         {
             parameters[CostAndFillPresetParameterKeys.PresetId] = costPreset.PresetId;
             parameters[CostAndFillPresetParameterKeys.PresetName] = costPreset.Name;
@@ -247,6 +254,23 @@ public sealed class DesignerBacktestService(
         {
             // Deliberately swallowed, whatever the failure; see the summary.
         }
+    }
+
+    private async Task<(CostAndFillSettings Settings, CostAndFillPresetReferenceDto? Reference)> ResolveCostsAsync(
+        StrategyDesignDocument document, string? costPresetId, CancellationToken ct)
+    {
+        if (DesignerAuthoredInputs.ResolveCostSettings(document) is { } authored)
+        {
+            // Two sources of truth for one run would leave the operator unsure which one priced it.
+            if (!string.IsNullOrWhiteSpace(costPresetId))
+                throw new DesignerBacktestBlockedException(
+                    "This design authors its own cost assumptions. Clear the cost and fill preset, or remove the design's costs to use a preset.");
+            if (CostAndFillPresetEndpoints.BrokerFeeScheduleProblem(document.CostAssumptions) is { } problem)
+                throw new DesignerBacktestBlockedException(problem.Error);
+            return (authored, null);
+        }
+
+        return await ResolveCostPresetAsync(costPresetId, ct).ConfigureAwait(false);
     }
 
     private async Task<(CostAndFillSettings Settings, CostAndFillPresetReferenceDto? Reference)> ResolveCostPresetAsync(

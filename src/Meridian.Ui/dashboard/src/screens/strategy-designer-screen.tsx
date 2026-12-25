@@ -20,7 +20,8 @@ import {
   type DesignerRetainedRunsViewModel
 } from "@/screens/strategy-designer-retained-runs";
 import { useEffect, useRef, useState } from "react";
-import { presetOptionLabel } from "@/screens/settings-cost-and-fill-presets.form";
+import { FILL_CONSERVATISM_OPTIONS, FILL_TIMING_OPTIONS, presetOptionLabel } from "@/screens/settings-cost-and-fill-presets.form";
+import { DESIGNER_COMMISSION_KIND_OPTIONS, RISK_LIMIT_FIELDS, describeCosts } from "@/screens/strategy-designer-authored-inputs";
 import {
   useStrategyDesignerViewModel,
   type ParticipationSliceViewModel,
@@ -679,13 +680,18 @@ function BacktestProofPanel({ vm, hosted }: { vm: StrategyBuilderWorkbenchViewMo
             </label>
             <label className="grid gap-1 text-sm sm:col-span-2">
               Cost and fill preset
-              <Select value={hosted.costPresetId} onChange={event => hosted.setCostPresetId(event.target.value)}>
+              <Select value={hosted.costPresetId} disabled={hosted.authoredCostForm !== null}
+                onChange={event => hosted.setCostPresetId(event.target.value)}>
                 <option value="">{designerHostDefaultPresetLabel(hosted.costPresets)}</option>
                 {hosted.costPresets?.presets.map(preset => (
                   <option key={preset.presetId} value={preset.presetId}>{presetOptionLabel(preset)}</option>
                 ))}
               </Select>
-              <span className="text-xs text-muted-foreground">The run records the preset version it used.</span>
+              <span className="text-xs text-muted-foreground">
+                {hosted.authoredCostForm !== null
+                  ? "This design authors its own cost assumptions, so no preset applies."
+                  : "The run records the preset version it used."}
+              </span>
             </label>
             <label className="grid gap-1 text-sm sm:col-span-2">
               Acceptance criterion
@@ -705,6 +711,7 @@ function BacktestProofPanel({ vm, hosted }: { vm: StrategyBuilderWorkbenchViewMo
             </label>
           </fieldset>
         ) : null}
+        <AuthoredInputsEditor hosted={hosted} />
         {run?.runId ? (
           <section aria-label="Retained Designer run" className="space-y-2 rounded-md border border-border/70 p-3">
             {run.dataProvenanceToken === "simulated" ? <Badge variant="warning">Simulated</Badge> : null}
@@ -789,6 +796,100 @@ function BacktestProofPanel({ vm, hosted }: { vm: StrategyBuilderWorkbenchViewMo
         </div>
       </CardContent>
     </Card>
+  );
+}
+
+/**
+ * Optional cost assumptions and risk limits the design authors. Blank or unchecked keeps the
+ * defaults shown: the chosen cost and fill preset, and no authored limit.
+ */
+function AuthoredInputsEditor({ hosted }: { hosted: HostedDesigner }) {
+  const cost = hosted.authoredCostForm;
+  return (
+    <fieldset disabled={hosted.busy !== null} className="grid gap-3 rounded-md border border-border/70 p-3 sm:grid-cols-2"
+      data-testid="strategy-designer-authored-inputs">
+      <legend className="px-1 text-sm font-medium text-foreground">Cost assumptions and risk limits</legend>
+      <label className="flex items-center gap-2 text-sm sm:col-span-2">
+        <input type="checkbox" checked={cost !== null} onChange={event => hosted.setAuthoredCosts(event.target.checked)} />
+        Author cost assumptions in this design
+      </label>
+      {cost ? (
+        <>
+          <label className="grid gap-1 text-sm">
+            Commission type
+            <Select value={cost.commissionKind} onChange={event => hosted.editCost("commissionKind", event.target.value)}>
+              {DESIGNER_COMMISSION_KIND_OPTIONS.map(option => (
+                <option key={option.value} value={option.value}>{option.label}</option>
+              ))}
+            </Select>
+          </label>
+          {cost.commissionKind === "BrokerSchedule" ? (
+            <>
+              <label className="grid gap-1 text-sm">
+                Fee schedule id
+                <Input value={cost.commissionScheduleId} onChange={event => hosted.editCost("commissionScheduleId", event.target.value)} />
+              </label>
+              <label className="grid gap-1 text-sm">
+                Fee schedule version
+                <Input value={cost.commissionScheduleVersion}
+                  onChange={event => hosted.editCost("commissionScheduleVersion", event.target.value)} />
+              </label>
+            </>
+          ) : (
+            <>
+              <label className="grid gap-1 text-sm">
+                {cost.commissionKind === "Percentage" ? "Commission (bps of notional)" : "Commission rate (USD per share)"}
+                <Input inputMode="decimal" value={cost.commissionRate} onChange={event => hosted.editCost("commissionRate", event.target.value)} />
+              </label>
+              <label className="grid gap-1 text-sm">
+                Commission minimum (USD)
+                <Input inputMode="decimal" value={cost.commissionMinimum}
+                  onChange={event => hosted.editCost("commissionMinimum", event.target.value)} />
+              </label>
+            </>
+          )}
+          <label className="grid gap-1 text-sm">
+            Slippage (bps)
+            <Input inputMode="decimal" value={cost.slippageBasisPoints}
+              onChange={event => hosted.editCost("slippageBasisPoints", event.target.value)} />
+          </label>
+          <label className="grid gap-1 text-sm">
+            Fill timing
+            <Select value={cost.fillTiming} onChange={event => hosted.editCost("fillTiming", event.target.value)}>
+              {FILL_TIMING_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+            </Select>
+          </label>
+          <label className="grid gap-1 text-sm">
+            Limit and stop fills
+            <Select value={cost.fillConservatism} onChange={event => hosted.editCost("fillConservatism", event.target.value)}>
+              {FILL_CONSERVATISM_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+            </Select>
+          </label>
+        </>
+      ) : (
+        <p className="text-xs text-muted-foreground sm:col-span-2" data-testid="strategy-designer-default-costs">
+          Default: {describeCosts(hosted.defaultCosts)}, from the cost and fill preset.
+        </p>
+      )}
+      <p className="text-xs text-muted-foreground sm:col-span-2">
+        Authored costs apply to the Designer backtest. Not applicable in paper: paper fills use the host paper cost model.
+      </p>
+      {RISK_LIMIT_FIELDS.map(({ field, label }) => (
+        <label key={field} className="grid gap-1 text-sm">
+          {label}
+          <Input inputMode="decimal" placeholder="No limit" value={hosted.authoredRiskForm[field]}
+            onChange={event => hosted.editRiskLimit(field, event.target.value)} />
+        </label>
+      ))}
+      <p className="text-xs text-muted-foreground sm:col-span-2">
+        Blank means no limit. Limits refuse entries in the backtest and in paper; exits are always allowed.
+      </p>
+      {hosted.authoredProblems.length > 0 ? (
+        <ul role="alert" className="list-disc pl-5 text-xs text-destructive sm:col-span-2">
+          {hosted.authoredProblems.map(problem => <li key={problem}>{problem}</li>)}
+        </ul>
+      ) : null}
+    </fieldset>
   );
 }
 

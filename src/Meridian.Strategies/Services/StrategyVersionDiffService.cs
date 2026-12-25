@@ -78,14 +78,34 @@ public sealed class StrategyVersionDiffService(
 
         var retainedRevision = parameters.GetValueOrDefault(DesignerStrategyVersion.DraftRevisionKey);
         var resaved = !string.Equals(retainedRevision, draft.Revision, StringComparison.Ordinal);
-        return Build(run, baseArtifact, baseLabel, WithDocument(baseArtifact, draft), CurrentDraftLabel,
+        return Build(run, baseArtifact, baseLabel, WithDocument(run, baseArtifact, draft), CurrentDraftLabel,
             resaved ? "The design was saved again after this run. Review requires a backtest of the latest saved revision." : null);
     }
 
-    /// <summary>The artifact the current draft would produce under the run's own execution assumptions.</summary>
-    private static StrategyArtifact WithDocument(StrategyArtifact baseArtifact, StrategyDesignDocument draft)
+    /// <summary>
+    /// The artifact the current draft would produce under the run's own execution assumptions,
+    /// except for cost settings the draft authors itself, which replace the run's.
+    /// </summary>
+    /// <remarks>
+    /// A draft that drops its authored costs would run under whichever preset is chosen at launch,
+    /// which is unknown here; the run's realism is kept and the diff reports the cost source change.
+    /// </remarks>
+    private static StrategyArtifact WithDocument(StrategyRunEntry run, StrategyArtifact baseArtifact, StrategyDesignDocument draft)
     {
         var parameters = new Dictionary<string, string>(baseArtifact.Parameters, StringComparer.Ordinal);
+        var executionRealism = baseArtifact.ExecutionRealism;
+        if (DesignerAuthoredInputs.HasCostAssumptions(draft) &&
+            DesignerAuthoredInputs.Validate(draft).All(static problem => problem.Severity != "error") &&
+            DesignerAuthoredInputs.ResolveCostSettings(draft) is { } authored &&
+            run.ExecutionRealism is { } realism &&
+            parameters.ContainsKey(DesignerStrategyVersion.RealismKey) &&
+            !DesignerAuthoredInputs.Matches(realism, authored))
+        {
+            var drafted = DesignerAuthoredInputs.ApplyTo(realism, authored);
+            parameters[DesignerStrategyVersion.RealismKey] = DesignerStrategyVersion.ComputeRealismHash(drafted);
+            executionRealism = drafted.ToCanonicalString();
+        }
+
         if (parameters.TryGetValue(DesignerStrategyVersion.RealismKey, out var realismHash))
             parameters[DesignerStrategyVersion.VersionKey] = DesignerStrategyVersion.Compute(draft, realismHash);
 
@@ -95,6 +115,8 @@ public sealed class StrategyVersionDiffService(
             Parameters = parameters,
             Universe = draft.Universe,
             DataDependency = draft.DatasetReference,
+            ExecutionRealism = executionRealism,
+            RiskLimits = DesignerAuthoredInputs.ToRiskLimitMap(draft),
             DesignerDocument = draft
         };
     }

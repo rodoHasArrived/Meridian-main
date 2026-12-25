@@ -237,6 +237,47 @@ public sealed class StrategyDesignerWorkstationEndpointsTests
         (await store.QueryRunsAsync(new StrategyRunRepositoryQuery(Limit: 10))).Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("costs", "authors cost assumptions,")]
+    [InlineData("limits", "authors risk limits,")]
+    [InlineData("both", "authors cost assumptions and risk limits,")]
+    public async Task MapWorkstationEndpoints_StrategyDesignerRunBacktest_OnQuantScriptHost_RefusesAuthoredCostsAndLimits(
+        string authored,
+        string expectedMessage)
+    {
+        // Without the scoped Designer store the run goes through QuantScript, which neither prices
+        // fills with authored costs nor applies authored limits; running it would retain an
+        // artifact binding inputs the run never used.
+        var runner = new CapturingScriptRunner();
+        await using var app = await CreateAppAsync(
+            services => services.AddSingleton<IScriptRunner>(runner),
+            UserPermission.ManageStrategies);
+        var client = app.GetTestClient();
+        var store = app.Services.GetRequiredService<IStrategyRepository>();
+        var costs = new CostAndFillSettingsDto("PerShare", 0.005m, 1m, null, 500m, 0.1m, 0.1m, "NextBar", "Conservative");
+        var limits = new StrategyDesignRiskLimits(MaxGrossExposure: 1_000m);
+        var document = BuildValidDocument() with
+        {
+            CostAssumptions = authored is "costs" or "both" ? costs : null,
+            RiskLimits = authored is "limits" or "both" ? limits : null
+        };
+
+        var response = await client.PostAsJsonAsync(
+            "/api/workstation/strategy/designer/run-backtest",
+            BuildValidRunRequest(document),
+            ServerJsonOptions);
+        var result = await response.Content.ReadFromJsonAsync<StrategyDesignRunBacktestResponse>(ServerJsonOptions);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        result!.Success.Should().BeFalse();
+        result.RunId.Should().BeNull();
+        result.RuntimeError.Should().Contain(expectedMessage).And.Contain("QuantScript");
+        result.Trace.Should().Contain(step => step.Status == "not-applicable-on-this-host");
+        result.Trace.Should().NotContain(step => step.Detail.Contains("uses this design's own costs"));
+        runner.InvocationCount.Should().Be(0);
+        (await store.QueryRunsAsync(new StrategyRunRepositoryQuery(Limit: 10))).Should().BeEmpty();
+    }
+
     [Fact]
     public async Task MapWorkstationEndpoints_StrategyDesignerRunBacktest_WithoutRunRepository_ShouldFailBeforeRunner()
     {

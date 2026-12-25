@@ -138,8 +138,14 @@ public sealed class DesignerDocumentLiveSource : IBacktestStrategyLiveSource
                     return false;
                 }
 
-                return TryCreatePaperStrategy(normalized, _designService.Validate(normalized), out strategy, out failureReason)
-                    && TryVerifyUniverse(context, documentId, normalized, out failureReason);
+                if (!TryCreatePaperStrategy(normalized, _designService.Validate(normalized), out strategy, out failureReason)
+                    || !TryVerifyUniverse(context, documentId, normalized, out failureReason))
+                {
+                    return false;
+                }
+
+                LogAuthoredCostsNotApplicable(normalized, documentId, context.StrategyId);
+                return true;
             }
 
             if (!TryVerifyRevision(context, documentId, normalized, out failureReason))
@@ -176,6 +182,8 @@ public sealed class DesignerDocumentLiveSource : IBacktestStrategyLiveSource
                     failureReason);
                 return false;
             }
+
+            LogAuthoredCostsNotApplicable(normalized, documentId, context.StrategyId);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -193,6 +201,23 @@ public sealed class DesignerDocumentLiveSource : IBacktestStrategyLiveSource
         strategy = new DesignerDocumentStrategy(plan!, _logger);
         failureReason = null;
         return true;
+    }
+
+    /// <summary>
+    /// Authored limits bind in paper through the compiled strategy; authored costs cannot, because
+    /// the paper gateway prices fills with the host paper cost model. Logged on every activation
+    /// path so a paper run never looks as if it used the design's costs.
+    /// </summary>
+    private void LogAuthoredCostsNotApplicable(StrategyDesignDocument document, string documentId, string strategyId)
+    {
+        if (!DesignerAuthoredInputs.HasCostAssumptions(document))
+            return;
+
+        _logger?.LogInformation(
+            "Designer document {DocumentId} authors cost assumptions for run {StrategyId}; they are not " +
+            "applicable in paper, where fills use the host paper cost model",
+            documentId,
+            strategyId);
     }
 
     /// <summary>Compiles the same bounded closed-expression strategy for native replay and paper activation.</summary>
@@ -442,6 +467,7 @@ public sealed class DesignerDocumentLiveSource : IBacktestStrategyLiveSource
             },
             Universe = document.Universe,
             DataDependency = document.DatasetReference,
+            RiskLimits = DesignerAuthoredInputs.ToRiskLimitMap(document),
             DesignerDocument = document
         };
         if (!string.Equals(expected.ComputeId(), artifactId, StringComparison.Ordinal))

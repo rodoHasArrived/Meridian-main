@@ -152,7 +152,7 @@ public static partial class WorkstationEndpoints
                 document,
                 scoped is null ? summary : WithRetainedStrategyId(summary, ResolveStrategyRunReadScope(context)),
                 validation,
-                service.BuildRunTrace(document, validation));
+                service.BuildRunTrace(document, validation, authoredInputsApply: scoped is not null));
             return Results.Json(response, jsonOptions);
         })
         .WithName("SaveStrategyDesignerDraft").RequirePermission(UserPermission.ManageStrategies)
@@ -199,7 +199,8 @@ public static partial class WorkstationEndpoints
             }
 
             var normalized = service.Normalize(document);
-            var preview = service.Preview(normalized);
+            var preview = service.Preview(normalized,
+                authoredInputsApply: context.RequestServices.GetService<ScopedStrategyDesignStore>() is not null);
             return preview.Validation.IsValid
                 ? Results.Json(preview, jsonOptions)
                 : Results.Json(preview, jsonOptions, statusCode: StatusCodes.Status400BadRequest);
@@ -254,11 +255,22 @@ public static partial class WorkstationEndpoints
                 return EndpointHelpers.Forbidden();
 
             var document = service.Normalize(request.Document);
-            var preview = service.Preview(document);
+            var preview = service.Preview(document, authoredInputsApply: false);
             if (!preview.Validation.IsValid)
             {
                 return Results.Json(
                     CreateBacktestResponse(document, preview, null, new Dictionary<string, string>(), "Validation failed."),
+                    jsonOptions,
+                    statusCode: StatusCodes.Status400BadRequest);
+            }
+
+            // The QuantScript route prices fills with the script's own defaults and applies no
+            // authored limit. Running it would retain an artifact that binds costs and limits the
+            // run never used, so a design that authors either is refused here (fail closed).
+            if (StrategyDesignService.DescribeUnsupportedAuthoredInputs(document) is { } unsupported)
+            {
+                return Results.Json(
+                    CreateBacktestResponse(document, preview, null, new Dictionary<string, string>(), unsupported),
                     jsonOptions,
                     statusCode: StatusCodes.Status400BadRequest);
             }

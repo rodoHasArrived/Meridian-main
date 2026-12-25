@@ -505,6 +505,31 @@ public sealed class DesignerDocumentLiveSourceTests
         ctx.Orders.Should().ContainSingle().Which.Should().Be(("SPY", 10L));
     }
 
+    [Theory]
+    [InlineData(400, 0)]
+    [InlineData(500, 1)]
+    public void Paper_activation_applies_the_documents_authored_position_limit(double maxPositionNotional, int expectedOrders)
+    {
+        // The paper path compiles the document through the live source, not the backtest service,
+        // so the authored limit must survive activation: ten shares at 50 is 500 of notional.
+        var document = TradableDocument() with
+        {
+            RiskLimits = new StrategyDesignRiskLimits(MaxPositionNotional: (decimal)maxPositionNotional)
+        };
+        var strategy = Activate(document);
+        var ctx = new RecordingContext(["SPY"], portfolioValue: 100_000m, lastPrice: 50m);
+
+        strategy.Initialize(ctx);
+        strategy.OnBar(Bar("SPY", close: 50m, volume: 5_000_000L, day: 5), ctx);
+
+        ctx.Orders.Should().HaveCount(expectedOrders);
+        if (expectedOrders == 0)
+        {
+            ((IStrategyDecisionTraceSource)strategy).DecisionTraces.Should().Contain(trace =>
+                trace.Decision.Reasons.Any(reason => reason.ReasonCode == "AUTHORED_POSITION_NOTIONAL_LIMIT"));
+        }
+    }
+
     [Fact]
     public void Activated_document_places_no_order_while_a_gate_fails()
     {
