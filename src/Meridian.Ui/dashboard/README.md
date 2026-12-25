@@ -1075,7 +1075,8 @@ sleeve targets, holdings, prices, working orders and settled cash to
 settled cash covers and the findings to read first. The browser parses text and does no sizing.
 Empty cash is sent as unknown, never zero. Loading from the execution account copies outright
 equity rows and says what it left out. Settled cash comes only from the broker's own settled figure for
-that account and currency; otherwise the field stays empty with a reason. The panel has no submit action;
+that account and currency; otherwise the field stays empty with a reason. An account with no positions
+cannot be matched to a report. The report date stays beside the figure, with a warning when the server calls it stale. The panel has no submit action;
 editing any input clears a prepared plan.
 
 Every registered figure also has a fixed population and comparison basis (`KPI_DEFINITIONS`),
