@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -132,6 +133,47 @@ class SchemaRenderTests(unittest.TestCase):
                 encoding="utf-8"
             )
             self.assertIn("not a claim", contract_doc)
+
+    def test_committed_manifests_hold_no_value_that_every_migration_changes(self) -> None:
+        catalog = {
+            "database_fingerprint": "a" * 64,
+            "schemas": [
+                {"name": "ledger", "fingerprint": "b" * 64, "relations": [
+                    {"name": "entries", "kind": "table", "fingerprint": "c" * 64, "columns": []}
+                ]}
+            ],
+            "object_fingerprints": [
+                {"object": "schema:ledger", "fingerprint": "b" * 64},
+                {"object": "table:ledger.entries", "fingerprint": "c" * 64},
+            ],
+        }
+        migrations = {
+            "files": [{"path": "001_entries.sql", "sha256": "d" * 64}],
+            "findings": [{"severity": "warning"}],
+            "summary": {"files": 1},
+            "fingerprint": "e" * 64,
+        }
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
+            root = Path(directory)
+            render_snapshot(
+                root, catalog=catalog, migrations=migrations, contracts={"types": []},
+                dependencies={"nodes": [], "edges": []}, policy_report={"findings": []},
+                config={"migration_sets": [{"id": "ledger", "schema": "ledger"}], "contract_sets": []},
+            )
+            written = json.loads((root / "manifest/catalog.json").read_text(encoding="utf-8"))
+            schema = json.loads((root / "manifest/schemas/ledger.json").read_text(encoding="utf-8"))
+            inventory = json.loads((root / "manifest/migrations.json").read_text(encoding="utf-8"))
+            table = (root / "docs/schema-catalog.md").read_text(encoding="utf-8")
+
+        self.assertEqual({"schemas", "object_fingerprints"}, set(written))
+        self.assertNotIn("fingerprint", schema)
+        # Per-object fingerprints and file hashes still identify every change.
+        self.assertEqual("c" * 64, schema["relations"][0]["fingerprint"])
+        self.assertEqual(["table:ledger.entries"], [item["object"] for item in written["object_fingerprints"]])
+        self.assertEqual({"files", "findings"}, set(inventory))
+        self.assertEqual("d" * 64, inventory["files"][0]["sha256"])
+        self.assertIn("| [`ledger`](modules/ledger.md) | `ledger` |\n", table)
+        self.assertEqual("e" * 64, migrations["fingerprint"], "the caller's report is not modified")
 
     def test_er_diagram_uses_primary_key_marker(self) -> None:
         diagram = render_schema_mermaid(

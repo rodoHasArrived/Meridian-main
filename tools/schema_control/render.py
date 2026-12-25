@@ -291,20 +291,18 @@ def _schema_catalog_markdown(
         "",
         "This catalog is extracted from a disposable PostgreSQL database after every registered migration is applied. It is not inferred from DTOs.",
         "",
-        "| Physical schema | Logical migration modules | Relations | Functions | Triggers | Policies | Fingerprint |",
-        "| --- | --- | ---: | ---: | ---: | ---: | --- |",
+        "Each schema page lists its relations and object counts.",
+        "",
+        "| Physical schema | Logical migration modules |",
+        "| --- | --- |",
     ]
     for schema in schemas:
         name = str(schema.get("name") or schema.get("schema") or "")
         modules = (
             ", ".join(f"`{item.get('id')}`" for item in by_schema.get(name, [])) or "-"
         )
-        schema_hash = str(schema.get("fingerprint") or fingerprint(schema))[:12]
-        lines.append(
-            f"| [`{name}`](modules/{name}.md) | {modules} | {len(_relations(schema))} | "
-            f"{len(schema.get('functions', []) or [])} | {len(schema.get('triggers', []) or [])} | "
-            f"{len(schema.get('policies', []) or [])} | `{schema_hash}` |"
-        )
+        # Counts and a fingerprint here changed with every migration, on neighbouring rows.
+        lines.append(f"| [`{name}`](modules/{name}.md) | {modules} |")
     lines.extend(
         [
             "",
@@ -354,6 +352,42 @@ def _contract_catalog_markdown(
     return "\n".join(lines) + "\n"
 
 
+def committed_catalog(catalog: Mapping[str, Any]) -> dict[str, Any]:
+    """The catalog without fingerprints that cover a whole schema or the whole database.
+
+    Object fingerprints stay. The wider ones changed with every migration, so any two open pull
+    requests with a migration conflicted on them. Drift is detected by comparing whole files.
+    """
+
+    result = {
+        key: value for key, value in catalog.items() if key != "database_fingerprint"
+    }
+    if isinstance(catalog.get("schemas"), list):
+        result["schemas"] = [
+            {key: value for key, value in item.items() if key != "fingerprint"}
+            if isinstance(item, Mapping)
+            else item
+            for item in catalog["schemas"]
+        ]
+    if isinstance(catalog.get("object_fingerprints"), list):
+        result["object_fingerprints"] = [
+            item
+            for item in catalog["object_fingerprints"]
+            if not str(item.get("object", "")).startswith("schema:")
+        ]
+    return result
+
+
+def committed_migrations(migrations: Mapping[str, Any]) -> dict[str, Any]:
+    """The migration manifest without totals or a whole-file fingerprint, for the same reason."""
+
+    return {
+        key: value
+        for key, value in migrations.items()
+        if key not in {"fingerprint", "summary"}
+    }
+
+
 def render_snapshot(
     output_root: Path,
     *,
@@ -380,8 +414,9 @@ def render_snapshot(
         if write_text_if_changed(path, value):
             changed.append(path.relative_to(output_root).as_posix())
 
+    catalog = committed_catalog(catalog)
     write_json(manifest_root / "catalog.json", catalog)
-    write_json(manifest_root / "migrations.json", migrations)
+    write_json(manifest_root / "migrations.json", committed_migrations(migrations))
     write_json(manifest_root / "contracts.json", contracts)
     write_json(manifest_root / "dependencies.json", dependencies)
     write_json(manifest_root / "policies.json", policy_report)

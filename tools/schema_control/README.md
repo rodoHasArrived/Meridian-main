@@ -107,6 +107,8 @@ is generated from that register and the SQL files on disk.
 highest file ordinal, skips reservations, writes a SQL scaffold, and refreshes the documentation
 table. Add `--ordinal N` to request a particular free number. Occupied, reserved, and retired numbers
 are always refused, including the historical duplicate Ledger ordinal `008`.
+It sees only this checkout. `python build/python/cli/buildctl.py landing` also counts open pull
+requests, reports a number claimed twice, and prints the next free one.
 Generated repository-relative paths use forward slashes on Windows and Unix. Externally supplied
 reservation-register and blueprint paths still reject backslashes, parent traversal, and paths
 outside the repository.
