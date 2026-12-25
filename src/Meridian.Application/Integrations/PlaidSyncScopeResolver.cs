@@ -63,11 +63,19 @@ internal sealed class PlaidScopedAccess(PlaidConnectionBinding binding, Provider
     internal string Version => Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(
         new { binding.Scope.Key, credentialScope.ExternalAccountId, read.CredentialGeneration, Accounts = accounts }));
 
-    internal string AccessToken(PlaidItemDto item)
+    internal string AccessToken(PlaidItemDto item) =>
+        item.Status == PlaidItemStatusDto.Linked && !(item.ConsentExpiresAt <= DateTimeOffset.UtcNow)
+            ? RenewalToken(item)
+            : throw new UnauthorizedAccessException("The financial connection is unavailable or requires new consent.");
+
+    /// <summary>
+    /// The token of an item whose access has lapsed, for renewing that same item only. Reading bank
+    /// data always goes through <see cref="AccessToken"/>. Ownership is checked the same way for both.
+    /// </summary>
+    internal string RenewalToken(PlaidItemDto item)
     {
         var key = FilePlaidConnectionRepository.BuildAccessTokenKey(binding.ItemId);
         if (item.ItemId != binding.ItemId || item.AccessTokenKey != key || item.Environment != credentials.Environment ||
-            item.Status != PlaidItemStatusDto.Linked || item.ConsentExpiresAt <= DateTimeOffset.UtcNow ||
             (item.FinancialOwnerKey is not null && item.FinancialOwnerKey != binding.Scope.Key) ||
             string.IsNullOrWhiteSpace(read.Get(key)))
             throw new UnauthorizedAccessException("The financial connection is unavailable or requires new consent.");

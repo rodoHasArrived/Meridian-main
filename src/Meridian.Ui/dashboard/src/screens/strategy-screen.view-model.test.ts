@@ -1,3 +1,4 @@
+import { describeCompatibilityLevel } from "@/screens/strategy-screen.comparison.view-model";
 import { retainedPlot } from "@/test/strategy-plot-fixture";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
@@ -194,6 +195,13 @@ const metrics: MetricSnapshot[] = [
   { id: "queued", label: "Queued", value: "3", delta: "0%", tone: "default" },
   { id: "review", label: "Needs Review", value: "2", delta: "-1%", tone: "warning" }
 ];
+
+describe("describeCompatibilityLevel", () => {
+  it("names costs, fills and currency among the differences and leaves unknown as not established", () => {
+    expect(describeCompatibilityLevel("DifferentBasis")).toBe("Different dates, instruments, capital, data, currency, costs or fills");
+    expect(describeCompatibilityLevel(null)).toBe("Not established");
+  });
+});
 
 describe("strategy-screen view model", () => {
   it("derives the Strategy loading state outside the view", () => {

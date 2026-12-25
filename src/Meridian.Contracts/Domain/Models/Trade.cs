@@ -39,11 +39,20 @@ public sealed record Trade : MarketEventPayload
     public TradeOrigin? Origin { get; init; }
 
     /// <summary>
+    /// Identifies this print's arrival when the provider gives it neither a trade ID nor a sequence.
+    /// Such a feed can report several genuine prints with the same time, price and size, and nothing
+    /// else tells them apart. The adapter stamps it once, so a stored copy or a write-ahead log
+    /// replay keeps it. It is Meridian's own mark, not provider evidence.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ArrivalId { get; init; }
+
+    /// <summary>
     /// Native identity within the source and symbol. Reference refreshes and inferred
     /// aggressor changes cannot turn a replayed print into a new financial observation.
     /// </summary>
     public string NativeIdentity() => Sha256Digest.ComputeUtf8(FormattableString.Invariant(
-        $"v3|{Origin?.Feed}|{Origin?.TradingDate:yyyyMMdd}|{Origin?.TradeId?.Length}:{Origin?.TradeId}|{Origin?.Tape}|{Origin?.Exchange?.Id}|{Origin?.ReportingFacilityId}|{(Origin?.Exchange == null ? Venue : null)}|{Timestamp.UtcTicks}|{SequenceNumber}|{Price:G29}|{Size}|{ExactSize:G29}"));
+        $"v3|{Origin?.Feed}|{Origin?.TradingDate:yyyyMMdd}|{Origin?.TradeId?.Length}:{Origin?.TradeId}|{Origin?.Tape}|{Origin?.Exchange?.Id}|{Origin?.ReportingFacilityId}|{(Origin?.Exchange == null ? Venue : null)}|{Timestamp.UtcTicks}|{SequenceNumber}|{Price:G29}|{Size}|{ExactSize:G29}{(ArrivalId is null ? null : "|arrival:")}{ArrivalId}"));
 
     /// <summary>
     /// Gets the side that initiated the trade (buyer or seller).

@@ -10,7 +10,13 @@ public enum BrokerageValueBridgeLineKind
     FeesAndInterestCharged = 2,
     OtherCash = 3,
     /// <summary>What the recorded cash does not explain. It is a remainder, not a measured price change.</summary>
-    Remainder = 4
+    Remainder = 4,
+    /// <summary>Listed only when the broker recorded one. It is not dividend income.</summary>
+    CapitalGainDistributions = 5,
+    /// <summary>Listed only when the broker recorded one. It is the holder's own capital, not income.</summary>
+    ReturnOfCapital = 6,
+    /// <summary>Listed only when the broker recorded some. It is tax, not income or a fee.</summary>
+    WithholdingTax = 7
 }
 
 /// <summary>
@@ -29,7 +35,7 @@ public sealed record BrokerageValueBridgeEntryDto(
 
 /// <summary>
 /// One signed step from the opening to the closing value. On the remainder line the entries are the
-/// recorded purchases and sales: they exchange cash for holdings, so they are listed and not added.
+/// recorded purchases, sales and mergers for cash: they exchange cash for holdings, so they are listed and not added.
 /// </summary>
 [JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)]
 public sealed record BrokerageValueBridgeLineDto(

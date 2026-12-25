@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using Meridian.FinancialOperations.FileExchange;
 using Meridian.FinancialOperations.Reconciliation.Connectors;
 using Meridian.FinancialOperations.Reconciliation.Connectors.Ofx;
 using Fields = Meridian.Application.Subscriptions.HoldingsMigration.AccountActivitySchema;
@@ -192,7 +193,7 @@ internal static class OfxActivityReader
         private string Text(decimal number)
         {
             var text = number.ToString(CultureInfo.InvariantCulture);
-            return conventions.DecimalConvention == HoldingsDecimalConvention.Comma ? text.Replace('.', ',') : text;
+            return conventions.CommaDecimal ? text.Replace('.', ',') : text;
         }
 
         private string Date(string tag)

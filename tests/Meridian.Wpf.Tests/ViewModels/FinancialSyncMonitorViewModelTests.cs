@@ -52,6 +52,16 @@ public sealed class FinancialSyncMonitorViewModelTests
     }
 
     [Fact]
+    public async Task LapsedAccess_SendsTheOperatorToTheBrowserRenewal()
+    {
+        _api.ConnectionsAsync(Arg.Any<CancellationToken>())
+            .Returns(ApiResponse<FinancialConnectionSummary[]>.Ok([_connection with { AccessStatus = "Reconnect" }]));
+        var vm = new FinancialSyncMonitorViewModel(_api);
+        await vm.RefreshAsync();
+        vm.Status.Should().Contain("in the browser").And.Contain("Sign in to bank again");
+    }
+
+    [Fact]
     public async Task DeliveryRetry_IsFencedAndDoesNotRefetchTheRun()
     {
         var failed = new FinancialDeliveryFailure(_account, "USD", 2, "worker-expired", 5);

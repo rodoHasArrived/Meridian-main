@@ -278,6 +278,7 @@ describe("Brokerage access and retained account evidence", () => {
     expect(moneyWeighted).toHaveTextContent("Withheld");
     expect(moneyWeighted).toHaveTextContent("odd-7");
     expect(moneyWeighted).not.toHaveTextContent("99");
+    expect(screen.getByText(/Deposits, withdrawals and cash transfers do not/)).toHaveTextContent("withheld when the broker shows holdings transferred in or out");
   });
 
   it("withholds every return when the activity read has no proven coverage", async () => {

@@ -66,6 +66,10 @@ public sealed partial class PlaidWorkstationService
             return await _scopes.RecheckAsync(access, background, cancellation).ConfigureAwait(false);
         }
 
+        // This call holds the item lease, so a renewal cannot be undone by an older failure.
+        Task NoteFailureAsync(Exception ex, CancellationToken cancellation) => ex is PlaidProviderException { ItemAccessLost: true }
+            ? RecordAccessLostAsync(item.ItemId, cancellation) : Task.CompletedTask;
+
         async Task<IReadOnlyList<AccountBalanceSnapshotDto>> ReadBalances(CancellationToken cancellation)
         {
             var prepared = new List<AccountBalanceSnapshotDto>();
@@ -79,6 +83,7 @@ public sealed partial class PlaidWorkstationService
             }
             catch (Exception ex) when (IsIndependentReadFailure(ex, cancellation))
             {
+                await NoteFailureAsync(ex, cancellation).ConfigureAwait(false);
                 outcomes["balances"] = FinancialSyncStatus.Retryable;
                 warnings.Add("Plaid balances were unavailable. Retry the balance stream.");
                 return [];
@@ -92,6 +97,8 @@ public sealed partial class PlaidWorkstationService
                 request.SyncBalances ? ReadBalances : null, recovery, ct).ConfigureAwait(false);
             if (run.IsReplay)
                 return await _syncStore.ReplayStreamResponseAsync(scope, run, request, ct).ConfigureAwait(false);
+            if (run.FailureCode == FinancialSyncOrchestrator.ConsentRequiredCode)
+                await RecordAccessLostAsync(item.ItemId, ct).ConfigureAwait(false);
             executed = run;
             transactions = new(run.RunId, run.Status, run.ReceiptId, run.Counts, run.Verification, run.FailureCode);
             outcomes["transactions"] = run.Status;
@@ -110,9 +117,7 @@ public sealed partial class PlaidWorkstationService
             var prepared = await ReadBalances(ct).ConfigureAwait(false);
             using var authority = await Reauthorize(ct).ConfigureAwait(false);
             foreach (var balance in prepared)
-                await _fundAccountService.RecordBalanceSnapshotAsync(new RecordAccountBalanceSnapshotRequest(
-                    balance.AccountId, balance.AsOfDate, balance.Currency, balance.CashBalance, balance.Source,
-                    access.Actor, ExternalReference: balance.ExternalReference), ct).ConfigureAwait(false);
+                await RecordUnlessStoredAsync(_fundAccountService, balance, access.Actor, ct).ConfigureAwait(false);
         }
 
         if (request.SyncInvestments && _options.EnableInvestments)
@@ -126,6 +131,7 @@ public sealed partial class PlaidWorkstationService
             }
             catch (Exception ex) when (IsIndependentReadFailure(ex, ct))
             {
+                await NoteFailureAsync(ex, ct).ConfigureAwait(false);
                 outcomes["investments"] = FinancialSyncStatus.Retryable;
                 warnings.Add("Plaid investment observations are unavailable.");
             }
@@ -147,6 +153,7 @@ public sealed partial class PlaidWorkstationService
             }
             catch (Exception ex) when (IsIndependentReadFailure(ex, ct))
             {
+                await NoteFailureAsync(ex, ct).ConfigureAwait(false);
                 outcomes["identity"] = FinancialSyncStatus.Retryable;
                 warnings.Add("Plaid identity observations are unavailable.");
             }

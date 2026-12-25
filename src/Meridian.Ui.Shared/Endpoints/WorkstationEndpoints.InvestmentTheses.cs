@@ -80,6 +80,10 @@ public static partial class WorkstationEndpoints
         MapInvestmentThesisCommand<ConcludeInvestmentThesisRequest>(
             group, jsonOptions, UiApiRoutes.InvestmentThesisConclusions, "ConcludeInvestmentThesis",
             static (service, thesisId, request, scope, actor, ct) => service.ConcludeAsync(thesisId!, request, scope, actor, ct));
+
+        MapInvestmentThesisCommand<RetireStrategyVersionRequest>(
+            group, jsonOptions, UiApiRoutes.InvestmentThesisRetirements, "RetireStrategyVersion",
+            static (service, thesisId, request, scope, actor, ct) => service.RetireAsync(thesisId!, request, scope, actor, ct));
     }
 
     private static void MapInvestmentThesisCommand<TRequest>(

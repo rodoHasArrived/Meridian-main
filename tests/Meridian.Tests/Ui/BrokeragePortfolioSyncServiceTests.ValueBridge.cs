@@ -39,7 +39,7 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
             bridge.OpeningDate.Should().Be(new DateOnly(2026, 7, 29));
             bridge.ClosingDate.Should().Be(new DateOnly(2026, 7, 31));
             Amount(bridge, BrokerageValueBridgeLineKind.DepositsLessWithdrawals).Should().Be(3_000m,
-                "cash dated on the opening date is already in the opening value");
+                "cash dated on the opening date is assumed to be in the opening value");
             Amount(bridge, BrokerageValueBridgeLineKind.DividendsAndInterest).Should().Be(15.123456789012345678m);
             Amount(bridge, BrokerageValueBridgeLineKind.FeesAndInterestCharged).Should().Be(-7.75m);
             Amount(bridge, BrokerageValueBridgeLineKind.OtherCash).Should().Be(-20m);
@@ -49,8 +49,8 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
             bridge.Lines[^1].Label.Should().Be("Price movement and unrecorded activity");
             bridge.Lines[2].Entries.Select(row => row.TransactionId).Should().BeEquivalentTo("margin", "fee");
             bridge.Lines.SelectMany(line => line.Entries).Should().NotContain(row => row.TransactionId == "opening-day");
-            bridge.Notes.Should().Contain(note => note.Contains("1 cash row(s) dated on the opening date"));
-            bridge.Notes.Should().Contain(note => note.Contains("did not say what the other cash was for"));
+            bridge.Notes.Should().Contain(note => note.Contains("1 cash row(s) dated on the opening date are not counted"));
+            bridge.Notes.Should().Contain(note => note.Contains("1 cash row(s) are unclassified"));
 
             var json = JsonSerializer.SerializeToElement(bridge, JsonSerializerOptions.Web);
             json.GetProperty("lines")[1].GetProperty("amount").GetString().Should().Be("15.123456789012345678");
@@ -143,15 +143,146 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
         {
             var between = await service.GetValueBridgeAsync(id, new DateOnly(2026, 7, 30), new DateOnly(2026, 7, 31), ct);
             AssertBridgeWithheld(between);
-            between.NearestOpeningDates.Should().Equal(new DateOnly(2026, 7, 29), new DateOnly(2026, 7, 31));
+            between.NearestOpeningDates.Should().Equal([new DateOnly(2026, 7, 29)], "a period cannot open on its closing date");
             between.NearestClosingDates.Should().BeEmpty();
             between.Reasons.Should().Contain(
-                "No balance is recorded for 2026-07-30. The nearest recorded dates are 2026-07-29 and 2026-07-31.");
+                "No balance is recorded for 2026-07-30. The nearest recorded date is 2026-07-29.");
 
             var late = await service.GetValueBridgeAsync(id, new DateOnly(2026, 7, 29), new DateOnly(2026, 8, 5), ct);
             AssertBridgeWithheld(late);
             late.NearestClosingDates.Should().Equal(new DateOnly(2026, 7, 31));
         }, openingSecurities: 0m);
+
+    [Theory]
+    [InlineData("2026-07-30", null, "2026-07-29", null)]
+    [InlineData("2026-07-30", "2026-08-05", "2026-07-29", "2026-07-31")]
+    [InlineData("2026-08-02", null, "2026-07-29", null)]
+    [InlineData("2026-08-02", "2026-08-05", "2026-07-29", null)]
+    [InlineData("2026-07-20", "2026-07-29", null, null)]
+    [InlineData("2026-07-31", "2026-08-05", null, null)]
+    [InlineData(null, "2026-07-20", null, "2026-07-31")]
+    public Task ValueBridge_SuggestedDates_AlwaysLeaveAPeriodThatRunsForward(
+        string? from, string? to, string? opening, string? closing)
+        => WithCashHistoryAsync([], async (service, id, _, ct) =>
+        {
+            static DateOnly? Date(string? value) => value is null ? null : DateOnly.Parse(value, System.Globalization.CultureInfo.InvariantCulture);
+            static DateOnly[] One(string? value) => Date(value) is { } date ? [date] : [];
+            var bridge = await service.GetValueBridgeAsync(id, Date(from), Date(to), ct);
+            AssertBridgeWithheld(bridge);
+            bridge.NearestOpeningDates.Should().Equal(One(opening));
+            bridge.NearestClosingDates.Should().Equal(One(closing));
+        }, openingSecurities: 0m);
+
+    [Theory]
+    [InlineData("ACATS", BrokerageActivitySubtype.AcatsSecurity, -1)]
+    [InlineData("JNLS", BrokerageActivitySubtype.SecurityJournal, -1)]
+    [InlineData("XFER", BrokerageActivitySubtype.SecurityTransfer, 0)]
+    // Dated on the opening day: the opening balance may or may not hold it.
+    [InlineData("ACATS", BrokerageActivitySubtype.AcatsSecurity, -2)]
+    public Task HoldingsTransferredInThePeriod_WithholdTheReturnAndTheBridge(string code, BrokerageActivitySubtype subtype, int day)
+        => WithCashHistoryAsync([], async (service, id, _, ct) =>
+        {
+            // The 5,000 rise is shares moved in from another broker, not a gain.
+            var performance = await service.GetPerformanceAsync(id, null, null, ct);
+            performance.ReturnFigures.Should().HaveCount(2).And.OnlyContain(figure => figure.Status == "ReviewRequired"
+                && figure.Value == null && figure.AnnualizedValue == null
+                && figure.Reasons.Any(reason => reason.Contains($"{code} 25 ACME")));
+            var bridge = await service.GetValueBridgeAsync(id, null, null, ct);
+            AssertBridgeWithheld(bridge);
+            bridge.Reasons.Should().Contain(reason => reason.StartsWith("Holdings were transferred in or out"));
+        }, activity => activity.Events =
+        [
+            new("move", code, BrokerageActivityCategory.Transfer, subtype, CashEnd.AddDays(day - 1), "USD", 0m, "ACME", Quantity: 25m)
+        ], openingSecurities: 0m);
+
+    [Fact]
+    public Task HoldingsTransferredBeforeThePeriod_DoNotWithholdOrWarn()
+        => WithCashHistoryAsync([], async (service, id, activity, ct) =>
+        {
+            var performance = await service.GetPerformanceAsync(id, null, null, ct);
+            performance.ReturnFigures!.Single(figure => figure.Convention == "TimeWeighted").Status.Should().Be("Reported");
+            performance.Warnings.Should().NotContain(warning => warning.Contains("transfer"));
+            (await service.GetValueBridgeAsync(id, null, null, ct)).IsAvailable.Should().BeTrue();
+
+            // Removing the retained transfer must not turn withheld evidence into clean evidence.
+            var path = Path.Combine(activity.Root, "activity-history", $"{id:N}.json");
+            var history = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(path, ct))!;
+            history["holdingTransfers"]!.AsArray().Clear();
+            await File.WriteAllTextAsync(path, history.ToJsonString(), ct);
+            AssertPerformanceUnavailable(await service.GetPerformanceAsync(id, null, null, ct));
+        }, activity => activity.Events =
+        [
+            new("move", "ACATS", BrokerageActivityCategory.Transfer, BrokerageActivitySubtype.AcatsSecurity, CashEnd.AddDays(-4), "USD", 0m, "ACME", Quantity: 25m)
+        ], openingSecurities: 0m);
+
+    [Theory]
+    [InlineData(false, "does not show whether holdings were transferred")]
+    [InlineData(true, "1 activity record(s) have a type Meridian does not recognize")]
+    public Task HoldingsTransferThatCannotBeRuledOut_IsWarnedAboutAndDoesNotWithhold(bool typed, string expected)
+        => WithCashHistoryAsync([], async (service, id, _, ct) =>
+        {
+            var performance = await service.GetPerformanceAsync(id, null, null, ct);
+            performance.ReturnFigures!.Single(figure => figure.Convention == "TimeWeighted").Status.Should().Be("Reported");
+            performance.Warnings.Should().Contain(warning => warning.Contains(expected));
+            var bridge = await service.GetValueBridgeAsync(id, null, null, ct);
+            bridge.IsAvailable.Should().BeTrue(string.Join(" ", bridge.Reasons));
+            bridge.Notes.Should().Contain(note => note.Contains(expected));
+        }, activity => activity.Events = typed
+            ? [new("odd", "NEWCODE", BrokerageActivityCategory.Other, BrokerageActivitySubtype.Other, BridgeDay, "USD", 0m, "ACME", Quantity: 25m)]
+            : null, openingSecurities: 0m);
+
+    [Fact]
+    public Task CashDatedOnTheOpeningDayWithNoTime_IsNotClaimedToBeInTheOpeningBalance()
+        => WithCashHistoryAsync([new("date-only", "DEPOSIT", 5_000m, "USD", CashEnd.AddDays(-3))], async (service, id, _, ct) =>
+        {
+            var bridge = await service.GetValueBridgeAsync(id, null, null, ct);
+            Amount(bridge, BrokerageValueBridgeLineKind.DepositsLessWithdrawals).Should().Be(0m);
+            bridge.Notes.Should().ContainSingle(note => note.Contains("opening date")).Which.Should().Be(
+                "1 cash row(s) dated on the opening date are not counted. The opening balance was taken and may not include them. If it does not, the last line holds their amount.");
+            // The return makes the same assumption, so it says so too.
+            (await service.GetPerformanceAsync(id, null, null, ct)).ReturnFigures.Should().OnlyContain(
+                figure => figure.Reasons.Any(reason => reason.Contains("1 deposit, withdrawal or cash transfer row(s) share a date with a balance")));
+        }, openingSecurities: 0m);
+
+    [Theory]
+    [InlineData("DIVCGL", BrokerageActivitySubtype.CapitalGainDistribution, 40, BrokerageValueBridgeLineKind.CapitalGainDistributions, "Capital Gain Distribution")]
+    [InlineData("DIVROC", BrokerageActivitySubtype.ReturnOfCapital, 40, BrokerageValueBridgeLineKind.ReturnOfCapital, "Return of Capital")]
+    [InlineData("DIVNRA", BrokerageActivitySubtype.DividendWithholding, -40, BrokerageValueBridgeLineKind.WithholdingTax, "Withholding Tax")]
+    [InlineData("TAX", BrokerageActivitySubtype.TaxWithholding, -40, BrokerageValueBridgeLineKind.WithholdingTax, "Withholding Tax")]
+    [InlineData("MA", BrokerageActivitySubtype.Merger, 40, BrokerageValueBridgeLineKind.Remainder, "Merger Cash")]
+    public Task CashTheBrokerIdentified_IsNamedAndIsNeitherIncomeNorUnclassified(
+        string code, BrokerageActivitySubtype subtype, int amount, BrokerageValueBridgeLineKind kind, string category)
+        => WithCashHistoryAsync([new("named", code, amount, "USD", BridgeDay, "ACME")], async (service, id, _, ct) =>
+        {
+            var bridge = await service.GetValueBridgeAsync(id, null, null, ct);
+            bridge.IsAvailable.Should().BeTrue(string.Join(" ", bridge.Reasons));
+            var line = bridge.Lines.Single(item => item.Kind == kind);
+            line.Entries.Should().ContainSingle().Which.Category.Should().Be(category);
+            if (kind == BrokerageValueBridgeLineKind.Remainder)
+                line.Amount.Should().Be(5_000m, "cash paid for a holding in a merger replaces the holding");
+            else
+                line.Amount.Should().Be(amount);
+            Amount(bridge, BrokerageValueBridgeLineKind.DividendsAndInterest).Should().Be(0m);
+            Amount(bridge, BrokerageValueBridgeLineKind.OtherCash).Should().Be(0m);
+            bridge.Notes.Should().NotContain(note => note.Contains("unclassified"));
+            AssertSumsToClosing(bridge);
+            // It is part of the return, not money paid in or out: 120,000 to 125,000.
+            (await service.GetPerformanceAsync(id, null, null, ct)).ReturnFigures!
+                .Single(figure => figure.Convention == "TimeWeighted").Value.Should().Be(0.0416666667m);
+        }, activity => activity.Events =
+        [
+            new("named", code, BrokerageActivityCategory.Other, subtype, BridgeDay, "USD", amount, "ACME")
+        ], openingSecurities: 0m);
+
+    [Theory]
+    [InlineData("DIVNRA", null, "Withholding Tax")]
+    [InlineData("DIVROC", null, "Return of Capital")]
+    [InlineData("DIVCGS", null, "Capital Gain Distribution")]
+    [InlineData("Dividend withholding tax", null, "Withholding Tax")]
+    [InlineData("CREDIT", "Interest net of withholding", "Interest")]
+    public Task CashWithNoTypedEvent_IsNotCalledADividendFromItsText(string code, string? description, string category)
+        => WithCashHistoryAsync([new("untyped", code, -40m, "USD", BridgeDay, "ACME", description)], async (service, id, _, ct) =>
+            (await service.GetCashFlowAsync(id, null, null, ct)).Entries.Should().ContainSingle().Which.Category.Should().Be(category));
 
     [Fact]
     public Task ValueBridge_CashOnlyBalance_DoesNotTreatUnknownHoldingsAsZero()

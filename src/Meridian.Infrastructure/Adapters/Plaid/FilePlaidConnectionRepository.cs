@@ -111,6 +111,18 @@ public sealed partial class FilePlaidConnectionRepository : IPlaidConnectionRepo
             state.Items[itemId] = item with { ConsentExpiresAt = expiresAt };
         }, ct);
 
+    public Task RestoreItemAccessAsync(string itemId, DateTimeOffset? consentExpiresAt, CancellationToken ct = default)
+        => MutateStateAsync(state =>
+        {
+            var item = RequireItem(state, itemId);
+            state.Items[itemId] = item with
+            {
+                Status = PlaidItemStatusDto.Linked,
+                ConsentExpiresAt = consentExpiresAt,
+                LastError = null
+            };
+        }, ct);
+
     private static void StoreAccounts(PlaidRepositoryState state, string itemId, IReadOnlyList<PlaidAccountDto> accounts)
     {
         ArgumentNullException.ThrowIfNull(accounts);
@@ -216,15 +228,40 @@ public sealed partial class FilePlaidConnectionRepository : IPlaidConnectionRepo
             _webhookPath,
             [JsonSerializer.Serialize(webhook, JsonOptions)],
             ct).ConfigureAwait(false);
-        await UpdateItemStatusAsync(
-            webhook.ItemId,
-            ResolveStatus(webhook.WebhookCode),
-            webhook.WebhookType,
-            webhook.WebhookCode,
-            null,
-            ct).ConfigureAwait(false);
+        await MutateStateAsync(state =>
+        {
+            if (state.Items.TryGetValue(webhook.ItemId, out var item) && IsNewAccessLoss(item, webhook))
+                state.Items[webhook.ItemId] = item with
+                {
+                    Status = webhook.WebhookCode == "ERROR" ? PlaidItemStatusDto.Error : LossStatus(webhook.WebhookCode),
+                    LastWebhookType = webhook.WebhookType,
+                    LastWebhookCode = webhook.WebhookCode,
+                    LastError = null
+                };
+        }, ct).ConfigureAwait(false);
         return true;
     }
+
+    /// <summary>
+    /// Whether a webhook reports a loss of access the item does not already record. A notice that needs more
+    /// proof of renewal replaces one that needs less, never the reverse. No webhook restores access.
+    /// </summary>
+    public static bool IsNewAccessLoss(PlaidItemDto item, PlaidWebhookEventDto webhook)
+        => webhook.WebhookType == "ITEM" && LossRank(webhook.WebhookCode) is > 0 and var rank
+            && (item.Status == PlaidItemStatusDto.Linked || rank > LossRank(item.LastWebhookCode));
+
+    public static PlaidItemStatusDto LossStatus(string webhookCode)
+        => webhookCode is "USER_PERMISSION_REVOKED" or "USER_ACCOUNT_REVOKED" ? PlaidItemStatusDto.Revoked : PlaidItemStatusDto.RequiresUpdate;
+
+    private static int LossRank(string? webhookCode) => webhookCode switch
+    {
+        "ERROR" => 1,
+        "PENDING_EXPIRATION" => 2,
+        "PENDING_DISCONNECT" => 3,
+        "USER_ACCOUNT_REVOKED" => 4,
+        "USER_PERMISSION_REVOKED" => 5,
+        _ => 0
+    };
 
     public async Task RecordTransferAsync(PlaidTransferResult result, CancellationToken ct = default)
     {
@@ -253,7 +290,7 @@ public sealed partial class FilePlaidConnectionRepository : IPlaidConnectionRepo
 
         await using var lease = await AcquireTransferJournalLeaseAsync(ct).ConfigureAwait(false);
         var existing = await ReadTransfersForPaymentAsync(paymentId, ct).ConfigureAwait(false);
-        if (existing.Any(static record => BlocksFurtherTransfers(record.Status)))
+        if (BlocksFurtherTransfers(existing))
         {
             return false;
         }
@@ -269,14 +306,6 @@ public sealed partial class FilePlaidConnectionRepository : IPlaidConnectionRepo
         Directory.CreateDirectory(_directory);
         return ExclusiveFileLock.AcquireAsync(_transferPath + ".lock", LockTimeout, ct);
     }
-
-    /// <summary>
-    /// A payment that has reached Plaid (Authorized write-ahead, Created, or Uncertain) may not start
-    /// another transfer: a repeat could move money twice. Rejected and Blocked attempts never reached
-    /// <c>/transfer/create</c> and do not block a later attempt.
-    /// </summary>
-    public static bool BlocksFurtherTransfers(PlaidTransferStatusDto status)
-        => status is PlaidTransferStatusDto.Authorized or PlaidTransferStatusDto.Created or PlaidTransferStatusDto.Uncertain;
 
     private async Task AppendTransferAsync(PlaidTransferResult result, CancellationToken ct)
     {
@@ -348,14 +377,6 @@ public sealed partial class FilePlaidConnectionRepository : IPlaidConnectionRepo
         await JsonSerializer.SerializeAsync(stream, state, JsonOptions, ct).ConfigureAwait(false);
         await _atomicFileWriter.WriteAsync(_statePath, stream.ToArray(), ct).ConfigureAwait(false);
     }
-
-    private static PlaidItemStatusDto ResolveStatus(string webhookCode)
-        => webhookCode.Equals("ERROR", StringComparison.OrdinalIgnoreCase)
-            ? PlaidItemStatusDto.Error
-            : webhookCode.Contains("PENDING_EXPIRATION", StringComparison.OrdinalIgnoreCase) ||
-              webhookCode.Contains("LOGIN_REPAIRED", StringComparison.OrdinalIgnoreCase)
-                ? PlaidItemStatusDto.RequiresUpdate
-                : PlaidItemStatusDto.Linked;
 
     private sealed class PlaidRepositoryState
     {

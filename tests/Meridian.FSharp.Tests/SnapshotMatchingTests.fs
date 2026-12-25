@@ -57,7 +57,7 @@ let ``equal positions match once per source and extra duplicates stay unmatched`
 [<Fact>]
 let ``the closest position wins over the first one listed`` () =
     let lines = [| position 0 "a" 100m; position 1 "b" 102m; position 1 "c" 101m |]
-    let tolerance = { Quantity = 5m; MarketValue = 50m; Price = 0m }
+    let tolerance = { Quantity = 5m; MarketValue = 50m; Price = 0m; MarketValueBasisPoints = Nullable() }
     let pair = SnapshotMatching.PositionPairs(lines, [| tolerance |]) |> Seq.exactlyOne
     lines[pair.Right].Id |> should equal "c"
     pair.Score |> should equal 0.16m
@@ -65,7 +65,7 @@ let ``the closest position wins over the first one listed`` () =
 [<Fact>]
 let ``positions in different currencies or from one source never pair`` () =
     let lines = [| position 0 "a" 100m; position 0 "b" 100m; { position 1 "c" 100m with Currency = "EUR" } |]
-    let tolerance = { Quantity = 5m; MarketValue = 50m; Price = 0m }
+    let tolerance = { Quantity = 5m; MarketValue = 50m; Price = 0m; MarketValueBasisPoints = Nullable() }
     SnapshotMatching.PositionPairs(lines, [| tolerance |]) |> Seq.length |> should equal 0
 
 [<Fact>]
@@ -76,7 +76,7 @@ let ``a position split must also agree on market value`` () =
            position 1 "b" 40m
            position 1 "c" 60m |]
 
-    let split = SnapshotMatching.PositionSplits(lines, [| { Quantity = 0m; MarketValue = 0m; Price = 0m } |], 4, 24) |> Seq.exactlyOne
+    let split = SnapshotMatching.PositionSplits(lines, [| { Quantity = 0m; MarketValue = 0m; Price = 0m; MarketValueBasisPoints = Nullable() } |], 4, 24) |> Seq.exactlyOne
     split.Anchor |> should equal 0
     split.Legs |> should equal [| 3; 2 |]
 
@@ -141,3 +141,19 @@ let ``comments only pair rows in small populations`` () =
     let lines = [| { cash 0 "a" 10m with Comment = "wire 7" }; { cash 1 "b" 99m with Comment = "Incoming WIRE 7" } |]
     (SnapshotMatching.ReferencePairs(lines, 2) |> Seq.exactlyOne).MatchedOn |> should equal SharedReference.Comment
     SnapshotMatching.ReferencePairs(lines, 1) |> Seq.length |> should equal 0
+
+[<Fact>]
+let ``snapshot pairs and splits use the basis point value allowance`` () =
+    let tolerance basisPoints =
+        [| { Quantity = 0m; MarketValue = 0m; Price = 0m; MarketValueBasisPoints = basisPoints } |]
+
+    let row source id quantity value =
+        { position source id quantity with MarketValue = value; Price = value / quantity }
+
+    let pair = [| row 0 "a" 100m 1000m; row 1 "b" 100m 1001m |]
+    SnapshotMatching.PositionPairs(pair, tolerance (Nullable 10m)) |> Seq.length |> should equal 1
+    SnapshotMatching.PositionPairs(pair, tolerance (Nullable 9m)) |> Seq.length |> should equal 0
+
+    let split = [| row 0 "whole" 100m 1000m; row 1 "x" 60m 600m; row 1 "y" 40m 401m |]
+    SnapshotMatching.PositionSplits(split, tolerance (Nullable 10m), 4, 24) |> Seq.length |> should equal 1
+    SnapshotMatching.PositionSplits(split, tolerance (Nullable()), 4, 24) |> Seq.length |> should equal 0

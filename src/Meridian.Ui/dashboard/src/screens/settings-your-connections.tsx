@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
 import { Badge } from "@/components/ui/badge";
@@ -11,6 +11,7 @@ import { getProviderConnectionCapabilities, getProviderConnectionEntitlements } 
 import { refreshFirstSyncProgress } from "@/lib/first-run/activation";
 import { formatTimestamp } from "@/lib/format";
 import { settingsProviderSetupRoute } from "@/lib/workspace";
+import { BankAccessRenewal } from "./bank-access-renewal";
 import { BANK_SETUP_ROUTE } from "./data-screen.bank-setup-link";
 import { buildYourConnections, readSource, sourceGaps, type ConnectionPermission, type ConnectionSources, type YourConnection } from "./settings-your-connections.view-model";
 
@@ -59,7 +60,9 @@ function Permission({ value }: { value: ConnectionPermission }) {
   </>;
 }
 
-const columns: DenseDataTableColumn<YourConnection>[] = [
+type Columns = DenseDataTableColumn<YourConnection>[];
+
+const columnsFor = (reload: () => void): Columns => [
   { id: "name", label: "Connection", rowHeader: true, render: row => <>
     {row.name}<span className="block font-normal text-muted-foreground">{row.kind}</span>
   </> },
@@ -75,7 +78,10 @@ const columns: DenseDataTableColumn<YourConnection>[] = [
     <span className={row.expiry && row.expiry.state !== "ok" ? "block font-medium" : "block"}>{row.expiry?.text ?? "Not reported"}</span>
     <span className="block text-muted-foreground">{row.ifItLapses}</span>
   </> },
-  { id: "edit", label: "", srLabel: "Edit", render: row => <Link className={linkClass} to={row.editHref} aria-label={`${row.editLabel}: ${row.name}`}>{row.editLabel}</Link> }
+  { id: "edit", label: "", srLabel: "Edit", render: row => <div className="grid gap-2">
+    {row.renewItemId ? <BankAccessRenewal itemId={row.renewItemId} name={row.name} onRenewed={reload} /> : null}
+    <Link className={linkClass} to={row.editHref} aria-label={`${row.editLabel}: ${row.name}`}>{row.editLabel}</Link>
+  </div> }
 ];
 
 /** Everything the operator connected, in one list, above the catalogue of providers they could connect. */
@@ -101,6 +107,8 @@ export function SettingsYourConnections({ load = loadConnectionSources, now = ()
     setBusy(false);
     if (rows.some(row => row.lastGoodSync)) void refreshFirstSyncProgress();
   }, [load]);
+
+  const columns = useMemo(() => columnsFor(() => void reload()), [reload]);
 
   useEffect(() => {
     void reload();

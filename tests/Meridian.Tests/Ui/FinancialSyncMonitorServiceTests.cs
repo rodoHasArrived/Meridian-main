@@ -74,6 +74,10 @@ public sealed class FinancialSyncMonitorServiceTests
         failed.CanRetry.Should().BeTrue();
         failed.CanReview.Should().BeFalse();
         failed.CanRevalidate.Should().BeFalse();
+        var signIn = Detail(FinancialSyncStatus.Blocked);
+        FinancialSyncMonitorService.Describe(signIn with { Run = signIn.Run with { FailureCode = "consent-required" } }, true, false)
+            .Guidance.Should().Contain("Sign in to bank again").And.NotContain("provider setup");
+
         var published = FinancialSyncMonitorService.Describe(Detail(FinancialSyncStatus.Completed, FinancialVerification.Variance), true, false);
         published.CanRetry.Should().BeFalse();
         published.Guidance.Should().Contain("difference");

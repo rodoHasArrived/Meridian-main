@@ -1217,7 +1217,7 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
     public void tickByTickAllLast(int reqId, int tickType, long time, double price, decimal size, TickAttribLast tickAttribLast, string exchange, string specialConditions)
     {
         RecordMessageReceived();
-        _router.OnTickByTickAllLast(reqId, tickType, time, price, (double)size, exchange, specialConditions);
+        _router.OnTickByTickAllLast(reqId, tickType, time, price, size, exchange, specialConditions);
         TickByTickReceived?.Invoke(this, (reqId, new ProviderTickByTickObservation(
             DateTimeOffset.FromUnixTimeSeconds(time), tickType == 1 ? "last" : "all-last",
             (decimal)price, size, Exchange: exchange, SpecialConditions: specialConditions)));

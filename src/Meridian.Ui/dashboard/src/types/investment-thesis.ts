@@ -1,3 +1,5 @@
+import type { StrategyRunResearchComparison } from "./strategy-lifecycle";
+
 // Mirrors src/Meridian.Contracts/Workstation/InvestmentThesisDtos.cs.
 
 export type InvestmentThesisMeasure =
@@ -120,6 +122,39 @@ export interface InvestmentThesis {
   evidenceFingerprint: string;
   notes: string[];
   method: string;
+  /** Strategy versions retired under this thesis, latest first. */
+  retirements?: StrategyRetirement[];
+}
+
+/** The closing record of one strategy version. */
+export interface StrategyRetirement {
+  retirementId: string;
+  candidateId: string;
+  strategyId: string;
+  strategyName: string;
+  strategyArtifactId: string;
+  label: string | null;
+  thesisRevision: number;
+  conclusion: InvestmentThesisConclusion;
+  lessons: string;
+  research: InvestmentThesisStageEvidence | null;
+  deployed: InvestmentThesisStageEvidence | null;
+  comparison: StrategyRunResearchComparison | null;
+  runs: StrategyRetirementRun[];
+  /** What became of positions the runs' own records do not show closed. */
+  holdingsNote: string | null;
+  retiredBy: string;
+  retiredAt: string;
+}
+
+export interface StrategyRetirementRun {
+  runId: string;
+  runMode: string;
+  endedAt: string;
+  /** Null when the run's record cannot show whether it is flat. */
+  flat: boolean | null;
+  holdings: string;
+  liveAuthorization: string | null;
 }
 
 export interface InvestmentThesisSummary {
