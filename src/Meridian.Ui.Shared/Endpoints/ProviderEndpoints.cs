@@ -26,6 +26,8 @@ public static class ProviderEndpoints
     /// Route previews embedded in provider diagnostics use only the authenticated tenant's retained
     /// connections. Without tenant scope no connection is disclosed: the preview is returned empty and
     /// not routable, matching the dedicated route-preview endpoint's refusal of unscoped callers.
+    /// External account numbers are included only for callers with <see cref="UserPermission.ManageCredentials"/>,
+    /// which the binding and route-preview endpoints require.
     /// </summary>
     internal static async Task<RoutePreviewResponse> PreviewRouteForRequestAsync(
         ProviderRouteExplainabilityService explainabilityService,
@@ -35,7 +37,11 @@ public static class ProviderEndpoints
     {
         var tenant = HttpContextWorkstationTenantContextAccessor.Resolve(context);
         if (tenant.HasTenantScope)
-            return await explainabilityService.PreviewForTenantAsync(request, tenant.TenantId!, ct).ConfigureAwait(false);
+        {
+            var preview = await explainabilityService.PreviewForTenantAsync(request, tenant.TenantId!, ct).ConfigureAwait(false);
+            return EndpointAuthorization.HasPermission(context, UserPermission.ManageCredentials) ? preview : WithoutAccounts(preview);
+        }
+
         const string reason = "Route preview requires an authenticated tenant scope.";
         return new RoutePreviewResponse(
             Capability: request.Capability,
@@ -51,6 +57,14 @@ public static class ProviderEndpoints
             Candidates: [],
             RankedAlternatives: []);
     }
+
+    private static RoutePreviewResponse WithoutAccounts(RoutePreviewResponse preview)
+        => preview with
+        {
+            SelectedExternalAccountId = null,
+            Candidates = preview.Candidates.Select(static candidate => candidate with { ExternalAccountId = null }).ToArray(),
+            RankedAlternatives = preview.RankedAlternatives?.Select(static candidate => candidate with { ExternalAccountId = null }).ToArray()
+        };
 
     private static DataSourceConfig RedactSecrets(DataSourceConfig source)
     {
