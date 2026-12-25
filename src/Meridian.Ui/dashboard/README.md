@@ -1805,6 +1805,8 @@ Changing scope discards previous rows and ignores late responses. Focused covera
 `RecurringJournalQueue.test.tsx` and `recurring-journals.api.test.ts`.
 
 The stable test runner retains eight files per batch, two Vitest workers and process recycling.
+`DASHBOARD_VITEST_PARALLEL_BATCHES=2` runs two batches at once (default 1), which needs about four
+free CPU threads.
 Fresh JSON test evidence is written under `artifacts/test-results/browser/` at repository root.
 Missing results, zero passing discovery or missing selected files fail the run. Counts, skips,
 durations and stable test identity digests support the manual CI concurrency benchmark.

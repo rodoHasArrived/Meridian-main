@@ -24,7 +24,8 @@ internal sealed record SecurityRevisionUsageAccess(
 
 /// <summary>
 /// Lists retained records that recorded one Security Master revision as their input. Every read is
-/// bounded and limited to the caller's tenant, company and permissions; nothing is recalculated.
+/// bounded and nothing is recalculated. Reads are limited to the caller's tenant, company and permissions,
+/// except cash-flow receipts: their store records no owner, so receipts from any company on this host are listed.
 /// </summary>
 internal sealed class SecurityRevisionUsageReader(
     IAssetAccountingEventProjectionStore? events,
@@ -165,6 +166,9 @@ internal sealed class SecurityRevisionUsageReader(
             truncated |= search.Matches.Count > MaxItemsPerSource;
             items.AddRange(search.Matches.Take(MaxItemsPerSource).Select(receipt => new SecurityRevisionUsageItemDto(Kinds.CashFlowReceipt,
                 receipt.ContentSha256, $"Cash-flow calculation ({receipt.ModelVersion})", receipt.AsOf, null, null)));
+            // Always stated once searched: nothing in a receipt says whose it is.
+            gaps.Add(new(Kinds.CashFlowReceipt,
+                "Cash-flow receipts do not record which company made them, so those listed can be from any company on this host."));
             if (!search.Complete)
                 gaps.Add(new(Kinds.CashFlowReceipt, $"Only the newest {MaxScannedPerSource} readable cash-flow receipts were searched."));
         }

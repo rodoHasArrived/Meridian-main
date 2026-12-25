@@ -279,6 +279,8 @@ public sealed class SecurityMasterImportPlanner
 
     private async Task<SecurityMasterImportPlanRow> ClassifyAsync(int index, CreateSecurityRequest request, DateTimeOffset asOf, CancellationToken ct)
     {
+        // Compared as a create would store it, so a repeated "GBp" row does not differ from its GBX record.
+        request = SecurityMasterService.WithStatedCurrency(request);
         var primary = PrimaryOf(request);
         if (primary is null || string.IsNullOrWhiteSpace(primary.Value))
         {

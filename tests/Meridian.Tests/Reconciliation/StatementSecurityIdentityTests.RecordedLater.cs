@@ -64,6 +64,91 @@ public sealed partial class StatementSecurityIdentityTests
             .Should().Match<StatementSecurityResolution>(item => item.Status == "NotRecordedOnDate" && item.SecurityId == null);
     }
 
+    [Theory]
+    [InlineData("2026-04-20", "2026-05-10")]
+    [InlineData("2026-05-10", "2026-04-20")]
+    public async Task ReusedTicker_OutsideItsRecordedDates_DoesNotNameTheHolderOfAnotherDate(string refusedOn, string heldOn)
+    {
+        // XYZ changes hands on 1 May. Only one of its holders is recorded: the later one, which carried another
+        // ticker before, or the earlier one, which gave it up that day.
+        var (refused, held) = (DateOnly.Parse(refusedOn), DateOnly.Parse(heldOn));
+        var master = new StubMaster();
+        var laterHolder = refused < held;
+        master.Claims.Add((SecurityIdentifierKind.Ticker, "XYZ", MetaPlatforms, laterHolder ? TickerReused : null, laterHolder ? null : TickerReused));
+        if (laterHolder)
+            master.FollowAnotherValue.Add((SecurityIdentifierKind.Ticker, "XYZ"));
+        CanonicalStatementRow[] rows = [Row(1, refused), Row(2, held)];
+        var book = new InternalReconciliationPopulations([Holding("i-1", refused), Holding("i-2", held)], [], []);
+
+        var resolved = await StatementSecurityIdentity.ResolveAsync(master, rows, book, null, CancellationToken.None);
+        var (compared, populations) = StatementSecurityIdentity.Apply(rows, book, resolved);
+
+        resolved!.Single(item => item.AsOf == refused).Status.Should().Be("NotRecordedOnDate");
+        resolved!.Single(item => item.AsOf == held).SecurityId.Should().Be(MetaPlatforms);
+        // Each statement row still pairs with the book row that states the same text on the same date.
+        compared.Select(row => row.Symbol).Should().Equal("XYZ", MetaPlatforms.ToString("D"));
+        populations.Positions.Select(position => position.SecurityId).Should().Equal("XYZ", MetaPlatforms.ToString("D"));
+
+        static CanonicalStatementRow Row(int number, DateOnly date)
+            => new("run", number, "EXT-1", "XYZ", 1_250m, 42.50m, 53_125m, "position", date, "hash");
+    }
+
+    [Fact]
+    public async Task HoldingStatedBeforeATickerChangedHands_IsNotPairedWithTheNewHolder()
+    {
+        var master = new StubMaster();
+        master.Claims.Add((SecurityIdentifierKind.Ticker, "XYZ", MetaPlatforms, new DateOnly(2026, 5, 15), null));
+        master.FollowAnotherValue.Add((SecurityIdentifierKind.Ticker, "XYZ"));
+
+        var result = await RunAsync("EXT-1,XYZ,1250,42.50,53125,position,2026-05-04,,USD,,",
+            new InternalReconciliationPopulations([Holding("i-1", MonthEnd)], [], []), master);
+
+        result.Breaks.Should().HaveCount(2).And.OnlyContain(item => item.BreakCode == "POSITION_UNMATCHED");
+        result.Cases.Should().ContainSingle(item => item.Rationale.Contains("'XYZ' is recorded in the Security Master, but for no security on 2026-05-04"));
+    }
+
+    [Theory]
+    [InlineData("037833100", true)]
+    [InlineData("US0378331005", false)]
+    [InlineData("AAPL", false)]
+    public async Task MatchThatReliedOnAnAssumedIdentity_SaysSo(string stated, bool assumed)
+    {
+        // The ticker and the ISIN are recorded for the statement date; the CUSIP only from its load.
+        var master = Master();
+        master.Claims.RemoveAll(claim => claim.Kind == SecurityIdentifierKind.Cusip);
+        master.Claims.Add((SecurityIdentifierKind.Cusip, "037833100", Apple, Loaded, null));
+
+        var result = await RunAsync(Position(stated), Book("AAPL"), master);
+
+        result.Breaks.Should().BeEmpty();
+        var explanation = (await ArtifactAsync(result)).MatchGroupAllocations!.Values.Should().ContainSingle().Which.Explanation;
+        explanation.Should().Contain("Exact position match");
+        explanation.StartsWith("Identity assumed: the Security Master records '037833100' for other dates only", StringComparison.Ordinal).Should().Be(assumed);
+    }
+
+    [Fact]
+    public async Task SameTickerOnBothSides_ReliesOnNoAssumption()
+    {
+        var result = await RunAsync(Position("AAPL"), Book("AAPL"), LoadedLater());
+
+        (await ArtifactAsync(result)).MatchGroupAllocations!.Values.Should().ContainSingle()
+            .Which.Explanation.Should().NotContain("Identity assumed");
+    }
+
+    [Fact]
+    public async Task SameTickerOnTwoDates_OneOfThemAssumed_SaysSo()
+    {
+        // The ticker is recorded from the book's date only, so the statement's row was read as Apple by assumption.
+        var master = LoadedLater();
+        var book = Book("AAPL");
+
+        var result = await RunAsync(Position("AAPL"), book with { Positions = [.. book.Positions.Select(position => position with { AsOfDate = Loaded })] }, master);
+
+        result.Breaks.Should().NotBeEmpty("the dates differ");
+        (await ArtifactAsync(result)).CaseMatchEvidence!.Values.Should().Contain(evidence =>
+            evidence.Explanation.StartsWith("Identity assumed: the Security Master records 'AAPL' for other dates only", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task ContestedCusip_LoadedLater_IsNotGuessed()
     {
@@ -191,6 +276,11 @@ public sealed partial class StatementSecurityIdentityTests
         resolved![0].Status.Should().Be("NotFound");
         resolved[^1].Status.Should().Be("NotChecked");
     }
+
+    private static readonly DateOnly TickerReused = new(2026, 5, 1);
+
+    private static InternalPortfolioPosition Holding(string id, DateOnly date)
+        => new(id, "EXT-1", "XYZ", date, 1_250m, 53_125m, $"internal:{id}");
 
     private static StubMaster LoadedLater() => new()
     {

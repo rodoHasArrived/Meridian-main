@@ -824,11 +824,12 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
   5,000 reads, and retains the answers on the
   match artifact and adds `+security-identity-v1` to the run's comparison policy. Finding the matcher revision of a
   retained run applies the same addition, so such a run is verified under its own rules. Without a Security Master
-  the run and its fingerprint are unchanged. An identifier that is ambiguous, or could not be read, on a
-  record's date is compared as text and never takes the security it named on another date. One that is
+  the run and its fingerprint are unchanged. An identifier that is ambiguous, could not be read, or is
+  recorded for other dates with no certain holder on the record's date (`NotRecordedOnDate`, such as a reused
+  ticker) is compared as text and never takes the security it named on another date. One that is
   simply unknown on that date still matches the same text, even when the other side was resolved. One recorded
   only from a later load names the single security ever recorded with it, retained as
-  `AssumedFromCurrentRecord`.
+  `AssumedFromCurrentRecord`. The explanation of a pairing that relied on it starts with "Identity assumed".
 - `Reconciliation/StatementRunMatchingService.cs` - normalizes imported statement rows and projects the sided `StatementMatchingEngine` results into break records and per-row match outcomes for the live workflow; `ToleranceBreached` is computed from the actual variance.
 - `Reconciliation/StatementStatedIdentifiers.cs` puts the identifier each record stated back into the match evidence
   after matching, and keeps the shared label beside it (`comparedAs`). A run whose Security Master could not be read

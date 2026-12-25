@@ -92,7 +92,12 @@ public static class SecurityClosePriceEvidence
                 Block("IncomparableUnits", "Retained source observations have unsupported or different quote units; no undeclared conversion is permitted.");
             if (line.Observations.Any(p => !SecurityPriceQuotationEvidence.EconomicallyComparable(p.Quotation, selected.Quotation)))
                 Block("IncomparableQuotationBasis", "Retained observations differ in clean/dirty quotation or settlement basis; normalize and review before close approval.");
-            if (line.Observations.Any(p => (p.QuoteCurrency ?? line.SecurityCurrency) != (selected.QuoteCurrency ?? line.SecurityCurrency)))
+            // Pence against pounds is exact, so one old pence price from any source does not block a close in pounds.
+            (string? Currency, decimal Price) Comparable(decimal price, SecurityPriceUnit unit, string? quoteCurrency)
+                => line.SecurityCurrency is { } own && SecurityPriceCurrency.Express(price, unit, quoteCurrency, own) is { Price: { } expressed }
+                    ? (own, expressed) : (quoteCurrency ?? line.SecurityCurrency, price);
+            if (line.Observations.Any(p => Comparable(p.Price, p.Unit, p.QuoteCurrency).Currency
+                != Comparable(selected.GoldenCopyPrice, selected.Unit, selected.QuoteCurrency).Currency))
                 Block("IncomparableQuoteCurrency", line.SecurityCurrency is null
                     ? "Retained observations state different quote currencies, or only some state one; no conversion is applied."
                     : $"Retained observations are in different quote currencies; no conversion is applied. A source that states none is read as {line.SecurityCurrency}.");
@@ -105,15 +110,16 @@ public static class SecurityClosePriceEvidence
                 Block("UnsupportedOverride", "An override requires rationale, supporting evidence and the selected source's quote unit.");
             if (line.ClosePrice is > 0)
             {
-                var comparable = line.Observations.Where(p => p.Unit == line.Unit).Select(p => p.Price)
-                    .Append(line.ClosePrice.Value).ToArray();
+                var close = Comparable(line.ClosePrice.Value, line.Unit, selected.QuoteCurrency).Price;
+                var comparable = line.Observations.Where(p => p.Unit == line.Unit).Select(p => Comparable(p.Price, p.Unit, p.QuoteCurrency).Price)
+                    .Append(close).ToArray();
                 try
                 {
-                    var dispersion = (comparable.Max() - comparable.Min()) / line.ClosePrice.Value * 100m;
+                    var dispersion = (comparable.Max() - comparable.Min()) / close * 100m;
                     if (dispersion > maxDispersionPercent)
                         Block("SourceDispersion", FormattableString.Invariant($"Source dispersion {dispersion:0.####}% exceeds the retained {maxDispersionPercent:0.####}% limit."));
                 }
-                catch (OverflowException)
+                catch (ArithmeticException)
                 {
                     Block("SourceDispersion", "Source dispersion exceeds the supported decimal range; exact source observations remain retained and require correction.");
                 }

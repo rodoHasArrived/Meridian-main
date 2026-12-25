@@ -43,12 +43,12 @@ quote units. Golden-copy selection uses both economic and knowledge cutoffs with
 hierarchy version. An untyped legacy quote or an assumed class-level par value is insufficient
 valuation evidence.
 
-A price can also state its `quoteCurrency` (Security Master migration 082). `GBX` is pence and is kept
+A price can also state its `quoteCurrency` (Security Master migration 084). `GBX` is pence and is kept
 as pence, never as `GBP`. When a price is valued, a stated currency that differs from the security's is
 refused with `PriceCurrencyMismatch`. The one exact conversion is pence on a GBP security, at 100 GBX to
 1 GBP, so 250 GBX values at 2.50 and the result says `MinorUnitConverted`. A currency-per-unit price
 that states no currency is read in the security's currency, as before, and says `QuoteCurrencyUnstated`.
-Prices in different currencies are not compared.
+Prices in different currencies are not compared, except pence and pounds of a GBP security, which are exact.
 
 A close-price line keeps the security's currency, and its selected price must be in it: another currency is
 blocked with `PriceCurrencyMismatch`. Pence on a GBP security is blocked with `MinorUnitPrice`, because a close
@@ -56,8 +56,8 @@ price is not converted; on a security held in `GBX` pence is its own currency an
 states no currency is compared as the security's currency and is shown as unstated. Snapshots retained before
 the currency was captured keep the rules they were assessed with.
 
-A quoted value of an option or warrant is contracts times the contract multiplier times the quote. A
-missing multiplier is refused (`ContractMultiplierUnavailable`). A future is refused
+A quoted value of an option or warrant is contracts times the contract multiplier times the quote, and of a
+commodity lots times `contractSize` times the quote. A missing multiplier or size is refused (`ContractMultiplierUnavailable`). A future is refused
 (`MarginedContractNotValued`): its gains and losses are paid daily as variation margin, so its notional
 is not its market value. The daily mark multiplies quantity by price, so it marks only lots counted in shares
 or units and quoted per unit. It refuses, with a reason, percent-of-par and contract classes, balances (repo,
@@ -69,8 +69,8 @@ recorded, is refused rather than valued as if one lot were one unit.
 Data providers mark minor units with a lower-case last letter. `ProviderCurrencyCodes` reads the case
 before folding it: `GBp` becomes `GBX`, and a minor unit without an accepted code (`ZAr`, `ILA`) is
 refused with a reason. This covers the currency a declarative connector declares for its bars, dividends or
-fixings, a historical source requirement, and the Security Master CSV import, where a `GBp` listing is
-recorded as `GBX`. Amounts are kept as the provider sent them. A dividend in pence does not match a
+fixings, a historical source requirement, and every Security Master create, import and common-terms
+amendment, where a `GBp` listing is recorded as `GBX`. Amounts are kept as the provider sent them. A dividend in pence does not match a
 GBP accounting scope, so it is reported instead of accrued.
 
 Files and statements state one currency for several amounts in a row (price, cost, value, cash). When
@@ -80,7 +80,7 @@ balances, trial-balance and journal files, bank feeds, every statement connector
 snapshots and margin snapshots recorded on an account. In a provider integration mapping only
 `security.currency` of security reference data keeps pence, as `GBX`. Broker portfolio
 adapters keep the unit as a label (`GBX`, or the stated `ZAr`), and a portfolio stated in a minor unit
-is not captured. Creating or amending a security with `GBp` or `ZAr` is refused with
+is not captured. A command that reaches the security domain still stating `GBp` or `ZAr` is refused with
 `currency_minor_unit`. Stored events are not checked, so they replay to the currency they always had.
 
 A dividend belongs to the holder when the ex-date begins to trade on the listing market. Automated accrual
@@ -104,7 +104,8 @@ is recorded or acknowledged. Dividends of 25% or more and due bills follow other
 workflow.
 
 A rate scenario moves only coupons that are not yet known. A floating-leg period that has already reset
-keeps its fixing in every scenario. A scenario receipt retained before this rule replays the number it
+keeps its fixing in every scenario. A swap leg does not record when its current rate was set, so that rate is
+taken as the running period's fixing; add a reset schedule when it is not. A scenario receipt retained before this rule replays the number it
 recorded.
 
 A deliverable FX forward's contractual cash-flow preview shows its two undiscounted payments on the
@@ -398,7 +399,7 @@ rule. A staged draft is never counted or shown as a created security.
 `PUT /api/security-master/{id}/cashflow-source` stores the signed-in person as `recordedBy` beside
 `clientConfirmedBy`, the confirmer the request names. The two can differ, and neither is inferred from the
 other. Every accepted assignment is also a row in the append-only `security_cashflow_source_history` table
-(migration 081); assignments older than it have no recorder. A provider or calculated source does not
+(migration 083); assignments older than it have no recorder. A provider or calculated source does not
 replace a client-provided one: the request answers `409` and changes nothing unless it sets `force`.
 
 ## Ledger accounts are read by SecurityId
@@ -488,8 +489,9 @@ the version.
 
 The route needs `ViewSecurityMaster` or `ModifySecurityMaster`, a tenant and a company. Ledger, strategy and
 report records also need their own view permission; without it that part appears under `untraced`. Accounting
-records are limited to ledger books owned by the caller's tenant and company. Each source lists at most 200
-items (`truncated`), and sources without an index read their newest 500 records.
+records are limited to ledger books owned by the caller's tenant and company. Cash-flow receipts record no
+owner, so they are not limited: those listed can be from any company on the host, and `untraced` says so.
+Each source lists at most 200 items (`truncated`), and sources without an index read their newest 500 records.
 
 ## Governed rate-unit repairs
 

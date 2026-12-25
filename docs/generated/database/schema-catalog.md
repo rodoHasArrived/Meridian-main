@@ -18,7 +18,7 @@ This catalog is extracted from a disposable PostgreSQL database after every regi
 | [`public`](modules/public.md) | - | 0 | 0 | 0 | 0 | `d50d95b1e1f1` |
 | [`reconciliation_casework`](modules/reconciliation_casework.md) | `reconciliation-casework` | 9 | 1 | 1 | 0 | `1908ec9309aa` |
 | [`reporting`](modules/reporting.md) | `reporting` | 20 | 18 | 21 | 0 | `33a0abf15576` |
-| [`security_master`](modules/security_master.md) | `security-master`, `direct-lending` | 152 | 21 | 50 | 0 | `0c8252c8f390` |
+| [`security_master`](modules/security_master.md) | `security-master`, `direct-lending` | 152 | 21 | 50 | 0 | `46f1849f7a26` |
 
 ## Default topology
 

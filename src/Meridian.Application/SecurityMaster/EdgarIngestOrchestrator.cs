@@ -75,7 +75,7 @@ public sealed partial class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
         CancellationToken ct)
     {
         var normalizedRequest = NormalizeRequest(request);
-        var governedCreation = RequiresGovernedCreation;
+        var creation = BeginCreationRun();
         var errors = new List<string>();
         var securitiesCreated = 0;
         var securitiesAmended = 0;
@@ -151,7 +151,7 @@ public sealed partial class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
                         filersByCik,
                         factSnapshots,
                         normalizedRequest,
-                        governedCreation,
+                        creation,
                         stageDraft,
                         ct)
                     .ConfigureAwait(false);
@@ -399,7 +399,7 @@ public sealed partial class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
         IReadOnlyDictionary<string, EdgarFilerRecord> filersByCik,
         IReadOnlyDictionary<string, IssuerFactSnapshot> factSnapshots,
         EdgarIngestRequest run,
-        bool governedCreation,
+        SecurityMasterCreationRun creation,
         Func<CreateSecurityRequest, CancellationToken, Task<Guid>>? stageDraft,
         CancellationToken ct)
     {
@@ -416,12 +416,12 @@ public sealed partial class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
 
         if (existing is null)
         {
-            if (dryRun && !governedCreation)
+            if (dryRun && !creation.RequiresApproval)
                 return (SecurityWriteResult.Created, null);
 
             var request = BuildCreateRequest(association, filer, snapshot, identifiers, now, run.InitiatedBy ?? string.Empty);
-            if (governedCreation)
-                return (await StageCreationAsync(request, stageDraft, dryRun, ct).ConfigureAwait(false), null);
+            if (creation.RequiresApproval)
+                return (await StageCreationAsync(creation, request, stageDraft, dryRun, ct).ConfigureAwait(false), null);
 
             await _securityMasterService.CreateAsync(request, ct).ConfigureAwait(false);
             return (SecurityWriteResult.Created, request.SecurityId);

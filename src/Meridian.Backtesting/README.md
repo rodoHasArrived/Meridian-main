@@ -755,7 +755,8 @@ and 365-day convention.
   successor data or unsupported actions stop replay with an action-specific diagnostic.
   Distributions require explicit USD. Return of capital uses `capitalReturnPerShare` before
   the legacy dividend field. Name changes alone have no portfolio effect.
-- Actions stored under a merged duplicate apply to the survivor, once. The run is refused when the two ids
+- Actions stored under a merged duplicate apply to the survivor, once, also after the survivor's action was
+  corrected or cancelled. The run is refused when the two ids
   state different terms for one action, or when a record-time cutoff would have to combine them.
 - An imported security records only its present ticker. A stored change to that same ticker is skipped and
   disclosed as `symbol-change-not-replayed`.

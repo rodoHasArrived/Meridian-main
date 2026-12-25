@@ -2206,7 +2206,7 @@ erDiagram
 | `security_alias_revisions` | table | 17 | `alias_id`, `revision` | 1 | 2 | Append-only Security Master alias revisions. Recorded-as-of reads select the latest available revision at or before the cutoff. Pre-migration current-row baselines retain their creation metadata but are available only from history_available_from; earlier alias history is unknown. |
 | `security_aliases` | table | 14 | `alias_id` | 1 | 4 | - |
 | `security_cashflow_source_assignments` | table | 7 | `security_id` | 1 | 2 | - |
-| `security_cashflow_source_history` | table | 9 | `history_id` | 0 | 2 | Append-only cash-flow source assignments: the claimed client confirmer beside the authenticated recorder. A null recorded_by predates migration 081. |
+| `security_cashflow_source_history` | table | 9 | `history_id` | 0 | 2 | Append-only cash-flow source assignments: the claimed client confirmer beside the authenticated recorder. A null recorded_by predates migration 083. |
 | `security_cashflow_source_history_history_id_seq` | sequence | 0 | - | 0 | 0 | - |
 | `security_close_price_approvals` | table | 4 | `snapshot_id` | 1 | 1 | Immutable independent review receipt bound to the exact close price snapshot SHA-256. |
 | `security_close_price_snapshots` | table | 9 | `snapshot_id` | 1 | 4 | Immutable exact account/book/date price-set versions retaining selected receipts, quote units, overrides, source rows and blockers. |

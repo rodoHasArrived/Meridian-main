@@ -159,10 +159,9 @@ public sealed class SecurityMasterCreationRun
         ArgumentNullException.ThrowIfNull(proposal);
         ArgumentException.ThrowIfNullOrWhiteSpace(proposal.Actor);
 
-        if (await FindOpenDraftAsync(request, ct).ConfigureAwait(false) is { } pending)
-            return pending;
-        if (!proposal.ProposeAgainAfterRejection && await FindRejectedAsync(request, ct).ConfigureAwait(false) is { } rejected)
-            return rejected;
+        request = SecurityMasterService.WithStatedCurrency(request);
+        if (await FindEarlierDraftAsync(request, proposal.ProposeAgainAfterRejection, ct).ConfigureAwait(false) is { } earlier)
+            return earlier;
 
         using var scope = _scopes?.CreateScope();
         if (scope?.ServiceProvider.GetService<ISecurityMasterWorkbenchCommandService>() is not { } workbench)
@@ -173,7 +172,7 @@ public sealed class SecurityMasterCreationRun
             var staged = await workbench.ProposeSecurityCreationAsync(
                 new ProposeSecurityCreationRequest(request, proposal.EvidenceReference, proposal.Justification, proposal.Actor), ct)
                 .ConfigureAwait(false);
-            Remember(new(staged.RevisionId, request with { SecurityId = staged.SecurityId }));
+            Remember(staged.RevisionId, request with { SecurityId = staged.SecurityId });
             return new(SecurityMasterCreationOutcome.DraftStaged,
                 $"Draft {staged.RevisionId:D} was staged for approval. The security does not exist until a second person approves it and it is published.")
             { RevisionId = staged.RevisionId, SecurityId = staged.SecurityId };
@@ -183,6 +182,15 @@ public sealed class SecurityMasterCreationRun
             return new(SecurityMasterCreationOutcome.Refused, refusal.Message);
         }
     }
+
+    /// <summary>
+    /// The open or rejected draft that already covers the request, or null when it may be staged. For a
+    /// caller that stages through its own delegate; it then calls <see cref="Remember"/>.
+    /// </summary>
+    internal async Task<SecurityMasterCreationResult?> FindEarlierDraftAsync(
+        CreateSecurityRequest request, bool proposeAgainAfterRejection, CancellationToken ct)
+        => await FindOpenDraftAsync(request, ct).ConfigureAwait(false)
+            ?? (proposeAgainAfterRejection ? null : await FindRejectedAsync(request, ct).ConfigureAwait(false));
 
     private async Task<SecurityMasterCreationResult?> FindOpenDraftAsync(CreateSecurityRequest request, CancellationToken ct)
     {
@@ -255,10 +263,11 @@ public sealed class SecurityMasterCreationRun
         return index;
     }
 
-    private void Remember(ProposedDraft draft)
+    /// <summary>Lets later rows of this run find a draft staged after the open drafts were read.</summary>
+    internal void Remember(Guid revisionId, CreateSecurityRequest security)
     {
         if (_open is not null)
-            Add(_open, draft);
+            Add(_open, new(revisionId, security));
     }
 
     private static void Add(Dictionary<(SecurityIdentifierKind Kind, string Value, string Scope), List<ProposedDraft>> index, ProposedDraft draft)

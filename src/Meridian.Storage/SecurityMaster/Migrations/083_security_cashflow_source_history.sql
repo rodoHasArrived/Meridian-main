@@ -1,4 +1,4 @@
--- Migration 081: who recorded a cash-flow source, and what it replaced.
+-- Migration 083: who recorded a cash-flow source, and what it replaced.
 --
 -- security_cashflow_source_assignments keeps one current row per security, and client_confirmed_by is
 -- the confirmer the request NAMES. recorded_by is the signed-in person or workload that stored it. The
@@ -22,7 +22,7 @@ create table if not exists __SCHEMA__.security_cashflow_source_history (
 );
 
 comment on table __SCHEMA__.security_cashflow_source_history is
-    'Append-only cash-flow source assignments: the claimed client confirmer beside the authenticated recorder. A null recorded_by predates migration 081.';
+    'Append-only cash-flow source assignments: the claimed client confirmer beside the authenticated recorder. A null recorded_by predates migration 083.';
 
 create index if not exists ix_security_cashflow_source_history_security
     on __SCHEMA__.security_cashflow_source_history (security_id, history_id);

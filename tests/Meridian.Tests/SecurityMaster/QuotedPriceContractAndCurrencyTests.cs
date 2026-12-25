@@ -59,6 +59,22 @@ public sealed class QuotedPriceContractAndCurrencyTests
         result.MarketValue.Should().BeNull();
     }
 
+    [Theory]
+    // A lot of 1,000 barrels at 72.50 is worth 72,500, not 72.50.
+    [InlineData(1000, 145_000)]
+    [InlineData(1, 145)]
+    public async Task ACommodity_ScalesByItsContractSize(int contractSize, int expected)
+        => (await ValueAsync("Commodity", new { commodityType = "Crude oil", contractSize }, 2m, 72.50m)).MarketValue.Should().Be(expected);
+
+    [Fact]
+    public async Task ACommodityWithoutAContractSize_IsRefused()
+    {
+        var result = await ValueAsync("Commodity", new { commodityType = "Crude oil" }, 2m, 72.50m);
+
+        result.Blockers.Should().ContainSingle().Which.Code.Should().Be("ContractMultiplierUnavailable");
+        result.MarketValue.Should().BeNull("one lot must not be read as one unit");
+    }
+
     [Fact]
     public async Task AContractQuotedInPercentOfPar_IsRefused()
     {

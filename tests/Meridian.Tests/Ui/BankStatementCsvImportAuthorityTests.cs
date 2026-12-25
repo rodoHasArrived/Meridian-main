@@ -6,6 +6,22 @@ namespace Meridian.Tests.Ui;
 
 public sealed class BankStatementCsvImportAuthorityTests
 {
+    [Theory]
+    [InlineData("0.1234567", "100", "amount")]
+    [InlineData("10", "0.1234567", "closing_balance")]
+    public void Parse_ReportsTheRowWhoseValueWouldBeRounded(string amount, string balance, string field)
+    {
+        var csv = $"""
+            transaction_date,amount,currency,transaction_type,description,closing_balance
+            2026-10-07,1.123456,USD,Deposit,Exact,90
+            2026-10-07,{amount},USD,Deposit,Too fine,{balance}
+            """;
+        var result = BankStatementCsvImportMapper.Parse(Encoding.UTF8.GetBytes(csv), Guid.NewGuid(), Guid.NewGuid());
+
+        var issue = result.Issues.Should().ContainSingle().Which;
+        (issue.Severity, issue.Field, issue.RowNumber).Should().Be(("Error", field, 3));
+    }
+
     [Fact]
     public void Parse_RetainsExplicitSequenceAndStatementRevision()
     {

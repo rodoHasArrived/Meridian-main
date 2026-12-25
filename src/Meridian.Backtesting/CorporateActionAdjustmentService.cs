@@ -40,9 +40,19 @@ public sealed class CorporateActionAdjustmentService : ICorporateActionAdjustmen
         CancellationToken ct = default)
         => PrepareResearchAsync(bars, ticker, effectiveThroughUtc, CorporateActionInformation.EndOfPeriodRestated, ct);
 
-    public async Task<CorporateActionAdjustmentPlan> PrepareResearchAsync(
+    public Task<CorporateActionAdjustmentPlan> PrepareResearchAsync(
         IReadOnlyList<HistoricalBar> bars,
         string ticker,
+        DateTimeOffset effectiveThroughUtc,
+        CorporateActionInformation information,
+        CancellationToken ct = default)
+        => PrepareForSecurityAsync(bars, ticker, null, effectiveThroughUtc, information, ct);
+
+    /// <inheritdoc />
+    public async Task<CorporateActionAdjustmentPlan> PrepareForSecurityAsync(
+        IReadOnlyList<HistoricalBar> bars,
+        string ticker,
+        Guid? securityId,
         DateTimeOffset effectiveThroughUtc,
         CorporateActionInformation information,
         CancellationToken ct = default)
@@ -55,7 +65,7 @@ public sealed class CorporateActionAdjustmentService : ICorporateActionAdjustmen
 
         var normalizedTicker = ticker.Trim().ToUpperInvariant();
         var effectiveThrough = effectiveThroughUtc.ToUniversalTime();
-        var states = await GetVisibleStatesAsync(normalizedTicker, effectiveThrough, information, ct)
+        var states = await GetVisibleStatesAsync(normalizedTicker, securityId, Sessions(bars), effectiveThrough, information, ct)
             .ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
         return PreparePlan(bars, normalizedTicker, effectiveThrough, information, states, ct);
@@ -102,20 +112,24 @@ public sealed class CorporateActionAdjustmentService : ICorporateActionAdjustmen
         var normalizedTicker = ticker.Trim().ToUpperInvariant();
         var effectiveThrough = DateTimeOffset.UtcNow;
         var information = CorporateActionInformation.EndOfPeriodRestated;
-        var states = await GetVisibleStatesAsync(normalizedTicker, effectiveThrough, information, ct)
+        // The first bar says from when the ticker's holder matters.
+        await using var source = bars.GetAsyncEnumerator(ct);
+        var buffered = new List<HistoricalBar>();
+        if (await source.MoveNextAsync().ConfigureAwait(false))
+            buffered.Add(source.Current);
+        var states = await GetVisibleStatesAsync(normalizedTicker, null, buffered is [var opening] ? (opening.SessionDate, null) : null, effectiveThrough, information, ct)
             .ConfigureAwait(false);
         if (!states.Any(state => IsEligible(state, DateOnly.FromDateTime(effectiveThrough.UtcDateTime))))
         {
-            await foreach (var bar in bars.WithCancellation(ct).ConfigureAwait(false))
+            foreach (var bar in buffered)
                 yield return bar;
+            while (await source.MoveNextAsync().ConfigureAwait(false))
+                yield return source.Current;
             yield break;
         }
 
-        var buffered = new List<HistoricalBar>();
-        await foreach (var bar in bars.WithCancellation(ct).ConfigureAwait(false))
-        {
-            buffered.Add(bar);
-        }
+        while (await source.MoveNextAsync().ConfigureAwait(false))
+            buffered.Add(source.Current);
 
         var plan = PreparePlan(buffered, normalizedTicker, effectiveThrough, information, states, ct);
         foreach (var bar in buffered)
@@ -127,6 +141,8 @@ public sealed class CorporateActionAdjustmentService : ICorporateActionAdjustmen
 
     private async Task<IReadOnlyList<CorporateActionEffectiveState>> GetVisibleStatesAsync(
         string ticker,
+        Guid? securityId,
+        (DateOnly First, DateOnly? Last)? sessions,
         DateTimeOffset effectiveThroughUtc,
         CorporateActionInformation information,
         CancellationToken ct)
@@ -134,7 +150,7 @@ public sealed class CorporateActionAdjustmentService : ICorporateActionAdjustmen
         if (string.IsNullOrWhiteSpace(ticker))
             return [];
 
-        var securityId = await _resolver.ResolveAsync(
+        securityId ??= await _resolver.ResolveAsync(
             new ResolveSecurityRequest(
                 IdentifierKind: SecurityIdentifierKind.Ticker,
                 IdentifierValue: ticker,
@@ -142,9 +158,8 @@ public sealed class CorporateActionAdjustmentService : ICorporateActionAdjustmen
                 AsOfUtc: effectiveThroughUtc),
             ct).ConfigureAwait(false);
 
-        // Loaded after the replay: the engine then assumes the only security ever recorded with the ticker.
         if (securityId is null && !information.RecordedThroughUtc.HasValue)
-            securityId = await SecurityReplayTerms.FindAssumedOwnerAsync(_resolver, ticker, new(effectiveThroughUtc), ct).ConfigureAwait(false);
+            securityId = await FindOwnerSinceAsync(ticker, sessions, effectiveThroughUtc, ct).ConfigureAwait(false);
 
         if (securityId is null)
         {
@@ -196,6 +211,34 @@ public sealed class CorporateActionAdjustmentService : ICorporateActionAdjustmen
             throw new InvalidOperationException($"Cyclic corporate-action history for {ticker}.");
 
         return states;
+    }
+
+    private static (DateOnly First, DateOnly? Last)? Sessions(IReadOnlyList<HistoricalBar> bars)
+        => bars.Count == 0 ? null : (bars.Min(static bar => bar.SessionDate), bars.Max(static bar => bar.SessionDate));
+
+    /// <summary>
+    /// Whose ticker it was when the last day names nobody: the only holder during the bars (a stream does not
+    /// know its last one, so it counts holders until the last day), or the security
+    /// the engine assumes when all of them were loaded later.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Several securities held it, so the bars cannot be adjusted for one of them.</exception>
+    private async Task<Guid?> FindOwnerSinceAsync(
+        string ticker, (DateOnly First, DateOnly? Last)? sessions, DateTimeOffset effectiveThroughUtc, CancellationToken ct)
+    {
+        if (sessions is { } span && AppliedOn.StartOf(span.First).Instant is var from && from <= effectiveThroughUtc
+            && await _resolver.FindClaimWindowsAsync(SecurityIdentifierKind.Ticker, ticker, ct).ConfigureAwait(false) is { } windows)
+        {
+            var through = span.Last is { } last && AppliedOn.StartOf(last.AddDays(1)).Instant.AddTicks(-1) is var end && end < effectiveThroughUtc
+                ? end : effectiveThroughUtc;
+            var owners = SecurityIdentityClaims.InWindow(windows, from, through);
+            if (owners.Count > 1)
+                throw new InvalidOperationException(FormattableString.Invariant(
+                    $"Ticker {ticker} belonged to {owners.Count} securities from {from:yyyy-MM-dd} to {through:yyyy-MM-dd} ({string.Join(", ", owners.Select(static owner => owner.SecurityId))}), so its prices cannot be adjusted. Split the period by security."));
+            if (owners is [var only])
+                return only.SecurityId;
+        }
+
+        return await SecurityReplayTerms.FindAssumedOwnerAsync(_resolver, ticker, new(effectiveThroughUtc), ct).ConfigureAwait(false);
     }
 
     private static bool IsEligible(CorporateActionEffectiveState state, DateOnly effectiveThrough)

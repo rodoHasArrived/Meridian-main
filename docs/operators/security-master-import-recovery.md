@@ -69,6 +69,7 @@ security again, use the single **Create** form.
 | `GovernedCreationRequired` | The Institutional governance profile requires a second person for a new security. | Stage a draft as described above. |
 | `SM_TERM_UNDECLARED` | The class does not store a field the row carries, for example `cpn` on a bond. The message names each field. | Use the name the class declares, in the same case, or remove the field. |
 | `SM_BOND_COUPON_REQUIRED` | A Fixed or InflationLinked bond has no `couponRate`. | State the rate. State `0` for a real 0% coupon, or set `couponType` to ZeroCoupon, Floating or Step. |
+| `SM_CURRENCY_MINOR_UNIT` | The row states a minor currency unit without an accepted code, for example `ZAc` or `ILA`. Only pence is accepted: `GBp` is stored as `GBX`. | State the major currency, and record the prices in it. |
 
 A CSV file cannot carry bond terms, so a bond row in one is an `InvalidRow`. Use a JSON import.
 

@@ -18,11 +18,13 @@ public sealed class SecurityMasterClosePriceServiceTests
     [InlineData("GBP", "GBP", null)]
     [InlineData(null, null, null)]
     [InlineData("GBX", "GBX", "MinorUnitPrice")]
-    [InlineData("GBP", "GBX", "IncomparableQuoteCurrency")]
+    // 100.2 pence is one pound: compared exactly, it is far from 100 pounds.
+    [InlineData("GBP", "GBX", "SourceDispersion")]
     // A source that states no currency is read in the security's, as valuation reads it.
     [InlineData("GBP", null, null)]
     [InlineData(null, "GBP", null)]
-    [InlineData(null, "GBX", "IncomparableQuoteCurrency")]
+    [InlineData(null, "GBX", "SourceDispersion")]
+    [InlineData("GBP", "EUR", "IncomparableQuoteCurrency")]
     // Not the security's currency: valuation refuses it too.
     [InlineData("EUR", "EUR", "PriceCurrencyMismatch")]
     // Both sources already state the currency of a security held in pence.
@@ -52,6 +54,22 @@ public sealed class SecurityMasterClosePriceServiceTests
             (await service.ApproveClosePriceSetAsync(Approve(draft))).Approval.Should().NotBeNull();
         else
             await service.Invoking(value => value.ApproveClosePriceSetAsync(Approve(draft))).Should().ThrowAsync<InvalidOperationException>();
+    }
+
+    [Theory]
+    [InlineData("GBP")]
+    [InlineData(null)]
+    public async Task AnOlderPencePriceOfAnotherSource_DoesNotBlockACloseInPounds(string? selected)
+    {
+        var (service, store) = BuildService(currency: "GBP");
+        store.GetRawPricesAsync(SecurityId, Close, Arg.Any<CancellationToken>(), Arg.Any<DateTimeOffset?>()).Returns(
+            new SecurityRawPriceDto[]
+            {
+                new("source", 2.50m, Close.AddHours(-1), SecurityPriceUnit.CurrencyPerUnit) { QuoteCurrency = selected },
+                new("comparison", 249m, Close.AddDays(-20), SecurityPriceUnit.CurrencyPerUnit) { QuoteCurrency = "GBX" }
+            });
+
+        (await service.CreateClosePriceSetAsync(Request())).Snapshot.Blockers.Should().BeEmpty("249 pence is GBP 2.49");
     }
 
     [Theory]

@@ -280,8 +280,8 @@
       "object_type": "table"
     },
     {
-      "comment": "Append-only cash-flow source assignments: the claimed client confirmer beside the authenticated recorder. A null recorded_by predates migration 081.",
-      "fingerprint": "86eef36fce7caf472510aa9ef7c1dc6c6ffa316f06de9b1e0e4e2a6ca364df46",
+      "comment": "Append-only cash-flow source assignments: the claimed client confirmer beside the authenticated recorder. A null recorded_by predates migration 083.",
+      "fingerprint": "1591b3070438b239e5e13c53cffb4ed37ed24390de4b4b8926c03251f893dbbc",
       "object": "security_master.security_cashflow_source_history",
       "object_type": "table"
     },
@@ -5639,7 +5639,7 @@
   "enums": [],
   "exists": true,
   "extensions": [],
-  "fingerprint": "0c8252c8f3905a3817fb53c28aa9e2c397f080187f4d06b8d4ad3b15397f554c",
+  "fingerprint": "46f1849f7a26e9f831404890841a26a8be050bb9aff043b65805b4b330be8e22",
   "foreign_tables": [],
   "functions": [
     {
@@ -43602,7 +43602,7 @@
           "type_schema": "pg_catalog"
         }
       ],
-      "comment": "Append-only cash-flow source assignments: the claimed client confirmer beside the authenticated recorder. A null recorded_by predates migration 081.",
+      "comment": "Append-only cash-flow source assignments: the claimed client confirmer beside the authenticated recorder. A null recorded_by predates migration 083.",
       "constraints": [
         {
           "columns": [
@@ -43627,7 +43627,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "b61fb5390ee4265386694a57ecfb82337d4742d0d9fb5cafe3f71762ce996474",
+      "fingerprint": "e51753307a49bfd9a6748e97568f3cd4227517605d467716f3344a3cb4e847c8",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -100303,7 +100303,7 @@
           "type_schema": "pg_catalog"
         }
       ],
-      "comment": "Append-only cash-flow source assignments: the claimed client confirmer beside the authenticated recorder. A null recorded_by predates migration 081.",
+      "comment": "Append-only cash-flow source assignments: the claimed client confirmer beside the authenticated recorder. A null recorded_by predates migration 083.",
       "constraints": [
         {
           "columns": [
@@ -100328,7 +100328,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "b61fb5390ee4265386694a57ecfb82337d4742d0d9fb5cafe3f71762ce996474",
+      "fingerprint": "e51753307a49bfd9a6748e97568f3cd4227517605d467716f3344a3cb4e847c8",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
