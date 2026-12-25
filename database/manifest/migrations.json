@@ -703,15 +703,6 @@
       "sha256": "2a04ec94d79ba6c34bc5621e0cff99ead6f441e680c781fede3d4b5e7f689a00"
     },
     {
-      "filename": "081_exact_term_projections.sql",
-      "immutable": true,
-      "migration_set_id": "security-master",
-      "ordinal": 81,
-      "path": "src/Meridian.Storage/SecurityMaster/Migrations/081_exact_term_projections.sql",
-      "schema": "security_master",
-      "sha256": "38a0d4f70464690550eb47681ced631e8cbe39707e289c7d28c1c16d7ca36e5a"
-    },
-    {
       "filename": "001_direct_lending.sql",
       "immutable": true,
       "migration_set_id": "direct-lending",
@@ -2180,7 +2171,7 @@
     }
   ],
   "findings": [],
-  "fingerprint": "a96b178f2a9db24a48f35e9ef6f4ba6172bc32fcfcb3e66d24a261305bd71ecf",
+  "fingerprint": "b8445c5473eaccf22003cf474c488faa6b3482ce81b2501327b0246d5f2c497c",
   "format": "meridian.migration-manifest.v1",
   "migration_sets": [
     {
@@ -2260,7 +2251,7 @@
       ],
       "directory": "src/Meridian.Storage/Ledger/Migrations",
       "display_name": "Ledger and Operations Continuity",
-      "drift_policy": "reapply",
+      "drift_policy": "throw",
       "glob": "*.sql",
       "id": "ledger",
       "immutable": true,
@@ -2488,9 +2479,9 @@
   ],
   "summary": {
     "errors": 0,
-    "files": 242,
+    "files": 241,
     "migration_sets": 13,
-    "waivers": 71,
+    "waivers": 70,
     "warnings": 0
   },
   "waivers": [
@@ -2976,13 +2967,6 @@
       "reason": "Requires human schema/storage review. The lexical TRUNCATE match declares a BEFORE TRUNCATE trigger that rejects truncation of the append-only Security Master economic event log (security_events); no data is truncated. PostgreSQL regression coverage attempts update, delete and truncate and verifies refusal.",
       "review_after": "2027-05-01",
       "rule_id": "migration-truncate"
-    },
-    {
-      "category": "destructive_changes",
-      "path": "src/Meridian.Storage/SecurityMaster/Migrations/081_exact_term_projections.sql",
-      "reason": "Requires human schema/storage review. Widens 49 bounded numeric columns of the rebuildable reference projections to unconstrained numeric, following 058 and 071. PostgreSQL rewrites no table for this change and no stored value can be rejected or changed by it. The same migration then restores digits only where the canonical terms at the same version, rounded the old way, equal the stored value; canonical terms are only read. PostgreSQL regression coverage: ExactTermProjectionMigrationTests. This exact path/rule exception is technical review, not a claim of independent human approval.",
-      "review_after": "2027-06-25",
-      "rule_id": "migration-alter-column-type"
     },
     {
       "category": "removed_migrations",

@@ -139,6 +139,79 @@ public sealed partial class LedgerEventAuditPostgresTests
     }
 
     [LedgerDatabaseFact]
+    public async Task ParallelPostingsToUnrelatedBooks_AllSucceedWithoutACallerRetry()
+    {
+        const int Books = 3;
+        const int PostingsPerBook = 6;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        var ct = timeout.Token;
+        await using var database = await LedgerPostgresTestDatabase.CreateAsync(ct);
+        var targets = new List<(LedgerBookRecord Book, LedgerAccountingPeriod Period)>();
+        for (var i = 0; i < Books; i++)
+            targets.Add(await CreatePeriodAsync(database, ct));
+
+        // Each process posts to its own book, one entry at a time. They share only the audit chain.
+        using var start = new Barrier(Books);
+        await Task.WhenAll(targets.Select(target => Task.Run(async () =>
+        {
+            var store = GovernedStore(database);
+            start.SignalAndWait(ct);
+            for (var i = 0; i < PostingsPerBook; i++)
+                await store.AppendAsync(Write(target.Book, target.Period, $"poster-{i}"), ct);
+        }, ct)));
+
+        foreach (var (_, period) in targets)
+            (await database.JournalStore.GetByPeriodAsync(period.PeriodId, ct)).Should().HaveCount(PostingsPerBook);
+        (await database.JournalStore.VerifyLedgerEventAuditAsync(ct)).ChainedEvents.Should().Be(Books * (PostingsPerBook + 1));
+    }
+
+    [LedgerDatabaseFact]
+    public async Task PostingQueue_IsLeftAfterEveryPosting_AndNeverBlocksOneForGood()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        var ct = timeout.Token;
+        await using var database = await LedgerPostgresTestDatabase.CreateAsync(ct);
+        var (book, period) = await CreatePeriodAsync(database, ct);
+        var schema = database.Options.SchemaName;
+        await using var holder = new NpgsqlConnection(database.Options.ConnectionString);
+        await using var waiter = new NpgsqlConnection(database.Options.ConnectionString);
+        await holder.OpenAsync(ct);
+        await waiter.OpenAsync(ct);
+
+        await GovernedStore(database).AppendAsync(Write(book, period, "first"), ct);
+
+        // Free again after a posting, although its connection went back to the pool.
+        (await TryLockAsync(waiter)).Should().BeTrue();
+        await UnlockAsync(waiter);
+
+        await using (await LedgerPostingQueue.EnterAsync(holder, schema, LedgerPostingQueue.LongestWait, ct))
+        {
+            (await TryLockAsync(waiter)).Should().BeFalse();
+            await using (await LedgerPostingQueue.EnterAsync(waiter, schema, TimeSpan.FromMilliseconds(100), ct))
+            {
+                // Gave up waiting, and the connection still works.
+                (await TryLockAsync(waiter)).Should().BeFalse();
+            }
+
+            await GovernedStore(database).AppendAsync(Write(book, period, "second"), ct);
+        }
+
+        (await TryLockAsync(waiter)).Should().BeTrue();
+        (await database.JournalStore.GetByPeriodAsync(period.PeriodId, ct)).Should().HaveCount(2);
+
+        async Task<bool> TryLockAsync(NpgsqlConnection connection) => await ScalarAsync(connection, "pg_try_advisory_lock");
+
+        async Task UnlockAsync(NpgsqlConnection connection) => await ScalarAsync(connection, "pg_advisory_unlock");
+
+        async Task<bool> ScalarAsync(NpgsqlConnection connection, string function)
+        {
+            await using var command = new NpgsqlCommand($"select {function}(hashtextextended(@key, 0))", connection);
+            command.Parameters.AddWithValue("key", $"{schema}:ledger-posting-queue");
+            return (bool)(await command.ExecuteScalarAsync(ct))!;
+        }
+    }
+
+    [LedgerDatabaseFact]
     public async Task TamperDeleteAndHeadRollback_FailClosedBeforeNextMutation()
     {
         string[] corruptions =
