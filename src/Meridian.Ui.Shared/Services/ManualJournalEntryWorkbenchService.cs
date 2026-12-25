@@ -1873,6 +1873,15 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
                 { IdempotencyKey = IntercompanyAccrualEvidenceGuard.CorrectionKey(posted.JournalEntryId, correctionId) }
             };
         }
+        if (Meridian.FinancialOperations.Intercompany.IntercompanySettlementDraftService.IsSettlementKey(posted.TreasuryContext?.IdempotencyKey))
+        {
+            // The clone would otherwise reuse the posted settlement's posting identity for different content.
+            correction = correction with
+            {
+                TreasuryContext = (correction.TreasuryContext ?? new TreasuryLedgerContextDto()) with
+                { IdempotencyKey = Meridian.FinancialOperations.Intercompany.IntercompanySettlementDraftService.CorrectionKey(posted.JournalEntryId, correctionId) }
+            };
+        }
         if (posted.RecurringJournalEvidenceJson is { } recurringJson)
         {
             var evidence = RecurringJournalEvidenceGuard.Deserialize(recurringJson)

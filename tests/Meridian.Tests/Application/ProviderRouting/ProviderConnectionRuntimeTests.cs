@@ -206,19 +206,92 @@ public sealed class ProviderConnectionRuntimeTests : IDisposable
         sync.Reason.Should().Contain("another connection").And.NotContain("secret-fund");
     }
 
-    // The order path does not read the connection's enabled flag, so a disabled connection whose
-    // account the gateway holds is still the one orders reach.
-    [Fact]
-    public async Task Orders_DisabledConnectionWhoseAccountTheGatewayHolds_IsReportedAsStillServed()
+    [Theory]
+    [InlineData(ProviderRuntimeAccountMatch.Same, "connected to this connection's account, but the connection is disabled")]
+    [InlineData(ProviderRuntimeAccountMatch.Unknown, "has not confirmed which account it reaches")]
+    public async Task Orders_DisabledConnection_IsReportedAsRefusingNewOrdersOnly(ProviderRuntimeAccountMatch account, string reason)
     {
         var store = await SaveAsync(selected: null, Alpaca("fund-1", "PA-1") with { Enabled = false });
 
-        var reports = await ReportAsync(store, Facts(ProviderRuntimeAccountMatch.Same));
+        var reports = await ReportAsync(store, Facts(account));
 
         PathOf(reports, "fund-1", "AccountSync").State.Should().Be("ConfiguredNotServed");
         var orders = PathOf(reports, "fund-1", "OrderRouting");
+        orders.State.Should().Be("ConfiguredNotServed");
+        orders.Reason.Should().Contain(reason).And.Contain("new orders are refused").And.Contain("still be cancelled");
+    }
+
+    [Fact]
+    public async Task Orders_GatewayOnAnotherListedAccountOfADisabledConnection_IsReportedAsRefusingNewOrders()
+    {
+        var store = await SaveAsync(selected: null, Alpaca("fund-1", "PA-1") with
+        {
+            Enabled = false,
+            Accounts = [new("PA-1"), new("PA-7", Enabled: false)]
+        });
+        var source = Facts(ProviderRuntimeAccountMatch.Different);
+        var facts = source.ReadBrokerage("alpaca", "PA-1")!;
+        source.ReadBrokerage("alpaca", "PA-7").Returns(facts with { OrderAccount = ProviderRuntimeAccountMatch.Same });
+
+        var orders = PathOf(await ReportAsync(store, source), "fund-1", "OrderRouting");
+
+        orders.State.Should().Be("ConfiguredNotServed");
+        orders.Reason.Should().Contain("the connection is disabled, so new orders are refused");
+    }
+
+    [Theory]
+    [InlineData(ProviderRuntimeAccountMatch.Same, true)]
+    [InlineData(ProviderRuntimeAccountMatch.Different, false)]
+    public async Task Orders_DisabledConnectionOfTheDefaultType_IsReportedWhenTheGatewayMayUseItsAccount(
+        ProviderRuntimeAccountMatch account, bool reported)
+    {
+        var store = await SaveAsync(selected: null, Alpaca("fund-1", "PA-1") with { Enabled = false, ConnectionType = ProviderConnectionType.DataVendor });
+
+        var orders = (await ReportAsync(store, Facts(account))).Single().Runtime!.Where(static path => path.Path == "OrderRouting").ToArray();
+
+        orders.Should().HaveCount(reported ? 1 : 0);
+        if (reported)
+            orders[0].Reason.Should().Contain("new orders are refused");
+    }
+
+    [Fact]
+    public async Task Orders_DisabledConnectionWithAnEnabledOneForTheSameAccount_IsReportedAsStillServed()
+    {
+        var store = await SaveAsync(selected: null, Alpaca("fund-1", "PA-1") with { Enabled = false }, Alpaca("fund-1b", "PA-1"));
+
+        var orders = PathOf(await ReportAsync(store, Facts(ProviderRuntimeAccountMatch.Same)), "fund-1", "OrderRouting");
+
         orders.State.Should().Be("Serving");
-        orders.Reason.Should().Contain("does not stop it");
+        orders.Reason.Should().Contain("another enabled connection still allows new orders");
+    }
+
+    [Theory]
+    [InlineData(ProviderRuntimeAccountMatch.Same)]
+    [InlineData(ProviderRuntimeAccountMatch.Unknown)]
+    public async Task Orders_EnabledReadOnlyConnectionBesideADisabledPaperOne_IsNotReportedAsServed(ProviderRuntimeAccountMatch account)
+    {
+        var store = await SaveAsync(selected: null, Alpaca("fund-1", "PA-1") with { Enabled = false },
+            Alpaca("reports", "PA-1") with { ConnectionMode = ProviderConnectionMode.ReadOnly });
+
+        var orders = PathOf(await ReportAsync(store, Facts(account)), "reports", "OrderRouting");
+
+        orders.State.Should().Be("ConfiguredNotServed");
+        orders.Reason.Should().Contain("another connection that decides its orders is disabled or retired").And.Contain("new orders are refused");
+    }
+
+    [Fact]
+    public async Task Orders_DisabledConnectionThatNamesNoAccount_SaysDisablingDoesNotStopOrders()
+    {
+        var store = await SaveAsync(selected: null, Alpaca("legacy", "PA-1") with
+        {
+            Enabled = false,
+            ExternalAccountId = null,
+            TenantId = Tenant,
+            CredentialEnvironment = null
+        });
+
+        PathOf(await ReportAsync(store, Facts(ProviderRuntimeAccountMatch.Unknown)), "legacy", "OrderRouting")
+            .Reason.Should().Contain("disabling it does not stop orders");
     }
 
     [Fact]

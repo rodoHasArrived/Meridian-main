@@ -63,6 +63,45 @@ public sealed class TradingHoursViewModelTests
         });
     }
 
+    [Theory]
+    [InlineData("2026-12-25T15:00:00Z", "Closed", "Closed planning")] // Christmas, not a regular Friday session
+    [InlineData("2026-12-24T18:30:00Z", "After-Hours", "Early-close late session")]
+    [InlineData("2026-12-24T22:30:00Z", "Closed", "Closed planning")]
+    [InlineData("2026-12-23T18:30:00Z", "Open", "Live risk window")]
+    [InlineData("2026-12-23T21:30:00Z", "After-Hours", "After-hours review")]
+    [InlineData("2026-12-08T03:00:00Z", "Overnight", "Overnight trading")]
+    public void ApplyLocalMarketStatus_WhenServiceIsUnavailable_UsesTheTradingCalendar(string at, string text, string tone)
+    {
+        WpfTestThread.Run(() =>
+        {
+            var viewModel = CreateSubject();
+
+            viewModel.ApplyLocalMarketStatus(DateTimeOffset.Parse(at, System.Globalization.CultureInfo.InvariantCulture));
+
+            viewModel.MarketStatusText.Should().Be(text);
+            viewModel.SessionBriefingToneLabel.Should().Be(tone);
+        });
+    }
+
+    [Fact]
+    public void ApplyBrokerSessionSupport_EarlyCloseLateSession_StatesTheBrokersDeclaration()
+    {
+        WpfTestThread.Run(() =>
+        {
+            var viewModel = CreateSubject();
+            viewModel.ApplyMarketStatusForTests("AfterHours", "After-hours session", isHalfDay: true);
+            viewModel.SessionBriefingDetail.Should().Contain("Confirm the broker accepts orders");
+
+            viewModel.ApplyBrokerSessionSupport("AfterHours",
+                new BrokerSessionTerms { BrokerName = "Alpaca", SupportsExtendedHours = true, SupportsOvernightTrading = true, SupportsEarlyCloseLateSession = false });
+            viewModel.SessionBriefingDetail.Should().Contain("Alpaca orders are blocked");
+
+            viewModel.ApplyBrokerSessionSupport("AfterHours",
+                new BrokerSessionTerms { BrokerName = "Interactive Brokers", SupportsExtendedHours = true, SupportsEarlyCloseLateSession = true });
+            viewModel.SessionBriefingDetail.Should().Contain("Interactive Brokers accepts");
+        });
+    }
+
     [Fact]
     public void ApplyMarketStatusForTests_WhenUnknownState_UsesClosedPlanningFallback()
     {

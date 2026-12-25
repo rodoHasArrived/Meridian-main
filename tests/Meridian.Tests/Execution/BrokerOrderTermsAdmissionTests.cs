@@ -173,6 +173,75 @@ public sealed class BrokerOrderTermsAdmissionTests
             .Which.Status.Should().Be("warning");
     }
 
+    [Theory]
+    [InlineData(OrderCheck.OvernightSession, false, false)]
+    [InlineData(OrderCheck.OvernightSession, true, true)]
+    [InlineData("SESSION_CHECKED", false, true)] // other extended hours do not need the overnight declaration
+    public async Task Submit_OvernightOrder_ReachesOnlyABrokerThatDeclaresOvernightTrading(
+        string session, bool declaresOvernight, bool sent)
+    {
+        var capabilities = BrokerageCapabilities.UsEquity(extendedHours: true) with { SupportsOvernightTrading = declaresOvernight };
+        await using var fixture = new Fixture(capabilities, Session(session));
+
+        var result = await fixture.SubmitAsync(Request("overnight") with { SessionIntent = OrderSessionIntent.ExtendedHours });
+
+        result.Success.Should().Be(sent, result.ErrorMessage);
+        fixture.Broker.Submissions.Should().HaveCount(sent ? 1 : 0);
+        if (!sent)
+        {
+            result.ErrorMessage.Should().Be(
+                "Terms Test Broker does not accept overnight orders through this connection. Extended hours resume at 4:00 AM ET.");
+            result.RequiresOrderReconciliation.Should().BeFalse("nothing was sent, so there is no outcome to recover");
+        }
+    }
+
+    [Theory]
+    [InlineData(OrderCheck.EarlyCloseLateSession, false, false)]
+    [InlineData(OrderCheck.EarlyCloseLateSession, true, true)]
+    [InlineData("SESSION_CHECKED", false, true)] // a full day's after-hours needs only extended hours
+    public async Task Submit_EarlyCloseLateSession_ReachesOnlyABrokerThatDeclaresIt(
+        string session, bool declaresLateSession, bool sent)
+    {
+        var capabilities = BrokerageCapabilities.UsEquity(extendedHours: true) with
+        {
+            SupportsOvernightTrading = true, // overnight support does not imply this session
+            SupportsEarlyCloseLateSession = declaresLateSession
+        };
+        await using var fixture = new Fixture(capabilities, Session(session));
+
+        var result = await fixture.SubmitAsync(Request("early-close") with { SessionIntent = OrderSessionIntent.ExtendedHours });
+
+        result.Success.Should().Be(sent, result.ErrorMessage);
+        fixture.Broker.Submissions.Should().HaveCount(sent ? 1 : 0);
+        if (!sent)
+        {
+            result.ErrorMessage.Should().Contain("not confirmed that Terms Test Broker trades from 1:00 PM to 5:00 PM ET");
+            result.RequiresOrderReconciliation.Should().BeFalse("nothing was sent, so there is no outcome to recover");
+        }
+    }
+
+    [Fact]
+    public async Task Submit_OvernightOpensBetweenAdmissionAndDispatch_IsStillRefused()
+    {
+        var policy = Substitute.For<IOrderSessionPolicy>();
+        policy.EvaluateAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>()).Returns(
+            new OrderCheck("SESSION_CHECKED", "passed", "open"),
+            new OrderCheck(OrderCheck.OvernightSession, "passed", "overnight"));
+        await using var fixture = new Fixture(BrokerageCapabilities.UsEquity(extendedHours: true), policy);
+
+        var result = await fixture.SubmitAsync(Request("overnight-race") with { SessionIntent = OrderSessionIntent.ExtendedHours });
+
+        result.Success.Should().BeFalse();
+        fixture.Broker.Submissions.Should().BeEmpty();
+    }
+
+    private static IOrderSessionPolicy Session(string code)
+    {
+        var policy = Substitute.For<IOrderSessionPolicy>();
+        policy.EvaluateAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>()).Returns(new OrderCheck(code, "passed", "Session open."));
+        return policy;
+    }
+
     [Fact]
     public async Task Preview_OrderWithinDeclaredTerms_RecordsThatTheTermsWereChecked()
     {
@@ -234,7 +303,7 @@ public sealed class BrokerOrderTermsAdmissionTests
 
         public Task<OrderResult> SubmitAsync(OrderRequest order) => Oms.SubmitLiveRunAsync(order, LiveRuns);
 
-        public Fixture(BrokerageCapabilities capabilities)
+        public Fixture(BrokerageCapabilities capabilities, IOrderSessionPolicy? sessions = null)
         {
             Broker = new RecordingBroker(capabilities);
             var services = new ServiceCollection();
@@ -242,6 +311,8 @@ public sealed class BrokerOrderTermsAdmissionTests
             services.AddBrokerageGateway(Broker.GatewayId, _ => Broker);
             services.AddSingleton<ILiveOrderReadinessGate>(new ApprovedReadinessGate());
             services.AddSingleton(LiveRuns.Source);
+            if (sessions is not null)
+                services.AddSingleton(sessions);
             services.AddSingleton<IOrderAccountPermissionSource>(new Permissions());
             services.AddSingleton(new FileBrokerageOrderRecoveryStore(Path.Combine(_root, "orders.json"), Broker.GatewayId));
             services.AddBrokerageExecution(config =>
