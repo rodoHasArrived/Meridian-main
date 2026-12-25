@@ -1,0 +1,11 @@
+{
+  "destructive_changes": [
+    {
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_053__atomic_lot_factor_paydown.sql",
+      "reason": "Requires independent human schema/storage review. Transactionally replaces five existing named CHECK constraints (ck_atomic_tax_lot_batch_kind, ck_tax_lot_mutations_kind, ck_tax_lot_mutations_quantities, ck_tax_lot_mutations_cost from V_ledger_050 and ck_tax_lots_current_factor from V_ledger_052) with strict supersets admitting the governed FactorPaydown mutation and a current factor of zero for a fully paid-down, closed lot, and replaces the new instruction constraint on explicit reapply. Every previously valid row stays valid; no table, column, row, acquisition fact, retained instruction or paydown factor is removed. The nullable factor_paydown_instruction is required only for new FactorPaydown batches. protect_open_lot_current_factor is tightened by create or replace, not dropped. Populated through-052 upgrade, retained history, explicit reapply/restart and injected post-drop DDL failure tests are included; hosted PostgreSQL execution is required before release. This permits failed-upgrade rollback, not a downgrade that discards retained paydown instructions or factors.",
+      "review_after": "2027-04-25",
+      "rule_id": "migration-drop-table-member"
+    }
+  ],
+  "version": 1
+}

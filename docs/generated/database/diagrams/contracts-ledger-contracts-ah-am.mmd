@@ -1,0 +1,13 @@
+classDiagram
+    %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_AllocationRuleBasisDto["AllocationRuleBasisDto"] {
+    }
+    class Meridian_Contracts_Ledger_AllocationRuleDto["AllocationRuleDto"] {
+        +string AllocationRuleId
+        +AllocationRuleBasisDto Basis
+        +string? Description
+        +string? FormulaId
+        +LedgerDimensionSetDto? TargetDimensions
+        +decimal Weight
+    }
+    Meridian_Contracts_Ledger_AllocationRuleDto --> Meridian_Contracts_Ledger_AllocationRuleBasisDto

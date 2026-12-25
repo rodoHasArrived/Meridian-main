@@ -525,8 +525,12 @@ def scaffold_migration(
     migration_set_id: str,
     name: str,
     ordinal: int | None = None,
+    claimed: Mapping[int, list[str]] | None = None,
 ) -> Path:
-    """Create one free, append-only SQL migration and refresh reservation docs."""
+    """Create one free, append-only SQL migration and refresh reservation docs.
+
+    ``claimed`` maps numbers used outside this checkout to the branches that use them.
+    """
     root = root.resolve()
     name = _slug(name)
     if ordinal is not None:
@@ -549,14 +553,15 @@ def scaffold_migration(
         reserved = {item.ordinal for item in rules.reservations}
         retired = {item.ordinal for item in rules.retired}
         if ordinal is None:
-            ordinal = max(occupied, default=0) + 1
+            ordinal = max({*(number or 0 for number in occupied), *(claimed or {})}, default=0) + 1
             while ordinal in reserved or ordinal in retired:
                 ordinal += 1
-        if ordinal in occupied or ordinal in reserved or ordinal in retired:
+        if ordinal in occupied or ordinal in reserved or ordinal in retired or ordinal in (claimed or {}):
             state = (
                 "occupied" if ordinal in occupied
                 else "reserved" if ordinal in reserved
-                else "retired and must never be reused"
+                else "retired and must never be reused" if ordinal in retired
+                else f"used by {', '.join(claimed[ordinal])}"
             )
             raise ReservationError(
                 f"Migration ordinal {ordinal} is {state} in '{migration_set_id}'."

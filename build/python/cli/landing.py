@@ -69,7 +69,7 @@ def fetch_heads(root: Path, pulls: list[dict]) -> list[str]:
         return [pull for pull in pulls if _git(root, "cat-file", "-e", f"{pull['headSha']}^{{commit}}").returncode != 0]
 
     def fetch(wanted: list[dict]) -> subprocess.CompletedProcess:
-        return _git(root, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules", "origin",
+        return _git(root, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--refmap=", "--no-recurse-submodules", "origin",
                     *(f"refs/pull/{pull['number']}/head" for pull in wanted))
 
     wanted, problems = missing(), []
@@ -289,11 +289,13 @@ def render(report: dict, only: list[int] | None = None) -> str:
     return "\n".join(lines) + "\n"
 
 
-def list_pulls(args: argparse.Namespace, root: Path) -> tuple[list[dict], list[str]]:
-    if args.pulls_json:
-        raw = pr_overlap.load_pulls(args.pulls_json)
+def open_pulls(root: Path, repo: str | None = None, max_prs: int | None = None,
+               saved: Path | None = None) -> tuple[list[dict], list[str]]:
+    """Open pull requests with their head commits, and a note when the list was cut."""
+    if saved:
+        raw = pr_overlap.load_pulls(saved)
     else:
-        client, raw = pr_overlap.GitHubSource(args.repo or pr_overlap.repository_from_remote(root)), []
+        client, raw = pr_overlap.GitHubSource(repo or pr_overlap.repository_from_remote(root)), []
         for page in itertools.count(1):
             batch = client.get(f"repos/{client.repo}/pulls?state=open&per_page=100&page={page}")
             raw += [{"number": item["number"], "title": item.get("title") or "", "draft": bool(item.get("draft")),
@@ -301,14 +303,14 @@ def list_pulls(args: argparse.Namespace, root: Path) -> tuple[list[dict], list[s
                      "fork": ((item["head"].get("repo") or {}).get("full_name") or "").lower() != client.repo.lower(),
                      "headSha": item["head"]["sha"], "baseRef": item["base"]["ref"]}
                     for item in batch or []]
-            if len(batch or []) < 100 or len(raw) >= args.max_prs:
+            if len(batch or []) < 100 or (max_prs is not None and len(raw) > max_prs):
                 break
     for item in raw:
         if not SHA.match(str(item.get("headSha", ""))):
             raise LandingError(f"pull request {item['number']} has no usable headSha")
-    cut = [f"only the first {args.max_prs} open pull requests were checked (--max-prs)"] if len(raw) > args.max_prs else []
+    cut = [f"only the first {max_prs} open pull requests were checked (--max-prs)"] if max_prs is not None and len(raw) > max_prs else []
     return [{"title": "", "draft": False, "fork": False, "headRef": None, "baseRef": None, **item}
-            for item in raw[:args.max_prs]], cut
+            for item in raw[:max_prs]], cut
 
 
 def cmd_landing(args: argparse.Namespace, repo_root: Path) -> int:
@@ -319,7 +321,7 @@ def cmd_landing(args: argparse.Namespace, repo_root: Path) -> int:
         base_sha = _git(root, "rev-parse", "--verify", "-q", f"{args.base}^{{commit}}").stdout.strip()
         if not base_sha:
             raise LandingError(f"base ref {args.base!r} not found; run `git fetch origin main` or pass --base")
-        pulls, problems = list_pulls(args, root)
+        pulls, problems = open_pulls(root, args.repo, args.max_prs, args.pulls_json)
         if not args.no_fetch:
             problems += fetch_heads(root, pulls)
         report = {"schemaVersion": SCHEMA_VERSION, "base": args.base, "baseSha": base_sha, "problems": problems,

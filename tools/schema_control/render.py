@@ -30,6 +30,51 @@ def _mermaid_type(value: str) -> str:
     return candidate or "unknown"
 
 
+def contract_pages(
+    items: list[Mapping[str, Any]], limit: int = CONTRACT_DIAGRAM_PAGE_SIZE
+) -> list[tuple[str, list[Mapping[str, Any]]]]:
+    """Split contracts into (name range, contracts) by the letters their names start with.
+
+    Pages used to hold a fixed count, so adding one contract moved a contract on every later page and
+    changed every "objects 81-160 of 749". Here a new contract changes only the page its name falls
+    in. A page over the limit splits at a fixed point of the alphabet, or at the next letter, which
+    leaves the other pages alone. Names that differ only in digits stay on one page of any size.
+    """
+
+    def name(item: Mapping[str, Any]) -> str:
+        full = str(item.get("full_name") or item.get("name") or "")
+        return full.rsplit(".", 1)[-1].lower()
+
+    def split(
+        members: list[Mapping[str, Any]], prefix: str, first: str = "a", last: str = "z"
+    ) -> list[tuple[str, list[Mapping[str, Any]]]]:
+        if not members:
+            return []
+        if len(members) <= limit:
+            whole = (first, last) == ("a", "z")
+            label = prefix if whole and prefix else f"{prefix}{first}-{prefix}{last}"
+            return [(prefix + first if first == last else label, members)]
+        if first == last:
+            return split(members, prefix + first)
+        middle = chr((ord(first) + ord(last)) // 2)
+        # A name that ends at the prefix, or goes on with a digit or symbol, belongs to the first half.
+        later = [item for item in members if middle < name(item)[len(prefix) : len(prefix) + 1] <= "z"]
+        earlier = [item for item in members if not middle < name(item)[len(prefix) : len(prefix) + 1] <= "z"]
+        if first == "a" and middle == "a":
+            # Nothing is left to divide by: these names share a letter or stop here.
+            ended = [item for item in earlier if name(item)[len(prefix) : len(prefix) + 1] != "a"]
+            if ended:
+                deeper = [item for item in earlier if name(item)[len(prefix) : len(prefix) + 1] == "a"]
+                return [
+                    (f"{prefix or '0'}-exact", ended),
+                    *split(deeper, prefix, "a", "a"),
+                    *split(later, prefix, chr(ord(middle) + 1), last),
+                ]
+        return split(earlier, prefix, first, middle) + split(later, prefix, chr(ord(middle) + 1), last)
+
+    return [("", items)] if len(items) <= limit else split(items, "")
+
+
 def _schema_items(catalog: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     value = catalog.get("schemas", [])
     if isinstance(value, Mapping):
@@ -443,10 +488,7 @@ def render_snapshot(
             (item for item in contract_types if set_id in _contract_set_ids(item)),
             key=lambda item: str(item.get("full_name") or item.get("name") or ""),
         )
-        pages = [
-            selected[index : index + CONTRACT_DIAGRAM_PAGE_SIZE]
-            for index in range(0, len(selected), CONTRACT_DIAGRAM_PAGE_SIZE)
-        ] or [[]]
+        pages = contract_pages(selected)
         common_lines = [
             GENERATED_NOTICE,
             "",
@@ -455,29 +497,26 @@ def render_snapshot(
             "This is an explicit module association, not a claim that a DTO is identical to a table.",
             "",
             f"Mapped physical schemas: {', '.join(f'`{item}`' for item in contract_set.get('schemas', []) or []) or 'none'}.",
-            f"Catalogued objects: {len(selected)}.",
         ]
         if len(pages) == 1:
-            diagram = render_contract_mermaid(contract_set, pages[0])
+            diagram = render_contract_mermaid(contract_set, pages[0][1])
             write_text(diagrams_root / f"contracts-{set_id}.mmd", diagram)
             markdown = "\n".join(
                 [*common_lines, "", "```mermaid", diagram.rstrip(), "```", ""]
             )
         else:
             page_links: list[str] = []
-            for page_index, page in enumerate(pages, start=1):
-                page_slug = f"{set_id}-page-{page_index:02d}"
+            for label, page in pages:
+                page_slug = f"{set_id}-{label}"
                 diagram = render_contract_mermaid(contract_set, page)
                 write_text(diagrams_root / f"contracts-{page_slug}.mmd", diagram)
-                start = (page_index - 1) * CONTRACT_DIAGRAM_PAGE_SIZE + 1
-                end = start + len(page) - 1
                 page_markdown = "\n".join(
                     [
                         GENERATED_NOTICE,
                         "",
-                        f"# `{set_id}` data objects - page {page_index} of {len(pages)}",
+                        f"# `{set_id}` data objects: {label}",
                         "",
-                        f"Objects {start}-{end} of {len(selected)}. References crossing pages remain available in the dependency manifest.",
+                        "Contracts whose names start with these letters. References to other pages remain available in the dependency manifest.",
                         "",
                         "```mermaid",
                         diagram.rstrip(),
@@ -486,14 +525,12 @@ def render_snapshot(
                     ]
                 )
                 write_text(docs_root / "contracts" / f"{page_slug}.md", page_markdown)
-                page_links.append(
-                    f"- [Page {page_index}: objects {start}-{end}]({page_slug}.md)"
-                )
+                page_links.append(f"- [{label}]({page_slug}.md)")
             markdown = "\n".join(
                 [
                     *common_lines,
                     "",
-                    f"The catalog is split into {len(pages)} reviewable diagrams; no objects are omitted.",
+                    "The catalog is split into diagrams by the first letters of each contract's name; no objects are omitted.",
                     "",
                     *page_links,
                     "",
