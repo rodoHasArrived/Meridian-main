@@ -55,11 +55,6 @@ ADDITIONAL_START_DIRS = (
 # Both suites exercise many real PowerShell processes. Start them first so their
 # native process startup costs overlap instead of extending the end of the lane.
 LONG_RUNNING_MODULES = ("test_production_recovery", "test_recovery_evidence")
-# A module runs in one process, so the slowest one sets a floor under the whole lane whatever the
-# worker count: test_production_recovery took 364 s of a 373 s step. Its tests share nothing (each
-# makes its own directory), so it runs as this many processes. Add a module here only if its tests
-# do not depend on each other or on expensive class or module fixtures, which each part repeats.
-SPLIT_MODULES = {"test_production_recovery": 2}
 
 
 def load_quarantine(path: Path) -> dict[str, str]:
@@ -113,20 +108,8 @@ def partition_suite(
     return kept, excluded
 
 
-def split_module(module: str, ids: list[str], parts: int) -> dict[str, list[str]]:
-    """Divide a module's sorted test ids into labelled parts that hold every id exactly once."""
-    parts = max(1, min(parts, len(ids)))
-    if parts == 1:
-        return {module: ids}
-    return {f"{module} [{part + 1}/{parts}]": ids[part::parts] for part in range(parts)}
-
-
-def run_module(module_name: str, start_dir: str, verbosity: int, expected_ids: list[str],
-               selected_ids: list[str] | None = None) -> dict:
-    """Run one module in a fresh process, including its class fixtures.
-
-    With selected_ids, run only those tests, after the same check of the module's full contents.
-    """
+def run_module(module_name: str, start_dir: str, verbosity: int, expected_ids: list[str]) -> dict:
+    """Run one complete module in a fresh process, including its class fixtures."""
     # Spawn inherits sys.path after parent discovery, whose imports can put a
     # different 'tests' package ahead of the repository's tests.scripts package.
     prioritize_repository_imports()
@@ -153,14 +136,6 @@ def run_module(module_name: str, start_dir: str, verbosity: int, expected_ids: l
                     f"expected {len(expected_ids)} tests, found {len(discovered_ids)}"
                     + ("\nDiscovery import errors:\n" + "\n".join(loader.errors) if loader.errors else "")
                 )
-            if selected_ids is not None:
-                chosen = set(selected_ids)
-                suite = unittest.TestSuite(test for test in iter_tests(suite) if test.id() in chosen)
-                if suite.countTestCases() != len(selected_ids):
-                    raise RuntimeError(
-                        f"Test selection changed for {module_name}: "
-                        f"expected {len(selected_ids)} tests, found {suite.countTestCases()}"
-                    )
             result = unittest.TextTestRunner(stream=output, verbosity=verbosity, buffer=True).run(suite)
     return {
         "testsRun": result.testsRun,
@@ -173,25 +148,19 @@ def run_module(module_name: str, start_dir: str, verbosity: int, expected_ids: l
     }
 
 
-def run_modules(modules: dict[str, list[str]], start_dir: str, verbosity: int, workers: int,
-                splits: dict[str, int]) -> dict:
+def run_modules(modules: dict[str, list[str]], start_dir: str, verbosity: int, workers: int) -> dict:
     totals = {"testsRun": 0, "failures": 0, "errors": 0, "skipped": 0, "successful": True}
     # Tests change process globals (mocks, environment, locale and unittest's
     # output buffering). Spawn each module in its own interpreter; never reuse a
     # worker for another module or run unittest suites concurrently in threads.
-    units = [
-        (label, module, selected if selected != expected_ids else None)
-        for module, expected_ids in modules.items()
-        for label, selected in split_module(module, expected_ids, splits.get(module, 1)).items()
-    ]
     with ProcessPoolExecutor(
-        max_workers=min(workers, len(units)),
+        max_workers=min(workers, len(modules)),
         mp_context=multiprocessing.get_context("spawn"),
         max_tasks_per_child=1,
     ) as executor:
         pending = {
-            executor.submit(run_module, module, start_dir, verbosity, modules[module], selected): label
-            for label, module, selected in units
+            executor.submit(run_module, module, start_dir, verbosity, expected_ids): module
+            for module, expected_ids in modules.items()
         }
         for future in as_completed(pending):
             module = pending[future]
@@ -265,18 +234,9 @@ def main() -> int:
     parser.add_argument("--quarantine", default=str(DEFAULT_QUARANTINE))
     parser.add_argument("--verbosity", type=int, default=1)
     parser.add_argument("--workers", type=int, default=2, help="Maximum isolated test-module processes (default: 2).")
-    parser.add_argument("--split", action="append", default=[], metavar="MODULE=PARTS",
-                        help="Also run this module's tests as PARTS processes (default: SPLIT_MODULES only).")
     args = parser.parse_args()
     if args.workers < 1:
         parser.error("--workers must be at least 1")
-
-    splits = dict(SPLIT_MODULES)
-    for value in args.split:
-        module, _, parts = value.partition("=")
-        if not parts.isdecimal() or int(parts) < 1:
-            parser.error("--split needs MODULE=PARTS with at least one part")
-        splits[module] = int(parts)
 
     run_additional = args.start_dir is None
     args.start_dir = args.start_dir or str(DEFAULT_START_DIR)
@@ -305,7 +265,7 @@ def main() -> int:
         key=lambda name: (name not in LONG_RUNNING_MODULES, name),
     )
     modules = {module: sorted(selected_ids[module]) for module in module_order}
-    result = run_modules(modules, args.start_dir, args.verbosity, args.workers, splits)
+    result = run_modules(modules, args.start_dir, args.verbosity, args.workers)
 
     print(
         f"Script-test lane: ran {result['testsRun']} tests, "
