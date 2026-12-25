@@ -172,6 +172,12 @@ public sealed record PromotionApprovalRequest(
     public StrategyLiveAuthorizationRequest? LiveAuthorization { get; init; }
 
     /// <summary>
+    /// The share of the account the new paper or live run may use. Leave it out and only the
+    /// account-wide limits apply to the run.
+    /// </summary>
+    public Meridian.Execution.Sdk.StrategyRunBudget? RunBudget { get; init; }
+
+    /// <summary>
     /// What was reviewed for each checklist item. When present it must cover every required item and
     /// agree with <see cref="EvidenceReferences"/>; null records that no item-level review was given.
     /// </summary>

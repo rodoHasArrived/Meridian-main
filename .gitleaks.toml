@@ -224,3 +224,14 @@ paths       = [
 stopwords   = [
     "AccruedInterest",
 ]
+
+[[rules.allowlists]]
+# open-source-acquisition-register-license-prose
+description = "The open-source acquisition register's DATA-23 row says 'no credential logs.' beside its LGPL-3.0-or-later license column; the generic rule reads the word 'credential' as a key name and the license as its value"
+condition   = "AND"
+paths       = [
+    '''^docs/engineering/open-source-acquisition-2026-12-20/acquisition-register\.csv$''',
+]
+stopwords   = [
+    "LGPL-3.0-or-later",
+]

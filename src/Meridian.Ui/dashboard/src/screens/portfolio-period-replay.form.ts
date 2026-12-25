@@ -3,7 +3,7 @@
 import { WORKSTATION_ROUTE_CATALOG } from "@/lib/workspace";
 import { PRICE_BASIS_CHOICES, type LossStudyForm } from "@/screens/portfolio-loss-study.form";
 import { EMPTY_SCENARIO_FORM, PORTFOLIO_SCENARIO_SECTION_ID, writeScenarioForm } from "@/screens/portfolio-scenario.form";
-import { parseTrades } from "@/screens/portfolio-symbol-list";
+import { parseTrades, typedNumber } from "@/screens/portfolio-symbol-list";
 import { RISK_STUDY_QUERY_KEY } from "@/screens/portfolio-risk-study-key";
 import type { ParsedStudy } from "@/hooks/use-addressed-study";
 import type { HoldingsLossPriceBasis } from "@/types/holdings-loss-study";
@@ -110,6 +110,25 @@ export function writePeriodReplayForm(params: URLSearchParams, form: PeriodRepla
     else next.delete(KEYS[field]);
   }
   return next;
+}
+
+/** The form that asks for the same replay again. */
+export function periodReplayFormFor(request: HoldingsPeriodReplayRequest): PeriodReplayForm {
+  return {
+    ...EMPTY_PERIOD_REPLAY_FORM,
+    mode: request.stretchSessions === null ? "dates" : "worst",
+    from: request.from ?? "",
+    to: request.to ?? "",
+    stretch: request.stretchSessions === null ? EMPTY_PERIOD_REPLAY_FORM.stretch : String(request.stretchSessions),
+    search: String(request.searchSessions),
+    priceBasis: request.priceBasis,
+    barSource: request.barSource ?? "",
+    volatility: typedNumber(request.volatilityChangePoints),
+    optionRate: typedNumber(request.optionRatePercent),
+    dividendYield: typedNumber(request.optionDividendYieldPercent),
+    standIns: request.standIns.map(item => `${item.symbol} ${item.movesLike}`).join(", "),
+    trades: request.trades.map(trade => `${trade.symbol} ${typedNumber(trade.quantity)}`).join(", ")
+  };
 }
 
 /** Stand-ins are `SYMBOL OTHER`, separated by commas or lines: the first moves as the second did. */

@@ -382,6 +382,13 @@ internal static class BankStatementCsvImportMapper
             issues.Add(new("Error", "mappingProfileId", "Select a bank CSV profile.", null));
         if (summary?.Currency is { } currency && !string.Equals(currency, account.BaseCurrency, StringComparison.OrdinalIgnoreCase))
             issues.Add(new("Error", "currency", "The statement currency differs from the bank account.", null));
+        foreach (var row in parse.Records)
+        {
+            if (!BankStatementLineDto.CanRetainAmount(row.CashAmount))
+                issues.Add(UnretainableAmount("amount", row.BankSource?.RowNumber));
+            if (row.BankSource?.RunningBalance is { } balance && !BankStatementLineDto.CanRetainAmount(balance))
+                issues.Add(UnretainableAmount("closing_balance", row.BankSource.RowNumber));
+        }
         if (summary?.DriftDetected == true)
             issues.Add(new("Warning", "headers", "The bank changed its columns. Review the mappings before importing.", null));
         var previewId = summary is null || parse.Records.Count == 0 || issues.Any(i => i.Severity == "Error") ? null :
@@ -422,6 +429,9 @@ internal static class BankStatementCsvImportMapper
             new(lines, summary?.StatementDate, issues, summary?.Revision ?? 1)
             { Source = parse, BankStatement = summary, Fingerprint = parse.Fingerprint });
     }
+
+    private static DataUploadValidationIssueDto UnretainableAmount(string field, int? rowNumber)
+        => new("Error", field, "The value is too large or has more than six decimal places.", RowNumber: rowNumber);
 
     private static readonly string[] RequiredFields =
     [
@@ -548,6 +558,12 @@ internal static class BankStatementCsvImportMapper
                 continue;
             }
 
+            if (!BankStatementLineDto.CanRetainAmount(amount))
+            {
+                issues.Add(UnretainableAmount("amount", lineNumber));
+                continue;
+            }
+
             decimal? closingBalance = null;
             var closingBalanceValue = ReadValue(headerIndex, values, "closing_balance");
             if (!string.IsNullOrWhiteSpace(closingBalanceValue))
@@ -555,6 +571,12 @@ internal static class BankStatementCsvImportMapper
                 if (!TryParseDecimal(closingBalanceValue, out var parsedClosingBalance))
                 {
                     issues.Add(new DataUploadValidationIssueDto("Error", "closing_balance", "Closing balance must be a decimal value.", RowNumber: lineNumber));
+                    continue;
+                }
+
+                if (!BankStatementLineDto.CanRetainAmount(parsedClosingBalance))
+                {
+                    issues.Add(UnretainableAmount("closing_balance", lineNumber));
                     continue;
                 }
 

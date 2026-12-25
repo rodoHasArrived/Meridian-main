@@ -79,7 +79,7 @@ Effort: S days, M one to two weeks, L longer. **Built** items are in this change
 | 5 | Show the cash each choice takes and what it would have to borrow | Treasurer | S | **Built** |
 | 6 | Try choices on kept holdings, not only today's | Risk reviewer | S | **Built** |
 | 7 | Give desktop all four studies over the same routes | Desktop user | M | Now; needs Windows |
-| 8 | Keep period replays through the same store | Risk reviewer | S | Now |
+| 8 | Keep period replays through the same store | Risk reviewer | S | **Built** 2026-12-25 |
 | 9 | Chart one kept scenario against each later month | Portfolio manager | M | Next; needs a schedule and 8 |
 | 10 | Keep a comparison of choices, then show what was done | Auditor | M | Next |
 | 11 | Charge an interest rate the user enters on what a choice borrows | Leveraged investor | S | Next; needs a horizon rule |

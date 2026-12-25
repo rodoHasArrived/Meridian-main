@@ -3147,6 +3147,30 @@ describe("promotion approval checklist", () => {
     });
   });
 
+  it("sends a complete run budget, sends none when it is empty, and refuses half of one", () => {
+    const form = {
+      ...emptyPromotionGateForm,
+      runId: "run-live-source",
+      approvedBy: "operator-1",
+      approvalReason: "Live readiness evidence reviewed",
+      manualOverrideId: "override-9",
+      evidenceReferences: livePromotionEvidenceReferences.join("\n"),
+      liveSymbols: "AAPL",
+      liveNotional: "1200",
+      liveExpiry: "2099-01-01T12:00"
+    };
+    const evaluation = { ...liveEligibleEvaluation, strategyArtifactId: "sa1-" + "a".repeat(64) };
+
+    expect(validatePromotionApproval(form, evaluation)).toBeNull();
+    expect(buildPromotionApprovalRequest(form, evaluation)).not.toHaveProperty("runBudget");
+    expect(validatePromotionApproval({ ...form, budgetGross: "10000" }, evaluation)).toContain("run budget needs");
+    const complete = { ...form, budgetGross: "10000", budgetLoss: "500" };
+    expect(validatePromotionApproval(complete, evaluation)).toBeNull();
+    expect(buildPromotionApprovalRequest(complete, evaluation).runBudget).toEqual({ maxGrossNotional: 10000, maxLoss: 500 });
+    expect(buildPromotionApprovalRequest({ ...complete, budgetTraded: "50000" }, evaluation).runBudget)
+      .toEqual({ maxGrossNotional: 10000, maxLoss: 500, maxCumulativeNotional: 50000 });
+  });
+
   it("omits approvalChecklist from the request when the form list is empty", () => {
     const form = {
       ...emptyPromotionGateForm,

@@ -608,6 +608,53 @@ public sealed class WorkstationServiceCollectionExtensionsTests
         }
     }
 
+    [Fact]
+    public async Task AddWorkstationSharedServices_HoldsAStrategyRunToTheBudgetTheEngineTracks()
+    {
+        using var environment = new Meridian.Tests.Application.Composition.EnvironmentVariableScope(
+            "ASPNETCORE_ENVIRONMENT",
+            "Test");
+        var services = CreateMinimalWorkstationServices();
+        var snapshotRoot = Path.Combine(Path.GetTempPath(), "Meridian.Tests", Guid.NewGuid().ToString("N"));
+        services.AddSingleton(new RiskRuleRuntimeOptions(Path.Combine(snapshotRoot, "risk-rules.json")));
+        services.AddSingleton<Meridian.Execution.Models.IPortfolioState>(
+            new Meridian.Execution.Services.PaperTradingPortfolio(100_000m));
+        services.AddSingleton<Meridian.Execution.Sdk.IOrderManager>(sp =>
+            new Meridian.Execution.OrderManagementSystem(
+                new Meridian.Execution.PaperTradingGateway(
+                    Microsoft.Extensions.Logging.Abstractions.NullLogger<Meridian.Execution.PaperTradingGateway>.Instance),
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<Meridian.Execution.OrderManagementSystem>.Instance,
+                riskValidator: sp.GetRequiredService<Meridian.Execution.IRiskValidator>()));
+        services.AddWorkstationSharedServices();
+
+        try
+        {
+            await using var provider = services.BuildServiceProvider();
+            var tracker = new Meridian.Strategies.Live.StrategyRunBudgetTracker(new(MaxGrossNotional: 1_000m, MaxLoss: 100m));
+            tracker.MarkRead();
+            provider.GetRequiredService<Meridian.Strategies.Live.StrategyRunBudgetRegistry>().Track("run-1", tracker);
+            var validator = provider.GetRequiredService<Meridian.Execution.IRiskValidator>();
+            Task<Meridian.Execution.RiskValidationResult> CheckAsync(decimal quantity) => validator.ValidateOrderAsync(
+                new Meridian.Execution.Sdk.OrderRequest
+                {
+                    Symbol = "AAPL",
+                    Side = Meridian.Execution.Sdk.OrderSide.Buy,
+                    Type = Meridian.Execution.Sdk.OrderType.Limit,
+                    Quantity = quantity,
+                    LimitPrice = 100m,
+                    Metadata = new Dictionary<string, string> { ["runId"] = "run-1" }
+                });
+
+            (await CheckAsync(10m)).IsApproved.Should().BeTrue();
+            (await CheckAsync(11m)).Violations.Should().ContainSingle().Which.Code.Should().Be("SLEEVE_BUDGET_EXHAUSTED");
+        }
+        finally
+        {
+            if (Directory.Exists(snapshotRoot))
+                Directory.Delete(snapshotRoot, recursive: true);
+        }
+    }
+
     /// <summary>
     /// The position limit has to see working orders through the order manager the host actually
     /// composes. The rule resolves <c>IOrderManager</c> lazily (the order manager depends on the
