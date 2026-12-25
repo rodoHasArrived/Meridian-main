@@ -18,7 +18,7 @@ Checked against source on 2026-11-30. These seams are extended; none are replace
 
 | Concern | Existing seam | Remaining gap |
 |---|---|---|
-| Strategy identity | `StrategyArtifact` / `StrategyArtifactRegistry` (`sa1-` ids), `DesignerStrategyVersion`, run binding via `StrategyRunEntry.StrategyArtifactId` | Landed. Designer runs record no `RiskLimits`, and cost assumptions are fixed engine defaults, not authored on the document |
+| Strategy identity | `StrategyArtifact` / `StrategyArtifactRegistry` (`sa1-` ids), `DesignerStrategyVersion`, run binding via `StrategyRunEntry.StrategyArtifactId` | Landed. Designer documents may author `CostAssumptions` and `RiskLimits` (PR #4800); without them runs use the engine defaults |
 | Version comparison | `StrategyArtifactDiff`, `StrategyVersionDiffService`, `GET /api/workstation/runs/{runId}/strategy-version-diff`, browser panel beside the promotion checklist | Landed for the shared seam and browser. WPF surface outstanding |
 | Approval reset | `PromotionService.CheckRevisionProvenanceAsync` refuses a changed or re-saved design; `DesignerDocumentLiveSource` re-verifies at activation | The refusal is now explained by the version comparison; behaviour is unchanged |
 | Validation | `StrategyEngineValidationService` (ready / degraded / blocked via `IsValid` + `IsDegraded`), `StrategyDesignService.Validate` | No backtest or paper path calls the engine validator; nothing computes `StrategyEngineDataAvailability` server-side |
@@ -267,12 +267,20 @@ Slices 2, 3, 4 and 10 can run as parallel lanes. If you do, initialize
 - [ ] S2: data readiness before backtest and paper runs
 - [ ] S3: capability card per authoring route
 - [ ] E1 (remaining): readiness reference, drift revocation, proactive pause, WPF status
+  - Proactive pause slice (PR #4800): a live run whose grant expired or no longer matches its
+    artifact is paused with a retained reason (`StrategyLiveAuthorizationService.AttachAuthorityDriftHandler`).
+    Not yet: readiness-snapshot reference, automatic revocation on data or limit drift, WPF status.
 - [ ] O2: explicit cancel/replace lifecycle
 - [ ] O7: uncertain-order worklist
 - [ ] E3: restart safety on every transition
 - [ ] E4: monitoring against approved limits
 - [ ] S6: independently calculated expected results
 - [ ] E6: paper versus backtest attribution
+  - First slice (PR #4800): `StrategyRunParityService` keeps its strict verdict and adds a banded
+    verdict (`Strategies:Parity:Tolerance`) with gap attribution over a read-side `TradeEconomics`
+    projection, so backtest-in-price slippage and paper explicit costs do not read as a gap; browser
+    cost waterfall. Not yet: separating backtest slippage from price (fill models keep no pre-slippage
+    price), ledger-posted fills in the parity path.
 - [ ] O6: manual-order account authority (design, then paper only)
 - [ ] E5: one-command end-to-end rehearsal
 - [ ] O5: `W11-EXEC-001` dependency test and OMS decomposition (rolling)
@@ -310,7 +318,9 @@ Slices 2, 3, 4 and 10 can run as parallel lanes. If you do, initialize
    in the single-operator envelope (see `W14-ATTEST-001`).
 2. Whether a hard limit breach also cancels open orders or only pauses (proposal: pause only;
    cancel stays an explicit operator action).
-3. Whether cost assumptions and risk limits become authored fields on the Designer document
-   (today costs are fixed engine defaults and risk guards are cells).
+3. ~~Whether cost assumptions and risk limits become authored fields on the Designer document.~~
+   Decided in PR #4800: optional authored `CostAssumptions` and `RiskLimits` on the document; absent
+   fields keep the engine defaults and the same artifact id. Paper applies them only where the
+   host-wide paper cost model allows, and says so.
 4. Whether the uncertain-order worklist reuses the reconciliation break queue or the lighter
    operator-triage items (proposal: operator triage over `IOperationalCaseHistoryStore`).
