@@ -24,7 +24,9 @@ public sealed class HistoricalDataQueryService
     public HistoricalDataQueryService(
         string dataRoot,
         ILogger<HistoricalDataQueryService>? log = null)
-        : this(dataRoot, log, File.OpenRead)
+        // The live sink keeps the current day's file open for writing, which File.OpenRead refuses on Windows.
+        : this(dataRoot, log, static path => new FileStream(
+            path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
     {
     }
 
@@ -234,9 +236,22 @@ public sealed class HistoricalDataQueryService
             ? new DateTimeOffset(query.To.Value.ToDateTime(TimeOnly.MinValue).AddDays(1), TimeSpan.Zero)
             : (DateTimeOffset?)null;
 
-        foreach (var file in files)
+        // Oldest first, undated files before any dated one, so reading can stop once every bar that will
+        // be returned is complete.
+        var skipped = 0;
+        var ordered = files
+            .Select(file => (File: file, Date: ExtractDateFromPath(Path.GetRelativePath(_dataRoot, file))))
+            .OrderBy(static item => item.Date ?? DateOnly.MinValue)
+            .ToList();
+        for (var index = 0; index < ordered.Count; index++)
         {
             ct.ThrowIfCancellationRequested();
+            var (file, date) = ordered[index];
+            if (date is { } day && bars.Count >= maxBars && maxBars > 0 && StartsAfter(day, bars.Keys.ElementAt(maxBars - 1)))
+            {
+                skipped = ordered.Count - index;
+                break;
+            }
 
             try
             {
@@ -261,8 +276,17 @@ public sealed class HistoricalDataQueryService
             }
         }
 
+        // A file's date can be the exchange's day rather than UTC's, so leave a day between them.
+        bool StartsAfter(DateOnly day, DateTimeOffset lastReturnedBar) =>
+            day.ToDateTime(TimeOnly.MinValue) - lastReturnedBar.UtcDateTime
+                > TimeSpan.FromDays(1) + TimeSpan.FromTicks(bucketTicks);
+
         ct.ThrowIfCancellationRequested();
         stopwatch.Stop();
+        if (skipped > 0)
+        {
+            _log.LogDebug("Bars query reached its limit of {MaxBars} and left {SkippedFiles} later files unread", maxBars, skipped);
+        }
 
         var takenAccumulators = bars
             .Take(maxBars)

@@ -189,7 +189,8 @@ public sealed partial record StrategyRunEntry(
     {
         get
         {
-            if (HasSummaryOnlyResult)
+            // A run copied from Strategy Builder evidence keeps the recorded count without its fills.
+            if (HasSummaryOnlyResult && !IsStrategyBuilderEvidence)
                 return null;
 
             var rows = Metrics?.Fills?.Count;

@@ -1298,6 +1298,8 @@ export interface StrategyPlotToolPayload {
 }
 
 export interface DataProviderRecord {
+  /** Nobody has set this provider up: no credentials, no attempt, no routing. Not a failure. */
+  setupNotStarted?: boolean;
   providerId?: string;
   displayName?: string;
   provider: string;

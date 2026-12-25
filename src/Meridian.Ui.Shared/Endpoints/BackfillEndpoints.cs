@@ -39,6 +39,7 @@ public static partial class BackfillEndpoints
         group.RequireWorkstationTenantScope();
         group.MapPricing();
         MapBudgets(group, jsonOptions);
+        MapInterruption(group, jsonOptions);
 
         group.MapGet(UiApiRoutes.BackfillReceipts, (Guid? before, HttpContext context, [FromServices] BackfillCoordinator? backfill) =>
         {

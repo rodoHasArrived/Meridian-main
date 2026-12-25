@@ -223,6 +223,10 @@ export interface ExecutionOrderTerms {
   orderTypes: string[]; timeInForce: string[];
   supportsOrderModification: boolean;
   supportsExtendedHours: boolean | null; supportsFractionalShares: boolean | null; supportsShortSelling: boolean | null;
+  /** 9 PM to 4 AM ET. Absent from hosts that predate the overnight session. */
+  supportsOvernightTrading?: boolean | null;
+  /** 1 PM to 5 PM ET on early-close days. Absent from hosts that predate the declaration. */
+  supportsEarlyCloseLateSession?: boolean | null;
   assetClasses: string[]; markets: string[];
 }
 export function getExecutionOrderTerms(options: ApiRequestOptions = {}) {

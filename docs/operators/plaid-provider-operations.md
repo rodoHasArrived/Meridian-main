@@ -108,6 +108,10 @@ After Link exchange, run item sync from the shared Plaid endpoint flow.
   balances, and investment account value carry different meanings and do not enter bank cash history
   through this flow. The snapshot uses the UTC date of the provider read. It does not establish a
   statement closing date or spendable liquidity.
+- Balance sync also keeps the date the bank's consent ends, when Plaid states one. **Your
+  connections** in Settings shows it. Once the date passes, sync is refused until the bank is linked
+  again; linking again clears the old date. No date means Plaid stated none, not that consent never
+  ends.
 - Transaction sync reads every page from the last committed item cursor. It retains the complete
   update and its external-to-Meridian account bindings before applying any bank lines. Added and
   modified booked transactions replace the matching feed observation. Removed transactions retract

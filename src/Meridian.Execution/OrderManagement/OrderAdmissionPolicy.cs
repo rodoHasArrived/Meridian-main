@@ -364,8 +364,16 @@ internal sealed partial class OrderAdmissionPolicy
         return reference is { Price: > 0m } && reference.ObservedAt <= now && now - reference.ObservedAt < TimeSpan.FromSeconds(30);
     }
 
-    private async Task<OrderCheck?> EvaluateSessionCoreAsync(OrderRequest request, CancellationToken ct) =>
-        await _sessionPolicy!.EvaluateAsync(request, ct).ConfigureAwait(false);
+    private async Task<OrderCheck?> EvaluateSessionCoreAsync(OrderRequest request, CancellationToken ct)
+    {
+        var check = await _sessionPolicy!.EvaluateAsync(request, ct).ConfigureAwait(false);
+        return check.Code switch
+        {
+            OrderCheck.OvernightSession => OvernightAtBroker(check),
+            OrderCheck.EarlyCloseLateSession => EarlyCloseLateSessionAtBroker(check),
+            _ => check
+        };
+    }
 
     /// <summary>Used under the caller's reservation gate for placements and amendments.</summary>
     internal string? EvaluateBrokerageNotionalLimit(OrderRequest request) =>

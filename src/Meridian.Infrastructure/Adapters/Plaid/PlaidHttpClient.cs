@@ -160,7 +160,8 @@ public sealed partial class PlaidHttpClient : IPlaidClient, IPlaidFinancialRead
             return new PlaidBalanceDto(account.AccountId, ExactBalance(balances?.Available), ExactBalance(balances?.Current), currency, asOf, IsFresh: true)
             {
                 AccountType = account.Type,
-                ProviderUpdatedAt = balances?.LastUpdated
+                ProviderUpdatedAt = balances?.LastUpdated,
+                ItemConsentExpiresAt = response.Item?.ConsentExpiresAt
             };
         }).ToArray();
     }
@@ -484,7 +485,9 @@ public sealed partial class PlaidHttpClient : IPlaidClient, IPlaidFinancialRead
         [property: JsonPropertyName("accounts")] PlaidAccountResponse?[]? Accounts,
         [property: JsonPropertyName("item")] PlaidBalanceItemResponse? Item);
 
-    private sealed record PlaidBalanceItemResponse([property: JsonPropertyName("item_id")] string? ItemId);
+    private sealed record PlaidBalanceItemResponse(
+        [property: JsonPropertyName("item_id")] string? ItemId,
+        [property: JsonPropertyName("consent_expiration_time")] DateTimeOffset? ConsentExpiresAt = null);
 
     private sealed record PlaidAccountResponse(
         [property: JsonPropertyName("account_id")] string AccountId,

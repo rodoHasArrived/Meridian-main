@@ -385,7 +385,9 @@ public sealed record StatementFetchScheduleDto(
     string SourceKind,
     DateOnly? PeriodStart = null,
     DateOnly? PeriodEnd = null,
-    StatementReconciliationAccountingScopeDto? AccountingScope = null);
+    StatementReconciliationAccountingScopeDto? AccountingScope = null,
+    /// <summary>The schedule moves to the next open ledger period once its current one has settled and been fetched.</summary>
+    bool RollForward = false);
 
 public sealed record StatementFetchScheduleUpsertRequestDto(
     string? ScheduleId,
@@ -399,4 +401,5 @@ public sealed record StatementFetchScheduleUpsertRequestDto(
     bool Enabled,
     string? SourceKind = null,
     DateOnly? PeriodStart = null,
-    DateOnly? PeriodEnd = null);
+    DateOnly? PeriodEnd = null,
+    bool RollForward = false);

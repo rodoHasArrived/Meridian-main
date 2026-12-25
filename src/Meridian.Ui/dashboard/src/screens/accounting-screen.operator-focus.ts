@@ -14,7 +14,7 @@ import type {
 } from "@/types";
 import { reconciliationBreakHref, reconciliationBreakKey } from "@/lib/reconciliation-break-links";
 import { buildAccountingBreakEvidence } from "./accounting-screen.evidence-timeline";
-import { financeBreakLabel } from "@/screens/accounting-screen.reconciliation.view-model";
+import { knownBreakDifference, reconciliationBreakTitle } from "@/lib/reconciliation-break-headline";
 
 export interface AccountingOperatorFocusInput {
   accounting: AccountingWorkspaceResponse | null;
@@ -127,11 +127,13 @@ function buildOperatorFocusCandidateFromBreak(
     reconciliationBreak: {
       fundAccountId: item.fundAccountId,
       hasRunSummary,
+      amount: knownBreakDifference(item),
+      detectedAt: item.detectedAt,
       // Keep the case timestamp even when it falls outside the shell's four recent events.
       evidence: buildAccountingBreakEvidence(item, index)
     },
     signoffStatus: item.signoffStatus,
-    label: financeBreakLabel(item.category),
+    label: reconciliationBreakTitle(item),
     detail: item.recommendedAction ?? item.explainabilitySummary ?? item.reason,
     route: reconciliationBreakHref(item),
     workspaceLabel: "Accounting",

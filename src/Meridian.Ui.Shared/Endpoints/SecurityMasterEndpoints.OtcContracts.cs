@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Meridian.Ui.Shared.Endpoints;
 
@@ -112,13 +113,28 @@ public static partial class SecurityMasterEndpoints
         .WithName("ListSecurityMasterOtcMasterAgreements").RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ModifySecurityMaster)
         .Produces<IReadOnlyList<OtcMasterAgreementDto>>(StatusCodes.Status200OK);
 
-        /// <summary>Creates or amends a master agreement (ISDA, GMRA, GMSLA).</summary>
+        /// <summary>
+        /// Creates or amends a master agreement (ISDA, GMRA, GMSLA). The counterparty's entity-master link
+        /// is derived from its LEI on every write (ADR-033); any link the caller sends is replaced.
+        /// </summary>
         group.MapPost(UiApiRoutes.SecurityMasterOtcMasterAgreements, async (
             UpsertOtcMasterAgreementRequest request,
             HttpContext context,
             [FromServices] IOtcContractStore store,
             CancellationToken ct) =>
-            await MutateAsync(context, () => store.UpsertMasterAgreementAsync(request with { UpdatedBy = ResolveActor(context) }, ct), jsonOptions).ConfigureAwait(false))
+            await MutateAsync(context, async () =>
+            {
+                var actor = ResolveActor(context);
+                var linker = context.RequestServices.GetService<Meridian.Application.EntityMaster.OtcCounterpartyEntityLinker>();
+                // An unknown agreement is refused by the store; checking first keeps it from registering a counterparty entity.
+                if (linker is not null && request.AgreementId is { } agreementId
+                    && await store.GetMasterAgreementAsync(agreementId, ct).ConfigureAwait(false) is null)
+                    linker = null;
+                var linked = linker is null
+                    ? request with { CounterpartyEntityId = null }
+                    : await linker.LinkAsync(request, actor, ct).ConfigureAwait(false);
+                return await store.UpsertMasterAgreementAsync(linked with { UpdatedBy = actor }, ct).ConfigureAwait(false);
+            }, jsonOptions).ConfigureAwait(false))
         .WithName("UpsertSecurityMasterOtcMasterAgreement").RequirePermission(UserPermission.ModifySecurityMaster)
         .Produces<OtcMasterAgreementDto>(StatusCodes.Status200OK)
         .Produces(StatusCodes.Status400BadRequest)
@@ -126,6 +142,39 @@ public static partial class SecurityMasterEndpoints
         .Produces(StatusCodes.Status429TooManyRequests)
         .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
         .AddEndpointFilter(RequireModifySecurityMasterPermission);
+
+        /// <summary>
+        /// ADR-033 counterparty concentration: OTC credit exposure grouped by the ultimate parent of each
+        /// agreement's linked counterparty as of <c>asOf</c>, with unlinked exposure reported separately.
+        /// </summary>
+        group.MapGet(UiApiRoutes.SecurityMasterOtcCounterpartyConcentration, async (
+            DateOnly? asOf,
+            HttpContext context,
+            CancellationToken ct) =>
+        {
+            if (asOf is not { } date)
+                return Results.BadRequest(new { error = "asOf (yyyy-MM-dd) is required." });
+            var service = context.RequestServices.GetService<Meridian.Application.EntityMaster.CounterpartyConcentrationService>();
+            try
+            {
+                var report = service is null ? null : await service.ComputeAsync(date, ct).ConfigureAwait(false);
+                return report is null ? Results.StatusCode(StatusCodes.Status503ServiceUnavailable) : Results.Json(report, jsonOptions);
+            }
+            catch (InvalidOperationException ex)
+            {
+                // An entity-master hierarchy that cannot be resolved is reported, not grouped by guesswork.
+                return Results.Conflict(new { error = ex.Message });
+            }
+            catch (NotSupportedException)
+            {
+                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+            }
+        })
+        .WithName("GetSecurityMasterOtcCounterpartyConcentration").RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ModifySecurityMaster)
+        .Produces<Meridian.Contracts.EntityMaster.CounterpartyConcentrationReport>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status400BadRequest)
+        .Produces(StatusCodes.Status409Conflict)
+        .Produces(StatusCodes.Status503ServiceUnavailable);
 
         /// <summary>Reads one master agreement.</summary>
         group.MapGet(UiApiRoutes.SecurityMasterOtcMasterAgreement, async (

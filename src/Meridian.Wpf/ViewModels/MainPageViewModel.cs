@@ -2083,7 +2083,7 @@ public sealed class MainPageViewModel : BindableBase, IDisposable
             OperatorWorkItemKindDto.ReconciliationBreak => "FundReconciliation",
             OperatorWorkItemKindDto.SecurityMasterCoverage => "SecurityMaster",
             OperatorWorkItemKindDto.ProviderTrustGate => "FundAuditTrail",
-            OperatorWorkItemKindDto.ExecutionControl => "RunRisk",
+            OperatorWorkItemKindDto.ExecutionControl or OperatorWorkItemKindDto.RiskEscalationApproval => "RunRisk",
             _ => null
         };
         if (!string.IsNullOrWhiteSpace(kindTarget))

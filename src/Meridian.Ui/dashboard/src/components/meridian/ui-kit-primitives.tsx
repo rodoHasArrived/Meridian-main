@@ -10,7 +10,8 @@ import {
   type CSSProperties,
   type KeyboardEvent,
   type MouseEvent as ReactMouseEvent,
-  type ReactNode
+  type ReactNode,
+  Fragment
 } from "react";
 import {
   DENSE_ROW_DETAIL_KEYBOARD_INSTRUCTIONS,
@@ -126,6 +127,11 @@ export interface DenseDataTableProps<T> {
   getRowAriaExpanded?: (row: T) => boolean | undefined;
   getRowClassName?: (row: T) => string | undefined;
   getRowSelectAriaLabel?: (row: T) => string;
+  /**
+   * Heads each run of rows that share a group, for rows already in group order. The heading is not
+   * a data row: it is not selectable, counted or reached by row navigation. Ignored while windowing.
+   */
+  getRowGroup?: (row: T) => { id: string; label: ReactNode } | null;
   onRowSelect?: (row: T) => void;
   selectedRowId?: string | null;
   emptyText: string;
@@ -191,6 +197,7 @@ function DenseDataTableComponent<T>({
   getRowAriaExpanded,
   getRowClassName,
   getRowSelectAriaLabel,
+  getRowGroup,
   onRowSelect,
   selectedRowId,
   emptyText,
@@ -541,9 +548,16 @@ function DenseDataTableComponent<T>({
                 : getRowAriaLabel?.(row);
               const rowAriaExpanded = selectable ? getRowAriaExpanded?.(row) : undefined;
               const rowStyle: CSSProperties | undefined = isVirtual ? { height: rowHeight } : undefined;
+              const group = isVirtual ? null : getRowGroup?.(row) ?? null;
+              const startsGroup = group !== null && (index === 0 || getRowGroup?.(renderRows[index - 1]!)?.id !== group.id);
               return (
+                <Fragment key={rowId}>
+                {startsGroup ? (
+                  <tr className="dense-data-table-group" data-row-group={group.id}>
+                    <th scope="rowgroup" colSpan={columns.length}>{group.label}</th>
+                  </tr>
+                ) : null}
                 <tr
-                  key={rowId}
                   aria-label={rowAriaLabel}
                   aria-controls={selectable ? getRowAriaControls?.(row) : undefined}
                   aria-expanded={rowAriaExpanded}
@@ -572,6 +586,7 @@ function DenseDataTableComponent<T>({
                     </Cell>;
                   })}
                 </tr>
+                </Fragment>
               );
             })}
             {rowWindow && rowWindow.bottomPad > 0 ? (

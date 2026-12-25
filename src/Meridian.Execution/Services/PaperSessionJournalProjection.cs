@@ -14,7 +14,7 @@ internal sealed class PaperSessionJournalProjection
     private readonly string _accountId;
     private readonly string _strategyId;
     private readonly LedgerPolicy _policy;
-    private readonly IReadOnlyDictionary<Guid, PaperSessionFillRecord> _fills;
+    private readonly Dictionary<Guid, PaperSessionFillRecord> _fills;
     private readonly List<JournalEntry> _postings = [];
     private readonly List<PaperSessionJournalBatch> _batches = [];
 
@@ -37,6 +37,9 @@ internal sealed class PaperSessionJournalProjection
     public void CaptureOpening(decimal initialCash, DateTimeOffset openingTimestamp) => Capture(
         _sessionId, PaperSessionJournalPurpose.OpeningCapital,
         Sha256Digest.ComputeUtf8(FormattableString.Invariant($"{initialCash:G29}:{openingTimestamp:O}")));
+
+    /// <summary>Makes a fill that arrived after construction available to <see cref="CaptureFill"/>.</summary>
+    public void Admit(PaperSessionFillRecord fill) => _fills.Add(fill.FillId, fill);
 
     public void CaptureFill(Guid fillId)
     {

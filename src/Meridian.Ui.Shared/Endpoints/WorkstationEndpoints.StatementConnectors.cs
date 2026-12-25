@@ -697,7 +697,8 @@ public static partial class WorkstationEndpoints
                             CompanyId: tenant.CompanyId,
                             PeriodStart: request.PeriodStart,
                             PeriodEnd: request.PeriodEnd,
-                            AccountingScope: accountingScope),
+                            AccountingScope: accountingScope,
+                            RollForward: request.RollForward),
                         context.RequestAborted)
                     .ConfigureAwait(false);
                 return Results.Json(ToScheduleDto(saved), jsonOptions);
@@ -990,7 +991,7 @@ public static partial class WorkstationEndpoints
             schedule.CadenceHours,
             schedule.Enabled,
             schedule.LastRunAtUtc,
-            schedule.LastRunStatus,
+            schedule.VisibleStatus,
             schedule.NextDueAtUtc,
             schedule.SourceKind,
             schedule.PeriodStart,
@@ -1001,9 +1002,10 @@ public static partial class WorkstationEndpoints
                     schedule.AccountingScope.FundProfileId,
                     schedule.AccountingScope.LedgerBookId,
                     schedule.AccountingScope.AccountingPeriodId,
-                    schedule.AccountingScope.AsOfDate));
+                    schedule.AccountingScope.AsOfDate),
+            schedule.RollForward);
 
-    private static bool IsStatementFetchScheduleOwnedBy(
+    internal static bool IsStatementFetchScheduleOwnedBy(
         StatementFetchSchedule schedule,
         WorkstationTenantContext tenant)
         => !string.IsNullOrWhiteSpace(schedule.TenantId)

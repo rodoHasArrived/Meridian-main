@@ -14,6 +14,7 @@ namespace Meridian.Storage.Backfill;
 /// </summary>
 public sealed class BackfillStatusStore
 {
+    private readonly string _root;
     private readonly string _path;
     private readonly string _receiptDirectory;
     private readonly string _symbolCheckpointsPath;
@@ -23,6 +24,7 @@ public sealed class BackfillStatusStore
     public BackfillStatusStore(string dataRoot)
     {
         var root = string.IsNullOrWhiteSpace(dataRoot) ? "data" : dataRoot;
+        _root = root;
         var statusDir = Path.Combine(root, "_status");
         _path = Path.Combine(statusDir, "backfill.json");
         _receiptDirectory = Path.Combine(statusDir, "backfill-receipts");
@@ -490,6 +492,53 @@ public sealed class BackfillStatusStore
         if (document is null)
             return null;
 
+        var result = SelectCoverage(document, granularity, provider, feed);
+        return result.Count == 0 ? null : result;
+    }
+
+    /// <summary>
+    /// As <see cref="TryReadSymbolCoverage"/>, but tells "nothing is recorded" (an empty map) apart from
+    /// "coverage could not be read" (an exception), for callers that report what is missing.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The coverage file is damaged or from an unknown version.</exception>
+    /// <exception cref="IOException">The data root or coverage file could not be read.</exception>
+    public IReadOnlyDictionary<string, IReadOnlyList<BackfillCoverageRange>> ReadSymbolCoverage(
+        DataGranularity granularity,
+        string provider,
+        string feed)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(provider);
+        ArgumentException.ThrowIfNullOrWhiteSpace(feed);
+        string json;
+        try
+        {
+            json = File.ReadAllText(_symbolCoveragePath);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException && Directory.Exists(_root))
+        {
+            return new Dictionary<string, IReadOnlyList<BackfillCoverageRange>>();
+        }
+
+        BackfillCoverageDocument? document;
+        try
+        {
+            document = JsonSerializer.Deserialize(json, BackfillStatusStoreJsonContext.Default.BackfillCoverageDocument);
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidDataException("The stored coverage file is damaged.", ex);
+        }
+
+        if (document is null || document.Version != BackfillCoverageDocument.CurrentVersion)
+            throw new InvalidDataException("The stored coverage file has an unsupported version.");
+        document.Entries ??= [];
+        document.Entries.RemoveAll(static entry => entry is null);
+        return SelectCoverage(document, granularity, provider, feed);
+    }
+
+    private static Dictionary<string, IReadOnlyList<BackfillCoverageRange>> SelectCoverage(
+        BackfillCoverageDocument document, DataGranularity granularity, string provider, string feed)
+    {
         var lane = granularity.ToUiValue();
         var providerKey = NormalizeCoverageIdentity(provider);
         var feedKey = NormalizeCoverageIdentity(feed);
@@ -509,7 +558,7 @@ public sealed class BackfillStatusStore
                 result[entry.Symbol] = ranges;
         }
 
-        return result.Count == 0 ? null : result;
+        return result;
     }
 
     private BackfillCoverageDocument? TryReadCoverageDocument()
