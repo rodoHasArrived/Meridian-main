@@ -592,6 +592,13 @@ public sealed record StrategyRunExecutionAssumptionsDto(
     /// <summary>The schedule version the run was pinned to.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? CommissionScheduleVersion { get; init; }
+
+    /// <summary>
+    /// How strongly bar-midpoint fills scaled <see cref="SlippageBasisPoints"/> with each bar's range;
+    /// zero charges the stated figure. Null when the producer did not state it.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? SlippageVolatilityMultiplier { get; init; }
 }
 
 public sealed record StrategyRunReplayProvenanceDto(

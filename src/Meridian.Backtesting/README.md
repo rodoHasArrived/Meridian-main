@@ -814,8 +814,17 @@ accepted partial fills rather than charging each execution as a new order.
   fills carry it. `TcaReport.DecisionShortfall` measures the fills from those prices in basis
   points, as the execution journal does for paper orders. Under next-bar timing that includes the
   move from the decision bar to the fill bar. The backtest-to-paper parity check compares a paper
-  run's decision cost with that figure when the parent backtest's fills carry decision prices, and
-  with the flat slippage otherwise (`StrategyRunCostComparison.Benchmark`, backtesting-005).
+  run's decision cost with that figure when the parent backtest's fills or retained cost report
+  carry it, then with the average slippage charged, and with the stated slippage otherwise
+  (`StrategyRunCostComparison.Benchmark`, backtesting-005).
+- Bar-midpoint fills scale `SlippageBasisPoints` by `1 + (high - low) / price x
+  SlippageVolatilityMultiplier`. The multiplier defaults to 50, so 5 bp stated is 10 bp charged on a
+  bar with a 2% range; 0 charges exactly the stated figure (backtesting-012). It is part of the
+  realism fingerprint and serialized request only when it is not 50, so earlier hashes are
+  unchanged. `TcaReport.EffectiveSlippage` and the `slippage` bias-disclosure item report the
+  average charged to market fills. Sweeps accept it by name and QuantScript through
+  `WithSlippageVolatilityMultiplier`. Named cost presets do not carry it. Market-impact fills charge
+  the stated figure and add impact.
 - Every `BacktestResult` carries a `BiasDisclosureReport` (fill timing, limit/stop realism,
   universe provenance/survivorship, corporate-action handling, Security Master gaps, delisting
   liquidations, in-sample caveat). UI surfaces render it as a bias-disclosure panel next to the
