@@ -1,6 +1,6 @@
 // Decisions for the source comparison study: the tolerance input, and the words that say how far
 // the sources agree. No scores: every statement is a count or a sign taken from the response.
-import { formatCount, formatDecimal, pluralizeCount } from "@/lib/format";
+import { formatCount, formatDecimal, formatNumber, pluralizeCount } from "@/lib/format";
 import type {
   StrategyBuilderProviderComparison,
   StrategyBuilderProviderDifferenceCause,
@@ -71,6 +71,12 @@ export interface AgreementSummary {
 }
 
 const signedAmount = (value: number) => formatDecimal(value, 2, { signed: true });
+
+/** A signed amount that never rounds a small difference away to zero. */
+export const signedExact = (value: number | null | undefined) => formatNumber(value, {
+  signed: true, minimumFractionDigits: 2, maximumFractionDigits: 6,
+  notation: value && Math.abs(value) < 0.000001 ? "scientific" : "standard"
+});
 
 /** One pair of sources in words. */
 export function agreementSummary(comparison: StrategyBuilderProviderComparison): AgreementSummary {

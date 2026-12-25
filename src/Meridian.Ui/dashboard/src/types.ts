@@ -119,6 +119,7 @@ export * from "./types/option-visualization.types";
 export type * from "./types/strategy-builder-fundamentals.types";
 export type * from "./types/strategy-builder.types";
 export type * from "./types/strategy-builder-placebo.types";
+export type * from "./types/strategy-builder-decisive-days.types";
 export type * from "./types/strategy-builder-trials.types";
 export type * from "./types/strategy-builder-history.types";
 export type * from "./types/research-working-sets.types";
