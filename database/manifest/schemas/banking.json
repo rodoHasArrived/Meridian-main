@@ -66,6 +66,30 @@
       "target_schema": "banking"
     },
     {
+      "fingerprint": "8ba3a3109cd0bbadfc4a50929af9754aeec9c886a7748358a5f21c3bf68eb319",
+      "kind": "normal",
+      "source": "banking.ck_pending_payments_amount_positive on banking.pending_payments",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "banking",
+      "target": "banking.pending_payments.amount",
+      "target_kind": "table column",
+      "target_name": "pending_payments",
+      "target_schema": "banking"
+    },
+    {
+      "fingerprint": "cf50d1b5b2184f11693b9c2449f44c2cd80ccbb2bc0a0772321c93c984550de6",
+      "kind": "normal",
+      "source": "banking.ck_pending_payments_amount_positive on banking.pending_payments",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "banking",
+      "target": "banking.pending_payments.status",
+      "target_kind": "table column",
+      "target_name": "pending_payments",
+      "target_schema": "banking"
+    },
+    {
       "fingerprint": "ec1901a264ebba44ab92b4a3c220143b118fafc880e77027a53b8e17a0cdea94",
       "kind": "normal",
       "source": "banking.ck_pending_payments_book_binding on banking.pending_payments",
@@ -214,7 +238,7 @@
   "enums": [],
   "exists": true,
   "extensions": [],
-  "fingerprint": "ddbddd8cca754d090b5a5d5e0c1845076977b4be17bcbaab14181d759c36bd1c",
+  "fingerprint": "243c3cbef6256e24d45cad9be95eeb5eb84eabb91811246b35bde41029c66e20",
   "foreign_tables": [],
   "functions": [],
   "logical_modules": [
@@ -1137,6 +1161,27 @@
       "constraints": [
         {
           "columns": [
+            "amount",
+            "status"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (amount > 0::numeric OR (status = ANY (ARRAY[2, 3]))) NOT VALID",
+          "delete_action": null,
+          "fingerprint": "aee6bb61e87a22a0d6bdf9975b496ef5201e6e2e5c2552cfdc321d71365e46b1",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "ck_pending_payments_amount_positive",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": false
+        },
+        {
+          "columns": [
             "tenant_id",
             "company_id",
             "ledger_book_id"
@@ -1244,7 +1289,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "a5921ac1f88a7ce0bee5798dee126e8d15474c3d29ef3742c993cb2bc532aa21",
+      "fingerprint": "591ff743a2bcc13320e830bf11ffc295d782b29b89ed1bbd908cfdbdcc3313b4",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -2477,6 +2522,27 @@
       "constraints": [
         {
           "columns": [
+            "amount",
+            "status"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (amount > 0::numeric OR (status = ANY (ARRAY[2, 3]))) NOT VALID",
+          "delete_action": null,
+          "fingerprint": "aee6bb61e87a22a0d6bdf9975b496ef5201e6e2e5c2552cfdc321d71365e46b1",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "ck_pending_payments_amount_positive",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": false
+        },
+        {
+          "columns": [
             "tenant_id",
             "company_id",
             "ledger_book_id"
@@ -2584,7 +2650,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "a5921ac1f88a7ce0bee5798dee126e8d15474c3d29ef3742c993cb2bc532aa21",
+      "fingerprint": "591ff743a2bcc13320e830bf11ffc295d782b29b89ed1bbd908cfdbdcc3313b4",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [

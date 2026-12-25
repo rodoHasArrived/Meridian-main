@@ -2035,6 +2035,15 @@
       "sha256": "848f3acc85df2b4cfe7c89cbf2b41cfc5b132fce2bb92672ca9dee7802729aa0"
     },
     {
+      "filename": "008_payment_amount_positive.sql",
+      "immutable": true,
+      "migration_set_id": "banking",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Banking/Migrations/008_payment_amount_positive.sql",
+      "schema": "banking",
+      "sha256": "56aab8c1b10797483f1efaf883441a844edbb279e8aac4aecf59ef2b29ed9f63"
+    },
+    {
       "filename": "001_money_market.sql",
       "immutable": true,
       "migration_set_id": "money-market",
@@ -2198,7 +2207,7 @@
     }
   ],
   "findings": [],
-  "fingerprint": "3ca9942ae9e9d3fd9764006529e89d04191d2debe6bac78b716ce41f5a69fdc8",
+  "fingerprint": "c96e7ef33478da89e1289f8159868038933c820b241f94ee5853bfb250690fb2",
   "format": "meridian.migration-manifest.v1",
   "migration_sets": [
     {
@@ -2506,7 +2515,7 @@
   ],
   "summary": {
     "errors": 0,
-    "files": 244,
+    "files": 245,
     "migration_sets": 13,
     "waivers": 70,
     "warnings": 0

@@ -16,7 +16,7 @@ public sealed partial class BankingServiceContractTests
     internal static async Task AssertRequestKeyAsync(IBankingService service)
     {
         var entity = Guid.NewGuid();
-        var request = new InitiatePaymentRequest(125.12345m, new DateOnly(2026, 2, 1), "invoice-1", "note", "USD",
+        var request = new InitiatePaymentRequest(125.12m, new DateOnly(2026, 2, 1), "invoice-1", "note", "USD",
             RequestKey: "request-1")
         { BoundInitiatedBy = "maker" };
         var created = await service.InitiatePaymentAsync(entity, request);

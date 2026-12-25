@@ -57,6 +57,43 @@ public sealed class PostgresBankingIntegrityTests : IAsyncLifetime
     }
 
     [BankingDatabaseFact]
+    public async Task PaymentAmounts_MatchSharedServiceContract()
+    {
+        var (_, service) = await CreateServiceAsync("banking_amounts", CancellationToken.None);
+        await BankingServiceContractTests.AssertPaymentAmountsAsync(service);
+    }
+
+    [BankingDatabaseFact]
+    public async Task UpgradeWithAZeroAmountPayment_KeepsItButOnlyLetsItBeClosed()
+    {
+        var (options, service) = await CreateServiceAsync("banking_zero", CancellationToken.None);
+        var request = new InitiatePaymentRequest(10m, new DateOnly(2026, 2, 1), null, null, "USD") { BoundInitiatedBy = "maker" };
+        var payment = await service.InitiatePaymentAsync(Guid.NewGuid(), request);
+        await using var connection = new NpgsqlConnection(options.ConnectionString);
+        await connection.OpenAsync();
+        // The state an earlier version could leave: a tiny amount that the column rounded to zero.
+        await using (var legacy = new NpgsqlCommand($"""
+            ALTER TABLE {options.Schema}.pending_payments DROP CONSTRAINT ck_pending_payments_amount_positive;
+            UPDATE {options.Schema}.pending_payments SET amount = 0;
+            """, connection))
+            await legacy.ExecuteNonQueryAsync();
+        var script = await File.ReadAllTextAsync(Path.Combine(
+            AppContext.BaseDirectory, "Banking", "Migrations", "008_payment_amount_positive.sql"));
+        await using (var upgrade = new NpgsqlCommand(script.Replace("__SCHEMA__", options.Schema, StringComparison.Ordinal), connection))
+            await upgrade.ExecuteNonQueryAsync();
+
+        (await service.GetPaymentAsync(payment.PendingPaymentId))!.Amount.Should().Be(0m);
+        var approve = () => service.ApprovePaymentAsync(payment.PendingPaymentId, new ApprovePaymentRequest("ok", "checker"));
+        (await approve.Should().ThrowAsync<PostgresException>()).Which.ConstraintName.Should().Be("ck_pending_payments_amount_positive");
+        await service.RejectPaymentAsync(payment.PendingPaymentId, new RejectPaymentRequest("zero amount", "checker"));
+        (await service.GetPaymentAsync(payment.PendingPaymentId))!.Status.Should().Be(PaymentApprovalStatus.Rejected);
+
+        await service.InitiatePaymentAsync(Guid.NewGuid(), request);
+        await using var insert = new NpgsqlCommand($"UPDATE {options.Schema}.pending_payments SET amount = -1 WHERE status = 0", connection);
+        await insert.Invoking(command => command.ExecuteNonQueryAsync()).Should().ThrowAsync<PostgresException>();
+    }
+
+    [BankingDatabaseFact]
     public async Task RequestKey_MatchesSharedServiceContract()
     {
         var (_, service) = await CreateServiceAsync("banking_request_key", CancellationToken.None);

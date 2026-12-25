@@ -1,5 +1,5 @@
 {
-  "database_fingerprint": "ee014bdd7ae836398356ba4b214da2751d18adbf61914e3b1c0f1bddc4a8ebb7",
+  "database_fingerprint": "7b22b5c8c5523361779b7309cc6c334d7ad3ed2f0256f908550aa3349f3af521",
   "dependencies": [
     {
       "fingerprint": "e279d558691afb7877ace3a75b68e4c7ff3a0f0cf4d2f09daa2c58690a98e75d",
@@ -407,6 +407,30 @@
       "target": "banking.bank_transactions.pending_payment_id",
       "target_kind": "table column",
       "target_name": "bank_transactions",
+      "target_schema": "banking"
+    },
+    {
+      "fingerprint": "8ba3a3109cd0bbadfc4a50929af9754aeec9c886a7748358a5f21c3bf68eb319",
+      "kind": "normal",
+      "source": "banking.ck_pending_payments_amount_positive on banking.pending_payments",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "banking",
+      "target": "banking.pending_payments.amount",
+      "target_kind": "table column",
+      "target_name": "pending_payments",
+      "target_schema": "banking"
+    },
+    {
+      "fingerprint": "cf50d1b5b2184f11693b9c2449f44c2cd80ccbb2bc0a0772321c93c984550de6",
+      "kind": "normal",
+      "source": "banking.ck_pending_payments_amount_positive on banking.pending_payments",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "banking",
+      "target": "banking.pending_payments.status",
+      "target_kind": "table column",
+      "target_name": "pending_payments",
       "target_schema": "banking"
     },
     {
@@ -32151,6 +32175,10 @@
       "object": "constraint:banking.bank_transactions.fk_bank_transactions_pending_payment"
     },
     {
+      "fingerprint": "aee6bb61e87a22a0d6bdf9975b496ef5201e6e2e5c2552cfdc321d71365e46b1",
+      "object": "constraint:banking.pending_payments.ck_pending_payments_amount_positive"
+    },
+    {
       "fingerprint": "d610daa8c264580b303ec2304993f99f15a6fe093f07b1c4c5a9e126e311f43f",
       "object": "constraint:banking.pending_payments.ck_pending_payments_book_binding"
     },
@@ -37069,6 +37097,14 @@
     {
       "fingerprint": "ac967e1192d98a8525ce94bcaf3adbb4abef001af56d7e7468ea61d68c06121f",
       "object": "dependency:banking.ck_bank_transactions_payment_evidence on banking.bank_transactions->banking.bank_transactions.pending_payment_id:normal"
+    },
+    {
+      "fingerprint": "8ba3a3109cd0bbadfc4a50929af9754aeec9c886a7748358a5f21c3bf68eb319",
+      "object": "dependency:banking.ck_pending_payments_amount_positive on banking.pending_payments->banking.pending_payments.amount:normal"
+    },
+    {
+      "fingerprint": "cf50d1b5b2184f11693b9c2449f44c2cd80ccbb2bc0a0772321c93c984550de6",
+      "object": "dependency:banking.ck_pending_payments_amount_positive on banking.pending_payments->banking.pending_payments.status:normal"
     },
     {
       "fingerprint": "ec1901a264ebba44ab92b4a3c220143b118fafc880e77027a53b8e17a0cdea94",
@@ -47815,7 +47851,7 @@
       "object": "schema:asset_operations"
     },
     {
-      "fingerprint": "ddbddd8cca754d090b5a5d5e0c1845076977b4be17bcbaab14181d759c36bd1c",
+      "fingerprint": "243c3cbef6256e24d45cad9be95eeb5eb84eabb91811246b35bde41029c66e20",
       "object": "schema:banking"
     },
     {
@@ -47979,7 +48015,7 @@
       "object": "table:banking.bank_transactions"
     },
     {
-      "fingerprint": "a5921ac1f88a7ce0bee5798dee126e8d15474c3d29ef3742c993cb2bc532aa21",
+      "fingerprint": "591ff743a2bcc13320e830bf11ffc295d782b29b89ed1bbd908cfdbdcc3313b4",
       "object": "table:banking.pending_payments"
     },
     {
@@ -62778,6 +62814,30 @@
           "target_schema": "banking"
         },
         {
+          "fingerprint": "8ba3a3109cd0bbadfc4a50929af9754aeec9c886a7748358a5f21c3bf68eb319",
+          "kind": "normal",
+          "source": "banking.ck_pending_payments_amount_positive on banking.pending_payments",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "banking",
+          "target": "banking.pending_payments.amount",
+          "target_kind": "table column",
+          "target_name": "pending_payments",
+          "target_schema": "banking"
+        },
+        {
+          "fingerprint": "cf50d1b5b2184f11693b9c2449f44c2cd80ccbb2bc0a0772321c93c984550de6",
+          "kind": "normal",
+          "source": "banking.ck_pending_payments_amount_positive on banking.pending_payments",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "banking",
+          "target": "banking.pending_payments.status",
+          "target_kind": "table column",
+          "target_name": "pending_payments",
+          "target_schema": "banking"
+        },
+        {
           "fingerprint": "ec1901a264ebba44ab92b4a3c220143b118fafc880e77027a53b8e17a0cdea94",
           "kind": "normal",
           "source": "banking.ck_pending_payments_book_binding on banking.pending_payments",
@@ -62926,7 +62986,7 @@
       "enums": [],
       "exists": true,
       "extensions": [],
-      "fingerprint": "ddbddd8cca754d090b5a5d5e0c1845076977b4be17bcbaab14181d759c36bd1c",
+      "fingerprint": "243c3cbef6256e24d45cad9be95eeb5eb84eabb91811246b35bde41029c66e20",
       "foreign_tables": [],
       "functions": [],
       "logical_modules": [
@@ -63849,6 +63909,27 @@
           "constraints": [
             {
               "columns": [
+                "amount",
+                "status"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (amount > 0::numeric OR (status = ANY (ARRAY[2, 3]))) NOT VALID",
+              "delete_action": null,
+              "fingerprint": "aee6bb61e87a22a0d6bdf9975b496ef5201e6e2e5c2552cfdc321d71365e46b1",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_pending_payments_amount_positive",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": false
+            },
+            {
+              "columns": [
                 "tenant_id",
                 "company_id",
                 "ledger_book_id"
@@ -63956,7 +64037,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "a5921ac1f88a7ce0bee5798dee126e8d15474c3d29ef3742c993cb2bc532aa21",
+          "fingerprint": "591ff743a2bcc13320e830bf11ffc295d782b29b89ed1bbd908cfdbdcc3313b4",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -65189,6 +65270,27 @@
           "constraints": [
             {
               "columns": [
+                "amount",
+                "status"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (amount > 0::numeric OR (status = ANY (ARRAY[2, 3]))) NOT VALID",
+              "delete_action": null,
+              "fingerprint": "aee6bb61e87a22a0d6bdf9975b496ef5201e6e2e5c2552cfdc321d71365e46b1",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_pending_payments_amount_positive",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": false
+            },
+            {
+              "columns": [
                 "tenant_id",
                 "company_id",
                 "ledger_book_id"
@@ -65296,7 +65398,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "a5921ac1f88a7ce0bee5798dee126e8d15474c3d29ef3742c993cb2bc532aa21",
+          "fingerprint": "591ff743a2bcc13320e830bf11ffc295d782b29b89ed1bbd908cfdbdcc3313b4",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [

@@ -1,4 +1,5 @@
 using Meridian.Contracts.Banking;
+using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Operations;
 using Meridian.Contracts.Workstation;
 
@@ -21,6 +22,7 @@ internal static class PaymentCommandRules
             throw new BankingException("Payment amount must be positive.");
 
         var currency = PaymentBankEvidenceFactory.NormalizeRequiredCurrency(request.Currency, "Payment");
+        EnsureWholeMinorUnits(request.Amount, currency);
         var binding = PaymentBookOfRecordBinding.Resolve(request);
         var externalBankAccountId = NormalizeTransferTerms(request);
         return new PendingPaymentDto(
@@ -43,6 +45,21 @@ internal static class PaymentCommandRules
             Direction: request.Direction,
             ExternalBankAccountId: externalBankAccountId,
             RequestKey: NormalizeRequestKey(request.RequestKey));
+    }
+
+    /// <summary>
+    /// Refuses an amount finer than its currency can pay. The amount column would round it, so the
+    /// amount an approver sees could differ from the one that was requested.
+    /// </summary>
+    private static void EnsureWholeMinorUnits(decimal amount, string currency)
+    {
+        var decimals = CurrencyMinorUnits.GetPrecision(currency);
+        if (decimal.Round(amount, decimals) != amount)
+        {
+            throw new BankingException(decimals == 0
+                ? $"Payment amount in {currency} cannot have decimal places."
+                : $"Payment amount in {currency} cannot have more than {decimals} decimal places.");
+        }
     }
 
     private static string? NormalizeRequestKey(string? key)
