@@ -432,6 +432,7 @@ public sealed class FundStructureEndpointTests : IClassFixture<FundStructureEndp
     [Theory]
     [InlineData("/api/fund-structure/nav-comparison")]
     [InlineData("/api/fund-structure/nav-trend")]
+    [InlineData("/api/fund-structure/nav-known-on?navDate=2026-11-30&knownOn=2026-12-05")]
     public async Task NavReads_WithoutFundProfile_ReturnBadRequest(string route)
     {
         using var client = _fixture.CreatePermittedClient(UserPermission.AdminMaintenance);
@@ -444,6 +445,7 @@ public sealed class FundStructureEndpointTests : IClassFixture<FundStructureEndp
     [Theory]
     [InlineData("/api/fund-structure/nav-comparison?fundProfileId=fund-x")]
     [InlineData("/api/fund-structure/nav-trend?fundProfileId=fund-x")]
+    [InlineData("/api/fund-structure/nav-known-on?fundProfileId=fund-x&navDate=2026-11-30&knownOn=2026-12-05")]
     public async Task NavReads_WithoutFundStructurePermission_AreForbidden(string route)
     {
         using var client = _fixture.CreatePermittedClient(UserPermission.ViewTrades);

@@ -175,6 +175,7 @@ public static class UiApiRoutes
     public const string PortfolioBrokerReportedAccounts = "/api/portfolio/broker-reported-accounts";
     public const string PortfolioBrokerFinancingCapacity = "/api/portfolio/broker-financing-capacity";
     public const string PortfolioBrokerAccountChanges = "/api/portfolio/broker-account-changes";
+    public const string PortfolioMarginLoanHistory = "/api/portfolio/margin-loan-history";
     public const string ProviderRoutingTrustSnapshots = "/api/provider-routing/trust-snapshots";
     public const string ProviderRoutingPreview = "/api/provider-routing/preview";
 
@@ -1708,6 +1709,7 @@ public static class UiApiRoutes
     public const string FundStructureLedgerMappingAssignments = "/api/fund-structure/ledger-mapping-assignments";
     public const string FundStructureNavComparison = "/api/fund-structure/nav-comparison";
     public const string FundStructureNavTrend = "/api/fund-structure/nav-trend";
+    public const string FundStructureNavKnownOn = "/api/fund-structure/nav-known-on";
 
     // Fund account treasury and brokerage read-side sync endpoints
     public const string FundAccountTreasuryEvidence = "/api/fund-accounts/treasury-evidence";

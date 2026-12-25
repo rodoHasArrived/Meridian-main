@@ -463,7 +463,7 @@ public static class BrokerAccountStateChanges
     private static string Money(decimal amount, BrokerReportedAccountStateDto state)
         => $"{amount.ToString("N2", CultureInfo.InvariantCulture)} {Currency(state)}";
 
-    private static string EnvironmentLabel(string? environment)
+    internal static string EnvironmentLabel(string? environment)
     {
         if (string.IsNullOrWhiteSpace(environment) || string.Equals(environment.Trim(), "unknown", StringComparison.OrdinalIgnoreCase))
             return BrokerFinancingCapacity.UnknownEnvironment;

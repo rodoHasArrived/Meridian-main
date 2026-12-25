@@ -93,6 +93,7 @@ public sealed class PortfolioCashLadderComparisonTests
         cash.RequestedDays.Should().Equal(expectedBaseline);
         comparison.Status.Should().Be(PeriodComparisonStatus.Ready);
         comparison.Currency.Should().Be("USD");
+        comparison.Basis.Should().Be("Projected cash ladder, rebuilt for each date");
         comparison.Baseline!.End.Should().Be(expectedBaseline);
         comparison.Lines.Single(line => line.Key == "opening-cash").Should().Be(PeriodComparisonLineDto.Create("opening-cash", "Opening cash", 1_250m, 1_000m));
         comparison.Lines.Single(line => line.Key == "opening-cash").PercentChange.Should().Be(25m);
@@ -152,6 +153,7 @@ public sealed class PortfolioCashLadderComparisonTests
 
         comparison.Status.Should().Be(PeriodComparisonStatus.Unavailable);
         comparison.Reason.Should().Contain("cannot read cash as of an earlier date");
+        comparison.Basis.Should().BeNull("no prior ladder was rebuilt");
         comparison.Lines.Should().BeEmpty();
     }
 
@@ -176,6 +178,7 @@ public sealed class PortfolioCashLadderComparisonTests
         comparison.Currency.Should().BeNull();
         comparison.Lines.Should().BeEmpty();
         comparison.Reason.Should().Contain("no opening balances");
+        comparison.Basis.Should().Be("Projected cash ladder, rebuilt for each date");
         comparison.Reason!.Contains("Current ladder").Should().Be(missingNow);
         comparison.Reason.Contains("Prior ladder").Should().Be(missingPrior);
     }

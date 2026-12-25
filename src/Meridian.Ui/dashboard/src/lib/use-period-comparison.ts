@@ -7,11 +7,11 @@ import type { PeriodComparisonState } from "@/components/meridian/period-compari
  * Loads a prior-period comparison whenever `key` changes; a null key means there is nothing to
  * compare yet. A later request replaces an earlier one, and an aborted one never lands.
  */
-export function usePeriodComparison(
+export function usePeriodComparison<T extends PeriodComparison = PeriodComparison>(
   key: string | null,
-  load: (options: ApiRequestOptions) => Promise<PeriodComparison>
-): PeriodComparisonState & { retry: () => void } {
-  const [state, setState] = useState<PeriodComparisonState & { key: string | null }>({ key: null, loading: false, error: null, result: null });
+  load: (options: ApiRequestOptions) => Promise<T>
+): PeriodComparisonState<T> & { retry: () => void } {
+  const [state, setState] = useState<PeriodComparisonState<T> & { key: string | null }>({ key: null, loading: false, error: null, result: null });
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (key === null) {
