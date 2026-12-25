@@ -62,18 +62,36 @@ async function saveLinkedDraft(item: ReconciliationBreakQueueItem, request: Para
   return result.break;
 }
 
+const settlementTerms: Record<string, { label: string; prompt: string; empty: string; check: string }> = {
+  "Capital call": { label: "Capital call", prompt: "Select the capital call this deposit funds.", empty: "Select a capital call",
+    check: "Check the payer and reference on the statement against the call. Saving keeps this bank line as the evidence of receipt. This case stays open." },
+  Payable: { label: "Accrued payable", prompt: "Select the accrual this payment settles.", empty: "Select an accrual",
+    check: "Check the payee and reference on the statement against the accrual. This entry clears the liability and records no new expense. This case stays open." },
+  Loan: { label: "Loan activity", prompt: "Select the loan activity this cash belongs to.", empty: "Select a loan activity",
+    check: "Check the borrower and reference on the statement against the loan. This entry only moves recorded cash to this bank account. Loan balances do not change. This case stays open." },
+  Mixed: { label: "What this cash was for", prompt: "Select what this cash was for.", empty: "Select one item",
+    check: "Compare the statement with each item before you choose. This case stays open." }
+};
+
 function BankProposalForm({ item, proposal, disabled, onUpdated }: {
   item: ReconciliationBreakQueueItem;
   proposal: NonNullable<ReconciliationBreakQueueItem["bankProposal"]>;
   disabled: boolean;
   onUpdated: (item: ReconciliationBreakQueueItem) => void;
 }) {
-  const [offset, setOffset] = useState(proposal.offsetAccountPaths.length === 1 ? proposal.offsetAccountPaths[0] : "");
+  const [account, setAccount] = useState(proposal.offsetAccountPaths.length === 1 ? proposal.offsetAccountPaths[0] : "");
+  const [settlementId, setSettlementId] = useState("");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const amount = formatReconciliationValue(proposal.amount, proposal.currency);
   const other = proposal.counterpart;
+  // The open item decides the offset account. It is never preselected: an equal amount does not prove what it was for.
+  const settlements = proposal.settlements;
+  const kinds = [...new Set(settlements?.map((entry) => entry.kind))];
+  const terms = settlementTerms[kinds.length === 1 ? kinds[0] : "Mixed"] ?? settlementTerms.Mixed;
+  const settlement = settlements?.find((entry) => entry.id === settlementId);
+  const offset = settlements ? settlement?.offsetAccountPath ?? "" : account;
   const ready = !disabled && !busy && item.version != null && !!item.accountingPeriodId && offset && reason.trim();
   async function save() {
     if (!ready || item.version == null || !item.accountingPeriodId) return;
@@ -84,7 +102,8 @@ function BankProposalForm({ item, proposal, disabled, onUpdated }: {
         accountingDate: proposal.accountingDate, periodId: item.accountingPeriodId, currency: proposal.currency,
         debitAccountPath: proposal.cashSide === "Debit" ? proposal.cashAccountPath : offset,
         creditAccountPath: proposal.cashSide === "Credit" ? proposal.cashAccountPath : offset,
-        reason: reason.trim(), proposalFingerprint: proposal.fingerprint }));
+        reason: reason.trim(), proposalFingerprint: proposal.fingerprint,
+        ...(settlement ? { settlementId: settlement.id } : {}) }));
     } catch (err) {
       setError(describeApiError(err, "Draft outcome unconfirmed. Reload the case to check for a linked journal.").summary);
     } finally { setBusy(false); }
@@ -99,15 +118,22 @@ function BankProposalForm({ item, proposal, disabled, onUpdated }: {
         <p className="font-medium tabular-nums">{side} {amount} {proposal.currency}</p>
         {side === proposal.cashSide ? <p>{proposal.cashAccountPath}{other ? " · this account" : ""}</p> :
           other ? <p>{offset} · {other.accountName}</p> :
-          <label>Offset account<Select required value={offset} onChange={(event) => setOffset(event.target.value)}>
+          settlements ? <p>{offset ? `${offset}${settlement?.kind === "Loan" ? " · loan cash" : ""}` : terms.prompt}</p> :
+          <label>Offset account<Select required value={account} onChange={(event) => setAccount(event.target.value)}>
             <option value="">Select an account</option>
             {proposal.offsetAccountPaths.map(path => <option key={path} value={path}>{path}</option>)}
           </Select></label>}
       </div>)}
+      {settlements ? <label className="sm:col-span-2">{terms.label}<Select required value={settlementId} onChange={(event) => setSettlementId(event.target.value)}>
+        <option value="">{terms.empty}</option>
+        {settlements.map((entry) => <option key={entry.id} value={entry.id}>
+          {entry.reference} · {entry.party} · {({ Payable: "accrued", Loan: "recorded" })[entry.kind] ?? "due"} {formatAccountingDate(entry.dueDate)} · {formatReconciliationValue(entry.openAmount, proposal.currency)} {proposal.currency} open
+        </option>)}
+      </Select></label> : null}
       <label className="sm:col-span-2">Adjustment rationale<Input required value={reason} onChange={(event) => setReason(event.target.value)} /></label>
     </fieldset>
     {error ? <p role="alert">{error}</p> : null}
-    <p>{other ? "Check both accounts against their statements. One journal records both sides, and both cases stay open until it is posted." :
+    <p>{settlements ? (settlement ? settlementTerms[settlement.kind] ?? terms : terms).check : other ? "Check both accounts against their statements. One journal records both sides, and both cases stay open until it is posted." :
       "Compare the offset account with the source. This case stays open."} Approval and posting happen separately in Journal Entries.</p>
     <Button size="sm" type="submit" disabled={!ready}>{busy ? "Saving…" : "Save linked draft"}</Button>
   </form>;
@@ -120,7 +146,13 @@ export function CaseAdjustment({ item, onUpdated, disabled }: {
 }) {
   const available = item.permittedCommands?.find((entry) => entry.action === "PrepareAdjustment");
   const [open, setOpen] = useState(false);
-  if (hasAdjustment(item)) return <JournalReview item={item} />;
+  if (hasAdjustment(item)) {
+    const relink = item.adjustmentReview?.status === "Rejected" && available ? item.bankProposal : null;
+    return <><JournalReview item={item} />
+      {relink?.settlements ? <><p className="text-sm">This journal was rejected. Choose again to prepare it with new terms.</p>
+        <BankProposalForm key={relink.fingerprint} item={item} proposal={relink} disabled={disabled || !available?.enabled} onUpdated={onUpdated} /></> :
+        item.adjustmentReview?.status === "Rejected" && available?.disabledReason ? <p className="text-sm">{available.disabledReason}</p> : null}</>;
+  }
   if (!available) return null;
   // A new fingerprint is a different proposal: remount so no earlier account choice carries over.
   if (item.bankProposal) return <BankProposalForm key={item.bankProposal.fingerprint} item={item} proposal={item.bankProposal}

@@ -141,6 +141,7 @@ export interface ReconciliationBreakQueueItem {
     accountingDate: string; amount: string; currency: string; cashSide: "Debit" | "Credit";
     cashAccountPath: string; offsetAccountPaths: string[]; chartVersion: string;
     counterpart?: { breakId: string; financialAccountId: string; accountName: string; externalTransactionId: string } | null;
+    settlements?: { id: string; kind: string; reference: string; party: string; dueDate: string; openAmount: string; offsetAccountPath: string }[] | null;
   } | null;
   lineage?: ReconciliationBreakLineage | null;
   statementEvidence?: RetainedStatementCaseEvidence | null;
@@ -718,7 +719,7 @@ export type AccountingEconomicComponentId =
   | "component.fee"
   | "component.withholdingTax";
 export type AllocationRuleBasis = "FixedPercent" | "InvestorCommitment" | "CapitalAccountBalance" | "StrategyWeight" | "CustomFormula";
-export type JournalEntryLifecycleAction = "Validate" | "Submit" | "Approve" | "Reject" | "Post" | "Reverse" | "Rebook" | "LockAfterClose";
+export type JournalEntryLifecycleAction = "Validate" | "Submit" | "Approve" | "Reject" | "Post" | "Reverse" | "Rebook" | "LockAfterClose" | "Relink";
 export type PrivateCapitalFundEventLedgerReadiness =
   | "Blocked"
   | "EvidenceMissing"

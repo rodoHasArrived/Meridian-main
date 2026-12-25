@@ -5,10 +5,11 @@
 This is an explicit module association, not a claim that a DTO is identical to a table.
 
 Mapped physical schemas: `asset_operations`.
-Catalogued objects: 166.
 
-The catalog is split into 3 reviewable diagrams; no objects are omitted.
+The catalog is split into diagrams by the first letters of each contract's name; no objects are omitted.
 
-- [Page 1: objects 1-80](asset-operations-contracts-page-01.md)
-- [Page 2: objects 81-160](asset-operations-contracts-page-02.md)
-- [Page 3: objects 161-166](asset-operations-contracts-page-03.md)
+- [a-b](asset-operations-contracts-a-b.md)
+- [c-d](asset-operations-contracts-c-d.md)
+- [e-g](asset-operations-contracts-e-g.md)
+- [h-m](asset-operations-contracts-h-m.md)
+- [n-z](asset-operations-contracts-n-z.md)

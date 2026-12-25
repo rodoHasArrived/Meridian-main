@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { TextArea } from "@/components/ui/text-area";
 import { StatusBadge } from "@/design-system/status";
 import { apiGetJson, apiPostJson } from "@/lib/api";
@@ -10,11 +11,11 @@ import {
   deploymentDraftEndpoint, deploymentDraftRevisionsEndpoint, deploymentDraftWithdrawalsEndpoint, workstationRunDeploymentDraftsEndpoint
 } from "@/lib/workstation-endpoints.strategy-lifecycle";
 import type {
-  CreateStrategyDeploymentDraftRequest, ReviseStrategyDeploymentDraftRequest, StrategyDeploymentDraft,
+  CreateStrategyDeploymentDraftRequest, LossToleranceAction, ReviseStrategyDeploymentDraftRequest, StrategyDeploymentDraft,
   StrategyDeploymentDraftRevision, StrategyRunApprovedDeployment, StrategyRunDeploymentDrafts
 } from "@/types";
 import {
-  buildDeploymentDraft, draftErrorMessages, DRAFT_READINESS, DRAFT_SEVERITY, type DeploymentDraftForm
+  buildDeploymentDraft, draftErrorMessages, DRAFT_READINESS, DRAFT_SEVERITY, LOSS_TOLERANCE_ACTION, lossToleranceActionLabel, type DeploymentDraftForm
 } from "./strategy-screen.deployment-draft.format";
 
 const TEXTAREA = "mt-1 min-h-16";
@@ -60,6 +61,7 @@ function formOf(revision: StrategyDeploymentDraftRevision | null): DeploymentDra
     plannedCapital: revision ? String(revision.plannedCapital) : "",
     currency: revision?.currency ?? "",
     lossTolerance: revision?.lossTolerance === null || revision?.lossTolerance === undefined ? "" : String(revision.lossTolerance),
+    lossToleranceAction: revision?.lossToleranceAction ?? "warn",
     feedReference: revision?.feedReference ?? "",
     evaluationSchedule: revision?.evaluationSchedule ?? "",
     parameterChanges: Object.entries(revision?.parameterOverrides ?? {}).map(([key, value]) => `${key}=${value}`).join("\n"),
@@ -78,6 +80,19 @@ function DraftFields({ form, onChange, idPrefix }: { form: DeploymentDraftForm; 
         <label>Currency code (blank states none)<Input aria-label={`${idPrefix} currency`} value={form.currency} maxLength={3} onChange={set("currency")} /></label>
         <label>Loss tolerance (blank states none)<Input aria-label={`${idPrefix} loss tolerance`} inputMode="decimal" value={form.lossTolerance} onChange={set("lossTolerance")} /></label>
       </div>
+      <label className="block">When the run passes its loss tolerance
+        <Select aria-label={`${idPrefix} loss tolerance action`} value={form.lossToleranceAction}
+          onChange={(event) => onChange({ ...form, lossToleranceAction: event.target.value as LossToleranceAction })}>
+          <option value="warn">{LOSS_TOLERANCE_ACTION.warn}: it keeps trading and is listed for review</option>
+          <option value="pause">{LOSS_TOLERANCE_ACTION.pause}: it places no new orders until someone resumes it</option>
+        </Select>
+      </label>
+      {form.lossToleranceAction === "pause" ? (
+        <p className="text-xs text-muted-foreground">
+          The loss is measured between day closes, so the pause comes with the first price of the next day. Open orders and positions stay as they are.
+          After someone resumes the run, only a larger measured loss pauses it again; a loss after a restart with open positions cannot be measured.
+        </p>
+      ) : null}
       <div className="grid gap-2 sm:grid-cols-2">
         <label>Market data feed<Input aria-label={`${idPrefix} feed`} value={form.feedReference} maxLength={200} onChange={set("feedReference")} /></label>
         <label>Evaluation schedule<Input aria-label={`${idPrefix} schedule`} value={form.evaluationSchedule} maxLength={200} onChange={set("evaluationSchedule")} /></label>
@@ -174,6 +189,7 @@ function DraftCard({ draft, onChanged }: { draft: StrategyDeploymentDraft; onCha
         <Fact label="Source run largest drawdown" value={capital.sourceMaxDrawdownFraction === null ? VALUE_STATE_LABELS.unavailable : formatRatioAsPercent(capital.sourceMaxDrawdownFraction, { maximumFractionDigits: 2 })} />
         <Fact label="That drawdown at planned capital" value={amount(capital.drawdownAtPlannedCapital, currency)} />
         <Fact label="Stated loss tolerance" value={capital.lossTolerance === null ? "Not stated" : amount(capital.lossTolerance, currency)} />
+        <Fact label="Past the loss tolerance" value={lossToleranceActionLabel(draft.current)} />
         <Fact label="Market data feed" value={draft.current.feedReference ?? "Not stated"} />
         <Fact label="Evaluation schedule" value={draft.current.evaluationSchedule ?? "Not stated"} />
         <Fact label="Fund account" value={draft.current.fundAccountId ?? "Not stated"} />
@@ -249,6 +265,7 @@ function ApprovedUnder({ approved }: { approved: StrategyRunApprovedDeployment }
           <Fact label="Name" value={revision.name} />
           <Fact label="Planned capital" value={amount(revision.plannedCapital, revision.currency)} />
           <Fact label="Stated loss tolerance" value={revision.lossTolerance === null ? "Not stated" : amount(revision.lossTolerance, revision.currency)} />
+          <Fact label="Past the loss tolerance" value={lossToleranceActionLabel(revision)} />
           <Fact label="Market data feed" value={revision.feedReference ?? "Not stated"} />
           <Fact label="Evaluation schedule" value={revision.evaluationSchedule ?? "Not stated"} />
           <Fact label="Written by" value={`${revision.revisedBy} · ${formatDay(revision.revisedAt)}`} />
@@ -260,7 +277,7 @@ function ApprovedUnder({ approved }: { approved: StrategyRunApprovedDeployment }
         </p>
       ) : null}
       <p className="text-xs text-muted-foreground">
-        The draft was retained for the approver. This run kept its source run&apos;s parameters and fund account; the planned capital, feed and schedule are not enforced.
+        The draft was retained for the approver. This run kept its source run&apos;s parameters and fund account; the planned capital, feed and schedule are not enforced. The choice for a passed loss tolerance is.
       </p>
     </div>
   );

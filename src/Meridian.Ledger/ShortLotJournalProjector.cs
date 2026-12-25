@@ -10,12 +10,12 @@ public sealed record ShortCoverLine(LedgerAccount Account, decimal Debit, decima
 /// <summary>Book accounting only: opening proceeds are a liability; a cover relieves that liability.</summary>
 public static class ShortLotJournalProjector
 {
-    /// <summary>Functional-currency cost of covering <paramref name="coveredQuantity"/> at the explicit execution price, at ledger rounding.</summary>
-    public static decimal CoverCost(decimal coveredQuantity, decimal coverPrice)
+    /// <summary>Functional-currency cost of covering <paramref name="coveredQuantity"/> at the explicit execution price, in the currency's minor units.</summary>
+    public static decimal CoverCost(decimal coveredQuantity, decimal coverPrice, string functionalCurrency)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(coveredQuantity);
         ArgumentOutOfRangeException.ThrowIfNegative(coverPrice);
-        return LedgerCurrencyRounding.RoundCurrency(coveredQuantity * coverPrice);
+        return LedgerCurrencyRounding.RoundCurrency(coveredQuantity * coverPrice, functionalCurrency);
     }
 
     /// <summary>

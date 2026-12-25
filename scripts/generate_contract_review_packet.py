@@ -55,6 +55,7 @@ def build_review_packet(
     requires_migration_notes = is_breaking
     pr_body_checked = pr_migration_notes_present is not None
 
+    note_locations = " or a new file under ".join(compatibility_gate.migration_note_paths(matrix_doc_path))
     findings: list[dict[str, str]] = []
     if not tracked_surfaces:
         change_category = "none"
@@ -70,14 +71,14 @@ def build_review_packet(
             findings.append(
                 {
                     "severity": "blocking",
-                    "message": f"Update {matrix_doc_path} for the potential breaking contract change.",
+                    "message": f"Record the potential breaking contract change in {note_locations}.",
                 }
             )
         if not matrix_migration_note_added:
             findings.append(
                 {
                     "severity": "blocking",
-                    "message": f"Add a dated migration note under Migration Notes in {matrix_doc_path}.",
+                    "message": f"Add a dated migration note to {note_locations}.",
                 }
             )
         if pr_body_checked and not pr_migration_notes_present:
@@ -217,7 +218,7 @@ def main() -> int:
         changed_files=changed_files,
         patch=patch,
         matrix_doc_path=args.matrix_doc,
-        matrix_updated=args.matrix_doc in changed_files,
+        matrix_updated=compatibility_gate.migration_notes_updated(changed_files, args.matrix_doc),
         matrix_migration_note_added=compatibility_gate.migration_note_in_matrix(diff_range, args.matrix_doc),
         pr_migration_notes_present=pr_notes_present,
     )

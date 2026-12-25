@@ -3,6 +3,7 @@ import type {
   AccountBondIncomePlan, AccountBondIncomePlanningRequest, BondIncomePreview, BondIncomePreviewRequest,
   BondMonitoringCaptureRequest, BondMonitoringSnapshot, BondWorkflowRequest, BondWorkflowResult,
   BondComparisonRequest, BondComparisonResult, BondPortfolioRiskRequest, BondPortfolioRiskResult, BondMarketObservation, BondConnectionCapability,
+  BondMarketCsvImportRequest, BondMarketCsvImportResult,
   BondPerformanceRequest, BondPerformanceResult, BondScreeningQuery, BondScreeningPage,
   BondCouponRecognitionRequest, BondCouponRecognitionPreview, BondCouponRecognitionPreparation,
   BondIdentifierDiscoveryRequest, BondIdentifierDiscoveryResult, BondFredIntakeRequest, BondFredIntakeResult
@@ -55,6 +56,10 @@ export function queryBondMarketObservations(securityId: string, options: ApiRequ
 }
 export function importBondMarketObservations(request: { observations: unknown[] }, options: ApiRequestOptions = {}) {
   return apiPostJson<{ observations: BondMarketObservation[]; appendedCount: number }>("/api/reference-data/bonds/market-observations", request, { ...options, allowDevelopmentFallback: false });
+}
+/** Reads a CSV of market inputs. With commit false nothing is stored; a file with any refused row is refused whole. */
+export function importBondMarketObservationsCsv(request: BondMarketCsvImportRequest, options: ApiRequestOptions = {}) {
+  return apiPostJson<BondMarketCsvImportResult>("/api/reference-data/bonds/market-observations/csv", request, { ...options, allowDevelopmentFallback: false });
 }
 export function getBondConnectionReadiness(securityId: string, accountId?: string, options: ApiRequestOptions = {}) {
   const params = new URLSearchParams({ securityId }); if (accountId?.trim()) params.set("accountId", accountId.trim());

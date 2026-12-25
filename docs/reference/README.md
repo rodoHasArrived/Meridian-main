@@ -108,6 +108,7 @@ Stable lookup details for storage and streaming should live in reference, genera
 | [EDGAR Reference Data](edgar-reference-data.md) | EDGAR filer, ticker association, XBRL fact, filing-derived security data, CLI, API, and local storage reference. |
 | [Nasdaq Trader Symbol Directory](nasdaq-trader-symbol-directory.md) | Listed-security and preferred-share discovery from the public Nasdaq Trader directories, preferred-series symbol conventions, CLI, and metrics. |
 | [Contract Compatibility Matrix](contract-compatibility-matrix.md) | Shared contract/versioning baseline for workstation routes, DTOs, services, and migration behavior. |
+| [Contract Migration Notes](contract-migration-notes/README.md) | One file per potentially breaking contract change, with what clients must do. |
 | [Provider Capability Matrix](provider-capability-matrix.md) | Shared provider-contract coverage, runtime boundaries, and validation links. |
 | [Interactive Brokers and Alpaca Capability Expansion Review](broker-provider-capability-expansion-review.md) | Evidence-based provider expansion opportunities, priorities, and safety boundaries. |
 | [Interactive Brokers API Compatibility](interactive-brokers-api-compatibility.md) | Official SDK inputs, opt-in runtime build, release evidence, and compatibility limits. |

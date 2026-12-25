@@ -3,7 +3,7 @@ using Meridian.Application.Composition.Startup;
 namespace Meridian;
 
 /// <summary>
-/// Dispatches offline studies and scenarios before workspace or host startup.
+/// Dispatches offline studies, scenarios and the ledger audit check before workspace or host startup.
 /// </summary>
 public partial class Program
 {
@@ -14,6 +14,9 @@ public partial class Program
 
         if (args is ["--economic-scenarios", ..])
             return Task.FromResult(EconomicScenarioCli.Run(args));
+
+        if (LedgerAuditCli.Handles(args))
+            return LedgerAuditCli.RunAsync(args, Console.Out);
 
         return DemoWorkspaceCli.Handles(args)
             ? DemoWorkspaceCli.RunAsync(args, DashboardServerBridge.Create)
