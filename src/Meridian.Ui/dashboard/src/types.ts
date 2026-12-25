@@ -37,6 +37,7 @@ export type * from "./types/holdings-loss-study";
 export type * from "./types/holdings-period-replay";
 export type * from "./types/risk-headroom";
 export type * from "./types/service-objectives";
+export type * from "./types/holdings-choices";
 export type * from "./types/holdings-scenario";
 export type * from "./types/sleeve-rebalance";
 export type * from "./types/whole-unit-allocation";
@@ -78,6 +79,7 @@ export * from "./types/security-master-schedule";
 export type * from "./types/security-master-trust";
 export * from "./types/private-capital-performance";
 export * from "./types/workstation-7";
+export type * from "./types/provider-route-preview.types";
 export * from "./types/workstation-8";
 export * from "./types/workstation-corporate-actions";
 

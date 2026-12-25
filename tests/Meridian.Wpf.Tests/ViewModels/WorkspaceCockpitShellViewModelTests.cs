@@ -260,4 +260,57 @@ public sealed class WorkspaceCockpitShellViewModelTests
             .And.Contain("2026-05");
         evidence.SecondaryActionLabel.Should().Be("Provenance");
     }
+
+    [Theory]
+    [InlineData(1, 1, 0, "1/1 ready, 1 runs only", false)]
+    [InlineData(2, 0, 0, "2/2 ready", false)]
+    [InlineData(0, 2, 0, "2 runs only", false)]
+    [InlineData(1, 1, 1, "1/2 ready, 1 runs only", true)]
+    [InlineData(0, 0, 0, "No rows", true)]
+    public void ReportingCockpitDecisionItems_ShouldNotBlockConsolidationOnRowsWithStrategyRunsOnly(
+        int ready, int runsOnly, int blocked, string countLabel, bool isBlocked)
+    {
+        var rows = Enumerable.Repeat(BuildConsolidation(isReady: true, accountCount: 1, runs: null), ready)
+            .Concat(Enumerable.Repeat(BuildConsolidation(isReady: false, accountCount: 0,
+                runs: new CrossFundStrategyRunTotalsDto(1, 10m, 0m, 0m, 0m, 0m, 0m, 10m)), runsOnly))
+            .Concat(Enumerable.Repeat(BuildConsolidation(isReady: false, accountCount: 0, runs: null), blocked))
+            .ToArray();
+        var summary = new FundReportingSummaryDto(0, [], [], [], "Reporting summary.", CrossFundConsolidations: rows);
+
+        var item = ReportingWorkspaceShellPresentationService.BuildDecisionItems(summary)
+            .Single(static item => item.Title == "Cross-fund consolidation");
+
+        item.CountLabel.Should().Be(countLabel);
+        item.IsBlocked.Should().Be(isBlocked);
+        item.Tone.Should().Be(isBlocked ? WorkspaceTone.Warning : ready == 0 ? WorkspaceTone.Info : WorkspaceTone.Success);
+        item.Detail.Contains("strategy runs only", StringComparison.Ordinal).Should().Be(runsOnly > 0);
+    }
+
+    private static CrossFundReportingConsolidationDto BuildConsolidation(
+        bool isReady, int accountCount, CrossFundStrategyRunTotalsDto? runs)
+        => new(
+            ConsolidationId: "cross-fund:fund:synthetic",
+            Label: "Synthetic fund",
+            Scope: CrossFundReportingConsolidationScopeDto.Fund,
+            Currency: "USD",
+            IsReady: isReady,
+            FundCount: 1,
+            EntityCount: 0,
+            AccountCount: accountCount,
+            RunCount: runs?.RunCount ?? 0,
+            GrossExposure: 0m,
+            NetExposure: 0m,
+            LongMarketValue: 0m,
+            ShortMarketValue: 0m,
+            TotalCash: 0m,
+            PendingSettlement: 0m,
+            TotalPnl: 0m,
+            ShadowNav: 0m,
+            ShadowNavVariance: 0m,
+            SourceCount: 1,
+            AsOf: new DateTimeOffset(2026, 12, 23, 12, 0, 0, TimeSpan.Zero),
+            Route: "/reporting",
+            ReadinessSummary: "Synthetic row.",
+            Tags: [],
+            StrategyRuns: runs);
 }

@@ -42,7 +42,7 @@ public sealed partial class AtomicTaxLotSuccessorMigrationTests
             $"from {fixture.Schema}.atomic_tax_lot_posting_batches where mutation_kind = 'FactorPaydown'", ct);
         (await fixture.ScalarAsync($"select count(*) from {fixture.Schema}.tax_lot_mutations where mutation_kind = 'FactorPaydown'", ct)).Should().Be("3");
 
-        // Reapply through the production drift policy, with only a test-local comment changed.
+        // Force a replay with a test-only policy; the production runner refuses an edited script.
         var reapply = fixture.SuccessorSql + "\n-- test-local checksum drift for explicit 053 reapply\n";
         await fixture.WriteSuccessorAsync(reapply, ct);
         await fixture.Runner().EnsureMigratedAsync(ct);

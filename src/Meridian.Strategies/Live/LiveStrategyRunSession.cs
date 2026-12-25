@@ -70,6 +70,7 @@ internal sealed partial class LiveStrategyRunSession
     private readonly bool _recovering;
     private readonly decimal _initialCapital;
     private LiveRunJournal? _journal;
+    private readonly StrategyRunBudgetTracker? _budget;
     private readonly HashSet<Guid> _bookedFinancingCharges = [];
     private decimal _runFinancingCharges;
     private bool _financingMeasured;
@@ -100,7 +101,8 @@ internal sealed partial class LiveStrategyRunSession
         int fillReportQueueCapacity,
         PaperRunOrderContext? paperOrders = null,
         ILedgerJournalLogFactory? ledgerJournals = null,
-        bool mayHaveBeenActive = false)
+        bool mayHaveBeenActive = false,
+        StrategyRunBudgetTracker? budget = null)
     {
         _run = run;
         // The latest event alone forgets an earlier activation once a restart is deferred or
@@ -120,6 +122,7 @@ internal sealed partial class LiveStrategyRunSession
         context.DecisionRunId = run.RunId;
         _paperOrders = paperOrders;
         _ledgerJournals = ledgerJournals;
+        _budget = budget;
         // A run observing a scoped accounting account (a paper run with a fund account, including
         // a Designer paper run's own session) is measured from that account's observations.
         // Otherwise the run's own book is the equity source: the book its strategy trades
@@ -434,7 +437,7 @@ internal sealed partial class LiveStrategyRunSession
         _journal = await LiveRunJournal.OpenAsync(
             _ledgerJournals, _run.RunId, _run.StrategyId,
             _run.FundAccountId?.ToString("D") ?? BacktestDefaults.DefaultBrokerageAccountId,
-            recovering, ct).ConfigureAwait(false);
+            recovering, _budget, ct).ConfigureAwait(false);
         _context.AttachRunLedger(_journal.Ledger);
         // A run last active before activations were named still has its journal to show for it.
         _resumesRun |= _journal.Ledger.JournalEntryCount > 0;
@@ -792,6 +795,14 @@ internal sealed partial class LiveStrategyRunSession
                     _logger.LogInformation(
                         "Run {RunId} order {ClientOrderId} for {Symbol} is parked for governed risk approval ({EscalationId})",
                         _run.RunId, clientOrderId, order.Symbol, result.EscalationId ?? "unknown");
+                }
+                else if (!result.Success && result.RequiresOrderReconciliation)
+                {
+                    // The broker may hold this order. Calling it rejected would invite the strategy to
+                    // send it again, and would lose the fill or refusal that recovery reports later.
+                    _logger.LogError(
+                        "Run {RunId} order {ClientOrderId} for {Symbol} has an unknown broker outcome and stays tracked until it is recovered: {Reason}",
+                        _run.RunId, clientOrderId, order.Symbol, result.ErrorMessage ?? "no reason given");
                 }
                 else if (!result.Success)
                 {

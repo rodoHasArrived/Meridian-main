@@ -24,6 +24,7 @@ do_not_edit: true
 | `SRC-BACKTESTING-SDK` | Backtesting SDK | `src/Meridian.Backtesting.Sdk` | Backtesting SDK | active | Strategy Analytics | `src/Meridian.Backtesting.Sdk/README.md` |
 | `SRC-CONNECTIVITY-FIX` | FIX drop-copy connectivity | `src/Meridian.Connectivity.Fix` | Execution | active | Execution and Fund Accounts | `src/Meridian.Connectivity.Fix/README.md` |
 | `SRC-CONTRACTS` | Meridian contracts | `src/Meridian.Contracts` | Contracts | active | Contract Compatibility | `src/Meridian.Contracts/README.md` |
+| `SRC-CONTRACTS-WORKFLOWS` | Meridian workflow contracts | `src/Meridian.Contracts.Workflows` | Contracts | active | Contract Compatibility | `src/Meridian.Contracts.Workflows/README.md` |
 | `SRC-CORE` | Meridian core | `src/Meridian.Core` | Core | active | Runtime Host | `src/Meridian.Core/README.md` |
 | `SRC-DESIGN-AUDIT` | Meridian Audit design module | `src/Meridian.Audit` | Design Module | active | Accounting and Ledger | `src/Meridian.Audit/README.md` |
 | `SRC-DESIGN-DATA-INTEGRATION` | Meridian Data Integration design module | `src/Meridian.DataIntegration` | Design Module | active | Data Confidence and Validation | `src/Meridian.DataIntegration/README.md` |
