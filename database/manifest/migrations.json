@@ -1684,6 +1684,15 @@
       "sha256": "09a3d3a0a2c2553b235b4173d528285fe95f1df27c0496e1d71e3b49c384ec70"
     },
     {
+      "filename": "V_ledger_096__ledger_audit_checks.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_096__ledger_audit_checks.sql",
+      "schema": "ledger",
+      "sha256": "e0848187b44fe82895bfac1bb218ead26e555e9762ca87f2c740876959543056"
+    },
+    {
       "filename": "001_fund_structure.sql",
       "immutable": true,
       "migration_set_id": "fund-structure",
@@ -2171,7 +2180,7 @@
     }
   ],
   "findings": [],
-  "fingerprint": "b8445c5473eaccf22003cf474c488faa6b3482ce81b2501327b0246d5f2c497c",
+  "fingerprint": "0b4844fd67c8a258c1cffab04404323a09de5e239b98e834dbf2cebd8a7d36db",
   "format": "meridian.migration-manifest.v1",
   "migration_sets": [
     {
@@ -2479,9 +2488,9 @@
   ],
   "summary": {
     "errors": 0,
-    "files": 241,
+    "files": 242,
     "migration_sets": 13,
-    "waivers": 70,
+    "waivers": 71,
     "warnings": 0
   },
   "waivers": [
@@ -2841,6 +2850,13 @@
       "reason": "Requires human schema/storage review. Functional, row-preserving index replacement following V_ledger_066: drops only ux_ledger_books_fund_node_basis and ux_ledger_books_consolidation_name and recreates both in the same migration transaction with one more excluded policy pair, consolidation-v5/w10-v5. Ordinary source/entity and Fund/Primary books keep their per-fund/node/basis uniqueness, and every existing row satisfies both new predicates. No table, column, book, journal, overlay or receipt is removed or rewritten; a failed creation rolls back the drop. PostgreSQL regression coverage: ConsolidationBookCreationTests.PartialUniqueIndexPermitsOnlyExactFundPrimaryConsolidationPolicyPairs. This exact path/rule exception is technical review, not a claim of independent human approval.",
       "review_after": "2027-06-24",
       "rule_id": "migration-drop-object"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_096__ledger_audit_checks.sql",
+      "reason": "Authorized by the repository owner on 2026-12-25. The lexical TRUNCATE match declares only a BEFORE TRUNCATE rejection trigger protecting the new, append-only ledger audit check results. The migration executes no TRUNCATE command and removes no table, column, row or retained fact. Emptying the table would erase a failed check and unblock posting. PostgreSQL regression coverage (LedgerEventAuditPostgresTests.CheckResults_CannotBeRewritten) attempts update, delete and truncate and verifies refusal. Preserve this rejection trigger and the UPDATE/DELETE protection.",
+      "review_after": "2027-06-25",
+      "rule_id": "migration-truncate"
     },
     {
       "category": "destructive_changes",
