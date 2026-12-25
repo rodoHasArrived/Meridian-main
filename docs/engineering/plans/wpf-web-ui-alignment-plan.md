@@ -451,6 +451,13 @@ python3 build/scripts/docs/validate-roadmap-registry.py --summary
 python3 build/scripts/docs/validate-docs-structure.py --summary
 ```
 
+### Market data live detail parity
+
+The browser Market data screen takes the selected symbol's quote, trades and order book from one
+`/api/workstation/stream` frame (`?detail=`, `MarketDetailSnapshot`), so the three panels change
+together. `LiveDataViewerPage` still polls the separate quote, trade and order book routes. Those routes
+are unchanged. A desktop change would read the same stream and contract.
+
 ### Data workspace alignment parity
 
 WPF Time Series Alignment uses the shared `/api/alignment/preview` and `/api/alignment/create`
@@ -462,7 +469,7 @@ Aggregate portfolio hosts the loss study over the shared `POST /api/portfolio/lo
 Wording, input parsing and formatting live in `HoldingsLossStudyPresentation` (Meridian.Ui.Services),
 which mirrors the browser's `portfolio-loss-study.form.ts`. Not on desktop: opening a study from an
 order ticket and keeping its inputs. The period replay (`POST /api/portfolio/period-replay`) and the
-scenario (`POST /api/portfolio/scenario`) are browser only so far. The risk limit board (`GET /api/risk/headroom`) has no desktop
+scenario (`POST /api/portfolio/scenario`, with its kept `records` and `choices`) are browser only so far. The risk limit board (`GET /api/risk/headroom`) has no desktop
 page yet. Exercise notices (`/api/security-master/{id}/exercise-notices`) are recorded and decided in the
 browser only; the desktop inbox shows an undecided notice and opens Security Master.
 

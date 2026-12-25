@@ -54,6 +54,7 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
     // the host placeholder. Registering the shared host instance a second time is safe:
     // AggregatePortfolioService deduplicates by instance.
     private readonly Meridian.Execution.Services.PortfolioRegistry? _portfolioRegistry;
+    private readonly IStrategyDecisionAgreementSource? _decisionAgreement;
     private readonly Lock _pumpLock = new();
     private readonly object _disposeSync = new();
     private Task? _reportPumpTask;
@@ -81,7 +82,8 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
         DesignerPaperExecution? designerPaper = null,
         Meridian.Storage.Ledger.ILedgerJournalLogFactory? ledgerJournals = null,
         Func<PaperFillPricing?>? paperFillPricing = null,
-        IStrategyRunObservationStore? observations = null)
+        IStrategyRunObservationStore? observations = null,
+        IStrategyDecisionAgreementSource? decisionAgreement = null)
     {
         _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
         _feed = feed ?? throw new ArgumentNullException(nameof(feed));
@@ -104,6 +106,7 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
         _artifacts = artifacts;
         _liveAuthorizations = liveAuthorizations;
         _paperFillPricing = paperFillPricing;
+        _decisionAgreement = decisionAgreement;
     }
 
     /// <summary>Run ids owned by this engine, including restored paused runs.</summary>
@@ -294,11 +297,23 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
             // its own session). Any other run, on its first activation, trades against its own
             // book: the shared portfolio's value now, moved only by its own fills and charges. A
             // run that has been active before (recovered after a host restart, or restored paused)
-            // may already hold positions. Its journal retains the fills it was told about, but not
+            // may already hold positions, and so may one whose retained history cannot rule it out.
+            // Its latest event is not enough to tell: a deferred or interrupted restart replaces
+            // the event that said the run was active. Its journal retains the fills it was told about, but not
             // any the broker made while the host was down, so it cannot rebuild the book; a new book
             // would show it holding nothing it bought and it could buy again. It keeps the shared
             // portfolio view, and its metrics book starts at this activation.
-            var firstActivation = !restorePaused && run.LastLifecycleEvent is
+            StrategyRunActivationHistory activationHistory;
+            try
+            {
+                activationHistory = await _repository.GetActivationHistoryAsync(run, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                _logger.LogWarning(ex, "Could not read the activation history of run {RunId}.", run.RunId);
+                return await DeferAsync(run, "Whether this run was active before could not be verified.", ct).ConfigureAwait(false);
+            }
+            var firstActivation = !restorePaused && activationHistory == StrategyRunActivationHistory.NeverActive && run.LastLifecycleEvent is
                 StrategyRunLifecycleEventType.Started or
                 StrategyRunLifecycleEventType.StartRequested or
                 StrategyRunLifecycleEventType.StartFailed or
@@ -309,7 +324,13 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
                 _orderGateway.BrokerName);
             var context = new LiveStrategyExecutionContext(_orderGateway, _feedAdapter, runPortfolioState, universe,
                 BacktestDefaults.DefaultBrokerageAccountId, accountingFinancialAccountId,
-                accountingStrategyRunId: accountingFinancialAccountId is null ? null : run.RunId, runBook);
+                accountingStrategyRunId: accountingFinancialAccountId is null ? null : run.RunId, runBook)
+            {
+                DecisionAgreement = _decisionAgreement
+            };
+            if (!firstActivation && paperOrders is null &&
+                await FindUnrecoverableHoldingsAsync(run, context, ct).ConfigureAwait(false) is { } holdingsBlock)
+                return await DeferAsync(run, holdingsBlock, ct).ConfigureAwait(false);
             if (restorePaused)
             {
                 strategy = new RestoredPausedLiveStrategy(strategy, context);
@@ -332,7 +353,8 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
                 useSynchronousFillFallback: _orderManager is not OrderManagementSystem,
                 fillReportQueueCapacity: fillQueueCapacity,
                 paperOrders: paperOrders,
-                ledgerJournals: _ledgerJournals);
+                ledgerJournals: _ledgerJournals,
+                mayHaveBeenActive: activationHistory != StrategyRunActivationHistory.NeverActive);
 
             session.SetObservationStore(_observations);
 
@@ -1125,6 +1147,48 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
             throw new OrderManagementSystem.ExecutionReportDeliveryException(
                 report,
                 $"{reason} Neither the run repository nor durable execution audit retained the failure: {repositoryFailure.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Says why a run that was active before cannot continue on the in-process paper portfolio: its
+    /// journal retains open holdings that portfolio does not show, so the strategy would see none
+    /// and could buy them again. That portfolio is Meridian's own and, unless the host restores it
+    /// from a posted book, starts empty with each host. A broker's portfolio is not checked: it is
+    /// observed again after a restart, may not have been yet, and order routing waits for it.
+    /// </summary>
+    private async Task<string?> FindUnrecoverableHoldingsAsync(
+        StrategyRunEntry run, LiveStrategyExecutionContext context, CancellationToken ct)
+    {
+        if (_ledgerJournals is null || _portfolioState is not PaperTradingPortfolio)
+            return null;
+
+        try
+        {
+            var retained = await LiveRunJournal.ReadOpenQuantitiesAsync(_ledgerJournals, run.RunId, ct).ConfigureAwait(false);
+            if (retained is null)
+                return "This run may have been active before, and no journal retains everything it bought since it started. The paper " +
+                       "portfolio starts empty with each host, so starting the run could buy its holdings again. Promote a new run.";
+            if (retained.Count == 0)
+                return null;
+
+            var visible = context.Positions;
+            var missing = retained
+                .Where(pair => !visible.TryGetValue(pair.Key, out var held) ||
+                    Math.Sign(held.ExactQuantity) != Math.Sign(pair.Value) ||
+                    Math.Abs(held.ExactQuantity) < Math.Abs(pair.Value))
+                .OrderBy(static pair => pair.Key, StringComparer.OrdinalIgnoreCase)
+                .Select(static pair => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{pair.Key} {pair.Value:G29}"))
+                .ToArray();
+            return missing.Length == 0
+                ? null
+                : $"This run was active before and its journal still holds {string.Join(", ", missing)}, which the paper portfolio " +
+                  "does not show. Starting it could buy those holdings again. Restore the paper portfolio, or promote a new run.";
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "Could not compare the retained holdings of run {RunId} with the paper portfolio.", run.RunId);
+            return "This run was active before, and what it holds could not be verified from its journal and the paper portfolio.";
         }
     }
 
