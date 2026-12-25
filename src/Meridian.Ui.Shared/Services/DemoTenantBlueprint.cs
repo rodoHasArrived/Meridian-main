@@ -169,6 +169,7 @@ public static class DemoTenantBlueprint
             ReconciliationBreakCategory.CashMismatch,
             ReconciliationBreakSeverity.High,
             1_250.00m,
+            Cash,
             "Custodian cash balance is $1,250.00 above the internal ledger for the sample account."),
         new SampleBreakDefinition(
             "SAMPLE-BRK-002",
@@ -176,6 +177,7 @@ public static class DemoTenantBlueprint
             ReconciliationBreakCategory.AmountMismatch,
             ReconciliationBreakSeverity.Medium,
             42.50m,
+            0.00m,
             "A $42.50 custodian fee has no matching ledger entry in the sample statement.")
     ];
 
@@ -279,5 +281,6 @@ public static class DemoTenantBlueprint
         ReconciliationBreakCategory Category,
         ReconciliationBreakSeverity Severity,
         decimal Variance,
+        decimal LedgerAmount,
         string Summary);
 }

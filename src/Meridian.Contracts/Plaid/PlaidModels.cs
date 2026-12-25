@@ -198,6 +198,12 @@ public sealed record PlaidBalanceDto(
     /// <summary>Account type reported by Plaid on the balance response.</summary>
     public string? AccountType { get; init; }
     public DateTimeOffset? ProviderUpdatedAt { get; init; }
+
+    /// <summary>
+    /// When the bank's consent for the whole linked item ends, as stated on the balance response.
+    /// Null when Plaid stated none, which is not evidence that the consent never ends.
+    /// </summary>
+    public DateTimeOffset? ItemConsentExpiresAt { get; init; }
 }
 
 public sealed record PlaidTransactionDto(
@@ -453,6 +459,9 @@ public interface IPlaidConnectionRepository
     Task TouchLastSyncAsync(string itemId, DateTimeOffset syncedAt, CancellationToken ct = default);
 
     Task UpdateAccountsAsync(string itemId, IReadOnlyList<PlaidAccountDto> accounts, CancellationToken ct = default);
+
+    /// <summary>Retains the consent end the bank stated for the item. Relinking the item clears it.</summary>
+    Task UpdateConsentExpiryAsync(string itemId, DateTimeOffset expiresAt, CancellationToken ct = default);
 
     Task UpdateTransactionsCursorAsync(string itemId, string? cursor, DateTimeOffset syncedAt, CancellationToken ct = default);
 

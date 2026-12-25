@@ -177,7 +177,7 @@ function buildDecisionSignal(
   const issueCount = items.filter(needsAttention).length;
   const activeIds = new Set(items.filter((item) => !item.snoozed).map((item) =>
     item.source === "workspace" ? item.id : item.workspaceSignalId ?? `work-item:${item.id}`));
-  const activeQueue = queue.filter((item) => activeIds.has(item.id));
+  const activeQueue = queue.filter((item) => activeIds.has(item.id) && !item.setupNotStarted);
   const summary = summarizeStatusSignals(activeQueue);
   const worstSignal = summary.clear ? null : selectLeadingDecisionItem({
     ...workflowContinuity, operatorFocusCommandItems: activeQueue, operatorFocusItems: activeQueue

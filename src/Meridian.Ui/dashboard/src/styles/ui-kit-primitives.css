@@ -186,6 +186,16 @@
   background: var(--interaction-selected-surface);
 }
 
+.dense-data-table tbody tr.dense-data-table-group,
+.dense-data-table tbody tr.dense-data-table-group:hover {
+  background: var(--ws-surface-subtle);
+}
+
+.dense-data-table tbody tr.dense-data-table-group > th {
+  text-align: left;
+  font-weight: 600;
+}
+
 .dense-data-table-empty {
   color: var(--fg-muted);
   text-align: center;

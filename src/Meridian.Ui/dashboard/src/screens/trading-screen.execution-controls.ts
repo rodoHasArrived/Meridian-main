@@ -79,9 +79,9 @@ function formatExecutionManualOverrides(overrides: ExecutionControlSnapshot["man
  */
 export function buildCircuitBreakerActionResult(
   shouldOpen: boolean,
-  response: ExecutionCircuitBreakerActivationResponse
+  response: ExecutionCircuitBreakerActivationResponse,
+  actionId = `act-${Date.now()}`
 ): TradingActionResult {
-  const actionId = `act-${Date.now()}`;
   const occurredAt = new Date().toISOString();
   const confirmedOpen = response.circuitBreaker?.isOpen;
 

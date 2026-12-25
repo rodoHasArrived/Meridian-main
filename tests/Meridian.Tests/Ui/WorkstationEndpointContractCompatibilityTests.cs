@@ -34,7 +34,7 @@ public sealed class WorkstationEndpointContractCompatibilityTests
         ]);
 
         var hash = ComputeSha256(descriptor);
-        hash.Should().Be("0BBAAA8B43AB921BE61CC60C7CED80A20250B544D2DCF31E842FECAF7F2EBFDC");
+        hash.Should().Be("0C7859411009F42CBFF461D902D434F43C81536AA96D7FB8CDDEEE19CB01E2FB");
     }
 
     [Fact]
@@ -59,7 +59,8 @@ public sealed class WorkstationEndpointContractCompatibilityTests
             ["ProviderTrustGate"] = 6,
             ["ExecutionControl"] = 7,
             ["LedgerPeriodClose"] = 8,
-            ["BrokerExecutionReconciliation"] = 9
+            ["BrokerExecutionReconciliation"] = 9,
+            ["RiskEscalationApproval"] = 13
         });
 
         AssertEnumHasStableMembers<OperatorWorkItemToneDto>(new Dictionary<string, int>

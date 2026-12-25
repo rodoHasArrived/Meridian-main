@@ -1383,7 +1383,8 @@ public sealed partial class BrokeragePortfolioSyncService
                 return "Interest";
             case "FEE" or "COMMISSION":
                 return "Fee";
-            case "TRADE" or "FILL":
+            // Without these, "BUY" of a dividend fund would be read as a dividend from its name.
+            case "TRADE" or "FILL" or "BUY" or "SELL":
                 return "Trade";
             case "OPTION" or "PREMIUM":
                 return "Option Premium";

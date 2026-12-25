@@ -150,6 +150,7 @@ public static partial class WorkstationEndpoints
                 EndpointAuthorization.HasAnyPermission(context, UserPermission.ModifySecurityMaster, UserPermission.AdminMaintenance),
             OperatorWorkItemKindDto.ReportPackApproval =>
                 EndpointAuthorization.HasAnyPermission(context, UserPermission.ManageReporting, UserPermission.AdminMaintenance),
+            OperatorWorkItemKindDto.RiskEscalationApproval or
             OperatorWorkItemKindDto.BrokerageSync or OperatorWorkItemKindDto.ProviderTrustGate
                 or OperatorWorkItemKindDto.ExecutionControl or OperatorWorkItemKindDto.BrokerExecutionReconciliation =>
                 EndpointAuthorization.HasAnyPermission(context, UserPermission.ManageOrders, UserPermission.AdminMaintenance),
@@ -188,7 +189,7 @@ public static partial class WorkstationEndpoints
                 || activity.SubjectActorId == actor).ToArray(),
             work.FundAccountId ?? (Guid.TryParse(source?.FundAccountId, out var sourceAccountId) ? sourceAccountId : null),
             work.RunId, work.Scope, work.Kind, work.TargetPageTag,
-            BreakId: breakId);
+            BreakId: breakId, Amount: work.Amount);
     }
 
     private static async Task<OperatorTriageResult> ApplyOperatorTriageAsync(string workItemId, OperatorTriageCommand request,

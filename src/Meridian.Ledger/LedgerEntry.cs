@@ -119,5 +119,8 @@ public sealed record LedgerEntry
         Dimensions = dimensions;
         Currency = currency;
     }
+
+    /// <summary>Returns this line at another time, for <see cref="JournalEntry.WithTimestamp"/>.</summary>
+    internal LedgerEntry WithTimestamp(DateTimeOffset timestamp) => this with { Timestamp = timestamp };
 }
 

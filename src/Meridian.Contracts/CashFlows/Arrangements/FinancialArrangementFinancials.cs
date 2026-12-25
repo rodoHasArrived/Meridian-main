@@ -116,7 +116,7 @@ public sealed record ArrangementAccountingRequest(
     [property: JsonRequired] string PolicyReference,
     IReadOnlyList<ArrangementFeeElection>? FeeElections = null);
 
-/// <summary>One accrual period at amortized cost. Income is the periodic yield on the opening carrying amount.</summary>
+/// <summary>One accrual period at amortized cost. Income is the periodic yield on the opening carrying amount, to within the rounding of the two balances.</summary>
 public sealed record ArrangementAmortizedCostRow(
     DateOnly PeriodStart, DateOnly PeriodEnd, decimal OpeningCarryingAmount, decimal EffectiveInterest, decimal ContractualInterest,
     decimal Amortization, decimal CashReceived, decimal ClosingCarryingAmount, decimal ContractualPrincipal, decimal UnamortizedDeferral);

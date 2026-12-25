@@ -14,7 +14,7 @@ public sealed partial class TradingOperatorReadinessService
         {
             return new TradingAcceptanceGateDto(
                 GateId: "audit-controls",
-                Label: "Risk state explainable",
+                Label: "Execution circuit breaker open",
                 Status: TradingAcceptanceGateStatusDto.Blocked,
                 Detail: controls.CircuitBreakerReason ?? "Execution is blocked by an open circuit breaker.");
         }
@@ -23,7 +23,7 @@ public sealed partial class TradingOperatorReadinessService
         {
             return new TradingAcceptanceGateDto(
                 GateId: "audit-controls",
-                Label: "Risk state explainable",
+                Label: "No execution audit evidence",
                 Status: TradingAcceptanceGateStatusDto.ReviewRequired,
                 Detail: "Execution actions need visible audit and control evidence before daily operation.");
         }
@@ -33,7 +33,7 @@ public sealed partial class TradingOperatorReadinessService
             var firstUnexplained = controls.RecentEvidence.FirstOrDefault(static evidence => !evidence.IsExplained);
             return new TradingAcceptanceGateDto(
                 GateId: "audit-controls",
-                Label: "Risk state explainable",
+                Label: "Risk evidence incomplete",
                 Status: TradingAcceptanceGateStatusDto.ReviewRequired,
                 Detail: $"{controls.UnexplainedEvidenceCount} risk/control audit entr{(controls.UnexplainedEvidenceCount == 1 ? "y is" : "ies are")} missing actor, scope, or rationale.",
                 RunId: firstUnexplained?.RunId,
@@ -44,7 +44,7 @@ public sealed partial class TradingOperatorReadinessService
         {
             return new TradingAcceptanceGateDto(
                 GateId: "audit-controls",
-                Label: "Risk state explainable",
+                Label: "Host risk controls need review",
                 Status: TradingAcceptanceGateStatusDto.ReviewRequired,
                 Detail: "Host execution controls require review.");
         }
@@ -53,7 +53,7 @@ public sealed partial class TradingOperatorReadinessService
         {
             return new TradingAcceptanceGateDto(
                 GateId: "audit-controls",
-                Label: "Risk state explainable",
+                Label: "Manual overrides need review",
                 Status: TradingAcceptanceGateStatusDto.ReviewRequired,
                 Detail: $"{controls.ManualOverrideCount} manual override(s) require operator review; {auditEntries.Count} audit entr{(auditEntries.Count == 1 ? "y is" : "ies are")} visible.");
         }

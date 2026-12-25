@@ -758,7 +758,7 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null, sec
           />
           <IncomeReceiptQueuePanel operatorIdentity={operatorIdentity} />
           <section aria-label="Break aging" className="space-y-2"><h3 className="text-sm font-semibold">Break aging</h3><ReconciliationAgingChart breaks={reconciliation.sourceRows} /></section>
-          <TechnicalDetails label="Account oversight"><AccountOversightPanel /></TechnicalDetails>
+          <TechnicalDetails label="Account oversight" open={new URLSearchParams(search).has("oversight") || undefined}><AccountOversightPanel /></TechnicalDetails>
           <TechnicalDetails id="accounting-history" label="Calibration and history"><CalibrationSummaryPanel view={reconciliation.calibrationView} /></TechnicalDetails>
         </ThreeWayReconciliationWorkbench>
       ) : null}

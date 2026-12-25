@@ -311,4 +311,47 @@ public sealed partial class ExecutionWriteEndpointsTests
             await orders.DidNotReceive().SubmitAsync(Arg.Any<OrderSubmitCommand>(), Arg.Any<CancellationToken>());
         }
     }
+
+    [Fact]
+    public async Task PreviewSize_SuggestsASizeThatMustStillBeReviewed_AndHoldsTheSameAccountBoundary()
+    {
+        var evidence = new ImpactEvidence();
+        ((IRiskPreviewValidator)evidence.Risk).PreviewResolvedOrderAsync(Arg.Any<GatewayResolvedOrder>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.Arg<GatewayResolvedOrder>().Request.Quantity <= 4m ? RiskValidationResult.Approved()
+                : RiskValidationResult.Rejected("Too large.") with
+                {
+                    Violations = [new RiskViolation("OrderNotional", RiskRuleSeverity.Error, "ORDER_NOTIONAL_EXCEEDED", "Too large.")]
+                });
+        await using var gateway = new PaperTradingGateway(NullLogger<PaperTradingGateway>.Instance);
+        var orders = Substitute.For<IOrderManager>();
+        await using var app = await CreateAppAsync(services =>
+        {
+            services.AddSingleton<IAccountQueryService>(new StubAccountQueryService(ImpactEvidence.Account));
+            services.AddSingleton<IExecutionGateway>(gateway);
+            services.AddSingleton(orders);
+            services.AddSingleton<IOrderPreviewService>(evidence.Service(gateway, orders));
+            services.AddSingleton<TimeProvider>(evidence.Clock);
+        }, allowedAccountScopes: [ImpactEvidence.Account]);
+        using var client = app.GetTestClient();
+        var ticket = new { symbol = "SPY", side = "Sell", type = "Market", fundAccountId = ImpactEvidence.Account, clientOrderId = "size-test", quantity = "9" };
+
+        using var response = await client.PostAsync("/api/execution/orders/preview/size", JsonContent(ticket));
+
+        var body = await response.Content.ReadAsStringAsync();
+        response.StatusCode.Should().Be(HttpStatusCode.OK, body);
+        using var document = JsonDocument.Parse(body);
+        document.RootElement.GetProperty("status").GetString().Should().Be("Found", body);
+        document.RootElement.GetProperty("quantity").GetString().Should().Be("4");
+        body.Should().NotContainAny("revision", "fingerprint");
+
+        // The answer is not a review: submitting the suggested size on it alone is refused.
+        using var submit = new HttpRequestMessage(HttpMethod.Post, "/api/execution/orders/submit") { Content = JsonContent(ticket with { quantity = "4" }) };
+        submit.Headers.Add("X-Meridian-Preview-Revision", "4");
+        using var refused = await client.SendAsync(submit);
+        refused.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        using var foreign = await client.PostAsync("/api/execution/orders/preview/size", JsonContent(ticket with { fundAccountId = Guid.NewGuid() }));
+        foreign.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        await orders.DidNotReceive().SubmitAsync(Arg.Any<OrderSubmitCommand>(), Arg.Any<CancellationToken>());
+    }
 }

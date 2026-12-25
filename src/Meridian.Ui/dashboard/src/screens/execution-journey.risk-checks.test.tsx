@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as api from "@/lib/api/execution-audit.api";
 import { ExecutionJourneyPanel } from "@/screens/execution-journey";
-import { isRiskEvidenceKey, readRiskChecks } from "@/screens/execution-journey.risk-checks";
+import { isRiskEvidenceKey, readRiskChecks, refusingRules } from "@/screens/execution-journey.risk-checks";
 import { buildExecutionJourney } from "@/screens/execution-journey.view-model";
 import type { AuditTrailExplorerResult, AuditTrailTimelineEntry } from "@/types/execution-audit.types";
 
@@ -66,7 +66,8 @@ describe("pre-trade risk checks on an admitted order", () => {
     expect(readRiskChecks({ orderOrigin: "Strategy" })).toBeNull();
     expect(readRiskChecks(null)).toBeNull();
     expect(isRiskEvidenceKey("risk.rule.0.name")).toBe(true);
-    expect(isRiskEvidenceKey("violation.0.rule")).toBe(false);
+    expect(isRiskEvidenceKey("violation.0.rule")).toBe(true);
+    expect(isRiskEvidenceKey("fundAccountId")).toBe(false);
   });
 
   it("counts retained rule outcomes as control evidence, and an unvalidated admission as none", () => {
@@ -99,5 +100,41 @@ describe("pre-trade risk checks on an admitted order", () => {
     render(<ExecutionJourneyPanel orderId="order-1" />);
     expect(await screen.findByText(/admitted with no pre-trade risk validator configured/)).toBeInTheDocument();
     expect(screen.getByText(/Control outcomes are unknown/)).toBeInTheDocument();
+  });
+});
+
+/** The keys a refusal keeps: only rules that raised something, one of which could not measure the order. */
+const refused = {
+  decisionSource: "risk", decision: "Rejected", "violation.count": "3",
+  "violation.0.rule": "OrderNotional", "violation.0.code": "ORDER_NOTIONAL_EXCEEDED", "violation.0.severity": "Error",
+  "violation.0.message": "Order notional 30000 exceeds 25000.", "violation.0.observed": "30000", "violation.0.limit": "25000", "violation.0.measure": "order notional",
+  "violation.1.rule": "PriceCollar", "violation.1.code": "PRICE_COLLAR_UNMEASURABLE", "violation.1.severity": "Error", "violation.1.message": "No price.",
+  "violation.2.rule": "FatFinger", "violation.2.code": "FAT_FINGER_QUANTITY_EXCEEDED", "violation.2.severity": "Warning", "violation.2.message": "Large order."
+};
+
+describe("pre-trade risk checks on a refused order", () => {
+  it("reads the refusal keys, keeping a missing figure and an unmeasured rule apart from a breach", () => {
+    const checks = readRiskChecks(refused)!;
+    expect(checks.refused).toBe(true);
+    expect(checks.rules.map((rule) => [rule.name, rule.outcome, rule.observed, rule.limit])).toEqual([
+      ["OrderNotional", "Refused", 30000, 25000], ["PriceCollar", "NotMeasured", null, null], ["FatFinger", "Flagged", null, null]
+    ]);
+    expect(checks.summary).toBe("2 rules stopped this order, and 1 more raised a warning. Figures are as measured at that moment. Rules that passed are not listed.");
+    expect(refusingRules(refused)).toEqual(["OrderNotional", "PriceCollar"]);
+    expect(readRiskChecks({ ...refused, decision: "Escalated" })!.rules[0]!.outcome).toBe("Escalated");
+    expect(buildExecutionJourney("order-1", [result([submitted(refused)])], []).hasControlEvidence).toBe(true);
+  });
+
+  it("shows rule, measured, limit and unit as a table instead of raw keys", async () => {
+    search.mockResolvedValue(result([{ ...submitted(refused), action: "OrderRejected", outcome: "Rejected" }]));
+    const user = userEvent.setup();
+    render(<ExecutionJourneyPanel orderId="order-1" />);
+    await user.click(await screen.findByText(/Order rejected/));
+
+    const table = screen.getByRole("table", { name: "Risk rules that stopped order-1" });
+    expect(within(within(table).getAllByRole("row")[1]!).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(
+      ["Order notional", "Refused", "30,000", "25,000", "order notional", "Order notional 30000 exceeds 25000."]);
+    expect(within(within(table).getAllByRole("row")[2]!).getAllByRole("cell")[2]).toHaveTextContent("not reported");
+    expect(screen.queryByText(/violation\.0/)).not.toBeInTheDocument();
   });
 });

@@ -265,6 +265,22 @@ describe("operations record release view model", () => {
     expect(vm.recentRuns).toHaveLength(1);
   });
 
+  it("leaves integrations nobody set up out of the source-data step", () => {
+    const continuity = buildOperationsContinuityScreenViewModel({
+      workflows: [readySummary], selectedWorkflowId: workflowId, detail: readyDetail, loading: false, detailLoading: false,
+      error: null, detailError: null, refresh: vi.fn(), selectWorkflow: vi.fn()
+    });
+    const reporting = renderHook(() => useReportingScreenViewModel(readyReporting, undefined, "/reporting/report-packs")).result.current;
+    const untouched = ["Xero", "NetSuite"].map((provider) => ({ ...readyData.providers[0], provider, status: "Warning" as const, setupNotStarted: true }));
+    const sourceStep = (providers: DataWorkspaceResponse["providers"]) =>
+      buildOperationsRecordReleaseViewModel({ data: { ...readyData, providers }, continuity, reporting }).steps[0];
+
+    expect(sourceStep([...readyData.providers, ...untouched])).toMatchObject({ statusLabel: "Providers ready", tone: "ready" });
+    expect(sourceStep(untouched)).toMatchObject({ statusLabel: "No provider set up", tone: "blocked" });
+    // A provider that was set up and then failed still needs review.
+    expect(sourceStep([...untouched, { ...untouched[0], setupNotStarted: false }])).toMatchObject({ statusLabel: "Provider review" });
+  });
+
   it("fails closed when source, accounting-record, and report-pack payloads are absent", () => {
     const continuity = buildOperationsContinuityScreenViewModel({
       workflows: [],

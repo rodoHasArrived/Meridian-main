@@ -1,3 +1,5 @@
+import type { RiskChecksView } from "@/screens/execution-journey.risk-checks";
+import { readRiskRefusal } from "@/screens/trading-screen.order-refusal";
 import { toggleAcknowledgement } from "@/screens/strategy-screen.promotion-review";
 import { buildOrderPreview } from "./trading-screen.order-impact";
 import { presentMarkFreshness, type MarkFreshnessPresentation } from "@/lib/mark-freshness";
@@ -3205,13 +3207,16 @@ async function executeTradingConfirmAction(
 
   if (action.kind === "open-circuit-breaker" || action.kind === "close-circuit-breaker") {
     const shouldOpen = action.kind === "open-circuit-breaker";
+    // Sent as the correlation id so the audit entry and this receipt name the same action.
+    const actionId = `act-${crypto.randomUUID()}`;
     const response = await services.updateExecutionCircuitBreaker({
       isOpen: shouldOpen,
+      correlationId: actionId,
       reason: shouldOpen
         ? "Kill switch pulled from the browser workstation."
         : "Circuit breaker reset from the browser workstation."
     });
-    return buildCircuitBreakerActionResult(shouldOpen, response);
+    return buildCircuitBreakerActionResult(shouldOpen, response, actionId);
   }
 
   return action.kind === "pause-strategy"
@@ -3372,6 +3377,8 @@ export function useOrderTicketViewModel({
   const [riskWarnings, setRiskWarnings] = useState<string[]>([]);
   const [orderId, setOrderId] = useState<string | null>(null);
   const [errorText, setErrorText] = useState<string | null>(pending ? unresolvedPaperIntentMessage : null);
+  // Belongs to the refusal it came with: once the reason on screen changes, the detail goes too.
+  const [refusalDetail, setRefusalDetail] = useState<{ text: string; checks: RiskChecksView } | null>(null);
   const [sessionIntent, setSessionIntent] = useState<SessionIntent>("RegularOnly");
   const [previewRevision, setPreviewRevision] = useState(0);
   const [editor, setEditor] = useState<{
@@ -3577,6 +3584,7 @@ export function useOrderTicketViewModel({
       ...(serverPreview?.impact?.revision ? { previewRevision: serverPreview.impact.revision } : {})
     } : draft);
     let refusal: string;
+    let riskRefusal: RiskChecksView | null;
     let submitted = false;
     try {
       if (!pending && paperIntentStorageKey) {
@@ -3640,6 +3648,7 @@ export function useOrderTicketViewModel({
         return;
       }
 
+      riskRefusal = readRiskRefusal(result);
       refusal = formatAuthorityRefusal(result.authorityDecision) ?? result.errorMessage ?? result.reason ?? "Order failed.";
     } catch (err) {
       const confirmedRefusal = workstationApi.readOrderSubmissionRefusal(err);
@@ -3658,6 +3667,7 @@ export function useOrderTicketViewModel({
         setErrorText(null);
         return;
       }
+      riskRefusal = confirmedRefusal === null ? null : readRiskRefusal(err);
       refusal = !submitted && paperIntentStorageKey ? "The browser could not save the paper intent. Enable session storage to submit it."
         : confirmedRefusal ?? toErrorMessage(err, "Order submission failed.");
     } finally {
@@ -3670,6 +3680,7 @@ export function useOrderTicketViewModel({
     }
     setPhase("error");
     setErrorText(refusal);
+    setRefusalDetail(riskRefusal && { text: refusal, checks: riskRefusal });
   }, [submissionOwner, retainSubmission, clearRecovery, unconfirmedSubmission, acknowledged, clientOrderId, form, normalizedAccountScope, manualEntryDisabledReason, paperIntentStorageKey, pending, refreshAfterSettledOutcome, phase, resetEditor, termsBlocker, services, serverPreviewBlocked, serverPreview, sessionIntent, setAcknowledged]);
 
   // A delayed handler from the previous account or a revoked review must not send a ticket.
@@ -3691,6 +3702,7 @@ export function useOrderTicketViewModel({
         : null
     },
     preview,
+    riskRefusal: errorText !== null && refusalDetail?.text === errorText ? refusalDetail.checks : null,
     ticketAccountId: normalizedAccountScope,
     declaration: review.declaration,
     termsBlocker,

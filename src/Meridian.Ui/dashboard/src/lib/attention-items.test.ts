@@ -24,13 +24,14 @@ const inbox = (workItemId: string, overrides: Partial<OperatorTriageItem> = {}):
 });
 
 describe("attention items", () => {
-  it("states the count rule and applies it: blocked and action items, excluding snoozed", () => {
-    expect(ATTENTION_COUNT_RULE).toBe("blocked + action, excluding snoozed");
-    expect(needsAttention({ severity: "blocked", snoozed: false })).toBe(true);
-    expect(needsAttention({ severity: "action", snoozed: false })).toBe(true);
-    expect(needsAttention({ severity: "action", snoozed: true })).toBe(false);
-    expect(needsAttention({ severity: "info", snoozed: false })).toBe(false);
-    expect(needsAttention({ severity: "clear", snoozed: false })).toBe(false);
+  it("states the count rule and applies it: blocked and action items, excluding snoozed and unstarted setup", () => {
+    expect(ATTENTION_COUNT_RULE).toBe("blocked + action, excluding snoozed and setup not started");
+    expect(needsAttention({ severity: "blocked", snoozed: false, group: "setup" })).toBe(false);
+    expect(needsAttention({ severity: "blocked", snoozed: false, group: "notWorking" })).toBe(true);
+    expect(needsAttention({ severity: "action", snoozed: false, group: "notWorking" })).toBe(true);
+    expect(needsAttention({ severity: "action", snoozed: true, group: "notWorking" })).toBe(false);
+    expect(needsAttention({ severity: "info", snoozed: false, group: "notWorking" })).toBe(false);
+    expect(needsAttention({ severity: "clear", snoozed: false, group: "notWorking" })).toBe(false);
   });
 
   it("gives every item a source, severity, owner and due date from either source", () => {

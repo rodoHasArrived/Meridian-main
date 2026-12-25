@@ -833,7 +833,7 @@ describe("App", () => {
     expect(within(confidence).queryByText("Scope")).not.toBeInTheDocument();
     // The selected item's evidence time is in its detail rail; the queue says why it is ranked there.
     expect(within(confidence).queryByText("Selected evidence")).not.toBeInTheDocument();
-    expect(screen.getByTestId("today-rank-reason")).toHaveTextContent(/^Why ranked here: Ranked \d+ of \d+\. Sorted by severity/);
+    expect(screen.getByTestId("today-rank-reason")).toHaveTextContent(/^Why ranked here: Ranked \d+ of \d+ in Waiting for approval\. Sorted by severity/);
     expect(within(screen.getByRole("region", { name: "Priority decision" })).getByRole("region", { name: "Workstation status" })).toHaveAttribute("data-status-tone", "blocked");
     expect(screen.getByTestId("today-attention-count")).toHaveTextContent(/^\d+ needs? attention · blocked \+ action, excluding snoozed/);
     const trust = screen.getByRole("region", { name: "Workstation build, environment, provenance, and provider health" });
@@ -871,7 +871,7 @@ describe("App", () => {
       // The badge lets the pointer through to the link, so the link's tooltip names the unit.
       expect(link).toHaveAttribute("title", "Today: Daily Control Tower · 5 items in Today's finance queue");
     }
-    expect(screen.getByTestId("today-attention-count")).toHaveTextContent("5 need attention · blocked + action, excluding snoozed");
+    expect(screen.getByTestId("today-attention-count")).toHaveTextContent("5 need attention · blocked + action, excluding snoozed and setup not started");
     expect(within(screen.getByRole("tablist", { name: "Queue source" })).getByRole("tab", { name: /^All/ })).toHaveTextContent("5");
     expect(todayQueue.querySelectorAll("tbody tr[data-dense-row-id]")).toHaveLength(5);
     const inboxRow = within(todayQueue).getByRole("row", { name: "Promotion checklist incomplete" });
@@ -883,7 +883,8 @@ describe("App", () => {
       name: "Reporting: Report pack approval waiting. Monthly board pack still needs an operator sign-off. Open report packs."
     }).some((link) => link.getAttribute("href") === "/reporting/report-packs")).toBe(true);
 
-    // The evidence pane opens on the leading (worst) decision; any other row is one click away.
+    // The evidence pane follows the selected row.
+    await user.click(screen.getByRole("row", { name: "Brokerage sync failed" }));
     expect(screen.getByRole("region", { name: /Brokerage sync failed evidence summary/i })).toBeInTheDocument();
     await user.click(screen.getByRole("row", { name: "Report pack approval waiting" }));
     const evidenceSummary = screen.getByRole("region", { name: /Report pack approval waiting evidence summary/i });

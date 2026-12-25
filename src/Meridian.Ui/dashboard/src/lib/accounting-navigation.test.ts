@@ -22,7 +22,7 @@ describe("Accounting navigation", () => {
       ["Close", ["Accounting today", "Period close", "Close calendar"]],
       ["Records", ["Ledger explorer", "Factor paydown", "Consolidation", "Fund fees", "Fixed assets", "Adjustments", "Capital accounts", "Capital calls", "Security Master"]],
       ["Reconciliation", ["Import statement", "Reconciliation", "External GL", "Trial balance file", "Margin control"]],
-      ["Review", ["Exceptions", "Approvals"]],
+      ["Review", ["Exceptions", "Price changes", "Approvals"]],
       ["Administration", ["Entity setup", "Configure"]]
     ]);
 

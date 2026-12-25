@@ -1,0 +1,188 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { axe } from "jest-axe";
+import { MemoryRouter } from "react-router-dom";
+import { describe, expect, it, vi } from "vitest";
+import { ApiError } from "@/lib/api-errors";
+import type { AccountingSystemProvider, BankConnectionItem, BrokerageConnectionStatus, ProviderConnectionRow, StatementFetchSchedule } from "@/types";
+import type { ProviderConnectionCapabilityReport, ProviderConnectionCapabilityRow, ProviderConnectionEntitlementReport } from "@/types/provider-ownership.types";
+import { SettingsYourConnections } from "./settings-your-connections";
+import { buildYourConnections, readSource, sourceGaps, type ConnectionSources, type SourceResult } from "./settings-your-connections.view-model";
+
+const NOW = new Date("2026-12-24T12:00:00Z");
+const ok = <T,>(value: T): SourceResult<T> => ({ value, failure: null });
+const capability = (name: string, state: string, sendsInstructions = false) =>
+  ({ capability: name, support: state === "BlockedByConnectionMode" ? "RefusedByConnectionMode" : "DeclaredByAdapter", state, sendsInstructions }) as ProviderConnectionCapabilityRow;
+
+const broker = (overrides: Partial<ProviderConnectionCapabilityReport> = {}) => ({
+  connectionId: "alpaca-main", displayName: "Main broker", providerFamilyId: "alpaca", connectionType: "Brokerage", connectionMode: "ReadOnly",
+  enabled: true, productionReady: false, externalAccountId: "PA123456789", certification: null, notes: [],
+  capabilities: [capability("AccountBalances", "Configured"), capability("AccountPositions", "NotBound"), capability("OrderExecution", "BlockedByConnectionMode", true)],
+  ...overrides
+}) as ProviderConnectionCapabilityReport;
+
+const entitlement = (reportedAt: Array<string | null>, trading = "NotReported", unmatched = 0) => ({
+  connectionId: "alpaca-main",
+  accounts: reportedAt.map((at, index) => ({ fundAccountId: `${index}`, reportedAt: at, syncedAt: "2026-12-24T11:00:00Z", freshness: "Current" })),
+  unmatchedAccounts: Array.from({ length: unmatched }, (_, index) => ({ fundAccountId: `u${index}`, providerId: "alpaca", externalAccountId: "PA000000001", reason: "Another account" })),
+  capabilities: [{ capability: "OrderExecution", entitlement: trading }]
+}) as unknown as ProviderConnectionEntitlementReport;
+
+const credential = (providerId: string, overrides: Partial<ProviderConnectionRow> = {}) => ({
+  providerId, displayName: providerId, capability: "Data", credentialState: "Verified", verificationState: "Verified",
+  affectedWorkflows: ["Historical backfill"], rotationDueAt: null, externalAccountId: null, ...overrides
+}) as ProviderConnectionRow;
+
+const bank = (overrides: Partial<BankConnectionItem> = {}): BankConnectionItem => ({
+  itemId: "item-1", institutionName: "First Bank", status: "Linked", linkedAt: "2026-01-01T00:00:00Z",
+  lastSyncedAt: "2026-12-24T08:00:00Z", consentExpiresAt: null, ...overrides
+});
+
+const schedule = (overrides: Partial<StatementFetchSchedule> = {}) => ({
+  scheduleId: "s1", sourceInstitution: "Custody Co", externalAccountId: "ACCT-998877", cadenceHours: 24, enabled: true,
+  lastRunAtUtc: "2026-12-20T00:00:00Z", lastRunStatus: "Imported run r1: 2 record(s), 0 case(s).", ...overrides
+}) as StatementFetchSchedule;
+
+const sources = (overrides: Partial<ConnectionSources> = {}): ConnectionSources => ({
+  capabilities: ok([]), entitlements: ok([]), credentials: ok([]), connectionCredentials: new Map(),
+  robinhood: ok({ state: "NotConfigured", expiresAt: null } as BrokerageConnectionStatus),
+  bankItems: ok([]), bankAccounts: ok([]), accountingSystems: ok([]), accountingImport: ok(null), schedules: ok([]), ...overrides
+});
+const build = (overrides: Partial<ConnectionSources>) => buildYourConnections(sources(overrides), NOW);
+
+describe("buildYourConnections", () => {
+  it("leaves out providers nobody set up and lists saved credentials", () => {
+    const rows = build({ credentials: ok([
+      credential("yahoo", { credentialState: "NotRequired" }), credential("tiingo", { credentialState: "Missing" }), credential("polygon")
+    ]) });
+    expect(rows.map(row => [row.name, row.kind, row.status])).toEqual([["polygon", "Market data", "Credentials worked when last checked"]]);
+    expect(rows[0].lastGoodSync).toBeNull();
+  });
+
+  it("lists a connection once when several reads name it", () => {
+    const rows = build({
+      capabilities: ok([
+        broker(),
+        broker({ connectionId: "feed", displayName: "Same broker import", source: "IntegrationManifest", routingConnectionId: "alpaca-main" }),
+        broker({ connectionId: "plaid-login", displayName: "Plaid login", providerFamilyId: "plaid", connectionType: "Bank" })
+      ]),
+      credentials: ok([credential("alpaca", { capability: "DataAndBrokerage" }), credential("plaid"), credential("quickbooks", { capability: "AccountingSystem" })]),
+      bankItems: ok([bank()]),
+      accountingSystems: ok([
+        { providerId: "quickbooks", displayName: "QuickBooks", state: "Available", connection: { hasLocalConfig: true, companyName: null, missingFields: [] } },
+        { providerId: "quickbooks-fixture", displayName: "Fixture", state: "Available", connection: null }
+      ] as unknown as AccountingSystemProvider[])
+    });
+    expect(rows.map(row => row.name).sort()).toEqual(["First Bank", "Main broker", "QuickBooks"]);
+  });
+
+  it("keeps reading apart from permission to trade, and masks the account", () => {
+    const [row] = build({ capabilities: ok([broker()]), entitlements: ok([entitlement(["2026-12-24T10:00:00Z"])]) });
+    expect(row.read).toEqual({ can: "Can read account balances, account positions", allowed: "Only account balances" });
+    expect(row.trade).toEqual({ can: "Can place orders", allowed: "No, read only" });
+    expect(row.accounts).toBe("…6789");
+    expect(row.status).toBe("Synced");
+  });
+
+  it("never turns an unreported trading permission into a yes", () => {
+    const live = broker({ connectionMode: "Live", capabilities: [capability("OrderExecution", "Configured", true)] });
+    const allowed = (said: string) => build({ capabilities: ok([live]), entitlements: ok([entitlement([], said)]) })[0].trade.allowed;
+    expect(allowed("NotReported")).toBe("Set up for live orders. The broker has not reported whether trading is allowed.");
+    expect(allowed("ReportedBlocked")).toContain("reports trading blocked");
+  });
+
+  it("does not take a failed attempt or a missing report for a good sync", () => {
+    const rows = (accounts: Array<string | null>) => build({ capabilities: ok([broker()]), entitlements: ok([entitlement(accounts)]) })[0];
+    expect(rows([null])).toMatchObject({ lastGoodSync: null, status: "Not synced yet" });
+    expect(rows(["2026-12-24T10:00:00Z", null])).toMatchObject({ status: "Some accounts not synced", syncNote: "1 of 2 accounts have no good sync" });
+    expect(rows(["2026-12-24T10:00:00Z", "2026-12-22T10:00:00Z"]).lastGoodSync).toBe("2026-12-22T10:00:00Z");
+    expect(build({ capabilities: ok([broker()]), entitlements: { value: null, failure: "refused" } })[0]).toMatchObject({ lastGoodSync: null, syncNote: "Could not be loaded" });
+  });
+
+  it("says a sync is not reported when no account is tied to the connection, never that it did not happen", () => {
+    const row = (accounts: Array<string | null>, unmatched: number) =>
+      build({ capabilities: ok([broker()]), entitlements: ok([entitlement(accounts, "NotReported", unmatched)]) })[0];
+    expect(row([], 0)).toMatchObject({ lastGoodSync: null, status: "Sync not reported", tone: "outline", syncNote: "Not reported. No synced account is tied to this connection" });
+    expect(row([], 1)).toMatchObject({ status: "Sync not reported", syncNote: "Not reported. 1 synced account does not match this connection" });
+    expect(row([null], 0)).toMatchObject({ status: "Not synced yet", syncNote: "None recorded" });
+    expect(row(["2026-12-24T10:00:00Z"], 2)).toMatchObject({ status: "Synced", syncNote: "2 synced accounts do not match this connection" });
+  });
+
+  it.each([
+    ["2027-01-07T12:00:00Z", "soon", "Access ends soon"],
+    ["2027-01-07T12:00:01Z", "ok", "Synced"],
+    ["2026-12-24T12:00:00Z", "past", "Access has ended"]
+  ])("treats bank consent ending %s as %s", (consentExpiresAt, state, status) => {
+    const [row] = build({ bankItems: ok([bank({ consentExpiresAt })]) });
+    expect(row.expiry?.state).toBe(state);
+    expect(row.status).toBe(status);
+    expect(row.editHref).toBe(state === "past" ? "/data/providers?setup=bank" : "/data/providers");
+  });
+
+  it("reads a bank status sent as a number", () => {
+    expect(build({ bankItems: ok([bank({ status: 1 })]) })[0]).toMatchObject({ status: "The bank needs you to sign in again", editLabel: "Restore access" });
+  });
+
+  it("says a passed rotation date is overdue, not that access ended", () => {
+    const [row] = build({ credentials: ok([credential("polygon", { rotationDueAt: "2026-12-01T00:00:00Z" })]) });
+    expect(row.status).toBe("Credential rotation overdue");
+  });
+
+  it.each([
+    [{ credentialState: "Invalid", verificationState: "Failed" }, "Credentials did not work when last checked"],
+    [{ credentialState: "Partial" }, "Credentials incomplete"],
+    [{ credentialState: "Missing" }, "Credentials missing"]
+  ] as Array<[Partial<ProviderConnectionRow>, string]>)("puts credentials that do not work (%o) ahead of an overdue rotation", (state, status) => {
+    const overdue = { ...state, rotationDueAt: "2026-12-01T00:00:00Z" };
+    const [routed] = build({
+      capabilities: ok([broker()]), entitlements: ok([entitlement(["2026-12-24T10:00:00Z"])]),
+      connectionCredentials: new Map([["alpaca-main", ok([credential("alpaca", overdue)])]])
+    });
+    expect(routed).toMatchObject({ status, tone: "danger" });
+    if (state.credentialState === "Missing") return; // Never listed from saved credentials alone.
+    expect(build({ credentials: ok([credential("polygon", overdue)]) })[0]).toMatchObject({ status, tone: "danger" });
+  });
+
+  it("still puts an ended sign-in ahead of failed credentials", () => {
+    const [row] = build({
+      credentials: ok([credential("robinhood", { capability: "DataAndBrokerage", credentialState: "Invalid" })]),
+      robinhood: ok({ state: "Connected", expiresAt: "2026-12-01T00:00:00Z" } as BrokerageConnectionStatus)
+    });
+    expect(row).toMatchObject({ status: "Access has ended", tone: "danger" });
+  });
+
+  it("keeps the last good statement when the latest attempt failed", () => {
+    const [row] = build({ schedules: ok([schedule({ lastRunStatus: "Failed: HttpRequestException" })]) });
+    expect(row).toMatchObject({ status: "Last attempt failed", lastGoodSync: "2026-12-20T00:00:00Z", accounts: "…8877" });
+  });
+});
+
+describe("SettingsYourConnections", () => {
+  it("names each source that did not load instead of claiming nothing is connected", async () => {
+    const schedules = await readSource(async () => { throw new ApiError({ path: "/x", status: 403 }); });
+    const bankItems = await readSource(async () => { throw new Error("offline"); });
+    const partial = sources({ schedules, bankItems });
+    expect(sourceGaps(partial)).toEqual(["Bank connections: could not be loaded", "Scheduled statements: you do not have access"]);
+
+    render(<MemoryRouter><SettingsYourConnections load={async () => partial} now={() => NOW} /></MemoryRouter>);
+    expect(await screen.findByText("Bank connections: could not be loaded")).toBeVisible();
+    expect(screen.getByText("No connections found in the sources that loaded.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Retry loading your connections" })).toBeEnabled();
+  });
+
+  it("shows the list with an edit link and a connect choice for each kind", async () => {
+    const load = vi.fn(async () => sources({ capabilities: ok([broker()]), entitlements: ok([entitlement(["2026-12-24T10:00:00Z"])]) }));
+    const { container } = render(<MemoryRouter><SettingsYourConnections load={load} now={() => NOW} /></MemoryRouter>);
+    const table = await screen.findByRole("table", { name: "Your connections" });
+    expect(within(table).getByText("Main broker")).toBeVisible();
+    expect(within(table).getByRole("link", { name: "Edit: Main broker" })).toHaveAttribute("href", "/settings/providers/alpaca/setup?connectionId=alpaca-main");
+    const connect = screen.getByText("+ Connect").closest("details")!;
+    connect.open = true;
+    fireEvent(connect, new Event("toggle"));
+    for (const [name, href] of [["Alpaca", "/settings/providers/alpaca/setup"], ["Link a bank", "/data/providers?setup=bank"],
+      ["Add market data", "/settings/providers/data/setup"], ["QuickBooks Online", "/settings/providers/quickbooks/setup"]]) {
+      expect(container.querySelector(`a[href="${href}"]`)).toHaveTextContent(name);
+    }
+    expect(screen.getByText(/It does not mean the records were reconciled/)).toBeVisible();
+    await waitFor(async () => expect((await axe(container)).violations).toEqual([]));
+  });
+});

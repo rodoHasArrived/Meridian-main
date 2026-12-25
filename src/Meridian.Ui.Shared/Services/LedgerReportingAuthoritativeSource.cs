@@ -209,7 +209,9 @@ public sealed partial class LedgerReportingAuthoritativeSource : IReportingAutho
         var populationQuery = new LedgerJournalEntryQuery(
             LedgerBookId: book.LedgerBookId,
             LineDimensions: populationDimensions,
-            OccurredTo: cutoffUtc);
+            // The store filters by when a journal occurred. Read far enough to include an evening fill whose
+            // trade date is the as-of day; RemoveLaterAccountingDates then drops what belongs to a later day.
+            OccurredTo: JournalAccountingDate.LatestOccurrence(parameters.AsOfDate));
         IReadOnlyList<LedgerJournalEntryRecord> records;
         IReadOnlyList<LedgerTaxLotDisposalHistoryRecord>? retainedTaxHistory = null;
         IReadOnlyList<AtomicTaxLotJournalResult>? retainedSuccessorHistory = null;
@@ -256,6 +258,8 @@ public sealed partial class LedgerReportingAuthoritativeSource : IReportingAutho
         }
 
         cancellationToken.ThrowIfCancellationRequested();
+        (records, retainedTaxHistory, retainedSuccessorHistory) = RemoveLaterAccountingDates(
+            parameters.AsOfDate, records, retainedTaxHistory, retainedSuccessorHistory);
         var orderedHistory = records
             .OrderBy(static record => record.GlobalSequence)
             .ThenBy(static record => record.Entry.JournalEntryId)
@@ -265,7 +269,7 @@ public sealed partial class LedgerReportingAuthoritativeSource : IReportingAutho
                 tenantId, companyId, cancellationToken).ConfigureAwait(false)
             : null;
         var (ledger, journalCount, activityRows, successorJournals) = PreparePopulation(
-            orderedHistory, period, book, basis, cutoffUtc, requiredDimensions, retainedSuccessorHistory, cancellationToken);
+            orderedHistory, period, book, basis, parameters.AsOfDate, requiredDimensions, retainedSuccessorHistory, cancellationToken);
         var (rows, corporateActionLotReports) = RetainOpenLotSuccessorEvidence(
             activityRows, successorJournals, book, period, tenantId, companyId, fundId, retainedSuccessorHistory);
         if (isCapitalCallNotice)
@@ -288,10 +292,7 @@ public sealed partial class LedgerReportingAuthoritativeSource : IReportingAutho
                 corporateActionLotReports, statementControl, cancellationToken);
             // Every capture binds report amounts, even when its format has no document
             // presentation. Use the ledger validated from this exact history for both.
-            var pack = LedgerReportPackBuilder.Build(ledger, populationSnapshot.Request,
-                taxLotReliefProjections: populationSnapshot.TaxLotReliefProjections,
-                corporateActionLotReports: populationSnapshot.CorporateActionLotReports,
-                priorStatementControl: populationSnapshot.ReplayComparativeClose());
+            var pack = populationSnapshot.BuildReportPack(ledger);
             canonicalReportPack = ReportingCertifiedLedgerPresentationBinding.IsRequired(intent, parameters.OutputFormat)
                 ? pack
                 : null;
@@ -409,7 +410,8 @@ public sealed partial class LedgerReportingAuthoritativeSource : IReportingAutho
             orderedHistory, taxLotReliefProjections.ToImmutableArray())
         {
             CorporateActionLotReports = corporateActionLotReports,
-            ComparativeClose = statementControl?.ComparativeClose
+            ComparativeClose = statementControl?.ComparativeClose,
+            PlacesFillsByTradeDate = orderedHistory.Any(static record => JournalAccountingDate.DiffersFromUtcDay(record.Entry))
         };
     }
 
@@ -767,6 +769,27 @@ public sealed partial class LedgerReportingAuthoritativeSource : IReportingAutho
         };
     }
 
+    /// <summary>
+    /// Drops the journals of the read's extra day, and fills dated to a later session, with their tax-lot
+    /// history. A journal past the requested bound is kept so the population check refuses it.
+    /// </summary>
+    private static (IReadOnlyList<LedgerJournalEntryRecord>, IReadOnlyList<LedgerTaxLotDisposalHistoryRecord>?,
+        IReadOnlyList<AtomicTaxLotJournalResult>?) RemoveLaterAccountingDates(
+        DateOnly asOfDate,
+        IReadOnlyList<LedgerJournalEntryRecord> records,
+        IReadOnlyList<LedgerTaxLotDisposalHistoryRecord>? taxHistory,
+        IReadOnlyList<AtomicTaxLotJournalResult>? successorHistory)
+    {
+        var latest = JournalAccountingDate.LatestOccurrence(asOfDate);
+        var later = records.Where(record => record.Entry.Timestamp <= latest && JournalAccountingDate.For(record.Entry) > asOfDate)
+            .Select(static record => record.Entry.JournalEntryId).ToHashSet();
+        return later.Count == 0
+            ? (records, taxHistory, successorHistory)
+            : (records.Where(record => !later.Contains(record.Entry.JournalEntryId)).ToArray(),
+                taxHistory?.Where(item => !later.Contains(item.JournalEntryId)).ToArray(),
+                successorHistory?.Where(item => !later.Contains(item.Journal.Entry.JournalEntryId)).ToArray());
+    }
+
     // The complete as-of journals establish balances and provenance. Only matching lines of
     // the selected period become dataset rows, never a partial journal posted to the ledger.
     private static (IReadOnlyLedger Ledger, int JournalCount,
@@ -776,7 +799,7 @@ public sealed partial class LedgerReportingAuthoritativeSource : IReportingAutho
         LedgerAccountingPeriod period,
         LedgerBookRecord book,
         AccountingBasisKindDto basis,
-        DateTimeOffset cutoffUtc,
+        DateOnly asOfDate,
         LedgerLineDimensionSet requiredDimensions,
         IReadOnlyList<AtomicTaxLotJournalResult>? retainedSuccessorHistory,
         CancellationToken cancellationToken)
@@ -794,7 +817,7 @@ public sealed partial class LedgerReportingAuthoritativeSource : IReportingAutho
         foreach (var record in orderedHistory)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (record.AccountingBasis != basis || record.Entry.Timestamp > cutoffUtc
+            if (record.AccountingBasis != basis || JournalAccountingDate.For(record.Entry) > asOfDate
                 || record.PeriodId == Guid.Empty || record.GlobalSequence <= previousSequence)
             {
                 throw Unavailable(
@@ -822,7 +845,7 @@ public sealed partial class LedgerReportingAuthoritativeSource : IReportingAutho
 
             try
             {
-                ledger.Post(record.Entry);
+                ledger.Post(JournalAccountingDate.PlaceOnAccountingDate(record.Entry));
             }
             catch (LedgerValidationException exception)
             {
