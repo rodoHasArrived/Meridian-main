@@ -33,6 +33,36 @@ public sealed partial class LiveTradingEngineTests
         (await host.EventTypesAsync(run.RunId)).Should().EndWith(["ActivationDeferred", "StartRequested", "Recovered", "Suspended"]);
     }
 
+    [Fact]
+    public async Task EndingAnIdleRun_KeepsItFromStartingAgain_AndLeavesAnExecutingRunAlone()
+    {
+        using var host = new DeferredRecoveryHost();
+        var idle = await host.RecordRunAsync();
+        await host.DeferAsync(idle.RunId);
+        var store = host.OpenStore();
+        var deferred = (await store.GetRunByIdAsync(idle.RunId))!;
+        await using (var engine = CreateEngine(store, new LiveMarketEventHub(), new LiveMarketDataCache(), new RecordingOrderManager(100m),
+            new LiveStrategyCatalog().Register("enter-when-flat", _ => new EnterWhenFlatStrategy()), portfolio: host.Portfolio))
+        {
+            var ended = await engine.EndIdleRunAsync(idle.RunId, "Its version was retired.", "analyst");
+            ended.Should().Match<StrategyRunEntry>(run => run.EndedAt != null && run.ActorId == "analyst");
+
+            // A caller that read the run before it was ended can neither start nor reopen it.
+            (await engine.TryLaunchAsync(deferred)).Reason.Should().Be("Run has already ended.");
+            (await engine.EndIdleRunAsync("no-such-run", "Unknown.", "analyst")).Should().BeNull();
+
+            var running = await host.RecordRunAsync();
+            (await engine.TryLaunchAsync((await store.GetRunByIdAsync(running.RunId))!)).Launched.Should().BeTrue();
+            engine.IsExecuting(running.RunId).Should().BeTrue();
+            (await engine.EndIdleRunAsync(running.RunId, "Retired.", "analyst")).Should().BeNull();
+            (await store.GetRunByIdAsync(running.RunId))!.EndedAt.Should().BeNull();
+        }
+
+        var retained = (await host.OpenStore().GetRunByIdAsync(idle.RunId))!;
+        retained.EndedAt.Should().NotBeNull();
+        retained.LastLifecycleEvent.Should().Be(StrategyRunLifecycleEventType.Cancelled);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

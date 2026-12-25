@@ -817,6 +817,11 @@ Robinhood adapter is configured for the whole host. Account
 discovery uses the same source: it returns one outcome per connection and labels each account with
 the connection that listed it.
 
+This source is the only connection-scoped read path. There is no general factory by capability, because
+nothing else may use one: [ADR-023](../adr/023-host-wide-provider-credential-ownership.md) fixes one
+credential owner per market-data family when providers are built, never per request, so historical bars
+cannot be read with a chosen connection's credentials until a decision changes that.
+
 One login can reach several accounts, as an Interactive Brokers session does.
 `ProviderConnectionConfig.Accounts` lists them, and each can be turned off; a connection without the
 list has one account, its `ExternalAccountId`. That account stays the login's identity: vault records,
@@ -826,8 +831,18 @@ the whole connection stops new orders for every listed account; turning one acco
 scope for the one account its fund-account link names, so an unlisted or turned-off account is refused
 before the broker is asked, and changing one account does not discard a read of another. A list that is
 edited by hand into something invalid refuses every account. Failover under `SameInstitutionOnly`
-requires both connections to list the same accounts. Bindings still target a connection, not one of its
-accounts.
+requires both connections to list the same accounts.
+
+A binding targets the whole connection, or one of its accounts when it sets `ExternalAccountId`. The
+route decision and the preview then carry that account, and a backup must reach it too.
+`ProviderBindingAccounts` holds the one rule the router, `ProviderBindingService` and the configuration
+views share: a binding whose account the connection does not list, or has turned off, is skipped with a
+reason and never widened to the connection. Order capabilities accept only the connection's own account.
+Tenant routing ranks such a binding by `GetAccountHealthAsync`: the shared login's tests and discovery,
+and that account's own syncs; a later sync of any account also ends a failed test or discovery.
+`ProviderRouteAccount` fixes the route's account from the best-matching binding that names one. If that
+binding is refused or blocked, a candidate for another account, or a no-better match for the whole
+connection, is listed with a policy gate and never selected. Brokerage sync takes its account from the fund-account link, not a binding.
 
 `IProviderConnectionHealthSource.GetConnectionHealthAsync`, which tenant routing and trust use, reports
 a connection from its own last test, discovery and sync. The vault retains the test;

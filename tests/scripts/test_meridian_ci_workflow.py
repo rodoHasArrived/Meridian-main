@@ -42,7 +42,7 @@ class MeridianCiWorkflowTests(unittest.TestCase):
             self.fail("bash is required to run the gate's script")
 
         def gate(**changes: str) -> int:
-            with tempfile.TemporaryDirectory() as directory:
+            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
                 environment = {**os.environ, **green, **changes, "GITHUB_STEP_SUMMARY": str(Path(directory) / "summary.md")}
                 return subprocess.run([bash, "-c", step["run"]], env=environment, capture_output=True, check=False).returncode
 
