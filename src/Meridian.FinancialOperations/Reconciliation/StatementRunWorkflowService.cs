@@ -175,6 +175,8 @@ public sealed partial class StatementRunWorkflowService(
         }
     }
 
+    internal const string StoppedMinorUnitRun = "An earlier import of this statement stopped before it was compared. It states a minor unit such as pence and its amounts were read as major units, so it was not finished. Ask the sender for a statement in the account currency.";
+
     /// <summary>
     /// A run that stopped before it was compared, and was retained before minor units were refused, holds
     /// pence read as pounds. Finishing it would be a new comparison with amounts 100 times too large.
@@ -188,7 +190,7 @@ public sealed partial class StatementRunWorkflowService(
         var source = await File.ReadAllBytesAsync(request.EffectiveParsePath, ct).ConfigureAwait(false);
         if (stopped.Rows.Select(static row => row.Currency).Distinct(StringComparer.Ordinal)
             .Any(currency => !string.IsNullOrWhiteSpace(currency) && StatementSourceCurrency.StatesMinorUnit(source, currency)))
-            throw new InvalidDataException("An earlier import of this statement stopped before it was compared. It states a minor unit such as pence and its amounts were read as major units, so it was not finished. Ask the sender for a statement in the account currency.");
+            throw new InvalidDataException(StoppedMinorUnitRun);
     }
 
     /// <summary>

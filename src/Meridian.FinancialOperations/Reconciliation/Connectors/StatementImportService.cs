@@ -316,6 +316,11 @@ public sealed partial class StatementImportService(
         EnsureSelectedStatementPeriod(request, parse);
         var replayed = refusal is null ? null
             : await FindRetainedSourceAsync(request, parse, ct).ConfigureAwait(false) ?? throw refusal;
+        // Nothing was compared, so this is not a duplicate: a scheduled fetch must not count the period as
+        // imported. A bank delivery still returns the receipt it already has.
+        if (replayed is { ExpectedBankStatementReceiptId: null }
+            && await workflow.IsIncompleteAsync(replayed.ImportId, ct).ConfigureAwait(false))
+            throw new InvalidDataException(StatementRunWorkflowService.StoppedMinorUnitRun);
         if (parse.BankStatement is not null && string.IsNullOrWhiteSpace(request.ReviewId))
             throw new InvalidDataException("Preview the bank mapping and account before importing.");
         var reviewedSource = parse;
@@ -598,7 +603,7 @@ public sealed partial class StatementImportService(
                 NextAction: replayed is null
                     ? "This statement was already imported for the fund account and period; review the existing reconciliation run."
                     : retained.IsIncomplete
-                    ? "An earlier import of this statement stopped before it was compared. It states a minor unit such as pence and its amounts were read as major units, so it was not finished. Ask the sender for a statement in the account currency."
+                    ? StatementRunWorkflowService.StoppedMinorUnitRun
                     : "This statement was already imported, but it states a minor unit such as pence and its amounts were read as major units, so they may be 100 times too large. Correct the existing reconciliation run before relying on it.")
             {
                 BreakIds = retainedBreakIds,

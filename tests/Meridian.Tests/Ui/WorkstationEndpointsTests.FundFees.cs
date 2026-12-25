@@ -43,7 +43,7 @@ public sealed partial class WorkstationEndpointsTests
     }
 
     private static void FeeIs(IFundFeeCalculator calculator, decimal amount)
-        => calculator.CalculateAsync(default!, default!, default!, default!, default, default, default!, default)
+        => calculator.CalculateAsync(default!, default!, default!, default!, default, default, default!, default!, default)
             .ReturnsForAnyArgs(new FundFeeAmount(amount, false, "net assets"));
 
     [Fact]

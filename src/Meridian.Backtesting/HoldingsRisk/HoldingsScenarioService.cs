@@ -21,11 +21,13 @@ public sealed record HoldingsScenarioPosition(string Symbol, decimal Quantity, d
 
 /// <summary>The book a scenario starts from. It is a copy: nothing here can reach the portfolio.</summary>
 /// <param name="ResolveMark">Current mark of a symbol the book does not hold; null when there is none.</param>
+/// <param name="Cash">Cash in the book's currency, negative when borrowed; null when it is not known.</param>
 public sealed record HoldingsScenarioBook(
     IReadOnlyList<HoldingsScenarioPosition> Positions,
     string? Currency,
     decimal? PortfolioValue,
-    Func<string, ScenarioMark?> ResolveMark);
+    Func<string, ScenarioMark?> ResolveMark,
+    decimal? Cash = null);
 
 /// <summary>
 /// Reprices today's holdings under hypothetical prices, volatility, interest rates and time: how much
@@ -42,7 +44,7 @@ public sealed record HoldingsScenarioBook(
 /// A holding that cannot be repriced is left out by name. Its change is never taken as zero.
 /// </para>
 /// </remarks>
-public sealed class HoldingsScenarioService(StrategyBuilderDiscoveryService references, TimeProvider? clock = null)
+public sealed partial class HoldingsScenarioService(StrategyBuilderDiscoveryService references, TimeProvider? clock = null)
 {
     public const string ModelVersion = "holdings-scenario/1";
     public const int MaximumHoldings = 500;
@@ -103,33 +105,61 @@ public sealed class HoldingsScenarioService(StrategyBuilderDiscoveryService refe
     /// <summary>Evaluates <paramref name="request"/> on <paramref name="book"/>.</summary>
     /// <exception cref="ArgumentException">The request is not valid; see <see cref="Validate"/>.</exception>
     /// <exception cref="OperationCanceledException">The evaluation was cancelled; no partial result is returned.</exception>
-    public async Task<HoldingsScenarioDto> EvaluateAsync(HoldingsScenarioBook book, HoldingsScenarioRequest request, CancellationToken ct = default)
+    public async Task<HoldingsScenarioDto> EvaluateAsync(HoldingsScenarioBook book, HoldingsScenarioRequest request, CancellationToken ct = default) =>
+        (await EvaluateAndCaptureAsync(book, request, ct).ConfigureAwait(false)).Result;
+
+    /// <summary>The same, with everything it read, so the result can be reproduced later.</summary>
+    public async Task<(HoldingsScenarioDto Result, HoldingsScenarioBaseline Baseline)> EvaluateAndCaptureAsync(
+        HoldingsScenarioBook book, HoldingsScenarioRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(book);
         if (Validate(request) is { } invalid)
             throw new ArgumentException(invalid, nameof(request));
 
-        request = request with
-        {
-            SymbolMoves = [.. (request.SymbolMoves ?? []).Select(static move => move with { Symbol = HoldingPricing.Normalise(move.Symbol) })],
-            Trades = [.. (request.Trades ?? []).Select(static trade => trade with { Symbol = HoldingPricing.Normalise(trade.Symbol) })]
-        };
-        var now = _clock.GetUtcNow();
-        var trades = request.Trades!.ToDictionary(static trade => trade.Symbol, static trade => trade.Quantity, StringComparer.Ordinal);
-        var lines = HoldingPricing.Open(book, trades.Keys);
+        var inputs = ScenarioInputs.Live(book, references, _clock.GetUtcNow());
+        var result = await EvaluateAsync(inputs, Normalise(request), ct).ConfigureAwait(false);
+        return (result, inputs.Capture());
+    }
 
-        HoldingsScenarioDto Nothing(string summary) => new(
-            Tokens.StatusUnavailable, summary, ModelVersion, now, book.Currency, book.PortfolioValue, request, null, null, null, null, null, null,
-            [.. lines.Select(static line => ToDto(line, null, null, null))], null, null, null, [], [], [], null);
+    private static HoldingsScenarioRequest Normalise(HoldingsScenarioRequest request) => request with
+    {
+        SymbolMoves = Normalise(request.SymbolMoves),
+        Trades = Normalise(request.Trades)
+    };
+
+    private static HoldingsScenarioSymbolMoveDto[] Normalise(IReadOnlyList<HoldingsScenarioSymbolMoveDto>? moves) =>
+        [.. (moves ?? []).Select(static move => move with { Symbol = HoldingPricing.Normalise(move.Symbol) })];
+
+    private static HoldingsScenarioTradeDto[] Normalise(IReadOnlyList<HoldingsScenarioTradeDto>? trades) =>
+        [.. (trades ?? []).Select(static trade => trade with { Symbol = HoldingPricing.Normalise(trade.Symbol) })];
+
+    /// <summary>Holdings ready to reprice. <see cref="Problem"/> says why there are none, and is null otherwise.</summary>
+    private sealed record Prepared(List<PricedHolding> Lines, PricedHolding[] Included, PricedHolding[] Left, int HeldCount, string? Problem);
+
+    /// <summary>Prices the book and the traded symbols it does not hold, and leaves out by name what cannot be priced.</summary>
+    /// <param name="traded">Normalised symbols.</param>
+    /// <param name="refuse">
+    /// Given when several choices are prepared together: why a traded symbol may not be priced, or null.
+    /// A traded symbol is then judged on its own, so one choice never makes the others unavailable.
+    /// </param>
+    private static async Task<Prepared> PrepareAsync(ScenarioInputs inputs, IEnumerable<string> traded, decimal ratePercent, decimal yieldPercent, CancellationToken ct,
+        Func<string, string?>? refuse = null)
+    {
+        var book = inputs.Book;
+        var lines = HoldingPricing.Open(book, traded);
+        Prepared Nothing(string problem) => new(lines, [], [.. lines.Where(static line => line.Held && line.Excluded is not null)], lines.Count(static line => line.Held), problem);
 
         if (lines.Count == 0)
             return Nothing("There are no holdings to evaluate in this scope.");
-        if (lines.Count > MaximumHoldings)
-            return Nothing($"{lines.Count} holdings exceed the limit of {MaximumHoldings} for one scenario.");
+        var counted = refuse is null ? lines.Count : lines.Count(static line => line.Held);
+        if (counted > MaximumHoldings)
+            return Nothing($"{counted} holdings exceed the limit of {MaximumHoldings} for one scenario.");
 
-        await HoldingPricing.PriceAsync(lines, book, references, now, request.OptionRatePercent, request.OptionDividendYieldPercent, ct).ConfigureAwait(false);
+        await HoldingPricing.PriceAsync(lines, book, inputs.References, inputs.Now, ratePercent, yieldPercent, ct).ConfigureAwait(false);
 
         var held = lines.Where(static line => line.Held).ToArray();
+        if (refuse is not null)
+            RefuseTraded(lines, held, book.Currency, refuse);
         var left = held.Where(static line => line.Excluded is not null).ToArray();
         if (held.Length > 0 ? left.Length == held.Length : lines.All(static line => line.Excluded is not null))
             return Nothing("None of the holdings could be repriced. Each one's reason is listed.");
@@ -140,26 +170,46 @@ public sealed class HoldingsScenarioService(StrategyBuilderDiscoveryService refe
             return Nothing($"The book does not state its currency and its holdings trade in {string.Join(" and ", currencies)}, so their changes cannot be added together.");
         foreach (var line in included)
             line.ProposedQuantity = line.Quantity;
-        foreach (var (symbol, quantity) in trades)
+        return new Prepared(lines, included, left, held.Length, null);
+    }
+
+    private static void RefuseTraded(IReadOnlyList<PricedHolding> lines, IReadOnlyList<PricedHolding> held, string? bookCurrency, Func<string, string?> refuse)
+    {
+        var currencies = held.Where(static line => line.Excluded is null).Select(static line => line.Currency).OfType<string>().Distinct(StringComparer.Ordinal).ToArray();
+        foreach (var line in lines.Where(static line => !line.Held))
         {
-            if (included.FirstOrDefault(line => line.Symbol == symbol) is { } traded)
-                traded.ProposedQuantity += quantity;
+            line.Excluded = refuse(line.Symbol) ?? line.Excluded;
+            if (line.Excluded is null && bookCurrency is null && currencies.Length == 1 && line.Currency is { } other && other != currencies[0])
+                line.Excluded = $"It trades in {other} and the holdings trade in {currencies[0]}. No exchange rate is assumed.";
         }
+    }
 
-        var refused = lines.Where(line => trades.ContainsKey(line.Symbol) && line.Excluded is not null).ToArray();
-        var proposing = trades.Count > 0 && refused.Length == 0;
-
-        var overrides = request.SymbolMoves!.ToDictionary(static move => move.Symbol, static move => move.PriceChangePercent, StringComparer.Ordinal);
-        var move = new HoldingMove(request.PriceChangePercent / 100m, (double)request.VolatilityChangePoints / 100d, request.RateChangeBasisPoints, request.DaysLater / HoldingPricing.DaysPerYear);
+    /// <summary>Gives each holding its own move and works out what each factor does to one unit.</summary>
+    private static HoldingMove ApplyMoves(IReadOnlyList<PricedHolding> included, HoldingsScenarioRequest request)
+    {
+        var overrides = Overrides(request.SymbolMoves);
+        var move = Move(request.PriceChangePercent, request.VolatilityChangePoints, request.RateChangeBasisPoints, request.DaysLater);
         foreach (var line in included)
         {
             line.Move = overrides.TryGetValue(line.Underlying!, out var own) ? With(move, own / 100m) : move;
             line.Effects = HoldingScenarios.Effects(line.Exposure!, line.UnitNow, HoldingScenarios.Delta(line.Exposure!), line.Move);
         }
 
+        return move;
+    }
+
+    private static Dictionary<string, decimal> Overrides(IReadOnlyList<HoldingsScenarioSymbolMoveDto>? moves) =>
+        (moves ?? []).ToDictionary(static move => move.Symbol, static move => move.PriceChangePercent, StringComparer.Ordinal);
+
+    private static HoldingMove Move(decimal pricePercent, decimal volatilityPoints, decimal rateBasisPoints, int days) =>
+        new(pricePercent / 100m, (double)volatilityPoints / 100d, rateBasisPoints, days / HoldingPricing.DaysPerYear);
+
+    /// <summary>Change in value when every symbol moves alike, for today's quantities and for the proposed ones.</summary>
+    private static Func<HoldingMove, (decimal Now, decimal Proposed)> UniformTotals(PricedHolding[] included, CancellationToken ct)
+    {
         // Every unit is repriced once per move and scaled by both sets of quantities.
         var seen = new Dictionary<HoldingMove, (decimal Now, decimal Proposed)>();
-        (decimal Now, decimal Proposed) Total(HoldingMove uniform)
+        return uniform =>
         {
             if (seen.TryGetValue(uniform, out var known))
                 return known;
@@ -175,7 +225,44 @@ public sealed class HoldingsScenarioService(StrategyBuilderDiscoveryService refe
             }
 
             return seen[uniform] = (current, proposed);
+        };
+    }
+
+    private static (DateTimeOffset? From, DateTimeOffset? To) MarkTimes(IReadOnlyList<PricedHolding> included)
+    {
+        var marks = included.SelectMany(static line => line.IsOption ? new[] { line.ObservedAt, line.SpotObservedAt } : [line.ObservedAt]).ToArray();
+        return marks.All(static mark => mark.HasValue) ? (marks.Min(), marks.Max()) : (null, null);
+    }
+
+    /// <summary>Gross value of the holdings in the figures over all gross value; null when any holding has no value.</summary>
+    private static decimal? CoveredGrossShare(IReadOnlyList<PricedHolding> lines)
+    {
+        var held = lines.Where(static line => line.Held).ToArray();
+        var gross = held.All(static line => line.Value.HasValue) ? held.Sum(static line => Math.Abs(line.Value!.Value)) : 0m;
+        return gross > 0m ? Round(held.Where(static line => line.Excluded is null).Sum(static line => Math.Abs(line.Value!.Value)) / gross) : null;
+    }
+
+    private static async Task<HoldingsScenarioDto> EvaluateAsync(ScenarioInputs inputs, HoldingsScenarioRequest request, CancellationToken ct)
+    {
+        var (book, now) = (inputs.Book, inputs.Now);
+        var trades = request.Trades!.ToDictionary(static trade => trade.Symbol, static trade => trade.Quantity, StringComparer.Ordinal);
+        var (lines, included, left, heldCount, problem) = await PrepareAsync(inputs, trades.Keys, request.OptionRatePercent, request.OptionDividendYieldPercent, ct).ConfigureAwait(false);
+        if (problem is not null)
+            return new HoldingsScenarioDto(
+                Tokens.StatusUnavailable, problem, ModelVersion, now, book.Currency, book.PortfolioValue, request, null, null, null, null, null, null,
+                [.. lines.Select(static line => ToDto(line, null, null, null))], null, null, null, [], [], [], null);
+
+        foreach (var (symbol, quantity) in trades)
+        {
+            if (included.FirstOrDefault(line => line.Symbol == symbol) is { } traded)
+                traded.ProposedQuantity += quantity;
         }
+
+        var refused = lines.Where(line => trades.ContainsKey(line.Symbol) && line.Excluded is not null).ToArray();
+        var proposing = trades.Count > 0 && refused.Length == 0;
+        var overrides = Overrides(request.SymbolMoves);
+        var move = ApplyMoves(included, request);
+        var total = UniformTotals(included, ct);
 
         var hasOptions = included.Any(static line => line.IsOption);
         var volatilities = hasOptions ? GridVolatilities : [0m];
@@ -185,7 +272,7 @@ public sealed class HoldingsScenarioService(StrategyBuilderDiscoveryService refe
             [
                 .. volatilities.Select(volatility =>
                 {
-                    var (current, proposed) = Total(new HoldingMove(price / 100m, (double)volatility / 100d, move.RateBps, move.YearsLater));
+                    var (current, proposed) = total(new HoldingMove(price / 100m, (double)volatility / 100d, move.RateBps, move.YearsLater));
                     return new HoldingsScenarioCellDto(Round(current), proposing ? Round(proposed) : null);
                 })
             ])
@@ -199,7 +286,7 @@ public sealed class HoldingsScenarioService(StrategyBuilderDiscoveryService refe
             {
                 var loss = worth * percent / 100m;
                 HoldingsScenarioBreachDto Find(bool after, decimal towards) =>
-                    Breach(HoldingScenarios.FindBreach(price => after ? Total(With(move, price)).Proposed : Total(With(move, price)).Now, loss, towards, SearchStep));
+                    Breach(HoldingScenarios.FindBreach(price => after ? total(With(move, price)).Proposed : total(With(move, price)).Now, loss, towards, SearchStep));
                 limit = new HoldingsScenarioLossLimitDto(percent, Round(loss), SearchFrom * 100m, SearchTo * 100m,
                     Find(false, SearchFrom), Find(false, SearchTo),
                     proposing ? Find(true, SearchFrom) : null, proposing ? Find(true, SearchTo) : null);
@@ -211,20 +298,18 @@ public sealed class HoldingsScenarioService(StrategyBuilderDiscoveryService refe
         }
 
         var currentMeasure = Measure(included, static line => line.Quantity, book.PortfolioValue);
-        var gross = held.All(static line => line.Value.HasValue) ? held.Sum(static line => Math.Abs(line.Value!.Value)) : (decimal?)null;
-        var marks = included.SelectMany(static line => line.IsOption ? new[] { line.ObservedAt, line.SpotObservedAt } : [line.ObservedAt]).ToArray();
-        var timed = marks.All(static mark => mark.HasValue);
+        var (pricesFrom, pricesTo) = MarkTimes(included);
         return new HoldingsScenarioDto(
             left.Length == 0 ? Tokens.StatusEvaluated : Tokens.StatusPartial,
-            Summarize(request, currentMeasure, book.Currency, held.Length, left.Length, proposing),
+            Summarize(request, currentMeasure, book.Currency, heldCount, left.Length, proposing),
             ModelVersion,
             now,
             book.Currency,
             book.PortfolioValue,
             request,
-            timed ? marks.Min() : null,
-            timed ? marks.Max() : null,
-            gross > 0m ? Round(held.Where(static line => line.Excluded is null).Sum(static line => Math.Abs(line.Value!.Value)) / gross.Value) : null,
+            pricesFrom,
+            pricesTo,
+            CoveredGrossShare(lines),
             currentMeasure,
             proposing ? Measure(included, static line => line.ProposedQuantity, book.PortfolioValue) : null,
             refused.Length == 0 ? null : $"The trades were not compared: {string.Join(" ", refused.Select(static line => $"{line.Symbol}: {line.Excluded}"))}",
@@ -280,18 +365,32 @@ public sealed class HoldingsScenarioService(StrategyBuilderDiscoveryService refe
     private static IReadOnlyList<string> Checks(IReadOnlyList<PricedHolding> included, IReadOnlyDictionary<string, decimal> overrides, HoldingsScenarioRequest request)
     {
         var checks = HoldingPricing.MarkChecks(included);
-        var stopped = included.Where(static line => HoldingScenarios.StopsAtFloor(line.Exposure!, line.Move)).Select(static line => line.Symbol).ToArray();
-        if (stopped.Length > 0)
-            checks.Add($"The volatility used for {string.Join(", ", stopped)} was kept at the lowest the model can use, 1% or a little more.");
+        checks.AddRange(FloorChecks(included));
         var lowest = included.Where(line => line.Volatility * 100d + (double)GridVolatilities[0] < HoldingScenarios.VolatilityFloor * 100d).Select(static line => line.Symbol).ToArray();
         if (lowest.Length > 0)
             checks.Add($"In the grid, {string.Join(", ", lowest)} cannot fall {-GridVolatilities[0]:0} points in volatility and is kept at the lowest the model can use.");
+        checks.AddRange(OverrideAndExpiryChecks(included, overrides, request.DaysLater));
+        return checks;
+    }
+
+    /// <summary>Checks on one set of conditions, whichever study applies them. Reads each holding's current move.</summary>
+    private static IEnumerable<string> MoveChecks(IReadOnlyList<PricedHolding> included, IReadOnlyDictionary<string, decimal> overrides, int daysLater) =>
+        FloorChecks(included).Concat(OverrideAndExpiryChecks(included, overrides, daysLater));
+
+    private static IEnumerable<string> FloorChecks(IReadOnlyList<PricedHolding> included)
+    {
+        var stopped = included.Where(static line => HoldingScenarios.StopsAtFloor(line.Exposure!, line.Move)).Select(static line => line.Symbol).ToArray();
+        if (stopped.Length > 0)
+            yield return $"The volatility used for {string.Join(", ", stopped)} was kept at the lowest the model can use, 1% or a little more.";
+    }
+
+    private static IEnumerable<string> OverrideAndExpiryChecks(IReadOnlyList<PricedHolding> included, IReadOnlyDictionary<string, decimal> overrides, int daysLater)
+    {
         var unused = overrides.Keys.Where(symbol => included.All(line => line.Underlying != symbol)).ToArray();
         if (unused.Length > 0)
-            checks.Add($"The price change for {string.Join(", ", unused)} had no effect: nothing in the figures follows it.");
-        if (request.DaysLater > 0 && included.Where(line => line.IsOption && line.Years * HoldingPricing.DaysPerYear <= request.DaysLater).Select(static line => line.Symbol).ToArray() is { Length: > 0 } expired)
-            checks.Add($"{string.Join(", ", expired)} would have expired by then and count at exercise value. Exercise and assignment are not modeled.");
-        return checks;
+            yield return $"The price change for {string.Join(", ", unused)} had no effect: nothing in the figures follows it.";
+        if (daysLater > 0 && included.Where(line => line.IsOption && line.Years * HoldingPricing.DaysPerYear <= daysLater).Select(static line => line.Symbol).ToArray() is { Length: > 0 } expired)
+            yield return $"{string.Join(", ", expired)} would have expired by then and count at exercise value. Exercise and assignment are not modeled.";
     }
 
     private static string[] Methodology(bool hasOptions, HoldingsScenarioRequest request)
@@ -363,9 +462,14 @@ public sealed class HoldingsScenarioService(StrategyBuilderDiscoveryService refe
             text.Append(CultureInfo.InvariantCulture, $"move|{move.Symbol}|{Plain(move.PriceChangePercent)}\n");
         foreach (var trade in request.Trades!.OrderBy(static trade => trade.Symbol, StringComparer.Ordinal))
             text.Append(CultureInfo.InvariantCulture, $"trade|{trade.Symbol}|{Plain(trade.Quantity)}\n");
+        return Sha256Digest.ComputeUtf8(AppendLines(text, lines).ToString());
+    }
+
+    private static StringBuilder AppendLines(StringBuilder text, IReadOnlyList<PricedHolding> lines)
+    {
         foreach (var line in lines.OrderBy(static line => line.Symbol, StringComparer.Ordinal).ThenBy(static line => line.Quantity))
             text.Append(CultureInfo.InvariantCulture, $"{line.Symbol}|{Plain(line.Quantity)}|{Plain(line.ValuePerQuote)}|{Plain(line.UnitQuote)}|{Plain(line.Spot)}|{line.Volatility:R}|{line.Excluded}\n");
-        return Sha256Digest.ComputeUtf8(text.ToString());
+        return text;
     }
 
     // 100 and 100.00 are the same input.
