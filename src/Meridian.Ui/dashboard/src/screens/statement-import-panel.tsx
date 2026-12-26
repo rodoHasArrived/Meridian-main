@@ -756,10 +756,17 @@ function TrustedCloseHandoff({ result }: { result: StatementImportPanelViewModel
     );
   }
 
-  const closeRoute = workstationRouteWithQuery("accountingOperationsContinuity", {
+  const handoff = result?.closeHandoff;
+  const complete = handoff != null && !!handoff.fundAccountId?.trim() && handoff.entityId?.trim()
+    && Number.isSafeInteger(handoff.workflowVersion) && handoff.workflowVersion >= 0;
+  const closeRoute = workstationRouteWithQuery(complete ? "accountingClose" : "accountingOperationsContinuity", {
     workflowId,
     ledgerBookId: scope.ledgerBookId,
-    periodId: scope.accountingPeriodId
+    periodId: scope.accountingPeriodId,
+    ...(complete ? {
+      fundProfileId: scope.fundProfileId, fundAccountId: handoff.fundAccountId, entityId: handoff.entityId,
+      workflowVersion: String(handoff.workflowVersion), asOfDate: scope.asOfDate, recordScope: "1"
+    } : {})
   });
 
   return (
@@ -774,7 +781,9 @@ function TrustedCloseHandoff({ result }: { result: StatementImportPanelViewModel
             <Badge variant="success">Scoped</Badge>
           </div>
           <p className="mt-1 text-xs leading-5 text-muted-foreground">
-            Continue with the exact account-period workflow created by this statement import.
+            {complete
+              ? "Review this account and period in Close. Current evidence is checked again before publication."
+              : "Review the imported cases in Operations. Select the account and entity in Close to verify the full scope before publication."}
           </p>
         </div>
         <Button asChild size="sm">
@@ -788,6 +797,10 @@ function TrustedCloseHandoff({ result }: { result: StatementImportPanelViewModel
         </Button>
       </div>
       <dl className="grid gap-2 text-xs sm:grid-cols-2" aria-label="Trusted close scope">
+        {complete && <>
+          <div className="min-w-0"><dt>Account</dt><dd className="break-all font-mono">{handoff.fundAccountId}</dd></div>
+          <div className="min-w-0"><dt>Entity</dt><dd className="break-all font-mono">{handoff.entityId}</dd></div>
+        </>}
         <div className="min-w-0">
           <dt className="font-mono text-xs uppercase tracking-[0.14em] text-muted-foreground">Fund profile</dt>
           <dd className="break-all font-mono text-foreground">{scope.fundProfileId}</dd>

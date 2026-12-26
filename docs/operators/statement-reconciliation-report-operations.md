@@ -749,28 +749,51 @@ close stays blocked.
 
 ### Continue the browser close handoff
 
-After a successful file import, the browser shows a **Trusted close handoff** only when the server
-returned both the exact `accountingScope` and `operationsWorkflowId`. The handoff displays the
-fund profile, ledger book, accounting period, and as-of date retained by the intake authority, then
-opens Operations Continuity with the workflow, book, and period identifiers in the route. Operations Continuity filters the
-workflow list to the retained book and period and selects that exact workflow; it does not fall
-back to the newest unrelated workflow when the requested workflow is missing or inaccessible.
+After a file import, **Continue trusted close** opens Close for the exact workflow, fund,
+account, entity, ledger book, period and as-of date when the intake authority has verified active
+account membership in the book. The receipt records the Operations workflow version observed at
+intake. The browser retrieves current workflow details on arrival. A saved link never grants
+permission to publish or lock a period.
 
-Use that selected workflow to assign and resolve the projected statement cases, retain correction
-and approval evidence, and complete the close checklist. Publishing the governed close package
-also requires current shared readiness for the complete fund, account, entity, book, and period
-scope. The import handoff currently retains only the workflow, book, and period in its route;
-publication remains blocked until that complete scope is supplied and verified by the server.
-Continue to the Accounting close cockpit for the controller-gated ledger period lock: an Operations
-close package is proof of the workflow transition, not by itself proof that the ledger period is
-`HardClosed`. If the import result lacks either exact scope or the Operations workflow identity, the
-browser keeps the handoff blocked and directs the operator back to reconciliation rather than
-displaying a generic close action.
+For earlier imports and accounts without verified entity membership the link opens the exact
+Operations casework. Resolve account membership and select the full scope in Close before
+publication. If either the workflow or the retained accounting period is missing, return to the
+statement workflow and review its status. Do not choose an unrelated workflow to clear the warning.
+
+Resolve the projected cases, retain correction and approval evidence, then complete the close
+checklist. The Operations package records the workflow decision. Confirm the separate controller
+lock in the Accounting close cockpit before treating the ledger period as `HardClosed`.
 
 Legacy schedules without retained tenant/company, exact period, or accounting scope cannot run.
 Re-create or re-save the known schedule with the same connector/account identity and exact period
 so the server can bind current authority; do not edit the schedule file or infer a period from the
 last-run timestamp.
+
+### Review period controls and return from a blocker
+
+1. In **Accounting → Close**, confirm the account, book, period end and workflow version.
+   **Change account or period** clears the previous selection. If a saved link has a different
+   date or workflow version, review the current details before choosing **Use verified account and period**.
+2. Review source completeness, reconciliation cases, outstanding journals, readiness, ledger
+   status and report certification separately. A missing control is unverified. A journal can
+   block the period by its accounting date even when its period reference is missing.
+3. Open the blocker link to review its underlying record. Review each pending journal, resolve
+   its validation issues, and follow the existing approval and posting workflow. Reject an
+   invalid draft with a reason. Do not post a balancing plug to remove a discrepancy.
+4. Choose **Return to period close and refresh evidence**. After a workflow mutation, review
+   the new version. Compare total debits and credits with the gross totals of the period trial
+   balance, including when temporary account balances are zero. Use the ledger's soft close
+   before requesting the governed lock.
+5. Hard close checks the retained control revisions again after the reconciliation freeze.
+   If the population changed, the uncommitted freeze is released. Refresh the controls and
+   repeat affected reviews. If the ledger already shows **Hard closed** and report evidence
+   retention failed, retry the original command to recover the receipt. Do not reopen the
+   book solely to reproduce a receipt.
+
+The Operations package retains a server-calculated `close-controls:` reference. It identifies
+the reviewed financial evidence for the selected scope. Package publication, hard close,
+report certification, release and delivery have separate authorities. Inspect **Check report
+release history** to confirm the actual release and delivery status.
 
 ## Interpret status
 
