@@ -239,8 +239,7 @@ public static class ReportingIncomeComparisonEngine
         }
         var compatible = differences.All(d => d.Compatible);
         var explained = contributions.Where(c => c.Kind != "Unexplained").Sum(c => c.Amount);
-        var residual = movement - explained;
-        var status = !compatible ? "Incompatible" : unsupported || residual != 0m ? "Unexplained" : "Reconciled";
+        var (residual, status) = FinancialMovementComparisonEngine.Reconcile(movement, explained, compatible, unsupported);
         var comparison = new ReportingIncomeComparisonDto("", ExplanationVersion, retainedAtUtc ?? DateTimeOffset.UtcNow,
             priorRun, nextRun, gridId, metricColumn, status, compatible, priorAmount, nextAmount, movement,
             explained, residual, differences, contributions, warnings.Distinct(StringComparer.Ordinal).ToArray(), diff);
@@ -278,7 +277,7 @@ public static class ReportingIncomeComparisonEngine
                             grid.Lineage?.Metrics.FirstOrDefault(m => m.Name == column.Key)?.SourceField)).ToArray())).ToArray());
     }
 
-    private static ReportingOutputManifest Clone(ReportingOutputManifest manifest) =>
+    internal static ReportingOutputManifest Clone(ReportingOutputManifest manifest) =>
         JsonSerializer.Deserialize(JsonSerializer.SerializeToUtf8Bytes(manifest with
         {
             Sections = manifest.Sections.IsDefault ? [] : manifest.Sections,
