@@ -23,7 +23,7 @@ internal static partial class ReconciliationWorkstationEndpoints
     {
         group.MapGet(WorkstationSubroute(UiApiRoutes.ReconciliationSourceCoverage), async (HttpContext context, string fundProfileId, Guid ledgerBookId,
             Guid fundAccountId, Guid periodId, string? snapshotId,
-            [FromServices] IFundProfileTenancyRegistry registry,
+            [FromServices] IFundProfileTenancyRegistry? registry,
             [FromServices] StatementCoverageService? service,
             [FromServices] SourceCoverageStore? store) =>
         {
@@ -32,7 +32,7 @@ internal static partial class ReconciliationWorkstationEndpoints
                 return EndpointHelpers.Forbidden();
             var scope = new CloseReadinessScopeDto(fundProfileId, ledgerBookId, fundAccountId, null, periodId.ToString("D"));
             var ct = context.RequestAborted;
-            if (snapshotId == null && service is null || snapshotId != null && store is null)
+            if (snapshotId == null ? service is null : store is null)
                 return Results.Problem("Source coverage is unavailable.", statusCode: 503);
             var snapshot = snapshotId == null
                 ? await service!
@@ -47,13 +47,15 @@ internal static partial class ReconciliationWorkstationEndpoints
 
         group.MapPost(WorkstationSubroute(UiApiRoutes.ReconciliationSourceCoverageExpectations), async (HttpContext context, string fundProfileId, Guid ledgerBookId,
             Guid periodId, ExpectedSource source,
-            [FromServices] IFundProfileTenancyRegistry registry,
-            [FromServices] StatementCoverageService service,
-            [FromServices] ILedgerBookService books) =>
+            [FromServices] IFundProfileTenancyRegistry? registry,
+            [FromServices] StatementCoverageService? service,
+            [FromServices] ILedgerBookService? books) =>
         {
             var tenant = HttpContextWorkstationTenantContextAccessor.Resolve(context);
             if (!await OwnsCoverageAsync(context, registry, fundProfileId))
                 return EndpointHelpers.Forbidden();
+            if (books is null || service is null)
+                return Results.Problem("Source coverage is unavailable.", statusCode: 503);
             try
             {
                 var periods = await books.ListPeriodsAsync(new LedgerPeriodQuery(ledgerBookId, fundProfileId), context.RequestAborted);
@@ -71,22 +73,22 @@ internal static partial class ReconciliationWorkstationEndpoints
         }).WithName("DeclareSourceCoverage").RequirePermission(UserPermission.ManageLedgerReports);
 
         group.MapPost(WorkstationSubroute(UiApiRoutes.ReconciliationSourceCoverageAccept), (HttpContext context, SourceCoverageAction action,
-                [FromServices] SourceCoverageStore store, [FromServices] StatementCoverageService service,
-                [FromServices] IFundProfileTenancyRegistry registry)
+                [FromServices] SourceCoverageStore? store, [FromServices] StatementCoverageService? service,
+                [FromServices] IFundProfileTenancyRegistry? registry)
             => ApplyCoverageActionAsync(context, action, store, service, registry, false, null))
             .WithName("AcceptSourceCoverageException").RequirePermission(UserPermission.ManageLedgerReports);
         group.MapPost(WorkstationSubroute(UiApiRoutes.ReconciliationSourceCoverageBackfill), (HttpContext context, SourceCoverageAction action,
-                [FromServices] SourceCoverageStore store, [FromServices] StatementCoverageService service,
-                [FromServices] IFundProfileTenancyRegistry registry,
+                [FromServices] SourceCoverageStore? store, [FromServices] StatementCoverageService? service,
+                [FromServices] IFundProfileTenancyRegistry? registry,
                 [FromServices] StatementFetchScheduleRunner? runner)
             => ApplyCoverageActionAsync(context, action, store, service, registry, true, runner))
             .WithName("BackfillSourceCoverage").RequirePermission(UserPermission.ManageLedgerReports);
     }
 
-    private static async Task<bool> OwnsCoverageAsync(HttpContext context, IFundProfileTenancyRegistry registry, string fundProfileId)
+    private static async Task<bool> OwnsCoverageAsync(HttpContext context, IFundProfileTenancyRegistry? registry, string fundProfileId)
     {
         var tenant = HttpContextWorkstationTenantContextAccessor.Resolve(context);
-        if (EndpointAuthorization.IsNonSessionPrincipal(context) || !tenant.HasTenantScope
+        if (registry is null || EndpointAuthorization.IsNonSessionPrincipal(context) || !tenant.HasTenantScope
             || !TenantReadPredicate.IsResolvedTenant(tenant.CompanyId) || string.IsNullOrWhiteSpace(tenant.Actor))
             return false;
         var owner = await registry.ResolveAsync(fundProfileId, context.RequestAborted);
@@ -94,11 +96,16 @@ internal static partial class ReconciliationWorkstationEndpoints
     }
 
     private static async Task<IResult> ApplyCoverageActionAsync(HttpContext context, SourceCoverageAction action,
-        SourceCoverageStore store, StatementCoverageService service, IFundProfileTenancyRegistry registry,
+        SourceCoverageStore? store, StatementCoverageService? service, IFundProfileTenancyRegistry? registry,
         bool backfill, StatementFetchScheduleRunner? runner)
     {
         var tenant = HttpContextWorkstationTenantContextAccessor.Resolve(context);
         var ct = context.RequestAborted;
+        if (registry is null || EndpointAuthorization.IsNonSessionPrincipal(context) || !tenant.HasTenantScope
+            || !TenantReadPredicate.IsResolvedTenant(tenant.CompanyId) || string.IsNullOrWhiteSpace(tenant.Actor))
+            return EndpointHelpers.Forbidden();
+        if (store is null || service is null)
+            return Results.Problem("Source coverage is unavailable.", statusCode: 503);
         var retained = (await store.LoadAsync(ct)).Snapshots.SingleOrDefault(s => s.Id == action.SnapshotId
             && s.Period.TenantId == tenant.TenantId && s.Period.CompanyId == tenant.CompanyId);
         if (retained == null || !await OwnsCoverageAsync(context, registry, retained.Period.Scope.FundProfileId))

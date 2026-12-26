@@ -77,4 +77,16 @@ public sealed partial class WorkstationEndpointsTests
         using var response = await app.GetTestClient().GetAsync("/api/workstation/reconciliation/statement-runs/fixture-run/manual-match");
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
+
+    [Theory]
+    [InlineData("accept")]
+    [InlineData("backfill")]
+    public async Task FeatureAvailability_SourceCoverageWriterSeesUnavailableWhenTheStoreIsDisabled(string action)
+    {
+        await using var app = await CreateAppAsync(currentUserPermissions: UserPermission.ManageLedgerReports);
+        using var response = await app.GetTestClient().PostAsJsonAsync(
+            "/api/workstation/reconciliation/source-coverage/" + action,
+            new { snapshotId = "snapshot", exceptionId = "issue", rationale = "reviewed" });
+        response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+    }
 }
