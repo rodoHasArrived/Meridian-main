@@ -74,6 +74,11 @@ internal abstract class DesignerExpression
     /// </summary>
     private const int MaxDepth = 32;
 
+    // A bare constant may be a price threshold or a scalar. Once combined with a
+    // field, retain its unit through the tree, including division of like prices.
+    protected enum Unit { Literal, Price, Ratio, PriceSquared }
+    private protected virtual Unit Dimension => Unit.Literal;
+
     /// <summary>The shape this expression evaluates to, known statically.</summary>
     public abstract DesignerResultKind ResultKind { get; }
 
@@ -137,6 +142,13 @@ internal abstract class DesignerExpression
         try
         {
             var parsed = Parse(source, knownFields);
+            // The raw arithmetic evaluator supports products (and checks their
+            // overflow). Strategy outputs must have a supported financial unit.
+            if (parsed.Dimension == Unit.PriceSquared)
+            {
+                throw new DesignerExpressionException("Squared prices cannot be strategy outputs.");
+            }
+
             if (parsed.ResultKind != requiredKind)
             {
                 expression = null;
@@ -170,6 +182,10 @@ internal abstract class DesignerExpression
 
     private sealed class Field(string fieldId) : DesignerExpression
     {
+        private protected override Unit Dimension => fieldId.ToUpperInvariant() is
+            DesignerLiveFields.Price or DesignerLiveFields.PriorClose or DesignerLiveFields.High5 or DesignerLiveFields.Average5
+            ? Unit.Price : Unit.Ratio;
+
         public override DesignerResultKind ResultKind => DesignerResultKind.Number;
 
         public override DesignerValue Evaluate(IReadOnlyDictionary<string, decimal> fields) =>
@@ -195,6 +211,8 @@ internal abstract class DesignerExpression
 
     private sealed class Negate(DesignerExpression inner) : DesignerExpression
     {
+        private protected override Unit Dimension => inner.Dimension;
+
         public override DesignerResultKind ResultKind => DesignerResultKind.Number;
 
         public override DesignerValue Evaluate(IReadOnlyDictionary<string, decimal> fields) =>
@@ -203,8 +221,10 @@ internal abstract class DesignerExpression
         public override IEnumerable<string> ReferencedFields() => inner.ReferencedFields();
     }
 
-    private sealed class Binary(string op, DesignerExpression left, DesignerExpression right) : DesignerExpression
+    private sealed class Binary(string op, DesignerExpression left, DesignerExpression right, Unit dimension) : DesignerExpression
     {
+        private protected override Unit Dimension => dimension;
+
         public override DesignerResultKind ResultKind => op is "+" or "-" or "*" or "/"
             ? DesignerResultKind.Number
             : DesignerResultKind.Boolean;
@@ -581,7 +601,23 @@ internal abstract class DesignerExpression
                         : $"'{op}' requires numeric operands.");
             }
 
-            return new Binary(op, left, right);
+            var a = left.Dimension;
+            var b = right.Dimension;
+            var unit = op switch
+            {
+                "/" when a == Unit.PriceSquared && b == Unit.Price => Unit.Price,
+                _ when a == Unit.PriceSquared || b == Unit.PriceSquared =>
+                    throw new DesignerExpressionException("Reduce a squared price to a price before combining it with other values."),
+                "*" when a == Unit.Price && b == Unit.Price => Unit.PriceSquared,
+                "*" when a == Unit.Price || b == Unit.Price => Unit.Price,
+                "/" when a == Unit.Price && b == Unit.Price => Unit.Ratio,
+                "/" when b == Unit.Price => throw new DesignerExpressionException("Inverse price is unsupported."),
+                "*" or "/" when a != Unit.Literal || b != Unit.Literal => a == Unit.Price ? Unit.Price : Unit.Ratio,
+                _ when required == DesignerResultKind.Number && a != b && a != Unit.Literal && b != Unit.Literal =>
+                    throw new DesignerExpressionException($"Cannot apply '{op}' to a price and a ratio."),
+                _ => a == Unit.Literal ? b : a
+            };
+            return new Binary(op, left, right, unit);
         }
 
         private static int Deepen(int depth) => depth < MaxDepth

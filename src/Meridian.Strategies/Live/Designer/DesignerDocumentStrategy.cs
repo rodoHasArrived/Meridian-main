@@ -61,9 +61,7 @@ internal sealed class DesignerDocumentStrategy
         // A plan reading only spot fields can decide on every event cheaply. One reading a session
         // window cannot change its answer until the session rolls, so re-running the full
         // cross-section per quote would be pure cost.
-        _needsSessionFields = plan.RequiredFields.Any(static field =>
-            field.Equals(DesignerLiveFields.Momentum63D, StringComparison.OrdinalIgnoreCase)
-            || field.Equals(DesignerLiveFields.Volatility20D, StringComparison.OrdinalIgnoreCase));
+        _needsSessionFields = plan.RequiredFields.Any(DesignerLiveFields.IsSessionField);
 
         // A plan that also reads a spot field can change its answer between sessions, so coalescing
         // to the session boundary would hold a position open while its PRICE gate is already
@@ -280,6 +278,23 @@ internal sealed class DesignerDocumentStrategy
         return true;
     }
 
+    // A replay row is one simultaneous observation. Commit all marks before ranking
+    // so the input dictionary's iteration order never determines which name wins.
+    internal void ObserveSession(DateOnly date, IReadOnlyDictionary<string, decimal> marks, IBacktestContext ctx)
+    {
+        foreach (var symbol in _plan.Universe)
+        {
+            if (TryGetWindow(symbol, out var window))
+            {
+                window!.Observe(marks[symbol], date);
+            }
+        }
+
+        Rebalance(ctx);
+    }
+
+    internal Action<string, string, string>? Trace { get; init; }
+
     private void Rebalance(IBacktestContext ctx)
     {
         CancelStalePendingOrders(ctx, ctx.CurrentTime);
@@ -373,6 +388,15 @@ internal sealed class DesignerDocumentStrategy
 
             var fields = window.CreateFieldView(ctx, positions, symbol);
 
+            // A partial fill starts the hold phase for the filled lot. The
+            // unfilled remainder still needs its own entry authorization.
+            if (_ownedQuantities.ContainsKey(symbol)
+                && _pendingOrders.TryGetValue(symbol, out var working) && working.IsEntry && !working.CancelRequested
+                && Evaluate(_plan.EntryGates, fields, symbol, entryOnly: true) == GateOutcome.Fail)
+            {
+                CancelPending(ctx, symbol, working, "the entry stage no longer passes");
+            }
+
             var outcome = Evaluate(_plan.EntryGates, fields, symbol);
             if (outcome == GateOutcome.Pass)
             {
@@ -402,9 +426,11 @@ internal sealed class DesignerDocumentStrategy
                 try
                 {
                     score = _plan.RankExpression.Evaluate(fields).Number;
+                    Trace?.Invoke(symbol, _plan.RankCellId!, score.ToString(System.Globalization.CultureInfo.InvariantCulture));
                 }
                 catch (DesignerExpressionException ex)
                 {
+                    Trace?.Invoke(symbol, _plan.RankCellId!, ex.Message);
                     // Dropping just this candidate would rank the rest against an incomplete
                     // cross-section -- the same defect the indeterminate handling above prevents.
                     _logger?.LogWarning(
@@ -469,7 +495,9 @@ internal sealed class DesignerDocumentStrategy
             }
 
             var reasons = new List<DecisionReason>();
-            reasons.AddRange(DesignerDecisionRecorder.ExplainGates(_plan.EntryGates, fields, "ENTRY_GATE"));
+            var phase = _ownedQuantities.ContainsKey(symbol) ? GatePhase.Hold : GatePhase.Entry;
+            var active = _plan.EntryGates.Where(g => g.Phase == GatePhase.Always || g.Phase == phase).ToArray();
+            reasons.AddRange(DesignerDecisionRecorder.ExplainGates(active, fields, "ENTRY_GATE"));
             reasons.AddRange(DesignerDecisionRecorder.ExplainGates(_plan.RiskGuards, fields, "RISK_GUARD"));
             AddSelectionReasons(reasons, symbol, eligible, targeted);
 
@@ -694,7 +722,7 @@ internal sealed class DesignerDocumentStrategy
             [DesignerLiveFields.PortfolioWeight] = quantity * price / ctx.PortfolioValue
         };
 
-        if (Evaluate(_plan.RiskGuards, projected, symbol) == GateOutcome.Pass)
+        if (Evaluate(_plan.RiskGuards, projected, symbol, projectedRisk: true) == GateOutcome.Pass)
         {
             return true;
         }
@@ -846,19 +874,31 @@ internal sealed class DesignerDocumentStrategy
     private GateOutcome Evaluate(
         IReadOnlyList<DesignerGate> gates,
         IReadOnlyDictionary<string, decimal> fields,
-        string symbol)
+        string symbol,
+        bool entryOnly = false,
+        bool projectedRisk = false)
     {
         foreach (var gate in gates)
         {
+            var held = _ownedQuantities.ContainsKey(symbol);
+            if (entryOnly ? gate.Phase != GatePhase.Entry
+                : (held && gate.Phase == GatePhase.Entry) || (!held && gate.Phase == GatePhase.Hold))
+            {
+                continue;
+            }
+
             try
             {
-                if (!gate.Expression.EvaluateCondition(fields))
+                var passed = gate.Expression.EvaluateCondition(fields);
+                Trace?.Invoke(symbol, gate.CellId, (projectedRisk ? "projected " : "") + (passed ? "pass" : "fail"));
+                if (!passed)
                 {
                     return GateOutcome.Fail;
                 }
             }
             catch (DesignerExpressionException ex)
             {
+                Trace?.Invoke(symbol, gate.CellId, ex.Message);
                 _logger?.LogWarning(
                     "Designer document {DocumentId} could not evaluate gate {GateCellId} for {Symbol}; the symbol "
                     + "is indeterminate this pass: {Reason}",

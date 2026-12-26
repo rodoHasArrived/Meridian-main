@@ -1,0 +1,154 @@
+{
+  "document": {
+    "documentId": "staged-rotation",
+    "name": "Staged equity rotation",
+    "description": "Completed-session breakout",
+    "version": "1",
+    "datasetReference": "observations/daily",
+    "universe": [
+      "AAA",
+      "BBB"
+    ],
+    "cells": [
+      {
+        "cellId": "eligible",
+        "label": "Eligible shares",
+        "kind": "universe-builder",
+        "purpose": "universe",
+        "source": "Listed shares",
+        "fieldRefs": [],
+        "parameters": {
+          "assetClass": "Equity",
+          "includeRules": "PRICE \u003E 5",
+          "maxSize": "1"
+        },
+        "disabledReason": null
+      },
+      {
+        "cellId": "enter",
+        "label": "Breakout",
+        "kind": "entry-rule",
+        "purpose": "filter",
+        "source": "PRICE \u003E HIGH_5D",
+        "fieldRefs": [],
+        "parameters": null,
+        "disabledReason": null
+      },
+      {
+        "cellId": "retain",
+        "label": "Hold above mean",
+        "kind": "hold-rule",
+        "purpose": "filter",
+        "source": "PRICE \u003E= SMA_5D",
+        "fieldRefs": [],
+        "parameters": null,
+        "disabledReason": null
+      },
+      {
+        "cellId": "strength",
+        "label": "Session return",
+        "kind": "formula",
+        "purpose": "rank",
+        "source": "PRICE / PRIOR_CLOSE - 1",
+        "fieldRefs": [],
+        "parameters": null,
+        "disabledReason": null
+      },
+      {
+        "cellId": "cap",
+        "label": "Exposure limit",
+        "kind": "governance",
+        "purpose": "risk",
+        "source": "PORTFOLIO_WEIGHT \u003C= 0.30",
+        "fieldRefs": [],
+        "parameters": null,
+        "disabledReason": null
+      },
+      {
+        "cellId": "allocate",
+        "label": "Allocate",
+        "kind": "trade",
+        "purpose": "trade",
+        "source": "Buy shares",
+        "fieldRefs": [],
+        "parameters": {
+          "instrument": "Equity",
+          "direction": "Buy",
+          "sizingMethod": "PercentAUM",
+          "sizingValue": "0.20"
+        },
+        "disabledReason": null
+      }
+    ],
+    "transitions": [],
+    "metadata": null,
+    "createdAt": "2026-05-15T00:00:00+00:00",
+    "updatedAt": "2026-05-15T00:00:00+00:00"
+  },
+  "initialCash": 10000,
+  "sessions": [
+    {
+      "date": "2026-01-05",
+      "marks": {
+        "AAA": 100,
+        "BBB": 50
+      }
+    },
+    {
+      "date": "2026-01-06",
+      "marks": {
+        "AAA": 100,
+        "BBB": 50
+      }
+    },
+    {
+      "date": "2026-01-07",
+      "marks": {
+        "AAA": 100,
+        "BBB": 50
+      }
+    },
+    {
+      "date": "2026-01-08",
+      "marks": {
+        "AAA": 100,
+        "BBB": 50
+      }
+    },
+    {
+      "date": "2026-01-09",
+      "marks": {
+        "AAA": 100,
+        "BBB": 50
+      }
+    },
+    {
+      "date": "2026-01-12",
+      "marks": {
+        "AAA": 105,
+        "BBB": 60
+      }
+    },
+    {
+      "date": "2026-01-13",
+      "marks": {
+        "AAA": 100,
+        "BBB": 55
+      }
+    },
+    {
+      "date": "2026-01-14",
+      "marks": {
+        "AAA": 100,
+        "BBB": 49
+      }
+    },
+    {
+      "date": "2026-01-15",
+      "marks": {
+        "AAA": 100,
+        "BBB": 48
+      }
+    }
+  ]
+}

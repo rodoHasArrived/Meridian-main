@@ -22,6 +22,9 @@ financial operations. The [strategy, order, and execution dictionary](../../doma
 owns their business meanings. The [expanded-objective tracker](../../product/history/production-readiness-2026-11-14.md#expanded-strategy-and-order-management-objectives)
 owns remaining work; a scope decision is not implementation, acceptance, or live authority.
 
+[Designer observation replay](../../architecture/strategy-builder-integration.md#observation-replay)
+uses the executable plan for research. Its trace and input hash confer no promotion authority.
+
 ## Meridian Evidence Rules
 
 - Meridian should prove operational records, not just display them.

@@ -1542,6 +1542,7 @@ public static class UiApiRoutes
     public const string WorkstationStrategyDesignerDraftById = "/api/workstation/strategy/designer/drafts/{documentId}";
     public const string WorkstationStrategyDesignerValidate = "/api/workstation/strategy/designer/validate";
     public const string WorkstationStrategyDesignerPreview = "/api/workstation/strategy/designer/preview";
+    public const string WorkstationStrategyDesignerReplay = "/api/workstation/strategy/designer/replay";
     public const string WorkstationStrategyDesignerRunBacktest = "/api/workstation/strategy/designer/run-backtest";
 
     // Workstation strategy builder endpoints (strategies described as data)

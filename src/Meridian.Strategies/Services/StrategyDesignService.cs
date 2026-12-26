@@ -1,3 +1,5 @@
+using System.Globalization;
+using Meridian.Strategies.Live.Designer;
 using System.Text;
 using System.Text.RegularExpressions;
 using Meridian.Contracts.Integrity;
@@ -149,9 +151,15 @@ public sealed class StrategyDesignService
             messages.AddRange(ValidateCellKindParameters(cell, cellIds));
         }
 
+        if (cells.Select(c => c.CellId).Distinct(StringComparer.Ordinal).Count() != cells.Count)
+        {
+            messages.Add(Error("DuplicateCellId", document.DocumentId, "Cell IDs must be unique."));
+        }
+
         var cellOrder = cells
             .Select((cell, index) => new { cell.CellId, Index = index })
             .Where(static item => !string.IsNullOrWhiteSpace(item.CellId))
+            .DistinctBy(item => item.CellId)
             .ToDictionary(static item => item.CellId, static item => item.Index, StringComparer.Ordinal);
 
         foreach (var transition in transitions)
@@ -200,6 +208,13 @@ public sealed class StrategyDesignService
         }
 
         var hasErrors = messages.Any(static message => string.Equals(message.Severity, "error", StringComparison.OrdinalIgnoreCase));
+        if (!hasErrors && cells.Any(c => c.Kind is "entry-rule" or "hold-rule")
+            && !DesignerStrategyPlan.TryCompile(document, new(true, "", messages), out _, out var failure))
+        {
+            messages.Add(Error("UnsupportedPlan", document.DocumentId, failure!));
+            hasErrors = true;
+        }
+
         var summary = hasErrors
             ? $"{messages.Count(static message => string.Equals(message.Severity, "error", StringComparison.OrdinalIgnoreCase))} blocking issue(s)"
             : messages.Count == 0
@@ -606,7 +621,7 @@ public sealed class StrategyDesignService
                 else if (TradeCellSizingValueRequiredMethods.Contains(sizing, StringComparer.OrdinalIgnoreCase))
                 {
                     var hasSizingValue = p.TryGetValue("sizingValue", out var sizingValueRaw) && !string.IsNullOrWhiteSpace(sizingValueRaw);
-                    if (!hasSizingValue || !decimal.TryParse(sizingValueRaw, out _))
+                    if (!hasSizingValue || !decimal.TryParse(sizingValueRaw, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out _))
                     {
                         yield return Error("TradeCellSizingValueRequired", cell.CellId, $"{label} (trade) sizingValue must be numeric when sizingMethod is {sizing}.");
                     }
@@ -654,6 +669,21 @@ public sealed class StrategyDesignService
         var now = new DateTimeOffset(2026, 5, 15, 0, 0, 0, TimeSpan.Zero);
         return
         [
+            new("staged-rotation", "Staged equity rotation",
+                "Rank breakouts by return and hold the leader while its trend persists.",
+                "Equity", "Designer", ["rank", "staged"],
+                new StrategyDesignDocument("staged-rotation", "Staged equity rotation", "Completed-session breakout", "1",
+                    "observations/daily", ["AAA", "BBB"],
+                    [
+                        new("eligible", "Eligible shares", "universe-builder", "universe", "Listed shares", [],
+                            new Dictionary<string, string> { ["assetClass"] = "Equity", ["includeRules"] = "PRICE > 5", ["maxSize"] = "1" }),
+                        new("enter", "Breakout", "entry-rule", "filter", "PRICE > HIGH_5D", []),
+                        new("retain", "Hold above mean", "hold-rule", "filter", "PRICE >= SMA_5D", []),
+                        new("strength", "Session return", "formula", "rank", "PRICE / PRIOR_CLOSE - 1", []),
+                        new("cap", "Exposure limit", "governance", "risk", "PORTFOLIO_WEIGHT <= 0.30", []),
+                        new("allocate", "Allocate", "trade", "trade", "Buy shares", [],
+                            new Dictionary<string, string> { ["instrument"] = "Equity", ["direction"] = "Buy", ["sizingMethod"] = "PercentAUM", ["sizingValue"] = "0.20" })
+                    ], [], null, now, now)),
             new(
                 "equity-price-filter",
                 "Equity price filter",
@@ -883,6 +913,9 @@ public sealed class StrategyDesignService
     private static IReadOnlyList<StrategyDesignFieldCatalogItem> CreateFieldCatalog()
         =>
         [
+            new("PRIOR_CLOSE", "Previous close", "Observed sessions", "market-data", "decimal", "Last completed session close.", true, null, []),
+            new("SMA_5D", "Five-session mean", "Observed sessions", "market-data", "decimal", "Mean of five completed closes.", true, null, []),
+            new("HIGH_5D", "Five-session high close", "Observed sessions", "market-data", "decimal", "Maximum of five completed closes.", true, null, []),
             new("PRICE", "Price", "Provider historical bars / live quotes", "market-data", "decimal", "Canonical last/close price resolved through Meridian providers.", true, null, ["close", "last", "bar.close"]),
             new("VOLUME_AVG_20D", "20-day average volume", "Provider historical bars", "market-data", "decimal", "Rolling liquidity estimate derived from historical bars.", true, null, ["volume", "liquidity"]),
             new("MOMENTUM_63D", "63-day momentum", "Provider historical bars", "market-data", "decimal", "Return over the last 63 trading sessions.", true, null, ["return", "trend"]),
