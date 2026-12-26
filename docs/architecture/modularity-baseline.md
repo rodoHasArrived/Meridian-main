@@ -11,6 +11,10 @@ They describe the revision above. The [module map](module-map.md) and
 [layer boundaries](layer-boundaries.md) own the ongoing architecture rules.
 A difference in current behavior is worth recording even when the next change will fix it.
 
+The [Phase 1 registration comparison](modularity-registration.md) records the new
+shared-action behavior and exact-version lookup. The original observations below
+remain the baseline for the migration.
+
 ## F1 · Where to make a change
 
 Project names below omit `Meridian.`. Paths after the project name are relative to that
