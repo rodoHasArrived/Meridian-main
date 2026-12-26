@@ -23,14 +23,13 @@ public sealed class OperationsCloseSubjectReader(ILedgerBookService? books = nul
             if (book?.LedgerBookId != bookId || string.IsNullOrWhiteSpace(book.FundProfileId))
                 return null;
             var owner = await ownership.ResolveAsync(book.FundProfileId, ct).ConfigureAwait(false);
-            if (owner is null || !owner.IsHeldBy(tenant) || owner.CompanyId != company || owner.FundProfileId != book.FundProfileId)
+            if (owner is null || !owner.IsHeldBy(tenant) || !string.Equals(owner.CompanyId, company, StringComparison.OrdinalIgnoreCase) || owner.FundProfileId != book.FundProfileId)
                 return null;
             var account = await accounts.GetAccountAsync(accountId, ct).ConfigureAwait(false);
             var now = DateTimeOffset.UtcNow;
             if (account?.EntityId is not { } entity || entity == Guid.Empty || account.AccountId != accountId
                 || !account.IsActive || account.EffectiveFrom > now || account.EffectiveTo <= now
-                || !CloseReadinessSubjectSource.BelongsToBook(book, account)
-                || Guid.TryParse(book.FundProfileId, out var fund) && account.FundId != fund)
+                || !CloseReadinessSubjectSource.BelongsToBook(book, account))
                 return null;
             var periods = await books.ListPeriodsAsync(new LedgerPeriodQuery(LedgerBookId: bookId), ct).ConfigureAwait(false);
             var selected = LedgerPeriodCloseControl.ResolvePeriod(periods, bookId, periodKey);
@@ -50,7 +49,7 @@ public sealed class OperationsCloseSubjectReader(ILedgerBookService? books = nul
                     state = matches[0].Certification.State;
             }
             return new(new(book.FundProfileId, bookId, accountId, entity.ToString("D"), periodKey),
-                account.DisplayName, book.DisplayName, selected.Label, selected.EndDate, selected.Status, state);
+                account.DisplayName, book.DisplayName, selected.Label, selected.EndDate, selected.Status, state, selected.PeriodId);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception)

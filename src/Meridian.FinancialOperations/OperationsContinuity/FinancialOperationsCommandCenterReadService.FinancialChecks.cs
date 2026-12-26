@@ -1,3 +1,4 @@
+using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Workstation;
 
 namespace Meridian.FinancialOperations.OperationsContinuity;
@@ -8,6 +9,17 @@ public sealed partial class FinancialOperationsCommandCenterReadService
         CloseReadinessScopeDto scope, string? tenantId, string? companyId, CancellationToken ct)
     {
         var results = new Dictionary<IFinancialCloseContributor, FinancialCloseCheckDto?>(ReferenceEqualityComparer.Instance);
+        // An older workflow can retain a period label. Keep that workflow identity in the
+        // publication proof but resolve the exact ledger period before asking source controls.
+        if (_financialChecks.Length > 0 && scope.LedgerBookId is { } book && !Guid.TryParse(scope.PeriodId, out _))
+        {
+            var periods = await ReadAsync(() => _ledgerBookService?.ListPeriodsAsync(
+                new LedgerPeriodQuery(LedgerBookId: book), ct), ct).ConfigureAwait(false);
+            var selected = periods?.Where(p => p.LedgerBookId == book
+                && string.Equals(p.Label, scope.PeriodId, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+            if (selected is { Length: 1 })
+                scope = scope with { PeriodId = selected[0].PeriodId.ToString("D") };
+        }
         foreach (var check in _financialChecks)
         {
             ct.ThrowIfCancellationRequested();

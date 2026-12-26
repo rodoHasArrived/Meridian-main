@@ -238,6 +238,9 @@ public sealed class AccountingClosePostingWorkbenchBridge :
         LedgerPeriodDto closedPeriod;
         LedgerPeriodSummaryDto? closedSummary = null;
         ReconciliationCloseScopeCheckpoint closeCheckpoint;
+        await using (var draftLease = _workbench is ManualJournalEntryWorkbenchService manual
+                         ? await manual.FreezeForPeriodCloseAsync(period, scope.FundProfileId, context.TenantId, context.CompanyId, ct)
+                             .ConfigureAwait(false) : null)
         await using (var closeScopeLease = await breakQueue
                          .AcquireCloseScopeLeaseAsync(
                              new ReconciliationCloseScope(

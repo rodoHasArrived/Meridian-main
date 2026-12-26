@@ -1821,6 +1821,7 @@ export interface OperationsContinuityWorkflow extends OperationsContinuityWorkfl
     accountName: string;
     bookName: string;
     periodLabel: string;
+    canonicalPeriodId?: string;
     asOfDate: string;
     ledgerStatus: "Open" | "SoftClosed" | "HardClosed";
     certification: string | null;

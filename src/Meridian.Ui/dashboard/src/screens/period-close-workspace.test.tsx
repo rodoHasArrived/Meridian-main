@@ -10,7 +10,7 @@ const scope = { fundProfileId: "fund A", ledgerBookId: "primary", fundAccountId:
 const workflow = {
   ...scope, workflowId: "workflow", version: 4, closePackage: null, reconciliationState: "Cleared" as const,
   closeSubject: { scope, accountName: "Prime", bookName: "Primary", periodLabel: "Jun 2026", asOfDate: "2026-06-30",
-    ledgerStatus: "SoftClosed" as const, certification: null }
+    ledgerStatus: "SoftClosed" as const, canonicalPeriodId: "retained-period-id", certification: null }
 };
 const query = new URLSearchParams({ ...scope, workflowId: workflow.workflowId, workflowVersion: "4",
   asOfDate: "2026-06-30", recordScope: "1" });
@@ -53,6 +53,7 @@ describe("Period close workspace", () => {
     const draft = link("Review journal 2");
     expect(draft.pathname).toBe(routes.accountingJournalEntryDetail);
     expect(draft.searchParams.has("periodId")).toBe(false);
+    expect(draft.searchParams.get("closePeriodId")).toBe("retained-period-id");
     expect(draft.searchParams.get("journalEntryId")).toBe("b");
     view.unmount();
     render(<MemoryRouter initialEntries={[draft.pathname + draft.search + "&redirect=https://example.org"]}><CloseReturnLink /></MemoryRouter>);
@@ -66,6 +67,13 @@ describe("Period close workspace", () => {
     expect(screen.getByText("Close evidence unavailable")).toBeInTheDocument();
     expect(screen.queryByText("Two outstanding adjustments")).toBeNull();
     expect(selectCloseWorkflow(query + "&closeTasks=1&reconciliationBreak=other", "next")).toBe("workflowId=next");
+  });
+
+  it("resolves a legacy period label for scoped remediation without changing the workflow key", () => {
+    open(query.toString(), { ...readiness, blockers: [{ ...readiness.blockers[0], contributorId: "classification" }] });
+    const action = link("Review classifications");
+    expect(action.searchParams.get("periodId")).toBe("retained-period-id");
+    expect(action.searchParams.get("workflowPeriodId")).toBe(scope.periodId);
   });
 
   it("rejects duplicate parameters in return links", () => {
