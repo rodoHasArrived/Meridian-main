@@ -276,7 +276,9 @@ public static partial class WorkstationEndpoints
         Add([UserPermission.ViewHistoricalData],
             "data-query-results");
         Add([UserPermission.AdminMaintenance, UserPermission.ManageDirectLending, UserPermission.ModifySecurityMaster],
-            "data-upload-preview", "data-workbook-preview");
+            "data-upload-preview", "data-workbook-preview",
+            // Mirrors ManageFinancialStatementBatches, including inspection of retained source rows.
+            "statement-batch-controls", "statement-batch-rows", "statement-batch-segments");
         Add([UserPermission.ViewHistoricalData, UserPermission.TriggerBackfill],
             "data-ingestion-operations", "backfill-coverage-evidence");
         Add([UserPermission.ManageCredentials],
