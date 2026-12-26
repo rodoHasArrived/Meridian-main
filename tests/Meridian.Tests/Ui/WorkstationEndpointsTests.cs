@@ -478,6 +478,15 @@ public sealed partial class WorkstationEndpointsTests
         public Task<ReconciliationRunDetail?> GetByIdAsync(string reconciliationRunId, CancellationToken ct = default)
             => Task.FromResult<ReconciliationRunDetail?>(null);
 
+        public StrategyRunReadScope? LastReadScope { get; private set; }
+
+        public Task<ReconciliationRunDetail?> GetLatestForRunAsync(
+            string runId, StrategyRunReadScope scope, CancellationToken ct = default)
+        {
+            LastReadScope = scope;
+            return GetLatestForRunAsync(runId, ct);
+        }
+
         public Task<ReconciliationRunDetail?> GetLatestForRunAsync(string runId, CancellationToken ct = default)
         {
             GetLatestForRunCallCount++;

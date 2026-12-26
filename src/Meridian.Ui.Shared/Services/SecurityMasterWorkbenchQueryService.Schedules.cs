@@ -1,21 +1,6 @@
-using System.Globalization;
-using System.Text;
 using System.Text.Json;
-using Meridian.Application.SecurityMaster;
-using Meridian.Backtesting.Sdk;
-using Meridian.Contracts.Api;
 using Meridian.Contracts.SecurityMaster;
-using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
-using Meridian.Ledger;
-using Meridian.Reporting;
-using Meridian.ReferenceData.SecurityMaster;
-using Meridian.Strategies.Interfaces;
-using Meridian.Strategies.Models;
-using Meridian.Strategies.Services;
-using Meridian.Ui.Shared.Endpoints;
-using Microsoft.AspNetCore.Http;
-using static Meridian.Contracts.Text.TextPrimitives;
 using static Meridian.Application.SecurityMaster.SecurityMasterFieldValues;
 
 namespace Meridian.Ui.Shared.Services;
@@ -28,7 +13,8 @@ public sealed partial class SecurityMasterWorkbenchQueryService
         SecurityEconomicDefinitionRecord? economic,
         IReadOnlyList<CorporateActionDto> corporateActions,
         WinningSourceInfo? winningSource,
-        Meridian.Contracts.FixedIncome.BondExerciseNoticeWatchResult? declaredExercise)
+        Meridian.Contracts.FixedIncome.BondExerciseNoticeWatchResult? declaredExercise,
+        DateOnly asOfDate)
     {
         var assetCapability = GetAssetCapability(detail.AssetClass);
         var economicTerms = economic?.EconomicTerms;
@@ -47,7 +33,7 @@ public sealed partial class SecurityMasterWorkbenchQueryService
         var maturityDate = TryGetNestedJsonDateOnly(economicTerms, "maturity", "maturityDate");
         var firstCallDate = TryGetNestedJsonDateOnly(economicTerms, "call", "firstCallDate");
         var nextCorporateAction = corporateActions
-            .Where(static action => action.ExDate >= DateOnly.FromDateTime(DateTime.UtcNow))
+            .Where(action => action.ExDate >= asOfDate)
             .OrderBy(static action => action.ExDate)
             .Select(static action => (DateOnly?)action.ExDate)
             .FirstOrDefault();
@@ -109,7 +95,8 @@ public sealed partial class SecurityMasterWorkbenchQueryService
         IReadOnlyList<SecurityMasterEventEnvelope> history,
         WinningSourceInfo? winningSource,
         SecurityMasterScheduleSummaryDto summary,
-        Meridian.Contracts.FixedIncome.BondExerciseNoticeWatchResult? declaredExercise)
+        Meridian.Contracts.FixedIncome.BondExerciseNoticeWatchResult? declaredExercise,
+        DateOnly asOfDate)
     {
         var economicTerms = economic?.EconomicTerms;
         var currency = economic?.Currency ?? detail.Currency;
@@ -152,14 +139,14 @@ public sealed partial class SecurityMasterWorkbenchQueryService
                 IsCurrentProjection: point.IsCurrentFactor));
         }
 
-        AppendCallAndPutEvents(events, declaredExercise, economicTerms, currency, winningSource);
-        AppendLifecycleEvent(events, "Maturity", TryGetNestedJsonDateOnly(economicTerms, "maturity", "maturityDate"), currency, winningSource);
+        AppendCallAndPutEvents(events, declaredExercise, economicTerms, currency, winningSource, asOfDate);
+        AppendLifecycleEvent(events, "Maturity", TryGetNestedJsonDateOnly(economicTerms, "maturity", "maturityDate"), currency, winningSource, asOfDate);
 
         foreach (var action in corporateActions)
         {
-            var postingStatus = action.PayDate.HasValue && action.PayDate.Value < DateOnly.FromDateTime(DateTime.UtcNow)
+            var postingStatus = action.PayDate.HasValue && action.PayDate.Value < asOfDate
                 ? "Posted"
-                : action.ExDate < DateOnly.FromDateTime(DateTime.UtcNow)
+                : action.ExDate < asOfDate
                     ? "Pending"
                     : "Forecast";
 
@@ -183,7 +170,7 @@ public sealed partial class SecurityMasterWorkbenchQueryService
                 SourceUpdatedBy: null,
                 SourceReason: "Corporate action event attached to the security history.",
                 IsDerivedFromEconomicTerms: false,
-                IsCurrentProjection: action.ExDate >= DateOnly.FromDateTime(DateTime.UtcNow)));
+                IsCurrentProjection: action.ExDate >= asOfDate));
         }
 
         var orderedEvents = events
@@ -439,7 +426,8 @@ public sealed partial class SecurityMasterWorkbenchQueryService
         string eventType,
         DateOnly? effectiveDate,
         string currency,
-        WinningSourceInfo? winningSource)
+        WinningSourceInfo? winningSource,
+        DateOnly asOfDate)
     {
         if (!effectiveDate.HasValue
             || destination.Any(existing => string.Equals(existing.EventType, eventType, StringComparison.OrdinalIgnoreCase)
@@ -461,7 +449,7 @@ public sealed partial class SecurityMasterWorkbenchQueryService
             FactorStart: null,
             FactorEnd: null,
             Currency: currency,
-            PostingStatus: effectiveDate.Value < DateOnly.FromDateTime(DateTime.UtcNow) ? "Reference" : "Projected",
+            PostingStatus: effectiveDate.Value < asOfDate ? "Reference" : "Projected",
             SourceSystem: winningSource?.SourceSystem ?? "economic-terms",
             SourceRecordId: winningSource?.SourceRecordId,
             SourceAsOfUtc: winningSource?.AsOf,

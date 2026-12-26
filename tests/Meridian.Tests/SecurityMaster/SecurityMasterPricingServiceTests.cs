@@ -181,7 +181,13 @@ public sealed class SecurityMasterPricingServiceTests
                 new("currency", 980m, asOf.AddDays(-1), SecurityPriceUnit.CurrencyPerUnit),
                 new("legacy", 100m, asOf.AddDays(-1), SecurityPriceUnit.Unspecified)
             });
-        var result = await sut.GetGoldenCopyPriceAsOfAsync(SecurityId, null, asOf);
+        var preview = await sut.PreviewGoldenCopyPriceAsync(SecurityId, null, asOf);
+        preview.Should().NotBeNull();
+        preview!.SelectionReceiptId.Should().BeNull();
+        await store.DidNotReceiveWithAnyArgs().RetainPriceSelectionAsync(default!, default, default);
+
+        var result = await sut.GetGoldenCopyPriceAsOfAsync(SecurityId, null, asOf, knownAt: asOf);
+        preview.Should().BeEquivalentTo(result! with { SelectionReceiptId = null });
         result!.GoldenCopyPrice.Should().Be(98m);
         result.Unit.Should().Be(SecurityPriceUnit.PercentOfPar);
         result.EvaluatedAsOf.Should().Be(asOf);

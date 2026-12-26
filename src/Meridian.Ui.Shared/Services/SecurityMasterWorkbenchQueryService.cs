@@ -1,21 +1,13 @@
-using System.Globalization;
-using System.Text;
 using System.Text.Json;
 using Meridian.Application.SecurityMaster;
 using Meridian.Backtesting.Sdk;
-using Meridian.Contracts.Api;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
-using Meridian.Ledger;
 using Meridian.Reporting;
-using Meridian.ReferenceData.SecurityMaster;
 using Meridian.Strategies.Interfaces;
-using Meridian.Strategies.Models;
 using Meridian.Strategies.Services;
-using Meridian.Ui.Shared.Endpoints;
 using Microsoft.AspNetCore.Http;
-using static Meridian.Contracts.Text.TextPrimitives;
 
 namespace Meridian.Ui.Shared.Services;
 
@@ -31,9 +23,9 @@ public sealed partial class SecurityMasterWorkbenchQueryService : ISecurityMaste
     private readonly ISecurityMasterConflictService _conflictService;
     private readonly ISecurityMasterIngestStatusService _ingestStatusService;
     private readonly PortfolioReadService _portfolioReadService;
-    private readonly ISecurityMasterPricingService? _pricingService;
+    private readonly SecurityPricingEvidenceReader _pricingReader;
     private readonly ISecurityMasterCashFlowService? _cashFlowService;
-    private readonly IDataVendorEntitlementService? _entitlementService;
+    private readonly SecurityEntitlementEvidenceReader _entitlementReader;
     private readonly ISecurityMasterDataQualityService? _dataQualityService;
     private readonly ISecurityMasterGovernanceRequirements? _governanceRequirements;
 
@@ -69,9 +61,9 @@ public sealed partial class SecurityMasterWorkbenchQueryService : ISecurityMaste
         _conflictService = conflictService ?? throw new ArgumentNullException(nameof(conflictService));
         _ingestStatusService = ingestStatusService ?? throw new ArgumentNullException(nameof(ingestStatusService));
         _portfolioReadService = portfolioReadService ?? throw new ArgumentNullException(nameof(portfolioReadService));
-        _pricingService = pricingService;
+        _pricingReader = new SecurityPricingEvidenceReader(pricingService);
         _cashFlowService = cashFlowService;
-        _entitlementService = entitlementService;
+        _entitlementReader = new SecurityEntitlementEvidenceReader(entitlementService);
         _dataQualityService = dataQualityService;
         _governanceRequirements = governanceRequirements;
         _calendars = calendars;
@@ -92,12 +84,8 @@ public sealed partial class SecurityMasterWorkbenchQueryService : ISecurityMaste
         ct.ThrowIfCancellationRequested();
         var nowUtc = _timeProvider.GetUtcNow();
 
-        // Tenant isolation (SEC-005): sanitize the operator-supplied fund scope ONCE here so every
-        // fund-scoped evidence path the snapshot and its instrument passport fan out to — downstream
-        // impact, open lots, pricing (golden-copy/hierarchy), and entitlement applicability —
-        // is unscoped for a fund owned by another tenant, not just runs/lots. Own/blank funds and registry
-        // uncertainty pass through unchanged (fail open to the single-company-per-deployment boundary).
-        fundProfileId = await _impactReader.SanitizeFundScopeAsync(fundProfileId, ct).ConfigureAwait(false);
+        var selection = await _impactReader.Selections.CaptureAsync(securityId, fundProfileId, nowUtc, ct)
+            .ConfigureAwait(false);
 
         var detailTask = _queryService.GetByIdAsync(securityId, ct);
         var historyTask = _queryService.GetHistoryAsync(new SecurityHistoryRequest(securityId, int.MaxValue), ct);
@@ -143,24 +131,24 @@ public sealed partial class SecurityMasterWorkbenchQueryService : ISecurityMaste
         var validationReport = await validationTask.ConfigureAwait(false);
 
         var winningSource = ParseWinningSource(economic?.Provenance);
-        var downstreamImpact = await _impactReader.ReadAsync(detail, fundProfileId, ct).ConfigureAwait(false);
+        var downstreamImpact = await _impactReader.ReadSelectedAsync(detail, selection, ct).ConfigureAwait(false);
         var assessments = selectedConflicts
             .Select(conflict => SecurityMasterConflictAssessmentPolicy.Assess(conflict, detail, economic, trading, downstreamImpact))
             .ToArray();
-        var trustPosture = BuildTrustPosture(economic, trading, corporateActions, assessments, winningSource, validationReport);
+        var trustPosture = BuildTrustPosture(economic, trading, corporateActions, assessments, winningSource, validationReport, nowUtc);
         var provenanceCandidates = BuildProvenanceCandidates(detail, winningSource, assessments);
         var recommendedActions = BuildRecommendedActions(detail, trustPosture, assessments, downstreamImpact, validationReport);
-        var identifierSummary = BuildIdentifierSummary(detail);
+        var identifierSummary = BuildIdentifierSummary(detail, nowUtc);
         var schemaCompatibility = BuildSchemaCompatibility(detail, economic);
         var changeHistory = BuildChangeHistory(fullHistory).Take(HistoryDisplayLimit).ToArray();
         var declaredExercise = await ResolveDeclaredExerciseAsync(detail, nowUtc, ct).ConfigureAwait(false);
-        var scheduleSummary = BuildScheduleSummary(detail, economic, effectiveCorporateActions, winningSource, declaredExercise);
-        var cashFlowBlocker = await ResolveCashFlowBlockerAsync(detail, nowUtc, ct).ConfigureAwait(false);
+        var scheduleSummary = BuildScheduleSummary(detail, economic, effectiveCorporateActions, winningSource, declaredExercise, DateOnly.FromDateTime(nowUtc.UtcDateTime));
+        var (cashFlowSource, cashFlowBlocker) = await ReadCashFlowEvidenceAsync(detail, nowUtc, ct).ConfigureAwait(false);
         if (cashFlowBlocker is not null)
             scheduleSummary = scheduleSummary with { Summary = $"{scheduleSummary.Summary} Cash-flow calculation is blocked ({cashFlowBlocker.Code}): {cashFlowBlocker.Reason}" };
         var lotModel = BuildLotModel(detail, economic, trading);
-        var scheduleBook = BuildScheduleBook(detail, economic, effectiveCorporateActions, history, winningSource, scheduleSummary, declaredExercise);
-        var openLotReadModel = await BuildOpenLotReadModelAsync(detail, economic, trading, fundProfileId, nowUtc, ct).ConfigureAwait(false);
+        var scheduleBook = BuildScheduleBook(detail, economic, effectiveCorporateActions, history, winningSource, scheduleSummary, declaredExercise, DateOnly.FromDateTime(nowUtc.UtcDateTime));
+        var openLotReadModel = await BuildOpenLotReadModelAsync(detail, economic, trading, selection, ct).ConfigureAwait(false);
         var corporateActionDescriptors = BuildCorporateActionDescriptors(corporateActions, nowUtc);
 
         var snapshot = new SecurityMasterTrustSnapshotDto(
@@ -205,7 +193,7 @@ public sealed partial class SecurityMasterWorkbenchQueryService : ISecurityMaste
 
         return snapshot with
         {
-            InstrumentPassport = await BuildInstrumentPassportAsync(snapshot, trading, fundProfileId, ct).ConfigureAwait(false)
+            InstrumentPassport = await BuildInstrumentPassportAsync(snapshot, trading, selection.Context, cashFlowSource, ct).ConfigureAwait(false)
         };
     }
 
@@ -373,7 +361,10 @@ public sealed partial class SecurityMasterWorkbenchQueryService : ISecurityMaste
         SecurityPricingHierarchyDto? PricingHierarchy,
         SecurityCashFlowSourceDto? CashFlowSource,
         IReadOnlyList<DataVendorEntitlementDto> VendorEntitlements,
-        SecurityMasterQualityReportDto? QualityReport);
+        SecurityMasterQualityReportDto? QualityReport,
+        DateTimeOffset AsOfUtc,
+        string? PricingUnavailable,
+        string? EntitlementsUnavailable);
 
     private sealed record SecurityMasterOperatingScope(
         string? ClientId,

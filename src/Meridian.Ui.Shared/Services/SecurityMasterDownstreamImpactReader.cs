@@ -1,19 +1,13 @@
 using System.Globalization;
-using System.Text;
-using System.Text.Json;
 using Meridian.Application.SecurityMaster;
-using Meridian.Backtesting.Sdk;
-using Meridian.Contracts.Api;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
 using Meridian.Ledger;
 using Meridian.Reporting;
-using Meridian.ReferenceData.SecurityMaster;
 using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Models;
 using Meridian.Strategies.Services;
-using Meridian.Ui.Shared.Endpoints;
 using Microsoft.AspNetCore.Http;
 using static Meridian.Application.SecurityMaster.SecurityMasterFieldValues;
 
@@ -22,13 +16,11 @@ namespace Meridian.Ui.Shared.Services;
 /// <summary>Loads downstream evidence only for the current request's permitted fund scope.</summary>
 public sealed class SecurityMasterDownstreamImpactReader : ISecurityMasterImpactReader
 {
-    private readonly IStrategyRepository _strategyRepository;
     private readonly PortfolioReadService _portfolioReadService;
     private readonly LedgerReadService _ledgerReadService;
     private readonly ReportGenerationService _reportGenerationService;
     private readonly IReconciliationRunService? _reconciliationRunService;
-    private readonly IFundProfileTenancyRegistry? _tenancyRegistry;
-    private readonly IHttpContextAccessor? _httpContextAccessor;
+    internal SecurityWorkspaceSelectionReader Selections { get; }
     private readonly TimeProvider _timeProvider;
 
     public SecurityMasterDownstreamImpactReader(
@@ -41,13 +33,12 @@ public sealed class SecurityMasterDownstreamImpactReader : ISecurityMasterImpact
         IHttpContextAccessor? httpContextAccessor = null,
         TimeProvider? timeProvider = null)
     {
-        _strategyRepository = strategyRepository ?? throw new ArgumentNullException(nameof(strategyRepository));
+        ArgumentNullException.ThrowIfNull(strategyRepository);
         _portfolioReadService = portfolioReadService ?? throw new ArgumentNullException(nameof(portfolioReadService));
         _ledgerReadService = ledgerReadService ?? throw new ArgumentNullException(nameof(ledgerReadService));
         _reportGenerationService = reportGenerationService ?? throw new ArgumentNullException(nameof(reportGenerationService));
         _reconciliationRunService = reconciliationRunService;
-        _tenancyRegistry = tenancyRegistry;
-        _httpContextAccessor = httpContextAccessor;
+        Selections = new SecurityWorkspaceSelectionReader(strategyRepository, tenancyRegistry, httpContextAccessor);
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
@@ -56,6 +47,21 @@ public sealed class SecurityMasterDownstreamImpactReader : ISecurityMasterImpact
         string? fundProfileId,
         CancellationToken ct)
     {
+        var selection = await Selections.CaptureAsync(detail.SecurityId, fundProfileId, _timeProvider.GetUtcNow(), ct)
+            .ConfigureAwait(false);
+        if (!string.IsNullOrWhiteSpace(fundProfileId) && selection.Context.FundProfileId is null)
+            return BuildWithheldFundImpact(fundProfileId.Trim());
+
+        return await ReadSelectedAsync(detail, selection, ct).ConfigureAwait(false);
+    }
+
+    internal async Task<SecurityMasterDownstreamImpactDto> ReadSelectedAsync(
+        SecurityDetailDto detail, SecurityWorkspaceSelection selection, CancellationToken ct)
+    {
+        var fundProfileId = selection.Context.FundProfileId;
+        if (detail.SecurityId != selection.SecurityId)
+            throw new InvalidOperationException("Security evidence belongs to another selection.");
+
         ct.ThrowIfCancellationRequested();
         if (string.IsNullOrWhiteSpace(fundProfileId))
         {
@@ -78,13 +84,7 @@ public sealed class SecurityMasterDownstreamImpactReader : ISecurityMasterImpact
 
         var normalizedFundProfileId = fundProfileId.Trim();
 
-        // A scope with no confirmed access must never look like a verified fund with no exposure.
-        if (!await IsFundAccessibleToCurrentTenantAsync(normalizedFundProfileId, ct).ConfigureAwait(false))
-        {
-            return BuildWithheldFundImpact(normalizedFundProfileId);
-        }
-
-        var relatedRuns = await LoadFundRunsAsync(normalizedFundProfileId, ct).ConfigureAwait(false);
+        var relatedRuns = selection.Runs;
         if (relatedRuns.Count == 0)
         {
             return new SecurityMasterDownstreamImpactDto(
@@ -170,7 +170,7 @@ public sealed class SecurityMasterDownstreamImpactReader : ISecurityMasterImpact
                 ct.ThrowIfCancellationRequested();
 
                 var detailResult = await _reconciliationRunService
-                    .GetLatestForRunAsync(run.RunId, ct)
+                    .GetLatestForRunAsync(run.RunId, selection.Context.RunScope, ct)
                     .ConfigureAwait(false);
                 if (detailResult is null)
                 {
@@ -202,7 +202,7 @@ public sealed class SecurityMasterDownstreamImpactReader : ISecurityMasterImpact
                 .GenerateAsync(
                     new ReportRequest(
                         FundId: normalizedFundProfileId,
-                        AsOf: _timeProvider.GetUtcNow(),
+                        AsOf: selection.Context.AsOfUtc,
                         FundLedger: BuildFundLedgerBook(normalizedFundProfileId, relatedRuns)),
                     ct)
                 .ConfigureAwait(false);
@@ -306,83 +306,6 @@ public sealed class SecurityMasterDownstreamImpactReader : ISecurityMasterImpact
             ReconciliationExposureCount: reconciliationExposureCount,
             ReportPackExposureCount: reportPackExposureCount,
             Links: links);
-    }
-
-    /// <summary>
-    /// Enumerates the process-wide run store for a single fund. Callers MUST first gate access with
-    /// <see cref="IsFundAccessibleToCurrentTenantAsync"/> (tenant isolation, SEC-005): the run store carries
-    /// no tenant key, so a foreign fund's runs are withheld at the impact/open-lot boundaries — a foreign
-    /// scope yields a withheld/Unknown impact and empty lots, never a misleading empty "no runs" result.
-    /// </summary>
-    internal async Task<IReadOnlyList<StrategyRunEntry>> LoadFundRunsAsync(string fundProfileId, CancellationToken ct)
-    {
-        var runs = new List<StrategyRunEntry>();
-        await foreach (var run in _strategyRepository.GetAllRunsAsync(ct).WithCancellation(ct).ConfigureAwait(false))
-        {
-            if (string.Equals(run.FundProfileId, fundProfileId, StringComparison.OrdinalIgnoreCase))
-            {
-                runs.Add(run);
-            }
-        }
-
-        return runs
-            .OrderByDescending(static run => run.StartedAt)
-            .ThenBy(static run => run.RunId, StringComparer.OrdinalIgnoreCase)
-            .ToArray();
-    }
-
-    /// <summary>
-    /// A deployment without a tenancy registry retains its single-deployment scope. Once a
-    /// registry is configured, absent caller identity and indeterminate ownership withhold data.
-    /// </summary>
-    internal async Task<bool> IsFundAccessibleToCurrentTenantAsync(string fundProfileId, CancellationToken ct)
-    {
-        ct.ThrowIfCancellationRequested();
-        if (_tenancyRegistry is null)
-        {
-            return true;
-        }
-
-        if (_httpContextAccessor?.HttpContext is not { } context)
-        {
-            return false;
-        }
-
-        var tenant = HttpContextWorkstationTenantContextAccessor.Resolve(context);
-        if (!tenant.HasTenantScope)
-        {
-            return false;
-        }
-
-        try
-        {
-            // IsAccessibleAsync alone also allows unbound funds. Never infer zero exposure
-            // from an unknown fund and never claim an owner as a side effect of a read.
-            var fund = fundProfileId.Trim();
-            var owner = await _tenancyRegistry.ResolveAsync(fund, ct).ConfigureAwait(false);
-            return owner is not null
-                && string.Equals(owner.FundProfileId, fund, StringComparison.OrdinalIgnoreCase)
-                && owner.IsHeldBy(tenant.TenantId)
-                && (string.IsNullOrWhiteSpace(owner.CompanyId)
-                    || string.Equals(owner.CompanyId.Trim(), tenant.CompanyId?.Trim(), StringComparison.OrdinalIgnoreCase))
-                && await _tenancyRegistry.IsAccessibleAsync(fund, tenant.TenantId!, tenant.CompanyId, ct).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            return false;
-        }
-    }
-
-    internal async Task<string?> SanitizeFundScopeAsync(string? fundProfileId, CancellationToken ct)
-    {
-        if (string.IsNullOrWhiteSpace(fundProfileId))
-        {
-            return fundProfileId;
-        }
-
-        return await IsFundAccessibleToCurrentTenantAsync(fundProfileId, ct).ConfigureAwait(false)
-            ? fundProfileId
-            : null;
     }
 
     /// <summary>

@@ -1,21 +1,5 @@
-using System.Globalization;
-using System.Text;
-using System.Text.Json;
-using Meridian.Application.SecurityMaster;
-using Meridian.Backtesting.Sdk;
-using Meridian.Contracts.Api;
 using Meridian.Contracts.SecurityMaster;
-using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
-using Meridian.Ledger;
-using Meridian.Reporting;
-using Meridian.ReferenceData.SecurityMaster;
-using Meridian.Strategies.Interfaces;
-using Meridian.Strategies.Models;
-using Meridian.Strategies.Services;
-using Meridian.Ui.Shared.Endpoints;
-using Microsoft.AspNetCore.Http;
-using static Meridian.Contracts.Text.TextPrimitives;
 using static Meridian.Application.SecurityMaster.SecurityMasterFieldValues;
 using static Meridian.Ui.Shared.Services.SecurityMasterDownstreamImpactReader;
 
@@ -30,7 +14,8 @@ public sealed partial class SecurityMasterWorkbenchQueryService
         IReadOnlyList<CorporateActionDto> corporateActions,
         IReadOnlyList<SecurityMasterConflictAssessmentDto> assessments,
         WinningSourceInfo? winningSource,
-        SecurityValidationReportDto validationReport)
+        SecurityValidationReportDto validationReport,
+        DateTimeOffset evaluatedAtUtc)
     {
         var missingTradingFields = GetMissingTradingParameterFields(economic?.AssetClass, trading);
         var openConflictCount = assessments.Count;
@@ -39,8 +24,8 @@ public sealed partial class SecurityMasterWorkbenchQueryService
         // Effective view only: amendments fold to their latest terms and cancelled actions
         // stop counting against trust, so the posture reflects what will actually happen.
         var upcomingCorporateActions = CorporateActionEffectiveStateProjector
-            .ProjectEffectiveActions(corporateActions, DateTimeOffset.UtcNow)
-            .Where(action => action.ExDate >= DateOnly.FromDateTime(DateTime.UtcNow))
+            .ProjectEffectiveActions(corporateActions, evaluatedAtUtc)
+            .Where(action => action.ExDate >= DateOnly.FromDateTime(evaluatedAtUtc.UtcDateTime))
             .OrderBy(static action => action.ExDate)
             .Take(5)
             .ToArray();
@@ -246,9 +231,8 @@ public sealed partial class SecurityMasterWorkbenchQueryService
         return actions;
     }
 
-    private static SecurityMasterIdentifierSummaryDto BuildIdentifierSummary(SecurityDetailDto detail)
+    private static SecurityMasterIdentifierSummaryDto BuildIdentifierSummary(SecurityDetailDto detail, DateTimeOffset evaluatedAtUtc)
     {
-        var evaluatedAtUtc = DateTimeOffset.UtcNow;
         var activeIdentifiers = detail.Identifiers
             .Where(identifier => IsIdentifierActive(identifier.ValidFrom, identifier.ValidTo, evaluatedAtUtc))
             .ToArray();
