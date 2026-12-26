@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Workstation;
+using Meridian.Strategies.Live.Designer;
 
 namespace Meridian.Strategies.Services;
 
@@ -10,12 +11,14 @@ namespace Meridian.Strategies.Services;
 /// </summary>
 public sealed class StrategyDesignService
 {
+    public const string RulesVersion = "rules-v1";
+
     private const int MaxLoopIterations = 1_000;
     private static readonly string[] ConcurrentCellSemantics = ["all-pass", "any-pass", "first-wins"];
     private static readonly string[] TradeCellInstruments = ["Equity", "Option", "Future", "ETF"];
     private static readonly string[] TradeCellDirections = ["Buy", "Sell", "SellShort", "BuyToCover"];
-    private static readonly string[] TradeCellSizingMethods = ["FixedShares", "FixedNotional", "PercentAUM", "EqualWeight"];
-    private static readonly string[] TradeCellSizingValueRequiredMethods = ["FixedShares", "FixedNotional", "PercentAUM"];
+    private static readonly string[] TradeCellSizingMethods = ["FixedShares", "FixedNotional", "PercentAUM", "VolatilityBudget", "EqualWeight"];
+    private static readonly string[] TradeCellSizingValueRequiredMethods = ["FixedShares", "FixedNotional", "PercentAUM", "VolatilityBudget"];
     private static readonly Regex FieldTokenRegex = new(
         @"\b[A-Z][A-Z0-9_]{2,}\b",
         RegexOptions.CultureInvariant | RegexOptions.Compiled,
@@ -79,8 +82,11 @@ public sealed class StrategyDesignService
     }
 
     /// <summary>Validates required inputs, field references, and transition graph safety.</summary>
-    public StrategyDesignValidationResult Validate(StrategyDesignDocument document)
+    public StrategyDesignValidationResult Validate(StrategyDesignDocument document) => Validate(document, out _);
+
+    private StrategyDesignValidationResult Validate(StrategyDesignDocument document, out DesignerStrategyPlan? plan)
     {
+        plan = null;
         ArgumentNullException.ThrowIfNull(document);
 
         var messages = new List<StrategyDesignValidationMessage>();
@@ -147,11 +153,34 @@ public sealed class StrategyDesignService
             }
 
             messages.AddRange(ValidateCellKindParameters(cell, cellIds));
+            if (document.Version == RulesVersion)
+            {
+                if (!string.IsNullOrWhiteSpace(cell.DisabledReason))
+                {
+                    messages.Add(Error("DisabledCell", cell.CellId, cell.DisabledReason));
+                }
+
+                string[] supported = cell.Kind.ToLowerInvariant() switch
+                {
+                    "trade" => ["instrument", "direction", "sizingMethod", "sizingValue", "priceConstraint"],
+                    "concurrent" => ["branchIds", "semantics"],
+                    "universe-builder" => ["assetClass", "includeRules", "excludeRules", "minSize", "maxSize"],
+                    _ => []
+                };
+                foreach (var key in cell.Parameters?.Keys ?? [])
+                {
+                    if (!supported.Contains(key, StringComparer.OrdinalIgnoreCase))
+                    {
+                        messages.Add(Error("UnsupportedParameter", cell.CellId, $"Unsupported {cell.Kind} parameter '{key}'."));
+                    }
+                }
+            }
         }
 
         var cellOrder = cells
             .Select((cell, index) => new { cell.CellId, Index = index })
             .Where(static item => !string.IsNullOrWhiteSpace(item.CellId))
+            .DistinctBy(static item => item.CellId, StringComparer.Ordinal)
             .ToDictionary(static item => item.CellId, static item => item.Index, StringComparer.Ordinal);
 
         foreach (var transition in transitions)
@@ -199,6 +228,23 @@ public sealed class StrategyDesignService
             messages.Add(Warning("RiskGuardRecommended", document.DocumentId, "Add a risk or control cell before promotion review."));
         }
 
+        if (cells.Count != cellIds.Count)
+        {
+            messages.Add(Error("DuplicateCell", document.DocumentId, "Every cell must have a unique ID."));
+        }
+
+        if (document.Version?.StartsWith("rules-", StringComparison.OrdinalIgnoreCase) == true
+            && document.Version != RulesVersion)
+        {
+            messages.Add(Error("UnsupportedRulesVersion", document.DocumentId, $"Unsupported rules version '{document.Version}'."));
+        }
+
+        if (document.Version == RulesVersion && !messages.Any(message => message.Severity == "error")
+            && !DesignerStrategyPlan.TryCompile(document, new(true, string.Empty, []), out plan, out var reason))
+        {
+            messages.Add(Error("UnsupportedStrategy", document.DocumentId, reason!));
+        }
+
         var hasErrors = messages.Any(static message => string.Equals(message.Severity, "error", StringComparison.OrdinalIgnoreCase));
         var summary = hasErrors
             ? $"{messages.Count(static message => string.Equals(message.Severity, "error", StringComparison.OrdinalIgnoreCase))} blocking issue(s)"
@@ -209,26 +255,53 @@ public sealed class StrategyDesignService
         return new StrategyDesignValidationResult(!hasErrors, summary, messages);
     }
 
+    /// <summary>Creates a fresh execution instance for SDK replay using the same plan as live activation.</summary>
+    public bool TryCreateStrategy(StrategyDesignDocument document, out IDesignerReplayStrategy? strategy, out string? reason)
+    {
+        var normalized = Normalize(document);
+        strategy = null;
+        var validation = Validate(normalized, out var plan);
+        reason = null;
+        if (plan is null && !DesignerStrategyPlan.TryCompile(normalized, validation, out plan, out reason))
+        {
+            return false;
+        }
+
+        strategy = new DesignerDocumentStrategy(plan!, replay: true);
+        return true;
+    }
+
     /// <summary>Builds compile preview rows and trace without executing the design.</summary>
     public StrategyDesignPreviewResult Preview(StrategyDesignDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
 
-        var validation = Validate(document);
-        var compiled = Compile(document);
-        var rows = BuildPreviewRows(document).ToArray();
+        var validation = Validate(document, out var plan);
+        var compiled = Compile(document, plan);
+        var rows = BuildPreviewRows(document)
+            .Select(row => document.Version == RulesVersion && !validation.IsValid
+                ? row with { Status = "blocked", Detail = validation.Summary }
+                : row)
+            .ToArray();
         var trace = BuildRunTrace(document, validation).ToArray();
         return new StrategyDesignPreviewResult(validation, compiled, rows, trace);
     }
 
-    /// <summary>Compiles a validated design into QuantScript source.</summary>
+    /// <summary>Exports a rules document or legacy QuantScript source.</summary>
     public StrategyDesignCompiledScript Compile(StrategyDesignDocument document)
+    {
+        Validate(document, out var plan);
+        return Compile(document, plan);
+    }
+
+    private StrategyDesignCompiledScript Compile(StrategyDesignDocument document, DesignerStrategyPlan? plan)
     {
         ArgumentNullException.ThrowIfNull(document);
 
         var catalog = _fieldCatalog.ToDictionary(static item => item.FieldId, StringComparer.OrdinalIgnoreCase);
         var fieldRefs = document.Cells
             .SelectMany(ResolveFieldRefs)
+            .Concat(plan?.RequiredFields.AsEnumerable() ?? [])
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .OrderBy(static item => item, StringComparer.OrdinalIgnoreCase)
             .ToArray();
@@ -236,6 +309,13 @@ public sealed class StrategyDesignService
             .Where(fieldRef => catalog.TryGetValue(fieldRef, out var field) && !field.IsEnabled)
             .ToArray();
         var fingerprint = ComputeDatasetFingerprint(document, fieldRefs);
+        if (document.Version == RulesVersion)
+        {
+            var artifact = System.Text.Json.JsonSerializer.Serialize(document,
+                Serialization.StrategyDesignJsonContext.Default.StrategyDesignDocument);
+            return new StrategyDesignCompiledScript(artifact, fingerprint, fieldRefs, disabledFieldRefs);
+        }
+
         var symbols = document.Universe is { Count: > 0 }
             ? string.Join(", ", document.Universe)
             : "(empty universe)";
@@ -315,6 +395,14 @@ public sealed class StrategyDesignService
                 : "ready",
             BuildCellTraceDetail(cell),
             cell.CellId)));
+
+        if (document.Version == RulesVersion)
+        {
+            trace.Add(new StrategyDesignRunTraceEntry("rules", "Compile execution plan",
+                validation.IsValid ? "ready" : "blocked",
+                validation.IsValid ? $"Revision {DesignerDocumentRevision.ComputeHash(document)}" : validation.Summary));
+            return trace;
+        }
 
         trace.Add(new StrategyDesignRunTraceEntry(
             "quant-script",
@@ -601,12 +689,12 @@ public sealed class StrategyDesignService
 
                 if (p is null || !p.TryGetValue("sizingMethod", out var sizing) || !TradeCellSizingMethods.Contains(sizing, StringComparer.OrdinalIgnoreCase))
                 {
-                    yield return Error("TradeCellSizingRequired", cell.CellId, $"{label} (trade) sizingMethod must be FixedShares, FixedNotional, PercentAUM, or EqualWeight.");
+                    yield return Error("TradeCellSizingRequired", cell.CellId, $"{label} (trade) sizingMethod must be FixedShares, FixedNotional, PercentAUM, VolatilityBudget, or EqualWeight.");
                 }
                 else if (TradeCellSizingValueRequiredMethods.Contains(sizing, StringComparer.OrdinalIgnoreCase))
                 {
                     var hasSizingValue = p.TryGetValue("sizingValue", out var sizingValueRaw) && !string.IsNullOrWhiteSpace(sizingValueRaw);
-                    if (!hasSizingValue || !decimal.TryParse(sizingValueRaw, out _))
+                    if (!hasSizingValue || !decimal.TryParse(sizingValueRaw, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out _))
                     {
                         yield return Error("TradeCellSizingValueRequired", cell.CellId, $"{label} (trade) sizingValue must be numeric when sizingMethod is {sizing}.");
                     }
@@ -678,6 +766,27 @@ public sealed class StrategyDesignService
                             })
                     ],
                     [], null, now, now))),
+            new(
+                "trend-rotation",
+                "Trend rotation with a holding rule",
+                "Rank breakouts by completed return and exit on trend failure or a 5% loss.",
+                "Equity",
+                "Meridian rules",
+                ["rank", "portfolio", "replay"],
+                Normalize(new StrategyDesignDocument(
+                    "trend-rotation", "Trend rotation", "One ranked holding with a separate exit threshold.",
+                    RulesVersion, "provider-bars/equities/daily", ["AAA", "BBB"],
+                    [
+                        new("selection", "Select one", "universe-builder", "universe", "Select shares above five dollars", [],
+                            new Dictionary<string, string> { ["assetClass"] = "Equity", ["includeRules"] = "PRICE > 5", ["maxSize"] = "1" }),
+                        new("trend", "Breakout or continued hold", "visual", "filter",
+                            "(POSITION_OPEN == 0 && PRICE > SMA_5D * 1.02) || (POSITION_OPEN == 1 && PRICE >= SMA_5D * 0.98 && POSITION_RETURN > -0.05)", []),
+                        new("score", "Rank daily return", "formula", "rank", "RETURN_1D", []),
+                        new("limit", "Limit exposure", "governance", "risk", "PORTFOLIO_WEIGHT <= 0.25", []),
+                        new("entry", "Invest 20 percent", "trade", "trade", "Buy at market", [],
+                            new Dictionary<string, string> { ["instrument"] = "Equity", ["direction"] = "Buy",
+                                ["sizingMethod"] = "PercentAUM", ["sizingValue"] = "0.20" })
+                    ], [], null, now, now))),
             new(
                 "investment-grade-income",
                 "Investment-grade income screen",
@@ -883,6 +992,11 @@ public sealed class StrategyDesignService
     private static IReadOnlyList<StrategyDesignFieldCatalogItem> CreateFieldCatalog()
         =>
         [
+            new("PREVIOUS_CLOSE", "Previous close", "Completed sessions", "market-data", "decimal", "Last completed observed session close.", true, null, []),
+            new("SMA_5D", "Five-session average", "Completed sessions", "market-data", "decimal", "Mean of five completed observed closes.", true, null, []),
+            new("RETURN_1D", "One-session return", "Completed sessions", "market-data", "decimal", "Fractional change between the last two completed closes.", true, null, []),
+            new("POSITION_OPEN", "Position open", "Portfolio/run data", "portfolio", "decimal", "One when holding shares, otherwise zero.", true, null, []),
+            new("POSITION_RETURN", "Position return", "Portfolio/run data", "portfolio", "decimal", "Signed return from average cost, unavailable when flat.", true, null, []),
             new("PRICE", "Price", "Provider historical bars / live quotes", "market-data", "decimal", "Canonical last/close price resolved through Meridian providers.", true, null, ["close", "last", "bar.close"]),
             new("VOLUME_AVG_20D", "20-day average volume", "Provider historical bars", "market-data", "decimal", "Rolling liquidity estimate derived from historical bars.", true, null, ["volume", "liquidity"]),
             new("MOMENTUM_63D", "63-day momentum", "Provider historical bars", "market-data", "decimal", "Return over the last 63 trading sessions.", true, null, ["return", "trend"]),

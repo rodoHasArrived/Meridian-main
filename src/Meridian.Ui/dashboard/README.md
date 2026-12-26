@@ -11,6 +11,10 @@ last_reviewed: 2026-12-14
 
 # src/Meridian.Ui/dashboard
 
+The hosted Strategy Designer validates the trend rotation draft before saving.
+Changing starting cash clears the prior run evidence. The order list shows
+submissions from the saved revision. See [execution semantics](../../../docs/architecture/strategy-builder-integration.md#executable-rules).
+
 Portfolio → Run attribution evidence can compare a selected run's historical month with its
 prior month. The date is local to the selected run and resets when the run changes. The service
 owns the comparison and may clamp the requested date to the last retained snapshot; the browser

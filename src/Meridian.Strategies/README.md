@@ -11,6 +11,12 @@ last_reviewed: 2026-12-24
 
 # src/Meridian.Strategies
 
+Designer rules use the composed SDK's price and ratio units. The same closed plan
+evaluates session and position fields in visual and formula cells. SDK replay commits
+orders to subsequent observations. The paper rehearsal keeps its single-equity,
+fixed-share boundary. See
+[Designer replay](../../docs/architecture/strategy-builder-integration.md#executable-rules).
+
 The workstation checks `StrategyRunStore.UsesHistory` before attesting complete backtest
 coverage. A different journal instance or data root cannot authorize automatic disposition.
 Retain the operational history and its independent strategy checkpoint together.

@@ -49,7 +49,8 @@ public sealed class DesignerBacktestService(
         DateOnly to,
         StrategyRunEvidenceLoop evidenceLoop,
         CancellationToken ct,
-        string? costPresetId = null)
+        string? costPresetId = null,
+        IReadOnlyDictionary<string, string>? parameters = null)
     {
         if (!string.Equals(document.DatasetReference, DailyEquityDataset, StringComparison.Ordinal))
             throw new DesignerBacktestBlockedException("Choose the daily equity bars dataset.");
@@ -63,7 +64,7 @@ public sealed class DesignerBacktestService(
 
         try
         {
-            return await ExecuteAsync(document, scope, actor, accountId, from, to, evidenceLoop, costPresetId, ct)
+            return await ExecuteAsync(document, scope, actor, accountId, from, to, evidenceLoop, costPresetId, parameters, ct)
                 .ConfigureAwait(false);
         }
         finally
@@ -81,11 +82,32 @@ public sealed class DesignerBacktestService(
         DateOnly to,
         StrategyRunEvidenceLoop evidenceLoop,
         string? costPresetId,
+        IReadOnlyDictionary<string, string>? inputs,
         CancellationToken ct)
     {
-        var validation = designs.Validate(document);
-        if (!DesignerDocumentLiveSource.TryCreatePaperStrategy(document, validation, out var strategy, out var reason))
+        var rules = document.Version == StrategyDesignService.RulesVersion;
+        IBacktestStrategy? strategy;
+        decimal? initialCash = null;
+        if (rules)
+        {
+            if (document.Universe.Count > Meridian.Backtesting.BacktestInstrumentSupportService.MaxSymbols)
+                throw new DesignerBacktestBlockedException("Choose up to 50 equities for a Designer replay.");
+
+            if (inputs is not { Count: 1 } || !inputs.TryGetValue("initialCash", out var rawCash)
+                || !decimal.TryParse(rawCash, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var cash)
+                || cash <= 0m)
+                throw new DesignerBacktestBlockedException("Rules replay requires only a positive initialCash parameter.");
+
+            if (!designs.TryCreateStrategy(document, out var executable, out var error))
+                throw new DesignerBacktestBlockedException(error ?? "Invalid rules document.");
+
+            initialCash = cash;
+            strategy = executable;
+        }
+        else if (!DesignerDocumentLiveSource.TryCreatePaperStrategy(document, designs.Validate(document), out strategy, out var reason))
+        {
             throw new DesignerBacktestBlockedException(reason ?? "The design has no executable paper strategy.");
+        }
 
         var manifests = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var reference in evidenceLoop.RetainedEvidenceReferences)
@@ -108,19 +130,46 @@ public sealed class DesignerBacktestService(
         // silently from other launch routes. The fill model stays Designer's bar-midpoint replay.
         var (costSettings, costPreset) = await ResolveCostPresetAsync(costPresetId, ct).ConfigureAwait(false);
 
-        var symbol = document.Universe.Single();
-        // Capture reads the configured host dataset before the running reference exists.
+        if (rules && costSettings.FillTiming != FillTiming.NextBar)
+            throw new DesignerBacktestBlockedException("Select a next-bar cost preset for rules replay.");
+
+        // A single lease covers the entire cross-section. Bind each symbol to its own
+        // security version and raw bars in declared order, which also breaks rank ties.
         using var readLease = await MarketDataEvidenceLock.AcquireReadLeaseAsync(dataRoot, ct).ConfigureAwait(false);
-        var snapshot = await CaptureReplayAsync(scope, symbol, from, to, ct).ConfigureAwait(false);
-        using var replayDirectory = new ReplayDirectory(snapshot, symbol);
-        await replayDirectory.StageAsync(ct).ConfigureAwait(false);
+        using var replayDirectory = new ReplayDirectory();
+        var snapshots = new List<(string Symbol, ReplaySnapshot Data)>();
+        foreach (var symbol in document.Universe)
+        {
+            var capture = await CaptureReplayAsync(scope, symbol, from, to, ct).ConfigureAwait(false);
+            await replayDirectory.StageAsync(capture, symbol, ct).ConfigureAwait(false);
+            snapshots.Add((symbol, capture));
+        }
+
+        // 20 close-to-close returns need 21 completed sessions plus the decision session.
+        if (rules && document.Cells.Any(cell => cell.Kind == "trade" &&
+                cell.Parameters?.GetValueOrDefault("sizingMethod") == "VolatilityBudget") &&
+            snapshots.Any(item => item.Data.EventCount < 22))
+            throw new DesignerBacktestBlockedException("Volatility sizing requires at least 22 sessions.");
+
+        var snapshot = snapshots[0].Data;
+        if (snapshots.Count > 1)
+        {
+            var manifest = JsonSerializer.Serialize(snapshots.Select(item => new { item.Symbol, item.Data.Hash }));
+            var hash = Sha256Digest.ComputeUtf8(manifest);
+            var path = Path.Combine(Path.GetDirectoryName(snapshot.RetainedPath)!, $"{hash}.manifest");
+            await AtomicFileWriter.WriteAsync(path, manifest, ct).ConfigureAwait(false);
+            snapshot = snapshot with { Hash = hash, RetainedPath = path, EventCount = snapshots.Sum(item => item.Data.EventCount) };
+        }
+
         var request = new BacktestRequest(
             from, to,
-            Symbols: [symbol],
+            Symbols: document.Universe,
             DataRoot: replayDirectory.Root,
             DefaultExecutionModel: ExecutionModel.BarMidpoint,
             AdjustForCorporateActions: false,
             FailOnUnknownSymbols: true);
+        if (initialCash is { } capital)
+            request = request with { InitialCash = capital };
         request = costSettings.ApplyTo(request);
         var realism = request.ToRealismDescriptor();
         var realismHash = DesignerStrategyVersion.ComputeRealismHash(realism);
@@ -136,12 +185,14 @@ public sealed class DesignerBacktestService(
             [DesignerStrategyVersion.RealismKey] = realismHash,
             [DesignerStrategyVersion.DataSnapshotKey] = snapshot.Hash,
             [DesignerStrategyVersion.DataProvenanceKey] = provenance,
-            ["symbols"] = symbol,
+            ["symbols"] = string.Join(",", document.Universe),
             ["from"] = from.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             ["to"] = to.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             ["manifestHashes"] = JsonSerializer.Serialize(manifests.OrderBy(static pair => pair.Key, StringComparer.Ordinal)),
             ["engineVersion"] = typeof(BacktestEngine).Module.ModuleVersionId.ToString("D")
         };
+        if (rules)
+            parameters["initialCash"] = request.InitialCash.ToString(CultureInfo.InvariantCulture);
         if (costPreset is not null)
         {
             parameters[CostAndFillPresetParameterKeys.PresetId] = costPreset.PresetId;
@@ -180,11 +231,27 @@ public sealed class DesignerBacktestService(
         try
         {
             var result = await engineFactory(request).RunAsync(request, strategy!, ct: ct).ConfigureAwait(false);
-            if (result.TotalEventsProcessed != snapshot.EventCount || !result.Universe.SetEquals([symbol]))
+            if (result.TotalEventsProcessed != snapshot.EventCount || !result.Universe.SetEquals(document.Universe))
                 throw new InvalidDataException("The native replay did not consume the exact retained dataset.");
 
             ct.ThrowIfCancellationRequested();
             var completed = entry.Complete(result with { Request = result.Request with { DataRoot = snapshot.RetainedPath } });
+            if (rules && strategy is IDesignerReplayStrategy replay)
+            {
+                if (replay.MissingSymbols.Count > 0 || replay.CompletedSelections == 0)
+                    throw new InvalidDataException("No complete selection after warm-up.");
+
+                completed = completed with
+                {
+                    OutputMetadata = new Dictionary<string, string>(completed.OutputMetadata)
+                    {
+                        ["designerSelections"] = replay.CompletedSelections.ToString(CultureInfo.InvariantCulture),
+                        ["designerUnresolvedOrders"] = replay.UnresolvedOrders.ToString(CultureInfo.InvariantCulture),
+                        ["designerRecentOrders"] = JsonSerializer.Serialize(replay.RecentOrders)
+                    }
+                };
+            }
+
             await runs.RecordRunAsync(completed, CancellationToken.None).ConfigureAwait(false);
             return completed;
         }
@@ -248,7 +315,8 @@ public sealed class DesignerBacktestService(
         {
             if (item.Payload is not HistoricalBar bar || bar.SessionDate < from || bar.SessionDate > to)
                 continue;
-            if (bar.PriceBasis != HistoricalPriceBasis.Raw || !calendar.IsTradingDay(bar.SessionDate) ||
+            if (!string.Equals(bar.Symbol, symbol, StringComparison.OrdinalIgnoreCase) || bar.Close <= 0m ||
+                bar.PriceBasis != HistoricalPriceBasis.Raw || !calendar.IsTradingDay(bar.SessionDate) ||
                 !bars.TryAdd(bar.SessionDate, item))
                 throw new DesignerBacktestBlockedException("The replay needs one unadjusted daily bar per trading session.");
         }
@@ -277,11 +345,11 @@ public sealed class DesignerBacktestService(
 
     private sealed record ReplaySnapshot(string RetainedPath, string Hash, int EventCount, DateOnly FirstBar, string Lines);
 
-    private sealed class ReplayDirectory(ReplaySnapshot snapshot, string symbol) : IDisposable
+    private sealed class ReplayDirectory : IDisposable
     {
         public string Root { get; } = Directory.CreateTempSubdirectory("meridian-designer-replay-").FullName;
 
-        public async Task StageAsync(CancellationToken ct)
+        public async Task StageAsync(ReplaySnapshot snapshot, string symbol, CancellationToken ct)
         {
             var symbolRoot = Path.Combine(Root, symbol);
             Directory.CreateDirectory(symbolRoot);

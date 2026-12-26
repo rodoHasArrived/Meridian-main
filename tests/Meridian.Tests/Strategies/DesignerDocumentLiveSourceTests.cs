@@ -22,6 +22,85 @@ public sealed class DesignerDocumentLiveSourceTests
 {
     private const string DocumentId = "strategy-design-momentum";
 
+    [Theory]
+    [InlineData("PRICE + RETURN_1D > 0")]
+    [InlineData("SMA_5D > PORTFOLIO_WEIGHT")]
+    [InlineData("PRICE * PREVIOUS_CLOSE > 2")]
+    [InlineData("PRICE / PREVIOUS_CLOSE > PRICE")]
+    public void RulesPreview_RejectsIncompatibleUnits(string gate)
+    {
+        var service = new StrategyDesignService();
+        var document = DocumentWithGate(gate) with { Version = StrategyDesignService.RulesVersion };
+        var preview = service.Preview(document);
+        preview.Validation.IsValid.Should().BeFalse();
+        preview.Validation.Messages.Should().Contain(message => message.Message.Contains("financial units"));
+        preview.Rows.Should().OnlyContain(row => row.Status == "blocked");
+        service.TryCreateStrategy(document, out _, out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public void TrendRotation_RoundTripsAndExecutesTheSameVisualAndFormulaRules()
+    {
+        var service = new StrategyDesignService();
+        var template = service.GetTemplates().Single(item => item.TemplateId == "trend-rotation").Document;
+        var document = template with { DocumentId = DocumentId };
+        var preview = service.Preview(document);
+        preview.Validation.IsValid.Should().BeTrue(string.Join(", ", preview.Validation.Messages));
+        var restored = System.Text.Json.JsonSerializer.Deserialize<StrategyDesignDocument>(
+            preview.Compiled.Source, System.Text.Json.JsonSerializerOptions.Web)!;
+        DesignerDocumentRevision.ComputeHash(restored).Should().Be(DesignerDocumentRevision.ComputeHash(document));
+        var formula = restored with
+        {
+            Cells = restored.Cells.Select(cell => cell.Kind == "visual" ? cell with { Kind = "formula" } : cell).ToArray()
+        };
+        service.TryCreateStrategy(formula, out var replay, out var reason).Should().BeTrue(reason);
+
+        foreach (var strategy in new IBacktestStrategy[] { Activate(document), replay! })
+        {
+            var ctx = new RecordingContext(document.Universe, 10_000m, 0m);
+            for (var day = 0; day < 5; day++)
+            {
+                strategy.OnBar(Bar("AAA", 100m, 1000, day), ctx);
+                strategy.OnBar(Bar("BBB", day == 4 ? 101m : 100m, 1000, day), ctx);
+            }
+
+            ctx.Orders.Should().BeEmpty();
+            strategy.OnBar(Bar("AAA", 110m, 1000, 5), ctx);
+            ctx.Orders.Should().BeEmpty();
+            strategy.OnBar(Bar("BBB", 105m, 1000, 5), ctx);
+            ctx.Orders.Should().Equal(("BBB", 19L));
+            strategy.OnOrderFill(Fill("BBB", 19) with { FillPrice = 105m }, ctx);
+            ctx.SetHolding("BBB", 19, 105m);
+            strategy.OnBar(Bar("AAA", 99m, 1000, 5), ctx);
+            strategy.OnBar(Bar("BBB", 101m, 1000, 5), ctx);
+            ctx.Orders.Should().HaveCount(1, "the holding band is wider than the entry band");
+            strategy.OnBar(Bar("BBB", 99m, 1000, 5), ctx);
+            ctx.Orders.Should().Equal(("BBB", 19L), ("BBB", -19L));
+        }
+    }
+
+    [Fact]
+    public void VolatilityBudget_RequiresCompletedHistoryAndCapsEntryAtEquity()
+    {
+        var document = DocumentWithTradeParameters(new Dictionary<string, string>
+        {
+            ["instrument"] = "Equity",
+            ["direction"] = "Buy",
+            ["sizingMethod"] = "VolatilityBudget",
+            ["sizingValue"] = "0.50"
+        });
+        var strategy = Activate(document);
+        var ctx = new RecordingContext(document.Universe, 1000m, 100m);
+        for (var day = 0; day < 21; day++)
+        {
+            strategy.OnBar(Bar("SPY", 100m + day % 2, 1000, day), ctx);
+        }
+
+        ctx.Orders.Should().BeEmpty();
+        strategy.OnBar(Bar("SPY", 100m, 1000, 21), ctx);
+        ctx.Orders.Should().Equal(("SPY", 10L));
+    }
+
     [Fact]
     public void TryCreate_ignores_runs_that_name_no_designer_document()
     {
@@ -1776,6 +1855,9 @@ public sealed class DesignerDocumentLiveSourceTests
         public decimal PortfolioValue { get; }
 
         public IReadOnlyDictionary<string, Position> Positions => _positions;
+
+        public void SetHolding(string symbol, long quantity, decimal cost) =>
+            _positions[symbol] = new Position(symbol, quantity, cost, 0m, 0m);
 
         public IReadOnlyDictionary<string, FinancialAccountSnapshot> Accounts { get; } =
             new Dictionary<string, FinancialAccountSnapshot>();
