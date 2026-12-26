@@ -2010,6 +2010,9 @@ snapshot, claim and receipt tables and two compatibility views for the historica
 Do not write new statements into the separate 006 import tables. Reconcile competing history
 and confirm the original file digest before an explicit cutover.
 
+Migration `016_loan_event_guard.sql` makes PostgreSQL refuse updates, deletes and truncation of
+`loan_event`. Correct a loan with a new event.
+
 Direct-lending outbox polling claims pending messages with a PostgreSQL `FOR UPDATE SKIP LOCKED`
 update and moves `visible_after` forward as a short lease before returning work to a dispatcher.
 That keeps multiple hosted workers from processing the same message concurrently while still
