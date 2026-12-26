@@ -249,6 +249,31 @@ classDiagram
         +decimal? TotalInterestAccruedUnpaid
         +int TotalLoans
     }
+    class Meridian_Contracts_DirectLending_LoanSecurityDifferenceDto["LoanSecurityDifferenceDto"] {
+        +bool BlocksPosting
+        +string Field
+        +string? LoanValue
+        +string? SecurityValue
+    }
+    class Meridian_Contracts_DirectLending_LoanSecurityDriftDto["LoanSecurityDriftDto"] {
+        +IReadOnlyList~LoanSecurityDifferenceDto~ Differences
+        +string FacilityName
+        +Guid LoanId
+        +string LoanStatus
+        +string? Reason
+        +Guid? SecurityId
+        +string? SecurityName
+        +long? SecurityVersion
+        +string Status
+    }
+    class Meridian_Contracts_DirectLending_LoanSecurityDriftReportDto["LoanSecurityDriftReportDto"] {
+        +DateTimeOffset GeneratedAtUtc
+        +IReadOnlyList~LoanSecurityDriftDto~ Loans
+        +int LoansCompared
+        +int LoansNotCompared
+        +int LoansWithDifferences
+        +bool Truncated
+    }
     class Meridian_Contracts_DirectLending_LoanServicingSchedulePreviewDto["LoanServicingSchedulePreviewDto"] {
         +DateOnly From
         +Guid LoanId
@@ -331,6 +356,8 @@ classDiagram
     Meridian_Contracts_DirectLending_LoanPortfolioSummaryDto --> Meridian_Contracts_DirectLending_LoanMaturityBucketDto
     Meridian_Contracts_DirectLending_LoanPortfolioSummaryDto --> Meridian_Contracts_DirectLending_LoanPortfolioCurrencyTotalsDto
     Meridian_Contracts_DirectLending_LoanPortfolioSummaryDto --> Meridian_Contracts_DirectLending_LoanSummaryDto
+    Meridian_Contracts_DirectLending_LoanSecurityDriftDto --> Meridian_Contracts_DirectLending_LoanSecurityDifferenceDto
+    Meridian_Contracts_DirectLending_LoanSecurityDriftReportDto --> Meridian_Contracts_DirectLending_LoanSecurityDriftDto
     Meridian_Contracts_DirectLending_LoanServicingStateDto --> Meridian_Contracts_DirectLending_LoanStatus
     Meridian_Contracts_DirectLending_LoanSummaryDto --> Meridian_Contracts_DirectLending_LoanStatus
 ```
