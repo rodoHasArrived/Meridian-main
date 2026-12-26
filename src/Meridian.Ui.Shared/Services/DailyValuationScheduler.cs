@@ -504,7 +504,10 @@ public sealed class DailyValuationScheduledWorker
             var intakeBlockers = BuildIntakeBlockers(run.Intake);
             var blockers = markBlockers.Concat(intakeBlockers).ToArray();
 
-            if (run.Valuation.Projection is null && markBlockers.Length > 0)
+            // When every holding still owned is excluded, an unreleased mark of a sold one is listed for
+            // review but must not stop the excluded values from being confirmed.
+            if (run.Valuation.Projection is null && markBlockers.Length > 0
+                && (run.Valuation.HeldMarkRejected || excluded.Count == 0))
             {
                 return await CompleteAsync(
                     running,

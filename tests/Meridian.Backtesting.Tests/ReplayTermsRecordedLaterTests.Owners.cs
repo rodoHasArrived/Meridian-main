@@ -4,7 +4,9 @@ using Meridian.Backtesting.Sdk;
 using Meridian.Contracts.Backtesting;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Storage;
+using Meridian.Storage.Backfill;
 using Meridian.Storage.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -247,6 +249,33 @@ public sealed partial class ReplayTermsRecordedLaterTests
 
         strategy.WarmupDates.Should().StartWith(From);
         result.BiasDisclosure!.Items.Single(item => item.Code == "warm-up").Detail.Should().NotContain("named another security");
+    }
+
+    [Fact]
+    public async Task WarmupShortenedToTheCurrentOwner_ReadsItsWholeSeriesDownload()
+    {
+        // The new company's adjusted series was downloaded again after a split. The download starts with the
+        // company, which is later than the warm-up asked for but covers every session the run reads.
+        var owned = From.AddDays(1);
+        static HistoricalBar Bar(DateOnly date, decimal price) =>
+            new("TWIN", date, price, price, price, price, 100_000_000L, "stooq", date.DayNumber, PriceBasis: HistoricalPriceBasis.SplitAdjusted);
+        DateOnly[] days = [.. Enumerable.Range(0, To.DayNumber - From.DayNumber + 1).Select(From.AddDays)];
+        HistoricalBar[] again = [.. days.Where(day => day >= owned).Select(day => Bar(day, 100m))];
+        var writer = new JsonlBackfillBarWriter(_root);
+        foreach (var day in days.Where(static day => day != To))
+            await writer.WriteAsync(DataGranularity.Daily, [Bar(day, 400m)], "stooq");
+        foreach (var bar in again)
+            await writer.WriteAsync(DataGranularity.Daily, [bar], "stooq");
+        await writer.RecordDownloadAsync("job-1", owned, DateOnly.FromDateTime(DateTime.UtcNow), again, "stooq");
+        var master = new FakeSecurityMaster { ReportsOwners = true };
+        master.Add("TWIN");
+        master.Reassign("TWIN", owned);
+        var strategy = new RecordBars();
+
+        await Engine(master).RunAsync(new BacktestRequest(To.AddDays(-1), To, ["TWIN"], DataRoot: _root) { WarmupFrom = From }, strategy);
+
+        strategy.WarmupDates.Should().StartWith(owned);
+        strategy.Closes.Should().OnlyContain(close => close == 100m, "one series must not mix two price scales");
     }
 
     [Theory]

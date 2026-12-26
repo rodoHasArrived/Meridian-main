@@ -256,6 +256,12 @@ public sealed record DailyMarkToMarketRun(
     /// </summary>
     public IReadOnlyList<DailyValuationExcludedHoldingDto> ExcludedHoldings { get; init; } = [];
 
+    /// <summary>
+    /// True when a holding still owned has no admissible mark, which blocks the batch. False when only the
+    /// leftover mark of a sold holding was rejected, which is reported and blocks nothing.
+    /// </summary>
+    public bool HeldMarkRejected { get; init; }
+
     /// <summary>All per-security/account drafts produced by the valuation batch.</summary>
     public IReadOnlyList<AutomatedJournalApproval> Approvals { get; init; } =
         Approvals ?? (Approval is null ? [] : [Approval]);
@@ -490,6 +496,7 @@ public sealed class DailyMarkToMarketService
                 request.Policy.FundId, request.PeriodId, rejected.Count);
             return new DailyMarkToMarketRun(null, null, unpriced, rejected)
             {
+                HeldMarkRejected = true,
                 MarkFreshness = assessments,
                 ExcludedHoldings = excluded,
                 StalePricedSymbols = stalePriced.Distinct(StringComparer.OrdinalIgnoreCase).ToArray()

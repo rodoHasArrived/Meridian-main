@@ -334,7 +334,9 @@ When a holding has been sold, the next scheduled run drafts a journal that takes
 back out. It does this only when the ledger carries no cost for the holding. If a sale has not reached
 the ledger yet, or the security is no longer active, the mark stays in place and the run summary says
 why under `Review:`. A sold holding without an acceptable price is listed as a blocker but does not
-stop the holdings you still own from being marked.
+stop the holdings you still own from being marked. The same applies to a sold holding that the schedule
+still lists under `exclusions`: release it by its own method, or remove the exclusion so that the next run
+takes the mark out.
 
 **Financial semantics:** a missing mark is a gap, not a zero, and position views show no mark
 rather than presenting cost as a price. `GET /api/portfolio/exposure` values strategy-run

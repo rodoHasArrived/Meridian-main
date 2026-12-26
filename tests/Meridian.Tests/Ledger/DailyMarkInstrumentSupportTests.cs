@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Meridian.Application.Accounting;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.Contracts.Workstation;
 using Meridian.Ledger;
 using Xunit;
 
@@ -111,6 +112,50 @@ public sealed class DailyMarkInstrumentSupportTests
         var act = () => DailyPortfolioPricingProjector.Project(new DailyPortfolioPricingInput(Policy, "2026-07", AsOf, "USD", [mark]));
 
         act.Should().Throw<InvalidOperationException>().WithMessage("*UST10*percent of par*");
+    }
+
+    [Theory]
+    [InlineData("Bond")]
+    [InlineData("Option")]
+    public async Task ASoldHolding_OfAClassTheMarkRefuses_ReleasesWhatEarlierMarksLeft(string assetClass)
+    {
+        // Zero units are worth zero at any price, so the size of the contract or the quote does not matter.
+        var run = await PrepareSoldAsync(assetClass);
+
+        run.RejectedMarks.Should().BeEmpty();
+        run.Projection!.NetMarkAdjustment.Should().Be(-500m);
+    }
+
+    [Fact]
+    public async Task ASoldHolding_ThatIsValuedElsewhere_IsLeftForReviewWithoutBlockingTheOthers()
+    {
+        var run = await PrepareSoldAsync("Bond", new DailyValuationExclusionDto(SoldId, null, "Bond position valuation", "evidence://bond/1", "controller"));
+
+        run.ExcludedHoldings.Should().BeEmpty("nothing is held whose value could be confirmed");
+        run.RejectedMarks.Should().ContainSingle().Which.Reason.Should().Contain("no longer held").And.Contain("remove the exclusion");
+        run.Projection!.Lines.Should().ContainSingle("the held shares are still marked");
+    }
+
+    private static readonly Guid SoldId = Guid.Parse("66666666-0000-4000-8000-000000000002");
+
+    private static Task<DailyMarkToMarketRun> PrepareSoldAsync(string assetClass, params DailyValuationExclusionDto[] exclusions)
+        => new DailyMarkToMarketService(new FixedPrice(), new LeftOnSoldHolding()).PrepareAsync(new DailyMarkToMarketRequest(
+            Policy, "2026-07", AsOf, "USD",
+            [
+                new MarkToMarketPosition("SHR", 100m, 98.5m, InstrumentType: "Equity", SecurityId: Guid.Parse("66666666-0000-4000-8000-000000000001")),
+                new MarkToMarketPosition("SOLD", 0m, 0m, InstrumentType: assetClass, SecurityId: SoldId)
+            ],
+            "ops", "daily close marks")
+        { Exclusions = exclusions });
+
+    /// <summary>The shares are carried at their market value; earlier marks left 500 on the sold holding.</summary>
+    private sealed class LeftOnSoldHolding : IMarkToMarketCarryingValueSource
+    {
+        public Task<IReadOnlyDictionary<MarkToMarketCarryingValueKey, MarkToMarketCarryingValue>> GetCarryingValuesAsync(
+            MarkToMarketCarryingValueRequest request, CancellationToken ct = default)
+            => Task.FromResult<IReadOnlyDictionary<MarkToMarketCarryingValueKey, MarkToMarketCarryingValue>>(request.Positions.ToDictionary(
+                MarkToMarketCarryingValueKey.FromPosition,
+                static position => new MarkToMarketCarryingValue(position.Symbol == "SOLD" ? 500m : 9_850m, "ledger", AsOf, "evidence://ledger")));
     }
 
     private static Task<DailyMarkToMarketRun> PrepareAsync(string? assetClass, decimal? size = null)
