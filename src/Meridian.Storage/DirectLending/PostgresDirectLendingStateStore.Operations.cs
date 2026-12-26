@@ -210,10 +210,10 @@ public sealed partial class PostgresDirectLendingStateStore
             await delete.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
 
+        await using var batch = new NpgsqlBatch(connection, transaction);
         foreach (var flow in flows)
         {
-            await using var insert = connection.CreateCommand();
-            insert.Transaction = transaction;
+            var insert = new NpgsqlBatchCommand();
             insert.CommandText =
                 $"""
                 insert into {Qualified("projected_cash_flow")} (
@@ -260,8 +260,10 @@ public sealed partial class PostgresDirectLendingStateStore
             insert.Parameters.AddWithValue("principal_basis", (object?)flow.PrincipalBasis ?? DBNull.Value);
             insert.Parameters.AddWithValue("annual_rate", (object?)flow.AnnualRate ?? DBNull.Value);
             insert.Parameters.AddWithValue("formula_trace_json", flow.FormulaTraceJson ?? "null");
-            await insert.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            batch.BatchCommands.Add(insert);
         }
+        if (batch.BatchCommands.Count > 0)
+            await batch.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
 
         await EnqueueAssetPublicationAsync(connection, transaction, run.LoanId, "projection", run.ProjectionRunId, ct).ConfigureAwait(false);
         await transaction.CommitAsync(ct).ConfigureAwait(false);
@@ -423,10 +425,10 @@ public sealed partial class PostgresDirectLendingStateStore
             await delete.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
 
+        await using var batch = new NpgsqlBatch(connection, transaction);
         foreach (var line in entry.Lines)
         {
-            await using var insert = connection.CreateCommand();
-            insert.Transaction = transaction;
+            var insert = new NpgsqlBatchCommand();
             insert.CommandText =
                 $"""
                 insert into {Qualified("journal_line")} (
@@ -458,8 +460,10 @@ public sealed partial class PostgresDirectLendingStateStore
             insert.Parameters.AddWithValue("credit_amount", line.CreditAmount);
             insert.Parameters.AddWithValue("currency", line.Currency.ToString());
             insert.Parameters.AddWithValue("dimensions_json", line.DimensionsJson ?? "null");
-            await insert.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            batch.BatchCommands.Add(insert);
         }
+        if (batch.BatchCommands.Count > 0)
+            await batch.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
 
         await transaction.CommitAsync(ct).ConfigureAwait(false);
         return entry;

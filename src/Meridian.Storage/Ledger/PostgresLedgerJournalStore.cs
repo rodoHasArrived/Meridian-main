@@ -1233,11 +1233,12 @@ public sealed partial class PostgresLedgerJournalStore :
         LedgerJournalEntryWrite entry,
         CancellationToken ct)
     {
+        // One round trip per 500 lines instead of one per line; the statements are unchanged.
+        await using var batch = new NpgsqlBatch(connection, transaction);
         for (var i = 0; i < entry.Entry.Lines.Count; i++)
         {
             var leg = entry.Entry.Lines[i];
-            await using var command = connection.CreateCommand();
-            command.Transaction = transaction;
+            var command = new NpgsqlBatchCommand();
             command.CommandText =
                 $"""
                 insert into {Qualified("journal_legs")} (
@@ -1330,7 +1331,7 @@ public sealed partial class PostgresLedgerJournalStore :
             command.Parameters.AddWithValue("account_type", leg.Account.AccountType.ToString());
             command.Parameters.AddWithValue("symbol", (object?)leg.Account.Symbol ?? DBNull.Value);
             command.Parameters.AddWithValue("financial_account_id", (object?)leg.Account.FinancialAccountId ?? DBNull.Value);
-            AddAccountSecurityIdParameter(command, leg.Account);
+            AddAccountSecurityIdParameter(command.Parameters, leg.Account);
             command.Parameters.AddWithValue("debit", leg.Debit);
             command.Parameters.AddWithValue("credit", leg.Credit);
             command.Parameters.AddWithValue("description", leg.Description);
@@ -1344,7 +1345,12 @@ public sealed partial class PostgresLedgerJournalStore :
             command.Parameters.AddWithValue("chart_account", leg.ChartAccount is { } chartAccount
                 ? JsonSerializer.Serialize(chartAccount, JsonOptions)
                 : (object)DBNull.Value);
-            await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            batch.BatchCommands.Add(command);
+            if (batch.BatchCommands.Count == 500 || i == entry.Entry.Lines.Count - 1)
+            {
+                await batch.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                batch.BatchCommands.Clear();
+            }
         }
     }
 
@@ -1804,7 +1810,7 @@ public sealed partial class PostgresLedgerJournalStore :
         command.Parameters.AddWithValue("account_type", account.AccountType.ToString());
         command.Parameters.AddWithValue("symbol", (object?)NormalizeOptional(account.Symbol) ?? DBNull.Value);
         command.Parameters.AddWithValue("financial_account_id", (object?)NormalizeOptional(account.FinancialAccountId) ?? DBNull.Value);
-        AddAccountSecurityIdParameter(command, account);
+        AddAccountSecurityIdParameter(command.Parameters, account);
     }
 
     /// <summary>
@@ -1812,8 +1818,8 @@ public sealed partial class PostgresLedgerJournalStore :
     /// a SecurityId-keyed account matches on SecurityId alone, a legacy account on its ticker
     /// (see <see cref="AccountInstrumentMatch"/>).
     /// </summary>
-    private static void AddAccountSecurityIdParameter(NpgsqlCommand command, LedgerAccount account, string name = "account_security_id")
-        => command.Parameters.Add(new NpgsqlParameter(name, NpgsqlTypes.NpgsqlDbType.Uuid)
+    private static void AddAccountSecurityIdParameter(NpgsqlParameterCollection parameters, LedgerAccount account, string name = "account_security_id")
+        => parameters.Add(new NpgsqlParameter(name, NpgsqlTypes.NpgsqlDbType.Uuid)
         {
             Value = account.SecurityId is { } securityId ? securityId : DBNull.Value
         });
