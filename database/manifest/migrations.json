@@ -2107,6 +2107,15 @@
       "sha256": "56aab8c1b10797483f1efaf883441a844edbb279e8aac4aecf59ef2b29ed9f63"
     },
     {
+      "filename": "009_bank_transaction_guard.sql",
+      "immutable": true,
+      "migration_set_id": "banking",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Banking/Migrations/009_bank_transaction_guard.sql",
+      "schema": "banking",
+      "sha256": "c90b08327d7559bc0cc1906df5ea9b3b7daff8ab45cffd9780eb9d6ba968c7e5"
+    },
+    {
       "filename": "001_money_market.sql",
       "immutable": true,
       "migration_set_id": "money-market",
@@ -2590,6 +2599,13 @@
       "path": "src/Meridian.Storage/AssetOperations/Migrations/006_asset_operations_write_events_truncate_guard.sql",
       "reason": "Requires human schema/storage review. Authorized by the repository owner on 2026-10-16. The lexical TRUNCATE match declares a BEFORE TRUNCATE trigger that rejects truncation of the append-only Asset Operations write-event log; no data is truncated. PostgreSQL regression coverage attempts delete and truncate and verifies refusal.",
       "review_after": "2027-04-16",
+      "rule_id": "migration-truncate"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Banking/Migrations/009_bank_transaction_guard.sql",
+      "reason": "Requires human schema/storage review. The lexical TRUNCATE match declares only BEFORE TRUNCATE triggers that reject truncation of append-only history; the migration truncates nothing and removes no table, column or row. PostgreSQL regression coverage (PostgresBankingIntegrityTests.BankTransaction_CanOnlyBeVoided) attempts update, delete and truncate and verifies refusal.",
+      "review_after": "2027-06-25",
       "rule_id": "migration-truncate"
     },
     {

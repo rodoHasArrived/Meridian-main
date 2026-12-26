@@ -42898,6 +42898,10 @@
       "object": "function:asset_operations.reject_position_projection_lineage_mutation()"
     },
     {
+      "fingerprint": "a86a3f35c16b51cd9ff3c6d38f0d3bdc9982c2fbc11ea8f4d3f7d689e0e116a9",
+      "object": "function:banking.refuse_bank_transaction_rewrite()"
+    },
+    {
       "fingerprint": "9654d7dc96eae642ef269230e7a11402835679f7b8cc6ccbf54d9640f0a28ae0",
       "object": "function:fund_structure.guard_intercompany_agreement_head()"
     },
@@ -48198,7 +48202,7 @@
       "object": "table:asset_operations.position_projection_lineages"
     },
     {
-      "fingerprint": "8399679df82e7bbc0b3c6d62341ad97c04c6709b1364998da4ee485225fc4fbe",
+      "fingerprint": "e4c2b82748c42e552194422b1b38961d92fa36bf5c5a329489ede95a62841489",
       "object": "table:banking.bank_transactions"
     },
     {
@@ -49532,6 +49536,14 @@
     {
       "fingerprint": "4b1c7eab43ac03798737c730075375dbddbcf65bf96e93a2eac9baa2f7845fa0",
       "object": "trigger:asset_operations.position_projection_lineages.trg_position_projection_lineages_no_update_delete"
+    },
+    {
+      "fingerprint": "567c8174bd654d774b61856637b3ed25fbb6174d22dc82b5ea045fe2ce43c0ef",
+      "object": "trigger:banking.bank_transactions.tr_bank_transactions_immutable"
+    },
+    {
+      "fingerprint": "e47c534a664019f7700c3a447716220b29ac4b97bcba33da2e3fd379a4a46920",
+      "object": "trigger:banking.bank_transactions.tr_bank_transactions_no_truncate"
     },
     {
       "fingerprint": "bd41c4705741cd7ead2ee7b8c5e5d5270f609bf55f1cb1dc20bd62973554222d",
@@ -63185,7 +63197,39 @@
       "exists": true,
       "extensions": [],
       "foreign_tables": [],
-      "functions": [],
+      "functions": [
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "PUBLIC",
+              "grantor": "meridian",
+              "privilege": "execute"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "execute"
+            }
+          ],
+          "comment": null,
+          "definition_hash": "bbc4a46ada3037517449338051c202528537d0e909501ca23d2303fb0c17db95",
+          "fingerprint": "a86a3f35c16b51cd9ff3c6d38f0d3bdc9982c2fbc11ea8f4d3f7d689e0e116a9",
+          "kind": "function",
+          "language": "plpgsql",
+          "name": "refuse_bank_transaction_rewrite",
+          "owner": "meridian",
+          "parallel_safety": "unsafe",
+          "result_type": "trigger",
+          "schema": "banking",
+          "security_definer": false,
+          "security_labels": [],
+          "signature": "refuse_bank_transaction_rewrite()",
+          "strict": false,
+          "volatility": "volatile"
+        }
+      ],
       "logical_modules": [
         "banking"
       ],
@@ -63572,7 +63616,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "8399679df82e7bbc0b3c6d62341ad97c04c6709b1364998da4ee485225fc4fbe",
+          "fingerprint": "e4c2b82748c42e552194422b1b38961d92fa36bf5c5a329489ede95a62841489",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -63701,7 +63745,43 @@
           "schema": "banking",
           "security_labels": [],
           "sequence": null,
-          "triggers": []
+          "triggers": [
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER tr_bank_transactions_immutable BEFORE DELETE OR UPDATE ON banking.bank_transactions FOR EACH ROW EXECUTE FUNCTION banking.refuse_bank_transaction_rewrite()",
+              "definition_hash": "9fb25f747a2576a706be6292fd659f8fcae05783aba4946a4e00427f8da08214",
+              "enabled": "origin",
+              "events": [
+                "delete",
+                "update"
+              ],
+              "fingerprint": "567c8174bd654d774b61856637b3ed25fbb6174d22dc82b5ea045fe2ce43c0ef",
+              "function_schema": "banking",
+              "function_signature": "refuse_bank_transaction_rewrite()",
+              "level": "row",
+              "name": "tr_bank_transactions_immutable",
+              "relation": "bank_transactions",
+              "schema": "banking",
+              "timing": "before"
+            },
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER tr_bank_transactions_no_truncate BEFORE TRUNCATE ON banking.bank_transactions FOR EACH STATEMENT EXECUTE FUNCTION banking.refuse_bank_transaction_rewrite()",
+              "definition_hash": "4c1e4d8b7fe45a479f755a27178e56455fec86d7c3679cd19b90e0b4d7e3e87a",
+              "enabled": "origin",
+              "events": [
+                "truncate"
+              ],
+              "fingerprint": "e47c534a664019f7700c3a447716220b29ac4b97bcba33da2e3fd379a4a46920",
+              "function_schema": "banking",
+              "function_signature": "refuse_bank_transaction_rewrite()",
+              "level": "statement",
+              "name": "tr_bank_transactions_no_truncate",
+              "relation": "bank_transactions",
+              "schema": "banking",
+              "timing": "before"
+            }
+          ]
         },
         {
           "acl": [
@@ -64933,7 +65013,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "8399679df82e7bbc0b3c6d62341ad97c04c6709b1364998da4ee485225fc4fbe",
+          "fingerprint": "e4c2b82748c42e552194422b1b38961d92fa36bf5c5a329489ede95a62841489",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -65062,7 +65142,43 @@
           "schema": "banking",
           "security_labels": [],
           "sequence": null,
-          "triggers": []
+          "triggers": [
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER tr_bank_transactions_immutable BEFORE DELETE OR UPDATE ON banking.bank_transactions FOR EACH ROW EXECUTE FUNCTION banking.refuse_bank_transaction_rewrite()",
+              "definition_hash": "9fb25f747a2576a706be6292fd659f8fcae05783aba4946a4e00427f8da08214",
+              "enabled": "origin",
+              "events": [
+                "delete",
+                "update"
+              ],
+              "fingerprint": "567c8174bd654d774b61856637b3ed25fbb6174d22dc82b5ea045fe2ce43c0ef",
+              "function_schema": "banking",
+              "function_signature": "refuse_bank_transaction_rewrite()",
+              "level": "row",
+              "name": "tr_bank_transactions_immutable",
+              "relation": "bank_transactions",
+              "schema": "banking",
+              "timing": "before"
+            },
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER tr_bank_transactions_no_truncate BEFORE TRUNCATE ON banking.bank_transactions FOR EACH STATEMENT EXECUTE FUNCTION banking.refuse_bank_transaction_rewrite()",
+              "definition_hash": "4c1e4d8b7fe45a479f755a27178e56455fec86d7c3679cd19b90e0b4d7e3e87a",
+              "enabled": "origin",
+              "events": [
+                "truncate"
+              ],
+              "fingerprint": "e47c534a664019f7700c3a447716220b29ac4b97bcba33da2e3fd379a4a46920",
+              "function_schema": "banking",
+              "function_signature": "refuse_bank_transaction_rewrite()",
+              "level": "statement",
+              "name": "tr_bank_transactions_no_truncate",
+              "relation": "bank_transactions",
+              "schema": "banking",
+              "timing": "before"
+            }
+          ]
         },
         {
           "acl": [
@@ -65889,7 +66005,43 @@
           "triggers": []
         }
       ],
-      "triggers": [],
+      "triggers": [
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_bank_transactions_immutable BEFORE DELETE OR UPDATE ON banking.bank_transactions FOR EACH ROW EXECUTE FUNCTION banking.refuse_bank_transaction_rewrite()",
+          "definition_hash": "9fb25f747a2576a706be6292fd659f8fcae05783aba4946a4e00427f8da08214",
+          "enabled": "origin",
+          "events": [
+            "delete",
+            "update"
+          ],
+          "fingerprint": "567c8174bd654d774b61856637b3ed25fbb6174d22dc82b5ea045fe2ce43c0ef",
+          "function_schema": "banking",
+          "function_signature": "refuse_bank_transaction_rewrite()",
+          "level": "row",
+          "name": "tr_bank_transactions_immutable",
+          "relation": "bank_transactions",
+          "schema": "banking",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_bank_transactions_no_truncate BEFORE TRUNCATE ON banking.bank_transactions FOR EACH STATEMENT EXECUTE FUNCTION banking.refuse_bank_transaction_rewrite()",
+          "definition_hash": "4c1e4d8b7fe45a479f755a27178e56455fec86d7c3679cd19b90e0b4d7e3e87a",
+          "enabled": "origin",
+          "events": [
+            "truncate"
+          ],
+          "fingerprint": "e47c534a664019f7700c3a447716220b29ac4b97bcba33da2e3fd379a4a46920",
+          "function_schema": "banking",
+          "function_signature": "refuse_bank_transaction_rewrite()",
+          "level": "statement",
+          "name": "tr_bank_transactions_no_truncate",
+          "relation": "bank_transactions",
+          "schema": "banking",
+          "timing": "before"
+        }
+      ],
       "views": []
     },
     {

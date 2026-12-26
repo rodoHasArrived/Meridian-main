@@ -1595,6 +1595,8 @@ lookup paths, and evidence trails those layers rely on.
   the projection tables, including collateral, PIK election, and unamortized discount and premium.
 - `AssetOperations/` - read-model projections for operational terms, lifecycle, cash flow,
   reconciliation, readiness, and evidence views.
+- Stored bank transactions cannot be changed or deleted (Banking migration
+  `009_bank_transaction_guard.sql`). A transaction can only be voided, once.
 - `FundAccounts/`, `Banking/`, and `FundStructure/` - fund accounts, balances, statements, banking
   records, and fund-structure persistence. Banking transaction persistence keeps bank-side evidence
   amounts, dates, external references, void posture, and retaining operator identity durable for
