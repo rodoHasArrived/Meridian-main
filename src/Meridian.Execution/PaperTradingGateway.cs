@@ -81,6 +81,7 @@ public sealed class PaperTradingGateway :
     // data arrival can re-evaluate them for fills.
     private readonly ConcurrentDictionary<string, RestingPaperOrder> _restingOrders = new(StringComparer.Ordinal);
     private int _scaffoldPriceWarningIssued;
+    private readonly bool _requireDisplayedMarketSize;
     private readonly PaperObservationFreshnessPolicy _freshness;
     private bool _connected;
     private int _fillSequence;
@@ -151,6 +152,7 @@ public sealed class PaperTradingGateway :
             securityIdentity);
         _scaffoldMarketFillPrice = Adapters.PaperTradingGatewayScaffoldPricing.ResolveScaffoldMarketFillPrice(options);
         _allowScaffoldMarketFills = Adapters.PaperTradingGatewayScaffoldPricing.ResolveAllowScaffoldMarketFills(options);
+        _requireDisplayedMarketSize = options?.RequireDisplayedMarketSize == true;
         _freshness = PaperObservationFreshnessPolicy.From(options);
         _liveFeed = liveFeed;
         _costModel = new PaperTradingCostModel(costOptions);
@@ -175,7 +177,7 @@ public sealed class PaperTradingGateway :
     /// Whether a market order with no market price fills at the configured placeholder price
     /// instead of being rejected.
     /// </summary>
-    public bool AllowsScaffoldMarketFills => _allowScaffoldMarketFills;
+    public bool AllowsScaffoldMarketFills => _allowScaffoldMarketFills && !RequiresDepth;
 
     internal Models.OrderGatewayCapabilities Capabilities =>
         _canonicalSyntheticPricing ? CanonicalCapabilities : NativeCapabilities;
@@ -190,8 +192,16 @@ public sealed class PaperTradingGateway :
 
         var requestError = GetUnsupportedOrderReason(request)
             ?? await ValidateOrderTermsAsync(request, ct).ConfigureAwait(false);
+        if (requestError is null && request.Type == OrderType.Market && RequiresDepth)
+            requestError = DepthRejection(request, _freshness.Capture(_liveFeed, request.Symbol));
         return new(requestError is null, requestError);
     }
+
+    private bool RequiresDepth => _requireDisplayedMarketSize && !_canonicalSyntheticPricing;
+
+    private string? DepthRejection(OrderRequest request, PaperMarketObservation observation) =>
+        observation.IsStale ? _freshness.BuildStaleObservationRejectReason(request.Symbol) :
+        observation.DisplayedSizeRejection(request);
 
     private async Task<string?> ValidateOrderTermsAsync(OrderRequest request, CancellationToken ct)
     {
@@ -298,6 +308,10 @@ public sealed class PaperTradingGateway :
             var observation = _canonicalSyntheticPricing
                 ? PaperMarketObservation.FromCallerPrice(request.LimitPrice!.Value)
                 : _freshness.Capture(_liveFeed, request.Symbol);
+
+            if (RequiresDepth && DepthRejection(request, observation) is { } reason)
+                return BuildReport(request, orderId, gatewayOrderId, ExecutionReportType.Rejected,
+                    OrderStatus.Rejected, filledQuantity: 0m, fillPrice: null, costs: null, reason);
 
             var match = PaperOrderMatchingPolicy.Evaluate(
                 request.Side, OrderType.Market, limitPrice: null, stopPrice: null,
