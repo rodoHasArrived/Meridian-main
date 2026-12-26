@@ -100,6 +100,14 @@ public sealed class WorkstationTableViewRegistrationTests
         => WorkstationEndpoints.WorkstationTablePermissions["accounting-trial-balance-file-comparison"]
             .Should().BeEquivalentTo([UserPermission.AdminMaintenance, UserPermission.ManageFundStructure]);
 
+    [Theory]
+    [InlineData("statement-batch-controls")]
+    [InlineData("statement-batch-rows")]
+    [InlineData("statement-batch-segments")]
+    public void StatementBatchSavedViews_UseTheBatchInspectionPermissions(string tableId)
+        => WorkstationEndpoints.WorkstationTablePermissions[tableId].Should().BeEquivalentTo(
+            [UserPermission.AdminMaintenance, UserPermission.ManageDirectLending, UserPermission.ModifySecurityMaster]);
+
     [Fact]
     public void FamilyOfficeRelationshipSavedViews_UseTheOwnershipReadPermissions()
     {
