@@ -54,7 +54,7 @@ public sealed record FinancialDeliveryRelease(string ScheduleId, long Version, s
 
 internal static partial class ReconciliationWorkstationEndpoints
 {
-    private static void MapFinancialImportBatchEndpoints(RouteGroupBuilder group)
+    internal static void MapFinancialImportBatchEndpoints(RouteGroupBuilder group)
     {
         var output = new JsonSerializerOptions(JsonSerializerDefaults.Web);
         output.Converters.Add(new IntercompanyDecimalJsonConverter());
