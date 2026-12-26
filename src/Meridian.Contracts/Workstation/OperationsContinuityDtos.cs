@@ -1566,4 +1566,5 @@ public interface IPrivateCapitalCloseCockpitService
 
 /// <summary>The verified close subject and distinct ledger and report states for a selected workflow.</summary>
 public sealed record OperationsCloseSubjectDto(CloseReadinessScopeDto Scope, string AccountName, string BookName,
-    string PeriodLabel, DateOnly AsOfDate, LedgerPeriodStatusDto LedgerStatus, AccountingCertificationStateDto? Certification);
+    string PeriodLabel, DateOnly AsOfDate, LedgerPeriodStatusDto LedgerStatus, AccountingCertificationStateDto? Certification,
+    Guid CanonicalPeriodId);

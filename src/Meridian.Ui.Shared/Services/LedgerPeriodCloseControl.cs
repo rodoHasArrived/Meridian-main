@@ -59,10 +59,13 @@ public sealed class LedgerPeriodCloseControl(
     }
 
     internal static bool IsPending(ManualJournalEntryDraftDto draft, LedgerPeriodDto period)
-        => draft.LedgerBookId == period.LedgerBookId &&
-            (MatchesPeriod(draft.PeriodId, period) || draft.AccountingDate >= period.StartDate && draft.AccountingDate <= period.EndDate)
+        => BelongsToPeriod(draft, period)
             && draft.Status is not (ManualJournalEntryStatusDto.Posted or ManualJournalEntryStatusDto.CloseLocked
                 or ManualJournalEntryStatusDto.Reversed or ManualJournalEntryStatusDto.Rebooked or ManualJournalEntryStatusDto.Rejected);
+
+    internal static bool BelongsToPeriod(ManualJournalEntryDraftDto draft, LedgerPeriodDto period)
+        => draft.LedgerBookId == period.LedgerBookId
+            && (MatchesPeriod(draft.PeriodId, period) || draft.AccountingDate >= period.StartDate && draft.AccountingDate <= period.EndDate);
 
     internal static bool Balanced(LedgerPeriodSummaryDto summary)
         => summary.TotalDebits == summary.TotalCredits

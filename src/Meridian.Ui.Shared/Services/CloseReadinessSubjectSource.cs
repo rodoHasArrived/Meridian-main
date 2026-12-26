@@ -41,13 +41,15 @@ public sealed class CloseReadinessSubjectSource(
     }
 
     internal static bool BelongsToBook(LedgerBookDto book, AccountSummaryDto account)
-        => book.FundStructureNodeId != Guid.Empty && (book.FundStructureNodeKind switch
-        {
-            FundStructureNodeKindDto.Account => book.FundStructureNodeId == account.AccountId,
-            FundStructureNodeKindDto.Entity => book.FundStructureNodeId == account.EntityId,
-            FundStructureNodeKindDto.Fund => book.FundStructureNodeId == account.FundId,
-            FundStructureNodeKindDto.Sleeve => book.FundStructureNodeId == account.SleeveId,
-            FundStructureNodeKindDto.Vehicle => book.FundStructureNodeId == account.VehicleId,
-            _ => false
-        });
+        => book.FundStructureNodeId != Guid.Empty
+            && (!Guid.TryParse(book.FundProfileId, out var fund) || fund != Guid.Empty && account.FundId == fund)
+            && (book.FundStructureNodeKind switch
+            {
+                FundStructureNodeKindDto.Account => book.FundStructureNodeId == account.AccountId,
+                FundStructureNodeKindDto.Entity => book.FundStructureNodeId == account.EntityId,
+                FundStructureNodeKindDto.Fund => book.FundStructureNodeId == account.FundId,
+                FundStructureNodeKindDto.Sleeve => book.FundStructureNodeId == account.SleeveId,
+                FundStructureNodeKindDto.Vehicle => book.FundStructureNodeId == account.VehicleId,
+                _ => false
+            });
 }

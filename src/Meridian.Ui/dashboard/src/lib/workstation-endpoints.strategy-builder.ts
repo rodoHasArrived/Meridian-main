@@ -20,6 +20,7 @@ export const STRATEGY_BUILDER_API_ENDPOINTS = {
   scanSignals: UI_API_ROUTES.WorkstationStrategyBuilderScanSignals,
   scanPairs: UI_API_ROUTES.WorkstationStrategyBuilderScanPairs,
   scanSymbols: UI_API_ROUTES.WorkstationStrategyBuilderScanSymbols,
+  barVersions: UI_API_ROUTES.WorkstationStrategyBuilderBarVersions,
   savedScans: UI_API_ROUTES.WorkstationStrategyBuilderSavedScans,
   savedScanById: UI_API_ROUTES.WorkstationStrategyBuilderSavedScanById,
   savedScanRun: UI_API_ROUTES.WorkstationStrategyBuilderSavedScanRun,
@@ -92,6 +93,11 @@ export function strategyBuilderDividendsEndpoint(symbol: string): string {
 /** Symbols with stored daily bars between two days (yyyy-MM-dd), for a scan's universe. */
 export function strategyBuilderScanSymbolsEndpoint(from: string, to: string): string {
   return `${STRATEGY_BUILDER_API_ENDPOINTS.scanSymbols}${queryString({ from, to })}`;
+}
+
+/** Stored daily bars with more than one version, for these symbols and days (yyyy-MM-dd). */
+export function strategyBuilderBarVersionsEndpoint(symbols: readonly string[], from: string, to: string, receivedThrough?: string): string {
+  return `${STRATEGY_BUILDER_API_ENDPOINTS.barVersions}${queryString({ symbols: symbols.join(","), from, to, receivedThrough })}`;
 }
 
 /** One saved scan. */
