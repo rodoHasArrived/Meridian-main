@@ -7,6 +7,7 @@ using Meridian.FinancialOperations.Reconciliation.Connectors;
 using Meridian.Storage.Reconciliation;
 using Meridian.Tests.Storage;
 using Meridian.TestSupport;
+using Npgsql;
 
 namespace Meridian.Tests.Reconciliation.Connectors;
 
@@ -54,6 +55,32 @@ public sealed partial class FinancialImportBatchTests : IDisposable
         await using var server = await PostgresTestServer.CreateAsync("MERIDIAN_LEDGER_CONNECTION_STRING");
         var schema = server.CreateSchemaName("financial_batches");
         await VerifyStoreAsync(() => new PostgresFinancialImportStore(server.ConnectionString, schema));
+
+        await using var connection = new NpgsqlConnection(server.ConnectionString);
+        await connection.OpenAsync();
+        var table = $"{schema}.financial_import_evidence";
+        foreach (var sql in new[] { $"UPDATE {table} SET payload = payload", $"DELETE FROM {table}", $"TRUNCATE {table}" })
+        {
+            await using var command = new NpgsqlCommand(sql, connection);
+            var error = await Assert.ThrowsAsync<PostgresException>(() => command.ExecuteNonQueryAsync());
+            error.SqlState.Should().Be(PostgresErrorCodes.ObjectNotInPrerequisiteState);
+            error.MessageText.Should().Contain("immutable");
+        }
+
+        // Even an otherwise well-formed INSERT cannot claim another payload's digest.
+        var account = Sha256Digest.ComputeUtf8("account");
+        await using var corrupt = new NpgsqlCommand(
+            $"INSERT INTO {table}(account_key, digest, payload) VALUES (@account, @digest, @bytes)", connection);
+        corrupt.Parameters.AddWithValue("account", account);
+        corrupt.Parameters.AddWithValue("digest", Sha256Digest.ComputeUtf8("different"));
+        var bytes = "source"u8.ToArray();
+        corrupt.Parameters.AddWithValue("bytes", bytes);
+        (await Assert.ThrowsAsync<PostgresException>(() => corrupt.ExecuteNonQueryAsync()))
+            .SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
+
+        var reopened = new PostgresFinancialImportStore(server.ConnectionString, schema);
+        var digest = await reopened.RetainAsync(account, bytes, default);
+        (await reopened.EvidenceAsync(account, digest, default)).Should().Equal(bytes);
     }
 
     private static async Task VerifyStoreAsync(Func<IFinancialImportStore> open)

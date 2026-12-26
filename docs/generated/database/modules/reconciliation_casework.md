@@ -2,15 +2,26 @@
 
 # `reconciliation_casework` schema
 
-- Relations: 9
-- Functions/procedures: 1
-- Triggers: 1
+- Relations: 11
+- Functions/procedures: 2
+- Triggers: 2
 - Row-level security policies: 0
 
 The SQL migrations and the PostgreSQL catalog are authoritative. Object identifiers and hashes are normalized for review.
 
 ```mermaid
 erDiagram
+    reconciliation_casework_financial_import_evidence {
+        text account_key PK
+        text digest PK
+        bytea payload
+    }
+    reconciliation_casework_financial_import_heads {
+        text account_key PK
+        bigint revision
+        text digest
+        bytea payload
+    }
     reconciliation_casework_reconciliation_break_audit {
         bigint audit_sequence PK
         text event_key
@@ -86,6 +97,8 @@ erDiagram
 
 | Relation | Kind | Columns | Primary key | Foreign keys | Indexes | Comment |
 | --- | --- | ---: | --- | ---: | ---: | --- |
+| `financial_import_evidence` | table | 3 | `account_key`, `digest` | 0 | 1 | Immutable source, parsed records and selection evidence addressed by account and content digest. |
+| `financial_import_heads` | table | 4 | `account_key` | 0 | 1 | Current version and verified journal of account import batches, decisions and publication receipts. |
 | `reconciliation_break_audit` | table | 10 | `audit_sequence` | 0 | 4 | Append-only, hash-bound reconciliation audit evidence in one contiguous sequence. Updates and deletes are rejected. |
 | `reconciliation_break_bulk_idempotency` | table | 4 | `idempotency_key_norm` | 0 | 1 | Binds each case-insensitive bulk idempotency key to the bulk action it admitted. |
 | `reconciliation_break_bulk_receipts` | table | 6 | `bulk_action_key` | 0 | 1 | Verified bulk casework receipts with their access scope and reviewed-preview binding. |
