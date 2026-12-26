@@ -258,6 +258,23 @@ public static partial class WorkstationEndpoints
         .Produces(400)
         .Produces(501);
 
+        group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationStrategyBuilderBarVersions), async (
+            string symbols, DateOnly from, DateOnly to, DateTimeOffset? receivedThrough, HttpContext context) =>
+        {
+            if (context.RequestServices.GetService<StrategyBuilderBarVersionService>() is not { } service)
+                return StrategyBuilderUnavailable(jsonOptions);
+            var names = symbols.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (StrategyBuilderBarVersionService.Problem(names, from, to) is { } problem)
+                return StrategyBuilderProblem(StatusCodes.Status400BadRequest, problem);
+            return Results.Json(
+                await service.ListAsync(names, from, to, receivedThrough, context.RequestAborted).ConfigureAwait(false),
+                StrategyBuilderJsonContext.Default.StrategyBuilderBarVersionsResponse);
+        })
+        .WithName("GetStrategyBuilderBarVersions").RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
+        .Produces<StrategyBuilderBarVersionsResponse>(200)
+        .Produces(400)
+        .Produces(501);
+
         group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationStrategyBuilderSavedScans), async (HttpContext context) =>
         {
             if (context.RequestServices.GetService<StrategyBuilderSavedScanStore>() is not { } store)

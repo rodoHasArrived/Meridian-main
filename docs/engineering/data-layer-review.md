@@ -358,7 +358,7 @@ The owner decided A to F on 2026-12-25.
 | **C** Ingest | Keep #4730 (merged) and finish the reduced #4732 | #4732 |
 | **D** Recovery (DL-32) | Before go-live: at most 5 minutes of data lost, a copy on another machine, and a rehearsed point-in-time recovery. Row-level security waits until a second tenant is planned | #4794 |
 | **E** Payment request key (DL-42) | Add the optional key | #4789 |
-| **F** Re-downloaded bars (DL-45) | Keep every version. New backtests use the latest version of as-traded prices, and record their data cutoff so they can be rerun. Restated adjusted series switch as a set, never session by session | Step 1 stores versions and picks one. Step 2 adds choosing, comparing and rerunning at a cutoff |
+| **F** Re-downloaded bars (DL-45) | Keep every version. New backtests use the latest version of as-traded prices, and record their data cutoff so they can be rerun. Restated adjusted series switch as a set, never session by session | Done: #4809 stores versions, #4866 reruns at a cutoff, #4868 switches an adjusted series as a whole, and the Strategy Builder backtest shows both |
 
 ## Checks
 
