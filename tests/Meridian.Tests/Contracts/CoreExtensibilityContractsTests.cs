@@ -7,12 +7,46 @@ using Meridian.Ui.Shared.Extensibility;
 using Meridian.Ui.Shared.Workflows;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 
 namespace Meridian.Tests.Contracts;
 
 public sealed class CoreExtensibilityContractsTests
 {
     private const string TenantId = "tenant-alpha";
+
+    [Fact]
+    [Trait("Category", "ModularityBaseline")]
+    public void EvidenceValidation_PreservesMembershipsAndCharacterizesConflictingActionIds()
+    {
+        const string id = "workflow.evidence.validate";
+        var workflows = WorkflowRegistry.CreateDefault().GetWorkflowDefinitions()
+            .Where(workflow => workflow.Actions.Any(action => action.ActionId == id))
+            .ToArray();
+        workflows.Select(workflow => workflow.WorkflowId).Should().Equal(
+            "accounting-reconciliation-review", "portfolio-reporting-output",
+            "strategy-to-paper-review", "paper-trading-readiness");
+
+        // Built-in labels agree. Make the two selection rules observable without changing those definitions.
+        var provider = Substitute.For<IWorkflowDefinitionProvider>();
+        provider.GetWorkflowDefinitions().Returns(workflows.Reverse().Select(workflow => workflow with
+        {
+            Actions = [workflow.Actions.Single(action => action.ActionId == id) with { Label = workflow.WorkflowId }]
+        }).ToArray());
+
+        var registry = new WorkflowRegistry([provider]);
+        var library = new WorkflowLibraryService(registry).GetLibrary();
+        var metadata = new WorkflowExtensibilityCatalogProvider([provider]).GetRegistrations()
+            .Single(item => item.RegistrationId == $"workflow-action:{id}");
+
+        // Keep both selection rules visible until M1 resolves the disagreement.
+        library.Workflows.Select(workflow => workflow.WorkflowId)
+            .Should().Equal(workflows.Select(workflow => workflow.WorkflowId));
+        library.Actions.Should().ContainSingle().Which.Label.Should().Be("paper-trading-readiness");
+        registry.ResolveAction(id)!.TargetPageTag.Should().Be("EvidenceWorkbench");
+        metadata.DisplayName.Should().Be("accounting-reconciliation-review");
+        metadata.TemplateIds.Should().Equal("accounting-reconciliation-review", id);
+    }
 
     [Fact]
     public void StaticCatalog_ShouldCoverEveryStableCoreObject()

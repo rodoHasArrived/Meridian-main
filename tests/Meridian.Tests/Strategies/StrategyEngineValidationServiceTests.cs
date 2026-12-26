@@ -7,6 +7,41 @@ namespace Meridian.Tests.Strategies;
 
 public sealed class StrategyEngineValidationServiceTests
 {
+    [Theory]
+    [Trait("Category", "ModularityBaseline")]
+    [InlineData("1", true, "27bb3c260995e51b8f6f8778543c79d71b96c603a4f32ca636a1ff1c0f8d9ea1")]
+    [InlineData("missing-version", false, "3bdfd4ce0dcb084685b645530794312bac665b5f274d15bed1276c12cd7dc147")]
+    public void Validate_RequiresExactCoveredCallVersionAndRetainsRequestedInputs(
+        string version, bool valid, string expectedHash)
+    {
+        var request = CreateCoveredCallRequest() with { StrategyVersion = version };
+        var result = CreateService().Validate(request, CreateCoveredCallAvailability());
+        var replay = CreateService().Validate(request, CreateCoveredCallAvailability().Reverse().ToArray());
+
+        result.IsValid.Should().Be(valid);
+        result.IsDegraded.Should().BeFalse();
+        result.Evidence.StrategyId.Should().Be("covered-call");
+        result.Evidence.StrategyVersion.Should().Be(version);
+        result.InputHash.Should().Be(expectedHash);
+        result.Evidence.InputHash.Should().Be(result.InputHash);
+        result.Evidence.OutputHash.Should().BeNull();
+        result.Evidence.DataSourceReferences.Should().Equal(
+            "fixture:bars:spy", "fixture:options-chain:spy", "fixture:positions:spy");
+        replay.Should().BeEquivalentTo(result, options => options
+            .Excluding(item => item.Evidence.CapturedAt).WithStrictOrdering());
+
+        if (valid)
+        {
+            result.Findings.Should().BeEmpty();
+            return;
+        }
+
+        var blocker = result.Findings.Should().ContainSingle().Which;
+        blocker.Code.Should().Be("strategy-definition-missing");
+        blocker.Severity.Should().Be(StrategyEngineValidationSeverity.Blocker);
+        blocker.Target.Should().Be(nameof(request.StrategyId));
+    }
+
     [Fact]
     public void Validate_WithCoveredCallRequestAndDataAvailability_ProducesStableInputHashAndEvidence()
     {

@@ -40,9 +40,10 @@ selects the Security Master and bond store implementations.
 
 ### Strategy version · Covered call
 
-- **Entry and contract.** `POST /api/workstation/strategy/engine/validate-run` consumes
-  `StrategyEngineRunRequest` from `StrategyEngine/StrategyEngineContracts.cs`.
-  **Ui.Shared** registers the registry and validator and calls the latter from
+- **Entry and contract.** `POST /api/workstation/strategy/engine/validate-run` accepts
+  the **Ui.Shared** envelope `StrategyEngineValidateRunRequest(RunRequest, DataAvailability)`.
+  It wraps `StrategyEngineRunRequest` from `StrategyEngine/StrategyEngineContracts.cs`.
+  **Ui.Shared** registers the registry and validator and calls the validator from
   `Endpoints/WorkstationEndpoints.Strategy.cs`.
 - **Decision and edit sites.** In **Strategies**, [StrategyEngineRegistry](../../src/Meridian.Strategies/Services/StrategyEngineRegistry.cs)
   lists covered call, SMA and Designer definitions. A new built-in definition currently
@@ -72,8 +73,9 @@ selects the Security Master and bond store implementations.
 - **Entry and contract.** `POST /api/workstation/security-master/conflicts/bulk-resolve`
   requires `ModifySecurityMaster`. The request and result live in
   `Workstation/SecurityMasterTrustWorkbenchDtos.cs`. **Application** defines
-  `ISecurityMasterWorkbenchQueryService`. **Ui.Shared** registers and consumes it in
-  `Endpoints/WorkstationEndpoints.SecurityReadRegistration.cs`.
+  `ISecurityMasterWorkbenchQueryService`. **Ui.Shared** binds it to
+  `SecurityMasterWorkbenchQueryService` in `Services/WorkstationServiceCollectionExtensions.cs`
+  and calls it in `Endpoints/WorkstationEndpoints.SecurityReadRegistration.cs`.
 - **Decision and edit sites.** Both trust preview and [bulk resolution](../../src/Meridian.Ui.Shared/Services/SecurityMasterWorkbenchQueryService.cs)
   use [AssessConflict](../../src/Meridian.Ui.Shared/Services/SecurityMasterWorkbenchQueryService.Conflicts.cs).
   A change to automatic eligibility must account for winning source, open state and
@@ -108,6 +110,38 @@ selects the Security Master and bond store implementations.
 | Security Master | [WorkstationEndpointsTests.SecurityMaster](../../tests/Meridian.Tests/Ui/WorkstationEndpointsTests.SecurityMaster.cs) | Permission, order, skip reason and actual write requests |
 | Bond | [BondProjectionServiceTests](../../tests/Meridian.Tests/FixedIncome/BondProjectionServiceTests.cs) | Class gate, security ID, version, lifecycle, principal and coupon |
 
+The seven cases use synthetic inputs. Compare the same expected values in two separate
+test processes. In addition, strategy validation reverses data availability order and
+reconciliation replays the same transactions in a fresh store. Both compare ordered results.
+The bond test compares the fixed clock to an explicit as-of date of 2030-01-01.
+
+Three volatile fields are outside the comparison. The workflow check selects actions and
+memberships, omitting `WorkflowLibraryDto.GeneratedAt`. Evidence excludes `CapturedAt`.
+Reconciliation excludes `Summary.ReconciliationRunId` between independent runs, after
+checking it against the retained ID within each run. The logical break identity, tenant
+and company access, bank entity, first observation and strategy input hashes remain checked.
+
+The workflow and validation fixtures have no writer. A different company cannot read the
+bank source or retain a reconciliation run. For the owner, an empty feed emits no bank
+result and a void-only feed retains one missing-coverage break. A read-only operator
+receives HTTP 403 with no conflict writes. The authorized request skips the ineligible
+conflict and resolves each eligible ID once in request order. An equity lookup reads only
+the canonical security and never calls the bond store.
+
+From a clean checkout with the pinned SDK, run the following in Bash at the repository root.
+
+```bash
+set -e
+project=tests/Meridian.Tests/Meridian.Tests.csproj
+dotnet restore "$project"
+for config in Debug Release; do
+  dotnet build "$project" --no-restore -c "$config"
+  for run in 1 2; do
+    dotnet test "$project" --no-build -c "$config" --filter 'Category=ModularityBaseline'
+  done
+done
+```
+
 ## Direct project dependencies at the baseline
 
 MSBuild evaluated **49** source projects and **212** distinct direct edges in each
@@ -115,7 +149,7 @@ of Debug and Release. The two sets were equal and acyclic. The table lists the d
 targets for the host and pilot assemblies, including unused references. No transitive
 references are added. On Linux **Wpf** is a stub. Evaluating its Windows condition
 separately with `-p:IsWindows=true -p:EnableWindowsTargeting=true` yields 16 direct
-references in both configurations. That is a project evaluation, not Windows runtime evidence.
+references in both configurations. This evaluation does not exercise the Windows runtime.
 
 | Source | Count | Direct targets in both configurations |
 |---|---:|---|
