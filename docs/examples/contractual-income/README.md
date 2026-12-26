@@ -65,7 +65,9 @@ See [executable financial checks](../../../tests/Meridian.Backtesting.Tests/Inco
 
 ## Match dated cash needs
 
-Add `"withdrawals": { "2026-07-01": 100 }` inside `study` in the example JSON.
+Replace `"withdrawals": null` inside `study` with `"withdrawals": { "2026-07-01": 100 }`.
+Use a text editor to preserve the original decimal representations in retained packets.
+Reformatting amounts through floating-point JSON tools can break replay verification.
 The 8% bond leaves 50 uninvested and pays 40 on July 1 under continuation.
 The possible call would provide enough cash, but continuation leaves only 90.
 The study skips the bond with reason `CashReserve` and selects the loan, which
