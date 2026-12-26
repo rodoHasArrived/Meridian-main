@@ -141,6 +141,11 @@ public sealed partial class AccountingSystemIntegrationService
 
         if (request.PersistPreview)
         {
+            var summary = detail.Summary;
+            await using var write = summary.LedgerBookId is { } bookId && tenantId is not null && companyId is not null
+                ? await EnterReviewMutationAsync(new(summary.ProviderId, summary.FundProfileId, bookId, tenantId, companyId),
+                    summary.PeriodStart, summary.PeriodEnd, true, ct).ConfigureAwait(false)
+                : null;
             await RetainAsync(
                 ImportsCollection,
                 _latestImports,

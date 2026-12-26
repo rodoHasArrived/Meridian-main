@@ -78,6 +78,8 @@ public sealed partial class ExternalGlReviewService(
         var book = await BookAsync(scope, ct).ConfigureAwait(false);
         if (draft.EffectiveFrom == default || draft.EffectiveFrom > draft.EffectiveThrough)
             throw new ArgumentException("Provide a complete effective period for the mapping.");
+        if (draft.RequiredForClose)
+            await ValidateRequiredCoverageAsync(scope, draft.EffectiveFrom, draft.EffectiveThrough, ct).ConfigureAwait(false);
         var chart = Import(scope, draft.ChartRevisionId);
         var connection = await VerifyConnectionAsync(scope, chart, ct).ConfigureAwait(false);
         var rules = NormalizeAccounts(draft.Accounts, chart, book.BaseCurrency);
@@ -135,6 +137,8 @@ public sealed partial class ExternalGlReviewService(
             throw new InvalidOperationException("The selected mapping is no longer a draft.");
         }
         CheckOverlap(policy, prior);
+        if (policy.RequiredForClose)
+            await ValidateRequiredCoverageAsync(scope, policy.EffectiveFrom, policy.EffectiveThrough, ct).ConfigureAwait(false);
         var import = Import(scope, policy.ChartRevisionId);
         var connection = await VerifyConnectionAsync(scope, import, ct).ConfigureAwait(false);
         ValidatePolicy(policy, scope, book, connection, import);
@@ -156,8 +160,19 @@ public sealed partial class ExternalGlReviewService(
             : row.PolicyId == policy.SupersedesId
                 ? row with { Profile = row.Profile with { CertificationState = AccountingCertificationStateDto.Superseded } }
                 : row).ToArray();
+        await using var write = await integration.EnterReviewMutationAsync(scope, policy.EffectiveFrom,
+            policy.EffectiveThrough, false, ct).ConfigureAwait(false);
         await store.RetainAsync(Policies, rows, key, next, Options, ct).ConfigureAwait(false);
         return certified;
+    }
+
+    private async Task ValidateRequiredCoverageAsync(ExternalGlReviewScope scope, DateOnly start, DateOnly end, CancellationToken ct)
+    {
+        if (string.Equals(scope.ProviderId, TrialBalanceFileSchema.ProviderId, StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("A trial balance file alone cannot prove journal completeness for close.");
+        var periods = await PeriodsAsync(scope, ct).ConfigureAwait(false);
+        if (periods.Any(p => p.EndDate >= start && p.StartDate <= end && (p.StartDate < start || p.EndDate > end)))
+            throw new ArgumentException("A required mapping must cover every affected accounting period in full.");
     }
 
     private static bool IsCertified(ExternalGlPolicyDto policy)

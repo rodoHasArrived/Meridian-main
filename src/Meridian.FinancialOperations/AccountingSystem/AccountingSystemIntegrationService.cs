@@ -70,13 +70,16 @@ public sealed partial class AccountingSystemIntegrationService
 
     private readonly IReadOnlyList<IAccountingSystemProvider> _providers;
     private readonly ILedgerJournalStore? _ledgerJournalStore;
+    private readonly Meridian.Reporting.IReportingReleaseConsistencyGate? _releaseGate;
     private readonly IIntercompanyBalanceScheduleSource? _intercompanyBalances;
     public AccountingSystemIntegrationService(
         IEnumerable<IAccountingSystemProvider> providers,
         ILedgerJournalStore? ledgerJournalStore = null,
         IIntercompanyBalanceScheduleSource? intercompanyBalances = null,
-        AccountingSystemIntegrationStateStore? stateStore = null)
+        AccountingSystemIntegrationStateStore? stateStore = null,
+        Meridian.Reporting.IReportingReleaseConsistencyGate? releaseGate = null)
     {
+        _releaseGate = releaseGate;
         _providers = providers?.ToArray() ?? [];
         _ledgerJournalStore = ledgerJournalStore;
         _intercompanyBalances = intercompanyBalances;

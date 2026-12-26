@@ -504,6 +504,8 @@ public static partial class WorkstationServiceCollectionExtensions
         services.TryAddSingleton(sp => new AccountingSystemIntegrationStateStore(
             Path.Combine(ResolveWorkstationDataDirectory(sp), "accounting", "external-gl")));
         services.TryAddSingleton<AccountingSystemIntegrationService>();
+        services.TryAddSingleton<ExternalGlReviewService>();
+        services.AddSingleton<Meridian.Contracts.Workstation.IFinancialCloseContributor>(sp => sp.GetRequiredService<ExternalGlReviewService>());
         if (configuration.IsConfigured("MERIDIAN_LEDGER_CONNECTION_STRING"))
         {
             services.TryAddSingleton<IQuickBooksPostingConnectionResolver>(sp => sp.GetRequiredService<ProviderConnectionLifecycleService>());

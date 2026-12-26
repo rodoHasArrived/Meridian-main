@@ -62,6 +62,7 @@ import { AuditChainIntegrityPanel } from "@/screens/accounting-screen.audit-inte
 import { LedgerAuditCheckPanel } from "@/screens/accounting-screen.ledger-audit-check";
 import { BondCutoverConsolePanel } from "@/screens/accounting-screen.bond-cutover";
 import { ReconciliationReadinessPanel } from "@/screens/accounting-screen.reconciliation-readiness";
+import { ExternalGlReviewPanel } from "@/screens/external-gl-review";
 import { ExternalGlPostingPanel } from "@/screens/accounting-screen.external-gl-posting";
 import { AccountingOnboardingPanel } from "@/screens/accounting-screen.onboarding-panel";
 import { ReconciliationWorkbench, ReconciliationStatementRuns, ThreeWayReconciliationWorkbench } from "./accounting-screen.reconciliation-workbench";
@@ -859,6 +860,8 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null, sec
         </Card>
       ) : null}
 
+      {sectionVisibility.showExternalGl && <ExternalGlReviewPanel providers={accountingSystemProviders} key={JSON.stringify([operatorIdentity, session?.role, session?.environment, search])}
+        initial={Object.fromEntries(new URLSearchParams(search))}/>}
       {sectionVisibility.showExternalGl ? <ExternalGlPostingPanel /> : null}
 
       {sectionVisibility.showExternalGl ? (

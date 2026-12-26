@@ -29,4 +29,5 @@ public sealed record ExternalGlJournalVerificationDto(Guid JournalId, string Ref
     IReadOnlyList<string> ProviderJournalIds, int ExpectedLines, int ObservedLines);
 
 public sealed record ExternalGlVerificationDto(string ImportRevisionId, string Status, string VerifiedBy,
-    DateTimeOffset VerifiedAtUtc, IReadOnlyList<ExternalGlJournalVerificationDto> Journals, bool TrialBalanceReconciled);
+    DateTimeOffset VerifiedAtUtc, IReadOnlyList<ExternalGlJournalVerificationDto> Journals, bool TrialBalanceReconciled,
+    string LedgerRevision, string PolicyId, string? OpeningImportRevisionId);

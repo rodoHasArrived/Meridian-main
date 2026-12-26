@@ -51,7 +51,7 @@ public sealed partial class ExternalGlReviewService
         var selections = request.Periods.Select(selection =>
         {
             var period = RequirePeriod(periods, selection.PeriodId);
-            if (selection.FetchProvider && scope.ProviderId == TrialBalanceFileSchema.ProviderId)
+            if (selection.FetchProvider && string.Equals(scope.ProviderId, TrialBalanceFileSchema.ProviderId, StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException("Select a retained trial balance file instead of requesting a provider read.");
             if (selection.ImportRevisionId is { } importId)
                 RequirePeriodImport(Import(scope, importId), period);
@@ -61,7 +61,9 @@ public sealed partial class ExternalGlReviewService
         }).OrderBy(row => row.PeriodStart).ToArray();
         var now = DateTimeOffset.UtcNow;
         var run = new ExternalGlReviewRunDto(id, scope, requestId, "Pending", actor, now, now, selections);
-        await store.RetainAsync(Runs, rows, id, run, Options, ct).ConfigureAwait(false);
+        await using (await integration.EnterReviewMutationAsync(scope, selections[0].PeriodStart,
+            selections[^1].PeriodEnd, false, ct).ConfigureAwait(false))
+            await store.RetainAsync(Runs, rows, id, run, Options, ct).ConfigureAwait(false);
         return await ProcessAsync(run, actor, ct).ConfigureAwait(false);
     }
 
@@ -94,6 +96,8 @@ public sealed partial class ExternalGlReviewService
                 Status = next.All(p => p.Status == "Completed") ? "Completed"
                     : next.Any(p => p.Status == "Failed") ? "Partial" : "InProgress"
             };
+            await using var write = await integration.EnterReviewMutationAsync(scope, row.PeriodStart,
+                row.PeriodEnd, false, ct).ConfigureAwait(false);
             await store.RetainAsync(Runs, rows, run.RunId, run, Options, ct).ConfigureAwait(false);
         }
 
@@ -211,7 +215,7 @@ public sealed partial class ExternalGlReviewService
         var day = current.Summary.PeriodStart.AddDays(-1);
         var id = row.OpeningImportRevisionId ?? row.Selection.OpeningImportRevisionId ??
             periods.SingleOrDefault(p => p.PeriodEnd == day && p.Status == "Completed")?.ImportRevisionId;
-        if (current.Summary.TrialBalanceBasis is null && scope.ProviderId is not (TrialBalanceFileSchema.ProviderId or "quickbooks") && row.Selection.OpeningImportRevisionId is null)
+        if (current.Summary.TrialBalanceBasis is null && scope.ProviderId.ToLowerInvariant() is not (TrialBalanceFileSchema.ProviderId or "quickbooks") && row.Selection.OpeningImportRevisionId is null)
             return null;
         var retained = id is null
             ? integration.ImportEvidence(scope).FirstOrDefault(r => r.Revision.PeriodEnd == day && r.Revision.ConnectionId == policy.ConnectionId)

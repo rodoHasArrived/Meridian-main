@@ -95,6 +95,8 @@ public sealed partial class ExternalGlReviewService
         if (rows.Values.Any(other => other.ApprovedAtUtc is not null && ScopeKey(other.Scope) == ScopeKey(scope)
             && other.Documents.Any(d => ids.Contains(d.JournalId))))
             throw new InvalidOperationException("A selected journal already belongs to an approved transfer. Verify that transfer before proceeding.");
+        await using var write = await integration.EnterReviewMutationAsync(scope, package.Documents[0].AccountingDate,
+            package.Documents[0].AccountingDate, false, ct).ConfigureAwait(false);
         var review = await CurrentReviewAsync(scope, package.RunId, package.PeriodId, true, ct).ConfigureAwait(false);
         await ValidateTransferAsync(package, review, ct).ConfigureAwait(false);
         var approved = package with { ApprovedBy = actor, ApprovedAtUtc = DateTimeOffset.UtcNow, ApprovalReference = evidence };
@@ -135,6 +137,7 @@ public sealed partial class ExternalGlReviewService
             throw new InvalidOperationException("The selected period needs a current completed review and approved mapping.");
         var import = Import(scope, row.ImportRevisionId);
         ValidatePolicy(policy, scope, book, await VerifyConnectionAsync(scope, import, ct).ConfigureAwait(false), import);
+        VerifyOpening(scope, period, policy, row);
         if (requireLatest && LatestImport(scope, period, policy)?.Revision.RevisionId != row.ImportRevisionId)
             throw new InvalidOperationException("A later provider import exists. Compare the current revision before export.");
         var records = await ReadLedgerAsync(periods, period, row.Comparison.BalanceBasis == "Cumulative", ct).ConfigureAwait(false);

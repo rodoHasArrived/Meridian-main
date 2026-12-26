@@ -140,6 +140,43 @@ public sealed class ExternalGlReviewTransferTests
         f.Restart().VerificationHistory(f.Scope, approved.PackageId).Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task NewLedgerActivity_RequiresNewComparisonButCanVerifyTheOriginalDocuments()
+    {
+        using var f = new ExternalGlReviewFixture();
+        var package = await ApproveAsync(f, await PrepareAsync(f));
+        var period = f.Periods.Single();
+        f.Journals[period.PeriodId].Add(ExternalGlReviewFixture.Entry(period, 4.5m, "Bank", "Capital", 2));
+        f.Provider.Transform = source =>
+        {
+            var original = source.JournalEntries[0] with { Description = package.Documents.Single().Reference };
+            var later = original with
+            {
+                ExternalJournalEntryId = "journal-2",
+                Description = "Independent posting",
+                TotalDebits = 4.5m,
+                TotalCredits = 4.5m,
+                Lines = [original.Lines[0] with { Debit = 4.5m }, original.Lines[1] with { Credit = 4.5m }]
+            };
+            return source with
+            {
+                Summary = source.Summary with { JournalEntryCount = 2 },
+                JournalEntries = [original, later],
+                TrialBalance = [source.TrialBalance[0] with { Debit = 129.84m }, source.TrialBalance[1] with { Credit = 129.84m }]
+            };
+        };
+        await f.Integration.ImportAsync(f.Provider.Request(f.Scope));
+        var revision = f.Integration.ReviewHistory(f.Scope).Revisions.First().RevisionId;
+        var verify = () => f.Review.VerifyAsync(f.Scope, new(package.PackageId, revision), "operator");
+        await verify.Should().ThrowAsync<InvalidOperationException>().WithMessage("*Ledger activity changed*");
+        var run = await f.Review.StartAsync(f.Scope, new("updated", [new(period.PeriodId, revision)]), "operator");
+        run.Periods.Single().Comparison!.IsReconciled.Should().BeTrue();
+        var result = await verify();
+        result.Status.Should().Be("Verified");
+        result.FileHash.Should().Be(package.FileHash);
+        result.Verification!.LedgerRevision.Should().Be(run.Periods.Single().LedgerRevision).And.NotBe(package.LedgerRevision);
+    }
+
     [Theory]
     [InlineData("ledger")]
     [InlineData("source")]

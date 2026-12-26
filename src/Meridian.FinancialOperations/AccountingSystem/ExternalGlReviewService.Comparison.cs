@@ -51,7 +51,7 @@ public sealed partial class ExternalGlReviewService
         AccountingSystemImportDetailDto current, AccountingSystemImportDetailDto? prior, CancellationToken ct)
     {
         var basis = current.Summary.TrialBalanceBasis;
-        var cumulative = basis is not null || scope.ProviderId is TrialBalanceFileSchema.ProviderId or "quickbooks" || prior is not null;
+        var cumulative = basis is not null || scope.ProviderId.ToLowerInvariant() is TrialBalanceFileSchema.ProviderId or "quickbooks" || prior is not null;
         var issues = new HashSet<string>(StringComparer.Ordinal);
         var currency = book.BaseCurrency;
         var chart = current.ChartAccounts.ToDictionary(a => a.ExternalAccountId, StringComparer.Ordinal);
@@ -64,7 +64,7 @@ public sealed partial class ExternalGlReviewService
             issues.Add("OpeningUnavailable");
         if (prior is not null && ChartHash(prior) != policy.ChartHash)
             issues.Add("OpeningChartChanged");
-        if (scope.ProviderId == TrialBalanceFileSchema.ProviderId)
+        if (string.Equals(scope.ProviderId, TrialBalanceFileSchema.ProviderId, StringComparison.OrdinalIgnoreCase))
             issues.Add("JournalPopulationUnavailable");
         if (basis is not null && book.AccountingBasis is not (AccountingBasisKindDto.Primary or AccountingBasisKindDto.Gaap))
             issues.Add("IncompatibleAccountingBasis");
@@ -237,7 +237,7 @@ public sealed partial class ExternalGlReviewService
                 var date = entry.Metadata.EffectiveDate ?? DateOnly.FromDateTime(entry.Timestamp.UtcDateTime);
                 if (record.PeriodId != selected.PeriodId || date < selected.StartDate || date > selected.EndDate
                     || entry.JournalEntryId == Guid.Empty || !entries.Add(entry.JournalEntryId) || entry.Lines.Count < 2
-                    || entry.Lines.Any(line => line.EntryId == Guid.Empty || !lines.Add(line.EntryId)
+                    || entry.Lines.Any(line => line.JournalEntryId != entry.JournalEntryId || line.EntryId == Guid.Empty || !lines.Add(line.EntryId)
                         || line.Debit < 0 || line.Credit < 0 || (line.Debit > 0) == (line.Credit > 0))
                     || entry.Lines.Sum(line => line.Debit) != entry.Lines.Sum(line => line.Credit))
                     throw new InvalidOperationException("The retained ledger contains an out-of-period, duplicate or unbalanced journal.");

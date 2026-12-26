@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using Meridian.Contracts.AccountingSystem;
+using Meridian.Contracts.Integrity;
 using Meridian.Storage.Export;
 
 namespace Meridian.FinancialOperations.AccountingSystem;
@@ -105,26 +106,45 @@ public sealed partial class ExternalGlReviewService
         var package = RequireTransfer(rows, scope, request.PackageId);
         if (package.ApprovedAtUtc is not { } approval || package.SourceRevisionId == request.ImportRevisionId)
             throw new InvalidOperationException("Approve the export and re-import the provider ledger before verification.");
-        var review = await CurrentReviewAsync(scope, package.RunId, package.PeriodId, false, ct).ConfigureAwait(false);
+        await using var write = await integration.EnterReviewMutationAsync(scope, package.Documents[0].AccountingDate,
+            package.Documents[0].AccountingDate, false, ct).ConfigureAwait(false);
+        // A subsequent, unrelated posting must not strand an already-approved transfer.
+        // Require a fresh comparison when the original review is stale, then compare the
+        // actual exported documents with the same local journal IDs on the new population.
+        var currentRun = Read<ExternalGlReviewRunDto>(Runs).Values
+            .Where(r => ScopeKey(r.Scope) == ScopeKey(scope) && r.Periods.Any(p => p.Selection.PeriodId == package.PeriodId
+                && p.Status == "Completed" && p.ImportRevisionId == request.ImportRevisionId))
+            .OrderByDescending(r => r.CreatedAtUtc).ThenBy(r => r.RunId, StringComparer.Ordinal).FirstOrDefault();
+        var review = await CurrentReviewAsync(scope, currentRun?.RunId ?? package.RunId, package.PeriodId,
+            currentRun is not null, ct).ConfigureAwait(false);
         var revision = LatestImport(scope, review.Period, review.Policy);
         var imports = integration.ImportEvidence(scope, package.SourceRevisionId).Single();
+        if (imports.Revision.ConnectionId != review.Policy.ConnectionId || imports.Import is not { } source
+            || package.FileHash != Sha256Digest.Compute(ExportBytes(package, source))
+            || source.Summary.PeriodStart != review.Period.StartDate || source.Summary.PeriodEnd != review.Period.EndDate)
+            throw new InvalidOperationException("Verify the approved file and the original provider company for this period.");
         if (revision?.Import is not { } current || revision.Revision.RevisionId != request.ImportRevisionId
             || revision.Revision.RecordedAtUtc <= approval || revision.Revision.Sequence <= imports.Revision.Sequence)
             throw new InvalidOperationException("Select the latest provider import made after approval for this period and company.");
         ValidatePolicy(review.Policy, scope, review.Book, review.Policy.ConnectionId, current);
-        if (package.Verification?.ImportRevisionId == request.ImportRevisionId)
+        if (package.Verification is { } proof && proof.ImportRevisionId == request.ImportRevisionId
+            && proof.LedgerRevision == review.Row.LedgerRevision && proof.PolicyId == review.Policy.PolicyId
+            && proof.OpeningImportRevisionId == review.Row.OpeningImportRevisionId)
             return package;
 
         var journals = package.Documents.Select(doc => VerifyDocument(doc, package.Currency, current.JournalEntries)).ToArray();
         var prior = review.Row.OpeningImportRevisionId is { } opening ? Import(scope, opening) : null;
         var result = await CompareAsync(scope, review.Book, review.Periods, review.Period,
             review.Policy, current, prior, ct).ConfigureAwait(false);
-        var balanced = result.Comparison.IsReconciled && result.LedgerRevision == package.LedgerRevision
-            && result.Comparison.BalanceBasis == review.Row.Comparison!.BalanceBasis;
+        var local = result.Comparison.LedgerActivity.ToLookup(l => l.JournalId);
+        var balanced = result.Comparison.IsReconciled && result.LedgerRevision == review.Row.LedgerRevision
+            && result.Comparison.BalanceBasis == review.Row.Comparison!.BalanceBasis
+            && package.Documents.All(doc => Digest(local[doc.JournalId].OrderBy(l => l.LineId)) == Digest(doc.Lines));
         var status = balanced && journals.All(j => j.Status == "Verified") ? "Verified" : "ReviewRequired";
         var updated = package with
         {
-            Verification = new(request.ImportRevisionId, status, actor, DateTimeOffset.UtcNow, journals, balanced)
+            Verification = new(request.ImportRevisionId, status, actor, DateTimeOffset.UtcNow, journals, balanced,
+                result.LedgerRevision, review.Policy.PolicyId, review.Row.OpeningImportRevisionId)
         };
         await store.RetainAsync(Exports, rows, updated.PackageId, updated, Options, ct).ConfigureAwait(false);
         return updated;
