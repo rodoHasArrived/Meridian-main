@@ -1,17 +1,16 @@
 using System.Text.Json;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Workstation;
-using Meridian.FinancialOperations.AccountingClassification;
 using Meridian.Ledger;
 using Meridian.FinancialOperations.Reconciliation;
 using Meridian.Reporting;
-using static Meridian.Ui.Shared.Services.StatementAccountingPreviewLine;
+using static Meridian.FinancialOperations.AccountingClassification.StatementAccountingPreviewLine;
 
-namespace Meridian.Ui.Shared.Services;
+namespace Meridian.FinancialOperations.AccountingClassification;
 
-internal sealed partial class StatementAccountingService(
+public sealed partial class StatementAccountingService(
     IClassificationPopulationSource source, IClassificationStore store, ClassificationProjectionService projector,
-    ClassificationDraftGuard guard, AutomatedJournalDraftIntakeService intake, TimeProvider clock,
+    ClassificationDraftGuard guard, IStatementDraftIntake intake, TimeProvider clock,
     IReportingReleaseConsistencyGate? closeGate = null)
 {
     private Task<ClassificationPopulation> LoadAsync(CloseReadinessScopeDto scope, string tenant, string company, CancellationToken ct)
@@ -23,7 +22,7 @@ internal sealed partial class StatementAccountingService(
             : throw new ArgumentException("Select an accounting period.");
     }
 
-    internal async Task<StatementAccountingWorkspace> GetAsync(CloseReadinessScopeDto scope, string tenant,
+    public async Task<StatementAccountingWorkspace> GetAsync(CloseReadinessScopeDto scope, string tenant,
         string company, CancellationToken ct)
     {
         var population = await LoadAsync(scope, tenant, company, ct).ConfigureAwait(false);
@@ -61,7 +60,7 @@ internal sealed partial class StatementAccountingService(
             population.UnenrolledFiles, population.CoverageIssues, history.Rules, rows, audit);
     }
 
-    internal async Task<StatementAccountingSimulation> SimulateAsync(StatementAccountingSimulationRequest request,
+    public async Task<StatementAccountingSimulation> SimulateAsync(StatementAccountingSimulationRequest request,
         string tenant, string company, string actor, CancellationToken ct)
     {
         var population = await LoadAsync(request.Scope, tenant, company, ct).ConfigureAwait(false);
@@ -110,7 +109,7 @@ internal sealed partial class StatementAccountingService(
             population.Book.BaseCurrency, Amount(debits), Amount(credits), promotion, rows);
     }
 
-    internal async Task<StatementAccountingResult> ExecuteAsync(StatementAccountingCommand request,
+    public async Task<StatementAccountingResult> ExecuteAsync(StatementAccountingCommand request,
         string tenant, string company, string actor, CancellationToken ct)
     {
         if (!Guid.TryParse(request.Scope?.PeriodId, out var periodKey) || periodKey == Guid.Empty)

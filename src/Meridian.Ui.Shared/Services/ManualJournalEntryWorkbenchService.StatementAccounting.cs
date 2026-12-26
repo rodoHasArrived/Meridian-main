@@ -1,4 +1,5 @@
 using Meridian.Contracts.Ledger;
+using Meridian.FinancialOperations.AccountingClassification;
 
 namespace Meridian.Ui.Shared.Services;
 

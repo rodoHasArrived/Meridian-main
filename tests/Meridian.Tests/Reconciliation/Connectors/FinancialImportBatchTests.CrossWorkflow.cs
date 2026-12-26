@@ -119,12 +119,12 @@ public sealed partial class FinancialImportBatchTests
                 AccountingConfigurationStatusDto.Active, "v1", DateTimeOffset.UtcNow, [], ClassificationFixture.Chart,
                 [], [], [], [], TenantId: owner.TenantId, CompanyId: owner.CompanyId));
         var drafts = new PostgresManualJournalEntryDraftStore(db.Options);
-        var projector = new ClassificationProjectionService(db.JournalStore, chart, drafts, source);
+        var projector = new ClassificationProjectionService(db.JournalStore, chart, drafts, source, new StatementJournalPreview());
         var guard = new ClassificationDraftGuard(source, projector, TimeProvider.System);
         var workbench = new ManualJournalEntryWorkbenchService(drafts, chart, new InMemoryAccountingActionAuditStore(),
             journalStore: db.JournalStore, classificationGuard: () => guard);
         var service = new StatementAccountingService(source, classificationStore, projector, guard,
-            new(workbench, drafts, chart), TimeProvider.System);
+            new StatementDraftIntake(new(workbench, drafts, chart)), TimeProvider.System);
         var coverage = new ClassificationCloseContributor(source, db.JournalStore, drafts, canonical, batches, true, TimeProvider.System);
         (await Status(coverage)).Should().Be("Blocked");
         var workspace = await service.GetAsync(scope, owner.TenantId, owner.CompanyId, default);

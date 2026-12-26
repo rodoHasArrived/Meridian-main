@@ -1,9 +1,8 @@
 using Meridian.Contracts.Ledger;
-using Meridian.FinancialOperations.AccountingClassification;
 using Meridian.FinancialOperations.Reconciliation;
 using Meridian.Storage.Ledger;
 
-namespace Meridian.Ui.Shared.Services;
+namespace Meridian.FinancialOperations.AccountingClassification;
 
 /// <summary>One disposition per accepted event. A workbench status alone cannot prove a journal posted.</summary>
 internal sealed class ClassificationDisposition(ClassificationPopulation population,

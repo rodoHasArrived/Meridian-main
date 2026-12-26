@@ -55,6 +55,9 @@ public sealed partial class PaperSessionPersistenceService
                     || !string.Equals(retained.FinancialAccountId ?? PaperTradingPortfolio.DefaultAccountId,
                         accountId, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidOperationException("The selected paper session is unavailable for this account.");
+                if ((retained.MatchingModelVersion == PaperMatching.PaperOrderMatchingPolicy.SharedMatchingModelVersion)
+                    != (_matchingModelVersion == PaperMatching.PaperOrderMatchingPolicy.SharedMatchingModelVersion))
+                    throw new InvalidOperationException("Shared liquidity settings changed. Start a new paper session before placing orders.");
                 EnsureDurableEffectCanProceed(retained);
                 if (!retained.NativeOrderReservations.Add(orderId))
                     throw new InvalidOperationException("The paper session already has a working order with this identity.");

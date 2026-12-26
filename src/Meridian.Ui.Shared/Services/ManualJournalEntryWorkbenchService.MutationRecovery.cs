@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Ledger;
+using Meridian.FinancialOperations.AccountingClassification;
 using Meridian.Storage.Ledger;
 using static Meridian.Contracts.Text.TextPrimitives;
 

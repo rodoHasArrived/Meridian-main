@@ -6,6 +6,7 @@ using Meridian.Contracts.Operations;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Workstation;
+using Meridian.FinancialOperations.AccountingClassification;
 using Meridian.FinancialOperations.PrivateCapital;
 using Meridian.FinancialOperations.FundAdministration;
 using Meridian.Ledger;

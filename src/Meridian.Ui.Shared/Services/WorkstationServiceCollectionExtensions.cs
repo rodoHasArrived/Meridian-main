@@ -1,3 +1,4 @@
+using Meridian.FinancialOperations.AccountingClassification;
 using Meridian.FinancialOperations.Consolidation;
 using Meridian.FinancialOperations.Intercompany;
 using Meridian.Storage.Archival;

@@ -176,7 +176,7 @@ Paper mode has one paper book: the DI-resolved `IOrderGateway` is `OmsGovernedEx
 The workstation and library registrations compose the same paper gateway with the available
 Security Master, market feed, cost, and bond analytics services. The read-only view takes its
 capabilities and order validation from that gateway. Native paper matches market, limit,
-stop-market, and stop-limit orders in full. The canonical synthetic configuration accepts
+stop-market, and stop-limit orders in full by default. The canonical synthetic configuration accepts
 immediate market orders with explicit simulated prices.
 
 Paper matching reads the live feed cache as it is by default, however old the last quote or print.
@@ -574,6 +574,47 @@ Open owner decisions are in the blueprint's Open Questions:
 
 ## Important workflows
 
+### Partial fills and shared paper liquidity
+
+Set `PaperTrading:Gateway:ShareDisplayedLiquidity=true` for native paper sessions when
+quote sizes use the same units as orders. Leave `RequireDisplayedMarketSize` off.
+The two modes conflict and the gateway rejects that configuration. Set
+`MaxObservationAgeSeconds` to bound quote age. An unset window still admits old quotes.
+The default matcher and the separate canonical synthetic host retain full fills.
+
+The [shared matcher](PaperTradingGateway.SharedLiquidity.cs) needs a positive, two-sided,
+uncrossed quote. Trades may trigger stops but cannot supply size. Missing quote evidence
+rejects market orders even with scaffold pricing enabled. Other orders wait or cancel
+according to time in force. The model consumes offers for buys and bids for sells across
+all accounts using the same gateway, in admission order among eligible tickets. A new
+submission checks older tickets before taking liquidity. A successful amendment changes
+the total quantity, keeps earlier executions and moves the balance to the back of the queue.
+
+For example, two buys for six and five shares compete for four shares at 101.
+The first buys four and the second waits. A new offer of five at 102 completes the
+first order and fills three shares of the second. Cancelling its remaining two shares
+leaves nine purchased. Replaying either quote supplies no further shares.
+
+- Day and good-till-cancelled orders retain their balances for subsequent evaluations.
+  The gateway does not infer session-end expiry. A triggered stop stays triggered.
+- Fill-or-kill needs the entire requested size. Immediate-or-cancel returns a single
+  cancellation with execution economics if only part trades. Known lot sizes round
+  available quantities down. Rejected proposals consume no liquidity.
+- Gateway reports use cumulative `FilledQuantity`, per-execution `LastFillQuantity`
+  and price, distinct execution IDs and one stable gateway order ID. The OMS books
+  increments. Commission bounds and fixed charges apply once per order.
+- A later quote timestamp refreshes both budgets. At equal timestamps only a higher
+  provider sequence on the same stream, feed and venue can refresh them. Local counters
+  alone cannot establish priority. Identical snapshots share the existing balances.
+- This top-of-book assumption may overstate replenishment. It cannot establish hidden
+  liquidity, venue queue position, auctions or the effect of other traders. Working
+  orders and quote budgets live in memory for the gateway lifetime. Restarting clears
+  them. Native durable sessions refuse new orders across a shared-mode change.
+
+New shared sessions and gateway capabilities identify `paper-match/shared-bbo/1`.
+Run the [synthetic tests](../../tests/Meridian.Execution.Tests/SharedPaperLiquidityTests.cs)
+with `dotnet test tests/Meridian.Execution.Tests --filter FullyQualifiedName~SharedPaperLiquidityTests`.
+
 ### Comparing decisions with executable results
 
 Set `PaperTrading:Gateway:RequireDisplayedMarketSize=true` only when the feed quotes size
@@ -586,7 +627,7 @@ quote. Resting orders, stop triggers and the canonical synthetic host keep their
 behavior. Record the setting with the experiment since existing promotion records do
 not distinguish this guard.
 
-For shared depth, use [ExecutionComparison.Run](PaperMatching/ExecutionComparison.cs)
+For offline shared depth, use [ExecutionComparison.Run](PaperMatching/ExecutionComparison.cs)
 in `Meridian.Execution.PaperMatching` with archived or paper-captured `LOBSnapshot` data.
 It is an offline calculation with no gateway or ledger writes. Replay the same decisions
 and frames for each policy. The caller supplies a decision price known at submission and

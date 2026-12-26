@@ -366,13 +366,13 @@ public sealed class StatementAccountingWorkflowTests
             Configuration = Substitute.For<IAccountingConfigurationService>();
             Configuration.GetWorkspaceAsync("fund", Book.LedgerBookId, Arg.Any<CancellationToken>(), "tenant", "company")
                 .Returns(_ => Task.FromResult(Workspace));
-            Projector = new(Ledger, Configuration, _drafts, this, positions,
+            Projector = new(Ledger, Configuration, _drafts, this, new StatementJournalPreview(positions,
                 securities is null ? null : new CorporateActionDividendEventProducer(securities),
-                DividendSettlementEventProducer.CreateOrNull(_drafts, securities));
+                DividendSettlementEventProducer.CreateOrNull(_drafts, securities)));
             var guard = new ClassificationDraftGuard(this, Projector, TimeProvider.System);
             Workbench = new(_drafts, Configuration, new InMemoryAccountingActionAuditStore(), securities, journalStore: Ledger,
                 classificationGuard: () => guard);
-            Service = new(this, Store, Projector, guard, new(Workbench, _drafts, Configuration), TimeProvider.System);
+            Service = new(this, Store, Projector, guard, new StatementDraftIntake(new(Workbench, _drafts, Configuration)), TimeProvider.System);
             _close = new(this, Ledger, _drafts, null, null, true, TimeProvider.System);
         }
 

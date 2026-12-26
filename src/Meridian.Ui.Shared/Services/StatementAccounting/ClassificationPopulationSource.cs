@@ -12,34 +12,6 @@ using Meridian.Storage.Ledger;
 
 namespace Meridian.Ui.Shared.Services;
 
-internal sealed record ClassificationPopulation(
-    ClassificationHistory History,
-    LedgerBookRecord Book,
-    LedgerAccountingPeriod Period,
-    IReadOnlyList<AcceptedFinancialTransaction> Transactions,
-    int UnenrolledFiles,
-    bool IncludesLegacy,
-    IReadOnlyList<string> CoverageIssues,
-    Guid? OrganizationId = null)
-{
-    internal ClassificationSubject Subject => History.Subject;
-    internal bool Open => Period.Status == "Open";
-
-    internal TransactionClassifier Classifier => new(History, Period.PeriodId, Book.BaseCurrency, Book.AccountingPolicyId);
-
-    internal AcceptedFinancialTransaction Current(string economicId, string revisionId)
-    {
-        var source = Transactions.SingleOrDefault(s => s.EconomicId == economicId && s.RevisionId == revisionId)
-            ?? throw new InvalidOperationException("The selected financial event changed or left this population. Refresh and review it.");
-        return source;
-    }
-}
-
-internal interface IClassificationPopulationSource
-{
-    Task<ClassificationPopulation> LoadAsync(ClassificationSubject subject, Guid periodId, CancellationToken ct);
-}
-
 /// <summary>
 /// Builds a scoped population exclusively from accepted batches and verified, completed statement runs.
 /// Legacy file enrollment is explicit. It stays in force even if every rule is subsequently retired.
