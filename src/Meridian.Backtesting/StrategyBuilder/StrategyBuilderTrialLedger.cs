@@ -62,8 +62,9 @@ public sealed class StrategyBuilderTrialLedger
             Parameters = new SortedDictionary<string, double>(
                 definition.Parameters.ToDictionary(pair => pair.Key, pair => pair.Value), StringComparer.Ordinal)
         };
+        // A benchmark measures the run without changing a fill or trade, so it is the same variant.
         var settings = JsonSerializer.Serialize(
-            request with { Definition = null, IncludeDailySeries = false },
+            request with { Definition = null, IncludeDailySeries = false, BenchmarkSymbol = null },
             StrategyBuilderJsonContext.Default.StrategyBuilderBacktestRequest);
         return Sha256Digest.ComputeUtf8($"{StrategyDefinitionStore.ComputeEconomicFingerprint(ordered)}\n{settings}")[..KeyLength];
     }

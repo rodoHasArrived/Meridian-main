@@ -43,6 +43,7 @@ import {
   normalizeDefinition,
   sameDefinition,
   setDefinitionValue,
+  studyBacktestForm,
   summarizeValidation,
   vocabularyInsertText,
   type BacktestForm,
@@ -491,16 +492,23 @@ export function useStrategyBuilder({ offline = false }: { offline?: boolean } = 
 
   // --- Research studies (state lives in `useStrategyBuilderStudies`) ---
 
-  /** The request the backtest settings describe, or null after marking what is wrong with them. */
+  // Keyed on its text, so an edit to the benchmark alone keeps the same settings for the studies.
+  const studyFormKey = JSON.stringify(studyBacktestForm(backtestForm));
+  const studyForm = useMemo(() => JSON.parse(studyFormKey) as BacktestForm, [studyFormKey]);
+
+  /**
+   * The request the backtest settings describe for a study, or null after marking what is wrong
+   * with them. It names no benchmark: only the single backtest reports one.
+   */
   const checkedBacktestRequest = useCallback((): StrategyBuilderBacktestRequest | null => {
-    const built = buildBacktestRequest(definition, backtestForm);
+    const built = buildBacktestRequest(definition, studyForm);
     if (built.ok === false) {
       setBacktestFormErrors(built.errors);
       return null;
     }
     setBacktestFormErrors({});
     return built.request;
-  }, [backtestForm, definition]);
+  }, [studyForm, definition]);
 
   /** Runs a study as the one request in flight, so it and the other commands wait for each other. */
   const runStudy = useCallback(

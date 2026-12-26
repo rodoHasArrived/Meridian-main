@@ -911,6 +911,8 @@ export interface PromotionEvaluationResult {
   citableEvidenceReferences?: string[] | null;
   /** Reasons the approval cannot go ahead whatever the reviewer enters. */
   approvalBlockers?: Array<{ code: string; message: string }> | null;
+  /** Whether the run reproduces in another engine; evidence only, never a gate. */
+  crossEngineReproduction?: import("./promotion-cross-engine.types").PromotionCrossEngineReproduction | null;
 }
 
 /** `id` changes with the text, so an acknowledgement names what was read. */

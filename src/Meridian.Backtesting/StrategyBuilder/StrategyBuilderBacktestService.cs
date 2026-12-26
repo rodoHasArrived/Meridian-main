@@ -156,6 +156,7 @@ public sealed class StrategyBuilderBacktestService(
             BarSources = request.BarSources,
             ResearchWorkingSetId = string.IsNullOrWhiteSpace(request.WorkingSetId) ? null : request.WorkingSetId.Trim(),
             WarmupFrom = request.WarmupFrom,
+            BenchmarkSymbol = NormalizeBenchmark(request.BenchmarkSymbol),
             DataReceivedThroughUtc = request.DataReceivedThroughUtc
         };
 
@@ -265,7 +266,10 @@ public sealed class StrategyBuilderBacktestService(
             try
             {
                 var baselineStrategy = new ComposedStrategy(request.Definition with { Rules = [] }, referenceData: reference.Data, economicDatasets: economicDatasets);
-                var baseline = await engineFactory(engineRequest).RunAsync(engineRequest, baselineStrategy, progress: null, studyInputs, ct).ConfigureAwait(false);
+                // The baseline answers what the rules added; measuring it against the benchmark too
+                // would read the benchmark's bars a second time for a figure nothing reports.
+                var baselineRequest = engineRequest with { BenchmarkSymbol = null };
+                var baseline = await engineFactory(baselineRequest).RunAsync(baselineRequest, baselineStrategy, progress: null, studyInputs, ct).ConfigureAwait(false);
                 if (!string.IsNullOrWhiteSpace(request.WorkingSetId)
                     && (string.IsNullOrWhiteSpace(result.ResearchWorkingSet?.DatasetIdentity)
                         || result.ResearchWorkingSet.DatasetIdentity != baseline.ResearchWorkingSet?.DatasetIdentity))
@@ -316,7 +320,8 @@ public sealed class StrategyBuilderBacktestService(
             RepeatedSessions = repeated.Length > 0,
             SecurityTermInputs = EvaluatedTerms(reference.Instruments, strategy),
             DataReceivedThroughUtc = result.EngineMetadata?.InputCoverage?.DataReceivedThroughUtc,
-            BiasWarnings = BiasWarnings(result.BiasDisclosure)
+            BiasWarnings = BiasWarnings(result.BiasDisclosure),
+            Benchmark = result.Metrics.BenchmarkRelative
         };
     }
 
@@ -659,6 +664,29 @@ public sealed class StrategyBuilderBacktestService(
         return datasets;
     }
 
+    /// <summary>The benchmark symbol as the engine keys it; null when the request names none.</summary>
+    internal static string? NormalizeBenchmark(string? symbol) =>
+        string.IsNullOrWhiteSpace(symbol) ? null : StrategyBuilderDividendStore.Normalise(symbol);
+
+    /// <summary>Why <paramref name="symbol"/> cannot be a benchmark; null when it can, or names none.</summary>
+    internal static string? BenchmarkError(string? symbol) =>
+        NormalizeBenchmark(symbol) is { } benchmark && !StrategyBuilderDividendStore.IsValidSymbol(benchmark)
+            ? "The benchmark must be a symbol of at most 32 letters, digits, '.' or '-', starting with a letter."
+            : null;
+
+    /// <summary>
+    /// The backtest a study runs in place of <paramref name="request"/>. No study reports a
+    /// benchmark, so a named one is removed and none of the study's runs reads its bars. A malformed
+    /// one is refused first, with the message a single run gives, so every route that takes a
+    /// backtest request checks the field alike. Error is null when the request may run.
+    /// </summary>
+    internal static (StrategyBuilderBacktestRequest? Request, string? Error) ForStudy(StrategyBuilderBacktestRequest? request)
+    {
+        if (request?.BenchmarkSymbol is not { } symbol)
+            return (request, null);
+        return BenchmarkError(symbol) is { } error ? (request, error) : (request with { BenchmarkSymbol = null }, null);
+    }
+
     private static string? RequestError(StrategyBuilderBacktestRequest request)
     {
         if (request.To < request.From)
@@ -681,6 +709,8 @@ public sealed class StrategyBuilderBacktestService(
             return "Unknown corporate action source.";
         if (BarSourceError(request.BarSources) is { } sourceError)
             return sourceError;
+        if (BenchmarkError(request.BenchmarkSymbol) is { } benchmarkError)
+            return benchmarkError;
         if (!string.IsNullOrWhiteSpace(request.RegimeSeries)
             && !request.Definition!.Series.Any(series => string.Equals(series.Name, request.RegimeSeries, StringComparison.OrdinalIgnoreCase)))
         {

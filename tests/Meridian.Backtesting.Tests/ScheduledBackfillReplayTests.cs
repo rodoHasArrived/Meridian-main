@@ -127,6 +127,26 @@ public sealed class ScheduledBackfillReplayTests : IDisposable
     }
 
     [Fact]
+    public async Task Rerun_AtTheRecordedCutoff_MeasuresTheBenchmarkOnTheBarsTheFirstRunRead()
+    {
+        var root = Root("benchmark-cutoff");
+        var benchmark = Bars("QQQ");
+        await WriteScheduledAsync(root, [.. Bars(), .. benchmark]);
+        var first = await RunAsync(root, benchmark: "QQQ");
+        // The benchmark's last ten sessions are downloaded again at half the price.
+        await WriteScheduledAsync(root, benchmark.Skip(Sessions - 10).Select(bar => Restate(bar, HistoricalPriceBasis.Unknown, 0.5m)));
+
+        var rerun = await RunAsync(root, first.DataReceivedThroughUtc, benchmark: "QQQ");
+        var latest = await RunAsync(root, benchmark: "QQQ");
+
+        first.Error.Should().BeNull();
+        first.Benchmark.Should().NotBeNull();
+        first.Benchmark!.BenchmarkTotalReturn.Should().NotBeNull();
+        rerun.Benchmark.Should().BeEquivalentTo(first.Benchmark, "the cutoff applies to the benchmark's bars as it does to the run's");
+        latest.Benchmark!.BenchmarkTotalReturn.Should().NotBe(first.Benchmark.BenchmarkTotalReturn);
+    }
+
+    [Fact]
     public async Task Cutoff_BeforeAnyBarWasReceived_IsRefused()
     {
         var root = Root("too-early");
@@ -368,11 +388,12 @@ public sealed class ScheduledBackfillReplayTests : IDisposable
         [.. Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal)
             .Select(file => $"{file}\n{File.ReadAllText(file)}")];
 
-    private static Task<StrategyBuilderBacktestResponse> RunAsync(string root, DateTimeOffset? receivedThrough = null) =>
+    private static Task<StrategyBuilderBacktestResponse> RunAsync(
+        string root, DateTimeOffset? receivedThrough = null, string? benchmark = null) =>
         new StrategyBuilderBacktestService(
                 _ => new BacktestEngine(NullLogger<BacktestEngine>.Instance, new StorageCatalogService(root, new StorageOptions())), root)
             .RunAsync(new StrategyBuilderBacktestRequest(
                 StrategyDefinitionExamples.MeanReversionDip(), First, First.AddDays(60),
                 CorporateActions: StrategyBuilderCorporateActionSource.CashEventsOnly)
-            { DataReceivedThroughUtc = receivedThrough });
+            { DataReceivedThroughUtc = receivedThrough, BenchmarkSymbol = benchmark });
 }
