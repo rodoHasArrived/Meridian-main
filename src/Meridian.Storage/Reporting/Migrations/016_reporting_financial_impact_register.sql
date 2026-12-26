@@ -33,3 +33,6 @@ $$;
 create trigger trg_reporting_financial_impact_guard
     before update or delete or truncate on __SCHEMA__.reporting_financial_impact_revisions
     for each statement execute function __SCHEMA__.guard_reporting_financial_impact();
+
+comment on table __SCHEMA__.reporting_financial_impact_revisions is
+    'Append-only correction reviews and release decisions linked to governed report runs.';

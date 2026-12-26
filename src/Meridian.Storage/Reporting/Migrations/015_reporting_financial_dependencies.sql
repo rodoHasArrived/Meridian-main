@@ -12,3 +12,6 @@ create table if not exists __SCHEMA__.reporting_financial_dependencies
     link_count integer not null check (link_count >= 0),
     primary key (tenant_id, company_id, membership_key)
 );
+
+comment on table __SCHEMA__.reporting_financial_dependencies is
+    'Rebuildable, scoped membership index for retained financial report dependencies.';
