@@ -88127,6 +88127,110 @@
       "target": "database:reporting.reporting_delivery_jobs"
     },
     {
+      "kind": "normal",
+      "label": "",
+      "source": "database:reporting.reporting_financial_dependencies_link_count_check on reporting.reporting_financial_dependencies",
+      "target": "database:reporting.reporting_financial_dependencies.link_count"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:reporting.reporting_financial_dependencies_membership_hash_check on reporting.reporting_financial_dependencies",
+      "target": "database:reporting.reporting_financial_dependencies.membership_hash"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:reporting.reporting_financial_dependencies_membership_key_check on reporting.reporting_financial_dependencies",
+      "target": "database:reporting.reporting_financial_dependencies.membership_key"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:reporting.reporting_financial_impact_re_tenant_id_impact_id_previous_fkey on reporting.reporting_financial_impact_revisions",
+      "target": "database:reporting.reporting_financial_impact_re_tenant_id_impact_id_revision__key"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:reporting.reporting_financial_impact_re_tenant_id_impact_id_previous_fkey on reporting.reporting_financial_impact_revisions",
+      "target": "database:reporting.reporting_financial_impact_revisions.impact_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:reporting.reporting_financial_impact_re_tenant_id_impact_id_previous_fkey on reporting.reporting_financial_impact_revisions",
+      "target": "database:reporting.reporting_financial_impact_revisions.revision_hash"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:reporting.reporting_financial_impact_re_tenant_id_impact_id_previous_fkey on reporting.reporting_financial_impact_revisions",
+      "target": "database:reporting.reporting_financial_impact_revisions.tenant_id"
+    },
+    {
+      "constraint": "reporting_financial_impact_re_tenant_id_impact_id_previous_fkey",
+      "kind": "foreign-key",
+      "label": "tenant_id, impact_id, previous_hash",
+      "source": "database:reporting.reporting_financial_impact_revisions",
+      "target": "database:reporting.reporting_financial_impact_revisions"
+    },
+    {
+      "constraint": "reporting_financial_impact_revisions_tenant_id_run_id_fkey",
+      "kind": "foreign-key",
+      "label": "tenant_id, run_id",
+      "source": "database:reporting.reporting_financial_impact_revisions",
+      "target": "database:reporting.reporting_governed_runs"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:reporting.reporting_financial_impact_revisions_check on reporting.reporting_financial_impact_revisions",
+      "target": "database:reporting.reporting_financial_impact_revisions.previous_hash"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:reporting.reporting_financial_impact_revisions_check on reporting.reporting_financial_impact_revisions",
+      "target": "database:reporting.reporting_financial_impact_revisions.version"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:reporting.reporting_financial_impact_revisions_impact_id_check on reporting.reporting_financial_impact_revisions",
+      "target": "database:reporting.reporting_financial_impact_revisions.impact_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:reporting.reporting_financial_impact_revisions_revision_hash_check on reporting.reporting_financial_impact_revisions",
+      "target": "database:reporting.reporting_financial_impact_revisions.revision_hash"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:reporting.reporting_financial_impact_revisions_tenant_id_run_id_fkey on reporting.reporting_financial_impact_revisions",
+      "target": "database:reporting.reporting_governed_runs.run_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:reporting.reporting_financial_impact_revisions_tenant_id_run_id_fkey on reporting.reporting_financial_impact_revisions",
+      "target": "database:reporting.reporting_governed_runs.tenant_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:reporting.reporting_financial_impact_revisions_tenant_id_run_id_fkey on reporting.reporting_financial_impact_revisions",
+      "target": "database:reporting.reporting_governed_runs_pkey"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:reporting.reporting_financial_impact_revisions_version_check on reporting.reporting_financial_impact_revisions",
+      "target": "database:reporting.reporting_financial_impact_revisions.version"
+    },
+    {
       "constraint": "fk_reporting_restatement_predecessor",
       "kind": "foreign-key",
       "label": "tenant_id, predecessor_run_id",
@@ -92836,6 +92940,18 @@
       "label": "",
       "source": "schema:reporting",
       "target": "database:reporting.reporting_delivery_receipts_receipt_sequence_seq"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:reporting",
+      "target": "database:reporting.reporting_financial_dependencies"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:reporting",
+      "target": "database:reporting.reporting_financial_impact_revisions"
     },
     {
       "kind": "contains",
@@ -133952,6 +134068,108 @@
       "kind": "database-sequence",
       "label": "reporting.reporting_delivery_receipts_receipt_sequence_seq",
       "schema": "reporting"
+    },
+    {
+      "id": "database:reporting.reporting_financial_dependencies",
+      "kind": "database-table",
+      "label": "reporting.reporting_financial_dependencies",
+      "schema": "reporting"
+    },
+    {
+      "id": "database:reporting.reporting_financial_dependencies.link_count",
+      "kind": "database-object",
+      "label": "reporting.reporting_financial_dependencies.link_count"
+    },
+    {
+      "id": "database:reporting.reporting_financial_dependencies.membership_hash",
+      "kind": "database-object",
+      "label": "reporting.reporting_financial_dependencies.membership_hash"
+    },
+    {
+      "id": "database:reporting.reporting_financial_dependencies.membership_key",
+      "kind": "database-object",
+      "label": "reporting.reporting_financial_dependencies.membership_key"
+    },
+    {
+      "id": "database:reporting.reporting_financial_dependencies_link_count_check on reporting.reporting_financial_dependencies",
+      "kind": "database-object",
+      "label": "reporting.reporting_financial_dependencies_link_count_check on reporting.reporting_financial_dependencies"
+    },
+    {
+      "id": "database:reporting.reporting_financial_dependencies_membership_hash_check on reporting.reporting_financial_dependencies",
+      "kind": "database-object",
+      "label": "reporting.reporting_financial_dependencies_membership_hash_check on reporting.reporting_financial_dependencies"
+    },
+    {
+      "id": "database:reporting.reporting_financial_dependencies_membership_key_check on reporting.reporting_financial_dependencies",
+      "kind": "database-object",
+      "label": "reporting.reporting_financial_dependencies_membership_key_check on reporting.reporting_financial_dependencies"
+    },
+    {
+      "id": "database:reporting.reporting_financial_impact_re_tenant_id_impact_id_previous_fkey on reporting.reporting_financial_impact_revisions",
+      "kind": "database-object",
+      "label": "reporting.reporting_financial_impact_re_tenant_id_impact_id_previous_fkey on reporting.reporting_financial_impact_revisions"
+    },
+    {
+      "id": "database:reporting.reporting_financial_impact_re_tenant_id_impact_id_revision__key",
+      "kind": "database-object",
+      "label": "reporting.reporting_financial_impact_re_tenant_id_impact_id_revision__key"
+    },
+    {
+      "id": "database:reporting.reporting_financial_impact_revisions",
+      "kind": "database-table",
+      "label": "reporting.reporting_financial_impact_revisions",
+      "schema": "reporting"
+    },
+    {
+      "id": "database:reporting.reporting_financial_impact_revisions.impact_id",
+      "kind": "database-object",
+      "label": "reporting.reporting_financial_impact_revisions.impact_id"
+    },
+    {
+      "id": "database:reporting.reporting_financial_impact_revisions.previous_hash",
+      "kind": "database-object",
+      "label": "reporting.reporting_financial_impact_revisions.previous_hash"
+    },
+    {
+      "id": "database:reporting.reporting_financial_impact_revisions.revision_hash",
+      "kind": "database-object",
+      "label": "reporting.reporting_financial_impact_revisions.revision_hash"
+    },
+    {
+      "id": "database:reporting.reporting_financial_impact_revisions.tenant_id",
+      "kind": "database-object",
+      "label": "reporting.reporting_financial_impact_revisions.tenant_id"
+    },
+    {
+      "id": "database:reporting.reporting_financial_impact_revisions.version",
+      "kind": "database-object",
+      "label": "reporting.reporting_financial_impact_revisions.version"
+    },
+    {
+      "id": "database:reporting.reporting_financial_impact_revisions_check on reporting.reporting_financial_impact_revisions",
+      "kind": "database-object",
+      "label": "reporting.reporting_financial_impact_revisions_check on reporting.reporting_financial_impact_revisions"
+    },
+    {
+      "id": "database:reporting.reporting_financial_impact_revisions_impact_id_check on reporting.reporting_financial_impact_revisions",
+      "kind": "database-object",
+      "label": "reporting.reporting_financial_impact_revisions_impact_id_check on reporting.reporting_financial_impact_revisions"
+    },
+    {
+      "id": "database:reporting.reporting_financial_impact_revisions_revision_hash_check on reporting.reporting_financial_impact_revisions",
+      "kind": "database-object",
+      "label": "reporting.reporting_financial_impact_revisions_revision_hash_check on reporting.reporting_financial_impact_revisions"
+    },
+    {
+      "id": "database:reporting.reporting_financial_impact_revisions_tenant_id_run_id_fkey on reporting.reporting_financial_impact_revisions",
+      "kind": "database-object",
+      "label": "reporting.reporting_financial_impact_revisions_tenant_id_run_id_fkey on reporting.reporting_financial_impact_revisions"
+    },
+    {
+      "id": "database:reporting.reporting_financial_impact_revisions_version_check on reporting.reporting_financial_impact_revisions",
+      "kind": "database-object",
+      "label": "reporting.reporting_financial_impact_revisions_version_check on reporting.reporting_financial_impact_revisions"
     },
     {
       "id": "database:reporting.reporting_governance_audit",

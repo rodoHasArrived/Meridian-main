@@ -2251,6 +2251,24 @@
       "sha256": "55cbf37bf3dd7c27a2b3b194210e31a2a51c824685bb90bb404f853779c5c051"
     },
     {
+      "filename": "015_reporting_financial_dependencies.sql",
+      "immutable": true,
+      "migration_set_id": "reporting",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Reporting/Migrations/015_reporting_financial_dependencies.sql",
+      "schema": "reporting",
+      "sha256": "bd5cd450a2ed1937aa4abec517343a4326770cf789c9608889b288e26df8af4a"
+    },
+    {
+      "filename": "016_reporting_financial_impact_register.sql",
+      "immutable": true,
+      "migration_set_id": "reporting",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Reporting/Migrations/016_reporting_financial_impact_register.sql",
+      "schema": "reporting",
+      "sha256": "debad08ccd3f4a5f3b7ad2bad7f61c3d12873ffd82176cf873ac07158cb52dd0"
+    },
+    {
       "filename": "001_user_access_assignment.sql",
       "immutable": true,
       "migration_set_id": "identity-access",
@@ -3001,6 +3019,13 @@
       "reason": "Requires human schema/storage review. Drops ix_reporting_artifact_catalog_package and ix_reporting_governed_runs_series. Each has the same columns, order and filter as an index that stays and that also enforces uniqueness, so no rule or read path is lost. No table, column, row or constraint is removed. PostgreSQL regression coverage: DuplicateIndexMigrationTests. This exact path/rule exception is technical review, not a claim of independent human approval.",
       "review_after": "2027-06-25",
       "rule_id": "migration-drop-object"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Reporting/Migrations/016_reporting_financial_impact_register.sql",
+      "reason": "The sole TRUNCATE keyword declares a BEFORE trigger that rejects attempts to clear the new reporting_financial_impact_revisions table. The function always raises an exception. It prevents loss of pending reviews and release history, and never removes rows. The PostgreSQL impact register tests exercise mutation refusal and reloading the retained review.",
+      "review_after": "2027-06-26",
+      "rule_id": "migration-truncate"
     },
     {
       "category": "destructive_changes",
