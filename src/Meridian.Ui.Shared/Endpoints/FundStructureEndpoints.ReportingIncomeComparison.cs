@@ -14,6 +14,7 @@ public static partial class FundStructureEndpoints
     public static void MapReportingIncomeComparisonEndpoints(this WebApplication app, JsonSerializerOptions jsonOptions)
     {
         MapFinancialMovementEndpoints(app);
+        MapFinancialImpactEndpoints(app);
         var group = app.MapGroup("/api/fund-structure/reporting/comparisons")
             .WithTags("Reporting Comparisons").RequireWorkstationTenantScope();
         group.MapGet("/candidates", (Func<HttpContext, Task<IResult>>)(context => IncomeComparisonResult(context, ReportingIncomeComparisonJsonContext.Default.IncomeComparisonRuns,

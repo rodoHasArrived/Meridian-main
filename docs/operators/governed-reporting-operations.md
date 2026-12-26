@@ -281,6 +281,27 @@ An incompatible pair has no monetary movement. Preserve the returned comparison 
 to verify exact lines, including prior-period postings, original currency detail and evidence IDs.
 Both saved access policies apply on every read. Support comes from the frozen journals.
 
+## Trace correction dependencies
+
+Send a retained `runId` and a `source` with `kind` and `id` to
+`POST /api/fund-structure/reporting/impact/dependencies`. Use `Journal` or `Line` with a canonical
+GUID, `FinancialTransaction` with the stable economic ID, `ClassificationRule` with a versioned ID,
+or `Security`, `Lot`, `Evidence` or `ReconciliationCase` with the recorded identity. The selected
+run fixes fund, book, tenant and company. Every other retained run must pass its own access policy.
+
+**Exact** means the source was in the retained population. **Potential** means a related lot or case
+needs investigation. **Unverified** means the available evidence cannot safely exclude that run.
+An empty result never establishes that no exposure exists. Follow versioned journal and amount
+references into reconciliation, disposal schedules, book net assets, investor allocations and
+released artifact hashes. Legacy security matches are listed separately for book verification.
+
+Reporting migration 015 creates the derived `reporting_financial_dependencies` table. Discovery
+verifies snapshot identity, checksums and membership counts. A damaged or unavailable index
+falls back to replay of visible retained reports. An operator with reporting management authority
+can issue the same request to `POST /api/fund-structure/reporting/impact/dependencies/rebuild`
+to repopulate every visible snapshot in that book. Rerunning is safe. Preserve all original
+snapshots and evidence during recovery. The cache can be regenerated from those sources.
+
 ## Canonical statement-to-delivery handoff
 
 The [Statement Reconciliation Report](./statement-reconciliation-report-operations.md) is the
