@@ -2,10 +2,10 @@
 
 # `reporting` schema
 
-- Relations: 20
-- Functions/procedures: 18
-- Triggers: 21
-- Row-level security policies: 0
+- Relations: 22
+- Functions/procedures: 19
+- Triggers: 22
+- Row-level security policies: 2
 
 The SQL migrations and the PostgreSQL catalog are authoritative. Object identifiers and hashes are normalized for review.
 
@@ -113,6 +113,24 @@ erDiagram
     }
     reporting_reporting_delivery_receipts_receipt_sequence_seq {
         text catalogued_object
+    }
+    reporting_reporting_financial_dependencies {
+        text tenant_id PK
+        text company_id PK
+        text membership_key PK
+        bytea membership_payload
+        text membership_hash
+        integer link_count
+    }
+    reporting_reporting_financial_impact_revisions {
+        text tenant_id PK,FK
+        text series_id
+        text run_id FK
+        text impact_id PK,FK
+        bigint version PK
+        text previous_hash FK
+        text revision_hash
+        bytea payload
     }
     reporting_reporting_governance_audit {
         text tenant_id PK
@@ -266,6 +284,8 @@ erDiagram
     reporting_reporting_artifact_blobs ||--o{ reporting_reporting_statement_reconciliation_documents : "fk_reporting_statement_document_blob"
     reporting_reporting_artifact_packages ||--o{ reporting_reporting_artifact_catalog : "fk_reporting_artifact_catalog_package"
     reporting_reporting_delivery_jobs ||--o{ reporting_reporting_delivery_receipts : "fk_reporting_delivery_receipt_job"
+    reporting_reporting_financial_impact_revisions ||--o{ reporting_reporting_financial_impact_revisions : "reporting_financial_impact_re_tenant_id_impact_id_previous_fkey"
+    reporting_reporting_governed_runs ||--o{ reporting_reporting_financial_impact_revisions : "reporting_financial_impact_revisions_tenant_id_run_id_fkey"
     reporting_reporting_governed_runs ||--o{ reporting_reporting_restatement_requests : "fk_reporting_restatement_predecessor"
 ```
 
@@ -280,6 +300,8 @@ erDiagram
 | `reporting_delivery_jobs` | table | 22 | `job_id` | 0 | 7 | - |
 | `reporting_delivery_receipts` | table | 11 | `job_id`, `receipt_id` | 1 | 2 | - |
 | `reporting_delivery_receipts_receipt_sequence_seq` | sequence | 0 | - | 0 | 0 | - |
+| `reporting_financial_dependencies` | table | 6 | `tenant_id`, `company_id`, `membership_key` | 0 | 1 | Rebuildable, scoped membership index for retained financial report dependencies. |
+| `reporting_financial_impact_revisions` | table | 8 | `tenant_id`, `impact_id`, `version` | 2 | 5 | Append-only correction reviews and release decisions linked to governed report runs. |
 | `reporting_governance_audit` | table | 11 | `tenant_id`, `aggregate_kind`, `aggregate_id`, `aggregate_version` | 0 | 3 | - |
 | `reporting_governed_runs` | table | 14 | `tenant_id`, `run_id` | 0 | 3 | - |
 | `reporting_reconciliation_evidence` | table | 16 | `tenant_id`, `receipt_key_sha256` | 0 | 3 | - |

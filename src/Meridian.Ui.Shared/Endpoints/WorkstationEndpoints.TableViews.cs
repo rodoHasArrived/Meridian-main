@@ -267,6 +267,12 @@ public static partial class WorkstationEndpoints
         Add([UserPermission.ViewReporting, UserPermission.ManageReporting],
             "reporting-export-profiles", "reporting-private-capital-events", "reporting-capital-subledgers",
             "reporting-released-artifacts", "reporting-run-audit", "reporting-series-revisions", "reporting-access-grants", "reporting-delivery-history");
+        // Mirrors the scoped reporting read endpoints for retained movements, traces, previews and reviews.
+        Add([UserPermission.ViewReporting, UserPermission.ManageReporting, UserPermission.ApproveReporting,
+                UserPermission.DeliverReporting, UserPermission.AdminMaintenance],
+            "financial-movement-journals", "financial-movement-inputs", "financial-dependency-links",
+            "financial-related-lines", "financial-correction-effects", "financial-correction-postings",
+            "financial-impact-history");
         Add([UserPermission.ViewHistoricalData, UserPermission.ViewDiagnostics, UserPermission.ManageStorage],
             "data-provider-health", "provider-evidence-age-data", "data-backfill-queue", "data-remediation-queue", "data-export-packages");
         Add([UserPermission.ViewCorporateActions],

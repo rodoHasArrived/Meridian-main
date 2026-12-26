@@ -7,19 +7,6 @@ using Meridian.Reporting;
 namespace Meridian.Ui.Shared.Services;
 
 /// <summary>
-/// Checkpoint-bound input for a canonical ledger presentation. The source implementation must
-/// resolve an already-built <see cref="LedgerFinancialReportPack"/> from the exact authoritative
-/// checkpoint represented by the reporting manifest. It must not rebuild the report pack from the
-/// manifest's display rows because those rows do not prove opening balances or period
-/// classifications.
-/// </summary>
-public sealed record ReportingCertifiedLedgerPresentationInput(
-    string SourceCheckpointId,
-    string SourceCheckpointHash,
-    string CertifiedDatasetHashSha256,
-    LedgerFinancialReportPack ReportPack);
-
-/// <summary>
 /// Shared binding rules for the one governed report family that requires the complete-history
 /// ledger presentation. The authoritative checkpoint remains template-neutral; this separate
 /// evidence receipt binds the signed report pack to the certified manifest without making every

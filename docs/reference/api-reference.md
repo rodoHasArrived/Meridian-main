@@ -1833,6 +1833,40 @@ Source: [src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.cs](../../src/M
 | `/api/fund-structure/report-packs/{reportId}/ledger-provenance` | GET | `async (Guid reportId, string scopeKey, HttpContext context) => …` | `Produces<LedgerAmountProvenanceDetailDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status403Forbidden)`; `Produces(StatusCodes.Status404NotFound)`; `ProducesProblem(StatusCodes.Status410Gone)`; `Results.NotFound`; `Results.Json` | `WithName("GetFundReportPackLedgerProvenance")` |
 | `/api/fund-structure/accounting/transaction-lab/preview` | POST | `(InvestmentAccountingTransactionLabRequestDto request, HttpContext context) => …` | `Produces<InvestmentAccountingTransactionLabPreviewDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status400BadRequest)`; `Produces(StatusCodes.Status403Forbidden)`; `Results.Problem`; `Results.Json` | `WithName("PreviewInvestmentAccountingTransactionLab")` |
 
+### FundStructureEndpoints.FinancialImpact
+
+Source: [src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.FinancialImpact.cs](../../src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.FinancialImpact.cs)
+
+| Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata |
+| --- | --- | --- | --- | --- |
+| `/api/fund-structure/reporting/impact/simulations` | POST | `(FinancialCorrectionRequestDto request, HttpContext context) => …` | — | `WithName("SimulateFinancialCorrection")` |
+| `/api/fund-structure/reporting/impact/simulations/{simulationId}` | GET | `(string simulationId, HttpContext context) => …` | — | `WithName("GetFinancialCorrectionSimulation")` |
+| `/api/fund-structure/reporting/impact/dependencies` | POST | `(FinancialDependencyRequestDto request, HttpContext context) => …` | — | `WithName("FindFinancialDependencies")` |
+| `/api/fund-structure/reporting/impact/dependencies/rebuild` | POST | `(FinancialDependencyRequestDto request, HttpContext context) => …` | — | `WithName("RebuildFinancialDependencies")` |
+
+### FundStructureEndpoints.FinancialImpactRegister
+
+Source: [src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.FinancialImpactRegister.cs](../../src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.FinancialImpactRegister.cs)
+
+| Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata |
+| --- | --- | --- | --- | --- |
+| `/register/{runId}` (relative declaration on `group`)<br>Caller-derived mounts: `/api/fund-structure/reporting/impact/register/{runId}` | GET | `(string runId, HttpContext context) => …` | — | `WithName("GetFinancialImpactRegister")` |
+| `/register` (relative declaration on `group`)<br>Caller-derived mounts: `/api/fund-structure/reporting/impact/register` | POST | `(FinancialImpactOpenDto request, HttpContext context) => …` | — | `WithName("OpenFinancialImpactReviews")` |
+| `/register/decisions` (relative declaration on `group`)<br>Caller-derived mounts: `/api/fund-structure/reporting/impact/register/decisions` | POST | `(FinancialImpactDecisionDto request, HttpContext context) => …` | — | `WithName("DecideFinancialImpactReview")` |
+
+### FundStructureEndpoints.FinancialMovements
+
+Source: [src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.FinancialMovements.cs](../../src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.FinancialMovements.cs)
+
+| Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata |
+| --- | --- | --- | --- | --- |
+| `/api/fund-structure/reporting/movements/candidates` | GET | `(Func<HttpContext, Task<IResult>>) (context => …` | — | `WithName("ListFinancialMovementCandidates")` |
+| `/api/fund-structure/reporting/movements/journal-candidates` | GET | `(Guid ledgerBookId, Guid periodId, Guid journalEntryId, HttpContext context) => …` | — | `WithName("ListFinancialJournalCandidates")` |
+| `/api/fund-structure/reporting/movements/measures` | GET | `(string baselineRunId, string currentRunId, HttpContext context) => …` | — | `WithName("ListFinancialMovementMeasures")` |
+| `/api/fund-structure/reporting/movements` | POST | `(FinancialMovementRequestDto request, HttpContext context) => …` | — | `WithName("CreateFinancialMovementComparison")` |
+| `/api/fund-structure/reporting/movements/{comparisonId}` | GET | `(string comparisonId, HttpContext context) => …` | — | `WithName("GetFinancialMovementComparison")` |
+| `/api/fund-structure/reporting/movements/{comparisonId}/contributions/{contributionId}` | GET | `(string comparisonId, string contributionId, HttpContext context) => …` | — | `WithName("GetFinancialMovementContributionSupport")` |
+
 ### FundStructureEndpoints.ReportingCompatibility
 
 Source: [src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingCompatibility.cs](../../src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingCompatibility.cs)

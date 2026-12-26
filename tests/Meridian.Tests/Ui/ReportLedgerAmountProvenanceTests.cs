@@ -721,7 +721,7 @@ public sealed partial class ReportLedgerAmountProvenanceTests
     private sealed class Fixture : IDisposable
     {
         public const string RunId = "retained-trial-balance";
-        private const string OrganizationId = "organization-alpha";
+        public string OrganizationId { get; init; } = "organization-alpha";
         private const string TemplateId = "trial-balance";
         private readonly string _root = Path.Combine(Path.GetTempPath(), "report-amount-proof-" + Guid.NewGuid().ToString("N"));
         private readonly Guid _aggregateId = Guid.NewGuid();
@@ -734,7 +734,8 @@ public sealed partial class ReportLedgerAmountProvenanceTests
         private readonly FileEvidenceArtifactStore _artifacts;
         public ILedgerJournalStore LiveJournals { get; } = Substitute.For<ILedgerJournalStore>();
         public List<LedgerJournalEntryRecord> LiveRecords { get; } = [];
-        public LedgerAmountScopeDto Scope { get; } = new("tenant-alpha", "company-alpha", "fund-alpha", Guid.NewGuid(), Guid.NewGuid());
+        public AccountingBasisKindDto Basis { get; init; } = AccountingBasisKindDto.Gaap;
+        public LedgerAmountScopeDto Scope { get; init; } = new("tenant-alpha", "company-alpha", "fund-alpha", Guid.NewGuid(), Guid.NewGuid());
         public ReportAccessQueryContext Access => new("controller", CompanyId: Scope.CompanyId,
             TenantId: Scope.TenantId, RequireBoundScope: true);
         public ReportLedgerAmountProvenanceService Service { get; }
@@ -830,7 +831,7 @@ public sealed partial class ReportLedgerAmountProvenanceTests
                 new LedgerAccount("Capital", LedgerAccountType.Equity), cash.Credit, cash.Debit, description, Dimensions);
             return new LedgerJournalEntryRecord(new JournalEntry(id, timestamp, description, [cash, equity],
                 new JournalEntryMetadata(EvidenceReferences: evidence)), _aggregateId, periodId, null, null,
-                sequence, DateTimeOffset.UtcNow, AccountingBasisKindDto.Gaap);
+                sequence, DateTimeOffset.UtcNow, Basis);
         }
 
         private async Task<JournalEvidenceReference> RetainAsync(string subjectId, string evidenceId, LedgerAmountScopeDto scope)
@@ -872,7 +873,7 @@ public sealed partial class ReportLedgerAmountProvenanceTests
             var retained = snapshot.Retain();
             var source = new ReportingAuthoritativeSourceCheckpoint("durable-ledger-journal", "source-alpha",
                 Scope.TenantId, OrganizationId, Scope.CompanyId, Scope.FundProfileId,
-                Scope.LedgerBookId.ToString("D"), Scope.PeriodId.ToString("D"), "Gaap", asOfDate,
+                Scope.LedgerBookId.ToString("D"), Scope.PeriodId.ToString("D"), Basis.ToString(), asOfDate,
                 snapshot.Request.AsOf, retained.HighestGlobalSequence, 1, snapshot.DatasetRows.Length,
                 "pending", new string('0', 64), now, [])
             { LedgerPopulation = retained };
@@ -887,7 +888,12 @@ public sealed partial class ReportLedgerAmountProvenanceTests
             };
             var parameters = new ReportingRunParametersDto(new ReportingRunScopeDto(Scope.FundProfileId),
                 Scope.PeriodId.ToString("D"), asOfDate, new ReportingLedgerBookSelectionDto(LedgerBookId: Scope.LedgerBookId),
-                ReportingAccountingBasisDto.Gaap, "USD", ReportingConsolidationLevelDto.Fund,
+                Basis switch
+                {
+                    AccountingBasisKindDto.Gaap => ReportingAccountingBasisDto.Gaap,
+                    AccountingBasisKindDto.Primary => ReportingAccountingBasisDto.Management,
+                    _ => throw new InvalidOperationException("Unsupported test accounting basis.")
+                }, "USD", ReportingConsolidationLevelDto.Fund,
                 outputFormat, ReportingFinalityDto.Draft, true, false);
             var certified = new ReportingCertifiedSnapshotScope(Scope.TenantId, OrganizationId, Scope.CompanyId,
                 Scope.FundProfileId, Scope.LedgerBookId.ToString("D"), Scope.PeriodId.ToString("D"),

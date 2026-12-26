@@ -1060,6 +1060,10 @@ public static partial class WorkstationServiceCollectionExtensions
             // Retained comparisons require both the durable artifact store and governance graph.
             // Local hosts still start without Reporting authority; readiness-gated routes stay unavailable.
             services.TryAddSingleton<ReportingIncomeComparisonService>();
+            services.TryAddSingleton<IFinancialDependencyIndex, PostgresFinancialDependencyIndex>();
+            services.TryAddSingleton<IFinancialSecurityReportLookup, FinancialSecurityReportLookup>();
+            services.TryAddSingleton<IFinancialCorrectionAuthority, ReportingFinancialCorrectionAuthority>();
+            services.TryAddSingleton<ReportingFinancialImpactService>();
             services.TryAddSingleton<IReportingReviewMaterialityPolicyProvider, ConfiguredReportingReviewMaterialityPolicyProvider>();
             services.TryAddSingleton<ReportingRunReviewService>();
             services.TryAddSingleton<PostgresReportingReleaseConsistencyGate>(sp =>

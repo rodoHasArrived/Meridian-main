@@ -11,3 +11,8 @@ using Meridian.Ui.Shared.Services;
 [assembly: TypeForwardedTo(typeof(ReportingLedgerPopulationSnapshot))]
 [assembly: TypeForwardedTo(typeof(ReportAmountBindingBuilder))]
 [assembly: TypeForwardedTo(typeof(ReportPeriodRange))]
+[assembly: TypeForwardedTo(typeof(ReportingCertifiedLedgerPresentationInput))]
+[assembly: TypeForwardedTo(typeof(ReportingAuthoritativeSourceCapture))]
+[assembly: TypeForwardedTo(typeof(ReportingAuthoritativeSourceCaptureIntent))]
+[assembly: TypeForwardedTo(typeof(IReportingAuthoritativeSource))]
+[assembly: TypeForwardedTo(typeof(ReportingAuthoritativeSourceUnavailableException))]

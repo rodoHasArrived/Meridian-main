@@ -1817,7 +1817,7 @@ public sealed partial class ReportingGovernanceCoordinatorService : IReportingGo
         };
     }
 
-    private static ReportingAuthorityScope ResolveAuthority(
+    internal static ReportingAuthorityScope ResolveAuthority(
         ReportingGovernanceCallerContext caller,
         ReportingOperationalScope scope)
     {
