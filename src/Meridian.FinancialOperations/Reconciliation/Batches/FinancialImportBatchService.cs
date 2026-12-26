@@ -15,6 +15,8 @@ public sealed partial class FinancialImportBatchService(
     ICloseReadinessSubjectSource subjects,
     StatementImportService imports)
 {
+    public const string ConnectorId = "financial-batch-v1";
+
     public async Task<FinancialImportBatch> CreateAsync(FinancialImportSubject subject, Guid batchId,
         Guid? supersedes, string actor, CancellationToken ct = default)
     {
