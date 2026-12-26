@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { apiGetJson, apiPostJson } from "@/lib/api";
+import { formatMoney } from "@/lib/format";
 import { STRATEGY_DESIGNER_API_ENDPOINTS as endpoints } from "@/lib/workstation-endpoints";
 
 interface Cell {
@@ -50,7 +51,9 @@ function observations(text: string, symbols: string[]) {
   });
 }
 
-const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+function usd(value: number) {
+  return formatMoney(value, { currency: "USD", decimals: 2 });
+}
 
 export function DesignerReplayPanel() {
   const [design, setDesign] = useState<Design>();
@@ -130,7 +133,7 @@ export function DesignerReplayPanel() {
       {error && <p role="alert" className="mt-2 break-words text-sm text-destructive">{error}</p>}
       {result && (
         <div className="mt-3 space-y-2 text-sm">
-          <p role="status">{result.rows.length} sessions · Final equity {money.format(result.rows[result.rows.length - 1]!.equity)}</p>
+          <p role="status">{result.rows.length} sessions · Final equity {usd(result.rows[result.rows.length - 1]!.equity)}</p>
           <div className="flex flex-wrap items-center gap-3">
             <Button type="button" variant="secondary" onClick={() => setBaseline(result)}>Pin as baseline</Button>
             <a className="text-primary underline" download="designer-replay.json"
@@ -138,7 +141,7 @@ export function DesignerReplayPanel() {
           </div>
           {baseline && (
             <p className="break-all text-xs">
-              Baseline equity {money.format(baseline.rows[baseline.rows.length - 1]!.equity)} ·
+              Baseline equity {usd(baseline.rows[baseline.rows.length - 1]!.equity)} ·
               {baseline.revision === result.revision ? " Same strategy revision" : " Different strategy revision"} ·
               {baseline.inputHash === result.inputHash ? " Identical inputs" : " Inputs changed"} · Baseline hash {baseline.inputHash}
             </p>
@@ -151,8 +154,8 @@ export function DesignerReplayPanel() {
               <tbody>{result.rows.map(row => (
                 <tr key={row.date} className="border-t border-border align-top">
                   <td className="whitespace-nowrap p-2">{row.date}</td>
-                  <td className="p-2">{money.format(row.cash)}</td>
-                  <td className="p-2">{money.format(row.equity)}</td>
+                  <td className="p-2">{usd(row.cash)}</td>
+                  <td className="p-2">{usd(row.equity)}</td>
                   <td className="p-2">{Object.entries(row.holdings).map(([s, n]) => s + " " + n).join(", ") || "Flat"}</td>
                   <td className="p-2">{row.orders.map(o => [o.symbol, o.quantity, o.status, o.fillPrice].join(" ")).join(", ") || "—"}</td>
                   <td className="p-2"><details><summary className="cursor-pointer">Trace ({row.decisions.length})</summary>
