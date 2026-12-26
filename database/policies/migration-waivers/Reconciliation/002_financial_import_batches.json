@@ -1,0 +1,11 @@
+{
+  "destructive_changes": [
+    {
+      "path": "src/Meridian.Storage/Reconciliation/Migrations/002_financial_import_batches.sql",
+      "reason": "The only TRUNCATE keyword declares a BEFORE trigger that refuses changes to financial_import_evidence. It raises an error before any rows can be removed. This migration adds two tables and deletes no data. FinancialImportBatchTests exercises direct updates, deletion and truncation against retained evidence and verifies the original can still be read and reused.",
+      "review_after": "2027-06-26",
+      "rule_id": "migration-truncate"
+    }
+  ],
+  "version": 1
+}
