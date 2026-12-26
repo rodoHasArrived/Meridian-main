@@ -1,0 +1,273 @@
+using FluentAssertions;
+using Meridian.Backtesting.ContractualIncome;
+using Meridian.Contracts.CashFlows;
+using Meridian.Contracts.SecurityMaster;
+
+namespace Meridian.Backtesting.Tests;
+
+public sealed class IncomeStrategyTests
+{
+    private static readonly DateOnly Start = new(2026, 1, 1);
+    private static readonly DateOnly End = Start.AddYears(1);
+    private static readonly DateOnly Half = Start.AddMonths(6);
+    private static readonly DateTimeOffset Cutoff = new(2026, 1, 1, 16, 0, 0, TimeSpan.Zero);
+    private static readonly Guid Bond = new("00000000-0000-0000-0000-000000000001");
+    private static readonly Guid Loan = new("00000000-0000-0000-0000-000000000002");
+    private static readonly ContractualCashFlowStream Fixed = new("main", 1000, 6, DayCountConvention.Thirty360, .08m);
+    private static readonly ContractualCashFlowRequest Request = new(Start, Cutoff);
+    private static readonly IncomeStudy Study = new(Start, Cutoff, End, Curve(SecurityCurveKind.Discount, .96m),
+        1100, 1, 1, IncomeObjective.CarryAndRoll);
+
+    [Fact]
+    public void Coupon_alone_reverses_same_price_selection_and_portfolio_wealth()
+    {
+        var loan = Candidate(Loan, Fixed with { FixedRate = .06m });
+        var low = IncomeStrategy.Evaluate(Study, [Candidate(Bond, Fixed with { FixedRate = .04m }), loan]);
+        var high = IncomeStrategy.Evaluate(Study, [Candidate(Bond, Fixed), loan]);
+
+        low.Decisions.First().Candidate.BaseRun.SubjectId.Should().Be(Loan);
+        high.Decisions.First().Candidate.BaseRun.SubjectId.Should().Be(Bond);
+        low.Base.EndingValue.Should().Be(1160);
+        high.Base.EndingValue.Should().Be(1180);
+        high.Base.Totals.ScheduledPrincipal.Should().Be(1000);
+        high.Base.Totals.Profit.Should().Be(80);
+        high.Base.Return.Should().Be(80m / 1100);
+        high.Base.GrossReceipts[End].Should().Be(1040);
+        high.Base.Totals.TerminalValue.Should().Be(0);
+        high.IsPostable.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Premium_call_flips_defensive_choice_and_stops_funding_on_payoff()
+    {
+        var callable = WithExercise(CashFlowExerciseSide.Call, 100) with { DirtyCost = 1050 };
+        var loan = Candidate(Loan, Fixed with { FixedRate = .02m });
+        var study = Study with { FundingRate = .01m };
+        var carry = IncomeStrategy.Evaluate(study, [callable, loan]);
+        var defensive = IncomeStrategy.Evaluate(study with { Objective = IncomeObjective.LowerScenarioReturn }, [callable, loan]);
+
+        carry.Decisions.First().Candidate.Should().Be(callable);
+        carry.Base.Totals.Profit.Should().Be(19.5m);
+        carry.Stress.Totals.FundingCost.Should().Be(10.5m * 181 / 365);
+        carry.Stress.Totals.Redemption.Should().Be(1000);
+        carry.Stress.Totals.ScheduledPrincipal.Should().Be(0);
+        carry.Stress.GrossReceipts.Should().ContainSingle().Which.Value.Should().Be(1040);
+        carry.Stress.Totals.Profit.Should().BeApproximately(-15.207m, .001m);
+        defensive.Decisions.First().Candidate.Should().Be(loan);
+        defensive.Stress.Totals.Profit.Should().Be(10);
+    }
+
+    [Fact]
+    public void Put_premium_is_separate_from_coupon_and_displaces_remaining_payments()
+    {
+        var result = IncomeStrategy.Evaluate(Study with { Horizon = Half }, [WithExercise(CashFlowExerciseSide.Put, 103)]);
+        result.Base.Totals.TerminalValue.Should().BeGreaterThan(0);
+        result.Stress.Totals.TerminalValue.Should().Be(0);
+        result.Stress.Totals.RedemptionPremium.Should().Be(30);
+        result.Stress.Totals.CashInterest.Should().Be(40);
+        result.Stress.EndingValue.Should().Be(1170);
+    }
+
+    [Fact]
+    public void Roll_uses_remaining_tenor_and_shocks_only_unpaid_flows()
+    {
+        var candidate = Candidate(Bond, Fixed) with { StressSpreadShiftBps = 200 };
+        var result = IncomeStrategy.Evaluate(Study with { Horizon = Half, StressRateShiftBps = 100 }, [candidate]);
+        var rolled = 1040m * (1 - .04m * (184m / 365));
+        result.Base.Totals.RolledValue.Should().BeApproximately(rolled, .000001m);
+        result.Base.EndingValue.Should().BeApproximately(140 + rolled, .000001m);
+        result.Stress.Totals.RateImpact.Should().BeNegative();
+        result.Stress.Totals.SpreadImpact.Should().BeNegative();
+        result.Stress.EndingValue.Should().BeApproximately(140 + rolled * (decimal)Math.Exp(-.03 * 184 / 365), .000001m);
+        result.Stress.EndingValue.Should().Be(Study.Budget + result.Stress.Totals.Profit);
+    }
+
+    [Fact]
+    public void Amortization_and_pik_separate_income_from_capital_and_change_ranking()
+    {
+        var pik = Candidate(Loan, Fixed with { FixedRate = .1m, PikFraction = .5m });
+        var amortizing = Candidate(Bond, Fixed with { Amortization = CashFlowAmortization.EqualPrincipal });
+        var income = IncomeStrategy.Evaluate(Study with { Objective = IncomeObjective.NetCashIncome }, [pik, amortizing]);
+        var total = IncomeStrategy.Evaluate(Study, [pik, amortizing]);
+
+        income.Decisions.First().Candidate.Should().Be(amortizing);
+        income.Base.GrossReceipts[Half].Should().Be(540);
+        income.Base.Totals.CashInterest.Should().Be(60);
+        total.Decisions.First().Candidate.Should().Be(pik);
+        total.Base.Totals.CashInterest.Should().Be(50.625m);
+        total.Base.Totals.CapitalizedInterest.Should().Be(50.625m);
+        total.Base.Totals.ScheduledPrincipal.Should().Be(1050.625m);
+        total.Base.Totals.Profit.Should().Be(101.25m);
+    }
+
+    [Fact]
+    public void Prepayment_reduces_private_loan_income_and_earns_only_declared_penalty()
+    {
+        var stream = Fixed with { PrepaymentAllowed = true, PrepaymentPenaltyRate = .02m };
+        var early = Request with { Prepayments = [new("main", Half, End, CashFlowPrepaymentMethod.Amount, 500)] };
+        var loan = Candidate(Loan, stream) with { StressRun = Run(Loan, stream, early) };
+        var result = IncomeStrategy.Evaluate(Study, [loan]);
+        result.Base.Totals.Profit.Should().Be(80);
+        result.Stress.Totals.Prepayment.Should().Be(500);
+        result.Stress.Totals.PrepaymentPenalty.Should().Be(10);
+        result.Stress.Totals.CashInterest.Should().Be(60);
+        result.Stress.Totals.Profit.Should().Be(70);
+    }
+
+    [Fact]
+    public void Floating_floor_and_cap_bind_on_observed_and_projected_resets()
+    {
+        var forward = Curve(SecurityCurveKind.Forward, .04m);
+        var floating = Fixed with { FixedRate = null, IndexName = "SOFR", Resets = [new(Start, .01m)],
+            SpreadBps = 100, Floor = .03m, Cap = .06m };
+        var pinned = Request with { CurvePins = [new("SOFR", forward.Definition.CurveId, forward.Version.CurveVersionId)] };
+        var candidate = new IncomeCandidate(Run(Bond, floating, pinned, curves: [forward]), 1000, Cutoff, "fixture", 1,
+            StressRun: Run(Bond, floating, pinned with { RateScenario = StructuredCashFlowScenario.Up300 }, curves: [forward]));
+        var result = IncomeStrategy.Evaluate(Study, [candidate]);
+        result.Base.GrossReceipts[Half].Should().Be(15);
+        result.Base.Totals.Profit.Should().Be(40);
+        result.Stress.Totals.Profit.Should().Be(45);
+        Assert.Throws<ArgumentException>(() => IncomeStrategy.Evaluate(Study, [Candidate(Bond, floating)]))
+            .Message.Should().Contain("ForwardCurveMissing");
+    }
+
+    [Fact]
+    public void Mixed_portfolio_obeys_limits_conserves_cash_and_breaks_ties_by_identity()
+    {
+        var study = Study with { Budget = 5000, MaxPositions = 2, MaxWeight = .5m };
+        var loan = Candidate(Loan, Fixed) with { EntryCostBps = 50 };
+        var bond = Candidate(Bond, Fixed) with { EntryCostBps = 50, AvailableUnits = 10 };
+        var result = IncomeStrategy.Evaluate(study, [loan, bond]);
+        result.Decisions.Select(d => d.Units).Should().Equal(2, 1);
+        result.Decisions.First().Candidate.Should().Be(bond);
+        result.Uninvested.Should().Be(1985);
+        result.Base.Totals.EntryCost.Should().Be(15);
+        result.Base.GrossReceipts[Half].Should().Be(120);
+        result.Base.EndingValue.Should().Be(5225);
+        result.Base.Return.Should().Be(.045m);
+        IncomeStrategy.Evaluate(study, [bond, loan]).Should().BeEquivalentTo(result);
+    }
+
+    [Fact]
+    public void Hurdle_cost_and_liquidity_can_leave_everything_in_cash()
+    {
+        var bond = Candidate(Bond, Fixed) with { AvailableUnits = 0 };
+        var loan = Candidate(Loan, Fixed) with { EntryCostBps = 800 };
+        var result = IncomeStrategy.Evaluate(Study, [bond, loan]);
+        result.Decisions.Select(d => d.Reason).Should().Equal("NoLiquidity", "BelowHurdle");
+        result.Uninvested.Should().Be(Study.Budget);
+        result.Base.Return.Should().Be(0);
+        result.Stress.EndingCash.Should().Be(Study.Budget);
+    }
+
+    [Fact]
+    public void Fail_closed_on_stale_or_forward_looking_inputs_and_uncovered_tenor()
+    {
+        var bond = Candidate(Bond, Fixed);
+        foreach (var quote in new[] { Cutoff.AddDays(-1), Cutoff.AddTicks(1) })
+            Assert.Throws<ArgumentException>(() => IncomeStrategy.Evaluate(Study, [bond with { QuotedAt = quote }]));
+        var curve = Study.DiscountCurve;
+        var future = curve with { Version = curve.Version with { RecordedAt = Cutoff.AddTicks(1) } };
+        Assert.Throws<ArgumentException>(() => IncomeStrategy.Evaluate(Study with { DiscountCurve = future }, [bond]));
+        SecurityCurvePointDto[] points = [new(Half, .98m)];
+        var shortCurve = curve with { Version = curve.Version with { Points = points,
+            ContentSha256 = SecurityCurveRules.ContentSha256(Start, points) } };
+        Assert.Throws<ArgumentException>(() => IncomeStrategy.Evaluate(Study with { Horizon = Half, DiscountCurve = shortCurve }, [bond]))
+            .Message.Should().Contain("remaining tenor");
+    }
+
+    [Fact]
+    public void Refuse_relabelled_tampered_duplicate_or_mismatched_packets()
+    {
+        var bond = Candidate(Bond, Fixed);
+        var run = bond.BaseRun;
+        var relabelled = run with { SubjectId = Loan };
+        var tampered = run with { Result = run.Result with { Events = run.Result.Events.Skip(1).ToArray() } };
+        Assert.Throws<ArgumentException>(() => IncomeStrategy.Evaluate(Study, [bond, bond]));
+        Assert.Throws<ArgumentException>(() => IncomeStrategy.Evaluate(Study, [bond with { BaseRun = relabelled }]));
+        Assert.Throws<ArgumentException>(() => IncomeStrategy.Evaluate(Study, [bond with { BaseRun = tampered }]));
+        var changed = Run(Bond, Fixed with { FixedRate = .12m }, Request);
+        Assert.Throws<ArgumentException>(() => IncomeStrategy.Evaluate(Study, [bond with { StressRun = changed }]));
+    }
+
+    [Fact]
+    public void Unsupported_economics_cannot_silently_enter_the_universe()
+    {
+        var bond = Candidate(Bond, Fixed);
+        foreach (var unsupported in new[]
+        {
+            Candidate(Loan, Fixed with { ExchangesPrincipal = false }),
+            Candidate(Loan, Fixed with { Direction = CashFlowLegDirection.Pay }),
+            Candidate(Loan, Fixed with { SpreadBps = 50 }),
+            Candidate(Loan, Fixed with { IndexName = "SOFR" }),
+            new IncomeCandidate(Run(Loan, Fixed, Request with { Horizon = Half }), 1000, Cutoff, "fixture", 1),
+            new IncomeCandidate(Run(Loan, Fixed, Request with { ContractOverride = bond.BaseRun.Contract }), 1000, Cutoff, "fixture", 1)
+        })
+            Assert.Throws<ArgumentException>(() => IncomeStrategy.Evaluate(Study, [bond, unsupported]));
+    }
+
+    [Fact]
+    public void Entry_after_coupon_excludes_same_day_receipts()
+    {
+        var contract = new ContractualCashFlowContract(Start.AddYears(-1), End, "USD", [Fixed]);
+        var result = ContractualCashFlowEngine.Calculate(contract, Request, sourceVersion: $"security:{Bond}:version:1");
+        result.Events.First().Date.Should().Be(Start);
+        var run = new ContractualCashFlowRun(Guid.NewGuid(), "Security", Bond, Cutoff, contract, Request, result);
+        var study = IncomeStrategy.Evaluate(Study, [new(run, 1000, Cutoff, "fixture", 1)]);
+        study.Base.GrossReceipts.Should().NotContainKey(Start);
+        study.Base.Totals.CashInterest.Should().Be(80);
+        study.Base.Totals.Profit.Should().Be(80);
+    }
+
+    [Fact]
+    public void Discount_purchase_releases_half_the_cost_after_half_the_principal()
+    {
+        var loan = Candidate(Loan, Fixed with { Amortization = CashFlowAmortization.EqualPrincipal }) with { DirtyCost = 900 };
+        var study = IncomeStrategy.Evaluate(Study with { FundingRate = .05m }, [loan]);
+        study.Base.Totals.FundingCost.Should().Be((900 * 181 + 450 * 184) * .05m / 365);
+    }
+
+    [Fact]
+    public void Pinned_curve_must_project_the_floaters_index()
+    {
+        var forward = Curve(SecurityCurveKind.Forward, .04m);
+        var wrong = forward with { Definition = forward.Definition with { IndexName = "Other" } };
+        var floating = Fixed with { FixedRate = null, IndexName = "SOFR" };
+        var request = Request with { CurvePins = [new("SOFR", wrong.Definition.CurveId, wrong.Version.CurveVersionId)] };
+        var run = Run(Bond, floating, request, curves: [wrong]);
+        run.Result.IsCalculated.Should().BeTrue();
+        Assert.Throws<ArgumentException>(() => IncomeStrategy.Evaluate(Study, [new(run, 1000, Cutoff, "fixture", 1)]))
+            .Message.Should().Contain("Forward index mismatch");
+    }
+
+    private static IncomeCandidate WithExercise(CashFlowExerciseSide side, decimal price)
+    {
+        ContractualExerciseEntry[] terms = [new(side, Half, null, CashFlowExerciseStyle.European, price, "main")];
+        var exercise = Request with { Exercises = [new(side, Half, "main", Half, Half, 1000)] };
+        return new(Run(Bond, Fixed, Request, terms), 1000, Cutoff, "fixture", 1,
+            StressRun: Run(Bond, Fixed, exercise, terms));
+    }
+
+    private static IncomeCandidate Candidate(Guid id, ContractualCashFlowStream stream) =>
+        new(Run(id, stream, Request), 1000, Cutoff, "fixture", 1);
+
+    private static ContractualCashFlowRun Run(Guid id, ContractualCashFlowStream stream, ContractualCashFlowRequest request,
+        ContractualExerciseEntry[]? terms = null, CashFlowCurveSnapshot[]? curves = null)
+    {
+        var contract = new ContractualCashFlowContract(Start, End, "USD", [stream], terms);
+        var version = id == Loan ? $"loan:{id}:terms:1:servicing:1" : $"security:{id}:version:1";
+        var result = ContractualCashFlowEngine.Calculate(contract, request, curves: curves, sourceVersion: version);
+        return new(Guid.NewGuid(), id == Loan ? "Loan" : "Security", id, Cutoff, contract, request, result);
+    }
+
+    private static CashFlowCurveSnapshot Curve(SecurityCurveKind kind, decimal value)
+    {
+        var id = Guid.NewGuid();
+        var key = kind == SecurityCurveKind.Discount ? "USD" : "SOFR";
+        SecurityCurvePointDto[] points = [new(End, value)];
+        return new(new(id, key, kind, "USD", kind == SecurityCurveKind.Forward ? key : null, null, "Actual365",
+                SecurityCurveInterpolation.Linear, "fixture", null, "test", Cutoff),
+            new(Guid.NewGuid(), id, key, 1, Start, Cutoff, Cutoff, "fixture", "test", points,
+                SecurityCurveRules.ContentSha256(Start, points)));
+    }
+}

@@ -1,0 +1,56 @@
+# Contractual income research
+
+Use this single-period study to ask which funded cash flows to buy at today's dirty cost, how much cash arrives by a common horizon, and how a second scenario changes the same portfolio. The public entry point is [IncomeStrategy.Evaluate](../../../src/Meridian.Backtesting/ContractualIncome/IncomeStrategy.cs). The example runs locally on .NET 10 without credentials.
+
+## Reproduce the call decision
+
+From the repository root, run the example or save its complete synthetic inputs to a new scratch file.
+
+```sh
+dotnet run --file docs/examples/contractual-income/Study.cs
+dotnet run --file docs/examples/contractual-income/Study.cs -- --example > study.json
+dotnet run --file docs/examples/contractual-income/Study.cs -- study.json
+```
+
+Change `study.objective` in the scratch file to `LowerScenarioReturn` and repeat the last command. Keep the projection packets intact. To change contract terms, generate new packets from the source.
+
+The one-year example starts with 1,100 and allows one position. Both instruments have 1,000 principal. The 8% bond costs 1,050 and can be called at par after six months. The 2% loan costs 1,000. Financing costs 1% annually. Idle cash earns zero.
+
+| Objective | Selected | Uninvested | No call ending value | Call scenario ending value |
+|---|---|---:|---:|---:|
+| CarryAndRoll | Bond | 50 | 1,119.50 | 1,084.79 |
+| LowerScenarioReturn | Loan | 100 | 1,110.00 | 1,110.00 |
+
+The call leaves just 40 of coupon against a 50 purchase premium and 5.21 of financing over 181 days. Returning principal releases the funding charge. The defensive score uses the lower return for each candidate across exactly these two paths. It gives no guarantee about other exercise dates or the worst portfolio outcome.
+
+## Supply research inputs
+
+- Use the [contractual cash-flow workbench and run store](../../domain/contractual-cash-flow-projection.md) for a security or loan. Supply the complete retained `ContractualCashFlowRun` as `baseRun`, with projection horizon omitted. For `stressRun`, use the same subject, terms version, currency and cutoffs with different selected exercise, reset scenario or prepayment assumptions. Omitting it reuses the base payments. Unselected options remain unexercised.
+- Set the study date, same-day UTC knowledge cutoff and a later study horizon. Supply a same-day Discount definition and version from `ISecurityCurveStore` as `discountCurve`. Projection curves stay pinned inside each packet. Economic dates and recording times must respect the study cutoffs. A run can be computed later using these inputs. Replay checks consistency, and cannot authenticate the source or establish that the universe was historically investable.
+- Enter a sourced, timestamped dirty purchase amount in contract currency for **one complete projected stream**, with accrued interest included. Convert percentage quotes and lot sizes before entry. `availableUnits` limits the number of identical streams that can be bought. Use one for an indivisible loan. Entry costs are basis points of dirty cost. Quotes, capacity and spread assumptions are researcher inputs. No price-history fallback is used.
+- Set the budget, maximum number of positions, per-subject budget fraction, funding rate and optional minimum score. Rates, weights and returns are fractions except fields ending in `Bps`. A score must strictly exceed the hurdle. Scores sort descending with subject ID then kind as tie breakers. The engine buys whole units up to liquidity, cash and weight limits in rank order. Unallocated cash stays visible.
+
+## Interpretation
+
+| Objective | Numerator divided by dirty cost plus entry costs |
+|---|---|
+| NetCashIncome | Cash interest received less financing and entry costs. This includes accrued interest bought from the seller and can favor a near coupon even with a capital loss. |
+| CarryAndRoll | Base cash receipts plus remaining dirty value less purchase amount, financing and entry costs. |
+| LowerScenarioReturn | Lower of base and stress profit. Both use the same initial cost. |
+
+Entry is after as-of payments. The cash ladder includes gross receipts through the horizon inclusive. PIK increases balance and earns subsequent interest. It enters wealth through later principal or remaining value only. The ACT/365 simple financing charge applies to deployed dirty cost, released pro rata on principal reductions. Entry costs and financing appear separately from receipts. Ending cash plus terminal value equals starting budget plus profit. Returns use the full budget and are unannualized.
+
+For a payment `d` days beyond the horizon, use today's discount factor at tenor `d` with Meridian's linear discount-factor interpolation. Multiply by `exp(-bps × d / 3,650,000)` for an assumed continuously compounded spread. Stress adds the study's parallel zero-rate shift first and the candidate's spread shift second. Rate and spread impacts isolate these two mark changes on the stress cash flows. A discount shock alone leaves forward resets unchanged. To change them, supply a corresponding projected rate scenario. The rolled value is a model mark. Total return can include convergence from an off-curve purchase price.
+
+## Capability boundaries
+
+| Existing Meridian capability | Research use and remaining boundary |
+|---|---|
+| Security Master, direct lending and contractual projection | Single funded receive stream with complete payoff. Fixed, stepped, floating, capped or floored coupons, amortization, PIK, selected calls or puts and deterministic prepayments flow through the existing engine. Missing history or provider-controlled schedules remain subject to upstream blockers. |
+| Stored curves and discounted cash-flow valuation | Reuse curve rules for constant-tenor roll and explicit spread stress. No inferred credit spread, default, recovery, option-adjusted valuation, stochastic exercise, mortgage waterfall or hedge optimization. |
+| Advanced carry, covered calls and corporate-action replay | Existing yield inputs or proxies, option-chain simulations and equity events have separate assumptions. Preferred terms alone do not establish dividend declarations, arrears, entitlement dates or call consideration. Convertibles require underlying and exercise paths. Fund liquidity, volatility and capital structure trades need separate market and execution evidence. |
+| Simulated portfolio and accounting | This study produces nonpostable scenario attribution. No ledger mutation, entitlement booking, live order, margin simulation, FX, reinvestment, forced sale, tax or exit cost. It does not certify paper or live eligibility. |
+
+The study rejects invalid evidence across the entire universe, including truncated runs, changed stress terms, conflicting rate specifications, uncovered discount tenors, mixed currencies and multi-leg contracts. A valid study can hold only cash. Only the supplied stream is valued. Use candidates whose entire economics fit that representation.
+
+See [executable financial checks](../../../tests/Meridian.Backtesting.Tests/IncomeStrategyTests.cs) for same-price coupon reversals, put and prepayment scenarios, floating resets, PIK, allocation limits and evidence failures.
