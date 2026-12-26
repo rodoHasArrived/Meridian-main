@@ -4,10 +4,9 @@ using System.Text.Json.Serialization;
 using Meridian.Contracts.Accounting.Lots;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Workstation;
-using Meridian.FinancialOperations.AccountingClassification;
 using Meridian.FinancialOperations.Reconciliation;
 
-namespace Meridian.Ui.Shared.Services;
+namespace Meridian.FinancialOperations.AccountingClassification;
 
 [JsonConverter(typeof(JsonStringEnumConverter<StatementAccountingAction>))]
 public enum StatementAccountingAction

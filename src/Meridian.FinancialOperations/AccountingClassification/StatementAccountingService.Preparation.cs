@@ -1,10 +1,9 @@
 using Meridian.Contracts.Integrity;
-using Meridian.FinancialOperations.AccountingClassification;
 using Meridian.Ledger;
 
-namespace Meridian.Ui.Shared.Services;
+namespace Meridian.FinancialOperations.AccountingClassification;
 
-internal sealed partial class StatementAccountingService
+public sealed partial class StatementAccountingService
 {
     private async Task<StatementAccountingResult> PrepareAsync(StatementAccountingCommand command,
         ClassificationPopulation population, ClassificationChange change, bool replay, CancellationToken ct)
@@ -73,11 +72,11 @@ internal sealed partial class StatementAccountingService
             ct.ThrowIfCancellationRequested();
             try
             {
-                var result = await intake.IntakeDraftsAsync(proposal.Request, ct).ConfigureAwait(false);
-                if (result.Created.SingleOrDefault() is { } created && ClassificationDraftGuard.Matches(claim, created))
+                var result = await intake.AdmitAsync(proposal.Request, ct).ConfigureAwait(false);
+                if (result.Created is { } created && ClassificationDraftGuard.Matches(claim, created))
                     outcomes[id] = new(id, created.JournalEntryId, created.Status.ToString(), "Prepared for workbench review. No journal was posted.");
                 else
-                    outcomes[id] = new(id, claim.JournalEntryId, "Review", result.Skipped.SingleOrDefault()?.Reason
+                    outcomes[id] = new(id, claim.JournalEntryId, "Review", result.SkipReason
                         ?? "Verify the retained draft against this reservation.");
             }
             catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException)

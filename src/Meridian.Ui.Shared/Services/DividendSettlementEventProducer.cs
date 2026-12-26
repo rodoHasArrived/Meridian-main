@@ -33,7 +33,6 @@ public sealed record DividendSettlementRequest(
 public sealed class DividendSettlementEventProducer
 {
     internal const string AccrualKeyPrefix = "corp-act-dividend|";
-    internal const string WithholdingAccrualKeyPrefix = "corp-act-dividend-wht|";
     internal const string PaidKeyPrefix = "corp-act-dividend-paid|";
     internal const string WithholdingSettledKeyPrefix = "corp-act-dividend-wht-settled|";
 
@@ -179,7 +178,7 @@ public sealed class DividendSettlementEventProducer
 
                 var gross = receivable.Amount;
                 var withholding = 0m;
-                if (byKey.TryGetValue(WithholdingAccrualKeyPrefix + identity, out var withholdingAccrual))
+                if (byKey.TryGetValue(AutomatedJournalEvent.DividendWithholdingAccrualKeyPrefix + identity, out var withholdingAccrual))
                 {
                     if (IsPosted(withholdingAccrual))
                     {

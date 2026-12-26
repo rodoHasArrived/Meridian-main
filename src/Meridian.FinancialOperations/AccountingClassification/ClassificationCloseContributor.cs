@@ -3,14 +3,13 @@ using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Workstation;
 using Meridian.DataIntegration.Reconciliation;
-using Meridian.FinancialOperations.AccountingClassification;
 using Meridian.FinancialOperations.Reconciliation;
 using Meridian.Storage.Ledger;
 
-namespace Meridian.Ui.Shared.Services;
+namespace Meridian.FinancialOperations.AccountingClassification;
 
 /// <summary>Pure read under the close or reporting-release fence. No recovery, intake or reconciliation lease.</summary>
-internal sealed class ClassificationCloseContributor(
+public sealed class ClassificationCloseContributor(
     IClassificationPopulationSource? source, ILedgerJournalStore? ledger, IManualJournalEntryDraftStore? drafts,
     ICanonicalStatementStore? canonical, IAcceptedFinancialPopulationReader? batches, bool configured, TimeProvider clock)
     : IFinancialCloseContributor
