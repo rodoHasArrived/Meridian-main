@@ -258,6 +258,29 @@ New or removed journal lines under a changed methodology also remain unexplained
 combined effect can be supported separately. A zero residual is insufficient when any unsupported
 line, rendered cell, missing parameter, or compatibility blocker remains.
 
+## Explain a financial statement movement
+
+Choose two retained **financial statement control packs**. Select the original and replacement
+explicitly for a revision, or choose earlier and later non-overlapping periods. A revision needs
+the same cutoff. The book, population, basis, currency and control method must agree. Use
+`GET /api/fund-structure/reporting/movements/candidates` to find authorized runs. Request
+`GET /api/fund-structure/reporting/movements/measures?baselineRunId=…&currentRunId=…` for
+account, income, balance sheet, cash flow and partners’ capital measures common to both runs.
+Book net assets equal ending assets less liabilities. This measure covers the retained book
+population and does not estimate market prices or investor unit values.
+
+Send the selected `baselineRunId`, `currentRunId`, `statement`, `rowKey` and `measure` to
+`POST /api/fund-structure/reporting/movements`. Amounts are exact decimal strings. For compatible
+inputs, baseline plus explained movement plus residual equals current. A period contribution
+shows activity entering or leaving the reporting window. Reclassifications, adjustments and
+FX revaluations are separate. Changed FX treatment uses the two retained control elections.
+A changed posting under one journal identity needs review even if its net effect is zero.
+An incompatible pair has no monetary movement. Preserve the returned comparison ID to reopen
+`GET /api/fund-structure/reporting/movements/{comparisonId}`. Use
+`GET /api/fund-structure/reporting/movements/{comparisonId}/contributions/{contributionId}`
+to verify exact lines, including prior-period postings, original currency detail and evidence IDs.
+Both saved access policies apply on every read. Support comes from the frozen journals.
+
 ## Canonical statement-to-delivery handoff
 
 The [Statement Reconciliation Report](./statement-reconciliation-report-operations.md) is the

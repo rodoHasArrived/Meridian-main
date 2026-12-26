@@ -24,14 +24,15 @@ Endpoint mapping and service composition remain in Ui.Shared.
 
 ## Key folders and files
 
-The project owns seven reader sources at its root (moved from `Meridian.Ui.Shared/Services` on
+The project owns the readers at its root (originally moved from `Meridian.Ui.Shared/Services` on
 2026-11-13). Ui.Shared forwards their public types to this assembly.
 Existing namespaces and constructor signatures remain intact. A source edit to these readers
 can build this project without compiling the larger workstation orchestration layer.
 
 ## Important workflows
 
-Retained income comparisons preserve authenticated tenant/company/actor scope and immutable
+StatementMovementProjector replays certified control rows and attributes movements to retained
+lines, including opening journals outside the activity dataset. Retained comparisons preserve authenticated tenant/company/actor scope and immutable
 artifact receipts. Journal-based readers preserve the ledger's retained accounting evidence;
 unavailable or inconsistent evidence remains unavailable. Extraction changes ownership only.
 

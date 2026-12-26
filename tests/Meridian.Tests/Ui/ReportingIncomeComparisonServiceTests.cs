@@ -42,6 +42,22 @@ public sealed class ReportingIncomeComparisonServiceTests
         Converters = { new JsonStringEnumConverter() }
     };
 
+    [Theory]
+    [InlineData(true, HttpStatusCode.OK)]
+    [InlineData(false, HttpStatusCode.ServiceUnavailable)]
+    public async Task FinancialMovementEndpoints_RequireDeploymentAndOmitLegacyIncomeGrids(bool ready, HttpStatusCode expected)
+    {
+        var fixture = new Fixture();
+        await using var app = await CreateAppAsync(fixture, ready);
+        using var client = app.GetTestClient();
+        var response = await client.GetAsync("/api/fund-structure/reporting/movements/candidates");
+        response.StatusCode.Should().Be(expected);
+        if (ready)
+            (await response.Content.ReadFromJsonAsync<ReportingIncomeComparisonRunDto[]>(HttpJson)).Should().BeEmpty();
+        else
+            fixture.RequestedOffsets.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task Endpoints_CandidatesCreateReadAndSupportReturnJsonWithRetainedContext()
     {
@@ -492,6 +508,15 @@ public sealed class ReportingIncomeComparisonServiceTests
         ["timestampUtc"] = "2026-05-31T23:59:00.0000000+00:00",
         ["recordedAtUtc"] = "2026-06-03T09:00:00.0000000+00:00"
     };
+
+    internal static ReportingIncomeComparisonService CreateMovementReader(
+        IReportingRunStore runs, IReadOnlyList<GovernedReportingRun>? releases = null)
+    {
+        var governance = new StubGovernanceRepository();
+        foreach (var run in releases ?? [])
+            governance.Runs.Add(run.RunId, run);
+        return new(runs, new MemoryArtifactStore(), governance);
+    }
 
     private sealed class Fixture
     {
