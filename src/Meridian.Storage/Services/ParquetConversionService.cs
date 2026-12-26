@@ -1,9 +1,9 @@
-using System.IO.Compression;
 using System.Text.Json;
 using Meridian.Core.Logging;
 using Meridian.Storage.Archival;
 using Parquet;
 using Meridian.Storage.Columnar;
+using Meridian.Storage.Replay;
 using Parquet.Schema;
 using Serilog;
 
@@ -21,6 +21,13 @@ public sealed class ParquetConversionService
     private readonly string _parquetOutputDir;
 
     private const int DefaultRowGroupSize = 10_000;
+
+    /// <summary>
+    /// Raise when a fix changes what a copy holds, so copies written before it are converted again.
+    /// Version 2 stopped converting only one half of an archive stored both plain and compressed.
+    /// </summary>
+    internal const string ConverterVersion = "2";
+    internal const string ConverterVersionKey = "meridian.converter.version";
 
     /// <summary>
     /// Test seam: invoked after each source line is read during schema discovery
@@ -55,30 +62,40 @@ public sealed class ParquetConversionService
 
         Directory.CreateDirectory(_parquetOutputDir);
 
-        // Find all JSONL files (excluding today's live data)
-        var jsonlFiles = Directory.GetFiles(_options.RootPath, "*.jsonl", SearchOption.AllDirectories)
-            .Concat(Directory.GetFiles(_options.RootPath, "*.jsonl.gz", SearchOption.AllDirectories))
-            .Where(f => !f.Contains("_wal") && !f.Contains("_archive") && !f.Contains("_parquet"))
+        // One archive can be on disk in two forms: compression publishes x.jsonl.gz and then deletes
+        // x.jsonl, and a crash keeps both. They share one Parquet copy, so they are one conversion.
+        var archives = Directory.EnumerateFiles(_options.RootPath, "*.jsonl*", SearchOption.AllDirectories)
+            .Where(file => JsonlArchiveFiles.IsCanonicalArchivePath(file) && !IsExcluded(file))
+            .GroupBy(GetParquetOutputPath, OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal)
+            .OrderBy(static group => group.Key, StringComparer.Ordinal)
+            .Select(static group => (ParquetPath: group.Key, Files: group.Order(StringComparer.Ordinal).ToArray()))
             .ToList();
 
-        foreach (var jsonlPath in jsonlFiles)
+        foreach (var (parquetPath, files) in archives)
         {
             ct.ThrowIfCancellationRequested();
 
+            // Ordinal order puts x.jsonl before x.jsonl.gz.
+            var jsonlPath = files[0];
             try
             {
                 var fileDate = ExtractDateFromPath(jsonlPath);
                 if (fileDate == null || fileDate >= today || fileDate < cutoff)
                     continue;
 
+                // Unequal copies are refused even when a Parquet copy exists: it was made from one of them.
+                if (files.Length > 1)
+                    await RequireOneArchiveAsync(files, ct).ConfigureAwait(false);
+
                 // An existing copy counts as converted only while it is at least as new as its
                 // source. A late append to a completed day used to leave the Parquet copy stale
                 // forever, because existence alone skipped it (data-pipeline-015).
-                var parquetPath = GetParquetOutputPath(jsonlPath);
+                var sourceLength = new FileInfo(files.FirstOrDefault(File.Exists) ?? jsonlPath).Length;
                 var refreshingStaleCopy = false;
                 if (File.Exists(parquetPath))
                 {
-                    if (File.GetLastWriteTimeUtc(parquetPath) >= File.GetLastWriteTimeUtc(jsonlPath))
+                    if (File.GetLastWriteTimeUtc(parquetPath) >= files.Max(File.GetLastWriteTimeUtc)
+                        && await IsCurrentVersionAsync(parquetPath, ct).ConfigureAwait(false))
                     {
                         summary.SkippedAlreadyConverted++;
                         continue;
@@ -106,7 +123,7 @@ public sealed class ParquetConversionService
 
                 summary.FilesConverted++;
                 summary.RecordsConverted += convertedRecords;
-                summary.BytesSaved += new FileInfo(jsonlPath).Length - new FileInfo(parquetPath).Length;
+                summary.BytesSaved += sourceLength - new FileInfo(parquetPath).Length;
 
                 _log.Information("Converted {Source} to Parquet ({RecordCount} records)",
                     Path.GetFileName(jsonlPath), convertedRecords);
@@ -170,10 +187,47 @@ public sealed class ParquetConversionService
     private string GetParquetOutputPath(string jsonlPath)
     {
         var relativePath = Path.GetRelativePath(_options.RootPath, jsonlPath);
-        var baseName = relativePath
-            .Replace(".jsonl.gz", ".parquet")
-            .Replace(".jsonl", ".parquet");
-        return Path.Combine(_parquetOutputDir, baseName);
+        var suffix = relativePath.LastIndexOf(".jsonl", StringComparison.OrdinalIgnoreCase);
+        return Path.Combine(_parquetOutputDir, relativePath[..suffix] + ".parquet");
+    }
+
+    // Only folders below the data root count. The root itself may sit under a folder such as
+    // "my_archive", and a file name may contain any of these words.
+    private bool IsExcluded(string path)
+    {
+        var folders = Path.GetRelativePath(_options.RootPath, path)
+            .Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)[..^1];
+        return folders.Any(static folder =>
+            JsonlArchiveFiles.IsInternalDirectory(folder) ||
+            folder.StartsWith("_wal", StringComparison.OrdinalIgnoreCase) ||
+            folder.StartsWith("_archive", StringComparison.OrdinalIgnoreCase) ||
+            folder.StartsWith("_parquet", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <exception cref="IOException">The files do not hold the same records.</exception>
+    private static async Task RequireOneArchiveAsync(string[] files, CancellationToken ct)
+    {
+        if (files.Length > 2 ||
+            !files[0].EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase) ||
+            !files[1].EndsWith(".jsonl.gz", StringComparison.OrdinalIgnoreCase))
+            throw new IOException($"More than one file claims the same Parquet copy: {string.Join(", ", files)}");
+
+        // Opening either form compares the two and refuses when they differ.
+        await using var proven = await JsonlArchiveFiles.OpenReadAsync(files[0], ct).ConfigureAwait(false);
+    }
+
+    private static async Task<bool> IsCurrentVersionAsync(string parquetPath, CancellationToken ct)
+    {
+        try
+        {
+            await using var stream = File.OpenRead(parquetPath);
+            await using var reader = await ParquetReader.CreateAsync(stream, cancellationToken: ct).ConfigureAwait(false);
+            return reader.CustomMetadata.TryGetValue(ConverterVersionKey, out var version) && version == ConverterVersion;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            return false; // Unreadable: the source is still here, so write the copy again.
+        }
     }
 
     private async Task<(long Records, long UnparseableLines)> ConvertJsonlFileToParquetAsync(
@@ -196,10 +250,13 @@ public sealed class ParquetConversionService
         await AtomicFileWriter.WriteStreamAsync(parquetPath, async fileStream =>
         {
             await using var writer = await ParquetWriter.CreateAsync(new ParquetSchema(schema), fileStream, cancellationToken: ct).ConfigureAwait(false);
+            writer.CustomMetadata = new Dictionary<string, string> { [ConverterVersionKey] = ConverterVersion };
 
             var batch = new List<Dictionary<string, JsonElement>>(DefaultRowGroupSize);
 
-            using var reader = await OpenJsonlReaderAsync(jsonlPath, ct).ConfigureAwait(false);
+            // The form named here may be compressed or removed meanwhile; the capture reads whichever remains.
+            await using var capture = await JsonlCapture.OpenSharedAsync(jsonlPath, ct).ConfigureAwait(false);
+            using var reader = new StreamReader(capture.Content, leaveOpen: true);
             while (!reader.EndOfStream)
             {
                 // Throw rather than break: ending the loop quietly would commit a file that
@@ -240,7 +297,9 @@ public sealed class ParquetConversionService
     {
         var fieldTypes = new Dictionary<string, Type>(StringComparer.Ordinal);
 
-        using var reader = await OpenJsonlReaderAsync(path, ct).ConfigureAwait(false);
+        // The form named here may be compressed or removed meanwhile; the capture reads whichever remains.
+        await using var capture = await JsonlCapture.OpenSharedAsync(path, ct).ConfigureAwait(false);
+        using var reader = new StreamReader(capture.Content, leaveOpen: true);
         while (!reader.EndOfStream)
         {
             // A schema built from part of the file would drop columns, so cancel outright.
@@ -269,17 +328,6 @@ public sealed class ParquetConversionService
             .OrderBy(kvp => kvp.Key, StringComparer.Ordinal)
             .Select(kvp => CreateDataField(kvp.Key, kvp.Value))
             .ToArray();
-    }
-
-    private static Task<StreamReader> OpenJsonlReaderAsync(string path, CancellationToken ct)
-    {
-        ct.ThrowIfCancellationRequested();
-
-        Stream stream = File.OpenRead(path);
-        if (path.EndsWith(".gz", StringComparison.OrdinalIgnoreCase))
-            stream = new GZipStream(stream, CompressionMode.Decompress);
-
-        return Task.FromResult(new StreamReader(stream));
     }
 
     private static bool TryParseRecord(string line, out Dictionary<string, JsonElement> record)

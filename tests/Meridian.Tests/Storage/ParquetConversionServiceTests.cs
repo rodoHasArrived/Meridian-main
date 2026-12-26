@@ -1,8 +1,13 @@
+using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
 using FluentAssertions;
+using K4os.Compression.LZ4.Streams;
 using Meridian.Storage;
+using Meridian.Storage.Columnar;
 using Meridian.Storage.Services;
+using Parquet;
+using Parquet.Schema;
 using Xunit;
 
 namespace Meridian.Tests.Storage;
@@ -205,6 +210,102 @@ public class ParquetConversionServiceTests : IDisposable
     }
 
     [Theory]
+    [InlineData(".jsonl")]
+    [InlineData(".jsonl.gz")]
+    [InlineData(".jsonl.gzip")]
+    [InlineData(".jsonl.zst")]
+    [InlineData(".jsonl.lz4")]
+    [InlineData(".jsonl.br")]
+    public async Task ConvertCompletedDaysAsync_EveryStoredFormat_ConvertsEveryRow(string suffix)
+    {
+        await WriteArchiveAsync(Yesterday("MSFT") + suffix, 3);
+
+        var result = await _service.ConvertCompletedDaysAsync();
+
+        result.Errors.Should().Be(0);
+        result.FilesConverted.Should().Be(1);
+        (await RowCountAsync(SingleParquet())).Should().Be(3);
+    }
+
+    [Fact]
+    public async Task ConvertCompletedDaysAsync_EqualPlainAndCompressedCopies_AreOneConversion()
+    {
+        var name = Yesterday("MSFT");
+        await WriteArchiveAsync(name + ".jsonl", 3);
+        await WriteArchiveAsync(name + ".jsonl.gz", 3);
+
+        var result = await _service.ConvertCompletedDaysAsync();
+
+        result.FilesConverted.Should().Be(1);
+        result.SkippedAlreadyConverted.Should().Be(0, "both files are the same archive");
+        result.Errors.Should().Be(0);
+        (await RowCountAsync(SingleParquet())).Should().Be(3);
+
+        // Compression finishing its cleanup leaves the same records behind.
+        File.Delete(Path.Combine(_testDataRoot, name + ".jsonl"));
+        (await _service.ConvertCompletedDaysAsync()).SkippedAlreadyConverted.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task ConvertCompletedDaysAsync_UnequalPlainAndCompressedCopies_AreReportedNotHalfConverted()
+    {
+        var name = Yesterday("MSFT");
+        await WriteArchiveAsync(name + ".jsonl", 1);
+        await WriteArchiveAsync(name + ".jsonl.gz", 3);
+
+        var result = await _service.ConvertCompletedDaysAsync();
+
+        result.Errors.Should().Be(1);
+        result.FilesConverted.Should().Be(0);
+        Directory.GetFiles(Path.Combine(_testDataRoot, "_parquet"), "*.parquet", SearchOption.AllDirectories)
+            .Should().BeEmpty("a copy of one half would hide the other half's rows");
+    }
+
+    [Fact]
+    public async Task ConvertCompletedDaysAsync_CopyFromAnEarlierConverter_IsConvertedAgain()
+    {
+        // An earlier converter wrote the plain half of a pair and called it done. The pair was
+        // since resolved to the complete archive, whose timestamp is older than that copy.
+        var name = Yesterday("MSFT");
+        await WriteArchiveAsync(name + ".jsonl.gz", 3);
+        File.SetLastWriteTimeUtc(Path.Combine(_testDataRoot, name + ".jsonl.gz"), DateTime.UtcNow.AddHours(-2));
+        var field = new DataField<string>("Symbol");
+        var parquetPath = Path.Combine(_testDataRoot, "_parquet", name + ".parquet");
+        Directory.CreateDirectory(Path.GetDirectoryName(parquetPath)!);
+        await using (var stream = File.Create(parquetPath))
+        await using (var writer = await ParquetWriter.CreateAsync(new ParquetSchema(field), stream))
+        {
+            using var group = writer.CreateRowGroup();
+            await group.WriteColumnAsync(new ParquetDataColumn(field, new[] { "MSFT" }));
+        }
+
+        var result = await _service.ConvertCompletedDaysAsync();
+
+        result.FilesConverted.Should().Be(1);
+        result.StaleCopiesRefreshed.Should().Be(1);
+        (await RowCountAsync(parquetPath)).Should().Be(3);
+        (await _service.ConvertCompletedDaysAsync()).SkippedAlreadyConverted.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task ConvertCompletedDaysAsync_ExcludesOnlySystemFoldersBelowTheRoot()
+    {
+        var root = Path.Combine(_testDataRoot, "my_archive", "old_wal");
+        foreach (var folder in new[] { "", "_wal", "_archive", "_lifecycle", "_temp" })
+            Directory.CreateDirectory(Path.Combine(root, folder));
+        var row = "{\"Symbol\":\"A\",\"Price\":1.5}\n";
+        var kept = Yesterday("A_wallet");
+        await File.WriteAllTextAsync(Path.Combine(root, kept + ".jsonl"), row);
+        foreach (var folder in new[] { "_wal", "_archive", "_lifecycle", "_temp" })
+            await File.WriteAllTextAsync(Path.Combine(root, folder, Yesterday("B") + ".jsonl"), row);
+
+        var result = await new ParquetConversionService(new StorageOptions { RootPath = root }).ConvertCompletedDaysAsync();
+
+        result.FilesConverted.Should().Be(1);
+        File.Exists(Path.Combine(root, "_parquet", kept + ".parquet")).Should().BeTrue();
+    }
+
+    [Theory]
     [InlineData("discover")]
     [InlineData("row-group")]
     public async Task ConvertCompletedDaysAsync_CancelledMidFile_PublishesNothingAndRetryConvertsAllRows(string phase)
@@ -248,5 +349,38 @@ public class ParquetConversionServiceTests : IDisposable
             sb.AppendLine(JsonSerializer.Serialize(record));
         }
         await File.WriteAllTextAsync(filePath, sb.ToString());
+    }
+
+    private static string Yesterday(string symbol) => $"{symbol}.Trade.{DateTime.UtcNow.AddDays(-1):yyyy-MM-dd}";
+
+    private string SingleParquet() =>
+        Directory.GetFiles(Path.Combine(_testDataRoot, "_parquet"), "*.parquet", SearchOption.AllDirectories).Single();
+
+    private static async Task<long> RowCountAsync(string path)
+    {
+        await using var stream = File.OpenRead(path);
+        await using var reader = await ParquetReader.CreateAsync(stream);
+        long rows = 0;
+        for (var i = 0; i < reader.RowGroupCount; i++)
+        {
+            using var group = reader.OpenRowGroupReader(i);
+            rows += group.RowCount;
+        }
+        return rows;
+    }
+
+    private async Task WriteArchiveAsync(string name, int rows)
+    {
+        var text = string.Concat(Enumerable.Range(1, rows).Select(i => $"{{\"Symbol\":\"MSFT\",\"Size\":{i}}}\n"));
+        await using var file = File.Create(Path.Combine(_testDataRoot, name));
+        await using Stream encoder = Path.GetExtension(name) switch
+        {
+            ".gz" or ".gzip" => new GZipStream(file, CompressionLevel.Fastest),
+            ".zst" => new ZstdSharp.CompressionStream(file),
+            ".lz4" => LZ4Stream.Encode(file),
+            ".br" => new BrotliStream(file, CompressionLevel.Fastest),
+            _ => file
+        };
+        await encoder.WriteAsync(Encoding.UTF8.GetBytes(text));
     }
 }
