@@ -92,7 +92,7 @@ unchanged and still write nothing.
 | --- | --- |
 | `GET …/definitions/{definitionId}/research/trials` | Distinct variants counted, whether the record is readable, and what is and is not counted. 404 when the definition is not saved. |
 | `POST …/definitions/{definitionId}/research/trials/backtest` | The ordinary backtest, counted when it produces a result. Same body and response as `…/builder/run-backtest`. |
-| `POST …/definitions/{definitionId}/research/trials/sweep` | The ordinary sweep, with counted earlier variants in its selection evidence. Same body and response as `…/builder/sweep`. |
+| `POST …/definitions/{definitionId}/research/trials/sweep` | The ordinary sweep, with counted earlier variants in its selection evidence. Same body and response as `…/builder/sweep`, plus `experimentId` when the sweep was kept (see [Kept sweeps](#kept-sweeps)). |
 
 The two write routes need `ManageStrategies`; the read needs `ViewStrategies` or
 `ManageStrategies`. All three answer only in the caller's tenant and company. In the browser the
@@ -105,6 +105,43 @@ Code: `StrategyBuilderTrialLedger`, `StrategyBuilderTrialService`,
 `StrategyBuilderResearchService.AssessSelection`; stored under
 `strategies/builder-trials/{scope}/{definitionId}.json`; tests:
 `tests/Meridian.Backtesting.Tests/StrategyBuilderTrialLedgerTests.cs`,
+`tests/Meridian.Tests/Ui/StrategyBuilderTrialEndpointsTests.cs`.
+
+### Kept sweeps
+
+A counted sweep that runs is also kept, cell by cell, so it can be reopened and set beside another
+sweep of the same definition without running it again. One JSON file per sweep is written once,
+atomically, under `strategies/builder-sweeps/{scope}/{definitionId}/`, and never edited. It holds
+the definition's revision and economic fingerprint, the window and costs (no definition), the
+dataset identity (the sealed working set every scored run verified, or `unpinned`), the stored
+sources the runs read, the grid's axes, every combination's parameters and figures as the sweep
+returned them, the neighbour-stability, deflated Sharpe and split-half overfitting assessments, the
+trial-ledger figures it ran under, and the sweep's warnings. Each file is an envelope,
+`{"schemaVersion":1,"contentHash":"…","experiment":{…}}`, whose hash is the SHA-256 of the
+`experiment` bytes exactly as written; reading checks those bytes before deserializing them. A file
+whose bytes no longer match, whose schema version is unknown, or that is not such an envelope is
+counted as unreadable and not shown. Because the hash covers the stored bytes, not a
+re-serialization, a kept sweep stays readable when the contracts it nests later gain or drop a
+property: members the reading build does not know are skipped. A checked-in version 1 file
+(`tests/fixtures/strategy-builder/sweep-experiments/v1/`) must keep reading; a change that breaks
+it needs a new schema version with a reader for the old one. An unpinned sweep records the explicit
+`unpinned` marker as its dataset identity, where other research records leave the identity null.
+
+Keeping is additive: a sweep that cannot be kept (a write failure, or the 500-sweep limit per
+definition) still returns its full result, with a warning saying it was not kept, and the failure
+is logged. The uncounted `…/builder/sweep` route keeps nothing.
+
+| Route | Purpose |
+| --- | --- |
+| `GET …/definitions/{definitionId}/research/sweeps` | Each kept sweep's headline, newest first, and how many files could not be read. 404 when the scope has neither the definition nor any kept sweep. |
+| `GET …/definitions/{definitionId}/research/sweeps/{experimentId}` | One kept sweep with every cell. 404 when there is none by that identifier in the caller's tenant and company. |
+
+Both need `ViewStrategies` or `ManageStrategies`. In the browser the sweep tab lists the kept sweeps
+of the saved definition; Open shows one with its heatmap, neighbour stability and deflated Sharpe,
+and Compare sets two side by side.
+
+Code: `StrategyBuilderSweepExperimentStore`, `StrategyBuilderSweepExperiment`; tests:
+`tests/Meridian.Backtesting.Tests/StrategyBuilderSweepExperimentTests.cs`,
 `tests/Meridian.Tests/Ui/StrategyBuilderTrialEndpointsTests.cs`.
 
 ## Reading walk-forward evidence
@@ -438,7 +475,9 @@ Code: `PlaceboStatistics`, `StrategyBuilderResearchService.PlaceboAsync`; tests:
 ## Limits
 
 - Evidence is kept only when a researcher records it. Studies run from the existing buttons
-  still keep no result. Backtests and sweeps of a saved definition are counted (see
+  still keep no result, except that a sweep of a saved definition is kept for reopening (see
+  [Kept sweeps](#kept-sweeps)); a kept sweep is not evidence for the readiness review. Backtests
+  and sweeps of a saved definition are counted (see
   [Counted variants](#counted-variants)), so the number of variants tried no longer depends on
   `priorTrials` alone; runs of an unsaved definition, walk-forward training runs and work outside
   Meridian are still known only when declared.

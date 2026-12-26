@@ -158,6 +158,15 @@ public sealed record StrategyBuilderBacktestRequest(
     public DateOnly? WarmupFrom { get; init; }
 
     /// <summary>
+    /// Optional symbol to measure the run against (for example SPY). The engine reads its stored
+    /// daily bars from the same data root, sources and working set as the run, never trades it, and
+    /// reports <see cref="StrategyBuilderBacktestResponse.Benchmark"/>. It changes no fill, trade or
+    /// figure of the run itself, so it is not part of the trial key. Null measures no benchmark.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? BenchmarkSymbol { get; init; }
+
+    /// <summary>
     /// When given, only stored data received at or before this instant is read. Pass the
     /// <see cref="StrategyBuilderBacktestResponse.DataReceivedThroughUtc"/> of an earlier run to repeat
     /// it on the same bars after some were downloaded again. Null reads everything stored.
@@ -267,6 +276,14 @@ public sealed record StrategyBuilderBacktestResponse(
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<BiasDisclosureItem>? BiasWarnings { get; init; }
+
+    /// <summary>
+    /// The run measured against <see cref="StrategyBuilderBacktestRequest.BenchmarkSymbol"/>: beta,
+    /// alpha, correlation, tracking error, information ratio and active return over the dates both
+    /// series have, or the reason they could not be measured. Null when the request named no benchmark.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BenchmarkRelativeMetrics? Benchmark { get; init; }
 
     /// <summary>The run read stored data received up to this instant. Null when the run did not happen.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

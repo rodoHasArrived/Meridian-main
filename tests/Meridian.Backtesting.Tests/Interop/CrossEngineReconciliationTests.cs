@@ -98,6 +98,30 @@ public sealed class CrossEngineReconciliationTests
     }
 
     [Fact]
+    public void Reconciliation_RecordsTheTolerancesItUsed_AndARetainedRecordStatesThem()
+    {
+        var reference = ReferenceScenarioCalculator.Calculate(RoundTrip(), BarFillConventions.SubmissionBarClose);
+        var drifted = reference with
+        {
+            Engine = new EngineIdentity("test.engine", "1", null),
+            Fills = [reference.Fills[0] with { Price = reference.Fills[0].Price + 0.01m }, reference.Fills[1]]
+        };
+        var failed = EngineRunResult.NotRun(reference.Engine, EngineRunStatus.TimedOut, ["stopped"]);
+
+        var exact = CrossEngineReconciler.Reconcile(reference, drifted);
+        var tolerant = CrossEngineReconciler.Reconcile(reference, drifted, priceTolerance: 0.05m, cashTolerance: 2m);
+        var notRun = CrossEngineReconciler.Reconcile(reference, failed, priceTolerance: 0.05m, cashTolerance: 2m);
+
+        exact.Should().Match<CrossEngineReconciliation>(r => r.PriceTolerance == 0m && r.CashTolerance == 0m && !r.Agrees);
+        tolerant.Should().Match<CrossEngineReconciliation>(r => r.PriceTolerance == 0.05m && r.CashTolerance == 2m && r.Agrees);
+        notRun.Should().Match<CrossEngineReconciliation>(r => r.PriceTolerance == 0.05m && r.CashTolerance == 2m && !r.BothCompleted);
+        var record = CrossEngineReproductionRecords.Create("run-1", tolerant, DateTimeOffset.UnixEpoch);
+        record.Agrees.Should().BeTrue();
+        record.PriceTolerance.Should().Be(0.05m, "a record states the tolerance the agreement allowed, not an exact match");
+        record.CashTolerance.Should().Be(2m);
+    }
+
+    [Fact]
     public void UndeclaredAssumption_IsNeverPresumedEqual()
     {
         var reference = ReferenceScenarioCalculator.Calculate(RoundTrip(), BarFillConventions.SubmissionBarClose);

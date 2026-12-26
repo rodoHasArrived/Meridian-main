@@ -115,7 +115,7 @@ public static class BacktestingServiceCollectionExtensions
     /// <summary>
     /// Registers the Strategy Builder: saved definitions, imported dividends, Security Master
     /// reference data, the research backtest and studies, discovery screens and research populations,
-    /// and retained research evidence.
+    /// retained research evidence, and the parameter sweeps kept for saved definitions.
     /// </summary>
     /// <param name="services">The container to add to.</param>
     /// <param name="resolveDataRoot">Resolves the data root the builder stores under and reads bars from.</param>
@@ -145,11 +145,15 @@ public static class BacktestingServiceCollectionExtensions
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderResearchService(
             sp.GetRequiredService<StrategyBuilder.StrategyBuilderBacktestService>()));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderTrialLedger(resolveDataRoot(sp), sp.GetService<TimeProvider>()));
+        services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderSweepExperimentStore(resolveDataRoot(sp)));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderTrialService(
             sp.GetRequiredService<StrategyBuilder.StrategyDefinitionStore>(),
             sp.GetRequiredService<StrategyBuilder.StrategyBuilderTrialLedger>(),
             sp.GetRequiredService<StrategyBuilder.StrategyBuilderBacktestService>(),
-            sp.GetRequiredService<StrategyBuilder.StrategyBuilderResearchService>()));
+            sp.GetRequiredService<StrategyBuilder.StrategyBuilderResearchService>(),
+            sp.GetRequiredService<StrategyBuilder.StrategyBuilderSweepExperimentStore>(),
+            sp.GetService<TimeProvider>(),
+            sp.GetService<Microsoft.Extensions.Logging.ILogger<StrategyBuilder.StrategyBuilderTrialService>>()));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderSavedScanStore(resolveDataRoot(sp)));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderScanService(
             sp.GetRequiredService<StrategyBuilder.StrategyBuilderBacktestService>(),
