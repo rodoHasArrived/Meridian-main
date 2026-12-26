@@ -23,6 +23,9 @@ namespace Meridian.Execution;
 [ImplementsAdr("ADR-013", "Uses bounded channels for execution event pipeline")]
 public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentSubmitter, IOrderManagementLifecycle, IDisposable, IAsyncDisposable
 {
+    // A second quote can fill the balance before the first slice has been journaled.
+    // Preserve per-order economics when the report pump outruns the submit acknowledgement.
+    private readonly ConcurrentDictionary<string, TaskCompletionSource> _paperSubmissions = new(StringComparer.Ordinal);
     private readonly OrderStateTable _orders = new();
     private readonly IExecutionGateway _gateway;
     private readonly OrderIntentJournal? _intentJournal;
@@ -664,6 +667,12 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
         }
 
         using var retentionLease = TrackBrokerageSubmissionForRetention(orderId);
+        TaskCompletionSource? paperSubmission = null;
+        if (_gateway is PaperTradingGateway { SharesLiquidity: true })
+        {
+            paperSubmission = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            _paperSubmissions[orderId] = paperSubmission;
+        }
         try
         {
             ct.ThrowIfCancellationRequested();
@@ -972,6 +981,14 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                 RiskWarnings = riskWarnings,
                 RiskDecision = riskDecision?.ToSummary()
             };
+        }
+        finally
+        {
+            if (paperSubmission is not null)
+            {
+                paperSubmission.TrySetResult();
+                _paperSubmissions.TryRemove(new KeyValuePair<string, TaskCompletionSource>(orderId, paperSubmission));
+            }
         }
     }
 

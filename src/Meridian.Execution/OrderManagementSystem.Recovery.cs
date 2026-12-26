@@ -70,13 +70,37 @@ public sealed partial class OrderManagementSystem
     // Serial admission keeps both from booking the same missing increment concurrently.
     private readonly SemaphoreSlim _brokerageRecoveryReportGate = new(1, 1);
 
+    private TaskCompletionSource _paperProgress = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    // A synchronous cancellation can overtake a partial already in the stream.
+    // Keep the remaining exposure reserved until the priced report has posted.
+    // Wait outside the recovery gate, which that report itself needs to enter.
+    private async Task AwaitPaperFillsAsync(ExecutionReport report, bool fromStream)
+    {
+        if (_paperSubmissions.TryGetValue(report.OrderId, out var submission))
+            await submission.Task.ConfigureAwait(false);
+        while (!fromStream && report.FillPrice is null && report.FilledQuantity > 0)
+        {
+            var progress = Volatile.Read(ref _paperProgress).Task;
+            if (!_orders.TryGetValue(report.OrderId, out var state) || state.FilledQuantity >= report.FilledQuantity)
+                return;
+            if (await Task.WhenAny(progress, _lifecycle.ReportPumpCompletion).ConfigureAwait(false) != progress)
+                throw new InvalidOperationException("The paper report pump stopped before the pending fill was booked.");
+        }
+    }
+
     private async Task ProcessGatewayReportAsync(ExecutionReport report, CancellationToken ct, decimal? authorizedQuantity = null,
         bool completeAcceptedReport = false, bool cancellationAcknowledgement = false)
     {
+        var shared = _gateway is PaperTradingGateway { SharesLiquidity: true };
+        if (shared)
+            await AwaitPaperFillsAsync(report, completeAcceptedReport).ConfigureAwait(false);
         await _brokerageRecoveryReportGate.WaitAsync(completeAcceptedReport ? CancellationToken.None : ct).ConfigureAwait(false);
         try
         {
             await ProcessGatewayReportCoreAsync(report, ct, authorizedQuantity, cancellationAcknowledgement).ConfigureAwait(false);
+            if (shared && report.FillPrice is > 0)
+                Interlocked.Exchange(ref _paperProgress, new(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
         }
         finally
         {
