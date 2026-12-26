@@ -85,7 +85,8 @@ public sealed class StatementFetchScheduleRunner(
     IStatementFetchScheduleStore scheduleStore,
     StatementImportService importService,
     IStatementFetchIngestionAuthority? ingestionAuthority = null,
-    ILogger<StatementFetchScheduleRunner>? logger = null)
+    ILogger<StatementFetchScheduleRunner>? logger = null,
+    StatementFetchCheckpointService? checkpoints = null)
 {
     /// <summary>Runs every enabled, due schedule; failures are recorded per schedule, never thrown.</summary>
     public async Task<int> RunDueSchedulesAsync(DateTimeOffset nowUtc, CancellationToken ct = default)
@@ -187,6 +188,7 @@ public sealed class StatementFetchScheduleRunner(
     private async Task<(StatementImportCommitResultDto? Result, string? Refusal)> RunScheduleCoreAsync(
         StatementFetchSchedule schedule, DateTimeOffset nowUtc, CancellationToken ct, bool backfill = false, string? waiting = null)
     {
+        StatementFetchState? claim = null;
         string Outcome(string status) => waiting is null ? status : $"{status.TrimEnd('.')}. {waiting}";
         // Names the step in progress, so a failure can be explained without repeating its exception.
         var refusal = "The account, ledger book or period could not be authorized for a statement import. Check the account link and the ledger period.";
@@ -231,16 +233,17 @@ public sealed class StatementFetchScheduleRunner(
                 schedule.PeriodEnd!.Value.AddDays(1),
                 TimeOnly.MinValue,
                 TimeSpan.Zero);
-            var document = await importService.FetchDocumentAsync(
-                    new StatementFetchRequest(
-                        schedule.ConnectorId,
-                        schedule.ExternalAccountId,
-                        Since: periodStartUtc,
-                        MappingProfileId: schedule.MappingProfileId,
-                        Datasets: StatementFetchDatasets.Activity,
-                        UntilExclusive: periodEndExclusiveUtc),
-                    ct)
-                .ConfigureAwait(false);
+            var request = new StatementFetchRequest(schedule.ConnectorId, schedule.ExternalAccountId,
+                Since: periodStartUtc, MappingProfileId: schedule.MappingProfileId,
+                Datasets: StatementFetchDatasets.Activity, UntilExclusive: periodEndExclusiveUtc);
+            StatementSourceDocument document;
+            if (checkpoints == null)
+                document = await importService.FetchDocumentAsync(request, ct).ConfigureAwait(false);
+            else
+            {
+                claim = await checkpoints.ClaimAsync(schedule, backfill, ct).ConfigureAwait(false);
+                (claim, document) = await checkpoints.RetrieveAsync(schedule, claim, request, ct).ConfigureAwait(false);
+            }
 
             refusal = "The provider's statement was fetched, but its import did not finish. Refresh the coverage, and check whether this activity was already imported for the account.";
             var result = await ingestionAuthority.IngestAsync(
@@ -261,14 +264,31 @@ public sealed class StatementFetchScheduleRunner(
                     ct)
                 .ConfigureAwait(false);
 
+            if (claim != null)
+            {
+                await checkpoints!.ImportedAsync(claim, schedule, result, ct).ConfigureAwait(false);
+                claim = null;
+            }
             var status = result.Duplicate
                 ? "Duplicate: statement already imported for this period."
                 : $"Imported run {result.RunId}: {result.RecordCount} record(s), {result.CaseCount} case(s).";
             await scheduleStore.RecordRunAsync(schedule.ScheduleId, schedule.AccountingScope, nowUtc, Outcome(status), ct).ConfigureAwait(false);
             return (result, null);
         }
+        catch (StatementFetchInProgressException)
+        {
+            return (null, "Another fetch is in progress. Refresh the schedule before retrying.");
+        }
+        catch (OperationCanceledException)
+        {
+            if (claim != null)
+                await checkpoints!.FailedAsync(claim, cancelled: true).ConfigureAwait(false);
+            throw;
+        }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            if (claim != null)
+                await checkpoints!.FailedAsync(claim, cancelled: false).ConfigureAwait(false);
             // ExternalAccountId can be an IBAN, bank id, or broker account number. Do not attach
             // either that value or a provider exception that may echo it to the application log.
             // The retained schedule id and stable exception type preserve correlation without

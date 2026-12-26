@@ -20,14 +20,16 @@ public sealed partial class FinancialImportBatchTests
         new("batch.csv", Encoding.UTF8.GetBytes(string.Join('\n', new[] { Header }.Concat(rows))));
     private static DateOnly June(int day) => new(2026, 6, day);
 
-    private StatementImportService Connectors(StatementIngressLimits? limits = null, IFinancialImportStore? store = null)
+    private StatementImportService Connectors(StatementIngressLimits? limits = null, IFinancialImportStore? store = null,
+        IFetchingStatementConnector? provider = null)
     {
         var catalog = new StatementMappingProfileCatalog(new FileStatementMappingProfileStore(_root));
         var registry = new StatementConnectorRegistry(
         [
             new Camt053StatementConnector(), new Bai2StatementConnector(), new CsvStatementConnector(catalog),
             new OfxStatementConnector(catalog), new IbFlexStatementConnector(catalog),
-            new AlpacaActivityStatementConnector(catalog, [], [])
+            new AlpacaActivityStatementConnector(catalog, [], []),
+            .. (provider is null ? Array.Empty<IStatementConnector>() : [provider])
         ]);
         var statements = new JsonCanonicalStatementStore(_root, new AtomicFileWriterAdapter());
         var runs = StatementRunWorkflowService.CreateEphemeralForTesting(statements,

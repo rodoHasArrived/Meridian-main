@@ -13,7 +13,9 @@ public sealed partial class FinancialImportBatchService(
     IFinancialImportStore store,
     IStatementFetchIngestionAuthority intake,
     ICloseReadinessSubjectSource subjects,
-    StatementImportService imports)
+    StatementImportService imports,
+    IStatementFetchScheduleStore? schedules = null,
+    StatementFetchCheckpointService? checkpoints = null)
 {
     public const string ConnectorId = "financial-batch-v1";
 

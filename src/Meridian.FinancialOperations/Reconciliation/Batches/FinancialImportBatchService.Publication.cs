@@ -43,10 +43,13 @@ public sealed partial class FinancialImportBatchService
         try
         {
             var old = journal.Batches.SingleOrDefault(b => b.BatchId == batch.Supersedes);
+            var active = batch.Segments.Where(s => s.ReplacedBy == null).ToArray();
+            var existing = active.Length == 1 && batch.Assessment.Excluded == 0
+                ? active[0].Provider?.Receipt : null;
             var receipt = old is { Status: FinancialBatchStatus.Accepted } && old.Assessment?.PopulationId == batch.Assessment.PopulationId
                 && old.Subject == subject
                 ? old.Receipt!
-                : await IngestAsync(pending, ct).ConfigureAwait(false);
+                : existing ?? await IngestAsync(pending, ct).ConfigureAwait(false);
             return await FinishAsync(pending, receipt, actor, ct).ConfigureAwait(false);
         }
         catch

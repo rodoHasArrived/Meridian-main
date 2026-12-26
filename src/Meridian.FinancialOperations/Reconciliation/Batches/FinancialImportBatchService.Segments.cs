@@ -17,9 +17,39 @@ public sealed partial class FinancialImportBatchService
     /// A delivery's identity is independent of the file name, submission order and wall clock.
     /// A new mapping or another selected statement in the same envelope is distinct evidence.
     /// </summary>
-    public async Task<FinancialImportBatch> StageAsync(FinancialImportSubject subject, Guid id, long version,
+    public Task<FinancialImportBatch> StageAsync(FinancialImportSubject subject, Guid id, long version,
         StatementSourceDocument document, string? connectorId, DateOnly start, DateOnly end, string? replace,
-        string actor, CancellationToken ct = default)
+        string actor, CancellationToken ct = default) =>
+        StageCoreAsync(subject, id, version, document, connectorId, start, end, replace, null, actor, ct);
+
+    public async Task<FinancialImportBatch> StageScheduleAsync(FinancialImportSubject subject, Guid id, long version,
+        string scheduleId, long checkpointVersion, string? replace, string actor, CancellationToken ct = default)
+    {
+        var (_, batch) = await LoadAsync(subject, id, version, ct).ConfigureAwait(false);
+        var owner = batch.Subject;
+        if (schedules is null || checkpoints is null)
+            throw new InvalidOperationException("Scheduled statement retrieval is unavailable.");
+        var schedule = (await schedules.ListAsync(ct).ConfigureAwait(false)).SingleOrDefault(s => s.ScheduleId == scheduleId);
+        if (schedule == null || !string.Equals(schedule.TenantId, owner.TenantId, StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(schedule.CompanyId, owner.CompanyId, StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(schedule.SourceInstitution, owner.Institution, StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(schedule.ExternalAccountId, owner.ExternalAccountId, StringComparison.OrdinalIgnoreCase)
+            || !Guid.TryParse(schedule.FundAccountId, out var account) || account != owner.Scope.FundAccountId
+            || schedule.AccountingScope != owner.Authorization().AccountingScope || schedule.SourceKind != owner.SourceKind
+            || schedule.PeriodStart != owner.Start || schedule.PeriodEnd != owner.End
+            || !string.Equals(schedule.ToleranceProfileId, owner.ToleranceProfileId ?? StatementToleranceProfile.DefaultProfileId,
+                StringComparison.OrdinalIgnoreCase))
+            throw new UnauthorizedAccessException("No provider delivery matches this account and accounting scope.");
+        var (document, state) = await checkpoints.ForBatchAsync(schedule, checkpointVersion, ct).ConfigureAwait(false);
+        var reference = new FinancialProviderDelivery(scheduleId, state.Version, state.Delivery!.RetrievedAt,
+            state.Delivery.CanonicalDigest, state.Receipt!);
+        return await StageCoreAsync(owner, id, version, document, schedule.ConnectorId, owner.Start, owner.End, replace,
+            reference, actor, ct).ConfigureAwait(false);
+    }
+
+    private async Task<FinancialImportBatch> StageCoreAsync(FinancialImportSubject subject, Guid id, long version,
+        StatementSourceDocument document, string? connectorId, DateOnly start, DateOnly end, string? replace,
+        FinancialProviderDelivery? provider, string actor, CancellationToken ct)
     {
         var (journal, batch) = await LoadAsync(subject, id, version, ct).ConfigureAwait(false);
         var owner = batch.Subject;
@@ -33,6 +63,8 @@ public sealed partial class FinancialImportBatchService
             owner.SourceKind, owner.Institution, owner.Scope.FundAccountId!.Value.ToString("D"),
             owner.ExternalAccountId, start, end, owner.ToleranceProfileId, actor), ct).ConfigureAwait(false);
         var mapping = parse.ExecutedMappingFingerprint ?? StatementMappingExecutionEvidence.ForBuiltIn(parse.ConnectorId);
+        if (provider != null && FinancialImportJournal.Hash(parse.Records) != provider.CanonicalDigest)
+            throw new InvalidDataException("The source rows differ from the provider delivery.");
         var sourceDigest = Sha256Digest.Compute(source);
         var segmentId = FinancialImportJournal.Hash(new
         {
@@ -67,7 +99,7 @@ public sealed partial class FinancialImportBatchService
             parse.ProfileId, mapping, FinancialImportJournal.Hash(new { parse.Fingerprint.NormalizedColumns, parse.Fingerprint.Delimiter }),
             start, end, sourceDigest, canonicalDigest,
             parse.Records.Count, parse.TotalRetainedRows, cursors.Sum(c => c.PageCount), cursors.LastOrDefault()?.LastEventId,
-            DateTimeOffset.UtcNow);
+            DateTimeOffset.UtcNow, Provider: provider);
         // Keep superseded bytes and prior review decisions in the audit history. New
         // candidates are bound to the current segments and cannot reuse stale reviews.
         var next = receiving.Next(FinancialBatchStatus.Staged, actor, "Stage", segmentId) with

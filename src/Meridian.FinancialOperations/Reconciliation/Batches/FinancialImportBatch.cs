@@ -70,7 +70,10 @@ public enum FinancialBatchStatus
 public sealed record FinancialImportSegment(string Id, string Name, string ConnectorId, string? MappingProfileId,
     string MappingRevision, string Format, DateOnly Start, DateOnly End, string SourceDigest,
     string CanonicalDigest, int Records, int RetainedRows, int Pages, string? LastEventId, DateTimeOffset StagedAt,
-    string? ReplacedBy = null);
+    string? ReplacedBy = null, FinancialProviderDelivery? Provider = null);
+
+public sealed record FinancialProviderDelivery(string ScheduleId, long Version, DateTimeOffset RetrievedAt,
+    string CanonicalDigest, FinancialImportReceipt Receipt);
 
 public sealed record FinancialBatchTransition(long Version, FinancialBatchStatus Status, string Actor,
     DateTimeOffset At, string Action, string? Evidence);

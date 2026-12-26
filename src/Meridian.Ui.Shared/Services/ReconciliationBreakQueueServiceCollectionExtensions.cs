@@ -31,7 +31,6 @@ public static class ReconciliationBreakQueueServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(configuration);
         ArgumentNullException.ThrowIfNull(resolveDataDirectory);
 
-        services.TryAddSingleton<FinancialImportBatchService>();
         services.TryAddSingleton<FinancialImportReader>();
         services.TryAddSingleton<IAcceptedFinancialPopulationReader>(sp => sp.GetRequiredService<FinancialImportReader>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IFinancialCloseContributor, FinancialImportReader>());
