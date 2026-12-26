@@ -451,6 +451,35 @@ that includes distinct subjects, refs and commits. This is not a durable FIFO qu
 who need every request executed must wait for completion before submitting the next.
 Production certification and release serialization retain their existing policies.
 
+### Failed browser assertions show their diff — December 26, 2026 (cicd-optimization-028)
+
+**Measured problem.** `main` has been red since run 51958363637 (December 26, 14:03Z), and six
+pull request runs failed the same way that afternoon. Every one failed the design-system ratchet
+test, and every annotation said only `expected [ …(2) ] to deeply equal []`. The two findings,
+`isoTimestampsInJsx` and `rawScreenTextareas` in `src/screens/strategy-designer-screen.tsx`, were
+in the raw log, in the diff Vitest prints under the assertion. Vitest's JSON report keeps the
+error's stack, not its diff, so the per-test annotation (cicd-optimization-010) cannot show it,
+and the failed-step annotation (-021) showed the `FAIL` line alone. From December 19 to 26, 21
+failed `verify-browser` jobs named a failed test; in 11 of them (10 of those the ratchet) the
+message elided what had to be fixed as `[ …(N) ]` or `[ Array(N) ]`.
+
+**Change.** `build/scripts/ci/report-failed-step.py` follows each Vitest `FAIL` line with the
+changed lines of that test's `- Expected / + Received` diff. Lines that hold only brackets or
+punctuation are dropped, and a diff is never taken from past the next `FAIL` line. Every failed
+test is still named first; diff lines use only the room left in the same eight-line limit. The
+reporter still always exits 0, and no workflow, check, test or verdict changed.
+
+**Validated locally.** Replaying the old and new reporter over the logs of those 21 jobs: all 11
+elided failures now name their files or values (for example the four `margin-control-center`
+screens behind one ratchet failure, and the `prepayments` field a panel test expected). Two
+string comparisons gain the received value, which their message already held. Eight are
+unchanged, including the one with more failed tests than lines, which still lists only names. Four new
+cases in `tests/scripts/test_report_failed_step.py` cover a ratchet diff, an object diff with
+unchanged lines, many failures and adjacent failures.
+
+**Measure** the next 20 failed `verify-browser` jobs whose message elides its value: the
+failed-step annotation should name the finding. **Rollback:** revert the commit.
+
 ### Browser static checks before the tests — December 24, 2026 (cicd-optimization-026)
 
 **Measured problem.** From December 24 05:40Z the hosted 20-job ceiling was full for most of the
