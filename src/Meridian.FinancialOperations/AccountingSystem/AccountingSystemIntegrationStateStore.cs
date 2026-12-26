@@ -10,11 +10,11 @@ namespace Meridian.FinancialOperations.AccountingSystem;
 /// merges and optimistic writes share a directory gate across instances in this process. This local
 /// store does not replace the PostgreSQL posting package authority or fence a second host.
 /// </summary>
-public sealed class AccountingSystemIntegrationStateStore
+public sealed partial class AccountingSystemIntegrationStateStore
 {
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> Gates = new(
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
-    private static readonly string[] Collections = ["latest-imports", "mapping-profiles", "export-packages", "trial-balance-file-receipts"];
+    private static readonly string[] Collections = ["latest-imports", "mapping-profiles", "export-packages", "trial-balance-file-receipts", "review-policies", "review-runs", "review-exports"];
     private readonly string _directory;
     private readonly SemaphoreSlim _gate;
     private string RegistrationPath => Path.Combine(_directory, "registered-collections.json");
@@ -70,6 +70,7 @@ public sealed class AccountingSystemIntegrationStateStore
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            using var writer = BeginLocalWrite();
             var retained = ReadCore<T>(collection, options);
             if (rows.Keys.Any(observedKey => !retained.ContainsKey(observedKey)))
                 throw new InvalidOperationException($"Retained accounting-system integration state '{collection}' lost a previously observed record; restore it before continuing.");
@@ -90,7 +91,7 @@ public sealed class AccountingSystemIntegrationStateStore
             if (!File.Exists(PathFor(collection)))
                 await AtomicFileWriter.WriteAsync(PathFor(collection), "{}", ct).ConfigureAwait(false);
             RegisterCore(collection);
-            await AtomicFileWriter.WriteAsync(PathFor(collection), JsonSerializer.Serialize(next, options), ct).ConfigureAwait(false);
+            await WriteRevisionAsync(collection, key, value, options, ct).ConfigureAwait(false);
             foreach (var (retainedKey, retainedValue) in next)
                 rows[retainedKey] = retainedValue;
         }
@@ -114,23 +115,13 @@ public sealed class AccountingSystemIntegrationStateStore
 
     private IReadOnlyDictionary<string, T> ReadCore<T>(string collection, JsonSerializerOptions options)
     {
-        var path = PathFor(collection);
-        var registered = ReadRegistrationCore();
-        if (!File.Exists(path))
-        {
-            if (registered.Collections.Contains(collection, StringComparer.Ordinal))
-                throw new InvalidOperationException($"Retained accounting-system integration state '{collection}' is missing; restore it before continuing.");
-            return new Dictionary<string, T>(StringComparer.OrdinalIgnoreCase);
-        }
         try
         {
-            var rows = JsonSerializer.Deserialize<Dictionary<string, T>>(File.ReadAllText(path), options);
-            if (rows is null || rows.Values.Any(static row => row is null
-                    || row is JsonElement element && element.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined))
-                throw new JsonException("The document is empty or holds a null record.");
-            return new Dictionary<string, T>(rows, StringComparer.OrdinalIgnoreCase);
+            var history = ReadIndex(collection);
+            return history.Heads().ToDictionary(row => row.Key, row => ReadRevision<T>(history, row, options),
+                StringComparer.OrdinalIgnoreCase);
         }
-        catch (Exception exception) when (exception is JsonException or ArgumentException)
+        catch (Exception exception) when (exception is JsonException or ArgumentException or IOException)
         {
             throw new InvalidOperationException($"Retained accounting-system integration state '{collection}' cannot be read; restore it before continuing.", exception);
         }
