@@ -15,6 +15,7 @@ using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Models;
 using Meridian.Strategies.Services;
 using Meridian.Strategies.Storage;
+using NSubstitute;
 
 namespace Meridian.Tests.Application;
 
@@ -2630,6 +2631,75 @@ public sealed class ReconciliationRunServiceTests
 
         detail.Should().NotBeNull();
         detail!.Summary.BankTransactionCount.Should().Be(3);
+    }
+
+    [Fact]
+    [Trait("Category", "ModularityBaseline")]
+    public async Task RunAsync_VoidOnlyBankPopulationRetainsMissingCoverageAndScopedIdentity()
+    {
+        const string runId = "run-void-only";
+        var entityId = Guid.Parse("39202beb-f3cf-4540-bd2b-787f3da203c9");
+        var observed = new DateTimeOffset(2026, 3, 22, 9, 0, 0, TimeSpan.Zero);
+        var date = new DateOnly(2026, 3, 21);
+        var transaction = new BankTransactionDto(
+            Guid.Parse("4ca81ef8-131d-49f4-aeb1-883738656701"), entityId, "Deposit",
+            date, date, date, 750m, "USD", "fixture-void", observed.AddDays(-1), IsVoided: true);
+        var request = new ReconciliationRunRequest(runId, BankEntityId: entityId);
+
+        async Task<ReconciliationRunDetail> RunAsync(IReadOnlyList<BankTransactionDto> rows)
+        {
+            var bank = Substitute.For<IBankTransactionSource>();
+            bank.GetBankTransactionsAsync(entityId, Arg.Any<CancellationToken>()).Returns(rows);
+            var store = new StrategyRunStore();
+            await store.RecordRunAsync(TestRunFactory.BuildReconciliationReadyRun(runId) with
+            {
+                ParameterSet = new Dictionary<string, string>
+                {
+                    ["workstationTenantId"] = "tenant-alpha",
+                    ["workstationCompanyId"] = "company-alpha"
+                }
+            });
+            var history = new InMemoryReconciliationRunRepository();
+            var service = CreateService(store, history, securityReferenceLookup: null,
+                bankTransactionSource: bank, timeProvider: new MutableTimeProvider(observed));
+            var owner = new StrategyRunReadScope("tenant-alpha", "company-alpha");
+            (await service.RunAsync(request, owner with { CompanyId = "company-other" })).Should().BeNull();
+            (await history.GetHistoryForRunAsync(runId)).Should().BeEmpty();
+            bank.ReceivedCalls().Should().BeEmpty();
+
+            var result = await service.RunAsync(request, owner);
+            result.Should().NotBeNull();
+            await bank.Received(1).GetBankTransactionsAsync(entityId, Arg.Any<CancellationToken>());
+            var retained = (await history.GetHistoryForRunAsync(runId)).Should().ContainSingle().Which;
+            retained.ReconciliationRunId.Should().Be(result!.Summary.ReconciliationRunId);
+            return (await history.GetByIdAsync(retained.ReconciliationRunId))!;
+        }
+
+        var empty = await RunAsync([]);
+        empty.Summary.BankBreakCount.Should().Be(0);
+        empty.Matches.Should().NotContain(item => item.SourceScope == "bank");
+        empty.Breaks.Should().NotContain(item => item.SourceScope == "bank");
+
+        var first = await RunAsync([transaction]);
+        var replay = await RunAsync([transaction]);
+        replay.Should().BeEquivalentTo(first, options => options
+            .Excluding(item => item.Summary.ReconciliationRunId).WithStrictOrdering());
+        first.Summary.BankTransactionCount.Should().Be(1);
+        first.Summary.BankBreakCount.Should().Be(1);
+        first.Summary.BankEntityId.Should().Be(entityId);
+        first.Matches.Single(item => item.CheckId == "cash-balance").ActualAmount.Should().Be(750m);
+        var missing = first.Breaks.Should().ContainSingle(item => item.SourceScope == "bank").Which;
+        missing.CheckId.Should().Be("bank-coverage-missing");
+        missing.Category.Should().Be(ReconciliationBreakCategory.MissingBankCoverage);
+        missing.MissingSource.Should().Be("bank");
+        missing.Reason.Should().Be("Ledger coverage exists without a matching portfolio reference.");
+        missing.Severity.Should().Be(ReconciliationBreakSeverity.Medium);
+        missing.Status.Should().Be(ReconciliationBreakStatus.Open);
+        missing.FirstObservedAt.Should().Be(observed);
+        missing.BankEntityId.Should().Be(entityId);
+        missing.CorrelationKeys!.RunId.Should().Be(runId);
+        missing.LogicalBreakIdentity.Should().Be(
+            "reconciliation-break:v1:69e31765da799bfcdd2f283b4032dde947446a3b7217664ec4083375f582d2d8");
     }
 
     [Fact]

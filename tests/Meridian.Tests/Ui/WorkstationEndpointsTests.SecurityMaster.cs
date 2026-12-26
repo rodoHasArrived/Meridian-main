@@ -1082,6 +1082,7 @@ public sealed partial class WorkstationEndpointsTests
     }
 
     [Fact]
+    [Trait("Category", "ModularityBaseline")]
     public async Task MapWorkstationEndpoints_SecurityMasterBulkResolve_ShouldResolveOnlyEligibleConflicts()
     {
         var securityId = Guid.Parse("dddddddd-1111-1111-1111-111111111111");
@@ -1138,19 +1139,25 @@ public sealed partial class WorkstationEndpointsTests
                 Status: "Open")
         ]);
 
-        await using var app = await CreateAppAsync(services =>
-        {
-            RegisterSecurityMasterWorkbenchServices(services, queryService, conflictService);
-        });
+        const string route = "/api/workstation/security-master/conflicts/bulk-resolve";
+        var request = new BulkResolveSecurityMasterConflictsRequest(
+            ConflictIds: [blankWinnerConflictId, skippedConflictId, equivalentConflictId, blankWinnerConflictId],
+            ResolvedBy: "desktop-user",
+            Reason: "bulk assist",
+            FundProfileId: "fund-alpha");
 
-        var client = app.GetTestClient();
-        var response = await client.PostAsJsonAsync(
-            "/api/workstation/security-master/conflicts/bulk-resolve",
-            new BulkResolveSecurityMasterConflictsRequest(
-                ConflictIds: [equivalentConflictId, blankWinnerConflictId, skippedConflictId],
-                ResolvedBy: "desktop-user",
-                Reason: "bulk assist",
-                FundProfileId: "fund-alpha"));
+        void Register(IServiceCollection services) =>
+            RegisterSecurityMasterWorkbenchServices(services, queryService, conflictService);
+
+        await using (var reader = await CreateAppAsync(Register, currentUserPermissions: UserPermission.ViewSecurityMaster))
+        {
+            using var denied = await reader.GetTestClient().PostAsJsonAsync(route, request);
+            denied.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+            conflictService.ResolvedRequests.Should().BeEmpty();
+        }
+
+        await using var app = await CreateAppAsync(Register);
+        using var response = await app.GetTestClient().PostAsJsonAsync(route, request);
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var result = await response.Content.ReadFromJsonAsync<BulkResolveSecurityMasterConflictsResult>(ServerJsonOptions);
@@ -1160,11 +1167,12 @@ public sealed partial class WorkstationEndpointsTests
         result.Eligible.Should().Be(2);
         result.Resolved.Should().Be(2);
         result.Skipped.Should().Be(1);
-        result.ResolvedConflictIds.Should().Contain([equivalentConflictId, blankWinnerConflictId]);
-        result.SkippedReasons.Should().ContainKey(skippedConflictId);
-        conflictService.ResolvedRequests.Select(request => request.ConflictId)
-            .Should()
-            .Contain([equivalentConflictId, blankWinnerConflictId]);
+        result.ResolvedConflictIds.Should().Equal(blankWinnerConflictId, equivalentConflictId);
+        result.SkippedReasons.Should().ContainSingle();
+        result.SkippedReasons[skippedConflictId].Should().Be("Impact severity is None.");
+        conflictService.ResolvedRequests.Should().Equal(
+            new ResolveConflictRequest(blankWinnerConflictId, "AcceptB", "desktop-user", "bulk assist"),
+            new ResolveConflictRequest(equivalentConflictId, "Dismiss", "desktop-user", "bulk assist"));
     }
 
     [Fact]
