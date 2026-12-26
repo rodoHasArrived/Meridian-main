@@ -1650,6 +1650,7 @@ export interface StrategyRunCashFlowDigest {
 }
 
 export interface ReconciliationRunSummary {
+  hasExplicitCheckScopes?: boolean;
   reconciliationRunId: string;
   runId: string;
   bankEntityId?: string | null;

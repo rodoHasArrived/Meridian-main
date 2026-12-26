@@ -68,13 +68,13 @@ internal static class ReconciliationRunContinuity
                 .ToArray();
             foreach (var match in matches)
             {
-                active.CloseCompatible(Descriptor(match));
+                active.CloseCompatible(Descriptor(match, run.Summary.HasExplicitCheckScopes));
             }
 
             var breaks = new List<ReconciliationBreakDto>(run.Breaks.Count);
             foreach (var breakItem in run.Breaks.Select(item => NormalizeBreak(item, run.Summary)))
             {
-                var descriptor = Descriptor(breakItem);
+                var descriptor = Descriptor(breakItem, run.Summary.HasExplicitCheckScopes);
                 var compatible = active.FindCompatible(descriptor);
                 var firstObservedAt = compatible
                     .Select(static item => item.FirstObservedAt)
@@ -95,6 +95,7 @@ internal static class ReconciliationRunContinuity
                         descriptor.Identity,
                         descriptor.CheckKey,
                         descriptor.BankEntityId,
+                        descriptor.ExplicitScope,
                         descriptor.SourceScope,
                         descriptor.CorrelationKeys,
                         firstObservedAt));
@@ -116,7 +117,7 @@ internal static class ReconciliationRunContinuity
         ReconciliationRunSummary summary)
     {
         var correlationKeys = EnsureRunCorrelation(match.CorrelationKeys, summary.RunId);
-        var bankEntityId = ResolveBankEntity(match.CheckId, match.SourceScope, match.BankEntityId, summary.BankEntityId);
+        var bankEntityId = ResolveBankEntity(match.CheckId, match.BankEntityId, summary);
         var identity = ReconciliationLogicalBreakIdentity.Create(
             match.CheckId,
             bankEntityId,
@@ -137,7 +138,7 @@ internal static class ReconciliationRunContinuity
         ReconciliationRunSummary summary)
     {
         var correlationKeys = EnsureRunCorrelation(breakItem.CorrelationKeys, summary.RunId);
-        var bankEntityId = ResolveBankEntity(breakItem.CheckId, breakItem.SourceScope, breakItem.BankEntityId, summary.BankEntityId);
+        var bankEntityId = ResolveBankEntity(breakItem.CheckId, breakItem.BankEntityId, summary);
         var identity = ReconciliationLogicalBreakIdentity.Create(
             breakItem.CheckId,
             bankEntityId,
@@ -165,12 +166,16 @@ internal static class ReconciliationRunContinuity
         return correlationKeys with { RunId = runId };
     }
 
-    private static Guid? ResolveBankEntity(string checkId, string? scope, Guid? itemBankEntityId, Guid? runBankEntityId)
+    private static Guid? ResolveBankEntity(string checkId, Guid? itemBankEntityId, ReconciliationRunSummary summary)
     {
-        var isBank = string.IsNullOrWhiteSpace(scope)
-            ? ReconciliationCheckMetadata.ForRetainedId(checkId).CountsAsBankBreak
-            : string.Equals(scope.Trim(), "bank", StringComparison.OrdinalIgnoreCase);
-        return isBank ? runBankEntityId ?? itemBankEntityId : itemBankEntityId;
+        // A legacy source label describes provenance and may say "bank" even on a
+        // non-bank check. A newly projected null is a deliberate scope decision.
+        if (summary.HasExplicitCheckScopes)
+            return itemBankEntityId;
+
+        return ReconciliationCheckMetadata.ForRetainedId(checkId).CountsAsBankBreak
+            ? summary.BankEntityId ?? itemBankEntityId
+            : itemBankEntityId;
     }
 
     /// <summary>Trims to null and lower-cases.</summary>
@@ -185,17 +190,19 @@ internal static class ReconciliationRunContinuity
     private static bool IsUnresolvedStatus(ReconciliationBreakStatus status) =>
         status is not ReconciliationBreakStatus.Matched and not ReconciliationBreakStatus.Resolved;
 
-    private static ObservationDescriptor Descriptor(ReconciliationMatchDto match) => new(
+    private static ObservationDescriptor Descriptor(ReconciliationMatchDto match, bool explicitScope) => new(
         match.LogicalBreakIdentity!,
         NormalizeCheckKey(match.CheckId),
         match.BankEntityId,
+        explicitScope,
         match.SourceScope,
         match.CorrelationKeys);
 
-    private static ObservationDescriptor Descriptor(ReconciliationBreakDto breakItem) => new(
+    private static ObservationDescriptor Descriptor(ReconciliationBreakDto breakItem, bool explicitScope) => new(
         breakItem.LogicalBreakIdentity!,
         NormalizeCheckKey(breakItem.CheckId),
         breakItem.BankEntityId,
+        explicitScope,
         breakItem.SourceScope,
         breakItem.CorrelationKeys);
 
@@ -287,7 +294,9 @@ internal static class ReconciliationRunContinuity
     }
 
     private static bool ScopesAreCompatible(ActiveObservation active, ObservationDescriptor candidate) =>
-        Compatible(active.BankEntityId, candidate.BankEntityId)
+        (active.BankEntityId == candidate.BankEntityId
+            || (!active.ExplicitScope && active.BankEntityId is null)
+            || (!candidate.ExplicitScope && candidate.BankEntityId is null))
         && Compatible(active.SourceScope, candidate.SourceScope)
         && Compatible(active.CorrelationKeys?.RunId, candidate.CorrelationKeys?.RunId)
         && Compatible(active.CorrelationKeys?.FundAccountId, candidate.CorrelationKeys?.FundAccountId)
@@ -308,6 +317,7 @@ internal static class ReconciliationRunContinuity
         string Identity,
         string CheckKey,
         Guid? BankEntityId,
+        bool ExplicitScope,
         string? SourceScope,
         OperationsContinuityCorrelationKeysDto? CorrelationKeys);
 
@@ -315,6 +325,7 @@ internal static class ReconciliationRunContinuity
         string Identity,
         string CheckKey,
         Guid? BankEntityId,
+        bool ExplicitScope,
         string? SourceScope,
         OperationsContinuityCorrelationKeysDto? CorrelationKeys,
         DateTimeOffset FirstObservedAt);

@@ -170,6 +170,13 @@ public sealed class LedgerReconciliationContractCompatibilityTests
         Assert.Contains("\"strictHistoricalPreview\":true", json);
         Assert.Contains("\"unsupportedHistoricalPreviewCount\":2", json);
         Assert.DoesNotContain("\"BankEntityId\"", json);
+        Assert.DoesNotContain("hasExplicitCheckScopes", json);
+        Assert.False(JsonSerializer.Deserialize<ReconciliationRunSummary>(json, JsonOptions)!.HasExplicitCheckScopes);
+
+        var projected = dto with { HasExplicitCheckScopes = true };
+        var currentJson = JsonSerializer.Serialize(projected, JsonOptions);
+        Assert.Contains("\"hasExplicitCheckScopes\":true", currentJson);
+        Assert.Equal(projected, JsonSerializer.Deserialize<ReconciliationRunSummary>(currentJson, JsonOptions));
     }
 
     [Fact]

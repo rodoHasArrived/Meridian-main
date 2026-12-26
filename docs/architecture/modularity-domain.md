@@ -27,8 +27,15 @@ To add a check, register a singleton `IReconciliationCheckContributor` and retur
 one bank break with a variance of −40 at the default tolerance. At 50% tolerance its match
 carries the same logical identity. Another entity produces another identity.
 
-The compatibility map reads older names. Existing unscoped portfolio checks keep their
-identity. New portfolio checks have an explicit scope. The bank entity and statement source
+A new summary carries the optional flag `hasExplicitCheckScopes`. Each projected row
+keeps the entity (including a deliberate null) assigned by its contributor. Older summaries
+omit the flag. They use the original ID mapping even if a legacy source label says “bank”
+on a portfolio row. The scan comparison replays six seeded histories with mixed labels,
+ties and repeated IDs. Existing unscoped portfolio checks keep their identity.
+Only a missing entity in a legacy record can match an unambiguous entity by compatibility.
+New portfolio checks have an explicit scope. Before enabling new contributors, update
+all writers sharing a snapshot. An older writer drops the flag on a rewrite. To roll back,
+stop writers and keep the scope-aware reader and writer for already converted records. The bank entity and statement source
 set remain independent of value, timestamp and tolerance. An empty or entirely voided cash
 population cannot supply a zero balance for a match. Only an actual comparable match can
 clear a prior observation. Cancellation before retention leaves no completed run. Removing

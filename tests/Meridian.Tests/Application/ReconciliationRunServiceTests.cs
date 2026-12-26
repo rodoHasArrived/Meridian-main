@@ -38,6 +38,11 @@ public sealed class ReconciliationRunServiceTests
 
         var first = (await service.RunAsync(request))!;
         var original = first.Breaks.Single(row => row.CheckId == "bank-reserve");
+        var reopened = JsonSerializer.Deserialize<ReconciliationRunDetail>(JsonSerializer.Serialize(first))!;
+        reopened.Summary.HasExplicitCheckScopes.Should().BeTrue();
+        var reloaded = new InMemoryReconciliationRunRepository();
+        var restored = await reloaded.SaveWithFirstObservationContinuityAsync(reopened);
+        restored.Breaks.Single(row => row.CheckId == "bank-reserve").LogicalBreakIdentity.Should().Be(original.LogicalBreakIdentity);
         var next = (await service.RunAsync(request with { BankEntityId = Guid.NewGuid() }))!;
         var retained = (await service.GetLatestForRunAsync(runId))!.Breaks.Single(row => row.CheckId == "bank-reserve");
 
@@ -61,7 +66,9 @@ public sealed class ReconciliationRunServiceTests
         var store = new StrategyRunStore();
         await store.RecordRunAsync(TestRunFactory.BuildReconciliationReadyRun(runId));
         var repository = new InMemoryReconciliationRunRepository();
-        var service = CreateService(store, repository, null, null,
+        var start = new DateTimeOffset(2026, 8, 4, 12, 0, 0, TimeSpan.Zero);
+        var clock = new MutableTimeProvider(start);
+        var service = CreateService(store, repository, null, null, timeProvider: clock,
             projection: provider.GetRequiredService<ReconciliationProjectionService>());
         var request = new ReconciliationRunRequest(runId, BankEntityId: entity);
 
@@ -75,9 +82,21 @@ public sealed class ReconciliationRunServiceTests
         var identity = ReconciliationLogicalBreakIdentity.Create(check.CheckId, entity, "bank",
             new OperationsContinuityCorrelationKeysDto(RunId: runId));
         check.LogicalBreakIdentity.Should().Be(identity);
+        clock.SetUtcNow(start.AddMinutes(1));
+        var unscoped = (await service.RunAsync(request with { BankEntityId = null, AmountTolerance = 0.5m }))!;
+        unscoped.Matches.Single(row => row.CheckId == check.CheckId).BankEntityId.Should().BeNull();
+        clock.SetUtcNow(start.AddMinutes(2));
+        var again = (await service.RunAsync(request))!.Breaks.Single(row => row.CheckId == check.CheckId);
+        again.FirstObservedAt.Should().Be(check.FirstObservedAt, "an explicitly unscoped match cannot clear a bank-specific break");
+
+        clock.SetUtcNow(start.AddMinutes(3));
         var accepted = (await service.RunAsync(request with { AmountTolerance = 0.5m }))!;
         accepted.Summary.BankBreakCount.Should().Be(0);
         accepted.Matches.Single(item => item.CheckId == check.CheckId).LogicalBreakIdentity.Should().Be(identity);
+        clock.SetUtcNow(start.AddMinutes(4));
+        var recurring = (await service.RunAsync(request))!.Breaks.Single(row => row.CheckId == check.CheckId);
+        recurring.FirstObservedAt.Should().Be(start.AddMinutes(4));
+        clock.SetUtcNow(start.AddMinutes(5));
         var other = (await service.RunAsync(request with { BankEntityId = Guid.NewGuid() }))!;
         other.Breaks.Single(item => item.CheckId == check.CheckId).LogicalBreakIdentity.Should().NotBe(identity);
     }
