@@ -33,7 +33,7 @@ for remaining work. Earlier baselines and the close package do not exclude these
 
 ## Execution boundary context
 
-For paper size checks and historical liquidity sensitivity, see the [offline execution comparison](../../../src/Meridian.Execution/README.md#comparing-decisions-with-executable-results).
+For shared paper depth and cumulative reports, see [partial fills](../../../src/Meridian.Execution/README.md#partial-fills-and-shared-paper-liquidity). For historical sensitivity, see the [offline execution comparison](../../../src/Meridian.Execution/README.md#comparing-decisions-with-executable-results).
 
 For order-entry and pre-trade risk changes, read the
 [execution workflow contract](../../../src/Meridian.Execution/README.md#important-workflows) and
