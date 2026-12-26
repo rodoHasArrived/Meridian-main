@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Meridian.Execution.Models;
+using Meridian.Execution.PreTradeRisk;
 using Meridian.Risk;
 using Meridian.Strategies.Services;
 using Meridian.Ui.Shared.Services;
@@ -60,7 +61,7 @@ public sealed class AggregatePortfolioExposureProviderTests
         var portfolioState = Substitute.For<IPortfolioState>();
         portfolioState.PortfolioValue.Returns(150_000m);
 
-        var provider = new AggregatePortfolioExposureProvider(aggregate, portfolioState);
+        var provider = new AggregatePortfolioExposureProvider(aggregate.AsExposurePositionSource(), portfolioState);
         var snapshot = provider.GetSnapshot();
 
         snapshot.GrossExposure.Should().Be(25_000m, "AAPL 100×200 long + MSFT 50×100 short");
@@ -103,7 +104,7 @@ public sealed class AggregatePortfolioExposureProviderTests
                 Contributions: [contribution])
         ]);
 
-        var provider = new AggregatePortfolioExposureProvider(aggregate);
+        var provider = new AggregatePortfolioExposureProvider(aggregate.AsExposurePositionSource());
         var exposure = provider.GetSnapshot().GetSymbolExposure("AAPL240119C00150000");
 
         exposure.GrossExposure.Should().Be(50_000m, "100 contracts x $5 x 100 multiplier");
@@ -120,7 +121,7 @@ public sealed class AggregatePortfolioExposureProviderTests
             Position("AAPL", (100m, 100m), (-90m, 200m))
         ]);
 
-        var provider = new AggregatePortfolioExposureProvider(aggregate);
+        var provider = new AggregatePortfolioExposureProvider(aggregate.AsExposurePositionSource());
         var snapshot = provider.GetSnapshot();
 
         snapshot.GrossExposure.Should().Be(28_000m, "each lot contributes its absolute quantity at its own cost");
@@ -137,7 +138,7 @@ public sealed class AggregatePortfolioExposureProviderTests
             Position("AAPL", longQty: 10m, shortQty: 0m, weightedAverageCost: 100m)
         ]);
 
-        var provider = new AggregatePortfolioExposureProvider(aggregate, portfolioState: null);
+        var provider = new AggregatePortfolioExposureProvider(aggregate.AsExposurePositionSource(), portfolioState: null);
         var snapshot = provider.GetSnapshot();
 
         snapshot.PortfolioValue.Should().Be(1_000m, "portfolio value falls back to gross exposure so concentration stays defined");
@@ -149,7 +150,7 @@ public sealed class AggregatePortfolioExposureProviderTests
         var aggregate = Substitute.For<IAggregatePortfolioService>();
         aggregate.GetAggregatedPositions(null).Returns([]);
 
-        var provider = new AggregatePortfolioExposureProvider(aggregate);
+        var provider = new AggregatePortfolioExposureProvider(aggregate.AsExposurePositionSource());
         var snapshot = provider.GetSnapshot();
 
         snapshot.GrossExposure.Should().Be(0m);
@@ -180,7 +181,7 @@ public sealed class AggregatePortfolioExposureProviderTests
         ]);
 
         var provider = new AggregatePortfolioExposureProvider(
-            aggregate,
+            aggregate.AsExposurePositionSource(),
             orderManagerAccessor: () => orderManager);
         var snapshot = provider.GetSnapshot();
 
@@ -217,7 +218,7 @@ public sealed class AggregatePortfolioExposureProviderTests
         ]);
 
         var provider = new AggregatePortfolioExposureProvider(
-            aggregate,
+            aggregate.AsExposurePositionSource(),
             orderManagerAccessor: () => orderManager);
 
         provider.GetSnapshot().GrossExposure.Should().Be(
@@ -249,7 +250,7 @@ public sealed class AggregatePortfolioExposureProviderTests
         ]);
 
         var provider = new AggregatePortfolioExposureProvider(
-            aggregate,
+            aggregate.AsExposurePositionSource(),
             orderManagerAccessor: () => orderManager);
 
         provider.GetSnapshot().GrossExposure.Should().Be(
@@ -280,7 +281,7 @@ public sealed class AggregatePortfolioExposureProviderTests
         ]);
 
         var provider = new AggregatePortfolioExposureProvider(
-            aggregate,
+            aggregate.AsExposurePositionSource(),
             orderManagerAccessor: () => orderManager);
 
         var snapshot = provider.GetSnapshot();
@@ -327,7 +328,7 @@ public sealed class AggregatePortfolioExposureProviderTests
         aggregate.GetAggregatedPositions(null).Returns([FaceValueBond("912828XG0", 100_000m, 0.985m)]);
 
         var provider = new AggregatePortfolioExposureProvider(
-            aggregate,
+            aggregate.AsExposurePositionSource(),
             quotes: QuoteAt("912828XG0", 98.55m, 98.65m, now),
             markMaxAge: TimeSpan.FromMinutes(5),
             clock: () => now);
@@ -350,7 +351,7 @@ public sealed class AggregatePortfolioExposureProviderTests
         var aggregate = Substitute.For<IAggregatePortfolioService>();
         aggregate.GetAggregatedPositions(null).Returns([FaceValueBond("912828XG0", 100_000m, 0.985m)]);
 
-        var snapshot = new AggregatePortfolioExposureProvider(aggregate).GetSnapshot();
+        var snapshot = new AggregatePortfolioExposureProvider(aggregate.AsExposurePositionSource()).GetSnapshot();
 
         snapshot.GrossExposure.Should().Be(98_500m);
         snapshot.GetSymbolExposure("912828XG0").ReferencePrice.Should().Be(98.5m);
@@ -364,7 +365,7 @@ public sealed class AggregatePortfolioExposureProviderTests
         aggregate.GetAggregatedPositions(null).Returns([Position("AAPL", longQty: 100m, shortQty: 0m, weightedAverageCost: 180m)]);
 
         var provider = new AggregatePortfolioExposureProvider(
-            aggregate,
+            aggregate.AsExposurePositionSource(),
             quotes: QuoteAt("AAPL", 199.95m, 200.05m, now),
             markMaxAge: TimeSpan.FromMinutes(5),
             clock: () => now);
@@ -399,7 +400,7 @@ public sealed class AggregatePortfolioExposureProviderTests
         ]);
 
         var provider = new AggregatePortfolioExposureProvider(
-            aggregate,
+            aggregate.AsExposurePositionSource(),
             orderManagerAccessor: () => orderManager);
 
         provider.GetSnapshot().GrossExposure.Should().Be(
@@ -443,7 +444,7 @@ public sealed class AggregatePortfolioExposureProviderTests
         ]);
 
         var provider = new AggregatePortfolioExposureProvider(
-            aggregate,
+            aggregate.AsExposurePositionSource(),
             orderManagerAccessor: () => orderManager);
 
         provider.GetSnapshot().GrossExposure.Should().Be(
@@ -525,7 +526,7 @@ public sealed class AggregatePortfolioExposureProviderTests
         ]);
 
         var provider = new AggregatePortfolioExposureProvider(
-            aggregate,
+            aggregate.AsExposurePositionSource(),
             orderManagerAccessor: () => orderManager);
 
         provider.GetSnapshot().GrossExposure.Should().Be(100_000m);
@@ -567,7 +568,7 @@ public sealed class AggregatePortfolioExposureProviderTests
         orderManager.GetExposureReservingOrders().Returns([Sell("sell-1"), Sell("sell-2")]);
 
         var provider = new AggregatePortfolioExposureProvider(
-            aggregate,
+            aggregate.AsExposurePositionSource(),
             orderManagerAccessor: () => orderManager);
 
         provider.GetSnapshot().GrossExposure.Should().Be(
@@ -605,7 +606,7 @@ public sealed class AggregatePortfolioExposureProviderTests
         ]);
 
         var provider = new AggregatePortfolioExposureProvider(
-            aggregate,
+            aggregate.AsExposurePositionSource(),
             orderManagerAccessor: () => orderManager);
 
         provider.GetSnapshot().GrossExposure.Should().Be(
@@ -637,7 +638,7 @@ public sealed class AggregatePortfolioExposureProviderTests
                 ])
         ]);
 
-        var exposure = new AggregatePortfolioExposureProvider(aggregate)
+        var exposure = new AggregatePortfolioExposureProvider(aggregate.AsExposurePositionSource())
             .GetSnapshot()
             .GetSymbolExposure("AAPL");
 
@@ -667,7 +668,7 @@ public sealed class AggregatePortfolioExposureProviderTests
         registry.Register("strategy-run-alias", secondRun);
 
         var provider = new AggregatePortfolioExposureProvider(
-            aggregate,
+            aggregate.AsExposurePositionSource(),
             portfolioState: host,
             registry: registry);
 
@@ -695,7 +696,7 @@ public sealed class AggregatePortfolioExposureProviderTests
         registry.Register("impaired-run", impairedRun);
 
         var provider = new AggregatePortfolioExposureProvider(
-            aggregate,
+            aggregate.AsExposurePositionSource(),
             portfolioState: host,
             registry: registry);
 
@@ -743,7 +744,7 @@ public sealed class AggregatePortfolioExposureProviderTests
         ]);
 
         var provider = new AggregatePortfolioExposureProvider(
-            aggregate,
+            aggregate.AsExposurePositionSource(),
             orderManagerAccessor: () => orderManager);
         var snapshot = provider.GetSnapshot();
 
@@ -770,7 +771,7 @@ public sealed class AggregatePortfolioExposureProviderTests
             AskSize: 100, Source: "TEST"));
 
         var provider = new AggregatePortfolioExposureProvider(
-            aggregate,
+            aggregate.AsExposurePositionSource(),
             quotes: quotes,
             markMaxAge: TimeSpan.FromMinutes(5),
             clock: () => now);
@@ -799,7 +800,7 @@ public sealed class AggregatePortfolioExposureProviderTests
             AskSize: 100, Source: "TEST"));
 
         var provider = new AggregatePortfolioExposureProvider(
-            aggregate,
+            aggregate.AsExposurePositionSource(),
             quotes: quotes,
             markMaxAge: TimeSpan.FromMinutes(5),
             clock: () => now);
@@ -828,7 +829,7 @@ public sealed class AggregatePortfolioExposureProviderTests
                 ])
         ]);
 
-        var provider = new AggregatePortfolioExposureProvider(aggregate);
+        var provider = new AggregatePortfolioExposureProvider(aggregate.AsExposurePositionSource());
 
         provider.GetSnapshot().GrossExposure.Should().Be(50_000m);
     }
@@ -842,7 +843,7 @@ public sealed class AggregatePortfolioExposureProviderTests
         portfolioState.PortfolioValue.Returns(75_000m);
 
         var provider = new AggregatePortfolioExposureProvider(
-            aggregate,
+            aggregate.AsExposurePositionSource(),
             portfolioState: portfolioState,
             registry: new Meridian.Execution.Services.PortfolioRegistry());
 
@@ -885,7 +886,7 @@ public sealed class AggregatePortfolioExposureProviderTests
             SequenceNumber: 1, Source: "TEST"));
 
         var provider = new AggregatePortfolioExposureProvider(
-            aggregate,
+            aggregate.AsExposurePositionSource(),
             quotes: quotes,
             trades: trades);
 
@@ -896,7 +897,7 @@ public sealed class AggregatePortfolioExposureProviderTests
         // A null here routes the order to FAT_FINGER_UNMEASURABLE rather than recording a
         // measured breach that would hold the rule Constrained for an hour.
         var quotesOnly = new AggregatePortfolioExposureProvider(
-            aggregate,
+            aggregate.AsExposurePositionSource(),
             quotes: quotes,
             trades: null);
         quotesOnly.TryGetTouchPrice("AAPL", Meridian.Execution.Sdk.OrderSide.Sell)
@@ -924,7 +925,7 @@ public sealed class AggregatePortfolioExposureProviderTests
         var feed = new StubLiveFeed(lastTrade: 130m, bid: 90m, ask: 100m);
 
         var provider = new AggregatePortfolioExposureProvider(
-            aggregate,
+            aggregate.AsExposurePositionSource(),
             liveFeedAccessor: () => feed,
             paperMatchingIsAuthoritative: () => true);
 
@@ -959,7 +960,7 @@ public sealed class AggregatePortfolioExposureProviderTests
             AskSize: 100, Source: "TEST"));
 
         var provider = new AggregatePortfolioExposureProvider(
-            aggregate,
+            aggregate.AsExposurePositionSource(),
             quotes: quotes,
             trades: trades,
             liveFeedAccessor: () => new StubLiveFeed(lastTrade: 50m, bid: 99m, ask: 100m));
@@ -982,7 +983,7 @@ public sealed class AggregatePortfolioExposureProviderTests
         var feed = new StubLiveFeed(lastTrade: null, bid: 90m, ask: 100m, barClose: 130m);
 
         var provider = new AggregatePortfolioExposureProvider(
-            aggregate,
+            aggregate.AsExposurePositionSource(),
             liveFeedAccessor: () => feed,
             paperMatchingIsAuthoritative: () => true);
 
@@ -1022,7 +1023,7 @@ public sealed class AggregatePortfolioExposureProviderTests
             SequenceNumber: 1, Source: "TEST"));
 
         var provider = new AggregatePortfolioExposureProvider(
-            aggregate,
+            aggregate.AsExposurePositionSource(),
             quotes: quotes,
             trades: trades);
 

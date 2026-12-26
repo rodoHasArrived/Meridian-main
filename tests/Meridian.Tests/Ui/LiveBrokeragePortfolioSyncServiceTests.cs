@@ -1,6 +1,7 @@
 using System.Threading.Channels;
 using FluentAssertions;
 using Meridian.Execution;
+using Meridian.Execution.PreTradeRisk;
 using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
 using Meridian.Risk.Rules;
@@ -169,7 +170,7 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
         localPortfolio.Positions["AAPL"].ExactQuantity.Should().Be(4m);
         localPortfolio.Cash.Should().Be(1600m);
         result.Snapshot!.Positions.Single().Quantity.Should().Be(4m);
-        var exposure = new AggregatePortfolioExposureProvider(Substitute.For<IAggregatePortfolioService>(),
+        var exposure = new AggregatePortfolioExposureProvider(Substitute.For<IAggregatePortfolioService>().AsExposurePositionSource(),
             orderManagerAccessor: () => oms, livePortfolioAccessor: () => synchronization);
         exposure.GetSnapshot(fixture.AccountId).GrossExposure.Should().Be(400m);
 
@@ -211,7 +212,7 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
         status.Snapshot.Balance.Currency.Should().Be("USD");
 
         var aggregate = Substitute.For<IAggregatePortfolioService>();
-        var provider = new AggregatePortfolioExposureProvider(aggregate,
+        var provider = new AggregatePortfolioExposureProvider(aggregate.AsExposurePositionSource(),
             orderManagerAccessor: () => fixture.Oms, livePortfolioAccessor: () => fixture.Service);
         var exposure = provider.GetSnapshot(fixture.AccountId);
         exposure.GrossExposure.Should().Be(100m);
@@ -233,7 +234,7 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
         fixture.Current = fixture.Snapshot(quantity: 4m, cash: 600m);
         var result = await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a");
         result.IsReady.Should().BeTrue();
-        var provider = new AggregatePortfolioExposureProvider(Substitute.For<IAggregatePortfolioService>(),
+        var provider = new AggregatePortfolioExposureProvider(Substitute.For<IAggregatePortfolioService>().AsExposurePositionSource(),
             orderManagerAccessor: () => fixture.Oms, livePortfolioAccessor: () => fixture.Service);
         provider.GetSnapshot(fixture.AccountId).GrossExposure.Should().Be(1000m, "four held shares plus six still working");
 
@@ -254,7 +255,7 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
         await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a");
         fixture.CompletedOrders = [fixture.Order() with { FilledQuantity = 1m, Status = OrderStatus.Filled }];
         fixture.Service.GetStatus(fixture.AccountId).IsReady.Should().BeFalse();
-        var provider = new AggregatePortfolioExposureProvider(Substitute.For<IAggregatePortfolioService>(),
+        var provider = new AggregatePortfolioExposureProvider(Substitute.For<IAggregatePortfolioService>().AsExposurePositionSource(),
             orderManagerAccessor: () => fixture.Oms, livePortfolioAccessor: () => fixture.Service);
         provider.GetSnapshot(fixture.AccountId).GrossExposure.Should().Be(200m, "the newly completed fill remains reserved until broker holdings include it");
         fixture.CreateService().GetStatus(fixture.AccountId).IsReady.Should().BeFalse();
@@ -444,7 +445,7 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
     public async Task RiskGate_EnforcesBrokerBuyingPowerWithoutConfiguredCeilings()
     {
         var fixture = new Fixture();
-        var provider = new AggregatePortfolioExposureProvider(Substitute.For<IAggregatePortfolioService>(),
+        var provider = new AggregatePortfolioExposureProvider(Substitute.For<IAggregatePortfolioService>().AsExposurePositionSource(),
             orderManagerAccessor: () => fixture.Oms, livePortfolioAccessor: () => fixture.Service);
         var rule = new BrokeragePortfolioStateRule(provider);
         var order = new OrderRequest
@@ -490,7 +491,7 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
 
         var status = await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a");
 
-        var provider = new AggregatePortfolioExposureProvider(Substitute.For<IAggregatePortfolioService>(),
+        var provider = new AggregatePortfolioExposureProvider(Substitute.For<IAggregatePortfolioService>().AsExposurePositionSource(),
             orderManagerAccessor: () => fixture.Oms, livePortfolioAccessor: () => fixture.Service);
         var rule = new BrokeragePortfolioStateRule(provider);
         var order = new OrderRequest
@@ -535,7 +536,7 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
             fixture.BrokerOrders = [Broker(fixture.LocalOrders[0])];
         }
         (await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a")).IsReady.Should().BeTrue();
-        var provider = new AggregatePortfolioExposureProvider(Substitute.For<IAggregatePortfolioService>(),
+        var provider = new AggregatePortfolioExposureProvider(Substitute.For<IAggregatePortfolioService>().AsExposurePositionSource(),
             orderManagerAccessor: () => fixture.Oms, livePortfolioAccessor: () => fixture.Service);
         var rule = new BrokeragePortfolioStateRule(provider);
         var order = new OrderRequest

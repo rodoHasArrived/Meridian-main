@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Meridian.Execution.Models;
+using Meridian.Execution.PreTradeRisk;
 using Meridian.Execution.Sdk;
 using Meridian.Risk;
 using Meridian.Risk.Rules;

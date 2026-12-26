@@ -38,6 +38,7 @@ using Meridian.DataIntegration.Credentials;
 using Meridian.Documents;
 using Meridian.Domain.Collectors;
 using Meridian.Execution.OrderManagement;
+using Meridian.Execution.PreTradeRisk;
 using Meridian.Execution.Services;
 using Meridian.FinancialOperations.AccountingClose;
 using Meridian.FinancialOperations.AccountingSystem;
@@ -338,6 +339,9 @@ public static partial class WorkstationServiceCollectionExtensions
         // Read-only run/promotion authority for typed strategy-run orders in the OMS.
         services.TryAddSingleton<IStrategyRunAuthoritySource, StrategyRunAuthoritySource>();
         services.TryAddSingleton<Meridian.Strategies.Live.StrategyRunBudgetRegistry>();
+        // The pre-trade budget rule is composed by Meridian.Execution, which reads budgets through the SDK seam.
+        services.TryAddSingleton<Meridian.Execution.Sdk.IStrategyRunBudgetSource>(sp =>
+            sp.GetRequiredService<Meridian.Strategies.Live.StrategyRunBudgetRegistry>());
         services.TryAddSingleton(sp => new StrategyLiveAuthorizationService(
             ResolveConfigDataRoot(sp), sp.GetRequiredService<IStrategyRepository>(),
             sp.GetRequiredService<IPromotionRecordStore>(),
@@ -723,6 +727,27 @@ public static partial class WorkstationServiceCollectionExtensions
             FirstRunDefaults = RiskRuleFirstRunDefaults.Conservative
         });
         services.TryAddSingleton<RiskRuleRuntimeService>();
+        // Pre-trade daily loss limit (Risk:DailyLossLimit). Unset by default, so the rule approves
+        // until a host configures a limit; a non-positive limit fails composition rather than
+        // arming a rail that cannot fire. The trading-day anchor lives beside the risk-rule
+        // snapshot so a restart mid-day keeps measuring from the same starting P&L, and records
+        // which book it was taken from so a fresh in-memory paper book is not measured against
+        // the anchor of the book it replaced.
+        services.TryAddSingleton(_ =>
+        {
+            var dailyLoss = new Meridian.Risk.Rules.DailyLossLimitOptions();
+            configuration.HostConfiguration?.GetSection(Meridian.Risk.Rules.DailyLossLimitOptions.SectionName).Bind(dailyLoss);
+            return dailyLoss.Validate();
+        });
+        services.TryAddSingleton<Meridian.Risk.Rules.IDailyPnlSource>(sp => new PortfolioDailyPnlSource(
+            sp.GetService<Meridian.Execution.Models.IPortfolioState>,
+            sp.GetService<Meridian.Risk.IPortfolioExposureProvider>(),
+            PortfolioDailyPnlSource.AnchorPathBeside(sp.GetRequiredService<RiskRuleRuntimeOptions>().SnapshotPath),
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<PortfolioDailyPnlSource>>(),
+            sp.GetService<TimeProvider>()));
+        // Measures the day once a minute while a limit is set, so the anchor is taken as the day
+        // begins rather than at the first order; exits at once when the limit is unset.
+        services.AddHostedService<DailyPnlAnchorSampler>();
         // Cross-strategy portfolio aggregation: the registry tracks every active run's
         // portfolio; the host paper portfolio is pre-registered so the aggregate surface
         // (and the exposure feed below) reflects the workstation book even before
@@ -740,159 +765,19 @@ public static partial class WorkstationServiceCollectionExtensions
         });
         services.AddPortfolioAccountingReconciliation().AddReconciliationBreakAdjustment();
         services.TryAddSingleton<IAggregatePortfolioService, AggregatePortfolioService>();
-        // Exposure feed for the portfolio-aware rules: sourced from the same aggregation
-        // service the Portfolio workspace reports, so enforcement and display agree.
-        services.TryAddSingleton<Meridian.Risk.IPortfolioExposureProvider>(sp =>
-            new AggregatePortfolioExposureProvider(
-                sp.GetRequiredService<IAggregatePortfolioService>(),
-                sp.GetService<Meridian.Execution.Models.IPortfolioState>(),
-                sp.GetService<PortfolioRegistry>(),
-                sp.GetService<Meridian.Domain.Collectors.QuoteCollector>(),
-                sp.GetService<Meridian.Domain.Collectors.TradeDataCollector>(),
-                // Lazy accessor, not a constructor dependency: the OMS depends on the risk
-                // validator that consumes this provider, so resolving it eagerly would
-                // close a DI cycle. Working orders still reserve their exposure.
-                orderManagerAccessor: sp.GetService<Meridian.Execution.Sdk.IOrderManager>,
-                // The stop-trigger reference is read from the matcher's own observation rather
-                // than rebuilt from the collectors, so the guard that refuses wrong-side stops and
-                // the engine that fires them cannot disagree about what a stop triggers on. Lazy
-                // for the same DI-cycle reason as the order manager above.
-                liveFeedAccessor: sp.GetService<Meridian.Execution.Interfaces.ILiveFeedAdapter>,
-                // Only a paper composition may use the matcher's unfiltered observation for stop
-                // triggers. Against a live broker no matcher decides the fill, and the feed cache
-                // keeps prints indefinitely, so preferring a print there can measure a trigger
-                // against a price the market left hours ago.
-                // The OMS routes through IExecutionGateway; IOrderGateway is only a read-only view.
-                paperMatchingIsAuthoritative: () =>
-                    sp.GetService<Meridian.Execution.Sdk.IExecutionGateway>()
-                        is Meridian.Execution.PaperTradingGateway,
-                livePortfolioAccessor: sp.GetService<LiveBrokeragePortfolioSyncService>,
-                // The same freshness window the paper gateways match under, built from the same
-                // options instance, so the guard drops exactly the observations the matcher drops.
-                paperObservationFreshness: Meridian.Execution.PaperMatching.PaperObservationFreshnessPolicy.From(
-                    sp.GetService<Meridian.Execution.Adapters.PaperTradingGatewayOptions>())));
-        // Governed-approval queue for escalated orders (severity outcome: Escalate parks).
-        // Queue transitions persist atomically so parked approvals survive restarts.
-        services.TryAddSingleton<RiskEscalationQueueService>(sp => new RiskEscalationQueueService(
-            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<RiskEscalationQueueService>>(),
-            sp.GetService<ExecutionAuditTrailService>(),
-            sp.GetService<RiskEscalationQueueOptions>()));
-        services.TryAddSingleton<Meridian.Execution.Services.IRiskEscalationQueue>(sp =>
-            sp.GetRequiredService<RiskEscalationQueueService>());
-        // On-trip kill switch: when a Critical rule trips the circuit breaker automatically,
-        // the same cancel-all sweep the operator breaker endpoint performs must empty the open
-        // book — a halt that only blocks new submissions leaves resting orders filling. The
-        // order manager is reached through a lazy accessor, not a constructor dependency: the
-        // OMS depends on the risk validator that holds this handler, so resolving it eagerly
-        // would close a DI cycle (same pattern as orderManagerAccessor above).
-        services.TryAddSingleton<Meridian.Risk.ICircuitBreakerTripHandler>(sp =>
-            new Meridian.Risk.KillSwitchSweepTripHandler(
-                orderManagerAccessor: sp.GetService<Meridian.Execution.Sdk.IOrderManager>,
-                logger: sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Meridian.Risk.KillSwitchSweepTripHandler>>(),
-                auditTrail: sp.GetService<ExecutionAuditTrailService>()));
-        // Enforced pre-trade risk path: Meridian.Risk's CompositeRiskValidator is the
-        // IRiskValidator the OMS invokes before routing an order, composed of the operator-tuned
-        // guardrails (thresholds sourced live from RiskRuleRuntimeService and the operator
-        // controls, so the dashboard and the enforcement can never disagree) plus any additional
-        // IRiskRule registrations a host contributes. Rules run in registration order: drawdown
-        // circuit breaker, order-rate throttle, the position-limit back-stop (position
-        // limits are also enforced upstream by the operator-controls gate with its
-        // manual-override semantics), then the portfolio-aware gross-exposure,
-        // symbol-concentration, and order-notional rules fed from the aggregate portfolio.
-        // Severities map to real outcomes: Warning flags, Error rejects, Escalate parks the
-        // order in the governed-approval queue, Critical also trips the execution circuit breaker.
-        services.TryAddSingleton<Meridian.Execution.IRiskValidator>(sp =>
-        {
-            var runtime = sp.GetRequiredService<RiskRuleRuntimeService>();
-            var orderRateThrottle = new Meridian.Risk.Rules.OrderRateThrottle(
-                () => runtime.MaxOrdersPerMinute,
-                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Meridian.Risk.Rules.OrderRateThrottle>>());
-
-            // Point the dashboard at the instance that enforces, so the reported rate is the number
-            // the gate will compare against the ceiling rather than a reconstruction from audit
-            // history that cannot see in-flight reservations.
-            runtime.OrderRateUsageProbe = () => orderRateThrottle.CurrentUsage;
-
-            var rules = new List<Meridian.Risk.IRiskRule>
-            {
-                new DrawdownGuardrailRule(runtime),
-                orderRateThrottle,
-                CreateRequiredLiveLimitsRule(sp, runtime),
-            };
-
-            var operatorControls = sp.GetService<Meridian.Execution.Services.ExecutionOperatorControlService>();
-            if (sp.GetService<Meridian.Execution.Sdk.IPositionTracker>() is { } positionTracker)
-            {
-                rules.Add(new Meridian.Risk.Rules.PositionLimitRule(
-                    positionTracker,
-                    () => operatorControls?.GetSnapshot().DefaultMaxPositionSize,
-                    sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Meridian.Risk.Rules.PositionLimitRule>>(),
-                    // Resolved per evaluation: the order manager depends on this validator.
-                    () => sp.GetService<Meridian.Execution.Sdk.IOrderManager>()));
-            }
-
-            var exposureProvider = sp.GetRequiredService<Meridian.Risk.IPortfolioExposureProvider>();
-            rules.Add(new Meridian.Risk.Rules.BrokeragePortfolioStateRule(exposureProvider));
-            // Account entitlements (short, options, margin) come from the same broker snapshot.
-            rules.Add(new Meridian.Risk.Rules.AccountEntitlementRule(exposureProvider));
-            // Fat-finger runs ahead of the portfolio-aware rules (Priority -10) so a mistyped
-            // order is attributed to the mistake rather than to whichever exposure ceiling its
-            // inflated size happened to breach.
-            rules.Add(new Meridian.Risk.Rules.FatFingerRule(
-                exposureProvider,
-                () => runtime.FatFingerThresholds,
-                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Meridian.Risk.Rules.FatFingerRule>>()));
-            // Immediately behind the fat-finger band (Priority -9) and over the same shared price
-            // limbs, so an order that is both mistyped and beyond the collar is refused as the typo
-            // rather than offered a release for an order nobody meant to send.
-            rules.Add(new Meridian.Risk.Rules.PriceCollarRule(
-                exposureProvider,
-                () => runtime.PriceCollarThresholds,
-                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Meridian.Risk.Rules.PriceCollarRule>>()));
-            // Directly behind the parent price bands (Priority -8): bracket take-profit/stop-loss
-            // child prices ride in metadata past both parent price rules, so this focused rule
-            // runs the same fat-finger band over each child limb before dispatch. Price sanity
-            // only — the limbs reserve no notional or exposure capacity (one-executes exit legs
-            // close the parent's position; see the rule's remarks), and reservation-aware OCO
-            // arithmetic remains future work.
-            rules.Add(new Meridian.Risk.Rules.BracketChildLimbRule(
-                exposureProvider,
-                () => runtime.FatFingerThresholds,
-                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Meridian.Risk.Rules.BracketChildLimbRule>>()));
-            rules.Add(new Meridian.Risk.Rules.GrossExposureRule(
-                exposureProvider,
-                () => runtime.MaxGrossExposure,
-                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Meridian.Risk.Rules.GrossExposureRule>>()));
-            rules.Add(new Meridian.Risk.Rules.SymbolConcentrationRule(
-                exposureProvider,
-                () => runtime.MaxSymbolConcentrationPercent,
-                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Meridian.Risk.Rules.SymbolConcentrationRule>>()));
-            rules.Add(new Meridian.Risk.Rules.OrderNotionalRule(
-                exposureProvider,
-                () => runtime.MaxOrderNotional,
-                () => runtime.EscalateOrderNotional,
-                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Meridian.Risk.Rules.OrderNotionalRule>>()));
-
-            // Each run's own share of the account, beside the account-wide limits above.
-            if (sp.GetService<Meridian.Strategies.Live.StrategyRunBudgetRegistry>() is { } runBudgets)
-            {
-                rules.Add(new Meridian.Risk.Rules.StrategyRunBudgetRule(
-                    runBudgets,
-                    exposureProvider,
-                    sp.GetService<Meridian.Execution.Sdk.IOrderManager>,
-                    sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Meridian.Risk.Rules.StrategyRunBudgetRule>>()));
-            }
-
-            rules.AddRange(sp.GetServices<Meridian.Risk.IRiskRule>());
-            return new Meridian.Risk.CompositeRiskValidator(
-                rules,
-                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Meridian.Risk.CompositeRiskValidator>>(),
-                operatorControls,
-                sp.GetService<RiskEscalationQueueService>(),
-                // Safe to resolve here: the handler defers its own IOrderManager lookup to trip
-                // time, so constructing it does not re-enter the OMS -> validator DI chain.
-                tripHandler: sp.GetService<Meridian.Risk.ICircuitBreakerTripHandler>());
-        });
+        // Enforced pre-trade risk (exposure feed, governed-approval queue, on-trip kill switch and
+        // the IRiskValidator the OMS invokes) is composed by Meridian.Execution, so a headless host
+        // needs no UI assembly for it. The workstation supplies the three seams it reads: positions
+        // from the same aggregation service the Portfolio workspace reports (enforcement and
+        // display agree), broker-held evidence from the live brokerage sync, and the operator-tuned
+        // thresholds from the persisted risk-rule runtime the dashboard reports.
+        services.TryAddSingleton<IExposurePositionSource>(sp =>
+            sp.GetRequiredService<IAggregatePortfolioService>().AsExposurePositionSource());
+        services.TryAddSingleton<IBrokerageExposureSource>(sp =>
+            sp.GetRequiredService<LiveBrokeragePortfolioSyncService>());
+        services.TryAddSingleton<IPreTradeRiskLimits>(sp =>
+            sp.GetRequiredService<RiskRuleRuntimeService>());
+        services.AddPreTradeRiskRules();
         services.TryAddSingleton<StrategyRunReviewPacketService>();
         services.TryAddSingleton<BacktestToLivePromoter>();
         services.TryAddSingleton<PromotionService>();

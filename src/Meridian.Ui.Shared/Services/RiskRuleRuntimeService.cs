@@ -5,6 +5,7 @@ using Meridian.Contracts.Workstation;
 using Meridian.Execution;
 using Meridian.Execution.Logging;
 using Meridian.Execution.Models;
+using Meridian.Execution.PreTradeRisk;
 using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
 using Meridian.Risk.Rules;
@@ -89,7 +90,12 @@ public sealed record RiskRuleConfigDto(
     decimal? EscalateOrderNotional = null,
     decimal? MaxOrderQuantity = null,
     decimal? MaxPriceDeviationPercent = null,
-    decimal? PriceCollarPercent = null);
+    decimal? PriceCollarPercent = null,
+    /// <summary>
+    /// DailyLossLimit only: the account's daily loss limit as the host configures it
+    /// (<c>Risk:DailyLossLimit:MaxDailyLoss</c>). Read-only here; null when unset.
+    /// </summary>
+    decimal? MaxDailyLoss = null);
 
 public sealed record RiskRuleConfigUpdateRequest(
     decimal? DefaultMaxPositionSize = null,
@@ -119,7 +125,7 @@ public sealed record RiskRuleConfigUpdateRequest(
 /// (<see cref="ExecutionOperatorControlService"/>) that the OMS runs earlier in the pipeline with
 /// its manual-override/bypass semantics.
 /// </summary>
-public sealed partial class RiskRuleRuntimeService
+public sealed partial class RiskRuleRuntimeService : IPreTradeRiskLimits
 {
     private const decimal DefaultDrawdownPercent = 5m;
     private const int DefaultMaxOrdersPerMinute = 60;
@@ -352,6 +358,9 @@ public sealed partial class RiskRuleRuntimeService
         return RiskValidationResult.Approved();
     }
 
+    /// <inheritdoc />
+    bool IPreTradeRiskLimits.IsConfirmedReduction(OrderRequest request) => IsConfirmedReduction(request);
+
     /// <summary>
     /// Whether the operator controls confirm that an order only reduces an existing position.
     /// False when the controls or the portfolio are unavailable, because nothing is then proven.
@@ -387,6 +396,15 @@ public sealed partial class RiskRuleRuntimeService
             Add("FatFinger", "No maximum order quantity or price deviation is set.");
         if (PriceCollarThresholds is not { CollarPercent: > 0m })
             Add("PriceCollar", "No price collar is set.");
+        // Reported only where the host composes the rule, so a host without it is not told to set it.
+        // A limit that fails validation also fails composition of the rule; reading it here must not
+        // take the readiness surface down with it.
+        var (dailyLoss, dailyLossInvalid) = ResolveDailyLossLimit();
+        if (dailyLossInvalid)
+            Add("DailyLossLimit", DailyLossLimitNotEnforceable);
+
+        if (dailyLoss is { MaxDailyLoss: null })
+            Add("DailyLossLimit", "No daily loss limit is set.");
         return inactive;
     }
 
@@ -398,7 +416,7 @@ public sealed partial class RiskRuleRuntimeService
 
     private IReadOnlyList<RiskRuleStatusDto> BuildStatuses(IReadOnlyList<ExecutionAuditEntry> auditEntries, DateTimeOffset asOf)
     {
-        var statuses = new[]
+        var statuses = new List<RiskRuleStatusDto>
         {
             BuildPositionLimitStatus(auditEntries, asOf),
             BuildDrawdownStatus(auditEntries, asOf),
@@ -409,9 +427,16 @@ public sealed partial class RiskRuleRuntimeService
             BuildFatFingerStatus(auditEntries, asOf),
             BuildPriceCollarStatus(auditEntries, asOf)
         };
+        if (BuildDailyLossLimitStatus(auditEntries, asOf) is { } dailyLoss)
+        {
+            statuses.Add(dailyLoss);
+        }
 
-        return WithAuditCoverageApplied(statuses);
+        return WithAuditCoverageApplied(statuses.ToArray());
     }
+
+    private const string DailyLossLimitNotEnforceable =
+        "The configured daily loss limit is not enforceable, so the rule is not running.";
 
     /// <summary>
     /// Refuses to report a rule healthy when the audit window it reasons over is incomplete.
@@ -494,6 +519,7 @@ public sealed partial class RiskRuleRuntimeService
         }
 
         var controlsSnapshot = Resolve<ExecutionOperatorControlService>()?.GetSnapshot();
+        var dailyLoss = normalizedRule == "DailyLossLimit" ? ResolveDailyLossLimit() : (null, false);
         lock (_gate)
         {
             return normalizedRule switch
@@ -553,6 +579,17 @@ public sealed partial class RiskRuleRuntimeService
                     MaxDrawdownPercent: null,
                     MaxOrdersPerMinute: null,
                     PriceCollarPercent: _priceCollarPercent),
+                // Host-configured and read-only. Unknown where the host does not compose the rule;
+                // an unenforceable configured limit reads as unset, as the rule is not running.
+                "DailyLossLimit" => dailyLoss.Options is null && !dailyLoss.Invalid
+                    ? null
+                    : new RiskRuleConfigDto(
+                        RuleName: "DailyLossLimit",
+                        DefaultMaxPositionSize: null,
+                        SymbolPositionLimits: null,
+                        MaxDrawdownPercent: null,
+                        MaxOrdersPerMinute: null,
+                        MaxDailyLoss: dailyLoss.Options?.MaxDailyLoss),
                 _ => null
             };
         }
@@ -804,6 +841,16 @@ public sealed partial class RiskRuleRuntimeService
                     priceCollarPercent?.ToString("G29", CultureInfo.InvariantCulture) ?? "unconfigured");
                 WarnIfCollarUnreachable(fatFingerBandOverCollar, priceCollarPercent);
                 break;
+            case "DailyLossLimit":
+                if (GetConfig(normalizedRule) is null)
+                {
+                    return null;
+                }
+
+                throw new ArgumentOutOfRangeException(
+                    nameof(ruleName),
+                    $"The daily loss limit is set in host configuration ({Meridian.Risk.Rules.DailyLossLimitOptions.SectionName}:"
+                    + $"{nameof(Meridian.Risk.Rules.DailyLossLimitOptions.MaxDailyLoss)}) and cannot be changed here.");
             default:
                 return null;
         }
@@ -1309,83 +1356,6 @@ public sealed partial class RiskRuleRuntimeService
         || (entry.Message?.Contains("has no reference price", StringComparison.OrdinalIgnoreCase) ?? false)
         || (entry.Reason?.Contains("has no reference price", StringComparison.OrdinalIgnoreCase) ?? false);
 
-    private RiskRuleStatusDto BuildFatFingerStatus(
-        IReadOnlyList<ExecutionAuditEntry> auditEntries,
-        DateTimeOffset asOf)
-    {
-        // One reading of both limbs, for the same reason enforcement takes one: two separately
-        // locked reads can straddle a two-field update and observe a pair that never existed.
-        // Here the consequence is a status claim rather than an approval — the panel would report
-        // the rule unconfigured while both the old and the new configuration enforce a rail — and
-        // a guardrail that misreports itself is the failure this whole status surface exists to
-        // prevent.
-        var (maxQuantity, maxDeviationPercent) = FatFingerThresholds;
-
-        // An unmeasurable refusal is not a breach: the rule refused an order it could not price
-        // rather than measuring one past a band. Both rejections carry "fat-finger" text, so
-        // without this split the dashboard would report a measured band violation for an hour
-        // whenever a quote went missing - the exact claim the unmeasurable outcome exists to avoid.
-        //
-        // The split runs over the FULL audit set, before any truncation. FindViolationEntries keeps
-        // only the five most recent matches, so classifying afterwards would let five fresh
-        // missing-quote refusals push a real breach out of the window entirely and drop the rule
-        // from Constrained back to Observe while the breach was still live.
-        var unmeasurable = auditEntries.Where(IsUnmeasurableRefusal).ToList();
-        var measured = auditEntries.Except(unmeasurable).ToList();
-
-        // Both actions: the rule gates amendments as well as submissions, and a refused amendment
-        // is audited as OrderModifyRejected. Matching only OrderRejected reported the rule healthy
-        // while it was actively refusing aggressive modifications.
-        string[] rejectionActions = ["OrderRejected", "OrderModifyRejected"];
-        var violationEntries = FindViolationEntries(measured, rejectionActions, textHint: "fat-finger", asOf);
-        var unmeasurableEntries = FindViolationEntries(unmeasurable, rejectionActions, textHint: "fat-finger", asOf);
-
-        var violations = DescribeViolations(violationEntries, "fat-finger");
-        var configured = maxQuantity.HasValue || maxDeviationPercent.HasValue;
-        var breached = HasLiveViolation(violationEntries, asOf);
-        var pricingGap = !breached && HasLiveViolation(unmeasurableEntries, asOf);
-        var state = breached
-            ? "Constrained"
-            : pricingGap
-                ? "Observe"
-                : configured ? "Healthy" : "Observe";
-        var summary = breached
-            ? "Recent orders were rejected by the fat-finger quantity ceiling, price-deviation band, or wrong-side stop trigger."
-            : pricingGap
-                ? "Recent priced orders were refused because no reference price was available to measure them; no band was breached."
-                : configured
-                    ? "Fat-finger bands are configured and no recent breaches were detected."
-                    : "No fat-finger bands are configured; the rule approves all orders.";
-
-        var threshold = (maxQuantity, maxDeviationPercent) switch
-        {
-            (not null, not null) =>
-                $"reject > {maxQuantity.Value.ToString("G29", CultureInfo.InvariantCulture)} qty, "
-                + $"reject > {maxDeviationPercent.Value.ToString("G29", CultureInfo.InvariantCulture)}% through market",
-            (not null, null) => $"reject > {maxQuantity.Value.ToString("G29", CultureInfo.InvariantCulture)} qty",
-            (null, not null) => $"reject > {maxDeviationPercent.Value.ToString("G29", CultureInfo.InvariantCulture)}% through market",
-            _ => "unconfigured"
-        };
-
-        return new RiskRuleStatusDto(
-            RuleName: "FatFinger",
-            State: state,
-            Summary: summary,
-            IsBreached: breached,
-            Threshold: threshold,
-            // The gate measures each order on its own, so there is no standing value to report
-            // between orders. Saying so beats printing a zero that reads like measured headroom.
-            CurrentValue: configured ? "per-order" : "not enforced",
-            AsOf: asOf,
-            RecentViolations: violations.Count > 0
-                ? violations
-                : pricingGap
-                    ? DescribeViolations(unmeasurableEntries, "fat-finger")
-                    : violations,
-            UtilizationPercent: null,
-            Severity: "Error");
-    }
-
     /// <summary>
     /// Status for the escalating price collar.
     /// <para>
@@ -1719,6 +1689,7 @@ public sealed partial class RiskRuleRuntimeService
             "ordernotional" => "OrderNotional",
             "fatfinger" => "FatFinger",
             "pricecollar" => "PriceCollar",
+            "dailylosslimit" => "DailyLossLimit",
             _ => null
         };
     }
@@ -1975,6 +1946,7 @@ public sealed record RiskRuleRuntimeSnapshot(
 
 [JsonSerializable(typeof(RiskRuleRuntimeSnapshot))]
 [JsonSerializable(typeof(DrawdownHighWaterMarkSnapshot))]
+[JsonSerializable(typeof(DailyPnlAnchorSnapshot))]
 internal sealed partial class RiskRuleRuntimeSnapshotJsonContext : JsonSerializerContext
 {
 }
