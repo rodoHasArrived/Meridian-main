@@ -302,6 +302,30 @@ can issue the same request to `POST /api/fund-structure/reporting/impact/depende
 to repopulate every visible snapshot in that book. Rerunning is safe. Preserve all original
 snapshots and evidence during recovery. The cache can be regenerated from those sources.
 
+## Preview a correction
+
+Select a retained financial statement control pack that contains the complete original journal
+in the selected period. Reporting managers and approvers can send `runId`, `journalEntryId`,
+`operation`, `proposedAmount` and `reason` to `POST /api/fund-structure/reporting/impact/simulations`.
+Use a canonical decimal string in functional currency. `Reverse` takes a null amount.
+`ReplaceAmount` replaces one native debit and credit pair. `SalePrice` takes a unit sale price,
+`ShortCoverCost` a total functional cover cost and `Amortization` a single positive premium
+or discount movement. Keep the simulation ID to reopen the retained inputs and result via
+`GET /api/fund-structure/reporting/impact/simulations/{simulationId}`.
+
+The preview posts inverses and replacement entries to an isolated ledger. It reproduces account
+balances, the accounting equation, cash, income, book net assets and partners’ capital. A simple
+acquisition can flow into a uniquely matched partial disposal when its retained security, quantity,
+unit cost, acquired date and selection order reproduce. Confirm later lot activity separately.
+Foreign-currency reversals retain the original rates. Foreign replacements, ambiguous matches,
+pooled basis, wash-sale deferrals, new pricing and projected future yield schedules require
+specialist review. **Unmodeled** means no supported estimate was produced for that component.
+
+**Stale** means a selected source, period, visible dependency population or release changed.
+**Unverified** means current certification authority was unavailable. Refresh the preview before
+using it for a decision. A preview writes only retained analysis and the rebuildable dependency
+cache. It never posts or approves a correction, reopens a period or releases a report.
+
 ## Canonical statement-to-delivery handoff
 
 The [Statement Reconciliation Report](./statement-reconciliation-report-operations.md) is the

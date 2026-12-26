@@ -185,6 +185,9 @@ public sealed partial class ReportLedgerAmountProvenanceTests
     {
         var runs = Substitute.For<IReportingRunStore>();
         runs.GetManifest(Arg.Any<string>(), Arg.Any<string>()).Returns(call => manifests.GetValueOrDefault(call.ArgAt<string>(1)));
+        runs.ListRuns(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>()).Returns(call =>
+            manifests.Values.Skip(call.ArgAt<int>(2)).Take(call.ArgAt<int>(3)).Select(manifest =>
+                new ReportingRunSnapshot(manifest, [], DateTimeOffset.UtcNow)).ToArray());
         return ReportingIncomeComparisonServiceTests.CreateMovementReader(runs);
     }
 
@@ -202,7 +205,8 @@ public sealed partial class ReportLedgerAmountProvenanceTests
     }
 
     private static ReportingOutputManifest ControlManifest(Fixture fixture, string runId,
-        ImmutableArray<LedgerJournalEntryRecord> journals, IReadOnlyList<Guid>? fx = null, string? restrictedRun = null)
+        ImmutableArray<LedgerJournalEntryRecord> journals, IReadOnlyList<Guid>? fx = null, string? restrictedRun = null,
+        ImmutableArray<LedgerTaxLotReliefProjection> disposals = default)
     {
         var statement = new LedgerStatementControlDefinition(LedgerStatementControlDefinition.CurrentVersion, AccountingBasisKindDto.Gaap)
         { CashFxRevaluationJournalIds = fx ?? [] };
@@ -210,6 +214,7 @@ public sealed partial class ReportLedgerAmountProvenanceTests
         {
             Request = fixture.Snapshot.Request with { StatementControl = statement },
             Journals = journals,
+            TaxLotReliefProjections = disposals.IsDefault ? [] : disposals,
             DatasetRows = [.. journals.Where(record => record.PeriodId == fixture.Scope.PeriodId)
                 .SelectMany(record => record.Entry.Lines).Select(line =>
                     (IReadOnlyDictionary<string, string>)new Dictionary<string, string>

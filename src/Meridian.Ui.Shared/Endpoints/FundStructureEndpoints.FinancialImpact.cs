@@ -18,6 +18,19 @@ public static partial class FundStructureEndpoints
         var json = FinancialDependencyJsonContext.Default;
         var group = app.MapGroup("/api/fund-structure/reporting/impact")
             .WithTags("Reporting Impact").RequireWorkstationTenantScope();
+        group.MapPost("/simulations", (FinancialCorrectionRequestDto request, HttpContext context) =>
+            HasReportingWorkflowPermission(context) || HasReportingApprovalPermission(context)
+                ? FinancialImpactResult(context, FinancialCorrectionJsonContext.Default.FinancialCorrectionSimulationDto,
+                    (service, access, ct) => service.SimulateAsync(request, access, ct), StatusCodes.Status201Created)
+                : Task.FromResult(EndpointHelpers.Forbidden()))
+            .WithName("SimulateFinancialCorrection")
+            .RequireAnyPermission(UserPermission.ManageReporting, UserPermission.ApproveReporting, UserPermission.AdminMaintenance);
+        group.MapGet("/simulations/{simulationId}", (string simulationId, HttpContext context) =>
+            FinancialImpactResult(context, FinancialCorrectionJsonContext.Default.FinancialCorrectionSimulationDto,
+                (service, access, ct) => service.GetSimulationAsync(simulationId, access, ct)))
+            .WithName("GetFinancialCorrectionSimulation")
+            .RequireAnyPermission(UserPermission.ViewReporting, UserPermission.ManageReporting,
+                UserPermission.ApproveReporting, UserPermission.DeliverReporting, UserPermission.AdminMaintenance);
         group.MapPost("/dependencies", (FinancialDependencyRequestDto request, HttpContext context) =>
             FinancialImpactResult(context, json.FinancialDependencyResultDto, (service, access, ct) =>
                 service.FindAsync(request, access, ct: ct)))

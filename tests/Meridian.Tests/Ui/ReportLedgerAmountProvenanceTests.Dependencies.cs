@@ -135,7 +135,8 @@ public sealed partial class ReportLedgerAmountProvenanceTests
     }
 
     private static ReportingFinancialImpactService ImpactReader(IReadOnlyList<ReportingOutputManifest> manifests,
-        IFinancialDependencyIndex? index = null, IReadOnlyList<GovernedReportingRun>? governed = null)
+        IFinancialDependencyIndex? index = null, IReadOnlyList<GovernedReportingRun>? governed = null,
+        IFinancialCorrectionAuthority? authority = null)
     {
         var runs = Substitute.For<IReportingRunStore>();
         runs.GetManifest(Arg.Any<string>(), Arg.Any<string>()).Returns(call =>
@@ -143,7 +144,7 @@ public sealed partial class ReportLedgerAmountProvenanceTests
         runs.ListRuns(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>()).Returns(call =>
             manifests.Skip(call.ArgAt<int>(2)).Take(call.ArgAt<int>(3)).Select(manifest =>
                 new ReportingRunSnapshot(manifest, [], DateTimeOffset.UtcNow)).ToArray());
-        return new(ReportingIncomeComparisonServiceTests.CreateMovementReader(runs, governed), index);
+        return new(ReportingIncomeComparisonServiceTests.CreateMovementReader(runs, governed), index, correctionAuthority: authority);
     }
 
     private sealed class DependencyCache : IFinancialDependencyIndex

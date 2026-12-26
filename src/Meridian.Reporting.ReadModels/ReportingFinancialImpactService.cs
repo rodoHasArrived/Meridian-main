@@ -21,7 +21,8 @@ public sealed partial class ReportingFinancialImpactService(
     ReportingIncomeComparisonService evidence,
     IFinancialDependencyIndex? index = null,
     IReportingReconciliationEvidenceStore? reconciliation = null,
-    IFinancialSecurityReportLookup? securityLookup = null)
+    IFinancialSecurityReportLookup? securityLookup = null,
+    IFinancialCorrectionAuthority? correctionAuthority = null)
 {
     public async Task<FinancialDependencyResultDto> FindAsync(
         FinancialDependencyRequestDto request, ReportAccessQueryContext access,

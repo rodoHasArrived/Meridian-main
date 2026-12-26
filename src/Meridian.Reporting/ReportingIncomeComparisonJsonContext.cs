@@ -14,6 +14,7 @@ namespace Meridian.Reporting;
     NumberHandling = JsonNumberHandling.AllowReadingFromString)]
 [JsonSerializable(typeof(RetainedReportingIncomeComparison))]
 [JsonSerializable(typeof(RetainedFinancialMovementComparison))]
+[JsonSerializable(typeof(RetainedFinancialCorrection))]
 [JsonSerializable(typeof(FinancialMovementComparisonDto))]
 [JsonSerializable(typeof(FinancialMovementRequestDto))]
 [JsonSerializable(typeof(FinancialMovementSupportDto))]

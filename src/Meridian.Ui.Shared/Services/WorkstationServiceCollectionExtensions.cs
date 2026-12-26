@@ -1057,6 +1057,7 @@ public static partial class WorkstationServiceCollectionExtensions
             services.TryAddSingleton<ReportingIncomeComparisonService>();
             services.TryAddSingleton<IFinancialDependencyIndex, PostgresFinancialDependencyIndex>();
             services.TryAddSingleton<IFinancialSecurityReportLookup, FinancialSecurityReportLookup>();
+            services.TryAddSingleton<IFinancialCorrectionAuthority, ReportingFinancialCorrectionAuthority>();
             services.TryAddSingleton<ReportingFinancialImpactService>();
             services.TryAddSingleton<IReportingReviewMaterialityPolicyProvider, ConfiguredReportingReviewMaterialityPolicyProvider>();
             services.TryAddSingleton<ReportingRunReviewService>();
