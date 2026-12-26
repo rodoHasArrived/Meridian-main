@@ -56,6 +56,28 @@ public sealed partial class ScheduledArchiveMaintenanceServiceTests : IDisposabl
         }
     }
 
+    [Theory]
+    [InlineData(false, 1, 0, "cannot delete a.jsonl", false, 1)]
+    [InlineData(false, 2, 1, null, false, 1)]
+    [InlineData(false, 2, 2, null, true, 0)]
+    [InlineData(true, 2, 0, null, true, 0)]
+    public async Task ExecuteMaintenanceAsync_Defragmentation_ReportsWhatFailed(
+        bool dryRun, int attempted, int merged, string? error, bool success, int failed)
+    {
+        // DL-47: a failed merge can leave events stored twice, and used to be reported as success.
+        _fileMaintenance.DefragmentAsync(Arg.Any<DefragOptions>(), Arg.Any<CancellationToken>()).Returns(
+            new DefragResult(4, merged, 100, 90, 10, TimeSpan.Zero, attempted, merged, Errors: error is null ? null : [error]));
+
+        var execution = await CreateSut().ExecuteMaintenanceAsync(
+            MaintenanceTaskType.Defragmentation, new MaintenanceTaskOptions { DryRun = dryRun });
+
+        execution.Status.Should().Be(success ? MaintenanceExecutionStatus.Completed : MaintenanceExecutionStatus.CompletedWithWarnings);
+        execution.Result!.Success.Should().Be(success);
+        execution.Result.FilesFailed.Should().Be(failed);
+        if (error is not null)
+            execution.LogMessages.Should().Contain(message => message.Contains(error, StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task ExecuteMaintenanceAsync_RepairWithoutEnabledStrategy_ReportsBlockedWithoutCallingFileRepair()
     {

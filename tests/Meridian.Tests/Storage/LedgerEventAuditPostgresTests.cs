@@ -139,6 +139,84 @@ public sealed partial class LedgerEventAuditPostgresTests
     }
 
     [LedgerDatabaseFact]
+    public async Task ManyPostingsAtOnce_NeverHoldEveryConnectionTheirOwnChecksNeed()
+    {
+        // DL-30: each posting kept its connection while its checks opened another from the same pool.
+        const int Postings = 24;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        var ct = timeout.Token;
+        await using var database = await LedgerPostgresTestDatabase.CreateAsync(ct);
+        var (book, period) = await CreatePeriodAsync(database, ct);
+        var smallPool = new NpgsqlConnectionStringBuilder(database.Options.ConnectionString)
+        {
+            MaxPoolSize = 8,
+            Timeout = 5
+        }.ConnectionString;
+        var options = new LedgerJournalStoreOptions
+        {
+            ConnectionString = smallPool,
+            SchemaName = database.Options.SchemaName,
+            RequireGovernedPostingCommand = true,
+            RequireExpectedVersion = true
+        };
+        var writes = Enumerable.Range(0, Postings).Select(i => Write(book, period, $"poster-{i}")).ToArray();
+
+        await Task.WhenAll(writes.Select(write => Task.Run(() =>
+            new PostgresLedgerJournalStore(options, postingAuthorities: () =>
+            [
+                .. LedgerPostgresTestDatabase.SyntheticFinancialPostingAuthorities()
+                    .Select(authority => new ConnectingAuthority(authority, smallPool))
+            ]).AppendAsync(write, ct), ct)));
+
+        (await database.JournalStore.GetByPeriodAsync(period.PeriodId, ct)).Should().HaveCount(Postings);
+        (await database.JournalStore.VerifyLedgerEventAuditAsync(ct)).ChainedEvents.Should().Be(Postings + 1);
+    }
+
+    [Fact]
+    public async Task PostingAdmission_WaitsForAPlace_AndGoesAheadWhenTheWaitIsOver()
+    {
+        var pool = $"Host=admission-{Guid.NewGuid():N};Maximum Pool Size=8";
+        LedgerPostingAdmission.PlacesFor(pool).Should().Be(1);
+        LedgerPostingAdmission.PlacesFor("Host=h").Should().Be(12);
+
+        var first = await LedgerPostingAdmission.EnterAsync(pool, TimeSpan.FromSeconds(30), CancellationToken.None);
+        var second = LedgerPostingAdmission.EnterAsync(pool, TimeSpan.FromSeconds(30), CancellationToken.None);
+        second.IsCompleted.Should().BeFalse();
+        using (await LedgerPostingAdmission.EnterAsync(pool, TimeSpan.Zero, CancellationToken.None))
+            second.IsCompleted.Should().BeFalse("a posting that went ahead without a place must not free one");
+        first.Dispose();
+        first.Dispose();
+        using var place = await second.WaitAsync(TimeSpan.FromSeconds(10));
+
+        using var cancelled = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
+        var act = () => LedgerPostingAdmission.EnterAsync(pool, TimeSpan.FromSeconds(30), cancelled.Token);
+        await act.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    /// <summary>Holds a second connection for the length of the posting, as the entity lifecycle check does.</summary>
+    private sealed class ConnectingAuthority(ILedgerPostingAuthority inner, string connectionString) : ILedgerPostingAuthority
+    {
+        public string ControlName => inner.ControlName;
+
+        public async Task<IAsyncDisposable> AcquireAsync(
+            IReadOnlyList<LedgerPostingAuthorityContext> contexts, CancellationToken ct = default)
+        {
+            var connection = new NpgsqlConnection(connectionString);
+            try
+            {
+                await connection.OpenAsync(ct);
+                await inner.AcquireAsync(contexts, ct);
+                return connection;
+            }
+            catch
+            {
+                await connection.DisposeAsync();
+                throw;
+            }
+        }
+    }
+
+    [LedgerDatabaseFact]
     public async Task ParallelPostingsToUnrelatedBooks_AllSucceedWithoutACallerRetry()
     {
         const int Books = 3;
@@ -232,7 +310,7 @@ public sealed partial class LedgerEventAuditPostgresTests
             await using var database = await LedgerPostgresTestDatabase.CreateAsync(ct);
             var (book, period) = await CreatePeriodAsync(database, ct);
             await GovernedStore(database).AppendAsync(Write(book, period, "poster"), ct);
-            await SqlAsync(database, corruption, ct);
+            await SqlAsync(database, "alter table {schema}.ledger_event_audit_events disable trigger user; " + corruption, ct);
             var verify = () => database.JournalStore.VerifyLedgerEventAuditAsync(ct);
             await verify.Should().ThrowAsync<LedgerValidationException>().WithMessage("*audit integrity failure*");
             var next = () => GovernedStore(database).AppendAsync(Write(book, period, "next-poster"), ct);

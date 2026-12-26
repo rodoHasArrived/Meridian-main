@@ -10,9 +10,13 @@ namespace Meridian.Storage.Services;
 internal static class MarketDataMaintenanceFiles
 {
     internal static IEnumerable<string> Enumerate(
-        StorageOptions options, string directory, Func<string, bool>? migrationFilter = null, bool includeTemporary = false)
+        StorageOptions options, string directory, Func<string, bool>? migrationFilter = null, bool includeTemporary = false,
+        bool includeOpenMerges = false)
     {
         var guard = new RootedPathGuard(options.RootPath);
+        // Compressing or moving a file of an unfinished merge would stop the next defragmentation
+        // from finding and retiring it, leaving its events stored twice. Read-only checks still see it.
+        var openMerges = includeOpenMerges ? null : DefragMergePlans.OpenPaths(guard.RootPath);
         var pending = new Stack<string>();
         pending.Push(Path.GetFullPath(directory));
         while (pending.TryPop(out var current))
@@ -33,6 +37,8 @@ internal static class MarketDataMaintenanceFiles
                 }
                 else if (attributes.HasFlag(FileAttributes.Directory))
                     pending.Push(entry);
+                else if (openMerges?.Contains(Path.GetFullPath(entry)) == true)
+                    continue;
                 else if (migrationFilter is null || migrationFilter(entry))
                     yield return entry;
             }

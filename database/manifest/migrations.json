@@ -883,6 +883,24 @@
       "sha256": "82810cb5c242cfcdba842427d5ff7bf4b783c2531d15f3d83d8209a2f6d6964f"
     },
     {
+      "filename": "016_loan_event_guard.sql",
+      "immutable": true,
+      "migration_set_id": "direct-lending",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/DirectLending/Migrations/016_loan_event_guard.sql",
+      "schema": "security_master",
+      "sha256": "743a3735f7ed4e538fea10ccb0dd10729d443cf6d402326a5ac2aa4f3ebd1aa7"
+    },
+    {
+      "filename": "017_lending_code_checks.sql",
+      "immutable": true,
+      "migration_set_id": "direct-lending",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/DirectLending/Migrations/017_lending_code_checks.sql",
+      "schema": "security_master",
+      "sha256": "814d88dae7a6566084317a2468a8fe06f6f61367ce16b52ee622df50c41a3d26"
+    },
+    {
       "filename": "001_asset_operations.sql",
       "immutable": true,
       "migration_set_id": "asset-operations",
@@ -1747,6 +1765,24 @@
       "sha256": "fc9afcb73dac03e0bd4c4dfb126ab4e02b80e4165593c866e8656ce290cf31af"
     },
     {
+      "filename": "V_ledger_100__ledger_history_guard.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_100__ledger_history_guard.sql",
+      "schema": "ledger",
+      "sha256": "009941bbe70431af2b1d686b1c6de54b92d405b2dca020941895389db3297be3"
+    },
+    {
+      "filename": "V_ledger_101__journal_balance_once.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_101__journal_balance_once.sql",
+      "schema": "ledger",
+      "sha256": "4907075051543b6c52c9f88f040d6b119f1f3d7c4231758acd2c14894297fabe"
+    },
+    {
       "filename": "001_fund_structure.sql",
       "immutable": true,
       "migration_set_id": "fund-structure",
@@ -2105,6 +2141,15 @@
       "path": "src/Meridian.Storage/Banking/Migrations/008_payment_amount_positive.sql",
       "schema": "banking",
       "sha256": "56aab8c1b10797483f1efaf883441a844edbb279e8aac4aecf59ef2b29ed9f63"
+    },
+    {
+      "filename": "009_bank_transaction_guard.sql",
+      "immutable": true,
+      "migration_set_id": "banking",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Banking/Migrations/009_bank_transaction_guard.sql",
+      "schema": "banking",
+      "sha256": "c90b08327d7559bc0cc1906df5ea9b3b7daff8ab45cffd9780eb9d6ba968c7e5"
     },
     {
       "filename": "001_money_market.sql",
@@ -2603,10 +2648,24 @@
     },
     {
       "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Banking/Migrations/009_bank_transaction_guard.sql",
+      "reason": "Requires human schema/storage review. The lexical TRUNCATE match declares only BEFORE TRUNCATE triggers that reject truncation of append-only history; the migration truncates nothing and removes no table, column or row. PostgreSQL regression coverage (PostgresBankingIntegrityTests.BankTransaction_CanOnlyBeVoided) attempts update, delete and truncate and verifies refusal.",
+      "review_after": "2027-06-25",
+      "rule_id": "migration-truncate"
+    },
+    {
+      "category": "destructive_changes",
       "path": "src/Meridian.Storage/DirectLending/Migrations/015_duplicate_indexes.sql",
       "reason": "Requires human schema/storage review. Drops five indexes that 005_direct_lending_operations and 005_direct_lending_workflows both built under different names. Each dropped index has the same columns, order, uniqueness and filter as the one that stays, so no rule or read path is lost. No table, column, row or constraint is removed. PostgreSQL regression coverage: DuplicateIndexMigrationTests. This exact path/rule exception is technical review, not a claim of independent human approval.",
       "review_after": "2027-06-25",
       "rule_id": "migration-drop-object"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/DirectLending/Migrations/016_loan_event_guard.sql",
+      "reason": "Requires human schema/storage review. The lexical TRUNCATE match declares only BEFORE TRUNCATE triggers that reject truncation of append-only history; the migration truncates nothing and removes no table, column or row. PostgreSQL regression coverage (LoanEventGuardMigrationTests) attempts update, delete and truncate and verifies refusal.",
+      "review_after": "2027-06-25",
+      "rule_id": "migration-truncate"
     },
     {
       "category": "destructive_changes",
@@ -2969,6 +3028,13 @@
       "category": "destructive_changes",
       "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_098__ledger_audit_checks.sql",
       "reason": "Authorized by the repository owner on 2026-12-25 as V_ledger_096; renumbered before merging, with the same statements, because V_ledger_097 merged first. The lexical TRUNCATE match declares only a BEFORE TRUNCATE rejection trigger protecting the new, append-only ledger audit check results. The migration executes no TRUNCATE command and removes no table, column, row or retained fact. Emptying the table would erase a failed check and unblock posting. PostgreSQL regression coverage (LedgerEventAuditPostgresTests.CheckResults_CannotBeRewritten) attempts update, delete and truncate and verifies refusal. Preserve this rejection trigger and the UPDATE/DELETE protection.",
+      "review_after": "2027-06-25",
+      "rule_id": "migration-truncate"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_100__ledger_history_guard.sql",
+      "reason": "Requires human schema/storage review. The lexical TRUNCATE match declares only BEFORE TRUNCATE triggers that reject truncation of append-only history; the migration truncates nothing and removes no table, column or row. PostgreSQL regression coverage (LedgerEventAuditPostgresTests.LedgerHistory_CannotBeRewritten) attempts update, delete and truncate and verifies refusal.",
       "review_after": "2027-06-25",
       "rule_id": "migration-truncate"
     },
