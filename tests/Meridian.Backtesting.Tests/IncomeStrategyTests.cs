@@ -363,4 +363,76 @@ public sealed class IncomeStrategyTests
             new(Guid.NewGuid(), id, key, 1, Start, Cutoff, Cutoff, "fixture", "test", points,
                 SecurityCurveRules.ContentSha256(Start, points)));
     }
+
+    [Fact]
+    public void Dated_withdrawal_switches_from_bullet_to_amortizing_loan_on_payment_day()
+    {
+        var bullet = Candidate(Bond, Fixed);
+        var loan = Candidate(Loan, Fixed with { Amortization = CashFlowAmortization.EqualPrincipal });
+        var needs = Study with { Withdrawals = new Dictionary<DateOnly, decimal> { [Half] = 600, [End] = 300 } };
+        var unconstrained = IncomeStrategy.Evaluate(Study, [bullet, loan]);
+        unconstrained.Decisions.First().Units.Should().Be(1);
+        unconstrained.Coverage.Should().BeEmpty();
+
+        var result = IncomeStrategy.Evaluate(needs, [bullet, loan]);
+        result.Decisions.First().Reason.Should().Be("CashReserve");
+        result.Decisions.Last().Units.Should().Be(1);
+        result.Coverage.First().BaseCash.Should().Be(40);
+        result.Coverage.Last().StressCash.Should().Be(260);
+        result.Base.EndingValue.Should().Be(1160);
+        var early = needs with { Withdrawals = new Dictionary<DateOnly, decimal> { [Half.AddDays(-1)] = 600 } };
+        IncomeStrategy.Evaluate(early, [loan]).Uninvested.Should().Be(1100);
+    }
+
+    [Fact]
+    public void Stress_continuation_cannot_use_a_base_only_redemption_to_fund_a_withdrawal()
+    {
+        var call = WithExercise(CashFlowExerciseSide.Call, 100);
+        var redeemed = call with { BaseRun = call.StressRun!, StressRun = call.BaseRun };
+        var needs = Study with { Withdrawals = new Dictionary<DateOnly, decimal> { [Half] = 500 } };
+        IncomeStrategy.Evaluate(needs, [redeemed]).Decisions.Single().Reason.Should().Be("CashReserve");
+        var calledBoth = redeemed with { StressRun = null };
+        var covered = IncomeStrategy.Evaluate(needs, [calledBoth]);
+        covered.Coverage.First().StressCash.Should().Be(640);
+        covered.Coverage.Last().BaseCash.Should().Be(covered.Base.EndingCash - 500);
+    }
+
+    [Fact]
+    public void Reserve_sizes_whole_units_and_accounts_for_horizon_funding()
+    {
+        var candidate = Candidate(Bond, Fixed) with { AvailableUnits = 4 };
+        var needs = Study with { Budget = 4000, FundingRate = .01m,
+            Withdrawals = new Dictionary<DateOnly, decimal> { [Half] = 1100 } };
+        var result = IncomeStrategy.Evaluate(needs, [candidate]);
+        result.Decisions.Single().Units.Should().Be(3);
+        result.Coverage.First().BaseCash.Should().Be(20);
+        result.Coverage.Last().BaseCash.Should().Be(3110);
+        result.Coverage.Last().BaseCash.Should().Be(result.Base.EndingCash - 1100);
+    }
+
+    [Fact]
+    public void Invalid_or_unfunded_withdrawals_fail_closed()
+    {
+        foreach (var (date, amount) in new[] { (Start, 1m), (End.AddDays(1), 1m), (End, 0m), (Half, 1101m) })
+        {
+            var needs = Study with { Withdrawals = new Dictionary<DateOnly, decimal> { [date] = amount } };
+            Assert.Throws<ArgumentException>(() => IncomeStrategy.Evaluate(needs, [Candidate(Bond, Fixed)]));
+        }
+    }
+
+    [Fact]
+    public void Two_holdings_share_a_single_cash_reserve()
+    {
+        var loan = Candidate(Loan, Fixed with { Amortization = CashFlowAmortization.EqualPrincipal });
+        var bullet = Candidate(Bond, Fixed);
+        var study = Study with { Budget = 2000, MaxPositions = 2,
+            Withdrawals = new Dictionary<DateOnly, decimal> { [Half] = 580 } };
+        var exact = IncomeStrategy.Evaluate(study, [loan, bullet]);
+        exact.Decisions.Should().OnlyContain(d => d.Units == 1);
+        exact.Coverage.First().BaseCash.Should().Be(0);
+        var higher = study with { Withdrawals = new Dictionary<DateOnly, decimal> { [Half] = 581 } };
+        var constrained = IncomeStrategy.Evaluate(higher, [loan, bullet]);
+        constrained.Decisions.Last().Reason.Should().Be("CashReserve");
+        constrained.Coverage.First().BaseCash.Should().Be(459);
+    }
 }
