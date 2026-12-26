@@ -757,7 +757,7 @@ function TrustedCloseHandoff({ result }: { result: StatementImportPanelViewModel
   }
 
   const handoff = result?.closeHandoff;
-  const complete = handoff?.fundAccountId?.trim() && handoff.entityId?.trim()
+  const complete = handoff != null && !!handoff.fundAccountId?.trim() && handoff.entityId?.trim()
     && Number.isSafeInteger(handoff.workflowVersion) && handoff.workflowVersion >= 0;
   const closeRoute = workstationRouteWithQuery(complete ? "accountingClose" : "accountingOperationsContinuity", {
     workflowId,
