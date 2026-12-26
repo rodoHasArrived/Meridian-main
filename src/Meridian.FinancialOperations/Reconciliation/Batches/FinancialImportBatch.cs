@@ -31,7 +31,7 @@ public sealed record FinancialImportSubject(string TenantId, string CompanyId, C
             || Scope.LedgerBookId is not Guid book || book == Guid.Empty
             || Scope.FundAccountId is not Guid account || account == Guid.Empty
             || Start == default || End < Start || End == DateOnly.MaxValue
-            || Institution.Length > 256 || ExternalAccountId.Length > 256 || SourceKind.Length > 64
+            || Institution.Length > 256 || ExternalAccountId.Length > 256 || SourceKind.Trim().ToLowerInvariant() is not ("broker" or "custodian")
             || ToleranceProfileId?.Length > 256)
             throw new ArgumentException("Select the exact fund, entity, account, ledger book and accounting period.");
         return this with

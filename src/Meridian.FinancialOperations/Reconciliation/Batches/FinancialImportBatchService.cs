@@ -12,7 +12,8 @@ namespace Meridian.FinancialOperations.Reconciliation;
 public sealed partial class FinancialImportBatchService(
     IFinancialImportStore store,
     IStatementFetchIngestionAuthority intake,
-    ICloseReadinessSubjectSource subjects)
+    ICloseReadinessSubjectSource subjects,
+    StatementImportService imports)
 {
     public async Task<FinancialImportBatch> CreateAsync(FinancialImportSubject subject, Guid batchId,
         Guid? supersedes, string actor, CancellationToken ct = default)

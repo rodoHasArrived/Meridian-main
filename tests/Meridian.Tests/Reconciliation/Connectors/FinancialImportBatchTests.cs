@@ -71,7 +71,7 @@ public sealed partial class FinancialImportBatchTests : IDisposable
     public async Task BatchCreationAndCancellationReauthorizeCheckVersionAndRetainHistoryAcrossRestarts()
     {
         var store = new FileFinancialImportStore(_root);
-        FinancialImportBatchService Open() => new(store, _authority, _authority);
+        FinancialImportBatchService Open() => OpenBatch(store);
         var id = Guid.NewGuid();
         var batch = await Open().CreateAsync(_subject, id, null, "operator");
         (await Open().CreateAsync(_subject, id, null, "operator")).Version.Should().Be(1);
