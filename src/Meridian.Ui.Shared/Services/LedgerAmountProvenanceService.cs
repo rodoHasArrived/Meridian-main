@@ -48,6 +48,7 @@ public sealed class LedgerAmountProvenanceService(
         }
         else
         {
+            IReadOnlyList<ReconciliationBreakQueueItem>? retainedCases = null;
             foreach (var pointer in pointers)
             {
                 if (string.IsNullOrWhiteSpace(pointer.EvidenceId) || pointer.CapturedAt is null ||
@@ -60,7 +61,7 @@ public sealed class LedgerAmountProvenanceService(
                 }
                 if (pointer.EvidenceType == "reconciliation-case")
                 {
-                    var retainedCases = breakQueueRepository is null ? [] :
+                    retainedCases ??= breakQueueRepository is null ? [] :
                         await breakQueueRepository.GetAllAsync(accessScope, status: null, ct).ConfigureAwait(false);
                     var linked = retainedCases.Where(item => item.BreakId == pointer.EvidenceId).ToArray();
                     if (linked.Length != 1 || !accessScope.Owns(linked[0]) ||
