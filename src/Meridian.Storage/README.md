@@ -361,6 +361,9 @@ Typed-rate retries compare all retained source and construction facts except ret
 the curve row lock. A retry returns its original immutable version, hash and evidence, including
 after a newer distinct publication; it never makes the older observation latest again.
 
+Migration 100 makes PostgreSQL refuse updates, deletes and truncation of the event audit chain, its
+genesis rows and the period close events.
+
 Hard close now retains `LedgerPeriodCloseSnapshot` in the same PostgreSQL transaction as the
 period transition, close event and audit fact. Migration 055 adds immutable, versioned snapshots.
 The canonical source-generated payload includes the scoped book journal history through the closing

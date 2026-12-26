@@ -232,7 +232,7 @@ public sealed partial class LedgerEventAuditPostgresTests
             await using var database = await LedgerPostgresTestDatabase.CreateAsync(ct);
             var (book, period) = await CreatePeriodAsync(database, ct);
             await GovernedStore(database).AppendAsync(Write(book, period, "poster"), ct);
-            await SqlAsync(database, corruption, ct);
+            await SqlAsync(database, "alter table {schema}.ledger_event_audit_events disable trigger user; " + corruption, ct);
             var verify = () => database.JournalStore.VerifyLedgerEventAuditAsync(ct);
             await verify.Should().ThrowAsync<LedgerValidationException>().WithMessage("*audit integrity failure*");
             var next = () => GovernedStore(database).AppendAsync(Write(book, period, "next-poster"), ct);
