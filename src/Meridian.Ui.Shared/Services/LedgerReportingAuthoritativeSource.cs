@@ -544,7 +544,7 @@ public sealed partial class LedgerReportingAuthoritativeSource : IReportingAutho
         return book;
     }
 
-    private static OrganizationSummaryDto ResolveOrganization(
+    internal static OrganizationSummaryDto ResolveOrganization(
         OrganizationStructureGraphDto graph,
         Guid scopedNodeId)
     {

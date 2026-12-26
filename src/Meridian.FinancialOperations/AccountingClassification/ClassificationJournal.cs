@@ -24,7 +24,8 @@ public sealed record StatementRecognition(
     Guid? RuleId, int? RuleRevision, string Key, Guid JournalEntryId,
     IReadOnlyList<RecognitionLine> Lines, IReadOnlyList<string> EvidenceLinks, string PolicyId,
     string PolicyVersion, string ChartVersion, string Explanation,
-    Guid PrimaryAccountId, Guid? RelatedJournalEntryId = null);
+    Guid PrimaryAccountId, string FundProfileId, Guid LedgerBookId, Guid OrganizationId,
+    Guid? RelatedJournalEntryId = null);
 
 /// <summary>Exactly one event is appended per command and account, including paired transfers.</summary>
 public sealed record ClassificationChange(

@@ -1,4 +1,6 @@
+using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Integrity;
+using Meridian.Contracts.Services;
 using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
 using Meridian.DataIntegration.Reconciliation;
@@ -17,7 +19,8 @@ internal sealed record ClassificationPopulation(
     IReadOnlyList<AcceptedFinancialTransaction> Transactions,
     int UnenrolledFiles,
     bool IncludesLegacy,
-    IReadOnlyList<string> CoverageIssues)
+    IReadOnlyList<string> CoverageIssues,
+    Guid? OrganizationId = null)
 {
     internal ClassificationSubject Subject => History.Subject;
     internal bool Open => Period.Status == "Open";
@@ -45,7 +48,8 @@ internal sealed class ClassificationPopulationSource(
     IClassificationStore store, ICloseReadinessSubjectSource subjects, IFundProfileTenancyRegistry tenancy,
     ILedgerJournalStore ledger, IStatementReconciliationIntakeAuthority authority,
     ICanonicalStatementStore canonical, IStatementRunMatchArtifactStore matches, IStatementRunRecoveryRepository recovery,
-    StatementCanonicalEvidenceReader evidence, IAcceptedFinancialPopulationReader? batches = null)
+    StatementCanonicalEvidenceReader evidence, IAcceptedFinancialPopulationReader? batches = null,
+    IFundStructureService? structures = null)
     : IClassificationPopulationSource
 {
     private static bool Required(CanonicalStatementImport import) =>
@@ -142,8 +146,22 @@ internal sealed class ClassificationPopulationSource(
         if (history.Changes.Any(c => c.Review is { } review && review.PeriodId == periodId && !rows.ContainsKey(review.Source.EconomicId)))
             issues.Add("Reviewed activity is missing from the accepted evidence. Restore its source or resolve the correction.");
 
+        // Resolve the same organization as the certified period-end source. Never infer it
+        // from the tenant, company, broker or a dimension supplied in the import.
+        Guid? organizationId = null;
+        if (rows.Count > 0 && structures is not null)
+        {
+            var cutoff = new DateTimeOffset(period.EndDate.ToDateTime(TimeOnly.MaxValue, DateTimeKind.Utc));
+            var graph = await structures.GetOrganizationStructureAsync(
+                new OrganizationStructureQuery(ActiveOnly: true, AsOf: cutoff), ct).ConfigureAwait(false);
+            var organization = LedgerReportingAuthoritativeSource.ResolveOrganization(graph, book.FundStructureNodeId);
+            if (!string.Equals(organization.BaseCurrency, book.BaseCurrency, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("The ledger book and reporting organization have different base currencies.");
+            organizationId = organization.OrganizationId;
+        }
+
         return new(history, book, period, rows.Values.OrderBy(s => s.Record.TradeDate)
-            .ThenBy(s => s.EconomicId, StringComparer.Ordinal).ToArray(), unenrolled, includeLegacy, issues.Distinct().ToArray());
+            .ThenBy(s => s.EconomicId, StringComparer.Ordinal).ToArray(), unenrolled, includeLegacy, issues.Distinct().ToArray(), organizationId);
 
         void Add(AcceptedFinancialTransaction source)
         {
