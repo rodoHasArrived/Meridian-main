@@ -133,7 +133,10 @@ public sealed class AccountingClosePostingWorkbenchBridge :
                     context.TenantId,
                     context.CompanyId)
                 .ConfigureAwait(false);
-            return BuildGate(context, scope.Period.PeriodId, preview, workbench.Drafts);
+            var gate = BuildGate(context, scope.Period.PeriodId, preview, workbench.Drafts);
+            return gate.IsReadyForLock && workbench.Drafts.Any(draft => LedgerPeriodCloseControl.IsPending(draft, scope.Period))
+                ? Blocked(context, "Review outstanding manual journals in the selected period before ledger lock.")
+                : gate;
         }
         catch (InvalidOperationException ex)
         {
@@ -300,6 +303,9 @@ public sealed class AccountingClosePostingWorkbenchBridge :
                         .ConfigureAwait(false)
                         ?? throw new InvalidOperationException(
                             $"Ledger period '{boundaryScope.Period.PeriodId:D}' has no retained close summary.");
+                    if (preCloseSummary.LedgerBookId != context.LedgerBookId || preCloseSummary.PeriodId != period.PeriodId
+                        || preCloseSummary.AccountingBasis != period.AccountingBasis || !LedgerPeriodCloseControl.Balanced(preCloseSummary))
+                        throw new InvalidOperationException("The trial balance is out of scope or does not balance to gross ledger activity.");
                     var preCloseBreakEvidence = BuildExactReportingBreakEvidence(
                         closeCheckpoint.Items,
                         scope.FundProfileId,
@@ -308,6 +314,8 @@ public sealed class AccountingClosePostingWorkbenchBridge :
                         boundaryScope.Period.EndDate,
                         preCloseSummary.OpenBreakCount);
                     EnsureNoOpenReportingBreaks(preCloseBreakEvidence, boundaryScope.Period);
+                    if (command.RecheckFinancialEvidenceAsync is { } verify && !await verify(ct).ConfigureAwait(false))
+                        throw new InvalidOperationException("Financial evidence changed before ledger lock. Refresh period close and review current controls.");
                 }
                 catch
                 {
@@ -1608,12 +1616,9 @@ public sealed class AccountingClosePostingWorkbenchBridge :
         var periods = await ledgerBookService
             .ListPeriodsAsync(new LedgerPeriodQuery(LedgerBookId: context.LedgerBookId), ct)
             .ConfigureAwait(false);
-        var hasGuid = Guid.TryParse(context.PeriodId, out var requestedId);
-        var period = periods.FirstOrDefault(candidate =>
-                         (hasGuid && candidate.PeriodId == requestedId) ||
-                         string.Equals(candidate.Label, context.PeriodId, StringComparison.OrdinalIgnoreCase))
-                     ?? throw new InvalidOperationException(
-                         $"Ledger period '{context.PeriodId}' was not found in book '{context.LedgerBookId:D}'.");
+        var period = LedgerPeriodCloseControl.ResolvePeriod(periods, context.LedgerBookId, context.PeriodId)
+            ?? throw new InvalidOperationException(
+                $"Ledger period '{context.PeriodId}' was not found or is ambiguous in book '{context.LedgerBookId:D}'.");
         return new ResolvedPostingScope(book.FundProfileId, book, period);
     }
 

@@ -53,4 +53,20 @@ public sealed partial class FinancialOperationsCommandCenterReadService
 
         projection.RecordFinancialCheck(control.ContributorId, control.Owner, current);
     }
+
+    public async Task<bool> MatchesFinancialEvidenceAsync(CloseReadinessScopeDto scope, string expectedVersion,
+        string? tenantId, string? companyId, CancellationToken ct)
+    {
+        var projection = new CloseReadinessProjection(scope, DateTimeOffset.UtcNow);
+        if (!projection.HasCompleteScope || string.IsNullOrWhiteSpace(expectedVersion))
+            return false;
+        var results = await ReadFinancialChecksAsync(scope, tenantId, companyId, ct).ConfigureAwait(false);
+        foreach (var control in _financialChecks)
+        {
+            if (results[control] is { } check)
+                projection.RecordFinancialCheck(control.ContributorId, control.Owner, check);
+        }
+        var decision = projection.Build([]);
+        return decision.IsReadyToClose && decision.FinancialEvidenceVersion == expectedVersion;
+    }
 }

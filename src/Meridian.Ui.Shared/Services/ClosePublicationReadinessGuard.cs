@@ -9,7 +9,7 @@ public sealed class ClosePublicationReadinessGuard(
     Func<IFinancialOperationsCommandCenterReadService?> authorityFactory,
     IWorkstationTenantContextAccessor? tenantAccessor = null,
     Func<IOperationsReportPackAuthority?>? reportAuthorityFactory = null,
-    Func<IBookOfRecordGuard?>? bookOfRecordGuardFactory = null) : IClosePublicationReadinessGuard
+    Func<IBookOfRecordGuard?>? bookOfRecordGuardFactory = null) : IClosePublicationReadinessGuard, IFinancialCloseEvidenceVerifier
 {
     public Task<IReadOnlyList<OperationsWorkflowBlockerDto>> ValidateAsync(
         Guid workflowId, long expectedVersion, CloseReadinessScopeDto? scope,
@@ -106,4 +106,10 @@ public sealed class ClosePublicationReadinessGuard(
 
     private static IReadOnlyList<OperationsWorkflowBlockerDto> Block(string code, string message)
         => [new(code, message, OperationsGateKeyDto.Approval, "Critical", [])];
+
+    public Task<bool> MatchesFinancialEvidenceAsync(CloseReadinessScopeDto scope, string expectedVersion,
+        string? tenantId, string? companyId, CancellationToken ct)
+        => authorityFactory() is IFinancialCloseEvidenceVerifier verifier
+            ? verifier.MatchesFinancialEvidenceAsync(scope, expectedVersion, tenantId, companyId, ct)
+            : Task.FromResult(false);
 }

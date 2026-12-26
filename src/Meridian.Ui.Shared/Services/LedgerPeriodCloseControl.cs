@@ -29,10 +29,7 @@ public sealed class LedgerPeriodCloseControl(
         if (period is null)
             return new("Incomplete", now, [], "Select one ledger period in the active book.");
         var population = await drafts.ListAsync(scope.FundProfileId, bookId, ct, tenantId, companyId).ConfigureAwait(false);
-        var pending = population.Where(draft => draft.LedgerBookId == bookId &&
-                (MatchesPeriod(draft.PeriodId, period) || draft.AccountingDate >= period.StartDate && draft.AccountingDate <= period.EndDate)
-                && draft.Status is not (ManualJournalEntryStatusDto.Posted or ManualJournalEntryStatusDto.CloseLocked
-                    or ManualJournalEntryStatusDto.Reversed or ManualJournalEntryStatusDto.Rebooked or ManualJournalEntryStatusDto.Rejected))
+        var pending = population.Where(draft => IsPending(draft, period))
             .Select(draft => $"draft:{draft.JournalEntryId:D}").Distinct().Order(StringComparer.Ordinal).ToArray();
         if (pending.Length > 0)
             return new("Blocked", now, pending, $"Review {pending.Length} unposted journal(s) before locking this period.");
@@ -60,6 +57,12 @@ public sealed class LedgerPeriodCloseControl(
         }));
         return new("Ready", now, [$"trial-balance:{revision}"]);
     }
+
+    internal static bool IsPending(ManualJournalEntryDraftDto draft, LedgerPeriodDto period)
+        => draft.LedgerBookId == period.LedgerBookId &&
+            (MatchesPeriod(draft.PeriodId, period) || draft.AccountingDate >= period.StartDate && draft.AccountingDate <= period.EndDate)
+            && draft.Status is not (ManualJournalEntryStatusDto.Posted or ManualJournalEntryStatusDto.CloseLocked
+                or ManualJournalEntryStatusDto.Reversed or ManualJournalEntryStatusDto.Rebooked or ManualJournalEntryStatusDto.Rejected);
 
     internal static bool Balanced(LedgerPeriodSummaryDto summary)
         => summary.TotalDebits == summary.TotalCredits

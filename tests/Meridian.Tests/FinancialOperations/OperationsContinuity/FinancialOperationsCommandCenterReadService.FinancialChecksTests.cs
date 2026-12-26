@@ -68,4 +68,26 @@ public sealed partial class FinancialOperationsCommandCenterReadServiceTests
         public Task<FinancialCloseCheckDto?> EvaluateAsync(CloseReadinessScopeDto scope, string? tenantId, string? companyId, CancellationToken ct)
             => Task.FromResult(read(++_attempt));
     }
+
+    [Fact]
+    public async Task FinancialChecks_RejectChangesAndLostRequirementsAtLockWithoutReenteringTheWorkflow()
+    {
+        var workflow = CreateWorkflow();
+        var control = new FinancialControl(i => i switch
+        {
+            4 => new("Ready", DateTimeOffset.UtcNow, ["other"]),
+            5 => null,
+            6 => new("Blocked", DateTimeOffset.UtcNow, ["current"]),
+            7 => throw new IOException("unavailable"),
+            _ => new("Ready", DateTimeOffset.UtcNow, ["current"])
+        });
+        var service = FinancialReader(workflow, control);
+        var accepted = (await ReadScoped(service, workflow)).CloseReadiness!;
+        Task<bool> Verify(CloseReadinessScopeDto scope) => service.MatchesFinancialEvidenceAsync(
+            scope, accepted.FinancialEvidenceVersion!, "tenant", "company", CancellationToken.None);
+        (await Verify(accepted.Scope)).Should().BeTrue();
+        for (var i = 0; i < 4; i++)
+            (await Verify(accepted.Scope)).Should().BeFalse();
+        (await Verify(accepted.Scope with { PeriodId = "next-period" })).Should().BeFalse();
+    }
 }

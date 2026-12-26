@@ -49,4 +49,16 @@ public sealed partial class AccountingCloseManagementService
             plan.ClosePlanId,
             "Resolve shared close evidence and refresh the selected scope before period lock.")).ToArray();
     }
+
+    private Func<CancellationToken, Task<bool>>? BindFinancialEvidenceCheck(CloseReadinessScopeDto? scope,
+        IReadOnlyList<string> retained, string? tenantId, string? companyId)
+    {
+        const string prefix = "close-controls:";
+        var controls = retained.Where(id => id.StartsWith(prefix, StringComparison.Ordinal)).ToArray();
+        if (controls.Length == 0)
+            return null;
+        if (controls.Length != 1 || scope is null || _closeReadinessGuard is not IFinancialCloseEvidenceVerifier verifier)
+            return _ => Task.FromResult(false);
+        return ct => verifier.MatchesFinancialEvidenceAsync(scope, controls[0][prefix.Length..], tenantId, companyId, ct);
+    }
 }
