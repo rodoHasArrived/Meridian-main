@@ -113,6 +113,19 @@ public sealed class WorkstationTableViewRegistrationTests
             });
     }
 
+    [Theory]
+    [InlineData("movement-journals")]
+    [InlineData("movement-inputs")]
+    [InlineData("dependency-links")]
+    [InlineData("related-lines")]
+    [InlineData("correction-effects")]
+    [InlineData("correction-postings")]
+    [InlineData("impact-history")]
+    public void FinancialEvidenceSavedViews_UseTheReportingReadPermissions(string evidenceId)
+        => WorkstationEndpoints.WorkstationTablePermissions[$"financial-{evidenceId}"].Should().BeEquivalentTo(
+            [UserPermission.ViewReporting, UserPermission.ManageReporting, UserPermission.ApproveReporting,
+                UserPermission.DeliverReporting, UserPermission.AdminMaintenance]);
+
     [Fact]
     public void IncomeAndInstrumentSavedViews_UseThePermissionsOfTheirDataEndpoints()
     {
