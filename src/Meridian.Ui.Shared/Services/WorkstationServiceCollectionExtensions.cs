@@ -504,6 +504,8 @@ public static partial class WorkstationServiceCollectionExtensions
         services.TryAddSingleton(sp => new AccountingSystemIntegrationStateStore(
             Path.Combine(ResolveWorkstationDataDirectory(sp), "accounting", "external-gl")));
         services.TryAddSingleton<AccountingSystemIntegrationService>();
+        services.TryAddSingleton<ExternalGlReviewService>();
+        services.AddSingleton<Meridian.Contracts.Workstation.IFinancialCloseContributor>(sp => sp.GetRequiredService<ExternalGlReviewService>());
         if (configuration.IsConfigured("MERIDIAN_LEDGER_CONNECTION_STRING"))
         {
             services.TryAddSingleton<IQuickBooksPostingConnectionResolver>(sp => sp.GetRequiredService<ProviderConnectionLifecycleService>());
@@ -1449,7 +1451,8 @@ public static partial class WorkstationServiceCollectionExtensions
                 intercompanyFxAuthority: sp.GetService<IConsolidationFxAuthority>(),
                 intercompanyPostingAuthority: sp.GetService<IntercompanyLedgerPostingAuthority>(),
                 unitRegister: sp.GetService<Meridian.FinancialOperations.PrivateCapital.FundUnitRegisterService>(),
-                accountQueriesFactory: () => sp.GetService<IAccountQueryService>()));
+                accountQueriesFactory: () => sp.GetService<IAccountQueryService>(),
+                classificationGuard: () => sp.GetService<IStatementClassificationDraftGuard>()));
         services.TryAddSingleton<ManualJournalEntryWorkbenchService>(sp =>
             sp.GetRequiredService<IManualJournalEntryWorkbenchService>() as ManualJournalEntryWorkbenchService ?? null!);
         services.TryAddSingleton<IEntityTimelineAccessAuthority, HttpContextEntityTimelineAccessAuthority>();
@@ -1545,6 +1548,7 @@ public static partial class WorkstationServiceCollectionExtensions
                         sp.GetService<Meridian.Contracts.SecurityMaster.ISecurityResolver>())
                     : null));
         services.AddHoldingsMigrationExchangeServices();
+        services.AddStatementAccountingServices();
         services.TryAddSingleton(AutomatedJournalEvidencePolicy.Default);
         services.TryAddSingleton(sp =>
             new AutomatedJournalDraftIntakeService(

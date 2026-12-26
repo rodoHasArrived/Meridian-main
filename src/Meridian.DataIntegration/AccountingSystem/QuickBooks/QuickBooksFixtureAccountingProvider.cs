@@ -106,7 +106,8 @@ public sealed class QuickBooksFixtureAccountingProvider : IAccountingSystemProvi
             [
                 "Fixture data is read-only and does not represent a live QuickBooks Online company.",
                 "Meridian remains the source of all ledger truth; external posting/export is disabled for the contract-first evidence lane."
-            ]);
+            ])
+        { ReviewWarnings = [] };
 
         return Task.FromResult(new AccountingSystemImportDetailDto(summary, chart, journal, trialBalance));
     }

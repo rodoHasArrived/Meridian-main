@@ -88,6 +88,10 @@ public sealed partial class AccountingSystemIntegrationService
                 detail,
                 tenantId,
                 companyId);
+            normalized = normalized with
+            {
+                Summary = normalized.Summary with { SourceConnectionId = LocalSourceId(TrialBalanceFileSchema.ProviderId) }
+            };
             var receipt = new TrialBalanceFileReceiptDto(
                 receiptId,
                 normalized.Summary.ImportId,

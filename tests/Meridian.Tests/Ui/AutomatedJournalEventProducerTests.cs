@@ -888,6 +888,22 @@ public sealed class AutomatedJournalEventProducerTests
     }
 
     [Fact]
+    public async Task PeriodClose_HoldsTheSameDraftWriterLeaseThroughTheLockAndReleasesIt()
+    {
+        var fixture = CreateIntakeFixture();
+        var workbench = (ManualJournalEntryWorkbenchService)fixture.Workbench;
+        var writes = ManualJournalEntryWorkbenchService.DefaultMutationRecoveryFor(fixture.DraftStore);
+        var book = LedgerBookServiceWithClosedPeriod();
+        var period = (await book.ListPeriodsAsync(new LedgerPeriodQuery(LedgerBookId: BookId))).Single();
+        var lease = await workbench.FreezeForPeriodCloseAsync(period, "fund-alpha", null, null, CancellationToken.None);
+        var writer = writes.OpenSessionAsync();
+        writer.IsCompleted.Should().BeFalse();
+        await lease.DisposeAsync();
+        await using var resumed = await writer.WaitAsync(TimeSpan.FromSeconds(5));
+        (await resumed.ListPendingAsync(CancellationToken.None)).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task ClosePostingBridge_FinalizeHardClose_UsesCanonicalPeriodFenceThenRechecksPostingGate()
     {
         var fixture = CreateIntakeFixture();
@@ -1193,6 +1209,18 @@ public sealed class AutomatedJournalEventProducerTests
             Role: "Fund Controller",
             CorrelationId: "hard-close-2026-06");
 
+        // The closing entry has posted and the temporary accounts are zero. A single-sided
+        // cash balance must still stop the lock and release the uncommitted queue freeze.
+        var unbalanced = () => bridge.FinalizeHardCloseAsync(context, command);
+        await unbalanced.Should().ThrowAsync<InvalidOperationException>().WithMessage("*trial balance*");
+        await bookService.DidNotReceive().ClosePeriodAsync(
+            Arg.Any<Guid>(), Arg.Any<CloseLedgerPeriodRequest>(), Arg.Any<CancellationToken>());
+        await closeScopeLease.Received(1).AbandonBeforeLedgerCommitAsync(Arg.Any<CancellationToken>());
+        currentSummary = currentSummary with
+        {
+            TrialBalance = [zeroBalance, TrialBalanceLine("Capital", "Equity", 0m, 500m, 500m)],
+            TotalCredits = 500m
+        };
         var closed = await bridge.FinalizeHardCloseAsync(context, command);
         var retry = await bridge.FinalizeHardCloseAsync(context, command);
 
