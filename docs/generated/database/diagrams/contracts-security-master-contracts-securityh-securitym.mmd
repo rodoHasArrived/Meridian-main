@@ -22,6 +22,17 @@ classDiagram
         +bool IsActive
         +Guid SecurityId
     }
+    class Meridian_Contracts_SecurityMaster_SecurityIdentityClaimWindow["SecurityIdentityClaimWindow"] {
+        +bool FollowsAnotherValue
+        +bool IsActive
+        +SecurityIdentityClaim? MergedInto
+        +DateTimeOffset? SecurityEndedAt
+        +Guid SecurityId
+        +DateTimeOffset? ValidFrom
+        +DateTimeOffset? ValidTo
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityIdentityClaims["SecurityIdentityClaims"] {
+    }
     class Meridian_Contracts_SecurityMaster_SecurityIncomeCashFlow["SecurityIncomeCashFlow"] {
         +decimal AmountPerUnit
         +SecurityIncomeComponent Component
@@ -362,6 +373,7 @@ classDiagram
     class Meridian_Contracts_SecurityMaster_SecurityMasterSchemaVersions["SecurityMasterSchemaVersions"] {
     }
     Meridian_Contracts_SecurityMaster_SecurityIdentifierDto --> Meridian_Contracts_SecurityMaster_SecurityIdentifierKind
+    Meridian_Contracts_SecurityMaster_SecurityIdentityClaimWindow --> Meridian_Contracts_SecurityMaster_SecurityIdentityClaim
     Meridian_Contracts_SecurityMaster_SecurityIncomeCashFlow --> Meridian_Contracts_SecurityMaster_SecurityIncomeCashFlowKind
     Meridian_Contracts_SecurityMaster_SecurityIncomeCashFlow --> Meridian_Contracts_SecurityMaster_SecurityIncomeComponent
     Meridian_Contracts_SecurityMaster_SecurityIncomeCashFlowScheduleDto --> Meridian_Contracts_SecurityMaster_SecurityIncomeCashFlow

@@ -33,6 +33,25 @@ public sealed class PostgresSecurityMasterPricingHistoryTests(SecurityMasterData
     }
 
     [SecurityMasterDatabaseFact]
+    public async Task QuoteCurrency_RoundTripsStaysUnknownWhenUnstatedAndCannotBeReplaced()
+    {
+        var securityId = await SeedSecurityAsync();
+        var store = new PostgresSecurityMasterPricingStore(fixture.Options);
+        var date = new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero);
+        var pence = new RecordRawPriceRequest(securityId, "lse", 250m, date, "operator", SecurityPriceUnit.CurrencyPerUnit) { QuoteCurrency = "GBX" };
+        var unstated = pence with { SourceId = "legacy", QuoteCurrency = null };
+        await store.RecordRawPriceAsync(pence);
+        await store.RecordRawPriceAsync(pence);
+        await store.RecordRawPriceAsync(unstated);
+
+        var prices = await store.GetRawPricesAsync(securityId, date);
+        prices.Single(price => price.SourceId == "lse").QuoteCurrency.Should().Be("GBX");
+        prices.Single(price => price.SourceId == "legacy").QuoteCurrency.Should().BeNull();
+        await store.Invoking(value => value.RecordRawPriceAsync(pence with { QuoteCurrency = "GBP" }))
+            .Should().ThrowAsync<InvalidOperationException>("a restated currency changes what the retained price means");
+    }
+
+    [SecurityMasterDatabaseFact]
     public async Task ExactPrice_RefusesDifferentQuotesThatShareTheSameRoundedCompatibilityMirror()
     {
         var securityId = await SeedSecurityAsync();

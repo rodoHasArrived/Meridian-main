@@ -1,5 +1,9 @@
 import { BookCheck, Landmark, Network, Search, ShieldCheck, WalletCards } from "lucide-react";
 import { useSignedInUsername } from "@/hooks/use-signed-in-username";
+import { SecurityBrowseControls } from "@/components/meridian/security-browse-controls";
+import { SecurityContractNoticesPanel } from "@/components/meridian/security-contract-notices-panel";
+import { SecurityRevisionUsagePanel } from "@/components/meridian/security-revision-usage-panel";
+import { SecurityStartSimilar } from "@/components/meridian/security-start-similar";
 import { SecurityRecordHeader, type SecurityRecordTrust } from "@/components/meridian/security-record-header";
 import { SecurityMasterAttentionView } from "@/components/meridian/security-master-attention-view";
 import { Link, useLocation, useNavigate } from "react-router-dom";
@@ -298,7 +302,7 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null, sec
     ? securityMaster.trustSnapshot?.trustPosture
     : null;
   const securityRecordTrust: SecurityRecordTrust = recordTrustPosture
-    ? { status: "ready", posture: recordTrustPosture }
+    ? { status: "ready", posture: recordTrustPosture, validation: securityMaster.trustSnapshot?.validationReport }
     : { status: securityMaster.trustSnapshotLoading ? "loading" : "unavailable" };
   const securityMasterActiveTab = resolveSecurityMasterDrillInTab(search);
   const bondAction = new URLSearchParams(search).get("bondAction");
@@ -1463,6 +1467,7 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null, sec
               aria-label="Search securities"
               className="w-full text-sm"
             />
+            <SecurityBrowseControls assetClass={securityMaster.assetClassFilter} busy={securityMaster.searching} onBrowse={securityMaster.browse} />
             <p id="security-master-search-help" className="sr-only">Search by ticker, ISIN, CUSIP, FIGI, or display name.</p>
             <span className="sr-only" aria-live="polite">{securityMaster.statusAnnouncement}</span>
             {securityMaster.searchStatusText && (
@@ -1504,6 +1509,11 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null, sec
                 caption={securityMaster.searchStatusText}
               />
             )}
+            {securityMaster.hasMoreResults ? (
+              <Button type="button" size="sm" variant="outline" className="w-fit" disabled={securityMaster.loadingMore} onClick={() => void securityMaster.loadMoreResults()}>
+                {securityMaster.loadingMore ? "Loading…" : "Load more securities"}
+              </Button>
+            ) : null}
           </section>
           <Tabs
             aria-label="Security Master views"
@@ -1611,6 +1621,7 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null, sec
                 )}
               >
                 {registryRecord ? <RecordIdentitySpine record={registryRecord} context={registryRecordContext} showFacts={false} /> : null}
+                {registryRecord ? <SecurityStartSimilar key={registryRecord.id} securityId={registryRecord.id} name={registryRecord.name} /> : null}
               </SecurityRecordHeader>
               <Tabs
                 aria-label="Security Master selected record drill-ins"
@@ -1738,6 +1749,7 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null, sec
                       onSelect={securityMaster.selectCorporateAction}
                     />
                     <SecurityChangeHistoryPanel view={securityMaster.changeHistoryView} />
+                    <SecurityRevisionUsagePanel securityId={securityMaster.selectedSecurityId} versions={securityMaster.changeHistoryVersions} />
                   </div>
                 </TabPanel>
                 <TabPanel>
@@ -1875,6 +1887,7 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null, sec
               {openedSecurityMasterViews.has("tools") ? (
                 <div className="space-y-6">
                   <SecurityRateRepairQueueRegion key={JSON.stringify([session?.displayName, session?.role, session?.environment])} />
+                  <SecurityContractNoticesPanel />
                   <SecurityFactorDriftPanel />
                   <BondOpportunityResearch key={journalSessionIdentity ?? "operator-unresolved"}
                     savedFiltersScope={journalSessionIdentity ?? undefined} />

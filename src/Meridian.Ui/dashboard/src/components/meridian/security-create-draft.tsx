@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { FilePlus2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -7,20 +7,28 @@ import { Select } from "@/components/ui/select";
 import { describeApiError } from "@/lib/api-errors";
 import {
   getSecurityAssetClassDefinition,
+  listSecurityAssetClassDefinitions,
   type SecurityAssetClassDefinition
 } from "@/lib/api/security-master-schema.api";
 import {
   proposeSecurityCreation,
+  readSecurityCreationIssues,
   type ProposeSecurityCreationInput,
   type SecurityMasterEditResult
 } from "@/lib/api/security-master-workbench.api";
+import type { SecurityValidationIssue } from "@/types/security-master-trust";
 import { buildEconomicSummary } from "./security-economic-summary";
 import { buildSchemaFieldGroups, buildSchemaValueEditor } from "./security-passport-schema-fields.view-model";
 import {
   buildAssetTerms,
   buildCreateDraftRequest,
-  CREATE_DRAFT_ASSET_CLASSES,
+  COUPON_RATE_UNITS,
+  creatableAssetClasses,
+  createDraftCurrency,
   emptyCreateDraftForm,
+  markEdited,
+  placeRefusal,
+  usesCouponRateUnit,
   validateCreateDraftForm,
   type CreateDraftForm
 } from "./security-create-draft.view-model";
@@ -29,10 +37,16 @@ export interface SecurityCreateDraftPanelProps {
   /** Prefilled form, for example from a "Master this" coverage draft. */
   initial?: CreateDraftForm;
   loadSchema?: (assetClass: string) => Promise<SecurityAssetClassDefinition>;
+  /** The served registry the picker is built from. */
+  loadClasses?: () => Promise<SecurityAssetClassDefinition[]>;
   propose?: (input: ProposeSecurityCreationInput) => Promise<SecurityMasterEditResult>;
   onStaged?: (result: SecurityMasterEditResult) => void;
   onCancel?: () => void;
 }
+
+// Stable loaders: an inline default would be a new function on every render and restart the schema read.
+const defaultLoadClasses = () => listSecurityAssetClassDefinitions();
+const defaultLoadSchema = (assetClass: string) => getSecurityAssetClassDefinition(assetClass);
 
 type Step = "edit" | "review" | "staged";
 
@@ -44,7 +58,8 @@ type Step = "edit" | "review" | "staged";
  */
 export function SecurityCreateDraftPanel({
   initial,
-  loadSchema = (assetClass) => getSecurityAssetClassDefinition(assetClass),
+  loadSchema = defaultLoadSchema,
+  loadClasses = defaultLoadClasses,
   propose = (input) => proposeSecurityCreation(input),
   onStaged,
   onCancel
@@ -55,6 +70,9 @@ export function SecurityCreateDraftPanel({
   const [step, setStep] = useState<Step>("edit");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [issues, setIssues] = useState<SecurityValidationIssue[]>([]);
+  const [definitions, setDefinitions] = useState<SecurityAssetClassDefinition[] | null>(null);
+  const [classesError, setClassesError] = useState<string | null>(null);
   const [staged, setStaged] = useState<SecurityMasterEditResult | null>(null);
 
   useEffect(() => {
@@ -69,31 +87,75 @@ export function SecurityCreateDraftPanel({
     return () => { cancelled = true; };
   }, [form.assetClass, loadSchema]);
 
+  useEffect(() => {
+    let cancelled = false;
+    loadClasses()
+      .then((loaded) => { if (!cancelled) setDefinitions(loaded); })
+      .catch((loadError) => {
+        if (!cancelled) setClassesError(describeApiError(loadError, "The other asset classes could not be listed.").summary);
+      });
+    return () => { cancelled = true; };
+  }, [loadClasses]);
+
+  const creatable = useMemo(() => (definitions ? creatableAssetClasses(definitions) : null), [definitions]);
   const groups = useMemo(() => buildSchemaFieldGroups(schema), [schema]);
-  const problems = useMemo(() => validateCreateDraftForm(form, schema), [form, schema]);
+  const problems = useMemo(() => {
+    const found = validateCreateDraftForm(form, schema);
+    if (creatable && !creatable.includes(form.assetClass)) {
+      found.assetClass = `${form.assetClass} needs terms this form cannot enter. Choose another class or import the security.`;
+    }
+    return found;
+  }, [creatable, form, schema]);
+  const refusal = useMemo(() => placeRefusal(issues, schema), [issues, schema]);
   const summary = useMemo(
-    () => buildEconomicSummary(form.assetClass, { currency: form.currency }, buildAssetTerms(form, schema)),
+    () => buildEconomicSummary(form.assetClass, { currency: createDraftCurrency(form.currency) }, buildAssetTerms(form, schema)),
     [form, schema]
   );
 
-  const update = (patch: Partial<CreateDraftForm>) => setForm((current) => ({ ...current, ...patch }));
-  const setTerm = (key: string, value: string) => setForm((current) => ({ ...current, terms: { ...current.terms, [key]: value } }));
-  const setIdentifier = (index: number, patch: Partial<{ kind: string; value: string }>) =>
+  // An edit answers the server's reasons on that field and ends its "copied" mark.
+  const edited = (field: string) => {
+    setIssues((current) => {
+      const answered = refusal.byField[field];
+      return answered ? current.filter((issue) => !answered.includes(issue)) : current;
+    });
+    setForm((current) => markEdited(current, field));
+  };
+  const update = (patch: Partial<CreateDraftForm>) => {
+    setForm((current) => ({ ...current, ...patch }));
+    Object.keys(patch).forEach(edited);
+  };
+  const setTerm = (key: string, value: string) => {
+    setForm((current) => ({ ...current, terms: { ...current.terms, [key]: value } }));
+    edited(`term:${key}`);
+  };
+  const setIdentifier = (index: number, patch: Partial<{ kind: string; value: string }>) => {
     setForm((current) => ({
       ...current,
       identifiers: current.identifiers.map((identifier, i) => (i === index ? { ...identifier, ...patch } : identifier))
     }));
+    edited("identifiers");
+  };
+  const copiedMark = (field: string) => (form.copied?.includes(field) ? <Badge variant="outline">Copied</Badge> : null);
 
   async function stage() {
     setBusy(true);
     setError(null);
+    setIssues([]);
     try {
       const result = await propose(buildCreateDraftRequest(form, schema));
       setStaged(result);
       setStep("staged");
       onStaged?.(result);
     } catch (stageError) {
-      setError(describeApiError(stageError, "The creation draft could not be staged.").summary);
+      const reasons = readSecurityCreationIssues(stageError);
+      const placed = placeRefusal(reasons, schema);
+      setIssues(reasons);
+      if (Object.keys(placed.byField).length > 0) {
+        setError("The server refused this draft. Fix the marked fields and review it again.");
+        setStep("edit");
+      } else {
+        setError(describeApiError(stageError, "The creation draft could not be staged.").summary);
+      }
     } finally {
       setBusy(false);
     }
@@ -127,28 +189,45 @@ export function SecurityCreateDraftPanel({
         New security (governed creation draft)
       </div>
 
+      {form.startedFrom ? (
+        <div className="space-y-1 text-sm text-muted-foreground" role="note" aria-label="Copied terms">
+          <p>
+            Terms copied from {form.startedFrom} are marked “Copied” until you change them. Check each one against this
+            security&apos;s own documents.
+          </p>
+          {form.notCopied && form.notCopied.length > 0 ? <p>Not copied: {form.notCopied.join(", ")}.</p> : null}
+        </div>
+      ) : null}
+
       {step === "edit" ? (
         <fieldset className="grid gap-3 sm:grid-cols-2" disabled={busy}>
           <label className="space-y-1 text-sm">
             <span className="text-muted-foreground">Asset class</span>
             <Select className="h-9 w-full text-sm" aria-label="Asset class" value={form.assetClass}
-              onChange={(e) => update({ assetClass: e.target.value, terms: {} })}>
-              {[...new Set([form.assetClass, ...CREATE_DRAFT_ASSET_CLASSES])].map((assetClass) => (
+              onChange={(e) => update({ assetClass: e.target.value, terms: {}, couponRateUnit: undefined, copied: [], notCopied: [], startedFrom: undefined })}>
+              {[...new Set([form.assetClass, ...(creatable ?? [])])].map((assetClass) => (
                 <option key={assetClass} value={assetClass}>{assetClass}</option>
               ))}
             </Select>
+            {classesError ? <span className="text-xs text-muted-foreground" role="status">{classesError}</span> : null}
+            <FieldIssues issues={refusal.byField.assetClass} />
           </label>
           <label className="space-y-1 text-sm">
             <span className="text-muted-foreground">Display name</span>
             <Input aria-label="Display name" value={form.displayName} onChange={(e) => update({ displayName: e.target.value })} />
+            <FieldIssues issues={refusal.byField.displayName} />
           </label>
           <label className="space-y-1 text-sm">
-            <span className="text-muted-foreground">Currency</span>
-            <Input aria-label="Currency" value={form.currency} onChange={(e) => update({ currency: e.target.value.toUpperCase() })} />
+            <span className="text-muted-foreground">Currency {copiedMark("currency")}</span>
+            {/* Case is kept while typing, because "GBp" is pence. Leaving the field shows the code that will be sent. */}
+            <Input aria-label="Currency" value={form.currency} onChange={(e) => update({ currency: e.target.value })}
+              onBlur={() => setForm((current) => ({ ...current, currency: createDraftCurrency(current.currency) }))} />
+            <FieldIssues issues={refusal.byField.currency} />
           </label>
           <label className="space-y-1 text-sm">
             <span className="text-muted-foreground">Effective from</span>
             <Input type="date" aria-label="Effective from" value={form.effectiveFrom} onChange={(e) => update({ effectiveFrom: e.target.value })} />
+            <FieldIssues issues={refusal.byField.effectiveFrom} />
           </label>
           {form.identifiers.map((identifier, index) => (
             <div key={index} className="grid grid-cols-[8rem_1fr] gap-2 sm:col-span-2">
@@ -163,6 +242,7 @@ export function SecurityCreateDraftPanel({
               onClick={() => update({ identifiers: [...form.identifiers, { kind: "Isin", value: "" }] })}>
               Add identifier
             </Button>
+            <FieldIssues issues={refusal.byField.identifiers} />
           </div>
           {schemaError ? <p className="text-sm text-destructive sm:col-span-2" role="alert">{schemaError}</p> : null}
           {groups.map((group) => (
@@ -172,9 +252,9 @@ export function SecurityCreateDraftPanel({
                 const editor = buildSchemaValueEditor(field);
                 const value = form.terms[field.key] ?? "";
                 const problem = problems[`term:${field.key}`];
-                return (
+                const control = (
                   <label key={field.key} className="space-y-1 text-sm">
-                    <span className="text-muted-foreground">{field.label}{field.required ? " (required)" : ""}</span>
+                    <span className="text-muted-foreground">{field.label}{field.required ? " (required)" : ""} {copiedMark(`term:${field.key}`)}</span>
                     {editor.input === "select" ? (
                       <Select className="h-9 w-full text-sm" aria-label={field.label} value={value}
                         onChange={(e) => setTerm(field.key, e.target.value)}>
@@ -186,7 +266,23 @@ export function SecurityCreateDraftPanel({
                         onChange={(e) => setTerm(field.key, e.target.value)} />
                     )}
                     {problem && value.trim() !== "" ? <span className="text-xs text-destructive">{problem}</span> : null}
+                    <FieldIssues issues={refusal.byField[`term:${field.key}`]} />
                   </label>
+                );
+                if (field.key !== "couponRate" || !usesCouponRateUnit(schema)) return control;
+                return (
+                  <Fragment key={field.key}>
+                    {control}
+                    <label className="space-y-1 text-sm">
+                      <span className="text-muted-foreground">Coupon rate unit {copiedMark("couponRateUnit")}</span>
+                      <Select className="h-9 w-full text-sm" aria-label="Coupon rate unit" value={form.couponRateUnit ?? ""}
+                        onChange={(e) => update({ couponRateUnit: e.target.value || undefined })}>
+                        <option value="">Not stated</option>
+                        {COUPON_RATE_UNITS.map((unit) => <option key={unit} value={unit}>{unit}</option>)}
+                      </Select>
+                      <FieldIssues issues={refusal.byField.couponRateUnit} />
+                    </label>
+                  </Fragment>
                 );
               })}
             </div>
@@ -194,6 +290,7 @@ export function SecurityCreateDraftPanel({
           <label className="space-y-1 text-sm sm:col-span-2">
             <span className="text-muted-foreground">Justification</span>
             <Input aria-label="Justification" value={form.justification} onChange={(e) => update({ justification: e.target.value })} />
+            <FieldIssues issues={refusal.byField.justification} />
           </label>
           <label className="space-y-1 text-sm sm:col-span-2">
             <span className="text-muted-foreground">Evidence reference (optional)</span>
@@ -222,6 +319,13 @@ export function SecurityCreateDraftPanel({
       )}
 
       {error ? <p className="text-sm text-destructive" role="alert">{error}</p> : null}
+      {refusal.general.length > 0 ? (
+        <ul className="space-y-1 text-sm" aria-label="Reasons the draft was refused">
+          {refusal.general.map((issue, index) => (
+            <li key={`${issue.code}-${index}`}>{issue.message} {issue.suggestedAction}</li>
+          ))}
+        </ul>
+      ) : null}
       {step === "edit" && blocking ? (
         <ul className="space-y-0.5 text-xs text-muted-foreground" aria-label="Before review">
           {Object.entries(problems).filter(([key]) => !key.startsWith("term:") || (form.terms[key.slice(5)] ?? "") === "")
@@ -243,5 +347,17 @@ export function SecurityCreateDraftPanel({
         {onCancel ? <Button type="button" size="sm" variant="ghost" onClick={onCancel} disabled={busy}>Cancel</Button> : null}
       </div>
     </section>
+  );
+}
+
+/** The server's reasons for refusing one field, with what to do about each. */
+function FieldIssues({ issues }: { issues: SecurityValidationIssue[] | undefined }) {
+  if (!issues || issues.length === 0) return null;
+  return (
+    <span className="block space-y-0.5 text-xs text-destructive">
+      {issues.map((issue, index) => (
+        <span key={`${issue.code}-${index}`} className="block">{issue.message} {issue.suggestedAction}</span>
+      ))}
+    </span>
   );
 }

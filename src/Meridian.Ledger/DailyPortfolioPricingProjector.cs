@@ -15,6 +15,9 @@ public static class DailyPortfolioPricingProjector
         var valuationDate = DateOnly.FromDateTime(input.AsOf.UtcDateTime);
         foreach (var mark in input.Marks)
         {
+            // Zero units are worth zero at any price, so a sold holding of any class can be released.
+            if (mark.Quantity != 0m && DailyMarkInstrumentSupport.RefusalFor(mark.InstrumentType, mark.ContractMultiplier) is { } refusal)
+                throw new InvalidOperationException($"{mark.Symbol}: {refusal}");
             var assessment = input.Policy.FreshnessPolicy.Assess(mark.Symbol, mark.SecurityId,
                 mark.FinancialAccountId, valuationDate, mark.PriceObservedOn, mark.Confidence, mark.MarkPrice);
             if (assessment.BlockReason is not null || mark.IsStalePriced)

@@ -178,6 +178,7 @@ namespace Meridian.Core.Serialization;
 [JsonSerializable(typeof(SecurityEconomicDefinitionSummaryDto))]
 [JsonSerializable(typeof(SecurityIdentityDrillInDto))]
 [JsonSerializable(typeof(SecurityMasterTrustSnapshotDto))]
+[JsonSerializable(typeof(SecurityContractNoticeListDto))]
 [JsonSerializable(typeof(SecurityMasterEconomicDefinitionDrillInDto))]
 [JsonSerializable(typeof(SecurityMasterTrustPostureDto))]
 [JsonSerializable(typeof(SecurityMasterSourceCandidateDto))]

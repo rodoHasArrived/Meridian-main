@@ -33,6 +33,20 @@ describe("Valuation mark impact preview", () => {
     expect(screen.queryByText("AAPL observation is stale.")).not.toBeInTheDocument();
   });
 
+  it("says that an excluded holding will not be marked, so the batch does not read as complete", async () => {
+    vi.mocked(previewValuationMarks).mockResolvedValue({
+      ...blocked, blockedPositionCount: 0, affectedValuationCount: 0,
+      positions: [{ symbol: "OPT1", financialAccountId: "account-1", valuationDate: "2026-09-04", policyVersion: "policy-1",
+        status: "ValuedElsewhere", blockReason: "Excluded, valued elsewhere: broker statement value" }]
+    });
+    render(<Harness />);
+    fireEvent.click(screen.getByRole("button", { name: "Preview mark impact" }));
+
+    await screen.findByText(/1 position\(s\) are valued elsewhere and will not be marked\./);
+    expect(screen.getByText("Valued elsewhere")).toBeInTheDocument();
+    expect(screen.getByText("Excluded, valued elsewhere: broker statement value")).toBeInTheDocument();
+  });
+
   it("fails closed on preview failure and recovers through a new assessment", async () => {
     vi.mocked(previewValuationMarks).mockRejectedValueOnce(new Error("Historical mark source unavailable."))
       .mockResolvedValueOnce({ ...blocked, blockedPositionCount: 0, affectedValuationCount: 0, positions: [] });

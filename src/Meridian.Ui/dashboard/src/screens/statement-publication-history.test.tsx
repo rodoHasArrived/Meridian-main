@@ -30,6 +30,16 @@ describe("bank statement recovery", () => {
     expect((await axe(container)).violations).toEqual([]);
   });
 
+  it("explains a delivery refused for pence and offers no retry", async () => {
+    const refused = { ...staged, currency: "GBP", status: "Conflict" as const, failureCode: "MinorCurrencyUnit" };
+    render(<StatementPublicationHistory accountId="bank" service={{ list: vi.fn().mockResolvedValue([refused]), retry: vi.fn() }} />);
+    fireEvent.click(screen.getByText("Load bank statement history"));
+    fireEvent.click(await screen.findByText("Conflict"));
+    expect(screen.getByText(/minor unit such as pence, so nothing was published/)).toBeInTheDocument();
+    expect(screen.queryByText(/Another delivery claims/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry publication" })).not.toBeInTheDocument();
+  });
+
   it.each([{ ...staged, accountId: "other" }, { ...staged, counts: { ...staged.counts, received: 5 } }])(
     "withholds foreign or incomplete history", async run => {
       render(<StatementPublicationHistory accountId="bank" service={{ list: vi.fn().mockResolvedValue([run]), retry: vi.fn() }} />);

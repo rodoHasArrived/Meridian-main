@@ -154,9 +154,7 @@ public sealed partial class PlaidHttpClient : IPlaidClient, IPlaidFinancialRead
                 throw new InvalidDataException("Plaid returned a balance without an account identifier.");
 
             var balances = account.Balances;
-            var currency = balances is { UnofficialCurrencyCode: null } && CurrencyCodeCatalog.IsRecognized(balances.IsoCurrencyCode)
-                ? balances.IsoCurrencyCode!.ToUpperInvariant()
-                : null;
+            var currency = StatedCurrency(balances?.IsoCurrencyCode, balances?.UnofficialCurrencyCode);
             return new PlaidBalanceDto(account.AccountId, ExactBalance(balances?.Available), ExactBalance(balances?.Current), currency, asOf, IsFresh: true)
             {
                 AccountType = account.Type,
@@ -401,6 +399,14 @@ public sealed partial class PlaidHttpClient : IPlaidClient, IPlaidFinancialRead
             access_token = accessToken
         };
 
+    /// <summary>
+    /// The major currency Plaid states, or null when it is missing, unofficial or not a major unit.
+    /// Plaid documents this field as ISO 4217, so GBp here is not evidence for pence or for pounds.
+    /// </summary>
+    private static string? StatedCurrency(string? iso, string? unofficial)
+        => unofficial is null && ProviderCurrencyCodes.TryNormalizeMajorUnit(iso, out var code, out _)
+            && CurrencyCodeCatalog.IsRecognized(code) ? code : null;
+
     private static PlaidTransactionDto MapTransaction(PlaidTransaction? transaction)
     {
         if (transaction is null || string.IsNullOrWhiteSpace(transaction.TransactionId) ||
@@ -411,7 +417,7 @@ public sealed partial class PlaidHttpClient : IPlaidClient, IPlaidFinancialRead
         if (transaction.Amount.Value.ValueKind != JsonValueKind.Number ||
             !SecurityScheduleDecimal.TryRead(transaction.Amount.Value, out var amount) || !BankStatementLineDto.CanRetainAmount(amount))
             throw new InvalidDataException("The Plaid amount cannot be represented exactly.");
-        if (!CurrencyCodeCatalog.IsRecognized(transaction.IsoCurrencyCode) || transaction.UnofficialCurrencyCode is not null)
+        if (StatedCurrency(transaction.IsoCurrencyCode, transaction.UnofficialCurrencyCode) is not { } currency)
             throw new InvalidDataException("A Plaid transaction requires a supported, unambiguous bank statement currency.");
 
         return new PlaidTransactionDto(
@@ -420,7 +426,7 @@ public sealed partial class PlaidHttpClient : IPlaidClient, IPlaidFinancialRead
             ParseTransactionDate(transaction.Date),
             transaction.AuthorizedDate is null ? null : ParseTransactionDate(transaction.AuthorizedDate),
             amount,
-            transaction.IsoCurrencyCode!.ToUpperInvariant(),
+            currency,
             transaction.Name,
             transaction.MerchantName,
             transaction.Category is { Length: > 0 } ? string.Join(" / ", transaction.Category) : null,

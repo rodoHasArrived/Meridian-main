@@ -557,7 +557,7 @@ public static partial class PrometheusMetrics
     }
 
     private static readonly Counter ReferenceImportRowsTotal = Prometheus.Metrics.CreateCounter(
-        "mdc_reference_import_rows_total", "Security Master reference-data import rows by source and outcome (imported, skipped, failed)",
+        "mdc_reference_import_rows_total", "Security Master reference-data import rows by source and outcome (imported, staged, skipped, failed)",
         new CounterConfiguration { LabelNames = ["source", "outcome"] });
 
     private static readonly Gauge ReferenceImportLastSuccess = Prometheus.Metrics.CreateGauge(
@@ -567,11 +567,15 @@ public static partial class PrometheusMetrics
     /// <summary>
     /// Records one Security Master reference-data import run. The last-success gauge only moves
     /// when no row failed, so alerting on its age catches both missed and failing runs.
+    /// <paramref name="staged"/> counts creation drafts that wait for a second person's approval.
     /// </summary>
-    public static void RecordReferenceImport(string source, int imported, int skipped, int failed, DateTimeOffset completedAtUtc)
+    public static void RecordReferenceImport(
+        string source, int imported, int skipped, int failed, DateTimeOffset completedAtUtc, int staged = 0)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(source);
         ReferenceImportRowsTotal.WithLabels(source, "imported").Inc(Math.Max(0, imported));
+        if (staged > 0)
+            ReferenceImportRowsTotal.WithLabels(source, "staged").Inc(staged);
         ReferenceImportRowsTotal.WithLabels(source, "skipped").Inc(Math.Max(0, skipped));
         ReferenceImportRowsTotal.WithLabels(source, "failed").Inc(Math.Max(0, failed));
         if (failed == 0)

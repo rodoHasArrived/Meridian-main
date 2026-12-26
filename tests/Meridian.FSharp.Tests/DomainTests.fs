@@ -582,6 +582,47 @@ let ``SecurityMaster.amend emits TermsAmended when classification changes`` () =
     | Error errors ->
         failwithf "Expected amend to succeed, got: %A" errors
 
+[<Theory>]
+[<InlineData("GBp")>]
+[<InlineData("ZAr")>]
+let ``SecurityMaster commands refuse a currency whose unit normalization would change`` (currency: string) =
+    let refused result =
+        match result with
+        | Error (errors: SecurityValidationError list) ->
+            errors |> List.exists (fun error -> error.Code = "currency_minor_unit" && error.Message.Contains currency) |> should equal true
+        | Ok events -> failwithf "Expected the minor unit to be refused, got: %A" events
+
+    let common = { createBaseCommonTerms () with Currency = currency }
+    refused (SecurityMaster.create { createEquityCreateCommand None with Common = common })
+    let _, _, classification = createConvertiblePreferredClassification ()
+    let current = createSecurityRecord (Some classification)
+    refused (SecurityMaster.amend current (createEquityAmendCommand current classification (Some common)))
+
+[<Theory>]
+[<InlineData("GBX", "GBX")>]
+[<InlineData("gbp", "GBP")>]
+[<InlineData("ZAC", "ZAC")>]
+let ``SecurityMaster create still accepts codes that keep their unit`` (currency: string, expected: string) =
+    match SecurityMaster.create { createEquityCreateCommand None with Common = { createBaseCommonTerms () with Currency = currency } } with
+    | Ok [ SecurityMasterEvent.SecurityCreated record ] ->
+        (SecurityMasterRecord.normalize record).Common.Currency |> should equal expected
+    | other -> failwithf "Expected create to succeed, got: %A" other
+
+[<Fact>]
+let ``Stored events that carry GBp still replay to the currency they always had`` () =
+    let _, _, classification = createConvertiblePreferredClassification ()
+    let current = createSecurityRecord (Some classification)
+    let stored = { current with Common = { current.Common with Currency = "GBp" } }
+    let created = SecurityMasterEvent.evolve None (SecurityMasterEvent.SecurityCreated stored)
+    created.Value.Common.Currency |> should equal "GBP"
+    let amended = SecurityMasterEvent.evolve created (SecurityMasterEvent.TermsAmended(stored.Version, stored))
+    amended.Value.Common.Currency |> should equal "GBP"
+
+    // A stored record does not block a later amend that leaves its currency alone.
+    match SecurityMaster.amend created.Value (createEquityAmendCommand created.Value classification None) with
+    | Ok _ -> ()
+    | Error errors -> failwithf "Expected amend to succeed, got: %A" errors
+
 [<Fact>]
 let ``SecurityMaster.amend rejects stale expected versions`` () =
     let _, _, classification = createConvertiblePreferredClassification ()

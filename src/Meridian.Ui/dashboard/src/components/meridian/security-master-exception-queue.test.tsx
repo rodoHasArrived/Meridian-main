@@ -2,6 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api-errors";
+import { renderWithRouter } from "@/test/render";
 import type { SecurityMasterExceptionCaseQueueItem } from "@/lib/api/security-master-review-queues.api";
 import { SecurityMasterExceptionQueuePanel } from "./security-master-exception-queue";
 
@@ -37,7 +38,7 @@ describe("SecurityMasterExceptionQueuePanel", () => {
   it("links a missing-coupon finding (MA002) to the passport editor on the coupon field", async () => {
     const missingCoupon = item("c3333333-3333-3333-3333-333333333333", "Missing coupon", false, "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
     missingCoupon.row.ruleCode = "MA002";
-    render(<SecurityMasterExceptionQueuePanel load={() => Promise.resolve([missingCoupon, breached])} loadSignedInUser={noSignedInUser} />);
+    renderWithRouter(<SecurityMasterExceptionQueuePanel load={() => Promise.resolve([missingCoupon, breached])} loadSignedInUser={noSignedInUser} />);
 
     const link = await screen.findByRole("link", { name: "Fix MA002 in the passport editor" });
     expect(link.getAttribute("href")).toBe(
@@ -147,6 +148,26 @@ describe("SecurityMasterExceptionQueuePanel", () => {
 
     expect(await screen.findByText("Scan checked 412 active securities and found 7 violation(s). Sync cases to update the queue.")).toBeInTheDocument();
     expect(scan).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows Info findings after a scan, since they open no case", async () => {
+    const finding = {
+      ruleId: "IC001", ruleName: "Day Count Unlike Issuer's Others", category: "ValueConsistency", securityId: "sec-1", fieldPath: "assetSpecificTerms.dayCount",
+      message: "6 of this issuer's 6 other active USD Bond securities use day count 30/360; this one uses ACT/360.", severity: "Info", detectedAt: "2026-12-24T00:00:00Z"
+    };
+    const scan = vi.fn().mockResolvedValue({
+      runAt: "2026-12-24T00:00:00Z", securitiesScanned: 7, violationCount: 2,
+      violations: [finding, { ...finding, ruleId: "MA001", severity: "Error", message: "Bond securities require a maturity date." }]
+    });
+    renderWithRouter(<SecurityMasterExceptionQueuePanel load={() => Promise.resolve([])} scan={scan} loadSignedInUser={noSignedInUser} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Run quality scan" }));
+
+    const suggestions = await screen.findByRole("region", { name: "Worth a look" });
+    expect(suggestions).toHaveTextContent("use day count 30/360; this one uses ACT/360");
+    expect(suggestions).not.toHaveTextContent("maturity date");
+    expect(screen.getByRole("link", { name: /Check Day Count Unlike/ }))
+      .toHaveAttribute("href", "/portfolio/asset-detail?securityId=sec-1&tab=passport&field=assetSpecificTerms.dayCount");
   });
 
   it("says when the operator may not run the scan", async () => {

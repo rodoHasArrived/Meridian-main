@@ -78,10 +78,19 @@ contract.
 
 The price must be an immutable golden-copy policy receipt in the exact security/account/date scope,
 within the retained hierarchy's freshness allowance, explicitly **Clean / Per100Face / PercentOfPar**,
-and have the selected settlement date and stated quote status/basis. A measured zero quote is
-supported. Missing, stale, dirty, yield-based, currency-per-unit and mismatched settlement inputs
+and have the selected settlement date and stated quote status/basis. If the price states a quote
+currency, it must be the bond's currency; otherwise it is refused with `PriceCurrencyMismatch`. A
+measured zero quote is supported. Missing, stale, dirty, yield-based, currency-per-unit and mismatched settlement inputs
 remain distinguishable refusals. Source, observation timestamp, selection receipt, hierarchy snapshot
 and content digest identify the observed revision; no provider revision number is invented.
+
+The daily fair-value mark does not value bonds. It multiplies quantity by price, which would make a
+percent-of-par quote 100 times too large, so a scheduled run that holds a bond is blocked with that
+reason. Use this bond position valuation instead, and exclude the bond on the daily valuation schedule so
+that the other holdings are marked. In the schedule's `exclusions`, give the security, a rationale and an
+evidence reference such as the retained valuation; the server records who added it. Each run then names the
+bond as valued elsewhere, and the close keeps the daily-valuation step under review until its value is
+[confirmed for that run](../start/common-workflows.md#confirm-a-holding-valued-elsewhere).
 
 The first compatible carrying adapter is narrower than market valuation. It requires:
 

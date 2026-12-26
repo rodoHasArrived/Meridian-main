@@ -888,6 +888,26 @@ Expected result: `status` is `Current`, `Partial` (with `warnings`) or `Unavaila
 0–3660 days returns `400`; an unknown loan returns `404`. Reading requires `ViewDirectLending` or
 `ManageDirectLending` and changes nothing.
 
+### Loans That Disagree With Their Security
+
+A loan journal is refused with `422` when the loan's currency differs from its linked Security Master
+security. Nothing is posted; correct the loan's security link, or whichever record is wrong, and submit the
+event again.
+
+`GET /api/loans/security-drift` lists every open loan that disagrees with its linked security, to find these
+before a posting fails. It compares currency, maturity, asset class and, for floating loans, the spread in
+basis points. Only a currency difference has `blocksPosting: true`. Coupon and fixed rates are not compared
+because the two records do not state one unit for them.
+
+- `loansCompared` counts loans that were checked; loans that agree are counted but not listed.
+- `PartlyCompared` loans showed no difference, but the security does not state every compared field. `reason` names
+  what is missing. They count under `loansNotCompared`, not as agreeing. A `Differs` loan can carry a `reason` too.
+- `NotCompared` loans have no security link, a missing security, or a record that could not be read. They are
+  not counted as agreeing.
+- One report covers 1,000 open loans; `truncated` says when there are more. It changes neither record.
+
+Reading requires `ViewDirectLending` or `ManageDirectLending`. A host without a Security Master returns `503`.
+
 ### Debt-Service Agenda Across The Loan Book
 
 `Portfolio → Loan book → Debt-service agenda` reads
@@ -1276,13 +1296,18 @@ withholding the broker reports. Each one effective in the period is checked agai
 
 | Leg | Booked when | Otherwise |
 |---|---|---|
-| Cash | A posted journal names the broker activity id, or has the same symbol, an amount within `CashTolerance` and a date within `CorporateActionDateToleranceDays` (default 5). A dividend and its withholding may be booked as one net journal. | `UnbookedCorporateAction` break |
+| Cash | A posted journal names the broker activity id, or has the same symbol, an amount within `CashTolerance` and a date within `CorporateActionDateToleranceDays` (default 5). A dividend and its withholding may be booked as one net journal, including one that names only the dividend's activity id. | `UnbookedCorporateAction` break |
 | Shares | Ledger and broker share counts agree, or a lot restatement for the symbol is posted within the same days. | `UnbookedCorporateAction` break |
 
-A reversed journal never counts as booked. A journal without a symbol is not matched on amount alone,
+A reversed journal never counts as booked, unless its reversal was itself reversed: the original then
+counts again. A journal without a symbol is not matched on amount alone,
 so a dividend posted that way is reported; record the broker activity id on it as `externalTransactionId`
 or repost it with its symbol. If one source has no corporate-action evidence, or the cash is not USD,
-the check is `NotCompared` and is not queued. Existing accounts gain this evidence at their next
+the check is `NotCompared` and is not queued. The same applies when the broker was read later than the ledger by
+more than `MaximumSourceDrift` (default five minutes): the ledger had no chance to book what the broker shows. When
+the broker sync is the older one, cash legs are still compared, because the later ledger read should already hold the
+journal. Share legs are not, because share counts read that far apart are not compared. Sync the broker and run the
+comparison again. Existing accounts gain this evidence at their next
 successful broker sync.
 
 An unbooked cash leg also adds a `ManualReview` suggestion with the amount, direction and evidence ids.

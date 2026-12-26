@@ -249,6 +249,24 @@ public sealed class BrokerStatementCashMatcherTests
     }
 
     [Fact]
+    public void Compare_BrokerPenceAgainstStatementPounds_IsNeverAMatch()
+    {
+        // The broker posted 250 pence. The statement row says 250 pounds.
+        var statement = Statement(Row("div", "dividend", 250m) with { Currency = "GBP" });
+
+        var pence = BrokerStatementCashMatcher.Compare(statement, Activity(Cash("div", "DIV", 250m) with { Currency = "GBp" }))
+            .Should().ContainSingle().Subject;
+        pence.Classification.Should().Be("Unsupported");
+        pence.Broker!.Currency.Should().Be("GBX");
+        pence.BrokerMinusStatement.Should().BeNull();
+
+        var cents = BrokerStatementCashMatcher.Compare(Statement(Row("div", "dividend", 250m) with { Currency = "ZAR" }),
+            Activity(Cash("div", "DIV", 250m) with { Currency = "ZAr" })).Should().ContainSingle().Subject;
+        cents.Classification.Should().Be("CurrencyMismatch");
+        cents.BrokerMinusStatement.Should().BeNull();
+    }
+
+    [Fact]
     public void Compare_Cancelled_DoesNotReturnAnEmptySuccessfulComparison()
     {
         using var cancel = new CancellationTokenSource();

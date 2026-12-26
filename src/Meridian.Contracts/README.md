@@ -2559,7 +2559,8 @@ sign, served from `UiApiRoutes.LedgerPeriodAccountRunningBalance`
 
 ## Security Master governance controls (2026-11)
 
-- **Contract-multiplier requirement.** `InstrumentTypeDescriptorCatalog.RequiresContractMultiplier(assetClass)` is true only when a descriptor whose *primary* asset class matches declares `multiplier` among its required economic terms (listed options and futures; not swaps, warrants or FX forwards). Compatible-class lists are deliberately ignored. Clients call this instead of matching asset-class names, so they cannot diverge.
+- **Asset-class behaviour.** `SecurityAssetClassBehavior.For(assetClass)` is the one answer to what a class is and does: derivative, tradeable, requires an underlying, produces cash flows, pays a contractual coupon, lot tracked, needs a contract multiplier. Each flag derives from the class declaration (which generates the F# registry), its catalog descriptor or its term schema. `InstrumentTypeDescriptorCatalog` keeps provider routing (provider security type, capabilities) and must not be asked these questions: a Treasury bill routes as a bond but pays no coupon. Required underlying and multiplier flags say what a record must carry, so a class with an optional reference (CFD, swap leg index) reports no required underlying.
+- **Contract notices.** `SecurityAssetTermField.GivesNotice(role)` marks a schema date a holder must act before. `ISecurityContractNoticeService` lists those dates; `UiApiRoutes.SecurityMasterContractNotices` is its route.
 - **Canonical-merge outcome.** `SecurityMasterPublishResultDto.CanonicalMerge` (`SecurityMasterCanonicalMergeOutcomeDto`) reports `Merged`, `AlreadyCanonical`, `OverlayOnly` or `NotApplicable`. It is null when no handler reports.
 - **Historical identifier window proposal.** `ProposeHistoricalIdentifierWindowRequest` (`Contracts/Workstation`) carries a proposed identifier window (`SecurityIdentifierKind`, value, optional provider, `ValidFrom`, optional `ValidTo`), its Evidence Vault reference and justification, the expected passport version and an optional fund profile. `Actor` is server-derived; clients send it empty. `UiApiRoutes.SecurityMasterWorkbenchHistoricalIdentifierWindow` is its workbench route.
 - **Identifier change proposal.** `ProposeSecurityIdentifierChangeRequest` (`Contracts/Workstation`) carries a governed identifier rename (`SecurityIdentifierKind`, old and new value, optional provider, `EffectiveAt`), its Evidence Vault reference or `CorporateActionId`, the justification, the expected passport version and an optional fund profile. `UiApiRoutes.SecurityMasterWorkbenchIdentifierChange` is its workbench route. `PositionRecord.SecurityId` (omitted when null) lets valuation key a snapshot position by Security Master identity across a rename.
@@ -2895,6 +2896,14 @@ Added by the Security Master review backlog (PR #3736):
 - `ISecurityResolver.ResolveCanonicalAsync` (a default interface method), `SecurityResolutionStatus`,
   `SecurityCanonicalResolution` and `SecurityIdentityClaim`. `ISecurityMasterStore` gains a default
   `FindIdentityClaimsAsync`.
+- `SecurityIdentityClaimWindow` lists the recorded periods of one identifier, and `SecurityIdentityClaims` is
+  the one rule for reading them: a retired security's claim ends when the security did, unless no other
+  security is recorded with the identifier past that end, and merged duplicates count once, as the survivor. The store's dated,
+  period and date-free lookups all use it. `ISecurityResolver.FindClaimWindowsAsync` and
+  `ISecurityIdentityQueryService.FindClaimWindowsAsync` (default interface methods) return the windows.
+- `ISecurityCorporateActionsQueryService.FindMergedSecurityIdsAsync` (a default interface method) lists the other
+  ids of a merged security. `GetCorporateActionsIncludingMergedAsync` reads the actions stored under all of them
+  as one security's and refuses when they disagree. Replays use it, because a merge moves no stored history.
 - `SecurityEconomicDispositions` (`SecurityMaster/SecurityEconomicDisposition.cs`) declares, for each
   consumer and coupon structure, whether the economics are supported, not applicable or blocked, with
   a typed issue code. `SM_COUPON_STRUCTURE_UNSUPPORTED` is the code for unlisted structures.
@@ -3005,6 +3014,9 @@ Added by PR #3757 for the ADR-034 and ADR-033 consumers:
 - `SecurityMaster/SecurityTermsValidTime.cs`: `ISecurityTermsValidTimeReader`,
   `SecurityTermsValidTimeSegment`, `SecurityValidTimeAssertion`, and the shared rule
   (`ReadValidFrom`, `Assign`, `EconomicallyEqual`).
+- `SecurityMaster/SecurityClocks.cs`: `AppliedOn` and `KnownOn`, an experiment used only by the reads added
+  with it: `ISecurityAppliedTermsReader` (`SecurityAppliedTerms.cs`, with the replay fallback
+  `SecurityReplayTerms`) and `ISecurityUniverseReader` (`SecurityUniverse.cs`).
 - `StructuredCashFlowProjectionDto.TermsPeriods` with `StructuredCashFlowTermsPeriod`: the valid-time
   periods a period-correct schedule used; null when the terms never changed in valid time.
 - `SecurityMasterChangeHistoryItemDto` gains `ValidFromUtc`, `ValidToUtc` and

@@ -232,6 +232,6 @@ public sealed class QuantDataContext(
         var security = await CanonicalSecurityMasterAsync(symbol, effectiveThroughUtc, ct).ConfigureAwait(false);
         if (security.SecurityId != expectedSecurityId)
             throw new InvalidOperationException("Security identity changed while preparing canonical replay.");
-        return await securityMasterQuery!.GetCorporateActionsAsync(expectedSecurityId, ct).ConfigureAwait(false);
+        return await securityMasterQuery!.GetCorporateActionsIncludingMergedAsync(expectedSecurityId, ct).ConfigureAwait(false);
     }
 }

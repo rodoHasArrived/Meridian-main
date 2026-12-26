@@ -468,6 +468,7 @@ public static class UiApiRoutes
     public const string SecurityMasterById = "/api/security-master/{securityId:guid}";
     public const string SecurityMasterValidation = "/api/security-master/{securityId:guid}/validation";
     public const string SecurityMasterResolveRecorded = "/api/security-master/resolve/recorded";
+    public const string SecurityMasterUniverse = "/api/security-master/universe";
     public const string SecurityMasterResolve = "/api/security-master/resolve";
     public const string SecurityMasterSearch = "/api/security-master/search";
     public const string SecurityMasterAssetClasses = "/api/security-master/asset-classes";
@@ -480,6 +481,7 @@ public static class UiApiRoutes
     public const string SecurityMasterAssetProfileApprove = "/api/security-master/asset-profiles/approve";
     public const string SecurityMasterAssetProfileRollback = "/api/security-master/asset-profiles/rollback";
     public const string SecurityMasterHistory = "/api/security-master/{securityId:guid}/history";
+    public const string SecurityMasterRevisionUsage = "/api/security-master/{securityId:guid}/revisions/{version:long}/usage";
     public const string SecurityMasterCreate = "/api/security-master";
     public const string SecurityMasterAmend = "/api/security-master/amend";
     public const string SecurityMasterDeactivate = "/api/security-master/deactivate";
@@ -636,6 +638,9 @@ public static class UiApiRoutes
     // Data quality reports
     public const string SecurityMasterQualityReportRun = "/api/security-master/quality-report/run";
     public const string SecurityMasterQualityReportLatest = "/api/security-master/quality-report/latest";
+
+    // Contract dates that need attention in the next 1-180 days (read-only)
+    public const string SecurityMasterContractNotices = "/api/security-master/contract-notices";
 
     // Structured-credit reclassification report (ADR-022, report first)
     public const string SecurityMasterStructuredCreditReclassificationReport = "/api/security-master/structured-credit-reclassification/report";
@@ -1284,6 +1289,8 @@ public static class UiApiRoutes
     public const string DirectLendingObligations = "/api/loans/{loanId:guid}/obligations";
     /// <summary>Read-only debt-service agenda: every loan's obligations on one dated list, from the same per-loan views.</summary>
     public const string DirectLendingObligationAgenda = "/api/loans/obligations/agenda";
+    /// <summary>Read-only list of loans whose currency, maturity, asset class or spread disagrees with the linked security.</summary>
+    public const string DirectLendingSecurityDrift = "/api/loans/security-drift";
     public const string DirectLendingContractualRuns = "/api/loans/{subjectId:guid}/projections/contractual-runs";
     public const string DirectLendingContractualRun = "/api/loans/{subjectId:guid}/projections/contractual-runs/{runId:guid}";
     public const string DirectLendingContractualRunCompare = "/api/loans/{subjectId:guid}/projections/contractual-runs/{runId:guid}/compare/{otherRunId:guid}";

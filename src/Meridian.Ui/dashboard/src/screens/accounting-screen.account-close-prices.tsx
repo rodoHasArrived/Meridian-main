@@ -404,13 +404,20 @@ function ScopedClosePricesPanel({ scope, context, onDirtyChange }: Props) {
   );
 }
 
+/** A price in another currency, or in pence, must not read as an amount in the security's currency. */
+function quoteLabel(row: { unit: PriceUnit; quoteCurrency?: string | null }, securityCurrency?: string | null): string {
+  if (row.quoteCurrency) return `${unitLabel(row.unit)} · ${row.quoteCurrency}`;
+  if (row.unit !== "CurrencyPerUnit") return unitLabel(row.unit);
+  return `${unitLabel(row.unit)} · currency not stated${securityCurrency ? `, read as ${securityCurrency}` : ""}`;
+}
+
 function RetainedClosePriceDetails({ set }: { set: ClosePriceSet }) {
   const { snapshot, approval } = set;
   const columns: DenseDataTableColumn<ClosePriceLine>[] = [
-    { id: "security", label: "Security ID", render: (line) => <span className="break-all font-mono">{line.securityId}</span> },
+    { id: "security", label: "Security ID", render: (line) => <><span className="break-all font-mono">{line.securityId}</span>{line.securityCurrency ? <p className="text-xs text-muted-foreground">Security currency {line.securityCurrency}</p> : null}</> },
     { id: "price", label: "Retained close price", align: "right", render: (line) => <span className="font-mono">{line.closePrice ?? "Unsupported"}</span> },
-    { id: "unit", label: "Quote unit", render: (line) => unitLabel(line.unit) },
-    { id: "source", label: "Selected source / observation", render: (line) => line.selection ? <>{line.selection.selectedSource}<br /><span className="font-mono">{line.selection.goldenCopyPrice}</span> · {unitLabel(line.selection.unit)}<br /><time>{line.selection.priceAsOf}</time>{line.selection.isStaleFallback ? <p>Stale fallback · {line.selection.daysStale ?? "Unknown"} days</p> : null}</> : "No supported selection" },
+    { id: "unit", label: "Quote unit and currency", render: (line) => quoteLabel({ unit: line.unit, quoteCurrency: line.selection?.quoteCurrency }, line.securityCurrency) },
+    { id: "source", label: "Selected source / observation", render: (line) => line.selection ? <>{line.selection.selectedSource}<br /><span className="font-mono">{line.selection.goldenCopyPrice}</span> · {quoteLabel(line.selection, line.securityCurrency)}<br /><time>{line.selection.priceAsOf}</time>{line.selection.isStaleFallback ? <p>Stale fallback · {line.selection.daysStale ?? "Unknown"} days</p> : null}</> : "No supported selection" },
     { id: "override", label: "Override", render: (line) => line.override ? `${line.override.price} · ${unitLabel(line.override.unit)} · ${line.override.rationale}` : "Hierarchy selection" }
   ];
   return <section className="flex min-w-0 flex-col gap-3" aria-label={`Close-price version ${snapshot.version} evidence`}>
@@ -424,7 +431,7 @@ function RetainedClosePriceDetails({ set }: { set: ClosePriceSet }) {
     <TechnicalDetails label="Source observations and pricing hierarchy">
       <div className="flex flex-col gap-4">{snapshot.lines.map((line) => <section key={line.securityId} className="flex flex-col gap-2" aria-label={`Sources for ${line.securityId}`}>
         <h4 className="break-all font-mono text-xs font-semibold">{line.securityId}</h4>
-        {line.observations.length ? <ul className="list-disc pl-5 text-xs">{line.observations.map((observation, index) => <li key={`${observation.sourceId}:${index}`}>{observation.sourceId} · <span className="font-mono">{observation.price}</span> · {unitLabel(observation.unit)} · <time>{observation.priceAsOf}</time></li>)}</ul> : <p className="text-xs">No supported retained source observations.</p>}
+        {line.observations.length ? <ul className="list-disc pl-5 text-xs">{line.observations.map((observation, index) => <li key={`${observation.sourceId}:${index}`}>{observation.sourceId} · <span className="font-mono">{observation.price}</span> · {quoteLabel(observation, line.securityCurrency)} · <time>{observation.priceAsOf}</time></li>)}</ul> : <p className="text-xs">No supported retained source observations.</p>}
         {line.override ? <p className="break-all text-xs">Override evidence: {line.override.evidenceReference}. Original selected source observations remain above.</p> : null}
         {line.selection?.comparisonPrices.map((comparison) => <p className="text-xs" key={comparison.sourceId}>Comparison {comparison.sourceId}: deviation {comparison.pctDiffFromGoldenCopy === null ? "unavailable" : `${comparison.pctDiffFromGoldenCopy}%`} from selected source.</p>)}
         {line.selection?.hierarchySnapshot ? <><p className="text-xs">Hierarchy as of <TimeText value={line.selection.hierarchySnapshot.asOf} precision="second" /> · maintained by {line.selection.hierarchySnapshot.updatedBy}</p><ol className="list-decimal pl-5 text-xs">{line.selection.hierarchySnapshot.entries.map((entry) => <li key={`${entry.priority}:${entry.sourceId}`}>{entry.sourceDisplayName} ({entry.sourceId}) · priority {entry.priority} · maximum {entry.maxDaysStale} days stale</li>)}</ol></> : null}

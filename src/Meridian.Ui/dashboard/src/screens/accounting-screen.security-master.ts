@@ -70,8 +70,17 @@ import { useAuthoritativeSecurityDetail } from "./security-master-authoritative-
 export type SecurityConflictResolution = ResolveConflictRequest["resolution"];
 
 
+/** Rows shown per page. One more is requested, so a full page is never mistaken for the whole set. */
+export const SECURITY_PAGE_SIZE = 25;
+
+export interface SecuritySearchPageRequest {
+  assetClass?: string;
+  skip?: number;
+}
+
 export interface SecurityMasterServices {
-  search: (query: string) => Promise<SecurityMasterEntry[]>;
+  /** Up to `SECURITY_PAGE_SIZE + 1` rows; a blank query browses every active security by name. */
+  search: (query: string, page?: SecuritySearchPageRequest) => Promise<SecurityMasterEntry[]>;
   getIdentity: (securityId: string) => Promise<SecurityIdentityDrillIn>;
   getDetail?: (securityId: string) => Promise<SecurityMasterEntry>;
   getConflicts: () => Promise<SecurityMasterConflict[]>;
@@ -252,7 +261,7 @@ export interface SecurityConflictRowViewModel extends SecurityMasterConflict {
 
 
 export const defaultSecurityMasterServices: SecurityMasterServices = {
-  search: (query) => searchSecurities(query),
+  search: (query, page) => searchSecurities(query, SECURITY_PAGE_SIZE + 1, true, page),
   getIdentity: (securityId) => getSecurityIdentity(securityId),
   getDetail: (securityId) => getSecurityDetail(securityId, { allowDevelopmentFallback: false }),
   getConflicts: () => getSecurityConflicts(),
@@ -279,6 +288,9 @@ export function useSecurityMasterViewModel(
   const [results, setResults] = useState<SecurityMasterEntry[] | null>(null);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<ApiErrorDisplay | null>(null);
+  const [assetClassFilter, setAssetClassFilter] = useState("");
+  const [hasMoreResults, setHasMoreResults] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [selectedSecurityId, setSelectedSecurityId] = useState<string | null>(null);
   const { selectedEntry, detailError, detailLoading, resetDetail, loadDetail } = useAuthoritativeSecurityDetail(services.getDetail);
   const [identity, setIdentity] = useState<SecurityIdentityDrillIn | null>(null);
@@ -544,8 +556,33 @@ export function useSecurityMasterViewModel(
     return () => { cancelled = true; };
   }, [active, selectedSecurityId, selectedSearchResult, detailLoading, detailError, drillInServices, resetReferenceDataCoverage]);
 
-  const updateQuery = useCallback((nextQuery: string) => {
-    setQuery(nextQuery);
+  // Reads the first page for a query and class; a blank query browses.
+  const readFirstPage = useCallback((nextQuery: string, assetClass: string) => {
+    const generation = searchGenerationRef.current;
+    setSearching(true);
+
+    const request = assetClass ? services.search(nextQuery, { assetClass }) : services.search(nextQuery);
+    request
+      .then((rows) => {
+        if (searchGenerationRef.current === generation) {
+          setResults(rows.slice(0, SECURITY_PAGE_SIZE));
+          setHasMoreResults(rows.length > SECURITY_PAGE_SIZE);
+        }
+      })
+      .catch((err) => {
+        if (searchGenerationRef.current === generation) {
+          setResults([]);
+          setSearchError(describeApiError(err, "Security search failed."));
+        }
+      })
+      .finally(() => {
+        if (searchGenerationRef.current === generation) {
+          setSearching(false);
+        }
+      });
+  }, [services]);
+
+  const queueSearch = useCallback((nextQuery: string, assetClass: string) => {
     setSelectedSecurityId(null);
     setIdentity(null);
     setIdentityError(null);
@@ -560,6 +597,8 @@ export function useSecurityMasterViewModel(
     setInstrumentPassport(null);
     setInstrumentPassportLoading(false);
     setInstrumentPassportError(null);
+    setHasMoreResults(false);
+    setLoadingMore(false);
     identityGenerationRef.current += 1;
 
     if (searchTimerRef.current) {
@@ -569,36 +608,49 @@ export function useSecurityMasterViewModel(
 
     const trimmed = nextQuery.trim();
     searchGenerationRef.current += 1;
-
     if (!trimmed) {
-      setSearching(false);
       setResults(null);
-      return;
     }
 
-    searchTimerRef.current = setTimeout(() => {
-      const generation = searchGenerationRef.current;
-      setSearching(true);
+    searchTimerRef.current = setTimeout(() => readFirstPage(trimmed, assetClass), trimmed ? searchDelayMs : 0);
+  }, [readFirstPage, resetReferenceDataCoverage, searchDelayMs]);
 
-      services.search(trimmed)
-        .then((rows) => {
-          if (searchGenerationRef.current === generation) {
-            setResults(rows);
-          }
-        })
-        .catch((err) => {
-          if (searchGenerationRef.current === generation) {
-            setResults([]);
-            setSearchError(describeApiError(err, "Security search failed."));
-          }
-        })
-        .finally(() => {
-          if (searchGenerationRef.current === generation) {
-            setSearching(false);
-          }
+  const updateQuery = useCallback((nextQuery: string) => {
+    setQuery(nextQuery);
+    queueSearch(nextQuery, assetClassFilter);
+  }, [assetClassFilter, queueSearch]);
+
+  /** Lists every active security by name, or those of one class when it is given. */
+  const browse = useCallback((assetClass: string) => {
+    setAssetClassFilter(assetClass);
+    queueSearch(query, assetClass);
+  }, [query, queueSearch]);
+
+  const loadMoreResults = useCallback(async () => {
+    const generation = searchGenerationRef.current;
+    const shown = results?.length ?? 0;
+    setLoadingMore(true);
+    setSearchError(null);
+    try {
+      const rows = await services.search(query.trim(), { assetClass: assetClassFilter || undefined, skip: shown });
+      if (searchGenerationRef.current === generation) {
+        setResults((current) => {
+          // A record added between reads can shift one row across the page boundary.
+          const seen = new Set((current ?? []).map((entry) => entry.securityId));
+          return [...(current ?? []), ...rows.slice(0, SECURITY_PAGE_SIZE).filter((entry) => !seen.has(entry.securityId))];
         });
-    }, searchDelayMs);
-  }, [resetReferenceDataCoverage, searchDelayMs, services]);
+        setHasMoreResults(rows.length > SECURITY_PAGE_SIZE);
+      }
+    } catch (err) {
+      if (searchGenerationRef.current === generation) {
+        setSearchError(describeApiError(err, "The next page could not be loaded."));
+      }
+    } finally {
+      if (searchGenerationRef.current === generation) {
+        setLoadingMore(false);
+      }
+    }
+  }, [assetClassFilter, query, results, services]);
 
   const selectSecurity = useCallback(async (securityId: string) => {
     if (!active) {
@@ -679,9 +731,11 @@ export function useSecurityMasterViewModel(
       selectedSecurityId,
       searchError,
       identityLoading,
-      identityError
+      identityError,
+      assetClass: assetClassFilter,
+      hasMore: hasMoreResults
     }),
-    [identityError, identityLoading, query, results, searchError, searching, selectedSecurityId]
+    [assetClassFilter, hasMoreResults, identityError, identityLoading, query, results, searchError, searching, selectedSecurityId]
   );
   const conflictRows = useMemo(
     () => buildSecurityConflictRows(conflicts, conflictResolvingId),
@@ -805,6 +859,11 @@ export function useSecurityMasterViewModel(
       trustSnapshotLoading
     ]
   );
+  const changeHistoryVersions = useMemo(
+    () => (trustSnapshot?.securityId.toLowerCase() === selectedSecurityId?.toLowerCase() ? trustSnapshot?.changeHistory ?? [] : [])
+      .map((item) => item.streamVersion),
+    [selectedSecurityId, trustSnapshot]
+  );
   const changeHistoryView = useMemo(
     () => buildSecurityChangeHistoryViewState({
       securityId: selectedSecurityId,
@@ -913,6 +972,11 @@ export function useSecurityMasterViewModel(
   return {
     query,
     updateQuery,
+    assetClassFilter,
+    browse,
+    hasMoreResults,
+    loadingMore,
+    loadMoreResults,
     pageView,
     results,
     searching,
@@ -966,6 +1030,8 @@ export function useSecurityMasterViewModel(
     openLotReadModelView,
     selectOpenLot: setSelectedOpenLotId,
     changeHistoryView,
+    /** Versions recorded for the selected security; empty while another security's snapshot is still loaded. */
+    changeHistoryVersions,
     instrumentPassport,
     instrumentPassportView,
     instrumentPassportLoading,
@@ -1292,7 +1358,9 @@ export function buildSecuritySearchState({
   selectedSecurityId,
   searchError,
   identityLoading,
-  identityError
+  identityError,
+  assetClass = "",
+  hasMore = false
 }: {
   query: string;
   searching: boolean;
@@ -1301,6 +1369,9 @@ export function buildSecuritySearchState({
   searchError: string | ApiErrorDisplay | null;
   identityLoading: boolean;
   identityError: string | ApiErrorDisplay | null;
+  assetClass?: string;
+  /** The server holds more rows than are shown, so the count shown is not a total. */
+  hasMore?: boolean;
 }): SecuritySearchState {
   const trimmedQuery = query.trim();
   const resultCount = results?.length ?? 0;
@@ -1315,8 +1386,10 @@ export function buildSecuritySearchState({
     : null;
 
   let searchStatusText: string | null = null;
-  if (!trimmedQuery) {
+  if (!trimmedQuery && !searching && results === null) {
     searchStatusText = "Enter a ticker, ISIN, CUSIP, FIGI, or display name.";
+  } else if (hasMore || !trimmedQuery || assetClass) {
+    searchStatusText = searchErrorText ?? describeSecurityPage({ trimmedQuery, assetClass, searching, resultCount, hasMore });
   } else if (searching) {
     searchStatusText = `Searching Security Master for "${trimmedQuery}"...`;
   } else if (results === null) {
@@ -1339,7 +1412,9 @@ export function buildSecuritySearchState({
     searchStatusText,
     searchErrorText,
     searchErrorDetails: normalizedSearchError?.details ?? [],
-    statusAnnouncement: buildSecurityStatusAnnouncement({
+    statusAnnouncement: !identityLoading && !normalizedIdentityError && (searching || results !== null) && (hasMore || !trimmedQuery || assetClass)
+      ? searchStatusText ?? ""
+      : buildSecurityStatusAnnouncement({
       searching,
       trimmedQuery,
       resultCount,
@@ -1349,6 +1424,19 @@ export function buildSecuritySearchState({
       identityError: normalizedIdentityError?.summary ?? null
     })
   };
+}
+
+
+/** What the list shows. A full page is described as the first rows, never as the number of securities. */
+function describeSecurityPage({ trimmedQuery, assetClass, searching, resultCount, hasMore }: {
+  trimmedQuery: string; assetClass: string; searching: boolean; resultCount: number; hasMore: boolean;
+}): string {
+  const scope = `${assetClass ? ` in ${assetClass}` : ""}${trimmedQuery ? ` for "${trimmedQuery}"` : ""}`;
+  if (searching) return `Reading securities${scope}...`;
+  if (resultCount === 0) return `No active securities found${scope}.`;
+  return hasMore
+    ? `Showing the first ${resultCount} securities${scope}. There are more.`
+    : `Showing all ${pluralizeCount(resultCount, "active security", { plural: "active securities" })}${scope}.`;
 }
 
 

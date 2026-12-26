@@ -197,6 +197,47 @@ public sealed class StatementRunMatcherGroupTests
                 && row.FxConversion.FromCurrency == "EUR" && row.FxConversion.Rate == "2" && row.FxConversion.Method == "inverse");
     }
 
+    [Theory]
+    [InlineData("GBp", "GBP")]
+    [InlineData("ZAr", "ZAR")]
+    public void Match_MinorUnitBook_IsNeitherMatchedNorConvertedAsTheMajorCurrency(string booked, string major)
+    {
+        // The book holds 250 minor units. The statement holds 250 of the major currency.
+        var close = new DateOnly(2026, 5, 31);
+        CanonicalStatementRow[] rows =
+        [
+            new("IMP-1", 1, "EXT-1", "", 0m, 0m, 250m, "cash", close, "raw-1") { Currency = major },
+            new("IMP-1", 2, "EXT-1", "LSEG", 1m, 0m, -250m, "trade", TradeDate, "raw-2") { Currency = major }
+        ];
+        var book = new InternalReconciliationPopulations([],
+            [new InternalCashBalance("cash", "EXT-1", booked, 250m, "internal:cash", close)],
+            [new InternalLedgerTransaction("txn", null, "EXT-1", "LSEG", booked, TradeDate, TradeDate, "trade", 1m, -250m, "internal:txn")]);
+        var rates = new TableReconciliationFxRateProvider([new(major, "USD", 1.25m, TradeDate)]);
+
+        var earlier = StatementRunMatcher.Match(Import(), rows, book, StatementToleranceProfile.Default, rates, "USD", CreatedAt,
+            StatementMatcherRevision.V6);
+        var current = StatementRunMatcher.Match(Import(), rows, book, StatementToleranceProfile.Default, rates, "USD", CreatedAt);
+
+        earlier.MatchCount.Should().Be(2, "v6 upper-cased the code and matched amounts a hundred times apart");
+        current.MatchCount.Should().Be(0);
+        current.Breaks.Should().NotBeEmpty();
+        current.Breaks.SelectMany(item => item.MatchEvidence.LedgerAllocations).Should().OnlyContain(row => row.FxConversion == null);
+    }
+
+    [Fact]
+    public void Match_PenceStatementRow_KeepsItsUnit()
+    {
+        var row = PositionRow("GBp") with { Quantity = 1m, Price = 250m };
+        var rates = new TableReconciliationFxRateProvider([new("GBP", "USD", 1.25m, TradeDate)]);
+
+        var result = StatementRunMatcher.Match(Import(), [row],
+            new([new InternalPortfolioPosition("i-sap", "EXT-1", "SAP", TradeDate, 1m, 312.50m, "internal:pos:sap")], [], []),
+            StatementToleranceProfile.Default, rates, "USD", CreatedAt);
+
+        result.MatchCount.Should().Be(0, "250 pence has no value of USD 312.50");
+        result.Breaks.Should().ContainSingle().Which.MatchEvidence.MarketValueNotCompared.Should().Contain("GBX");
+    }
+
     [Fact]
     public void Match_ProviderWithoutRateEvidence_RetainsTheRateAndLeavesItsOriginUnstated()
     {

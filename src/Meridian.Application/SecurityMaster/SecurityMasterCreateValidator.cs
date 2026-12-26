@@ -38,7 +38,9 @@ public sealed partial class SecurityMasterCreateValidator : ISecurityMasterCreat
         var dryRun = await _service.DryRunCreateAsync(request, ct).ConfigureAwait(false);
         if (dryRun.Refusal is not null)
         {
-            return RefusalIssues(dryRun.Refusal);
+            return dryRun.RefusalCode is { } code
+                ? [Issue(code, dryRun.Refusal, request.AssetClass, dryRun.RefusedFields)]
+                : RefusalIssues(dryRun.Refusal, request.AssetClass);
         }
 
         if (_validation is null || dryRun.Projection is null)
@@ -51,20 +53,23 @@ public sealed partial class SecurityMasterCreateValidator : ISecurityMasterCreat
         return _validation.ValidateRecord(dryRun.Projection, [], DateTimeOffset.UtcNow).Issues;
     }
 
-    /// <summary>Splits a refusal message (<c>[code] message; [code] message</c>) into Error issues.</summary>
-    internal static IReadOnlyList<SecurityValidationIssueDto> RefusalIssues(string refusal)
+    /// <summary>Splits a refusal message (<c>[code] message; [code] message</c>) into Error issues naming the fields each part mentions.</summary>
+    internal static IReadOnlyList<SecurityValidationIssueDto> RefusalIssues(string refusal, string? assetClass = null)
     {
         var matches = CodedPart().Matches(refusal);
         if (matches.Count == 0)
         {
-            return [Issue(UncodedRefusal, refusal.Trim())];
+            return [Issue(UncodedRefusal, refusal.Trim(), assetClass)];
         }
 
-        return matches.Select(match => Issue(match.Groups["code"].Value, match.Groups["message"].Value.Trim().TrimEnd(';').Trim())).ToArray();
+        return matches.Select(match => Issue(match.Groups["code"].Value, match.Groups["message"].Value.Trim().TrimEnd(';').Trim(), assetClass)).ToArray();
     }
 
-    private static SecurityValidationIssueDto Issue(string code, string message)
-        => new(SecurityValidationSeverityDto.Error, code, "Create refused", message, [], "Correct the row and plan it again.", []);
+    /// <summary>Uses the fields a refusal names itself; otherwise finds declared term names in its text.</summary>
+    private static SecurityValidationIssueDto Issue(string code, string message, string? assetClass, IReadOnlyList<string>? refusedFields = null)
+        => new(SecurityValidationSeverityDto.Error, code, "Create refused", message,
+            refusedFields is { Count: > 0 } ? refusedFields : SecurityCreationRefusedException.FieldsNamedIn(message, assetClass),
+            "Correct the named value and try again.", []);
 
     [GeneratedRegex(@"\[(?<code>[^\]\s]+)\]\s*(?<message>[^\[]*)", RegexOptions.CultureInvariant)]
     private static partial Regex CodedPart();

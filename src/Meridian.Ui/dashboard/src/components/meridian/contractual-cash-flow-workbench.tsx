@@ -98,7 +98,7 @@ const eventColumns: DenseDataTableColumn<ContractualCashFlowEvent>[] = [
   { id: "stream", label: "Stream", render: (row) => row.streamId },
   { id: "opening", label: "Opening balance", align: "right", render: (row) => bondDecimalText(row.openingBalance) },
   { id: "interest", label: "Cash interest", align: "right", render: (row) => bondDecimalText(row.cashInterest) },
-  { id: "principal", label: "Scheduled principal", align: "right", render: (row) => bondDecimalText(row.scheduledPrincipal) },
+  { id: "principal", label: "Scheduled principal", align: "right", render: (row) => `${bondDecimalText(row.scheduledPrincipal)} ${row.currency ?? ""}`.trim() },
   { id: "prepay", label: "Forecast prepayment", align: "right", render: (row) => bondDecimalText(row.forecastPrepayment) },
   { id: "redeemed", label: "Redeemed principal", align: "right", render: (row) => bondDecimalText(row.redeemedPrincipal) },
   { id: "premium", label: "Premium / penalty", align: "right", render: (row) => `${bondDecimalText(row.redemptionPremium)} / ${bondDecimalText(row.prepaymentPenalty)}` },
@@ -312,7 +312,7 @@ export function ContractualCashFlowWorkbench({ subjectKind, subjectId, subjectLa
   }
 
   async function retain() {
-    if (permissionDenied || !result?.isCalculated || busy !== null) return;
+    if (permissionDenied || !result?.isCalculated || !result.resolvedContract || busy !== null) return;
     const request = buildRequest();
     if (typeof request === "string") { setError(request); return; }
     await guard("retain", async (signal) => {
@@ -375,7 +375,8 @@ export function ContractualCashFlowWorkbench({ subjectKind, subjectId, subjectLa
   const shown = result;
   const retentionPermission = subjectKind === "Security" ? "Modify Security Master permission" : "Manage Direct Lending permission and an authenticated tenant";
   const viewPermission = subjectKind === "Security" ? "View or Modify Security Master permission" : "View or Manage Direct Lending permission";
-  const canRetain = shown !== null && shown.isCalculated && run === null && busy === null && !permissionDenied;
+  const hasNoContract = shown !== null && shown.isCalculated && !shown.resolvedContract;
+  const canRetain = shown !== null && shown.isCalculated && !hasNoContract && run === null && busy === null && !permissionDenied;
 
   return (
     <section className="grid gap-3 rounded-lg border border-border/70 bg-background/40 p-4 text-xs" aria-label={`${subjectLabel} cash-flow scenarios`}>
@@ -522,6 +523,11 @@ export function ContractualCashFlowWorkbench({ subjectKind, subjectId, subjectLa
           <Button type="button" size="sm" variant="outline" disabled={!canRetain} aria-busy={busy === "retain"} onClick={() => void retain()}>
             {busy === "retain" ? "Retaining…" : "Retain run"}
           </Button>
+          {hasNoContract ? (
+            <p className="text-muted-foreground" role="note">
+              This projection cannot be retained: it pays two currencies, so it has no single-currency contract to replay.
+            </p>
+          ) : null}
         </div>
       </form>
 

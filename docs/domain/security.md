@@ -2,7 +2,7 @@
 
 **Status:** active guidance  
 **Owner:** core-team  
-**Reviewed:** 2026-11-25
+**Reviewed:** 2026-12-24
 
 ## Definition
 
@@ -42,6 +42,75 @@ A raw price observation has security, source, effective timestamp, recorded time
 quote units. Golden-copy selection uses both economic and knowledge cutoffs with a retained
 hierarchy version. An untyped legacy quote or an assumed class-level par value is insufficient
 valuation evidence.
+
+A price can also state its `quoteCurrency` (Security Master migration 084). `GBX` is pence and is kept
+as pence, never as `GBP`. When a price is valued, a stated currency that differs from the security's is
+refused with `PriceCurrencyMismatch`. The one exact conversion is pence on a GBP security, at 100 GBX to
+1 GBP, so 250 GBX values at 2.50 and the result says `MinorUnitConverted`. A currency-per-unit price
+that states no currency is read in the security's currency, as before, and says `QuoteCurrencyUnstated`.
+Prices in different currencies are not compared, except pence and pounds of a GBP security, which are exact.
+
+A close-price line keeps the security's currency, and its selected price must be in it: another currency is
+blocked with `PriceCurrencyMismatch`. Pence on a GBP security is blocked with `MinorUnitPrice`, because a close
+price is not converted; on a security held in `GBX` pence is its own currency and can be closed. A source that
+states no currency is compared as the security's currency and is shown as unstated. Snapshots retained before
+the currency was captured keep the rules they were assessed with.
+
+A quoted value of an option or warrant is contracts times the contract multiplier times the quote, and of a
+commodity lots times `contractSize` times the quote. A missing multiplier or size is refused (`ContractMultiplierUnavailable`). A future is refused
+(`MarginedContractNotValued`): its gains and losses are paid daily as variation margin, so its notional
+is not its market value. The daily mark multiplies quantity by price, so it marks only lots counted in shares
+or units and quoted per unit. It refuses, with a reason, percent-of-par and contract classes, balances (repo,
+deposit), notionals (swaps, swaptions, caps and floors, credit default swaps), currency amounts (FX, cash
+sweeps), commitments and CFDs; structured notes keep their own conversion. A commodity is refused unless
+its record states a `contractSize` of 1: held and quoted per unit, it is marked. Any other size, or none
+recorded, is refused rather than valued as if one lot were one unit.
+
+Data providers mark minor units with a lower-case last letter. `ProviderCurrencyCodes` reads the case
+before folding it: `GBp` becomes `GBX`, and a minor unit without an accepted code (`ZAr`, `ILA`) is
+refused with a reason. This covers the currency a declarative connector declares for its bars, dividends or
+fixings, a historical source requirement, and every Security Master create, import and common-terms
+amendment, where a `GBp` listing is recorded as `GBX`. Amounts are kept as the provider sent them. A dividend in pence does not match a
+GBP accounting scope, so it is reported instead of accrued.
+
+Files and statements state one currency for several amounts in a row (price, cost, value, cash). When
+that currency is a minor unit, nothing proves which amounts are in it, so the row is refused with the
+reason and never converted. This covers holdings, account-activity and lot files, onboarding opening
+balances, trial-balance and journal files, bank feeds, every statement connector, and the bank lines, balance
+snapshots and margin snapshots recorded on an account. In a provider integration mapping only
+`security.currency` of security reference data keeps pence, as `GBX`. Broker portfolio
+adapters keep the unit as a label (`GBX`, or the stated `ZAr`), and a portfolio stated in a minor unit
+is not captured. A command that reaches the security domain still stating `GBp` or `ZAr` is refused with
+`currency_minor_unit`. Stored events are not checked, so they replay to the currency they always had.
+
+A dividend belongs to the holder when the ex-date begins to trade on the listing market. Automated accrual
+reads the latest position snapshot before that instant: 04:00 New York for US listings, 07:00 local time for
+the other supported markets (`ListingMarketDay`). An evening sync in New York therefore counts although its
+UTC date is the ex-date, and a Tokyo ex-date begins on the UTC day before. The market is
+`primaryListingMic`, the `exchange` label, or the one market the listing identifiers name. If none is
+recorded, or its hours are not known, the last snapshot of the UTC day before is used, provided every
+snapshot that could precede the opening agrees: those between 21:00Z that day and 15:00Z on the ex-date, and
+the last one before 21:00Z when the decision falls after it. If the quantities differ, that dividend is
+reported as a blocker that asks for the listing market; it is never recorded as "no draft required".
+The first later snapshot is checked too. The quantity must be confirmed when that snapshot was taken before
+the market's regular open and shows a larger position, or any change after a last snapshot from before the
+previous close; and when it shows a new long or short position after such an early snapshot. The change may
+then have been traded before the ex-date.
+Snapshot age counts back from the last weekday, so a Friday snapshot serves a Monday ex-date. Shares sold on
+the ex-date still accrue; shares bought on it do not. A zero position is recorded as a note and does not
+block the schedule. An account that is short owes the dividend to its lender, so the schedule keeps the month
+open and names the amount until the [payment in lieu](short-carry-charges.md#short-positions-over-an-ex-date)
+is recorded or acknowledged. Dividends of 25% or more and due bills follow other rules and need the reviewed
+workflow.
+
+A rate scenario moves only coupons that are not yet known. A floating-leg period that has already reset
+keeps its fixing in every scenario. A swap leg does not record when its current rate was set, so that rate is
+taken as the running period's fixing; add a reset schedule when it is not. A scenario receipt retained before this rule replays the number it
+recorded.
+
+A deliverable FX forward's contractual cash-flow preview shows its two undiscounted payments on the
+value date, each row in its own currency and never netted. See
+[contractual cash-flow projection](contractual-cash-flow-projection.md#fx-forward-payments).
 
 An absent coupon or fixing is unresolved economics, distinct from contractual zero. A normalized
 per-100 schedule is analysis only until actual principal/notional is retained. Bills and discount
@@ -89,7 +158,7 @@ retained dated evidence and checked against their economic window. Golden-copy p
 replayed in their account scope; stale, missing or contradictory evidence blocks amounts.
 
 The supported unit/share holder adapter uses explicit currency-per-unit quotes without a contract
-multiplier. Original-face DCF uses the existing factor/cash-flow kernel once and reports dirty
+multiplier, and applies the same quote-currency rule as above. Original-face DCF uses the existing factor/cash-flow kernel once and reports dirty
 market value; it withholds comparison without a declared compatible carrying/accrual basis.
 Contract, notional, currency-amount, commitment, short and liability conventions require their
 proven dedicated adapters. No FX translation is inferred. The displayed unrealized comparison is
@@ -223,6 +292,38 @@ only to StructuredCredit. Profile metadata, including nested fields, cannot cont
 profile's canonical class. Custom profile documents still require explicit typed-term integration to
 produce contractual schedules; a readiness row alone does not supply that integration.
 
+### One answer about each class
+
+`SecurityAssetClassBehavior` states what a class is and does, from the asset-class catalog, for every screen.
+A class that borrows a related instrument type for provider routing (a Treasury bill or commercial paper as a
+bond) keeps its own required terms: neither needs a coupon. "Produces no cash flows" means Meridian schedules
+none for the class; settlement can still move cash.
+
+### Conventions unlike the issuer's others
+
+The quality scan reports a debt security whose day count (`IC001`) or payment frequency (`IC002`) differs from
+the issuer's other active securities of the same class, currency and coupon type. It needs at least four
+others that state the convention, and at least 80% of them agreeing. The finding is `Info`: the value may be
+correct, so it opens no exception case and blocks nothing. The browser shows these findings after a scan.
+
+### Dividends retained as pounds that may be pence
+
+Before `GBp` was kept as `GBX`, a provider's pence dividend could be retained as `GBP`, 100 times too large.
+The quality scan lists these as `CA001` (`Warning`) for active London (`XLON`) securities: a GBP dividend
+above 20% of the latest retained price that states `GBP` or `GBX`. Without such a price it lists the GBP
+dividends that came from a provider, so they can be checked, and skips those entered by hand. Nothing is
+changed. Compare the amount with the issuer's announcement and correct it with a reviewed amendment. A large
+special dividend can be correct. Recording a price with its currency narrows the list.
+
+### Contract notices
+
+The contract-notice list covers futures first notice, last trade and expiry; option last trade and expiry;
+warrant, swaption and guarantee expiry; declared call and put notice deadlines; recorded call and mandatory
+put dates; and NDF fixings. It does not cover maturities, coupons, resets, preferred-share calls or dates held
+only in documents. Call and put deadlines come from the same reader bond analytics uses. A schedule that
+reader refuses is listed as unresolved. A call or put whose last notice day has passed stays listed, marked
+`deadlineElapsed`, until the exercise date, even when that date is beyond the requested window. The list records no notice and exercises nothing.
+
 ## Structured-credit conventions and strips
 
 A StructuredCredit cash flow or accrual is calculated only from stated terms. Issue date, payment
@@ -240,10 +341,66 @@ a principal-only strip that states one (`SC002` in the quality scan).
 
 Strip projections are analytical. Accruals, accounting events (`SM_STRUCTURED_CREDIT_STRIP_UNSUPPORTED`)
 and ledger posting stay refused until the accounting owner decides how a strip's income is recognized.
-
-A flat StructuredCredit create naming a term the class does not store is refused instead of dropping it.
 Retained calculation receipts replay as they were computed. The arithmetic for a record with complete
 conventions is unchanged, so the model version is too.
+
+## Terms a write may state
+
+A create or term amendment that names a populated term the class does not store is refused with
+`SM_TERM_UNDECLARED`, and the refusal lists the fields. Before this, 26 of 32 classes accepted the write
+and dropped the value. The rule covers asset terms, their nested members (`legs.0.spred`) and common
+terms, for people and feeds alike. Names are case-sensitive, except swap legs and dated schedules, which
+their readers match in any case.
+
+- Accepted: every key and alias the class schema declares, the envelope keys, and the legacy schedule
+  spellings the class reads (`couponSteps`, `factorSchedules`).
+- A bond's legacy nested `coupon` object is accepted only when it repeats the flat keys.
+- A profile envelope is stored verbatim and is governed by its approved profile, so it is not checked here.
+- An amendment built from the stored document may resubmit an undeclared key that document already carries,
+  unchanged. It is dropped, as before, and named in the log.
+
+A Fixed or InflationLinked bond must state `couponRate`, `0` included, or the write is refused with
+`SM_BOND_COUPON_REQUIRED`. ZeroCoupon, Floating and Step bonds need no fixed rate. Bonds stored without a
+rate stay readable and calculate as 0. The stored document keeps the rate null through every later write
+that leaves the coupon type and the missing rate as they are, so `MA002` still reports it.
+
+`MA002` covers a missing fixed rate and a missing real rate. `VC004` lists stored 0% coupons for review as
+Info: 0% can be right, so it opens no exception case.
+
+A governed field edit is checked when it is staged by the same Write-mode mapping that publishes it, so an
+edit that cannot publish is refused before anyone reviews it. A coupon type and its terms are one edit,
+because neither can publish alone. Stage `assetSpecificTerms.couponStructure` with the type and the terms
+it needs:
+
+- `{"couponType":"Fixed","couponRate":4.25}` turns a ZeroCoupon bond into a fixed one.
+- `{"couponType":"ZeroCoupon"}` turns a 0% Fixed bond into a zero-coupon one and clears the rate.
+
+Stored terms the new type does not use are cleared. A stored term it does use is kept unless the edit states
+it, so a floating bond keeps its margin and day count when only the index changes. That includes a term an
+imported bond holds without a coupon type, or only in the older nested `coupon` object. State `null` to
+clear a term. A stored value that cannot be read is refused by name until the edit states it. While a coupon structure edit is open, the single coupon fields cannot be staged, and the reverse.
+
+## Who may create a security
+
+The governance profile decides, and the rule is the same for people, the desktop and every automated ingest.
+
+- `Standard`: a new security is created directly by whoever or whatever adds it.
+- `Institutional`: a new security needs two people. It starts as a creation draft in the first person's
+  name. A different person approves it, and it exists only once it is published. An automated ingest names
+  the validated person or workload that ran it, and that name cannot approve the draft.
+
+The rule covers the browser, the API, the desktop create and import, and the EDGAR, Polygon, Nasdaq
+Trader, CSV and JSON ingests. A host that cannot stage a draft refuses with `GovernedCreationRequired` and
+creates nothing. The Security Master service refuses a direct create itself, so a caller cannot skip the
+rule. A staged draft is never counted or shown as a created security.
+
+## Who recorded a cash-flow source
+
+`PUT /api/security-master/{id}/cashflow-source` stores the signed-in person as `recordedBy` beside
+`clientConfirmedBy`, the confirmer the request names. The two can differ, and neither is inferred from the
+other. Every accepted assignment is also a row in the append-only `security_cashflow_source_history` table
+(migration 083); assignments older than it have no recorder. A provider or calculated source does not
+replace a client-provided one: the request answers `409` and changes nothing unless it sets `force`.
 
 ## Ledger accounts are read by SecurityId
 
@@ -309,6 +466,32 @@ An individual passport draft freezes an explicitly selected fund profile; server
 establishes tenant/company ownership. The browser requires the retained content-hash receipt for that
 security/revision/fund to be loaded and inspected before approve or publish. A displayed identifier
 alone does not establish inspection, and the server still rechecks canonical/dependency authority.
+
+## What used a revision
+
+`GET /api/security-master/{securityId}/revisions/{version}/usage` answers "what used this version?" from
+records that already store it. `version` is the security's event-stream version. The read recalculates
+nothing.
+
+| Kind | Listed when |
+|---|---|
+| `accounting-event-projection`, `journal-entry` | An accounting event was projected from that version, and the journal it posted |
+| `certified-report` | A released report cites one of those journals for this security |
+| `cash-flow-receipt` | A retained calculation used that version |
+| `backtest-run`, `strategy-evidence` | The run or saved research recorded that version as an input |
+
+`untraced` names what the list cannot show, and why. Tax lots and journal lines do not store a version, price
+receipts cannot be searched by one, and certified reports keep it only inside a digest. Backtests over too many
+securities keep only a digest of their inputs, and walk-forward studies, sweeps and older research record no
+versions, so their number is given. When the accounting records cannot be read, reports cannot be traced either,
+and both are named. An empty `items` list therefore never proves that nothing used
+the version.
+
+The route needs `ViewSecurityMaster` or `ModifySecurityMaster`, a tenant and a company. Ledger, strategy and
+report records also need their own view permission; without it that part appears under `untraced`. Accounting
+records are limited to ledger books owned by the caller's tenant and company. Cash-flow receipts record no
+owner, so they are not limited: those listed can be from any company on the host, and `untraced` says so.
+Each source lists at most 200 items (`truncated`), and sources without an index read their newest 500 records.
 
 ## Governed rate-unit repairs
 

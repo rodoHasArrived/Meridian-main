@@ -78,6 +78,17 @@ public sealed partial class FinancialImportBatchTests
         System.Text.Encoding.UTF8.GetString(audit).Should().Contain("Two invoices");
     }
 
+    [Theory]
+    [InlineData("GBp")]
+    [InlineData("GBX")]
+    [InlineData("ZAr")]
+    public void ControlTotalInAMinorUnitIsRefusedAndNeverReadAsTheMajorCurrency(string currency)
+    {
+        // 100,000 pence accepted as pounds would become the opening balance of the next period.
+        var refused = Assert.Throws<ArgumentException>(() => FinancialImportControls.Normalize([Cash(100_000m, currency: currency)]));
+        refused.Message.Should().Contain(currency);
+    }
+
     [Fact]
     public void ControlTotalsPreserveExactCurrencyAndFractionalQuantities()
     {

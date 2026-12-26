@@ -40,6 +40,7 @@ internal static class DepositAssetModule
                 ],
                 StampFloor = 1,
                 AccountingOutsideSlice = true,
+                IsTradeable = false,
                 // A deposit is held at its balance, not quoted against par (slice 8, decided 2026-11-25).
                 QuoteConvention = SecurityQuoteConvention.Balance
             },

@@ -56,12 +56,19 @@ public sealed partial class StatementImportService
         // so unrelated history cannot turn an idempotent replay into a failure. Identity is the canonical
         // rendering, not the raw bytes: a provider envelope (such as Alpaca's retrieval timestamp) changes
         // on every fetch of the same activity population.
-        var replay = accountImports.FirstOrDefault(retained => retained.FundAccountId == request.FundAccountId
+        // A run that was compared is preferred over one that stopped with the same population.
+        string? stopped = null;
+        foreach (var replay in accountImports.Where(retained => retained.FundAccountId == request.FundAccountId
                 && retained.AccountingScope == request.AccountingScope && retained.StatementPeriodStart == request.PeriodStart
                 && retained.StatementPeriodEnd == request.PeriodEnd
-                && string.Equals(retained.CanonicalArtifactHash, canonicalHash, StringComparison.OrdinalIgnoreCase));
-        if (replay is not null)
-            return replay.ImportId;
+                && string.Equals(retained.CanonicalArtifactHash, canonicalHash, StringComparison.OrdinalIgnoreCase)))
+        {
+            if (!await workflow.IsIncompleteAsync(replay.ImportId, ct).ConfigureAwait(false))
+                return replay.ImportId;
+            stopped ??= replay.ImportId;
+        }
+        if (stopped is not null)
+            return stopped;
 
         // Only retained imports whose period overlaps the backfill window can hold the same activity.
         // Reading identities from unrelated periods would let one legacy import without provider

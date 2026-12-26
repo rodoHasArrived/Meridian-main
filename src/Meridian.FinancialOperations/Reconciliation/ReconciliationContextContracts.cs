@@ -79,6 +79,9 @@ public sealed record StatementRunWorkflowResult(
     /// <summary>What the run accepted inside tolerance (reconciliation-008); null when no match evidence is retained.</summary>
     public StatementToleranceAbsorptionSummary? ToleranceAbsorbed { get; init; }
     public IReadOnlyDictionary<string, RetainedStatementMatchEvidence>? CaseMatchEvidence { get; init; }
+
+    /// <summary>The run stopped before its comparison was finished, so having no breaks proves nothing.</summary>
+    public bool IsIncomplete { get; init; }
 }
 
 /// <summary>
@@ -97,6 +100,16 @@ public interface IStatementRunWorkflowService
     /// <summary>Recompute against current populations without replacing certified evidence or casework.</summary>
     Task<StatementMatchingPreviewDto?> PreviewMatchingAsync(StatementRunWorkflowResult retained, CancellationToken ct = default)
         => Task.FromResult<StatementMatchingPreviewDto?>(null);
+
+    /// <summary>Whether the run stopped before its comparison was finished. Creating it again, or <see cref="ResumeAsync"/>, finishes it.</summary>
+    Task<bool> IsIncompleteAsync(string runId, CancellationToken ct = default) => Task.FromResult(false);
+
+    /// <summary>
+    /// Finishes a run that stopped, from the statement and the request it retained. Use it when the caller
+    /// identified the run by its content and cannot repeat the original request.
+    /// </summary>
+    Task<StatementRunWorkflowResult> ResumeAsync(string runId, CancellationToken ct = default)
+        => throw new NotSupportedException("This statement run workflow cannot resume a stopped run.");
 
     Task<IReadOnlyList<CanonicalStatementImport>> ListImportsAsync(CancellationToken cancellationToken = default);
     Task<StatementRunWorkflowResult> CreateAsync(StatementRunRequest request, CancellationToken cancellationToken = default);

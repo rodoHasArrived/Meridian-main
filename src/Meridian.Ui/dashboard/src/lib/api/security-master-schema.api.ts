@@ -4,7 +4,7 @@
  */
 
 import { apiGetJson } from "@/lib/api";
-import { securityMasterAssetClassDefinitionEndpoint } from "@/lib/workstation-endpoints";
+import { securityMasterAssetClassDefinitionEndpoint, securityMasterAssetClassesEndpoint } from "@/lib/workstation-endpoints";
 
 export type SecurityAssetTermEditorKind =
   | "Text"
@@ -39,7 +39,15 @@ export interface SecurityAssetClassDefinition {
   termsVersion: number;
   lotUnit: string;
   cashFlowBehavior: string;
+  /** False when the class needs an approved profile's fields instead of its own term schema. */
+  supportsSchemaDrivenCreate?: boolean;
+  /** Identifier kinds in the order this class is usually identified by. */
+  preferredIdentifierKinds?: string[];
   fields: SecurityAssetTermFieldDefinition[];
+}
+
+export function listSecurityAssetClassDefinitions(signal?: AbortSignal): Promise<SecurityAssetClassDefinition[]> {
+  return apiGetJson<SecurityAssetClassDefinition[]>(securityMasterAssetClassesEndpoint(), { signal });
 }
 
 export function getSecurityAssetClassDefinition(

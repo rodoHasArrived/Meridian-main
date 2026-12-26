@@ -22,6 +22,60 @@ public sealed class ProviderIntegrationFieldTransformsTests
             DefaultValue: null,
             ConstantValue: null);
 
+    // --- Currency unit -------------------------------------------------------
+
+    [Theory]
+    [InlineData("uppercase", "marketValue.currency", "GBp")]
+    [InlineData("trimuppercase", "amount.currency", " GBp ")]
+    [InlineData("trim", "price.currency", "GBX")]
+    [InlineData("lowercase", "baseCurrency", "ZAr")]
+    [InlineData(null, "security.currency", "ILA")]
+    public void Apply_MinorUnitCurrency_IsRefusedBeforeTheTransform(string? transform, string target, string stated)
+    {
+        var issues = new List<ValidationIssueDto>();
+
+        ProviderIntegrationFieldTransforms.Apply(stated, Currency(transform, target), static _ => null, issues).Should().BeNull();
+
+        issues.Should().ContainSingle(issue => issue.Code == "currency.minor-unit" && issue.TargetField == target)
+            .Which.Severity.Should().Be(ProviderIntegrationIssueSeverityDto.Critical);
+    }
+
+    [Theory]
+    [InlineData("marketValue.currency", " gbp ", "GBP")]
+    [InlineData("security.currencyReview", "GBp", "GBP")]
+    public void Apply_OtherCurrencyText_KeepsItsTransform(string target, string stated, string expected)
+    {
+        var issues = new List<ValidationIssueDto>();
+
+        ProviderIntegrationFieldTransforms.Apply(stated, Currency("uppercase", target), static _ => null, issues).Should().Be(expected);
+
+        issues.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("GBp", "GBX")]
+    [InlineData("gbx", "GBX")]
+    [InlineData("gbp", "GBP")]
+    [InlineData("ZAr", null)]
+    public void Apply_ListingCurrencyOfASecurity_KeepsPenceAsGbx(string stated, string? expected)
+    {
+        var issues = new List<ValidationIssueDto>();
+        var listing = Currency("uppercase", "security.currency") with { Capability = ProviderCapabilityKindDto.SecurityReferenceData };
+
+        ProviderIntegrationFieldTransforms.Apply(stated, listing, static _ => null, issues).Should().Be(expected);
+
+        issues.Count.Should().Be(expected is null ? 1 : 0);
+        // A price in the same record still has to be stated in pounds.
+        ProviderIntegrationFieldTransforms.Apply("GBX", listing with { TargetField = "price.currency" }, static _ => null, issues)
+            .Should().BeNull();
+    }
+
+    private static FieldMappingDto Currency(string? transform, string target) => Mapping() with
+    {
+        TargetField = target,
+        Transform = transform is null ? null : new TransformRuleDto(transform, new Dictionary<string, string>())
+    };
+
     // --- ParseDecimal -------------------------------------------------------
 
     [Theory]

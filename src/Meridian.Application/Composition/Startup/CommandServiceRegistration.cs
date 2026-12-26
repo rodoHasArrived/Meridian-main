@@ -188,7 +188,8 @@ internal static class CommandServiceRegistration
             configPath: cfgPath,
             dataRoot: sp.GetRequiredService<CommandServicePaths>().DataRoot,
             corporateActionIngestOrchestrator: sp.GetService<Meridian.Application.SecurityMaster.CorporateActions.CorporateActionIngestOrchestrator>(),
-            securityMasterEventStore: sp.GetService<Meridian.Storage.SecurityMaster.ISecurityMasterEventStore>()));
+            securityMasterEventStore: sp.GetService<Meridian.Storage.SecurityMaster.ISecurityMasterEventStore>(),
+            fileImportAuthority: sp.GetService<ISecurityMasterCliImportAuthority>()));
         services.TryAddSingleton(sp => new CommandDispatcher(
             sp.GetServices<ICliCommand>(),
             sp.GetRequiredService<ILogger>()));

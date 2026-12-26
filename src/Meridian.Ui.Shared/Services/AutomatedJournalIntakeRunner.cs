@@ -26,7 +26,16 @@ public sealed record RunDividendDraftIntakeRequest(
     decimal WithholdingTaxRate = 0m,
     DateTimeOffset? AsOf = null,
     decimal MinimumEvidenceConfidence = 0.75m,
-    int MaximumPositionAgeDays = 7);
+    int MaximumPositionAgeDays = 7)
+{
+    /// <summary>Read from the retained schedule, never from a request body.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<ShortDividendAcknowledgement> ShortDividendAcknowledgements { get; init; } = [];
+
+    /// <summary>Journals the schedule already attached to its other periods; they cannot pay for this one.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<Guid> OtherPeriodJournalEntryIds { get; init; } = [];
+}
 
 /// <summary>
 /// Request to accrue period fees from fund fee terms and land the drafts in the manual
@@ -94,6 +103,10 @@ public sealed record RunDailyMarkToMarketDraftIntakeRequest(
     string? BatchCorrelationId = null,
     string? ScheduleId = null)
 {
+    /// <summary>Read from the retained schedule, never from a request body.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<DailyValuationExclusionDto> Exclusions { get; init; } = [];
+
     /// <summary>
     /// Set only by the host for positions it resolved from a schedule. Those may have a quantity of
     /// zero, because the ledger was first shown to carry no cost for them; a caller's may not.
@@ -125,6 +138,9 @@ public sealed record AutomatedJournalIntakeRunResult(
         EvidenceAssessments ?? new Dictionary<string, AutomatedJournalEvidenceAssessmentDto>(StringComparer.OrdinalIgnoreCase);
 
     public IReadOnlyList<string> ReadinessBlockers { get; init; } = ReadinessBlockers ?? [];
+
+    /// <summary>Short-carry journals, created earlier, that record a payment in lieu this run found owed.</summary>
+    public IReadOnlyList<Guid> RecognizedJournalEntryIds { get; init; } = [];
 }
 
 /// <summary>Valuation evidence and workbench intake outcome for one daily-close run.</summary>
@@ -266,7 +282,8 @@ public sealed partial class AutomatedJournalIntakeRunner
                     production.EvidenceAssessments),
                 ct).ConfigureAwait(false);
 
-        return new AutomatedJournalIntakeRunResult(production.Skipped, intake, production.EvidenceAssessments);
+        var (skipped, recognized) = await ResolvePaymentsInLieuAsync(request, production.Skipped, ct).ConfigureAwait(false);
+        return new AutomatedJournalIntakeRunResult(skipped, intake, production.EvidenceAssessments) { RecognizedJournalEntryIds = recognized };
     }
 
     /// <summary>
@@ -292,19 +309,28 @@ public sealed partial class AutomatedJournalIntakeRunner
             return new DailyMarkToMarketIntakeRunResult(valuation, EmptyIntake, batchCorrelationId);
         }
 
-        var intake = await _intake.IntakeDraftsAsync(
-            new AutomatedJournalPreparedDraftIntakeRequest(
-                request.FundProfileId,
-                request.Currency,
-                valuation.Approvals.Select(static approval => approval.Draft).ToArray(),
-                request.Actor,
-                request.LedgerBookId,
-                request.PeriodId.ToString("D"),
-                request.EntityId,
-                request.TenantId,
-                request.CompanyId,
-                BatchCorrelationId: batchCorrelationId),
-            ct).ConfigureAwait(false);
+        AutomatedJournalDraftIntakeResult intake;
+        try
+        {
+            intake = await _intake.IntakeDraftsAsync(
+                new AutomatedJournalPreparedDraftIntakeRequest(
+                    request.FundProfileId,
+                    request.Currency,
+                    valuation.Approvals.Select(static approval => approval.Draft).ToArray(),
+                    request.Actor,
+                    request.LedgerBookId,
+                    request.PeriodId.ToString("D"),
+                    request.EntityId,
+                    request.TenantId,
+                    request.CompanyId,
+                    BatchCorrelationId: batchCorrelationId),
+                ct).ConfigureAwait(false);
+        }
+        catch (DailyValuationPendingDraftException pending)
+        {
+            pending.ExcludedHoldings = valuation.ExcludedHoldings;
+            throw;
+        }
 
         return new DailyMarkToMarketIntakeRunResult(valuation, intake, batchCorrelationId);
     }
@@ -348,7 +374,8 @@ public sealed partial class AutomatedJournalIntakeRunner
             freshnessPolicy: freshness);
         return new DailyMarkToMarketRequest(policy, request.PeriodId.ToString("D"), request.AsOf,
             request.Currency, positionResolution.Positions, request.Actor, request.Reason,
-            LedgerBookId: request.LedgerBookId, EntityId: request.EntityId);
+            LedgerBookId: request.LedgerBookId, EntityId: request.EntityId)
+        { Exclusions = request.Exclusions };
     }
 
     public async Task<ValuationFreshnessPreviewDto> PreviewDailyMarkToMarketAsync(

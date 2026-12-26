@@ -3,6 +3,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using Meridian.Contracts.Domain.Models;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Integrity;
 using Meridian.Execution.Logging;
 using Meridian.Infrastructure.Adapters.Core;
@@ -580,7 +581,8 @@ public sealed partial class DeclarativeHistoricalDataProvider : BaseHistoricalDa
             if (Bars.CurrencyField is not null)
             {
                 var currency = ReadString(row, Bars.CurrencyField);
-                if (!string.Equals(currency, _spec.Currency, StringComparison.OrdinalIgnoreCase))
+                // Case matters: a "GBp" row is in pence and does not match a GBP declaration.
+                if (!string.Equals(ProviderCurrencyCodes.Canonicalize(currency), ProviderCurrencyCodes.Canonicalize(_spec.Currency), StringComparison.Ordinal))
                 {
                     rejections.Add(new(index, date, "currency-mismatch",
                         $"Row currency '{currency ?? "(absent)"}' differs from the declared {_spec.Currency}."));

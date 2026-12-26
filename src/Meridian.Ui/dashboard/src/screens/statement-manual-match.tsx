@@ -11,7 +11,7 @@ import { ManualMatchLineage } from "./manual-match-lineage";
 
 function compare(rows: StatementMatchCandidate[]) {
   if (new Set(rows.map(row => row.currency.toUpperCase())).size > 1 ||
-      new Set(rows.map(row => row.symbol?.toUpperCase() ?? "")).size > 1)
+      new Set(rows.map(row => (row.comparedAs ?? row.symbol)?.toUpperCase() ?? "")).size > 1)
     return { issue: "Select a single currency and instrument." };
   if (new Set(rows.map(row => row.activity.toUpperCase())).size > 1)
     return { issue: "Select records of the same transaction type." };

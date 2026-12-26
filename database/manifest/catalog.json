@@ -14029,6 +14029,18 @@
       "target_schema": "security_master"
     },
     {
+      "fingerprint": "90ff237a09c7346961a04bb027486450964355cae382f4c1b287fac810385524",
+      "kind": "normal",
+      "source": "security_master.ck_security_raw_prices_quote_currency on security_master.security_raw_prices",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "security_master",
+      "target": "security_master.security_raw_prices.quote_currency",
+      "target_kind": "table column",
+      "target_name": "security_raw_prices",
+      "target_schema": "security_master"
+    },
+    {
       "fingerprint": "83dcefa50abea855290bdbff7f8a1a3449e64e63191ed7965b5aaee1dec974fb",
       "kind": "normal",
       "source": "security_master.commitment_guarantee_covenant_projection_security_id_fkey on security_master.commitment_guarantee_covenant_projection",
@@ -30082,12 +30094,52 @@
       "object": "column:security_master.security_cashflow_source_assignments.last_updated_utc"
     },
     {
+      "fingerprint": "23dc378acbaa8d1580af3fa4d72761573fc53f28c7579c21affb0105daf55964",
+      "object": "column:security_master.security_cashflow_source_assignments.recorded_by"
+    },
+    {
       "fingerprint": "a74106ddec0227854c36263cdd550195c383d7bc6296e7615863c79655a0ebfd",
       "object": "column:security_master.security_cashflow_source_assignments.security_id"
     },
     {
       "fingerprint": "6d8016ce70b0cd8633292a6dc3786faea460adcda053ff6729f5bc4346fdb981",
       "object": "column:security_master.security_cashflow_source_assignments.source_kind"
+    },
+    {
+      "fingerprint": "95ace892a894c6ecdf210abbd2aaf16522408fc6c512fafa5fb53190dfb279a2",
+      "object": "column:security_master.security_cashflow_source_history.client_confirmed_at"
+    },
+    {
+      "fingerprint": "19d8f4e34e30574e54502ea474e2efab845e3d90b9ccf241c7df8816ee4ad28e",
+      "object": "column:security_master.security_cashflow_source_history.client_confirmed_by"
+    },
+    {
+      "fingerprint": "665105ce1dd51a16df3a5b5c15188cc8283f459258c599b347dc35e9700f3f01",
+      "object": "column:security_master.security_cashflow_source_history.history_id"
+    },
+    {
+      "fingerprint": "b12f2e075ce8987bc4da6c7f9e5a6415cbf11123dadb79f45dbcb543bac3e755",
+      "object": "column:security_master.security_cashflow_source_history.is_client_override"
+    },
+    {
+      "fingerprint": "cfa693b634b7e3c74c551faebee281f947c9dbcfac95d0354022fd2c08727cb7",
+      "object": "column:security_master.security_cashflow_source_history.last_updated_utc"
+    },
+    {
+      "fingerprint": "9496d57450ff853f21c10fb06889b372ddd9cee0e9a9627708eefcee38ac94d0",
+      "object": "column:security_master.security_cashflow_source_history.recorded_at"
+    },
+    {
+      "fingerprint": "6f2761471a9a6adc7cfa3c90d159a919842db33be11f530ad257475c3f257bee",
+      "object": "column:security_master.security_cashflow_source_history.recorded_by"
+    },
+    {
+      "fingerprint": "27e31c58056faca7f94a6a53a21a37c23a294f9e50182a79c163b6c0a5521701",
+      "object": "column:security_master.security_cashflow_source_history.security_id"
+    },
+    {
+      "fingerprint": "70cb645fbc9be060f1c4b965f9d8abf518d02a6e832bf370b3bbc74c17c38b8c",
+      "object": "column:security_master.security_cashflow_source_history.source_kind"
     },
     {
       "fingerprint": "6df8318700d679b6e4bb5b3819dd6ea2e9457f2d76658570b190dcfe604d9b32",
@@ -31036,6 +31088,10 @@
     {
       "fingerprint": "139b808a92b318cb3d07ea27f3668e2ba632d73a94fe75405771c0d82ef66990",
       "object": "column:security_master.security_raw_prices.quotation_evidence"
+    },
+    {
+      "fingerprint": "8327ecfe8f75e3e46944add160e97576eaeeca8ab8876c07b7db0a69db84a8fe",
+      "object": "column:security_master.security_raw_prices.quote_currency"
     },
     {
       "fingerprint": "05e663a913cf9e98ebdf7d0bad03bd6b9d3c48c3ec6277a3d499ccdf7333a154",
@@ -32270,6 +32326,10 @@
       "object": "comment:column:security_master.security_raw_prices.quotation_evidence"
     },
     {
+      "fingerprint": "4756c215a46f6e8f30c351d4bffff0dfb82a1349086ddd33fe22d2003b943bbd",
+      "object": "comment:column:security_master.security_raw_prices.quote_currency"
+    },
+    {
       "fingerprint": "9af3a9c01d3e7201b7b8f1bded226afb864952fa26ac93e83eb83a6d100e473d",
       "object": "comment:column:security_master.structured_credit_projection.attachment_point"
     },
@@ -32648,6 +32708,10 @@
     {
       "fingerprint": "9bb929ffc1fe3efad198ba9a7117c445544745396d866b6e870fb067219f10b2",
       "object": "comment:table:security_master.security_alias_revisions"
+    },
+    {
+      "fingerprint": "1591b3070438b239e5e13c53cffb4ed37ed24390de4b4b8926c03251f893dbbc",
+      "object": "comment:table:security_master.security_cashflow_source_history"
     },
     {
       "fingerprint": "04ebc252aad8c9a1362ba630d083932b86da9ed2d727a062f8c1630d6e63ff12",
@@ -37314,6 +37378,10 @@
       "object": "constraint:security_master.security_cashflow_source_assignments.security_cashflow_source_assignments_security_id_fkey"
     },
     {
+      "fingerprint": "98b893d20f2d574d2f02b17ecb68513ab24ba8163d0338a74e59ef4f21e8f649",
+      "object": "constraint:security_master.security_cashflow_source_history.security_cashflow_source_history_pkey"
+    },
+    {
       "fingerprint": "24d50bdc739d205709e1850ed9c80c72cc837ef444752e4a23083b2cd2db769d",
       "object": "constraint:security_master.security_close_price_approvals.security_close_price_approvals_pkey"
     },
@@ -37604,6 +37672,10 @@
     {
       "fingerprint": "ee9d92193961b5d2a862c5c336eaf163970655b64ae0a5910b784cd72d18cbd6",
       "object": "constraint:security_master.security_rate_repair_state.security_rate_repair_state_version_check"
+    },
+    {
+      "fingerprint": "01c66222b42f5e8acf478b0d40e0d0788c4c10db36dab225b276e6afb603b592",
+      "object": "constraint:security_master.security_raw_prices.ck_security_raw_prices_quote_currency"
     },
     {
       "fingerprint": "9c6301c712828862ab58a9dfb10a7c4f4c256b85441d529a58ea3993a14e0419",
@@ -42498,6 +42570,10 @@
       "object": "dependency:security_master.ck_security_master_redirects_distinct on security_master.security_master_redirects->security_master.security_master_redirects.survivor_security_id:normal"
     },
     {
+      "fingerprint": "90ff237a09c7346961a04bb027486450964355cae382f4c1b287fac810385524",
+      "object": "dependency:security_master.ck_security_raw_prices_quote_currency on security_master.security_raw_prices->security_master.security_raw_prices.quote_currency:normal"
+    },
+    {
       "fingerprint": "83dcefa50abea855290bdbff7f8a1a3449e64e63191ed7965b5aaee1dec974fb",
       "object": "dependency:security_master.commitment_guarantee_covenant_projection_security_id_fkey on security_master.commitment_guarantee_covenant_projection->security_master.commitment_guarantee_projection.security_id:normal"
     },
@@ -44006,6 +44082,10 @@
       "object": "function:security_master.refuse_loan_event_rewrite()"
     },
     {
+      "fingerprint": "12ee5967c47078aff34cf15ef0411852effb68fc8c482d65ad9f6816f3e31f88",
+      "object": "function:security_master.reject_cashflow_source_history_mutation()"
+    },
+    {
       "fingerprint": "90fa5c4cd199058391785424968576d30f93f6768a7f76a7273a3741e8390008",
       "object": "function:security_master.reject_factor_observation_mutation()"
     },
@@ -44132,6 +44212,10 @@
     {
       "fingerprint": "dcb30580fde63f42744c0f1fd1d3d0cea93b7f7bf872ca31de113a5d90a31bd1",
       "object": "index:asset_operations.ix_asset_accounting_event_posted_journal"
+    },
+    {
+      "fingerprint": "2e00beafd4218521e5c4697da30d34f8af78adff288d28e7346cfb466f735eb9",
+      "object": "index:asset_operations.ix_asset_accounting_event_security_revision"
     },
     {
       "fingerprint": "24865f7bbe71411e3fd0d419b3f0ffcd3fe76b1ac927ce2c390e3d0cb3048b1e",
@@ -46702,6 +46786,10 @@
       "object": "index:security_master.ix_security_aliases_security_id"
     },
     {
+      "fingerprint": "1f7311bf7f18e050b97935380919b17b8f49a5c39bb647a44625a8e3044918bd",
+      "object": "index:security_master.ix_security_cashflow_source_history_security"
+    },
+    {
       "fingerprint": "b63b0653fd6336c298770174de17b367a511a446d55b077ba44fff3b93a7c639",
       "object": "index:security_master.ix_security_cashflow_sources_source_kind"
     },
@@ -47116,6 +47204,10 @@
     {
       "fingerprint": "b6dcb4e8186e4d1c1b226cd29af094abaad0697a8d20e8bf424fb09b369b7b32",
       "object": "index:security_master.security_cashflow_source_assignments_pkey"
+    },
+    {
+      "fingerprint": "7398e100562d59796b8718b416ef4be5a887496ba77cf34428ce22c7cccf2396",
+      "object": "index:security_master.security_cashflow_source_history_pkey"
     },
     {
       "fingerprint": "77f6dd879bb8f1aa75c2946cacb16af3bb69d211443455a4b46a25ab7c86dbce",
@@ -48754,6 +48846,10 @@
       "object": "rls:security_master.security_cashflow_source_assignments"
     },
     {
+      "fingerprint": "9c6e82da69e8a8c9830331a61ddb67c7ecfa95700f5f88b97d261a0d5bf1f64c",
+      "object": "rls:security_master.security_cashflow_source_history"
+    },
+    {
       "fingerprint": "f8cc0ccef442f01cc5b40ef46975f49198331e765b6c5c6f55a83c2aa96c0b51",
       "object": "rls:security_master.security_close_price_approvals"
     },
@@ -48978,6 +49074,10 @@
       "object": "sequence:security_master.loan_event_position_seq"
     },
     {
+      "fingerprint": "54005863b8cafc6fd152e1b2ffc892e8285a478b5499b2eca474c78ec2600ebc",
+      "object": "sequence:security_master.security_cashflow_source_history_history_id_seq"
+    },
+    {
       "fingerprint": "3753b3f3c05a46b08877ae59750468677790a16c55ed41d1f74a636543b4ac8e",
       "object": "sequence:security_master.security_events_global_sequence_seq"
     },
@@ -48990,7 +49090,7 @@
       "object": "sequence:security_master.security_master_quality_reports_id_seq"
     },
     {
-      "fingerprint": "de633d9a86de9370e27e5bb236cb70d086876709f8dda263a6c0dc525d4a9f3a",
+      "fingerprint": "5b7533fc043ae8caafd437201748f842ed1ac4e660de2e56b9da4c4bcf2c6ed3",
       "object": "table:asset_operations.asset_accounting_event_projections"
     },
     {
@@ -50194,8 +50294,12 @@
       "object": "table:security_master.security_aliases"
     },
     {
-      "fingerprint": "a172d887e80fd5ee35720a4e3642e964bcc4d531968f13560b3e9597a9df38fb",
+      "fingerprint": "2efd7f733e002989ecbbe79e42fd8db79b003aa38bc2c6fc0f4e055b75878193",
       "object": "table:security_master.security_cashflow_source_assignments"
+    },
+    {
+      "fingerprint": "e51753307a49bfd9a6748e97568f3cd4227517605d467716f3344a3cb4e847c8",
+      "object": "table:security_master.security_cashflow_source_history"
     },
     {
       "fingerprint": "14cedf4f3e6dbb763273d0b8623106e943691e6cea8920eb0d6ace82e27b3d2f",
@@ -50294,7 +50398,7 @@
       "object": "table:security_master.security_rate_repair_state"
     },
     {
-      "fingerprint": "509ce79a2944e6b5a5d1fab4047485af61485acdb2b418a3f57a9fafd6008d83",
+      "fingerprint": "16a2637322533868abd7eca0d17b46a700c4b78fab4d678af94d1681bba9a1b7",
       "object": "table:security_master.security_raw_prices"
     },
     {
@@ -51116,6 +51220,14 @@
     {
       "fingerprint": "170cdf64f626576e09bdf014bec4185755f93c317796ce24efa7c4bef36653d6",
       "object": "trigger:security_master.security_alias_revisions.security_alias_revisions_no_truncate"
+    },
+    {
+      "fingerprint": "a54292f0c2b2fe1bb79c17f155a4e3856aeff980efe0f63b02a8e5c6106aebfc",
+      "object": "trigger:security_master.security_cashflow_source_history.security_cashflow_source_history_append_only"
+    },
+    {
+      "fingerprint": "5cb8c13c08fe2de0eda02a03e063d554f694d5379bc0ee7d9a12fdee2a1d6fb8",
+      "object": "trigger:security_master.security_cashflow_source_history.security_cashflow_source_history_no_truncate"
     },
     {
       "fingerprint": "e0c5c260fa51c9cf0c9c9f9037ac30f4698c9cd10b8c0dea67233a2d07098704",
@@ -52317,7 +52429,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "de633d9a86de9370e27e5bb236cb70d086876709f8dda263a6c0dc525d4a9f3a",
+          "fingerprint": "5b7533fc043ae8caafd437201748f842ed1ac4e660de2e56b9da4c4bcf2c6ed3",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -52413,6 +52525,33 @@
               "options": [],
               "owner": "meridian",
               "predicate": "posted_journal_entry_id IS NOT NULL",
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": false,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE INDEX ix_asset_accounting_event_security_revision ON asset_operations.asset_accounting_event_projections USING btree (security_id, expected_security_version, ledger_book_id, event_id, event_version, spine_version DESC)",
+              "expression": null,
+              "fingerprint": "2e00beafd4218521e5c4697da30d34f8af78adff288d28e7346cfb466f735eb9",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "security_id",
+                "expected_security_version",
+                "ledger_book_id",
+                "event_id",
+                "event_version",
+                "spine_version"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ix_asset_accounting_event_security_revision",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
               "primary": false,
               "ready": true,
               "security_labels": [],
@@ -58448,7 +58587,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "de633d9a86de9370e27e5bb236cb70d086876709f8dda263a6c0dc525d4a9f3a",
+          "fingerprint": "5b7533fc043ae8caafd437201748f842ed1ac4e660de2e56b9da4c4bcf2c6ed3",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -58544,6 +58683,33 @@
               "options": [],
               "owner": "meridian",
               "predicate": "posted_journal_entry_id IS NOT NULL",
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": false,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE INDEX ix_asset_accounting_event_security_revision ON asset_operations.asset_accounting_event_projections USING btree (security_id, expected_security_version, ledger_book_id, event_id, event_version, spine_version DESC)",
+              "expression": null,
+              "fingerprint": "2e00beafd4218521e5c4697da30d34f8af78adff288d28e7346cfb466f735eb9",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "security_id",
+                "expected_security_version",
+                "ledger_book_id",
+                "event_id",
+                "event_version",
+                "spine_version"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ix_asset_accounting_event_security_revision",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
               "primary": false,
               "ready": true,
               "security_labels": [],
@@ -231315,6 +231481,12 @@
           "object_type": "column"
         },
         {
+          "comment": "Currency the source states for this price, for example GBP or GBX (pence). Null means unstated.",
+          "fingerprint": "4756c215a46f6e8f30c351d4bffff0dfb82a1349086ddd33fe22d2003b943bbd",
+          "object": "security_master.security_raw_prices.quote_currency",
+          "object_type": "column"
+        },
+        {
           "comment": "Loss attachment point as a fraction of the deal balance (0..1).",
           "fingerprint": "9af3a9c01d3e7201b7b8f1bded226afb864952fa26ac93e83eb83a6d100e473d",
           "object": "security_master.structured_credit_projection.attachment_point",
@@ -231522,6 +231694,12 @@
           "comment": "Append-only Security Master alias revisions. Recorded-as-of reads select the latest available revision at or before the cutoff. Pre-migration current-row baselines retain their creation metadata but are available only from history_available_from; earlier alias history is unknown.",
           "fingerprint": "9bb929ffc1fe3efad198ba9a7117c445544745396d866b6e870fb067219f10b2",
           "object": "security_master.security_alias_revisions",
+          "object_type": "table"
+        },
+        {
+          "comment": "Append-only cash-flow source assignments: the claimed client confirmer beside the authenticated recorder. A null recorded_by predates migration 083.",
+          "fingerprint": "1591b3070438b239e5e13c53cffb4ed37ed24390de4b4b8926c03251f893dbbc",
+          "object": "security_master.security_cashflow_source_history",
           "object_type": "table"
         },
         {
@@ -233487,6 +233665,18 @@
           "target": "security_master.security_master_redirects.survivor_security_id",
           "target_kind": "table column",
           "target_name": "security_master_redirects",
+          "target_schema": "security_master"
+        },
+        {
+          "fingerprint": "90ff237a09c7346961a04bb027486450964355cae382f4c1b287fac810385524",
+          "kind": "normal",
+          "source": "security_master.ck_security_raw_prices_quote_currency on security_master.security_raw_prices",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "security_master",
+          "target": "security_master.security_raw_prices.quote_currency",
+          "target_kind": "table column",
+          "target_name": "security_raw_prices",
           "target_schema": "security_master"
         },
         {
@@ -237209,6 +237399,37 @@
           "security_definer": false,
           "security_labels": [],
           "signature": "refuse_loan_event_rewrite()",
+          "strict": false,
+          "volatility": "volatile"
+        },
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "PUBLIC",
+              "grantor": "meridian",
+              "privilege": "execute"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "execute"
+            }
+          ],
+          "comment": null,
+          "definition_hash": "b413d0c2ce851b4eea5167a4e24517d6cb81a4875b7984d5887eb7286ce5ff02",
+          "fingerprint": "12ee5967c47078aff34cf15ef0411852effb68fc8c482d65ad9f6816f3e31f88",
+          "kind": "function",
+          "language": "plpgsql",
+          "name": "reject_cashflow_source_history_mutation",
+          "owner": "meridian",
+          "parallel_safety": "unsafe",
+          "result_type": "trigger",
+          "schema": "security_master",
+          "security_definer": false,
+          "security_labels": [],
+          "signature": "reject_cashflow_source_history_mutation()",
           "strict": false,
           "volatility": "volatile"
         },
@@ -274663,6 +274884,22 @@
               "security_labels": [],
               "type_name": "timestamptz",
               "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "23dc378acbaa8d1580af3fa4d72761573fc53f28c7579c21affb0105daf55964",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "recorded_by",
+              "nullable": true,
+              "ordinal_position": 7,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
             }
           ],
           "comment": null,
@@ -274712,7 +274949,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "a172d887e80fd5ee35720a4e3642e964bcc4d531968f13560b3e9597a9df38fb",
+          "fingerprint": "2efd7f733e002989ecbbe79e42fd8db79b003aa38bc2c6fc0f4e055b75878193",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -274774,6 +275011,376 @@
           "schema": "security_master",
           "security_labels": [],
           "sequence": null,
+          "triggers": []
+        },
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "delete"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "insert"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "references"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "select"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "trigger"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "truncate"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "update"
+            }
+          ],
+          "columns": [
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "bigint",
+              "default": null,
+              "fingerprint": "665105ce1dd51a16df3a5b5c15188cc8283f459258c599b347dc35e9700f3f01",
+              "generated": null,
+              "generated_expression": null,
+              "identity": "always",
+              "name": "history_id",
+              "nullable": false,
+              "ordinal_position": 1,
+              "security_labels": [],
+              "type_name": "int8",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "uuid",
+              "default": null,
+              "fingerprint": "27e31c58056faca7f94a6a53a21a37c23a294f9e50182a79c163b6c0a5521701",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "security_id",
+              "nullable": false,
+              "ordinal_position": 2,
+              "security_labels": [],
+              "type_name": "uuid",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "70cb645fbc9be060f1c4b965f9d8abf518d02a6e832bf370b3bbc74c17c38b8c",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "source_kind",
+              "nullable": false,
+              "ordinal_position": 3,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "timestamp with time zone",
+              "default": null,
+              "fingerprint": "cfa693b634b7e3c74c551faebee281f947c9dbcfac95d0354022fd2c08727cb7",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "last_updated_utc",
+              "nullable": true,
+              "ordinal_position": 4,
+              "security_labels": [],
+              "type_name": "timestamptz",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "boolean",
+              "default": null,
+              "fingerprint": "b12f2e075ce8987bc4da6c7f9e5a6415cbf11123dadb79f45dbcb543bac3e755",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "is_client_override",
+              "nullable": false,
+              "ordinal_position": 5,
+              "security_labels": [],
+              "type_name": "bool",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "19d8f4e34e30574e54502ea474e2efab845e3d90b9ccf241c7df8816ee4ad28e",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "client_confirmed_by",
+              "nullable": true,
+              "ordinal_position": 6,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "timestamp with time zone",
+              "default": null,
+              "fingerprint": "95ace892a894c6ecdf210abbd2aaf16522408fc6c512fafa5fb53190dfb279a2",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "client_confirmed_at",
+              "nullable": true,
+              "ordinal_position": 7,
+              "security_labels": [],
+              "type_name": "timestamptz",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "6f2761471a9a6adc7cfa3c90d159a919842db33be11f530ad257475c3f257bee",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "recorded_by",
+              "nullable": true,
+              "ordinal_position": 8,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "timestamp with time zone",
+              "default": "now()",
+              "fingerprint": "9496d57450ff853f21c10fb06889b372ddd9cee0e9a9627708eefcee38ac94d0",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "recorded_at",
+              "nullable": false,
+              "ordinal_position": 9,
+              "security_labels": [],
+              "type_name": "timestamptz",
+              "type_schema": "pg_catalog"
+            }
+          ],
+          "comment": "Append-only cash-flow source assignments: the claimed client confirmer beside the authenticated recorder. A null recorded_by predates migration 083.",
+          "constraints": [
+            {
+              "columns": [
+                "history_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "PRIMARY KEY (history_id)",
+              "delete_action": null,
+              "fingerprint": "98b893d20f2d574d2f02b17ecb68513ab24ba8163d0338a74e59ef4f21e8f649",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "security_cashflow_source_history_pkey",
+              "no_inherit": true,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "primary_key",
+              "update_action": null,
+              "validated": true
+            }
+          ],
+          "definition": null,
+          "definition_hash": null,
+          "fingerprint": "e51753307a49bfd9a6748e97568f3cd4227517605d467716f3344a3cb4e847c8",
+          "foreign_options": [],
+          "foreign_server": null,
+          "indexes": [
+            {
+              "comment": null,
+              "definition": "CREATE INDEX ix_security_cashflow_source_history_security ON security_master.security_cashflow_source_history USING btree (security_id, history_id)",
+              "expression": null,
+              "fingerprint": "1f7311bf7f18e050b97935380919b17b8f49a5c39bb647a44625a8e3044918bd",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "security_id",
+                "history_id"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ix_security_cashflow_source_history_security",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": false,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX security_cashflow_source_history_pkey ON security_master.security_cashflow_source_history USING btree (history_id)",
+              "expression": null,
+              "fingerprint": "7398e100562d59796b8718b416ef4be5a887496ba77cf34428ce22c7cccf2396",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "history_id"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "security_cashflow_source_history_pkey",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": true,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            }
+          ],
+          "is_partition": false,
+          "kind": "table",
+          "name": "security_cashflow_source_history",
+          "options": [],
+          "owner": "meridian",
+          "persistence": "permanent",
+          "policies": [],
+          "replica_identity": "default",
+          "rls_enabled": false,
+          "rls_forced": false,
+          "schema": "security_master",
+          "security_labels": [],
+          "sequence": null,
+          "triggers": [
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER security_cashflow_source_history_append_only BEFORE DELETE OR UPDATE ON security_master.security_cashflow_source_history FOR EACH ROW EXECUTE FUNCTION security_master.reject_cashflow_source_history_mutation()",
+              "definition_hash": "343417358a7d093e5abbc0cf4962b269c85a05bc3bb7457a1da0de367a5feda9",
+              "enabled": "origin",
+              "events": [
+                "delete",
+                "update"
+              ],
+              "fingerprint": "a54292f0c2b2fe1bb79c17f155a4e3856aeff980efe0f63b02a8e5c6106aebfc",
+              "function_schema": "security_master",
+              "function_signature": "reject_cashflow_source_history_mutation()",
+              "level": "row",
+              "name": "security_cashflow_source_history_append_only",
+              "relation": "security_cashflow_source_history",
+              "schema": "security_master",
+              "timing": "before"
+            },
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER security_cashflow_source_history_no_truncate BEFORE TRUNCATE ON security_master.security_cashflow_source_history FOR EACH STATEMENT EXECUTE FUNCTION security_master.reject_cashflow_source_history_mutation()",
+              "definition_hash": "d2a9543867af56cc0cb083691c261da4e12d0b8c3a2065439f6b860e06e62eba",
+              "enabled": "origin",
+              "events": [
+                "truncate"
+              ],
+              "fingerprint": "5cb8c13c08fe2de0eda02a03e063d554f694d5379bc0ee7d9a12fdee2a1d6fb8",
+              "function_schema": "security_master",
+              "function_signature": "reject_cashflow_source_history_mutation()",
+              "level": "statement",
+              "name": "security_cashflow_source_history_no_truncate",
+              "relation": "security_cashflow_source_history",
+              "schema": "security_master",
+              "timing": "before"
+            }
+          ]
+        },
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "select"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "update"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "usage"
+            }
+          ],
+          "columns": [],
+          "comment": null,
+          "constraints": [],
+          "definition": null,
+          "definition_hash": null,
+          "fingerprint": "54005863b8cafc6fd152e1b2ffc892e8285a478b5499b2eca474c78ec2600ebc",
+          "foreign_options": [],
+          "foreign_server": null,
+          "indexes": [],
+          "is_partition": false,
+          "kind": "sequence",
+          "name": "security_cashflow_source_history_history_id_seq",
+          "options": [],
+          "owner": "meridian",
+          "persistence": "permanent",
+          "policies": [],
+          "replica_identity": "nothing",
+          "rls_enabled": false,
+          "rls_forced": false,
+          "schema": "security_master",
+          "security_labels": [],
+          "sequence": {
+            "cache": 1,
+            "cycle": false,
+            "data_type": "bigint",
+            "increment": 1,
+            "maximum": 9223372036854775807,
+            "minimum": 1,
+            "start": 1
+          },
           "triggers": []
         },
         {
@@ -283778,10 +284385,46 @@
               "security_labels": [],
               "type_name": "numeric",
               "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": "Currency the source states for this price, for example GBP or GBX (pence). Null means unstated.",
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "8327ecfe8f75e3e46944add160e97576eaeeca8ab8876c07b7db0a69db84a8fe",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "quote_currency",
+              "nullable": true,
+              "ordinal_position": 10,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
             }
           ],
           "comment": null,
           "constraints": [
+            {
+              "columns": [
+                "quote_currency"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (quote_currency ~ '^[A-Z]{3}$'::text)",
+              "delete_action": null,
+              "fingerprint": "01c66222b42f5e8acf478b0d40e0d0788c4c10db36dab225b276e6afb603b592",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_security_raw_prices_quote_currency",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
             {
               "columns": [
                 "price_unit"
@@ -283849,7 +284492,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "509ce79a2944e6b5a5d1fab4047485af61485acdb2b418a3f57a9fafd6008d83",
+          "fingerprint": "16a2637322533868abd7eca0d17b46a700c4b78fab4d678af94d1681bba9a1b7",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -293335,6 +293978,14 @@
         },
         {
           "enabled": false,
+          "fingerprint": "9c6e82da69e8a8c9830331a61ddb67c7ecfa95700f5f88b97d261a0d5bf1f64c",
+          "forced": false,
+          "policies": [],
+          "relation": "security_cashflow_source_history",
+          "schema": "security_master"
+        },
+        {
+          "enabled": false,
           "fingerprint": "f8cc0ccef442f01cc5b40ef46975f49198331e765b6c5c6f55a83c2aa96c0b51",
           "forced": false,
           "policies": [],
@@ -293806,6 +294457,59 @@
           "is_partition": false,
           "kind": "sequence",
           "name": "loan_event_position_seq",
+          "options": [],
+          "owner": "meridian",
+          "persistence": "permanent",
+          "policies": [],
+          "replica_identity": "nothing",
+          "rls_enabled": false,
+          "rls_forced": false,
+          "schema": "security_master",
+          "security_labels": [],
+          "sequence": {
+            "cache": 1,
+            "cycle": false,
+            "data_type": "bigint",
+            "increment": 1,
+            "maximum": 9223372036854775807,
+            "minimum": 1,
+            "start": 1
+          },
+          "triggers": []
+        },
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "select"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "update"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "usage"
+            }
+          ],
+          "columns": [],
+          "comment": null,
+          "constraints": [],
+          "definition": null,
+          "definition_hash": null,
+          "fingerprint": "54005863b8cafc6fd152e1b2ffc892e8285a478b5499b2eca474c78ec2600ebc",
+          "foreign_options": [],
+          "foreign_server": null,
+          "indexes": [],
+          "is_partition": false,
+          "kind": "sequence",
+          "name": "security_cashflow_source_history_history_id_seq",
           "options": [],
           "owner": "meridian",
           "persistence": "permanent",
@@ -330917,6 +331621,22 @@
               "security_labels": [],
               "type_name": "timestamptz",
               "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "23dc378acbaa8d1580af3fa4d72761573fc53f28c7579c21affb0105daf55964",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "recorded_by",
+              "nullable": true,
+              "ordinal_position": 7,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
             }
           ],
           "comment": null,
@@ -330966,7 +331686,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "a172d887e80fd5ee35720a4e3642e964bcc4d531968f13560b3e9597a9df38fb",
+          "fingerprint": "2efd7f733e002989ecbbe79e42fd8db79b003aa38bc2c6fc0f4e055b75878193",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -331029,6 +331749,323 @@
           "security_labels": [],
           "sequence": null,
           "triggers": []
+        },
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "delete"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "insert"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "references"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "select"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "trigger"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "truncate"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "update"
+            }
+          ],
+          "columns": [
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "bigint",
+              "default": null,
+              "fingerprint": "665105ce1dd51a16df3a5b5c15188cc8283f459258c599b347dc35e9700f3f01",
+              "generated": null,
+              "generated_expression": null,
+              "identity": "always",
+              "name": "history_id",
+              "nullable": false,
+              "ordinal_position": 1,
+              "security_labels": [],
+              "type_name": "int8",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "uuid",
+              "default": null,
+              "fingerprint": "27e31c58056faca7f94a6a53a21a37c23a294f9e50182a79c163b6c0a5521701",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "security_id",
+              "nullable": false,
+              "ordinal_position": 2,
+              "security_labels": [],
+              "type_name": "uuid",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "70cb645fbc9be060f1c4b965f9d8abf518d02a6e832bf370b3bbc74c17c38b8c",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "source_kind",
+              "nullable": false,
+              "ordinal_position": 3,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "timestamp with time zone",
+              "default": null,
+              "fingerprint": "cfa693b634b7e3c74c551faebee281f947c9dbcfac95d0354022fd2c08727cb7",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "last_updated_utc",
+              "nullable": true,
+              "ordinal_position": 4,
+              "security_labels": [],
+              "type_name": "timestamptz",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "boolean",
+              "default": null,
+              "fingerprint": "b12f2e075ce8987bc4da6c7f9e5a6415cbf11123dadb79f45dbcb543bac3e755",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "is_client_override",
+              "nullable": false,
+              "ordinal_position": 5,
+              "security_labels": [],
+              "type_name": "bool",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "19d8f4e34e30574e54502ea474e2efab845e3d90b9ccf241c7df8816ee4ad28e",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "client_confirmed_by",
+              "nullable": true,
+              "ordinal_position": 6,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "timestamp with time zone",
+              "default": null,
+              "fingerprint": "95ace892a894c6ecdf210abbd2aaf16522408fc6c512fafa5fb53190dfb279a2",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "client_confirmed_at",
+              "nullable": true,
+              "ordinal_position": 7,
+              "security_labels": [],
+              "type_name": "timestamptz",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "6f2761471a9a6adc7cfa3c90d159a919842db33be11f530ad257475c3f257bee",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "recorded_by",
+              "nullable": true,
+              "ordinal_position": 8,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "timestamp with time zone",
+              "default": "now()",
+              "fingerprint": "9496d57450ff853f21c10fb06889b372ddd9cee0e9a9627708eefcee38ac94d0",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "recorded_at",
+              "nullable": false,
+              "ordinal_position": 9,
+              "security_labels": [],
+              "type_name": "timestamptz",
+              "type_schema": "pg_catalog"
+            }
+          ],
+          "comment": "Append-only cash-flow source assignments: the claimed client confirmer beside the authenticated recorder. A null recorded_by predates migration 083.",
+          "constraints": [
+            {
+              "columns": [
+                "history_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "PRIMARY KEY (history_id)",
+              "delete_action": null,
+              "fingerprint": "98b893d20f2d574d2f02b17ecb68513ab24ba8163d0338a74e59ef4f21e8f649",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "security_cashflow_source_history_pkey",
+              "no_inherit": true,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "primary_key",
+              "update_action": null,
+              "validated": true
+            }
+          ],
+          "definition": null,
+          "definition_hash": null,
+          "fingerprint": "e51753307a49bfd9a6748e97568f3cd4227517605d467716f3344a3cb4e847c8",
+          "foreign_options": [],
+          "foreign_server": null,
+          "indexes": [
+            {
+              "comment": null,
+              "definition": "CREATE INDEX ix_security_cashflow_source_history_security ON security_master.security_cashflow_source_history USING btree (security_id, history_id)",
+              "expression": null,
+              "fingerprint": "1f7311bf7f18e050b97935380919b17b8f49a5c39bb647a44625a8e3044918bd",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "security_id",
+                "history_id"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ix_security_cashflow_source_history_security",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": false,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX security_cashflow_source_history_pkey ON security_master.security_cashflow_source_history USING btree (history_id)",
+              "expression": null,
+              "fingerprint": "7398e100562d59796b8718b416ef4be5a887496ba77cf34428ce22c7cccf2396",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "history_id"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "security_cashflow_source_history_pkey",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": true,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            }
+          ],
+          "is_partition": false,
+          "kind": "table",
+          "name": "security_cashflow_source_history",
+          "options": [],
+          "owner": "meridian",
+          "persistence": "permanent",
+          "policies": [],
+          "replica_identity": "default",
+          "rls_enabled": false,
+          "rls_forced": false,
+          "schema": "security_master",
+          "security_labels": [],
+          "sequence": null,
+          "triggers": [
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER security_cashflow_source_history_append_only BEFORE DELETE OR UPDATE ON security_master.security_cashflow_source_history FOR EACH ROW EXECUTE FUNCTION security_master.reject_cashflow_source_history_mutation()",
+              "definition_hash": "343417358a7d093e5abbc0cf4962b269c85a05bc3bb7457a1da0de367a5feda9",
+              "enabled": "origin",
+              "events": [
+                "delete",
+                "update"
+              ],
+              "fingerprint": "a54292f0c2b2fe1bb79c17f155a4e3856aeff980efe0f63b02a8e5c6106aebfc",
+              "function_schema": "security_master",
+              "function_signature": "reject_cashflow_source_history_mutation()",
+              "level": "row",
+              "name": "security_cashflow_source_history_append_only",
+              "relation": "security_cashflow_source_history",
+              "schema": "security_master",
+              "timing": "before"
+            },
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER security_cashflow_source_history_no_truncate BEFORE TRUNCATE ON security_master.security_cashflow_source_history FOR EACH STATEMENT EXECUTE FUNCTION security_master.reject_cashflow_source_history_mutation()",
+              "definition_hash": "d2a9543867af56cc0cb083691c261da4e12d0b8c3a2065439f6b860e06e62eba",
+              "enabled": "origin",
+              "events": [
+                "truncate"
+              ],
+              "fingerprint": "5cb8c13c08fe2de0eda02a03e063d554f694d5379bc0ee7d9a12fdee2a1d6fb8",
+              "function_schema": "security_master",
+              "function_signature": "reject_cashflow_source_history_mutation()",
+              "level": "statement",
+              "name": "security_cashflow_source_history_no_truncate",
+              "relation": "security_cashflow_source_history",
+              "schema": "security_master",
+              "timing": "before"
+            }
+          ]
         },
         {
           "acl": [
@@ -339873,10 +340910,46 @@
               "security_labels": [],
               "type_name": "numeric",
               "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": "Currency the source states for this price, for example GBP or GBX (pence). Null means unstated.",
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "8327ecfe8f75e3e46944add160e97576eaeeca8ab8876c07b7db0a69db84a8fe",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "quote_currency",
+              "nullable": true,
+              "ordinal_position": 10,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
             }
           ],
           "comment": null,
           "constraints": [
+            {
+              "columns": [
+                "quote_currency"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (quote_currency ~ '^[A-Z]{3}$'::text)",
+              "delete_action": null,
+              "fingerprint": "01c66222b42f5e8acf478b0d40e0d0788c4c10db36dab225b276e6afb603b592",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_security_raw_prices_quote_currency",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
             {
               "columns": [
                 "price_unit"
@@ -339944,7 +341017,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "509ce79a2944e6b5a5d1fab4047485af61485acdb2b418a3f57a9fafd6008d83",
+          "fingerprint": "16a2637322533868abd7eca0d17b46a700c4b78fab4d678af94d1681bba9a1b7",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -348445,6 +349518,41 @@
           "level": "statement",
           "name": "security_alias_revisions_no_truncate",
           "relation": "security_alias_revisions",
+          "schema": "security_master",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER security_cashflow_source_history_append_only BEFORE DELETE OR UPDATE ON security_master.security_cashflow_source_history FOR EACH ROW EXECUTE FUNCTION security_master.reject_cashflow_source_history_mutation()",
+          "definition_hash": "343417358a7d093e5abbc0cf4962b269c85a05bc3bb7457a1da0de367a5feda9",
+          "enabled": "origin",
+          "events": [
+            "delete",
+            "update"
+          ],
+          "fingerprint": "a54292f0c2b2fe1bb79c17f155a4e3856aeff980efe0f63b02a8e5c6106aebfc",
+          "function_schema": "security_master",
+          "function_signature": "reject_cashflow_source_history_mutation()",
+          "level": "row",
+          "name": "security_cashflow_source_history_append_only",
+          "relation": "security_cashflow_source_history",
+          "schema": "security_master",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER security_cashflow_source_history_no_truncate BEFORE TRUNCATE ON security_master.security_cashflow_source_history FOR EACH STATEMENT EXECUTE FUNCTION security_master.reject_cashflow_source_history_mutation()",
+          "definition_hash": "d2a9543867af56cc0cb083691c261da4e12d0b8c3a2065439f6b860e06e62eba",
+          "enabled": "origin",
+          "events": [
+            "truncate"
+          ],
+          "fingerprint": "5cb8c13c08fe2de0eda02a03e063d554f694d5379bc0ee7d9a12fdee2a1d6fb8",
+          "function_schema": "security_master",
+          "function_signature": "reject_cashflow_source_history_mutation()",
+          "level": "statement",
+          "name": "security_cashflow_source_history_no_truncate",
+          "relation": "security_cashflow_source_history",
           "schema": "security_master",
           "timing": "before"
         },

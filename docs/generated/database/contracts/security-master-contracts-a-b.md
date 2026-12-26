@@ -93,6 +93,9 @@ classDiagram
         +long ExpectedVersion
         +string SourceReference
     }
+    class Meridian_Contracts_SecurityMaster_AppliedOn["AppliedOn"] {
+        +DateTimeOffset Instant
+    }
     class Meridian_Contracts_SecurityMaster_ApproveCorporateActionCaseAccountingRequestDto["ApproveCorporateActionCaseAccountingRequestDto"] {
         +string Actor
         +Guid? ApprovalId

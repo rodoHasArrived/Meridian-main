@@ -27,6 +27,10 @@ public sealed record SecurityRawPriceDto(string SourceId, decimal Price, DateTim
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SecurityPriceQuotationEvidence? Quotation { get; init; }
+
+    /// <summary>The currency the source states for the price (<c>GBX</c> is pence). Null means the source did not say.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? QuoteCurrency { get; init; }
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<SecurityPriceBasis>))]
@@ -83,6 +87,10 @@ public sealed record SecurityComparisonPriceDto(
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SecurityPriceQuotationEvidence? Quotation { get; init; }
+
+    /// <summary>The currency the source states for the price (<c>GBX</c> is pence). Null means the source did not say.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? QuoteCurrency { get; init; }
 }
 
 /// <summary>
@@ -108,6 +116,10 @@ public sealed record SecurityPriceGoldenCopyDto(
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SecurityPriceQuotationEvidence? Quotation { get; init; }
+
+    /// <summary>The currency the source states for the price (<c>GBX</c> is pence). Null means the source did not say.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? QuoteCurrency { get; init; }
 }
 
 /// <summary>
@@ -123,4 +135,8 @@ public sealed record RecordRawPriceRequest(
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SecurityPriceQuotationEvidence? Quotation { get; init; }
+
+    /// <summary>The currency the source states for the price (<c>GBX</c> is pence). Null means the source did not say.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? QuoteCurrency { get; init; }
 }

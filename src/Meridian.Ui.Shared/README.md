@@ -2997,8 +2997,13 @@ human submit/approve lifecycle. Intake is idempotent per event id — draft ids 
 event idempotency key and existing drafts are skipped, never overwritten — and skips are always
 reported back to the caller. Two producers feed it: `CorporateActionDividendEventProducer` turns
 effective (non-cancelled, amendment-collapsed) Security Master dividend actions with an in-window
-ex-date into dividend-declared events priced by held quantity, and
-`FeeScheduleAccrualEventProducer` accrues management/performance fees using the same conventions
+ex-date into dividend-declared events priced by the quantity held when the ex-date begins to trade on
+the listing market (selling on the ex-date keeps the dividend; buying on it does not earn it; snapshot
+freshness counts back from the last weekday; without a known listing market, snapshots around the
+opening that disagree block the dividend). When the first
+snapshot after the cutoff shows that the last one before it may have missed a trade made before the
+ex-date, the dividend is reported for confirmation (`DividendEntitlementCutoff.DoubtFrom`). The second producer,
+`FeeScheduleAccrualEventProducer`, accrues management/performance fees using the same conventions
 as `PartnershipInvestorAccountingProjector`. The dividend run also settles on pay date:
 `DividendSettlementEventProducer` reads the workbench's posted `corp-act-dividend|…` accruals —
 never a recomputed entitlement — and, once the action's pay date is inside the window and not
@@ -3006,7 +3011,14 @@ after the run's as-of, drafts `DividendReceived` (Dr Cash / Cr Dividend Receivab
 amount. A posted withholding accrual is treated as retained at source: cash is drafted net and
 `DividendWithholdingSettled` clears the payable against the receivable. Unposted accruals are left
 alone; a cancelled or undated action, a pay date before the window, or a withholding accrual still
-awaiting posting is reported as a skip. `AutomatedJournalIntakeRunner` chains producer →
+awaiting posting is reported as a skip. A dividend whose latest pre-ex-date position is zero is
+reported with `isInformational: true`: the schedule shows it in the run summary and does not block
+on it. A short position is an open skip with `paymentInLieu`: the month needs investigation and does
+not advance until matching short-carry journals exist or the schedule's
+`shortDividendAcknowledgements` accept it (`AutomatedJournalIntakeRunner.PaymentInLieu.cs`, see
+[short carrying charges](../../docs/domain/short-carry-charges.md#short-positions-over-an-ex-date)).
+Dividends of 25% or more and due bills follow other entitlement rules and need the reviewed
+corporate-action workflow. `AutomatedJournalIntakeRunner` chains producer →
 intake and is exposed at `/api/ledger/journal-automation/dividend-intake` and
 `/api/ledger/journal-automation/fee-accrual-intake` (ledger-mutation permission, fund-scoped
 write tenant, mutation rate limit); the dividend lane returns a conflict when the Security Master
@@ -4562,6 +4574,10 @@ reviewer staged the values being approved.
 Security Master also serves `GET /api/security-master/{securityId}/income-cash-flows`
 (declared dividends and distributions, with `from`/`to` pay-date bounds),
 `GET /api/security-master/{securityId}/factor-history`,
+`GET /api/security-master/contract-notices` (read-only; first-notice, last-trade, expiry, call, put and NDF fixing
+dates in the next `days`, default 30 and at most 180, with the dates covered and not covered stated in the response;
+`accountId` limits it to that account's latest position statement and needs `ViewTrades` and access to the account;
+`ViewSecurityMaster` or `ModifySecurityMaster` otherwise),
 `GET /api/security-master/factor-drift` (read-only; every StructuredCredit record whose declared factor
 schedule disagrees with a paydown, the dated current factor or a recorded observation, with a `take`
 scan cap and a `truncated` flag; both factor routes assemble history through `SecurityFactorHistoryReader`), and
@@ -4728,7 +4744,7 @@ migration or inferred deadline is introduced.
 - **Stale field proposals.** The workbench publish route answers a `StaleFieldProposalException` with 409 `stale-field-proposal`, carrying the base and current versions. A successful publish carries `canonicalMerge`, which says whether the approved edit changed the golden record.
 - **Historical identifier window route.** `POST /api/security-master/{securityId}/workbench/historical-identifier-window` (`WorkstationEndpoints.SecurityMasterWorkbench.cs`) stages a governed historical identifier window through `ISecurityMasterWorkbenchCommandService.ProposeHistoricalIdentifierWindowAsync`. It requires `ModifySecurityMaster` and the workstation tenant scope; the path security id and the session actor replace the body's values, so the recorded proposer is always the caller; and it applies the field-edit route's fund-profile guard and ownership reservation. Failures use the shared workbench mapping (422 refused, 409 stale version or lifecycle). `AddWorkstationSharedServices` registers `ApprovedHistoricalIdentifierWindowHandler` (order 6) in the published-revision fan-out.
 - **Identifier change route.** `POST /api/security-master/{securityId}/workbench/identifier-change` stages a governed identifier rename through `ProposeIdentifierChangeAsync`, with the same permission, tenant scope, session-actor and fund-profile guards as the historical-window route. `AddWorkstationSharedServices` registers `ApprovedIdentifierChangeHandler` (order 7) and `CorporateActionIdentifierChangeRouter`; corporate-action source-proposal acceptance calls the router after it commits (also on a replayed acceptance) and logs, rather than fails, a routing fault. `LedgerMarkToMarketCarryingValueSource` takes the optional `ISecurityResolver` so legacy ticker-keyed balances are merged by the era their ticker named the security, and `DailyValuationPositionService` prices a SecurityId-keyed snapshot position by the ticker in force on the valuation date (a security that never carries a ticker keeps its captured canonical symbol). A legacy account whose ticker was ambiguous over its posting window and may hold the security's balance makes the carrying-value read fail closed.
-- **Governed creation routes (review Priority 3).** `POST /api/security-master/workbench/create` stages a creation draft through `ProposeSecurityCreationAsync`, with the same permission, tenant, session-actor and fund-profile guards as the other workbench proposals. Under the Institutional governance profile the direct `POST /api/security-master` and `POST /api/security-master/import` refuse with 403 `GovernedCreationRequired` and point to the draft path; the Standard profile keeps them. `POST /api/security-master/import/plan?stageDrafts=true` (ModifySecurityMaster) also stages a creation draft for each valid create row and returns its `PendingRevisionId`. `AddWorkstationSharedServices` registers `ApprovedSecurityCreationHandler` (order 4).
+- **Governed creation routes (review Priority 3).** `POST /api/security-master/workbench/create` stages a creation draft through `ProposeSecurityCreationAsync`, with the same permission, tenant, session-actor and fund-profile guards as the other workbench proposals. A refusal answers 422 with the existing `error` and `message` plus `issues`: each reason's code, message, affected fields and suggested action (`SecurityCreationRefusedException`). Under the Institutional governance profile the direct `POST /api/security-master` and `POST /api/security-master/import` refuse with 403 `GovernedCreationRequired` and point to the draft path; the Standard profile keeps them. `POST /api/security-master/import/plan?stageDrafts=true` (ModifySecurityMaster) also stages a creation draft for each valid create row and returns its `PendingRevisionId`. `AddWorkstationSharedServices` registers `ApprovedSecurityCreationHandler` (order 4).
 - **Governed term-amendment refusal.** The Security Master endpoints build their HTTP 403 problem from `GovernedTermAmendmentPolicy.RefusalTitle` and `RefusalDetail`, so the API and the WPF editor show the same guidance when governed term amendments are required. The routes read the effective requirement from `ISecurityMasterGovernanceRequirements`, so they refuse when `RequireGovernedTermAmendments` is on or the Institutional governance profile is in force (declared by `SecurityMasterWorkbench:GovernanceProfile`, or implied by a production composition). Once the profile is in force on a running host it stays in force until restart. The direct write routes also answer the service's own `GovernedTermAmendmentRequiredException` with that same 403. `AddWorkstationSharedServices` binds the `SecurityMasterWorkbench` section and calls `AddSecurityMasterGovernanceRequirements`; a host that maps these routes must register that seam.
 
 See the [Security Master extensibility review](../../docs/architecture/security-master-extensibility-review.md) (D5–D8) for status and open decisions.
@@ -4736,7 +4752,11 @@ See the [Security Master extensibility review](../../docs/architecture/security-
 **Brokerage sync carry-forward.** A failed or partial brokerage sync keeps the last good positions,
 balance and activity for whichever half returned nothing, with an explicit warning, and a
 carried-forward balance is not recorded as a new balance snapshot. A projection that carries
-state forward is marked stale, so reconciliation does not treat it as a fresh provider observation. **Package files.** Package
+state forward is marked stale, so reconciliation does not treat it as a fresh provider observation. A portfolio refused because
+the broker states a minor unit such as `GBp` is the exception. Its earlier balance and positions are
+dropped, since an earlier version may have read the same pence as pounds, and the status says what to
+correct. Balance snapshots already saved from that feed are kept and other views still read them.
+**Package files.** Package
 download and delete require the resolved file to be a direct child of the selected packages
 directory (the packages root, or a requested directory under it).
 

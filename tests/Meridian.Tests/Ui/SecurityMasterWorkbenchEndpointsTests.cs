@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using FluentAssertions;
 using Meridian.Application.SecurityMaster;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
 using Meridian.Identity.Auth;
@@ -26,6 +27,33 @@ public sealed class SecurityMasterWorkbenchEndpointsTests
 {
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
     private const string SessionActor = "session.actor";
+
+    [Fact]
+    public async Task Create_Refused_KeepsTheErrorEnvelope_AndAddsStructuredIssues()
+    {
+        var service = Substitute.For<ISecurityMasterWorkbenchCommandService>();
+        service.ProposeSecurityCreationAsync(Arg.Any<ProposeSecurityCreationRequest>(), Arg.Any<CancellationToken>())
+            .Throws(new SecurityCreationRefusedException(
+                [new SecurityValidationIssueDto(SecurityValidationSeverityDto.Error, "bond_coupon_invalid", "Create refused",
+                    "Bond coupon rate must be zero or greater when present.", ["assetSpecificTerms.couponRate"], "Correct the named value and try again.", [])],
+                "request"));
+        await using var app = await CreateAppAsync(service, UserPermission.ModifySecurityMaster);
+        var body = new ProposeSecurityCreationRequest(
+            new CreateSecurityRequest(Guid.NewGuid(), "Bond", JsonSerializer.SerializeToElement(new { }), JsonSerializer.SerializeToElement(new { }),
+                [], DateTimeOffset.UtcNow, "workbench", "", null, null),
+            null, "New issue.", "");
+
+        using var response = await app.GetTestClient().PostAsJsonAsync("/api/security-master/workbench/create", body, Json);
+
+        response.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        var payload = await response.Content.ReadFromJsonAsync<JsonElement>();
+        payload.GetProperty("error").GetString().Should().Be("unprocessable");
+        payload.GetProperty("message").GetString().Should().Contain("[bond_coupon_invalid]");
+        var issue = payload.GetProperty("issues").EnumerateArray().Single();
+        issue.GetProperty("code").GetString().Should().Be("bond_coupon_invalid");
+        issue.GetProperty("affectedFields")[0].GetString().Should().Be("assetSpecificTerms.couponRate");
+        issue.GetProperty("suggestedAction").GetString().Should().NotBeNullOrWhiteSpace();
+    }
 
     [Fact]
     public async Task Field_WithoutModifyPermission_Returns403()

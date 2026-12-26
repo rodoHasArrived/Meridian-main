@@ -175,10 +175,14 @@ public sealed class NasdaqTraderSecurityMasterIngestProvider : IDisposable
         var commonTerms = new Dictionary<string, object?>(StringComparer.Ordinal)
         {
             ["displayName"] = record.SecurityName,
-            ["currency"] = "USD",
-            ["exchangeCode"] = record.ListingMic ?? record.ListingExchangeCode,
-            ["locale"] = "US"
+            ["currency"] = "USD"
         };
+        // A listing code the parser maps to a MIC is stored as the MIC; an unmapped directory letter is
+        // kept as the venue label rather than passed off as one.
+        if (record.ListingMic is { } listingMic)
+            commonTerms["primaryListingMic"] = listingMic;
+        else if (!string.IsNullOrWhiteSpace(record.ListingExchangeCode))
+            commonTerms["exchange"] = record.ListingExchangeCode;
 
         // A directory name cannot supply preferred terms (dividend type, liquidation seniority), and
         // the Equity contract requires them for classification "Preferred". Preferred-like rows are

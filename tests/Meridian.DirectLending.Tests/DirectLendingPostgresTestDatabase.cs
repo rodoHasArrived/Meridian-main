@@ -29,6 +29,9 @@ internal sealed class DirectLendingPostgresTestDatabase : IAsyncDisposable
 
     internal const string TestSecuritySymbol = "DL-TEST";
 
+    /// <summary>The same instrument in yen: a loan journal needs a security in the loan's own currency.</summary>
+    internal static Guid YenSecurityId { get; } = Guid.Parse("d1643625-caa0-4fa5-98fb-64e202915a29");
+
     private static readonly ITransactionalLedgerJournalStore _noOpLedgerJournalStore = new InMemoryNoOpLedgerJournalStore();
     private static readonly Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService _securityMasterQueryService =
         new DeterministicSecurityMasterQueryService();
@@ -237,7 +240,8 @@ internal sealed class DirectLendingPostgresTestDatabase : IAsyncDisposable
             EffectiveTo: null);
 
         public Task<SecurityDetailDto?> GetByIdAsync(Guid securityId, CancellationToken ct = default) =>
-            Task.FromResult<SecurityDetailDto?>(securityId == TestSecurityId ? TestSecurity : null);
+            Task.FromResult<SecurityDetailDto?>(securityId == TestSecurityId ? TestSecurity
+                : securityId == YenSecurityId ? TestSecurity with { SecurityId = YenSecurityId, Currency = "JPY" } : null);
 
         public Task<SecurityDetailDto?> GetByIdAsOfAsync(
             Guid securityId,

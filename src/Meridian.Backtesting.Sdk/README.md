@@ -279,6 +279,12 @@ Use this module when a backtesting contract must be shared across runtime and st
   and dated tick changes. A null tick ends the previous grid. A point-only adapter cannot prove
   window coverage. Window ownership detects multiple owners but permits gaps. These lookups use
   the current historical record, so later corrections can change a rerun.
+- `ReplaySecurityInput.TermsRecordedLater` is set only when nothing about the security had been recorded by
+  the run's last day, so the run used terms recorded later: those that applied then as known when it ran, or
+  the earliest recorded definition when all of them start later (`EarliestRecorded`). It gives the basis,
+  when the terms applied from and when they were recorded. `TickerRecordedFrom` is also set when the security
+  was assumed to own the ticker because no other was ever recorded with it. It joins the digest only when set, so other runs
+  keep their hash. `BacktestRequest.RequireTermsRecordedByEnd` (default `false`) refuses such a run.
 - Completed-run realism includes `SecurityInputsHash`. Compare it together with the price and
   action evidence. An absent hash on an older run means the inputs cannot be compared. If the
   durable run would exceed the snapshot limit, `OmittedSecurityInputs` retains the complete
@@ -296,6 +302,11 @@ Use this module when a backtesting contract must be shared across runtime and st
   Backdated commits and alias changes preceding migration 038 limit historical reconstruction.
   The endpoint requires Security Master view or modify permission and returns HTTP 503 when a
   consistent reader is unavailable. It does not replace native replay preflight.
+- To choose symbols without survivor bias, `GET /api/security-master/universe` lists the securities active on
+  `activeOn` (00:00 UTC) as known on `knownOn` (default now), with an optional `assetClass`. A name delisted
+  since then is included. Each page counts the whole universe and why other securities are out. Repeat the
+  returned `knownOnUtc` as `knownOn`, and `nextAfter` as `after`, to read the next page. Names that were never
+  loaded are absent and are not counted. The permissions and HTTP 503 rule are those of the batch above.
 - `BacktestInputCoverage.SourceMix` retains counts of replayed bars by effective symbol and observed
   source. `ToResolvedRealismDescriptor()` includes the optional `SourceMixHash` for completed-run
   identity. Canonical serialization omits this field when replay evidence is unavailable.

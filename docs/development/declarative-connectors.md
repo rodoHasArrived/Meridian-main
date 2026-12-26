@@ -86,6 +86,10 @@ Meridian does not infer what a provider's numbers mean. The definition must say:
 - `timestampMeaning`: `sessionDate` (with `dateFormat`) or `unixSeconds` (with an IANA
   `exchangeTimeZone`, used to turn the instant into the exchange session date).
 - `currency`: ISO 4217. When `fields.currency` is mapped, rows in another currency are rejected.
+  Case matters: `GBp` declares pence and is kept as `GBX`, never read as `GBP`. A minor unit without an
+  accepted code (`ZAr`, `ILA`, `USX`) is refused with `unsupported-minor-unit`. The same rule reads
+  `corporateActions.semantics.currency` and the currencies of `fxFixings`. A rate series is quoted for a
+  currency, not in pence, so `rateFixings.series` refuses `GBp` too.
 
 ### Mapping rules
 

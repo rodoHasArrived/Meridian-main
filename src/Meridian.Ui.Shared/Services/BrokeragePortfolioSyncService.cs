@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.PortfolioRecords.Accounts;
 using Meridian.PortfolioRecords.FundAccounts;
 using Meridian.Contracts.FundStructure;
@@ -218,6 +219,7 @@ public sealed partial class BrokeragePortfolioSyncService
         var warnings = new List<string>();
         var connectionFailure = AccountSyncFailureKindDto.None;
         var localActivityFault = false;
+        var minorUnitRefused = false;
         BrokeragePortfolioSnapshotDto? portfolio = null;
         BrokerageActivitySnapshotDto? activity = null;
         BrokerageActivitySnapshotDto? retainedActivity = null;
@@ -246,6 +248,7 @@ public sealed partial class BrokeragePortfolioSyncService
             }
             catch (Exception ex)
             {
+                minorUnitRefused = ex is MinorUnitPortfolioException;
                 warnings.Add($"Portfolio snapshot failed: {SanitizeProviderFailureMessage(ex)}");
                 connectionFailure = ClassifyConnectionFailure(ex);
                 LogProviderFailure("Brokerage portfolio sync", link.ProviderId, ex);
@@ -334,7 +337,8 @@ public sealed partial class BrokeragePortfolioSyncService
             projection with { AmountPassportSnapshot = passportSnapshot },
             await TryLoadPriorProjectionAsync(projection.FundAccountId, ct).ConfigureAwait(false),
             portfolioMissing: portfolio is null,
-            activityMissing: activity is null);
+            activityMissing: activity is null,
+            minorUnitRefused: minorUnitRefused);
 
         var retainedCash = MapCashTransactions(retainedActivity);
         if (coveredIntervals.Count > 0)
@@ -596,7 +600,7 @@ public sealed partial class BrokeragePortfolioSyncService
                 Cash: projection.Balance?.Cash,
                 Equity: projection.Balance?.Equity,
                 BuyingPower: projection.Balance?.BuyingPower,
-                Currency: string.IsNullOrWhiteSpace(projection.Balance?.Currency) ? null : projection.Balance!.Currency.Trim().ToUpperInvariant(),
+                Currency: ProviderCurrencyCodes.Canonicalize(projection.Balance?.Currency),
                 SyncedAt: projection.SyncedAt,
                 PositionCount: projection.Positions.Count,
                 CashTransactionCount: projection.CashTransactions.Count,
@@ -754,7 +758,7 @@ public sealed partial class BrokeragePortfolioSyncService
                     Cash: portfolio.Balance.ReportedCash,
                     Equity: portfolio.Balance.ReportedEquity,
                     BuyingPower: portfolio.Balance.ReportedBuyingPower,
-                    Currency: portfolio.Balance.Currency.Trim().ToUpperInvariant(),
+                    Currency: ProviderCurrencyCodes.Canonicalize(portfolio.Balance.Currency) ?? string.Empty,
                     MarginBalance: portfolio.Balance.MarginBalance),
             Positions: positions,
             Orders: activity?.Orders
@@ -863,14 +867,24 @@ public sealed partial class BrokeragePortfolioSyncService
     /// Keeps the last successfully synced state for whichever half of the sync produced no
     /// snapshot this attempt. A failed provider call is not evidence that the account is empty,
     /// so it must not overwrite the last good positions, balance, or activity with nothing, and
-    /// a fully failed attempt must not erase when the account last synced successfully.
+    /// a fully failed attempt must not erase when the account last synced successfully. A portfolio
+    /// refused for stating a minor unit is the exception: its earlier balance and positions are dropped.
     /// </summary>
     internal static FundAccountBrokerageSyncActivityDto CarryForwardLastGoodState(
         FundAccountBrokerageSyncActivityDto current,
         FundAccountBrokerageSyncActivityDto? prior,
         bool portfolioMissing,
-        bool activityMissing)
+        bool activityMissing,
+        bool minorUnitRefused = false)
     {
+        if (minorUnitRefused)
+        {
+            // An earlier sync of this account may have read the same pence as pounds, and nothing in the
+            // retained figures proves it did not. They stay in the raw snapshots and are not shown as current.
+            current = current with { Status = current.Status with { IsStale = true } };
+            portfolioMissing = false;
+        }
+
         if (prior is null || (!portfolioMissing && !activityMissing))
         {
             return current;
@@ -930,7 +944,7 @@ public sealed partial class BrokeragePortfolioSyncService
             warnings.Add($"Orders, fills, and cash activity are carried forward from the last successful sync ({asOf}); this attempt returned no activity snapshot.");
         }
 
-        if (portfolioMissing && activityMissing)
+        if ((portfolioMissing || minorUnitRefused) && activityMissing)
         {
             status = status with { LastSuccessfulSyncAt = priorSuccess };
         }
@@ -1232,7 +1246,7 @@ public sealed partial class BrokeragePortfolioSyncService
         // when the allocation is unknown, without inferring currency or an FX conversion.
         decimal? accruedInterest = projection.Positions.All(position =>
                 position.AccruedInterest.HasValue
-                && string.Equals(position.Currency?.Trim(), projection.Balance.Currency.Trim(), StringComparison.OrdinalIgnoreCase))
+                && SameUnit(position.Currency, projection.Balance.Currency))
             ? projection.Positions.Sum(static position => position.AccruedInterest!.Value)
             : null;
         var securitiesMarketValue = equity - cash - (accruedInterest ?? 0m);
@@ -1702,6 +1716,8 @@ public sealed partial class BrokeragePortfolioSyncService
     // privately and publish only fixed guidance, including in retained warnings and history.
     private static string SanitizeProviderFailureMessage(Exception exception)
     {
+        if (exception is MinorUnitPortfolioException)
+            return exception.Message;
         if (exception.Message == "Alpaca credentials are missing.")
             return "Alpaca credentials are missing.";
         if (exception.Message.Contains("more than five minutes after server projection sync time", StringComparison.Ordinal))
@@ -1796,7 +1812,7 @@ public sealed partial class BrokeragePortfolioSyncService
 
         if (snapshot.AccountSnapshot is { } nested && (!SameProvider(nested.ProviderId, link.ProviderId)
             || nested.AccountId != link.ExternalAccountId
-            || !string.Equals(nested.ReportedCurrency?.Trim(), snapshot.Balance.ReportedCurrency?.Trim(), StringComparison.OrdinalIgnoreCase)))
+            || !SameUnit(nested.ReportedCurrency, snapshot.Balance.ReportedCurrency)))
             throw new InvalidOperationException("The broker's nested account evidence does not match the linked account.");
         var sourceEnvironment = snapshot.Account.Metadata?.GetValueOrDefault("environment");
         var nestedEnvironment = snapshot.AccountSnapshot?.SourceAttributes?.GetValueOrDefault("environment");
@@ -1805,13 +1821,20 @@ public sealed partial class BrokeragePortfolioSyncService
 
         var accountCurrency = snapshot.Account.Currency?.Trim();
         var balanceCurrency = snapshot.Balance.ReportedCurrency?.Trim();
+        // Cash, equity and buying power share one currency and are added to the position values, so a
+        // minor unit anywhere is refused rather than captured into a book as a major-currency amount.
+        if (new[] { accountCurrency, balanceCurrency }.Any(StatesMinorUnit))
+            throw new MinorUnitPortfolioException("The broker states the account balance in a minor unit such as pence.");
+        if (snapshot.Positions.Count(position => StatesMinorUnit(position.Currency)) is > 0 and var minorPositions)
+            throw new MinorUnitPortfolioException($"The broker states {minorPositions} position(s) in a minor unit such as pence.");
+
         if (string.IsNullOrWhiteSpace(accountCurrency) || CashCurrency(balanceCurrency) is null)
         {
             throw new InvalidOperationException(
                 "Portfolio snapshot account and balance currencies are required for accounting capture.");
         }
 
-        if (!string.Equals(accountCurrency, balanceCurrency, StringComparison.OrdinalIgnoreCase))
+        if (!SameUnit(accountCurrency, balanceCurrency))
         {
             throw new InvalidOperationException(
                 $"Portfolio snapshot account currency '{accountCurrency}' does not match balance currency '{balanceCurrency}'.");
@@ -1824,13 +1847,27 @@ public sealed partial class BrokeragePortfolioSyncService
 
         var mismatchedPosition = snapshot.Positions.FirstOrDefault(position =>
             !string.IsNullOrWhiteSpace(position.Currency) &&
-            !string.Equals(position.Currency.Trim(), balanceCurrency, StringComparison.OrdinalIgnoreCase));
+            !SameUnit(position.Currency, balanceCurrency));
         if (mismatchedPosition is not null)
         {
             throw new InvalidOperationException(
                 $"Portfolio snapshot position '{mismatchedPosition.Symbol}' currency '{mismatchedPosition.Currency}' does not match balance currency '{balanceCurrency}'.");
         }
     }
+
+    private static bool StatesMinorUnit(string? currency)
+        => !ProviderCurrencyCodes.TryNormalizeMajorUnit(currency, out _, out _);
+
+    /// <summary>A portfolio refused because it states a minor unit. The message is fixed text, safe to show.</summary>
+    private sealed class MinorUnitPortfolioException(string reason) : InvalidOperationException(
+        $"{reason} No balance or position was taken in, because the amounts could be read 100 times too large. "
+        + "Earlier synced figures are withdrawn here, since they may have been read that way. "
+        + "Balances already saved from this feed still appear in other views, so check them before relying on them. "
+        + "Set the broker feed to report major currency units, then sync again.");
+
+    /// <summary>Compares two stated codes by unit: GBp and GBP differ, usd and USD do not.</summary>
+    private static bool SameUnit(string? left, string? right)
+        => string.Equals(ProviderCurrencyCodes.Canonicalize(left), ProviderCurrencyCodes.Canonicalize(right), StringComparison.Ordinal);
 
     private string BuildProjectionPath(Guid fundAccountId)
         => Path.Combine(_options.RootDirectory, "projections", fundAccountId.ToString("N"), "current.json");

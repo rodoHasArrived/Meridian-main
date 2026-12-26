@@ -1,4 +1,5 @@
 using Meridian.Contracts.Ledger;
+using Meridian.Contracts.Workstation;
 using Meridian.Ledger;
 using Meridian.Contracts.Integrity;
 using System.Text.Json;
@@ -26,6 +27,9 @@ internal sealed class DailyValuationPendingDraftException : InvalidOperationExce
     public IReadOnlyList<Guid> PendingJournalEntryIds { get; }
 
     public string? PendingBatchCorrelationId { get; }
+
+    /// <summary>What the interrupted valuation left unmarked; the pending batch does not cover it either.</summary>
+    public IReadOnlyList<DailyValuationExcludedHoldingDto> ExcludedHoldings { get; set; } = [];
 }
 
 /// <summary>
@@ -171,6 +175,11 @@ public sealed class AutomatedJournalDraftIntakeService
             skipped,
             ct).ConfigureAwait(false);
     }
+
+    /// <summary>The workbench journals already retained in one fund, book and owner scope.</summary>
+    internal Task<IReadOnlyList<ManualJournalEntryDraftDto>> ListDraftsAsync(
+        string fundProfileId, Guid ledgerBookId, string? tenantId, string? companyId, CancellationToken ct)
+        => _draftStore.ListAsync(fundProfileId, ledgerBookId, ct, tenantId, companyId);
 
     /// <summary>
     /// Admits prebuilt drafts (for example period-close closing entries) into the workbench

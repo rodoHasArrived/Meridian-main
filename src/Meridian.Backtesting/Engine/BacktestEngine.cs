@@ -116,7 +116,10 @@ public sealed partial class BacktestEngine(
         if (backtestPreflightService is not null)
         {
             var preflightReport = await backtestPreflightService
-                .RunAsync(new BacktestPreflightRequestDto(request.From, request.To, request.DataRoot, request.Symbols, request.DefaultExecutionModel.ToString()), ct)
+                .RunAsync(new BacktestPreflightRequestDto(request.From, request.To, request.DataRoot, request.Symbols, request.DefaultExecutionModel.ToString())
+                {
+                    RequireTermsRecordedByEnd = request.RequireTermsRecordedByEnd
+                }, ct)
                 .ConfigureAwait(false);
 
             progress?.Report(new BacktestProgressEvent(
@@ -188,7 +191,7 @@ public sealed partial class BacktestEngine(
         var resolvedIdentities = new Dictionary<string, SecurityDetailDto?>(StringComparer.OrdinalIgnoreCase);
         var scheduleResolver = new HistoricalSessionScheduleResolver(
             _securityIdentity, identityAsOfUtc: replayIdentityAsOf, resolvedIdentities: resolvedIdentities);
-        var inputEvidence = new BacktestInputEvidence(request.DataRoot, scheduleResolver, request.DataReceivedThroughUtc, BacktestInputEvidence.FirstDayRead(request));
+        var inputEvidence = new BacktestInputEvidence(request.DataRoot, scheduleResolver, request.DataReceivedThroughUtc);
 
         if (rawCanonical && universe.Count == 0)
             throw new InvalidOperationException("Canonical raw-price replay requires a nonempty historical-bar universe.");
@@ -221,9 +224,11 @@ public sealed partial class BacktestEngine(
             : null;
         if (storedActionSource is not null && request.CorporateActions.RecordedThroughUtc.HasValue)
             throw new InvalidOperationException("Set ApplyStoredCorporateActions to false to use a fixed cutoff for adjusted prices.");
+        var symbolChangesNotReplayed = new List<string>();
         if (storedActionSource is not null)
         {
-            var storedEvents = await storedActionSource.GetAssetEventsAsync(universe.ToArray(), request.From, request.To, ct).ConfigureAwait(false);
+            var (storedEvents, notReplayed) = await StoredAssetEvents.LoadAsync(storedActionSource, universe.ToArray(), request.From, request.To, ct).ConfigureAwait(false);
+            symbolChangesNotReplayed.AddRange(notReplayed);
             request = request with
             {
                 AssetEvents = SecurityMasterBacktestAssetEventSource.Merge(storedEvents, request.AssetEvents ?? [])
@@ -232,7 +237,7 @@ public sealed partial class BacktestEngine(
 
         // Resolve explicit population before freezing the replay universe. Keep the original
         // request intact so generated events are never fingerprinted as manual overrides.
-        var resolvedAssetEvents = await ResolveAssetEventsAsync(request, universe, ct).ConfigureAwait(false);
+        var resolvedAssetEvents = await ResolveAssetEventsAsync(request, universe, symbolChangesNotReplayed, ct).ConfigureAwait(false);
         if (resolvedAssetEvents is not null && (storedActionSource is not null || request.AssetEvents is null))
         {
             var successorSymbols = resolvedAssetEvents.Where(static item => item.TargetSymbol is not null)
@@ -248,25 +253,43 @@ public sealed partial class BacktestEngine(
             }
         }
 
-        var (warmupActions, warmupActionsError) = warmupStart is { } actionsFrom
-            ? await LoadWarmupActionsAsync(request, storedActionSource, universe, actionsFrom, ct).ConfigureAwait(false)
-            : ([], null);
-
         // 1b. Pre-flight Security Master validation — resolve all universe symbols before the
         //     event loop begins so bad symbol lists surface immediately. Missing and inactive
         //     symbols feed the bias-disclosure report attached to the result.
         var ownership = new Dictionary<string, (ReplayIdentityLookup Lookup, SecurityIdentityClaim? Owner)>(StringComparer.OrdinalIgnoreCase);
-        var (missingSecurityMasterSymbols, inactiveSecurityMasterSymbols, lotConventions) =
-            await PreResolveUniverseAsync(universe, request, replayIdentityAsOf, resolvedIdentities, ownership, ct).ConfigureAwait(false);
+        var recordedLater = new Dictionary<string, ReplaySecurityResolution>(StringComparer.OrdinalIgnoreCase);
+        var (missingSecurityMasterSymbols, inactiveSecurityMasterSymbols, tickersWithoutOwner, lotConventions) =
+            await PreResolveUniverseAsync(universe, request, replayIdentityAsOf, resolvedIdentities, ownership, recordedLater,
+                new KnownOn(startedUtc), ct).ConfigureAwait(false);
+        // Canonical events are looked up again by ticker, which could name a holder that was already gone.
+        if (rawCanonical && tickersWithoutOwner.Count > 0)
+            throw new InvalidOperationException($"Backtest aborted: a canonical replay needs a certain security for every ticker. {string.Join(" ", tickersWithoutOwner)}");
+
+        // A warm-up that reaches back to a ticker's earlier security starts where the current one took over.
+        (DateOnly Start, IReadOnlyList<string> Tickers)? ownerStart = null;
+        if (warmupStart is { } requestedStart)
+        {
+            var clean = await FirstWarmupDayWithCurrentOwnersAsync(universe, requestedStart, request, ownership, resolvedIdentities, ct).ConfigureAwait(false);
+            if (clean.Tickers.Count > 0)
+            {
+                ownerStart = clean;
+                warmupStart = clean.Start < request.From ? clean.Start : null;
+            }
+        }
+        inputEvidence.ReplayFrom = warmupStart is { } firstRead && firstRead < request.From ? firstRead : request.From;
+
+        var (warmupActions, warmupActionsError) = warmupStart is { } actionsFrom
+            ? await LoadWarmupActionsAsync(request, storedActionSource, universe, actionsFrom, ct).ConfigureAwait(false)
+            : ([], null);
 
         // 2. Resolve per-symbol tick sizes from Security Master (best-effort; missing symbols are silently skipped).
-        var tickSizes = await ResolveTickSizesAsync(resolvedIdentities, replayIdentityAsOf, request.To, ct)
+        var tickSizes = await ResolveTickSizesAsync(resolvedIdentities, replayIdentityAsOf, request.From, request.To, recordedLater, ct)
             .ConfigureAwait(false);
 
         var canonicalQueries = CanonicalCorporateActionQueries ?? securityMasterQueryService as ISecurityCorporateActionsQueryService;
         var canonicalActions = rawCanonical
             ? await CanonicalBacktestActions.PrepareAsync(request, universe,
-                _securityIdentity ?? canonicalQueries as ISecurityIdentityQueryService, canonicalQueries, ct).ConfigureAwait(false)
+                _securityIdentity ?? canonicalQueries as ISecurityIdentityQueryService, canonicalQueries, ct, resolvedIdentities).ConfigureAwait(false)
             : null;
 
         // Freeze what the fill and position models use before callbacks or replay.
@@ -289,7 +312,8 @@ public sealed partial class BacktestEngine(
                 tickSizes.Window(symbol, replayFrom, replayThrough))
             {
                 CanonicalSecurityId = canonical?.SecurityId,
-                CanonicalStreamVersion = canonical?.Version
+                CanonicalStreamVersion = canonical?.Version,
+                TermsRecordedLater = recordedLater.GetValueOrDefault(symbol)?.Evidence
             };
         }).ToArray();
 
@@ -369,7 +393,7 @@ public sealed partial class BacktestEngine(
             request.To);
 
         // 3. Initialise strategy. With a warm-up, the clock starts where the warm-up replay does.
-        var warmup = new WarmupReplay(warmupStart, request.From) { SealedStart = sealedStart };
+        var warmup = new WarmupReplay(warmupStart, request.From) { SealedStart = sealedStart, OwnerStart = ownerStart };
         ctx.CurrentTime = warmup.Active
             ? new DateTimeOffset(warmupStart!.Value.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero)
             : startTimestamp;
@@ -388,7 +412,7 @@ public sealed partial class BacktestEngine(
         var streamRequest = warmupStart is { } warmupFrom ? request with { From = warmupFrom } : request;
         if (!rawCanonical)
             streams = await BuildSymbolStreamsAsync(replaySymbols,
-                portfolioActionAccounting ? streamRequest with { AdjustForCorporateActions = false } : streamRequest, ct, inputEvidence: inputEvidence, verifiedPartitions: verifiedPartitions, evidence: evidence, studyInputs: studyInputs).ConfigureAwait(false);
+                portfolioActionAccounting ? streamRequest with { AdjustForCorporateActions = false } : streamRequest, ct, inputEvidence: inputEvidence, verifiedPartitions: verifiedPartitions, evidence: evidence, studyInputs: studyInputs, identities: resolvedIdentities).ConfigureAwait(false);
         var delistingMonitor = new DelistingMonitor(request.DelistingPolicy, request.DelistingHaircutPercent, request.DelistingGraceDays,
             request.DelistedSymbols, await FindDelistedDataEndsAsync(replaySymbols, request, verifiedPartitions, studyInputs, ct).ConfigureAwait(false));
 
@@ -584,6 +608,8 @@ public sealed partial class BacktestEngine(
             snapshots: allSnapshots,
             participation: participation.Summarize(BacktestDefaults.ParticipationDisclosureThreshold),
             warmup: warmup,
+            tickersWithoutOwner: tickersWithoutOwner,
+            symbolChangesNotReplayed: symbolChangesNotReplayed,
             slippage: effectiveSlippage);
         var ledgerIntegrityBreaks = portfolio.LedgerIntegrityBreaks;
         if (ledgerIntegrityBreaks.Count > 0)
@@ -665,7 +691,8 @@ public sealed partial class BacktestEngine(
         BacktestInputEvidence? inputEvidence = null,
         IReadOnlyList<ResearchWorkingSetEntry>? verifiedPartitions = null,
         List<CorporateActionPlanEvidence>? evidence = null,
-        StudyReplayInputs? studyInputs = null)
+        StudyReplayInputs? studyInputs = null,
+        IReadOnlyDictionary<string, SecurityDetailDto?>? identities = null)
     {
         // The replayer validates every source record but spools only the request window, so a short
         // backtest over a long history no longer sorts and merges events it would discard. The
@@ -698,7 +725,7 @@ public sealed partial class BacktestEngine(
                 source = inputEvidence.VerifyAsync(inputEvidence.ReceivedByCutoffAsync(source, ct), ct);
             if (request.CorporateActionMode == BacktestCorporateActionMode.Legacy && request.AdjustForCorporateActions && corporateActionAdjustment != null)
             {
-                streams.Add(CapturePrepareAndReplayAsync(source, symbols, request, evidence, ct));
+                streams.Add(CapturePrepareAndReplayAsync(source, symbols, request, evidence, identities, ct));
                 continue;
             }
 
@@ -717,6 +744,7 @@ public sealed partial class BacktestEngine(
         IReadOnlyDictionary<string, int> symbols,
         BacktestRequest request,
         List<CorporateActionPlanEvidence>? evidence,
+        IReadOnlyDictionary<string, SecurityDetailDto?>? identities,
         [EnumeratorCancellation] CancellationToken ct)
     {
         var snapshotPath = Path.Combine(
@@ -758,8 +786,11 @@ public sealed partial class BacktestEngine(
             var plans = new Dictionary<string, CorporateActionAdjustmentPlan>(StringComparer.OrdinalIgnoreCase);
             foreach (var symbol in symbols.OrderBy(static pair => pair.Value).Select(static pair => pair.Key))
             {
+                // The ticker may name nobody on the last day, so the security bound for the window decides. A
+                // record-time cutoff keeps its own lookup, which refuses when that day is not certain.
+                var boundId = request.CorporateActions.RecordedThroughUtc is null ? identities?.GetValueOrDefault(symbol)?.SecurityId : null;
                 var adjustmentPlan = await corporateActionAdjustment!
-                    .PrepareResearchAsync(historicalBars[symbol], symbol, effectiveThroughUtc, request.CorporateActions, ct)
+                    .PrepareForSecurityAsync(historicalBars[symbol], symbol, boundId, effectiveThroughUtc, request.CorporateActions, ct)
                     .ConfigureAwait(false);
                 if (adjustmentPlan.EffectiveThroughUtc != effectiveThroughUtc ||
                     adjustmentPlan.Evidence.Information != request.CorporateActions)
@@ -1302,6 +1333,8 @@ public sealed partial class BacktestEngine(
         if (securityInputs is { Count: > 0 })
         {
             coverage = coverage with { SecurityInputs = securityInputs };
+            if (BuildRecordedLaterDisclosure(securityInputs) is { } recordedLater)
+                disclosures.Add(recordedLater);
             if (securityInputs.Any(row => row.TickLookup == ReplayTickLookup.Failed || row.IdentityLookup == ReplayIdentityLookup.PointFailed))
                 disclosures.Add(new("backtest-security-input-failed", BiasSeverity.Warning, "Security Master lookup failed",
                     "At least one identity or tick lookup failed. Review the retained per-symbol fallback evidence before comparing fills."));
@@ -1449,6 +1482,8 @@ public sealed partial class BacktestEngine(
         IReadOnlyList<PortfolioSnapshot>? snapshots = null,
         BarParticipationSummary? participation = null,
         WarmupReplay? warmup = null,
+        IReadOnlyList<string>? tickersWithoutOwner = null,
+        IReadOnlyList<string>? symbolChangesNotReplayed = null,
         TcaEffectiveSlippage? slippage = null)
     {
         var items = new List<BiasDisclosureItem>();
@@ -1522,6 +1557,20 @@ public sealed partial class BacktestEngine(
             items.Add(new BiasDisclosureItem(
                 "security-master-missing", BiasSeverity.Caution, $"{missingSecurityMasterSymbols.Count} symbol(s) missing from Security Master",
                 $"No Security Master record for: {string.Join(", ", missingSecurityMasterSymbols.Take(10))}{(missingSecurityMasterSymbols.Count > 10 ? ", …" : string.Empty)}. Corporate-action adjustment and tick-size resolution were unavailable for these symbols."));
+        }
+
+        if (tickersWithoutOwner is { Count: > 0 })
+        {
+            items.Add(new BiasDisclosureItem(
+                "security-owner-unknown", BiasSeverity.Caution, $"{tickersWithoutOwner.Count} ticker(s) without a certain owner",
+                string.Join(" ", tickersWithoutOwner.Take(10)) + (tickersWithoutOwner.Count > 10 ? " …" : string.Empty)));
+        }
+
+        if (symbolChangesNotReplayed is { Count: > 0 })
+        {
+            items.Add(new BiasDisclosureItem(
+                "symbol-change-not-replayed", BiasSeverity.Caution, $"{symbolChangesNotReplayed.Count} stored symbol change(s) needed no event",
+                string.Join(" ", symbolChangesNotReplayed.Take(10)) + (symbolChangesNotReplayed.Count > 10 ? " …" : string.Empty)));
         }
 
         if (inactiveSecurityMasterSymbols.Count > 0)
@@ -1785,97 +1834,6 @@ public sealed partial class BacktestEngine(
         return $"{assetEvent.EventType} on {assetEvent.Symbol}: {assetEvent.UnitsImpacted} units impacted at {assetEvent.CashPerShare:F4} cash/share.{related}";
     }
 
-    /// <summary>
-    /// Pre-flight check: resolves every symbol in the universe against the Security Master
-    /// before the event loop starts.  When a symbol is absent and
-    /// <see cref="BacktestRequest.FailOnUnknownSymbols"/> is <see langword="true"/>, throws
-    /// so the caller gets a clear error before wasting time on a long replay.
-    /// When <see langword="false"/> (default), logs a warning and continues.
-    /// Returns the lists of missing and Inactive symbols for the bias-disclosure report.
-    /// </summary>
-    private async Task<(IReadOnlyList<string> Missing, IReadOnlyList<string> Inactive,
-        IReadOnlyDictionary<string, (SecurityLotUnitKind UnitKind, decimal Multiplier)> LotConventions)> PreResolveUniverseAsync(
-        IReadOnlySet<string> universe,
-        BacktestRequest request,
-        DateTimeOffset universeAsOf,
-        Dictionary<string, SecurityDetailDto?> resolvedIdentities,
-        Dictionary<string, (ReplayIdentityLookup Lookup, SecurityIdentityClaim? Owner)> ownership,
-        CancellationToken ct)
-    {
-        var definitions = new Dictionary<string, SecurityDetailDto>(StringComparer.OrdinalIgnoreCase);
-        if (_securityIdentity is null || universe.Count == 0)
-            return ([], [], ResolveLotConventions(definitions));
-
-        var missing = new List<string>();
-        var inactive = new List<string>();
-
-        var from = new DateTimeOffset(request.From.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
-        var through = new DateTimeOffset(request.To.ToDateTime(TimeOnly.MaxValue, DateTimeKind.Utc));
-        foreach (var symbol in universe)
-        {
-            ct.ThrowIfCancellationRequested();
-            // Positions are keyed by symbol. Combining two owners would transfer holdings,
-            // lot conventions and trading rules between unrelated instruments.
-            var owners = await _securityIdentity.FindTickerOwnersAsync(symbol, from, through, ct).ConfigureAwait(false);
-            if (owners is { Count: > 1 })
-                throw new InvalidOperationException(
-                    $"Backtest aborted: ticker {symbol} has multiple Security Master owners during {request.From:yyyy-MM-dd} to {request.To:yyyy-MM-dd} UTC " +
-                    $"({string.Join(", ", owners.Select(owner => owner.SecurityId))}). Split the replay by security or resolve the conflicting identifier windows.");
-
-            var lookup = owners is null ? ReplayIdentityLookup.PointOnly : ReplayIdentityLookup.WindowChecked;
-            SecurityDetailDto? detail;
-            try
-            {
-                detail = await _securityIdentity.GetByIdentifierAsync(
-                    SecurityIdentifierKind.Ticker, symbol, provider: null, ct, asOfUtc: universeAsOf).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException && owners is null && !request.FailOnUnknownSymbols)
-            {
-                lookup = ReplayIdentityLookup.PointFailed;
-                logger.LogWarning(ex, "Point lookup for {Symbol} failed during pre-flight.", symbol);
-                detail = null;
-            }
-
-            if (owners is not null && detail is not null && (owners.Count == 0 || owners[0].SecurityId != detail.SecurityId))
-                throw new InvalidOperationException(
-                    $"Backtest aborted: ticker {symbol} resolved to {detail.SecurityId} without a matching ownership claim in the replay window. Check identifier validity dates.");
-
-            // Coverage, lot conventions, positions and trading rules share one resolution.
-            ownership[symbol] = (lookup, owners?.SingleOrDefault());
-            resolvedIdentities[symbol] = detail;
-            if (detail is null)
-            {
-                missing.Add(symbol);
-                logger.LogWarning(
-                    "Backtest symbol {Symbol} is not registered in the Security Master. " +
-                    "Price adjustments and tick-size resolution will be unavailable for this symbol.",
-                    symbol);
-            }
-            else
-            {
-                definitions[symbol] = detail;
-                if (detail.Status == SecurityStatusDto.Inactive)
-                {
-                    inactive.Add(symbol);
-                    logger.LogWarning(
-                        "Backtest symbol {Symbol} (SecurityId={SecurityId}) is marked Inactive in the Security Master. " +
-                        "It may represent a delisted or renamed instrument.",
-                        symbol, detail.SecurityId);
-                }
-            }
-        }
-
-        if (missing.Count > 0 && request.FailOnUnknownSymbols)
-        {
-            throw new InvalidOperationException(
-                $"Backtest aborted: {missing.Count} symbol(s) not found in the Security Master " +
-                $"and FailOnUnknownSymbols=true. Missing: {string.Join(", ", missing)}. " +
-                "Import the securities via POST /api/security-master/import or set FailOnUnknownSymbols=false to warn and continue.");
-        }
-
-        return (missing, inactive, ResolveLotConventions(definitions));
-    }
-
     // Native replay values a position as quantity * unit price, or quantity * percent-of-par / 100
     // for face-value (bond) lots. Resolve definitions before replay and refuse conventions requiring
     // contract pricing, rather than opening a share lot and silently applying share economics.
@@ -1894,45 +1852,6 @@ public sealed partial class BacktestEngine(
             }
             result[symbol] = convention;
         }
-        return result;
-    }
-
-    private async Task<ReplayTickHistory> ResolveTickSizesAsync(
-        IReadOnlyDictionary<string, SecurityDetailDto?> identities, DateTimeOffset asOfOffset, DateOnly to, CancellationToken ct)
-    {
-        var result = new ReplayTickHistory();
-        if (securityMasterQueryService is null || identities.Count == 0)
-            return result;
-
-        var through = new DateTimeOffset(to.ToDateTime(TimeOnly.MaxValue, DateTimeKind.Utc));
-        foreach (var (symbol, detail) in identities)
-        {
-            ct.ThrowIfCancellationRequested();
-            if (detail is null)
-                continue;
-            try
-            {
-                if (securityMasterQueryService is ISecurityTradingParameterHistory history)
-                {
-                    var rows = await history.GetTradingParameterHistoryAsync(detail.SecurityId, through, ct).ConfigureAwait(false);
-                    result.Add(symbol, detail.SecurityId, rows);
-                }
-                else
-                {
-                    // Preserve the point-only adapter contract. It cannot establish a grid
-                    // for earlier fills, even if it returns an older timestamp.
-                    var point = await securityMasterQueryService.GetTradingParametersAsync(detail.SecurityId, asOfOffset, ct).ConfigureAwait(false);
-                    result.Add(symbol, detail.SecurityId,
-                        point is not null && point.AsOf <= asOfOffset ? [point] : [], asOfOffset);
-                }
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                result.Failed(symbol);
-                logger.LogWarning(ex, "Failed to resolve tick size for symbol {Symbol}; using default", symbol);
-            }
-        }
-
         return result;
     }
 }

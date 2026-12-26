@@ -53,6 +53,21 @@ public sealed class BankStatementCsvImportAuthorityTests
         result.Issues.Should().Contain(issue => issue.Severity == "Error");
     }
 
+    [Theory]
+    [InlineData("GBp")]
+    [InlineData("GBX")]
+    public void Parse_PenceRow_IsRefusedInsteadOfReadAsPounds(string currency)
+    {
+        var csv = $"""
+            transaction_date,amount,currency,transaction_type,description
+            2026-10-07,250,{currency},Deposit,Dividend
+            """;
+        var result = BankStatementCsvImportMapper.Parse(Encoding.UTF8.GetBytes(csv), Guid.NewGuid(), Guid.NewGuid());
+
+        result.Lines.Should().BeEmpty();
+        result.Issues.Should().Contain(issue => issue.Severity == "Error" && issue.Field == "currency" && issue.Message.Contains(currency));
+    }
+
     [Fact]
     public void Parse_RevisionedStatementWithoutStatementDate_IsRefused()
     {
@@ -87,6 +102,26 @@ public sealed class BankStatementCsvImportAuthorityTests
         result.Issues.Should().BeEmpty();
         result.StatementDate.Should().Be(statementDate);
         result.StatementRevision.Should().Be(2);
+    }
+
+    // Ids produced by the code before minor units were refused.
+    [Theory]
+    [InlineData(null, "8ad239df-d982-0e89-390c-77a7ec4afc27", "22eb8c38-f892-5411-9f1e-33861e23847c")]
+    [InlineData("2026-06-02", "8ad239df-d982-0e89-390c-77a7ec4afc27", "22eb8c38-f892-5411-9f1e-33861e23847c")]
+    [InlineData("2026-06-30", "3c68da8d-8df9-9370-3c18-b2496f964092", "a7a39c20-f670-5210-4174-16e58f25dcb7")]
+    public void RetainedPenceFile_KeepsItsBatchAndLineIdentity(string? declared, string batch, string line)
+    {
+        var bytes = Encoding.UTF8.GetBytes("transaction_date,amount,currency,transaction_type,description\n"
+            + "2026-06-02,250,GBp,Interest,Deposit interest\n");
+        var account = Guid.Parse("11111111-2222-3333-4444-555555555555");
+        DateOnly? date = declared is null ? null : DateOnly.Parse(declared, System.Globalization.CultureInfo.InvariantCulture);
+
+        var id = BankStatementCsvImportMapper.BuildBatchId(bytes, account, "JPMorgan", date);
+
+        id.Should().Be(Guid.Parse(batch));
+        BankStatementCsvImportMapper.Parse(bytes, account, id, date, retainedReplay: true).Lines
+            .Should().ContainSingle().Which.LineId.Should().Be(Guid.Parse(line));
+        BankStatementCsvImportMapper.Parse(bytes, account, id, date).Issues.Should().Contain(issue => issue.Severity == "Error");
     }
 
     [Fact]

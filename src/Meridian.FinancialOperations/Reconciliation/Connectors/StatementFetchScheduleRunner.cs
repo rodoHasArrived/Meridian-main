@@ -310,7 +310,8 @@ public sealed class StatementFetchScheduleRunner(
                     Outcome($"Failed: {ex.GetType().Name}"),
                     ct)
                 .ConfigureAwait(false);
-            return (null, refusal);
+            // This message names no account and says what to do: the statement is retained and can be finished.
+            return (null, ex is StatementSecurityMasterUnavailableException ? ex.Message : refusal);
         }
     }
 

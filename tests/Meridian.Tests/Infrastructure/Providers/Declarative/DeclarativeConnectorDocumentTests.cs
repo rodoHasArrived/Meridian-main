@@ -29,6 +29,14 @@ public sealed class DeclarativeConnectorDocumentTests
         spec.Revision.Should().StartWith("sha256:").And.HaveLength("sha256:".Length + 64);
     }
 
+    [Theory]
+    [InlineData("gbp", "GBP")]
+    [InlineData("GBp", "GBX")]
+    [InlineData("GBX", "GBX")]
+    public void DeclaredPence_AreNeverReadAsPounds(string declared, string expected)
+        => DeclarativeConnectorDocument.Parse(Edit("historicalBars.semantics", "currency", declared))
+            .Spec!.Currency.Should().Be(expected);
+
     public static TheoryData<string, string, object?, string> MaliciousOrInvalidEdits => new()
     {
         // path, property, value, expected diagnostic code
@@ -55,6 +63,9 @@ public sealed class DeclarativeConnectorDocumentTests
         { "historicalBars.semantics", "priceBasis", null, "undeclared-price-basis" },
         { "historicalBars.semantics", "interval", "1m", "unsupported-value" },
         { "historicalBars.semantics", "currency", "dollars", "required" },
+        { "historicalBars.semantics", "currency", "ZAc", "unsupported-minor-unit" },
+        { "historicalBars.semantics", "currency", "ZAr", "unsupported-minor-unit" },
+        { "historicalBars.semantics", "currency", "ILA", "unsupported-minor-unit" },
         { "historicalBars.semantics", "timestampMeaning", "unixSeconds", "required" },
         { "historicalBars.fields", "volume", null, "required" },
         { "rateLimit", "maxConcurrentRequests", 500, "out-of-range" },
@@ -74,6 +85,35 @@ public sealed class DeclarativeConnectorDocumentTests
         result.Spec.Should().BeNull();
         result.Diagnostics.Should().Contain(d => d.Code == code, "editing {0}.{1} must be refused", parent, property);
         result.Diagnostics.Should().OnlyContain(d => !string.IsNullOrWhiteSpace(d.Message) && !string.IsNullOrWhiteSpace(d.Path));
+    }
+
+    [Theory]
+    [InlineData("GBp", "GBX")]
+    [InlineData("GBX", "GBX")]
+    [InlineData("gbp", "GBP")]
+    public void DeclaredCurrency_IsReadBeforeItsCaseIsFolded(string stated, string expected)
+    {
+        // Upper-casing "GBp" published every pence bar as pounds, a hundred times too large.
+        var result = DeclarativeConnectorDocument.Parse(Edit("historicalBars.semantics", "currency", stated));
+
+        result.IsValid.Should().BeTrue();
+        result.Spec!.Currency.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("ZAr")]
+    [InlineData("ZAc")]
+    [InlineData("ILA")]
+    [InlineData("USd")]
+    public void DeclaredMinorUnitWithoutACode_IsRefusedWithTheReason(string stated)
+    {
+        var result = DeclarativeConnectorDocument.Parse(Edit("historicalBars.semantics", "currency", stated));
+
+        result.IsValid.Should().BeFalse();
+        var diagnostic = result.Diagnostics.Should().ContainSingle().Subject;
+        diagnostic.Code.Should().Be("unsupported-minor-unit");
+        diagnostic.Path.Should().Be("historicalBars.semantics.currency");
+        diagnostic.Message.Should().Contain(stated).And.Contain("minor unit");
     }
 
     [Fact]

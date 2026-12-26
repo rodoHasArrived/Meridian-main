@@ -63,6 +63,11 @@ Three facts bound the design:
 | Accrual consumer | `src/Meridian.Strategies/Services/SecurityMasterAccountingEventSourceAdapter.cs`, `src/Meridian.Strategies/Services/SecurityMasterAccountingEventService.cs` | Accrual reads the terms valid at period end |
 | Restatement consumer | `src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs`, `src/Meridian.Ui.Shared/Services/ReportPackRestatementCandidateResolver.cs` | Restatement routing over the window a term change governs |
 | Change history | `src/Meridian.Ui.Shared/Services/SecurityMasterWorkbenchQueryService.History.cs`, `src/Meridian.Wpf/Models/SecurityMasterChangeHistoryRow.cs`, `src/Meridian.Ui/dashboard/src/screens/accounting-screen.security-master-detail-panels.tsx` | Valid time in both workstations' change history |
+| Replay consumer | `src/Meridian.Contracts/SecurityMaster/SecurityAppliedTerms.cs`, `src/Meridian.Application/SecurityMaster/SecurityMasterQueryService.AppliedTerms.cs`, `src/Meridian.Backtesting/Engine/BacktestEngine.ReplayTerms.cs` | Backtests of dates before a security was recorded |
+| Bond page consumer | `src/Meridian.Instruments/FixedIncome/BondProjectionService.Paging.cs`, `src/Meridian.Instruments/FixedIncome/BondScreeningService.cs` | Past-dated bond pages and screens |
+| Universe read | `src/Meridian.Application/SecurityMaster/SecurityMasterQueryService.Universe.cs`, `src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.Universe.cs` | Securities that existed on one date, as known on another |
+| Named clocks (experiment) | `src/Meridian.Contracts/SecurityMaster/SecurityClocks.cs` | `AppliedOn` and `KnownOn` |
+| Replay, bond page and universe tests | `tests/Meridian.Tests/SecurityMaster/SecurityTermsAppliedThenPostgresTests.cs`, `tests/Meridian.Backtesting.Tests/ReplayTermsRecordedLaterTests.cs` | Both sides of the load date |
 | Consumer tests | `tests/Meridian.Tests/SecurityMaster/ValidTime/`, `tests/Meridian.Tests/SecurityMaster/SecurityMasterCashFlowValidTimeTests.cs`, `tests/Meridian.Tests/Strategies/SecurityMasterAccountingValidTimeTests.cs`, `src/Meridian.Ui/dashboard/src/screens/security-master-change-history.test.tsx`, `tests/Meridian.Wpf.Tests/Models/SecurityMasterChangeHistoryRowTests.cs` | Each migrated consumer |
 
 **Implemented on 2026-11-25:** the valid-from stamp, the read path and its route.
@@ -155,6 +160,30 @@ earlier correction.
 **Known limit.** A field edit is written as the latest full document plus the edited field. Where another
 term also changed after the effective date, its latest value applies from the effective date too. The
 window names those terms in `otherTermsRestated`; it does not correct them.
+
+**Consumers migrated on 2026-12-24:**
+
+1. **Backtests.** The engine still resolves each symbol among terms recorded by the run's last day. When
+   nothing was recorded by then and the ticker had exactly one owner, it uses the terms valid on that day as
+   known now. Corporate actions, tick sizes, session schedules, preflight and the Strategy Builder follow the
+   same rule (`SecurityReplayTerms`).
+   - The run records which symbols used later-recorded terms, and discloses it.
+   - Imports and feeds date a security and its identifiers from the load, so usually no recorded term or
+     ticker window reaches the replay. The run then uses the earliest recorded definition (`EarliestRecorded`),
+     and assumes the only security ever recorded with the ticker to be its owner, unless a rename brought the
+     ticker or it was given up before. Both are disclosed.
+   - A symbol is replayed as plain shares only when no security recorded with the ticker is anything but a
+     share or fund. Otherwise the run is refused.
+   - `BacktestRequest.RequireTermsRecordedByEnd` refuses instead. It is off by default.
+   - A correction recorded after the run's last day is not used when the security had already been recorded by
+     then. Only the case with no recorded terms changed.
+2. **Past-dated bond pages and screens.** Each bond on the page shows the terms valid on the date, as known
+   now. Candidates still come from current terms, so a bond that matched only under earlier terms is missing,
+   and the limitation says so.
+
+**Named clocks (experiment).** The reads added with these consumers take `AppliedOn` (when terms applied) and
+`KnownOn` (when they had been recorded), so one cannot be passed for the other. No existing caller was
+converted. Decide whether to continue after these reads have been used.
 
 **Still proposed:** reporting consumers, and splitting one accrual period across two sets of terms.
 

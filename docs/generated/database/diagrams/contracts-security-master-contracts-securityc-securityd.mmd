@@ -28,6 +28,15 @@ classDiagram
         +SecurityDetailDto Security
         +SecurityCashFlowSourceDto Source
     }
+    class Meridian_Contracts_SecurityMaster_SecurityCashFlowReceiptMatch["SecurityCashFlowReceiptMatch"] {
+        +DateTimeOffset AsOf
+        +string ContentSha256
+        +string ModelVersion
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityCashFlowReceiptSearch["SecurityCashFlowReceiptSearch"] {
+        +bool Complete
+        +IReadOnlyList~SecurityCashFlowReceiptMatch~ Matches
+    }
     class Meridian_Contracts_SecurityMaster_SecurityCashFlowRowValidation["SecurityCashFlowRowValidation"] {
     }
     class Meridian_Contracts_SecurityMaster_SecurityCashFlowSourceDto["SecurityCashFlowSourceDto"] {
@@ -35,6 +44,7 @@ classDiagram
         +string? ClientConfirmedBy
         +bool IsClientOverride
         +DateTimeOffset? LastUpdatedUtc
+        +string? RecordedBy
         +Guid SecurityId
         +StructuredCashFlowSourceKind SourceKind
     }
@@ -96,6 +106,7 @@ classDiagram
         +decimal? ClosePrice
         +IReadOnlyList~SecurityRawPriceDto~ Observations
         +SecurityClosePriceOverrideDto? Override
+        +string? SecurityCurrency
         +Guid SecurityId
         +SecurityPriceGoldenCopyDto? Selection
         +SecurityPriceUnit Unit
@@ -131,14 +142,50 @@ classDiagram
         +decimal Price
         +DateTimeOffset PriceAsOf
         +SecurityPriceQuotationEvidence? Quotation
+        +string? QuoteCurrency
         +string SourceId
         +SecurityPriceUnit Unit
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityContractNoticeDto["SecurityContractNoticeDto"] {
+        +string AssetClass
+        +DateOnly ContractDate
+        +int DaysAway
+        +bool DeadlineElapsed
+        +string DisplayName
+        +string FieldPath
+        +SecurityNoticeDateRole Kind
+        +DateOnly NoticeDate
+        +string? PrimaryIdentifier
+        +Guid SecurityId
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityContractNoticeGapDto["SecurityContractNoticeGapDto"] {
+        +string AssetClass
+        +string DisplayName
+        +string Reason
+        +Guid SecurityId
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityContractNoticeListDto["SecurityContractNoticeListDto"] {
+        +Guid? AccountId
+        +DateOnly AsOf
+        +IReadOnlyList~string~ Covered
+        +int Days
+        +DateOnly? HoldingsAsOf
+        +IReadOnlyList~string~ NotCovered
+        +IReadOnlyList~SecurityContractNoticeDto~ Notices
+        +int SecuritiesRead
+        +DateOnly Through
+        +int UnidentifiedHoldings
+        +IReadOnlyList~SecurityContractNoticeGapDto~ Unresolved
     }
     class Meridian_Contracts_SecurityMaster_SecurityCorporateActionsQueryExtensions["SecurityCorporateActionsQueryExtensions"] {
     }
     class Meridian_Contracts_SecurityMaster_SecurityCouponKind["SecurityCouponKind"] {
     }
     class Meridian_Contracts_SecurityMaster_SecurityCouponRateUnit["SecurityCouponRateUnit"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityCouponStructureEdit["SecurityCouponStructureEdit"] {
+        +IReadOnlyList~string~ CompanionKeys
+        +IReadOnlyList~_string_Nested__string_Flat_~ LegacyNestedMembers
     }
     class Meridian_Contracts_SecurityMaster_SecurityCurveDefinitionDto["SecurityCurveDefinitionDto"] {
         +DateTimeOffset CreatedAt
@@ -220,6 +267,7 @@ classDiagram
     }
     Meridian_Contracts_SecurityMaster_SecurityCashFlowCalculationReceipt --> Meridian_Contracts_SecurityMaster_SecurityCashFlowSourceDto
     Meridian_Contracts_SecurityMaster_SecurityCashFlowCalculationReceipt --> Meridian_Contracts_SecurityMaster_SecurityDetailDto
+    Meridian_Contracts_SecurityMaster_SecurityCashFlowReceiptSearch --> Meridian_Contracts_SecurityMaster_SecurityCashFlowReceiptMatch
     Meridian_Contracts_SecurityMaster_SecurityCashFlowTermBinding --> Meridian_Contracts_SecurityMaster_SecurityCashFlowTermRole
     Meridian_Contracts_SecurityMaster_SecurityCashFlowTermRoles --> Meridian_Contracts_SecurityMaster_SecurityCashFlowTermRole
     Meridian_Contracts_SecurityMaster_SecurityClassCodecBinding --> Meridian_Contracts_SecurityMaster_SecurityCodecInputs
@@ -230,6 +278,8 @@ classDiagram
     Meridian_Contracts_SecurityMaster_SecurityClosePriceSetDto --> Meridian_Contracts_SecurityMaster_SecurityClosePriceSnapshotDto
     Meridian_Contracts_SecurityMaster_SecurityClosePriceSnapshotDto --> Meridian_Contracts_SecurityMaster_SecurityClosePriceBlockerDto
     Meridian_Contracts_SecurityMaster_SecurityClosePriceSnapshotDto --> Meridian_Contracts_SecurityMaster_SecurityClosePriceLineDto
+    Meridian_Contracts_SecurityMaster_SecurityContractNoticeListDto --> Meridian_Contracts_SecurityMaster_SecurityContractNoticeDto
+    Meridian_Contracts_SecurityMaster_SecurityContractNoticeListDto --> Meridian_Contracts_SecurityMaster_SecurityContractNoticeGapDto
     Meridian_Contracts_SecurityMaster_SecurityCurveDefinitionDto --> Meridian_Contracts_SecurityMaster_SecurityCurveInterpolation
     Meridian_Contracts_SecurityMaster_SecurityCurveDefinitionDto --> Meridian_Contracts_SecurityMaster_SecurityCurveKind
     Meridian_Contracts_SecurityMaster_SecurityCurveDefinitionDto --> Meridian_Contracts_SecurityMaster_SecurityCurveRatePolicy

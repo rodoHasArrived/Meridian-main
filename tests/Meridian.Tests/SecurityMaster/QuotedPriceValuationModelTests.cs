@@ -339,7 +339,9 @@ public sealed class QuotedPriceValuationModelTests
         result.Price.Should().Be(12.5m);
         result.PriceUnit.Should().Be(SecurityPriceUnit.CurrencyPerUnit);
         result.MarketValue.Should().Be(12_500m, "1,000 shares x 12.5");
-        result.Diagnostics.Should().ContainSingle().Which.Should().StartWith("StaleFallback").And.Contain("POLYGON").And.Contain("9 day");
+        result.Diagnostics.Should().HaveCount(2, "the price also states no quote currency");
+        result.Diagnostics[0].Should().StartWith("StaleFallback").And.Contain("POLYGON").And.Contain("9 day");
+        result.Diagnostics[1].Should().StartWith("QuoteCurrencyUnstated").And.Contain("USD");
     }
 
     [Fact]

@@ -128,6 +128,9 @@ public sealed partial class FinancialImportBatchService
         if (reader is null)
             return [];
         var opening = await reader.ParseAsync(document, ct).ConfigureAwait(false);
+        // A statement may have no opening balance, but one that cannot be read must not be skipped silently.
+        if (opening.Issues.Any(static issue => issue.Code == Camt053StatementConnector.BalanceBadCurrencyCode))
+            throw new InvalidDataException("The statement's opening balance has no recognized currency. A minor unit such as GBp is not converted.");
         return opening.Records.Where(r => r.Kind == StatementRecordKind.CashBalance
             && string.Equals(r.Account, document.ExternalAccountId, StringComparison.OrdinalIgnoreCase)).ToArray();
     }

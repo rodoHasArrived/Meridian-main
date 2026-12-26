@@ -12,7 +12,6 @@ public sealed partial class SecurityMasterViewModel
         SelectedInstrumentPassport = null;
         TrustSnapshotErrorText = string.Empty;
         _selectedEconomicDefinition = null;
-        _selectedTradingParameters = null;
         _latestHistoryEvent = null;
         _conflictAssessmentById.Clear();
         ProvenanceCandidates.Clear();

@@ -333,19 +333,13 @@ public sealed partial class SecurityMasterWorkbenchQueryService
             missingFields.Add("trading hours");
         }
 
-        if (RequiresContractMultiplier(assetClass) && trading?.ContractMultiplier is null or <= 0)
+        if (SecurityAssetClassBehavior.For(assetClass).RequiresContractMultiplier && trading?.ContractMultiplier is null or <= 0)
         {
             missingFields.Add("contract multiplier");
         }
 
         return missingFields;
     }
-
-    // A contract multiplier is a trading fact exactly where the catalog sizes lots in contracts or
-    // declares a multiplier term (listed options, futures, warrants, commodity contracts).
-    private static bool RequiresContractMultiplier(string? assetClass)
-        => SecurityAssetClassCatalog.GetOrDefault(assetClass) is { } descriptor
-           && (descriptor.LotUnit == SecurityLotUnitKind.Contracts || descriptor.LotMultiplierTermKey is not null);
 
     private static string FormatFieldLabel(string? fieldPath)
     {

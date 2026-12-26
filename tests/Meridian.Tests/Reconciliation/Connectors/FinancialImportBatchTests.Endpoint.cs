@@ -118,8 +118,14 @@ public sealed partial class FinancialImportBatchTests
         (await client.PostAsJsonAsync(route, validation)).StatusCode.Should().Be(HttpStatusCode.Conflict);
         var read = await client.PostAsJsonAsync(route, create with { Action = "Rows", Version = assessed.Version });
         (await read.Content.ReadFromJsonAsync<FinancialImportRowPage>())!.Rows.Single().Number.Should().Be(2);
-        _authority.Ingestion = Commit;
         var publish = create with { Action = "Publish", Version = assessed.Version };
+        _authority.Ingestion = (_, _) => throw new StatementSecurityMasterUnavailableException();
+        var outage = await client.PostAsJsonAsync(route, publish);
+        outage.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+        (await outage.Content.ReadAsStringAsync()).Should().Contain("Security Master could not be read");
+        _authority.Ingestion = Commit;
+        var interrupted = await client.PostAsJsonAsync(route, create with { Action = "List" });
+        publish = publish with { Version = (await interrupted.Content.ReadFromJsonAsync<FinancialImportBatch[]>())!.Single().Version };
         var published = await client.PostAsJsonAsync(route, publish);
         published.EnsureSuccessStatusCode();
         (await client.PostAsJsonAsync(route, publish)).EnsureSuccessStatusCode();

@@ -204,6 +204,14 @@ public sealed record BacktestRequest(
     public bool ApplyStoredCorporateActions { get; init; } = true;
 
     /// <summary>
+    /// Refuse a security with nothing recorded in the Security Master by the run's last day. By default
+    /// such a run uses the terms that applied then as known now, and discloses it. This only refuses:
+    /// a run that completes has the same numbers either way.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool RequireTermsRecordedByEnd { get; init; }
+
+    /// <summary>
     /// Opt into price-time priority and shared, session-checked depth per L2 event.
     /// Null preserves the independent per-order depth model.
     /// </summary>

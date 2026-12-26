@@ -430,6 +430,8 @@ public sealed class DeclarativeRateFixingsTests
     [InlineData("\"unit\": \"percent\", ", "", "undeclared-unit")]
     [InlineData("\"unit\": \"percent\"", "\"unit\": \"indexLevel\"", "undeclared-unit")]
     [InlineData("\"currency\": \"EUR\"", "\"currency\": \"EURO\"", "required")]
+    [InlineData("\"currency\": \"EUR\"", "\"currency\": \"ZAr\"", "unsupported-minor-unit")]
+    [InlineData("\"currency\": \"EUR\"", "\"currency\": \"GBp\"", "unsupported-minor-unit")]
     [InlineData("\"to\": \"{{endDate}}\"", "\"window\": \"1m\"", "unbounded-request")]
     [InlineData("/v1/series/{{series}}", "/v1/series/all", "ambiguous-request")]
     [InlineData("/v1/series/{{series}}", "/v1/series/{{symbol}}", "unknown-placeholder")]

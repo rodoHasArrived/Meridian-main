@@ -15,7 +15,10 @@ public enum DirectLendingErrorCode : byte
     /// (owner decision 2026-11-11, "never floor"); a contractual floor must be declared as
     /// <c>EffectiveRateFloor</c> for it to apply.
     /// </summary>
-    NegativeInterestUnsupported = 5
+    NegativeInterestUnsupported = 5,
+
+    /// <summary>The loan and its linked Security Master security are in different currencies, so nothing was posted.</summary>
+    SecurityCurrencyMismatch = 6
 }
 
 public sealed record DirectLendingCommandError(

@@ -178,7 +178,8 @@ public static partial class LedgerEndpoints
                     EvidenceLinks = [],
                     Blockers = [],
                     RunHistory = runHistory,
-                    CapitalAccountReconciliation = null
+                    CapitalAccountReconciliation = null,
+                    ShortDividendAcknowledgements = StampAcknowledgements(request, existing, actor, now)
                 }, context.RequestAborted).ConfigureAwait(false);
                 return Results.Json(saved, jsonOptions);
             }
@@ -325,11 +326,15 @@ public static partial class LedgerEndpoints
                     }
                 }
 
+                var actor = ResolveMutationActor(context, request.Actor);
+                var now = (context.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System).GetUtcNow();
                 var saved = await source.SaveAsync(request with
                 {
-                    Actor = ResolveMutationActor(context, request.Actor),
-                    CreatedBy = existing?.CreatedBy ?? existing?.Actor ?? ResolveMutationActor(context, request.Actor),
-                    LastConfiguredBy = ResolveMutationActor(context, request.Actor),
+                    Actor = actor,
+                    CreatedBy = existing?.CreatedBy ?? existing?.Actor ?? actor,
+                    LastConfiguredBy = actor,
+                    Exclusions = StampExclusions(request, existing, actor, now),
+                    ExcludedHoldings = [],
                     TenantId = tenantContext.TenantId,
                     CompanyId = tenantContext.CompanyId,
                     State = DailyValuationScheduleStateDto.Scheduled,
@@ -423,7 +428,8 @@ public static partial class LedgerEndpoints
                     // control that exists to require a human (#2673).
                     ActionOrigin: EndpointAuthorization.ResolveTrustedActionOrigin(context, request.ActionOrigin),
                     TenantId: tenantContext.TenantId,
-                    CompanyId: tenantContext.CompanyId), context.RequestAborted).ConfigureAwait(false);
+                    CompanyId: tenantContext.CompanyId)
+                { HoldingConfirmations = request.HoldingConfirmations ?? [] }, context.RequestAborted).ConfigureAwait(false);
                 return Results.Json(result, jsonOptions);
             }
             catch (UnauthorizedAccessException)
@@ -490,7 +496,7 @@ public static partial class LedgerEndpoints
                     var resolved = await positions.ResolveConfiguredAsync(schedule, request.AsOf, context.RequestAborted).ConfigureAwait(false);
                     if (!resolved.IsReady)
                         return ApiProblemDetails.Conflict(context, string.Join(" ", resolved.Blockers));
-                    request = request with { Positions = resolved.Positions, PositionsResolvedBySchedule = true };
+                    request = request with { Positions = resolved.Positions, Exclusions = schedule.Exclusions, PositionsResolvedBySchedule = true };
                 }
                 var result = await runner.PreviewDailyMarkToMarketAsync(request with
                 {
@@ -997,4 +1003,25 @@ public static partial class LedgerEndpoints
         .RequireFundScopedWriteTenant()
         .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
     }
+
+    /// <summary>As <see cref="StampAcknowledgements"/>, for the holdings a valuation schedule excludes.</summary>
+    private static DailyValuationExclusionDto[] StampExclusions(
+        DailyValuationScheduleWorkItem request, DailyValuationScheduleWorkItem? existing, string actor, DateTimeOffset now)
+        => request.Exclusions
+            .Select(item => existing?.Exclusions.FirstOrDefault(retained =>
+                    retained with { AuthorizedBy = null, AuthorizedAtUtc = null } == item with { AuthorizedBy = null, AuthorizedAtUtc = null })
+                ?? item with { AuthorizedBy = actor, AuthorizedAtUtc = now })
+            .ToArray();
+
+    /// <summary>
+    /// A new or changed acknowledgement is stamped with the authenticated actor and the server's time;
+    /// one that is unchanged keeps the stamp it was first retained with.
+    /// </summary>
+    private static ShortDividendAcknowledgement[] StampAcknowledgements(
+        AutomatedJournalScheduleWorkItem request, AutomatedJournalScheduleWorkItem? existing, string actor, DateTimeOffset now)
+        => request.ShortDividendAcknowledgements
+            .Select(item => existing?.ShortDividendAcknowledgements.FirstOrDefault(retained =>
+                    retained with { AcknowledgedBy = null, AcknowledgedAtUtc = null } == item with { AcknowledgedBy = null, AcknowledgedAtUtc = null })
+                ?? item with { AcknowledgedBy = actor, AcknowledgedAtUtc = now })
+            .ToArray();
 }

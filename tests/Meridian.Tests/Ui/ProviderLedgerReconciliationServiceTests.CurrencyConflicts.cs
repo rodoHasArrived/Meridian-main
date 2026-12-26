@@ -95,6 +95,14 @@ public sealed partial class ProviderLedgerReconciliationServiceTests
         }
     }
 
+    [Theory]
+    [InlineData("GBP", "GBp", true)]
+    [InlineData("ZAR", "ZAr", true)]
+    [InlineData("GBP", "gbp", false)]
+    [InlineData("GBP", null, false)]
+    public void CurrencyConflict_SeparatesAMinorUnitFromItsMajorCurrency(string ledger, string? provider, bool conflicts)
+        => (ProviderLedgerReconciliationService.DescribeCurrencyConflict(ledger, provider) is not null).Should().Be(conflicts);
+
     [Fact]
     public async Task InternalSnapshotWithoutSecuritiesValue_BlocksTotalEquityInsteadOfReportingThePortfolioAsABreak()
     {

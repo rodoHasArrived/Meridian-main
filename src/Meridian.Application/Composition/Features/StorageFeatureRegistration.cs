@@ -468,6 +468,7 @@ internal sealed class StorageFeatureRegistration : IServiceFeatureRegistration
             services.AddSingleton<IGovernedPublicationAmender>(sp => (IGovernedPublicationAmender)sp.GetRequiredService<ISecurityMasterService>());
             services.AddSingleton<SecurityMasterQueryService>();
             services.AddSingleton<ISecurityMasterQueryService>(sp => sp.GetRequiredService<SecurityMasterQueryService>());
+            services.AddSingleton<Meridian.Contracts.SecurityMaster.ISecurityAppliedTermsReader>(sp => sp.GetRequiredService<SecurityMasterQueryService>());
             services.AddSingleton<ISecurityMasterCorporateActionCommandService, SecurityMasterCorporateActionCommandService>();
             services.AddSingleton<ISecurityValidationService, SecurityValidationService>();
             services.AddSingleton<ICorporateActionCommandService, CorporateActionCommandService>();
@@ -533,15 +534,6 @@ internal sealed class StorageFeatureRegistration : IServiceFeatureRegistration
                 sp => sp.GetRequiredService<SecurityMasterValidTimeQuery>());
             services.AddSingleton<ISecurityMasterIngestStatusService>(sp => (ISecurityMasterIngestStatusService)sp.GetRequiredService<ISecurityMasterImportService>());
 
-            // The composed migrate-on-read pipeline (v0 stamping + cross-family economic-terms v2 -> v1 flattening)
-            // for callers that resolve upcasters through the ISchemaUpcaster<T> seam; nothing in this composition
-            // resolves it today. The projection store derives schema_version from the stored blob
-            // (PostgresSecurityMasterStore.UpsertProjectionAsync) and readers call SecurityAssetSpecificTermsUpcasterChain
-            // directly. Per-class terms-version upgrades belong to SecurityAssetClassTermsUpgrader, not this pipeline.
-            services.AddSingleton<
-                Meridian.Contracts.Schema.ISchemaUpcaster<Meridian.Contracts.SecurityMaster.SecurityAssetSpecificTerms>,
-                Meridian.Contracts.SecurityMaster.SecurityAssetSpecificTermsUpcasterPipeline>();
-
             // Durable audit/versioning spine: the golden-record conflict store and the governed
             // revision-lifecycle store are Postgres-backed so resolutions and approval state survive
             // process recycles and are consistent across instances.
@@ -569,6 +561,7 @@ internal sealed class StorageFeatureRegistration : IServiceFeatureRegistration
             services.AddSingleton<ISecurityValuationService, SecurityValuationService>();
             services.AddSingleton<IDataVendorEntitlementService, DataVendorEntitlementService>();
             services.AddSingleton<ISecurityMasterDataQualityService, SecurityMasterDataQualityService>();
+            services.AddSingleton<ISecurityContractNoticeService, SecurityContractNoticeService>();
             services.AddSingleton<ISecurityMasterStructuredCreditReclassificationService, SecurityMasterStructuredCreditReclassificationService>();
             services.AddSingleton<ISecurityMasterClassificationDriftReportService, SecurityMasterClassificationDriftReportService>();
             services.AddSingleton<ISecurityMasterProfilePromotionService, SecurityMasterProfilePromotionService>();

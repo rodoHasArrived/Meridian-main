@@ -27,6 +27,19 @@ public sealed class StatementCurrencyCatalogEvidenceTests : IDisposable
     }
 
     [Theory]
+    [InlineData("GBp")]
+    [InlineData("GBX")]
+    [InlineData("ZAr")]
+    public async Task DirectCanonicalImport_MinorUnitIsRefusedInsteadOfReadAsTheMajorCurrency(string currency)
+    {
+        var (service, store, request) = await CreateImportAsync(currency);
+
+        (await service.ValidateAsync(request)).Errors.Should().ContainSingle().Which.Should().Contain(currency);
+        await Assert.ThrowsAsync<InvalidDataException>(() => service.ImportAsync(request));
+        (await store.ListImportsAsync()).Should().BeEmpty();
+    }
+
+    [Theory]
     [InlineData(" usd ", "USD")]
     [InlineData("HRK", "HRK")]
     [InlineData("CNH", "CNH")]

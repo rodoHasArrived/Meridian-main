@@ -1,11 +1,15 @@
 using System.Text;
 using FluentAssertions;
+using Meridian.Application.Integrations;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Integrations;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Tenancy;
+using Meridian.FinancialOperations.Reconciliation.Connectors;
+using Meridian.PortfolioRecords.FundAccounts;
 using Meridian.Storage.FundAccounts;
 using Npgsql;
+using NSubstitute;
 
 namespace Meridian.Tests.Storage.FundAccounts;
 
@@ -23,16 +27,16 @@ public sealed class PostgresStatementPublicationTests(FundAccountDatabaseFixture
     private static readonly DateOnly Close = new(2026, 1, 31);
     private static readonly byte[] Source = Encoding.UTF8.GetBytes("synthetic retained bank file");
 
-    private async Task<StatementPublicationPlan> PlanAsync()
+    private async Task<StatementPublicationPlan> PlanAsync(string currency = "USD", byte[]? source = null)
     {
         var account = new AccountSummaryDto(Guid.NewGuid(), AccountTypeDto.Bank, Guid.NewGuid(), null, null, null,
-            Guid.NewGuid().ToString("N"), "Synthetic", "USD", "Bank", true, DateTimeOffset.UnixEpoch, null, null, null, null, null);
+            Guid.NewGuid().ToString("N"), "Synthetic", currency, "Bank", true, DateTimeOffset.UnixEpoch, null, null, null, null, null);
         (await Store().TryCreateAccountAsync(account)).Should().BeTrue();
         var scope = StatementAccountScope.From(account, "tenant", "company");
         var batch = Guid.NewGuid();
-        var digest = Sha256Digest.Compute(Source);
+        var digest = Sha256Digest.Compute(source ?? Source);
         var line = new BankStatementLineDto(Guid.NewGuid(), batch, account.AccountId, Close.AddDays(-1), Close,
-            11.123456m, "USD", "wire", "Synthetic", "REF", 111.123456m, 1, 1, Close, false);
+            11.123456m, currency, "wire", "Synthetic", "REF", 111.123456m, 1, 1, Close, false);
         return new(scope, "Bank", batch, Close, 1, "csv", "bank-csv-v1", 1, digest, digest, digest, null, null,
             new(2, 1, 1), [new(2, StatementSourceOutcome.Movement, digest, line, "id"),
                 new(3, StatementSourceOutcome.Duplicate, digest, ExternalId: "id", DuplicateOf: 2)],
@@ -41,6 +45,94 @@ public sealed class PostgresStatementPublicationTests(FundAccountDatabaseFixture
 
     private Task<StatementPublicationRun> Stage(StatementPublicationPlan plan) =>
         Store().StageStatementAsync(plan, Source, "Upload", "operator", default);
+
+    [FundAccountDatabaseFact]
+    public async Task PenceDeliveryLeftHalfFinished_IsNeverPublishedAsPounds()
+    {
+        var file = Encoding.UTF8.GetBytes("transaction_date,amount,currency\n2026-01-31,250,GBp\n");
+        var plan = await PlanAsync("GBP", file);
+        var staged = await Store().StageStatementAsync(plan, file, "Upload", "operator", default);
+        var retryable = await Store().FailStatementAsync(plan.Scope, staged.RunId, staged.Version, "operator", null, default);
+        retryable.Status.Should().Be(StatementPublicationStatus.Retryable);
+
+        var refused = await Store().PublishStatementAsync(plan.Scope, staged.RunId, retryable.Version, "manager", "resume", default);
+
+        refused.Status.Should().Be(StatementPublicationStatus.Conflict);
+        refused.FailureCode.Should().Be(StatementSourceCurrency.MinorUnitFailure);
+        refused.ReceiptId.Should().BeNull();
+        var account = plan.Scope.AccountId;
+        (await Count("bank_statement_batch", "account_id", account)).Should().Be(0);
+        (await Count("bank_statement_line", "account_id", account)).Should().Be(0);
+        (await Count("financial_activity_impact", "account_id", account)).Should().Be(0);
+        (await Count("bank_statement_import_event", "run_id", staged.RunId)).Should().Be(3);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Store().PublishStatementAsync(
+            plan.Scope, staged.RunId, refused.Version, "manager", "again", default));
+    }
+
+    [FundAccountDatabaseFact]
+    public async Task PenceDeliveryPublishedBeforeTheRule_KeepsItsReceipt()
+    {
+        var file = Encoding.UTF8.GetBytes("transaction_date,amount,currency\n2026-01-31,250,GBP\n");
+        var plan = await PlanAsync("GBP", file);
+        var staged = await Store().StageStatementAsync(plan, file, "Upload", "operator", default);
+        var published = await Store().PublishStatementAsync(plan.Scope, staged.RunId, staged.Version, "operator", null, default);
+        published.Status.Should().Be(StatementPublicationStatus.Published);
+        // The earlier version retained the same receipt for a file that states pence.
+        var pence = Encoding.UTF8.GetBytes("transaction_date,amount,currency\n2026-01-31,250,GBp\n");
+        await using (var db = new NpgsqlConnection(fixture.Options.ConnectionString))
+        {
+            await db.OpenAsync();
+            await using var cmd = new NpgsqlCommand(
+                $"UPDATE {fixture.Options.Schema}.bank_statement_import SET source_bytes=@file,source_digest=@digest WHERE run_id=@id", db);
+            cmd.Parameters.AddWithValue("file", pence);
+            cmd.Parameters.AddWithValue("digest", Sha256Digest.Compute(pence));
+            cmd.Parameters.AddWithValue("id", staged.RunId);
+            await cmd.ExecuteNonQueryAsync();
+        }
+
+        var replay = await Store().PublishStatementAsync(plan.Scope, staged.RunId, 1, "operator", null, default);
+
+        replay.Status.Should().Be(StatementPublicationStatus.Published);
+        replay.ReceiptId.Should().Be(published.ReceiptId);
+        replay.ClosingBalance.Should().Be(published.ClosingBalance);
+        (await Store().FindStatementAsync(plan.Scope, plan.CommandKey, default))!.ReceiptId.Should().Be(published.ReceiptId);
+        (await Store().FindStatementAsync(plan.Scope, new string('0', 64), default)).Should().BeNull();
+    }
+
+    [FundAccountDatabaseFact]
+    public async Task PenceFileRetainedBeforeReceipts_IsReturnedWithoutANewDelivery()
+    {
+        var file = Encoding.UTF8.GetBytes(
+            "transaction_date,amount,currency,transaction_type,description\n2026-01-31,250,GBp,Interest,Deposit interest\n");
+        var account = (await Store().GetAccountAsync((await PlanAsync("GBP")).Scope.AccountId))!;
+        var catalog = new StatementMappingProfileCatalog(new FileStatementMappingProfileStore(
+            Path.Combine(Path.GetTempPath(), Path.GetRandomFileName())));
+        var document = new StatementSourceDocument("statement.csv", file, StatementBuiltInProfiles.BankCsvV1ProfileId, account.AccountCode)
+        { BankStatementDate = Close, RetainedReplay = true };
+        var parse = await new CsvStatementConnector(catalog).ParseAsync(document);
+        var request = new StatementImportCommitRequest(document, "csv", "custodian", "Bank", account.AccountId.ToString("D"),
+            account.AccountCode, Close, Close, null, "operator")
+        { TenantId = "tenant", CompanyId = "company" };
+        var plan = StatementPublicationPlanBuilder.Create(StatementAccountScope.From(account, "tenant", "company"), request,
+            parse, new Dictionary<int, string>(), []);
+        var line = plan.Rows.Single().Line!;
+        await Store().InsertBankStatementBatchAsync(new(plan.BatchId, account.AccountId, Close, "Bank", 1,
+            DateTimeOffset.UnixEpoch, "earlier", 1), [line]);
+        var coordinator = new StatementPublicationCoordinator(Store(), Substitute.For<IFundAccountService>(), Store());
+
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            var (batch, run) = await coordinator.ImportFileAsync(account, request, parse, "Upload", default);
+            batch.BatchId.Should().Be(plan.BatchId);
+            batch.LoadedBy.Should().Be("earlier");
+            run.Should().BeNull();
+        }
+
+        (await Count("bank_statement_import", "account_id", account.AccountId)).Should().Be(0,
+            "a refused delivery would compete with the retained statement for its date");
+        (await Count("bank_statement_publication", "account_id", account.AccountId)).Should().Be(0);
+        (await Store().GetBankStatementLinesAsync(account.AccountId, null, null)).Single().Amount.Should().Be(250m);
+    }
 
     private async Task<long> Count(string table, string column, Guid id)
     {

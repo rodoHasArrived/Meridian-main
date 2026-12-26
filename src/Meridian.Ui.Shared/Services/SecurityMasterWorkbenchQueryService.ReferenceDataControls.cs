@@ -90,7 +90,7 @@ public sealed partial class SecurityMasterWorkbenchQueryService
             SectionId: "pricing-hierarchy",
             Title: "Pricing hierarchy and stale fallback",
             Status: evidence.GoldenCopyPrice.IsStaleFallback ? "Review" : "Ready",
-            Summary: $"Golden-copy price {evidence.GoldenCopyPrice.GoldenCopyPrice.ToString("0.####", CultureInfo.InvariantCulture)} {PriceUnitLabel(evidence.GoldenCopyPrice.Unit)} from {evidence.GoldenCopyPrice.SelectedSource}; {staleLabel}. {hierarchyCount} pricing source(s) configured.",
+            Summary: $"Golden-copy price {evidence.GoldenCopyPrice.GoldenCopyPrice.ToString("0.####", CultureInfo.InvariantCulture)} {PriceUnitLabel(evidence.GoldenCopyPrice.Unit)}{(evidence.GoldenCopyPrice.QuoteCurrency is { } currency ? $" · {currency}" : "")} from {evidence.GoldenCopyPrice.SelectedSource}; {staleLabel}. {hierarchyCount} pricing source(s) configured.",
             EvidenceCount: hierarchyCount + evidence.GoldenCopyPrice.ComparisonPrices.Count + 1,
             BlockingIssueCount: evidence.GoldenCopyPrice.IsStaleFallback ? 1 : 0);
     }

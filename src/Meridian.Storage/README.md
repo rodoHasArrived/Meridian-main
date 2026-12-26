@@ -356,6 +356,9 @@ range are still refused. Reads and same-timestamp idempotence use `COALESCE(pric
 so quotes that share a rounded mirror remain distinct. Existing rows keep null exact prices and
 unknown quotation metadata: no missing historical digits are backfilled. Nullable metadata is
 omitted from legacy canonical serialization, and retained receipt payloads and hashes stay unchanged.
+Security Master migration 084 adds a nullable `quote_currency` to `security_raw_prices`. Null means the
+source did not say; nothing is backfilled, and an unstated currency is omitted from serialized receipts,
+so their hashes do not change. A retry that restates the currency is refused like any other change.
 Curve point JSON can retain typed rate observations and reviewed construction
 evidence; only evidence-bearing versions add it to content hashes, preserving legacy curve hashes.
 Typed-rate retries compare all retained source and construction facts except retrieval time under
@@ -2070,6 +2073,8 @@ and idempotent replay preserves the original approval actor, reference, rational
 current position and economic states. It backfills lineage still present in those rows and rejects
 conflicting retained run identities; it cannot reconstruct standalone lineage overwritten before
 the migration. New writes retain lineage in the same transaction as the position update.
+`008_asset_accounting_event_security_revision.sql` indexes accounting event projections by security, version
+and ledger book for the Security Master revision-usage read; it changes no rows.
 `004_asset_accounting_event_spine.sql` adds append-only, fingerprinted versions of the canonical
 Acquisition, Capitalization, Valuation, Income, Corporate Action, Impairment,
 Depreciation/Amortization, and Disposal spine. Store writes require exact prior spine and current

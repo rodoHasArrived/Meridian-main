@@ -37,7 +37,7 @@ public sealed partial class OtcContractsPostgresTests : IClassFixture<SecurityMa
             legs = new object[]
             {
                 new { legType = "Fixed", currency = "USD", fixedRate = 0.035m, exchangesPrincipal = false },
-                new { legType = "Floating", currency = "USD", floatingIndex = "SOFR", exchangesPrincipal = false }
+                new { legType = "Floating", currency = "USD", index = "SOFR", exchangesPrincipal = false }
             }
         });
 

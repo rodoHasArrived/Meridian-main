@@ -388,7 +388,8 @@ public sealed class DailyValuationPositionService
             {
                 Symbol = definition.Canonical.Trim().ToUpperInvariant(),
                 InstrumentType = security.AssetClass,
-                SecurityId = securityId
+                SecurityId = securityId,
+                ContractMultiplier = RecordedMultiplier(security)
             });
         }
 
@@ -404,6 +405,12 @@ public sealed class DailyValuationPositionService
             ? new DailyValuationPositionResolution([], evidence, blockers)
             : new DailyValuationPositionResolution(resolved, evidence, []);
     }
+
+    /// <summary>The contract size or multiplier the record states; null when its class has none or the record omits it.</summary>
+    private static decimal? RecordedMultiplier(SecurityDetailDto security)
+        => SecurityAssetClassCatalog.TryGet(security.AssetClass, out var descriptor) && descriptor.LotMultiplierTermKey is not null
+            && LotQuantity.TryFor(security.AssetClass, 1m, security.AssetSpecificTerms, out var lot, out _)
+                ? lot.Multiplier : null;
 
     /// <summary>The security's ticker in force at <paramref name="asOfUtc"/>, preferring the primary one.</summary>
     private async Task<(bool HasTickers, string? EraTicker)> ResolveEraTickerAsync(Guid securityId, DateTimeOffset asOfUtc, CancellationToken ct)
