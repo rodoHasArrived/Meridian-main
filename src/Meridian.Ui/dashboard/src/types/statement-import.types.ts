@@ -147,6 +147,7 @@ export interface StatementImportCommitResult {
   statementReconciliationReportWorkflowId?: string | null;
   statementReconciliationReportStatusRoute?: string | null;
   operationsWorkflowId?: string | null;
+  closeHandoff?: { fundAccountId: string; entityId: string; workflowVersion: number } | null;
   accountingScope?: StatementReconciliationAccountingScope | null;
 }
 

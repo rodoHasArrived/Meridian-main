@@ -319,6 +319,15 @@ public static partial class WorkstationEndpoints
                 workflow = workflow with { ApproverSeparation = OperationsApproverSeparation.For(workflow, reader) };
             }
 
+            if (workflow.LedgerBookId is { } book && context.RequestServices.GetService<OperationsCloseSubjectReader>() is { } subjects)
+            {
+                var tenant = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+                workflow = workflow with
+                {
+                    CloseSubject = await subjects.ReadAsync(book, workflow.FundAccountId, workflow.PeriodId, workflow.WorkflowId,
+                        workflow.ReportPackReadiness.ReportPackId, tenant.TenantId, tenant.CompanyId, context.RequestAborted).ConfigureAwait(false)
+                };
+            }
             return Results.Json(workflow, jsonOptions);
         })
         .WithName("GetOperationsContinuityDetail").RequireAnyPermission(UserPermission.ViewDirectLending, UserPermission.ViewSecurityMaster, UserPermission.ManageDirectLending, UserPermission.ModifySecurityMaster, UserPermission.AdminMaintenance);

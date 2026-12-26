@@ -1193,6 +1193,18 @@ public sealed class AutomatedJournalEventProducerTests
             Role: "Fund Controller",
             CorrelationId: "hard-close-2026-06");
 
+        // The closing entry has posted and the temporary accounts are zero. A single-sided
+        // cash balance must still stop the lock and release the uncommitted queue freeze.
+        var unbalanced = () => bridge.FinalizeHardCloseAsync(context, command);
+        await unbalanced.Should().ThrowAsync<InvalidOperationException>().WithMessage("*trial balance*");
+        await bookService.DidNotReceive().ClosePeriodAsync(
+            Arg.Any<Guid>(), Arg.Any<CloseLedgerPeriodRequest>(), Arg.Any<CancellationToken>());
+        await closeScopeLease.Received(1).AbandonBeforeLedgerCommitAsync(Arg.Any<CancellationToken>());
+        currentSummary = currentSummary with
+        {
+            TrialBalance = [zeroBalance, TrialBalanceLine("Capital", "Equity", 0m, 500m, 500m)],
+            TotalCredits = 500m
+        };
         var closed = await bridge.FinalizeHardCloseAsync(context, command);
         var retry = await bridge.FinalizeHardCloseAsync(context, command);
 
