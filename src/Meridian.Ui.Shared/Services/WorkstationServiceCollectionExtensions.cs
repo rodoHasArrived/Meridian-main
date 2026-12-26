@@ -904,6 +904,9 @@ public static partial class WorkstationServiceCollectionExtensions
         services.TryAddSingleton<StrategyRunReviewPacketService>();
         services.TryAddSingleton<BacktestToLivePromoter>();
         services.TryAddSingleton<PromotionService>();
+        services.TryAddSingleton<SecurityMasterDownstreamImpactReader>();
+        services.TryAddSingleton<ISecurityMasterImpactReader>(sp => sp.GetRequiredService<SecurityMasterDownstreamImpactReader>());
+        services.TryAddSingleton<ISecurityMasterBulkConflictCommand, SecurityMasterBulkConflictCommand>();
         services.TryAddSingleton<ISecurityMasterWorkbenchQueryService, SecurityMasterWorkbenchQueryService>();
         services.TryAddSingleton<ISecurityMasterImpactScopeAccessor, WorkstationImpactScopeAccessor>();
         services.TryAddSingleton<ISecurityMasterImpactPreviewStore>(sp =>
@@ -1698,7 +1701,7 @@ public static partial class WorkstationServiceCollectionExtensions
             new SecurityMasterExceptionCaseworkService(
                 sp.GetService<IReconciliationBreakQueueRepository>(),
                 sp.GetRequiredService<ILogger<SecurityMasterExceptionCaseworkService>>()));
-        services.TryAddSingleton<ReconciliationProjectionService>();
+        services.AddStrategyReconciliationChecks();
         services.TryAddSingleton<IReconciliationRunService, ReconciliationRunService>();
         services.TryAddSingleton<Meridian.Contracts.Reconciliation.IReconciliationApiService>(sp =>
             new ReconciliationApiService(

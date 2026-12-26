@@ -15,18 +15,48 @@ using Meridian.Strategies.Models;
 using Meridian.Strategies.Services;
 using Meridian.Ui.Shared.Endpoints;
 using Microsoft.AspNetCore.Http;
-using static Meridian.Contracts.Text.TextPrimitives;
+using static Meridian.Application.SecurityMaster.SecurityMasterFieldValues;
 
 namespace Meridian.Ui.Shared.Services;
 
-// Downstream impact: fund-scoped exposure, impact severity and impact summaries.
-public sealed partial class SecurityMasterWorkbenchQueryService
+/// <summary>Loads downstream evidence only for the current request's permitted fund scope.</summary>
+public sealed class SecurityMasterDownstreamImpactReader : ISecurityMasterImpactReader
 {
-    private async Task<SecurityMasterDownstreamImpactDto> BuildDownstreamImpactAsync(
+    private readonly IStrategyRepository _strategyRepository;
+    private readonly PortfolioReadService _portfolioReadService;
+    private readonly LedgerReadService _ledgerReadService;
+    private readonly ReportGenerationService _reportGenerationService;
+    private readonly IReconciliationRunService? _reconciliationRunService;
+    private readonly IFundProfileTenancyRegistry? _tenancyRegistry;
+    private readonly IHttpContextAccessor? _httpContextAccessor;
+    private readonly TimeProvider _timeProvider;
+
+    public SecurityMasterDownstreamImpactReader(
+        IStrategyRepository strategyRepository,
+        PortfolioReadService portfolioReadService,
+        LedgerReadService ledgerReadService,
+        ReportGenerationService reportGenerationService,
+        IReconciliationRunService? reconciliationRunService = null,
+        IFundProfileTenancyRegistry? tenancyRegistry = null,
+        IHttpContextAccessor? httpContextAccessor = null,
+        TimeProvider? timeProvider = null)
+    {
+        _strategyRepository = strategyRepository ?? throw new ArgumentNullException(nameof(strategyRepository));
+        _portfolioReadService = portfolioReadService ?? throw new ArgumentNullException(nameof(portfolioReadService));
+        _ledgerReadService = ledgerReadService ?? throw new ArgumentNullException(nameof(ledgerReadService));
+        _reportGenerationService = reportGenerationService ?? throw new ArgumentNullException(nameof(reportGenerationService));
+        _reconciliationRunService = reconciliationRunService;
+        _tenancyRegistry = tenancyRegistry;
+        _httpContextAccessor = httpContextAccessor;
+        _timeProvider = timeProvider ?? TimeProvider.System;
+    }
+
+    public async Task<SecurityMasterDownstreamImpactDto> ReadAsync(
         SecurityDetailDto detail,
         string? fundProfileId,
         CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         if (string.IsNullOrWhiteSpace(fundProfileId))
         {
             return new SecurityMasterDownstreamImpactDto(
@@ -48,11 +78,7 @@ public sealed partial class SecurityMasterWorkbenchQueryService
 
         var normalizedFundProfileId = fundProfileId.Trim();
 
-        // Tenant isolation (SEC-005): a fund the registry reports as owned by another tenant must surface as
-        // withheld/unknown — NOT as an empty "no runs" (Severity.None) impact. Reporting None would let
-        // downstream low-risk gates (e.g. bulk conflict resolution, which only proceeds on None/Low) treat
-        // a foreign scope as safe instead of forbidden; Unknown keeps it non-eligible while still disclosing
-        // zero runs/exposures. Unbound/legacy/own funds and uncertainty all pass through and resolve below.
+        // A scope with no confirmed access must never look like a verified fund with no exposure.
         if (!await IsFundAccessibleToCurrentTenantAsync(normalizedFundProfileId, ct).ConfigureAwait(false))
         {
             return BuildWithheldFundImpact(normalizedFundProfileId);
@@ -136,7 +162,7 @@ public sealed partial class SecurityMasterWorkbenchQueryService
 
         var reconciliationRunCount = 0;
         var reconciliationExposureCount = 0;
-        var reconciliationUnavailableRunCount = 0;
+        var reconciliationUnavailableRunCount = _reconciliationRunService is null ? relatedRuns.Count : 0;
         if (_reconciliationRunService is not null)
         {
             foreach (var run in relatedRuns)
@@ -176,7 +202,7 @@ public sealed partial class SecurityMasterWorkbenchQueryService
                 .GenerateAsync(
                     new ReportRequest(
                         FundId: normalizedFundProfileId,
-                        AsOf: DateTimeOffset.UtcNow,
+                        AsOf: _timeProvider.GetUtcNow(),
                         FundLedger: BuildFundLedgerBook(normalizedFundProfileId, relatedRuns)),
                     ct)
                 .ConfigureAwait(false);
@@ -185,12 +211,15 @@ public sealed partial class SecurityMasterWorkbenchQueryService
                 MatchesSecurity(row.Symbol, securityId: null, detail, normalizedIdentifiers));
         }
 
+        var missingPortfolios = portfolios.Count(static summary => summary is null);
+        var missingLedgers = ledgers.Count(static summary => summary is null);
+        var incomplete = missingPortfolios > 0 || missingLedgers > 0;
         var severity = DetermineImpactSeverity(
             portfolioExposureCount,
             ledgerExposureCount,
             reconciliationExposureCount,
             reportPackExposureCount,
-            reconciliationUnavailableRunCount);
+            incomplete || reconciliationUnavailableRunCount > 0);
 
         var overallSummary = BuildImpactSummary(
             relatedRuns.Count,
@@ -199,6 +228,14 @@ public sealed partial class SecurityMasterWorkbenchQueryService
             reconciliationExposureCount,
             reportPackExposureCount,
             reconciliationUnavailableRunCount);
+        if (incomplete)
+        {
+            overallSummary = $"Downstream evidence is incomplete. Missing {missingPortfolios} portfolio and {missingLedgers} ledger summaries across {relatedRuns.Count} scoped run(s)."
+                + (reconciliationUnavailableRunCount > 0
+                    ? $" Reconciliation impact has not been materialized for {reconciliationUnavailableRunCount} scoped run(s)."
+                    : string.Empty);
+        }
+
         var reconciliationExposureSummary = reconciliationExposureCount == 0
             ? reconciliationUnavailableRunCount == 0
                 ? "No scoped reconciliation exposure detected."
@@ -253,10 +290,10 @@ public sealed partial class SecurityMasterWorkbenchQueryService
             IsScoped: true,
             Severity: severity,
             Summary: overallSummary,
-            PortfolioExposureSummary: portfolioExposureCount == 0
+            PortfolioExposureSummary: missingPortfolios > 0 ? $"Portfolio evidence unavailable for {missingPortfolios} scoped run(s)." : portfolioExposureCount == 0
                 ? "No scoped portfolio exposure detected."
                 : $"{portfolioExposureCount} position(s) across {portfolioRunCount} run(s) reference this security.",
-            LedgerExposureSummary: ledgerExposureCount == 0
+            LedgerExposureSummary: missingLedgers > 0 ? $"Ledger evidence unavailable for {missingLedgers} scoped run(s)." : ledgerExposureCount == 0
                 ? "No scoped ledger exposure detected."
                 : $"{ledgerExposureCount} ledger line(s) across {ledgerRunCount} run(s) reference this security.",
             ReconciliationExposureSummary: reconciliationExposureSummary,
@@ -277,7 +314,7 @@ public sealed partial class SecurityMasterWorkbenchQueryService
     /// no tenant key, so a foreign fund's runs are withheld at the impact/open-lot boundaries — a foreign
     /// scope yields a withheld/Unknown impact and empty lots, never a misleading empty "no runs" result.
     /// </summary>
-    private async Task<IReadOnlyList<StrategyRunEntry>> LoadFundRunsAsync(string fundProfileId, CancellationToken ct)
+    internal async Task<IReadOnlyList<StrategyRunEntry>> LoadFundRunsAsync(string fundProfileId, CancellationToken ct)
     {
         var runs = new List<StrategyRunEntry>();
         await foreach (var run in _strategyRepository.GetAllRunsAsync(ct).WithCancellation(ct).ConfigureAwait(false))
@@ -295,51 +332,48 @@ public sealed partial class SecurityMasterWorkbenchQueryService
     }
 
     /// <summary>
-    /// Whether the fund profile may be resolved for the current request's tenant. Returns true (pass
-    /// through) when there is no tenancy registry, a blank fund, no HTTP request context (background/test),
-    /// no caller tenant scope, or the registry is unavailable — only a positive "owned by a different
-    /// tenant" verdict withholds the fund's data.
+    /// A deployment without a tenancy registry retains its single-deployment scope. Once a
+    /// registry is configured, absent caller identity and indeterminate ownership withhold data.
     /// </summary>
-    private async Task<bool> IsFundAccessibleToCurrentTenantAsync(string fundProfileId, CancellationToken ct)
+    internal async Task<bool> IsFundAccessibleToCurrentTenantAsync(string fundProfileId, CancellationToken ct)
     {
-        if (_tenancyRegistry is null || string.IsNullOrWhiteSpace(fundProfileId))
+        ct.ThrowIfCancellationRequested();
+        if (_tenancyRegistry is null)
         {
             return true;
         }
 
-        var httpContext = _httpContextAccessor?.HttpContext;
-        if (httpContext is null)
+        if (_httpContextAccessor?.HttpContext is not { } context)
         {
-            return true;
+            return false;
         }
 
-        var tenant = HttpContextWorkstationTenantContextAccessor.Resolve(httpContext);
+        var tenant = HttpContextWorkstationTenantContextAccessor.Resolve(context);
         if (!tenant.HasTenantScope)
         {
-            return true;
+            return false;
         }
 
         try
         {
-            return await _tenancyRegistry
-                .IsAccessibleAsync(fundProfileId, tenant.TenantId!, tenant.CompanyId, ct)
-                .ConfigureAwait(false);
+            // IsAccessibleAsync alone also allows unbound funds. Never infer zero exposure
+            // from an unknown fund and never claim an owner as a side effect of a read.
+            var fund = fundProfileId.Trim();
+            var owner = await _tenancyRegistry.ResolveAsync(fund, ct).ConfigureAwait(false);
+            return owner is not null
+                && string.Equals(owner.FundProfileId, fund, StringComparison.OrdinalIgnoreCase)
+                && owner.IsHeldBy(tenant.TenantId)
+                && (string.IsNullOrWhiteSpace(owner.CompanyId)
+                    || string.Equals(owner.CompanyId.Trim(), tenant.CompanyId?.Trim(), StringComparison.OrdinalIgnoreCase))
+                && await _tenancyRegistry.IsAccessibleAsync(fund, tenant.TenantId!, tenant.CompanyId, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // Fail open to the deployment boundary rather than dropping restatement impact on uncertainty.
-            return true;
+            return false;
         }
     }
 
-    /// <summary>
-    /// Sanitizes an operator-supplied fund scope for tenant isolation (SEC-005): returns the fund unchanged
-    /// when it is blank, owned by the caller's tenant, unbound/legacy, or accessibility cannot be decided
-    /// (fail open), and returns <c>null</c> — i.e. treat the request as unscoped — when the registry
-    /// positively attributes the fund to a different tenant. Used at the snapshot/passport entry so a
-    /// foreign fund never reaches any fund-scoped evidence path.
-    /// </summary>
-    private async Task<string?> SanitizeFundScopeAsync(string? fundProfileId, CancellationToken ct)
+    internal async Task<string?> SanitizeFundScopeAsync(string? fundProfileId, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(fundProfileId))
         {
@@ -352,7 +386,7 @@ public sealed partial class SecurityMasterWorkbenchQueryService
     }
 
     /// <summary>
-    /// Downstream-impact result for a fund the registry positively attributes to another tenant: scoped but
+    /// Downstream-impact result for a fund with unconfirmed access: scoped but
     /// withheld with <see cref="SecurityMasterImpactSeverity.Unknown"/> (SEC-005). Unknown — not None —
     /// keeps the foreign scope out of low-risk gates such as bulk conflict resolution while disclosing no
     /// runs or exposures.
@@ -362,11 +396,11 @@ public sealed partial class SecurityMasterWorkbenchQueryService
             FundProfileId: fundProfileId,
             IsScoped: true,
             Severity: SecurityMasterImpactSeverity.Unknown,
-            Summary: $"Fund profile {fundProfileId} is owned by another tenant; downstream impact is withheld.",
-            PortfolioExposureSummary: "Portfolio impact is withheld for a fund owned by another tenant.",
-            LedgerExposureSummary: "Ledger impact is withheld for a fund owned by another tenant.",
-            ReconciliationExposureSummary: "Reconciliation impact is withheld for a fund owned by another tenant.",
-            ReportPackExposureSummary: "Report-pack impact is withheld for a fund owned by another tenant.",
+            Summary: $"Fund profile {fundProfileId} has no confirmed access. Downstream impact is withheld.",
+            PortfolioExposureSummary: "Portfolio impact is withheld until fund access is confirmed.",
+            LedgerExposureSummary: "Ledger impact is withheld until fund access is confirmed.",
+            ReconciliationExposureSummary: "Reconciliation impact is withheld until fund access is confirmed.",
+            ReportPackExposureSummary: "Report-pack impact is withheld until fund access is confirmed.",
             MatchedRunCount: 0,
             PortfolioExposureCount: 0,
             LedgerExposureCount: 0,
@@ -388,7 +422,7 @@ public sealed partial class SecurityMasterWorkbenchQueryService
         return ledgerBook;
     }
 
-    private static int GetImpactLinkOrder(SecurityMasterImpactLinkDto link)
+    internal static int GetImpactLinkOrder(SecurityMasterImpactLinkDto link)
         => link.Target switch
         {
             "reconciliation" => 0,
@@ -403,7 +437,7 @@ public sealed partial class SecurityMasterWorkbenchQueryService
         int ledgerExposureCount,
         int reconciliationExposureCount,
         int reportPackExposureCount,
-        int reconciliationUnavailableRunCount)
+        bool incomplete)
     {
         if (reconciliationExposureCount > 0 || reportPackExposureCount > 0)
         {
@@ -415,49 +449,17 @@ public sealed partial class SecurityMasterWorkbenchQueryService
             return SecurityMasterImpactSeverity.Medium;
         }
 
+        if (incomplete)
+        {
+            return SecurityMasterImpactSeverity.Unknown;
+        }
+
         if (portfolioExposureCount > 0)
         {
             return SecurityMasterImpactSeverity.Low;
         }
 
-        if (reconciliationUnavailableRunCount > 0)
-        {
-            return SecurityMasterImpactSeverity.Unknown;
-        }
-
         return SecurityMasterImpactSeverity.None;
-    }
-
-    private static SecurityMasterImpactSeverity DetermineConflictImpactSeverity(
-        SecurityMasterConflict conflict,
-        SecurityMasterDownstreamImpactDto downstreamImpact)
-    {
-        if (!downstreamImpact.IsScoped)
-        {
-            return SecurityMasterImpactSeverity.Unknown;
-        }
-
-        // Declared field names, compared by whole path segment, decide which exposure a conflict raises.
-        var category = SecurityMasterConflictFieldCategories.For(conflict);
-        if (category.HasFlag(SecurityMasterConflictFieldCategory.CorporateAction) &&
-            downstreamImpact.ReportPackExposureCount > 0)
-        {
-            return SecurityMasterImpactSeverity.High;
-        }
-
-        if (category.HasFlag(SecurityMasterConflictFieldCategory.Identifier) &&
-            downstreamImpact.ReconciliationExposureCount > 0)
-        {
-            return SecurityMasterImpactSeverity.High;
-        }
-
-        if (category.HasFlag(SecurityMasterConflictFieldCategory.TradingParameter) &&
-            downstreamImpact.LedgerExposureCount > 0)
-        {
-            return SecurityMasterImpactSeverity.Medium;
-        }
-
-        return downstreamImpact.Severity;
     }
 
     private static string BuildImpactSummary(
@@ -496,49 +498,39 @@ public sealed partial class SecurityMasterWorkbenchQueryService
         return summary;
     }
 
-    private static string BuildConflictImpactSummary(
-        string fieldPath,
-        SecurityMasterImpactSeverity severity,
-        SecurityMasterDownstreamImpactDto downstreamImpact)
+    internal static HashSet<string> BuildNormalizedIdentifierSet(SecurityDetailDto detail)
     {
-        if (severity == SecurityMasterImpactSeverity.Unknown)
+        var identifiers = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var identifier in detail.Identifiers)
         {
-            return "Downstream impact is not scoped.";
+            identifiers.Add(NormalizeComparableString(SecurityIdentifierNormalizer.GetOrComputeNormalizedValue(identifier)));
         }
 
-        return severity switch
+        foreach (var alias in detail.Aliases.Where(static alias => alias.IsEnabled))
         {
-            SecurityMasterImpactSeverity.High =>
-                $"{FormatFieldLabel(fieldPath)} is high impact because downstream Accounting and Reporting workflows already reference this security.",
-            SecurityMasterImpactSeverity.Medium =>
-                $"{FormatFieldLabel(fieldPath)} already feeds ledger-facing workflows.",
-            SecurityMasterImpactSeverity.Low =>
-                $"{FormatFieldLabel(fieldPath)} only affects low-risk scoped portfolio exposure today.",
-            _ =>
-                $"{FormatFieldLabel(fieldPath)} has no detected scoped downstream exposure."
-        };
+            identifiers.Add(NormalizeComparableString(SecurityIdentifierNormalizer.NormalizeAliasValue(alias.AliasKind, alias.AliasValue)));
+        }
+
+        identifiers.Add(NormalizeComparableString(detail.DisplayName));
+        return identifiers;
     }
 
-    private static string BuildConflictImpactDetail(
-        string fieldPath,
-        SecurityMasterImpactSeverity severity,
-        SecurityMasterDownstreamImpactDto downstreamImpact)
+    internal static bool MatchesSecurity(
+        string? symbol,
+        Guid? securityId,
+        SecurityDetailDto detail,
+        ISet<string> normalizedIdentifiers)
     {
-        if (severity == SecurityMasterImpactSeverity.Unknown)
+        if (securityId.HasValue)
         {
-            return $"{FormatFieldLabel(fieldPath)} cannot be bulk-resolved because no fund scope is active.";
+            return securityId.Value == detail.SecurityId;
         }
 
-        return severity switch
+        if (string.IsNullOrWhiteSpace(symbol))
         {
-            SecurityMasterImpactSeverity.High =>
-                $"{FormatFieldLabel(fieldPath)} should be reviewed manually before reconciliation or report-pack consumers ingest the change.",
-            SecurityMasterImpactSeverity.Medium =>
-                $"{FormatFieldLabel(fieldPath)} reaches ledger-facing workflows. Keep the resolution explicit and operator-reviewed.",
-            SecurityMasterImpactSeverity.Low =>
-                $"{FormatFieldLabel(fieldPath)} is limited to scoped portfolio posture and can participate in low-risk bulk assist when the recommendation is deterministic.",
-            _ =>
-                $"{FormatFieldLabel(fieldPath)} has no detected scoped downstream exposure."
-        };
+            return false;
+        }
+
+        return normalizedIdentifiers.Contains(NormalizeComparableString(symbol));
     }
 }

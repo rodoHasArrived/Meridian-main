@@ -1,9 +1,86 @@
 using Meridian.Contracts.Workstation;
+using Meridian.FSharp.Ledger;
+using static Meridian.Strategies.Services.ReconciliationCheckInputs;
 
 namespace Meridian.Strategies.Services;
 
-public sealed partial class ReconciliationProjectionService
+internal sealed class PositionReconciliationCheckContributor : IReconciliationCheckContributor
 {
+    public string ContributorId => "positions";
+    public int Order => 200;
+
+    public IReadOnlyList<ReconciliationCheck> Project(ReconciliationNormalizedInputs inputs)
+    {
+        var checks = new List<PortfolioLedgerCheckDto>();
+        var portfolio = inputs.Portfolio;
+        var ledger = inputs.Ledger;
+
+        var portfolioPositions = portfolio is not null && (portfolio.HasRetainedAccountingPositionPopulation || portfolio.AccountingPositions.Count > 0)
+            ? portfolio.AccountingPositions.Where(static row => row.Quantity != 0m).Select(static row => new ReconciliationPositionInput(row.Symbol, row.IsShort)).ToArray()
+            : portfolio?.Positions ?? [];
+        var longSymbols = new HashSet<string>(
+            portfolioPositions.Where(static position => !position.IsShort).Select(static position => position.Symbol),
+            StringComparer.OrdinalIgnoreCase);
+        var shortSymbols = new HashSet<string>(
+            portfolioPositions.Where(static position => position.IsShort).Select(static position => position.Symbol),
+            StringComparer.OrdinalIgnoreCase);
+
+        var ledgerTrialBalance = ledger?.TrialBalance ?? [];
+        var knownClosed = (ledger?.AccountingPositions ?? []).GroupBy(static row => (row.Symbol.ToUpperInvariant(), row.IsShort))
+            .Where(static group => group.All(static row => row.Quantity == 0m && row.MonetaryBasis == 0m && row.CoverageFailure is null))
+            .Select(static group => group.Key).ToHashSet();
+        var ledgerLongSymbols = new HashSet<string>(
+            ledger?.AccountingPositions is { Count: > 0 } longEvidence
+                ? longEvidence.Where(row => !row.IsShort && !knownClosed.Contains((row.Symbol.ToUpperInvariant(), false)))
+                    .Select(static row => row.Symbol)
+                : ledgerTrialBalance
+                .Where(line => string.Equals(line.AccountName, "Securities", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(line.Symbol)
+                    && !knownClosed.Contains((line.Symbol.ToUpperInvariant(), false)))
+                .Select(static line => line.Symbol!),
+            StringComparer.OrdinalIgnoreCase);
+        var ledgerShortSymbols = new HashSet<string>(
+            ledger?.AccountingPositions is { Count: > 0 } shortEvidence
+                ? shortEvidence.Where(row => row.IsShort && !knownClosed.Contains((row.Symbol.ToUpperInvariant(), true)))
+                    .Select(static row => row.Symbol)
+                : ledgerTrialBalance
+                .Where(line => string.Equals(line.AccountName, "Short Securities Payable", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(line.Symbol)
+                    && !knownClosed.Contains((line.Symbol.ToUpperInvariant(), true)))
+                .Select(static line => line.Symbol!),
+            StringComparer.OrdinalIgnoreCase);
+
+        foreach (var symbol in longSymbols.Order(StringComparer.OrdinalIgnoreCase))
+        {
+            checks.Add(CreateCoverageCheck($"long-{symbol}", $"Long position coverage for {symbol}", true, ledgerLongSymbols.Contains(symbol), portfolio?.AsOf, ledger?.AsOf, "long", "ledger", ledgerShortSymbols.Contains(symbol) ? "short" : "long"));
+        }
+
+        foreach (var symbol in shortSymbols.Order(StringComparer.OrdinalIgnoreCase))
+        {
+            checks.Add(CreateCoverageCheck($"short-{symbol}", $"Short position coverage for {symbol}", true, ledgerShortSymbols.Contains(symbol), portfolio?.AsOf, ledger?.AsOf, "short", "ledger", ledgerLongSymbols.Contains(symbol) ? "long" : "short"));
+        }
+
+        foreach (var symbol in ledgerLongSymbols.Except(longSymbols, StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase))
+        {
+            checks.Add(CreateCoverageCheck($"ledger-long-{symbol}", $"Ledger long coverage without portfolio position for {symbol}", false, true, portfolio?.AsOf, ledger?.AsOf, "long", "portfolio", "long"));
+        }
+
+        foreach (var symbol in ledgerShortSymbols.Except(shortSymbols, StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase))
+        {
+            checks.Add(CreateCoverageCheck($"ledger-short-{symbol}", $"Ledger short coverage without portfolio position for {symbol}", false, true, portfolio?.AsOf, ledger?.AsOf, "short", "portfolio", "short"));
+        }
+
+        if (portfolio is not null && ledger is null)
+        {
+            checks.Add(CreateCoverageCheck("ledger-summary-missing", "Ledger summary coverage", true, false, portfolio.AsOf, null, "summary", "ledger", string.Empty));
+        }
+
+        if (portfolio is null && ledger is not null)
+        {
+            checks.Add(CreateCoverageCheck("portfolio-summary-missing", "Portfolio summary coverage", false, true, null, ledger.AsOf, "summary", "portfolio", "summary"));
+        }
+
+        return DescribeRetainedChecks(checks);
+    }
+
     public IReadOnlyList<StrategyPositionAccountingCheck> BuildPositionChecks(
         ReconciliationNormalizedInputs inputs, ReconciliationRunRequest request)
     {

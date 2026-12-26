@@ -16,6 +16,8 @@ using Meridian.Strategies.Services;
 using Meridian.Ui.Shared.Endpoints;
 using Microsoft.AspNetCore.Http;
 using static Meridian.Contracts.Text.TextPrimitives;
+using static Meridian.Application.SecurityMaster.SecurityMasterFieldValues;
+using static Meridian.Ui.Shared.Services.SecurityMasterDownstreamImpactReader;
 
 namespace Meridian.Ui.Shared.Services;
 
@@ -346,27 +348,4 @@ public sealed partial class SecurityMasterWorkbenchQueryService
     private static bool RequiresContractMultiplier(string? assetClass)
         => SecurityAssetClassCatalog.GetOrDefault(assetClass) is { } descriptor
            && (descriptor.LotUnit == SecurityLotUnitKind.Contracts || descriptor.LotMultiplierTermKey is not null);
-
-    private static string FormatFieldLabel(string? fieldPath)
-    {
-        if (string.IsNullOrWhiteSpace(fieldPath))
-        {
-            return "Field";
-        }
-
-        var raw = fieldPath.Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Last();
-        var builder = new StringBuilder(raw.Length + 8);
-        for (var index = 0; index < raw.Length; index++)
-        {
-            var character = raw[index];
-            if (index > 0 && char.IsUpper(character) && !char.IsUpper(raw[index - 1]))
-            {
-                builder.Append(' ');
-            }
-
-            builder.Append(character);
-        }
-
-        return CultureInfo.InvariantCulture.TextInfo.ToTitleCase(builder.ToString().Replace('_', ' ').ToLowerInvariant());
-    }
 }

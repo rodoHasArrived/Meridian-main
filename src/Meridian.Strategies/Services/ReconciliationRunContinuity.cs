@@ -116,7 +116,7 @@ internal static class ReconciliationRunContinuity
         ReconciliationRunSummary summary)
     {
         var correlationKeys = EnsureRunCorrelation(match.CorrelationKeys, summary.RunId);
-        var bankEntityId = ResolveBankEntity(match.CheckId, match.BankEntityId, summary.BankEntityId);
+        var bankEntityId = ResolveBankEntity(match.CheckId, match.SourceScope, match.BankEntityId, summary.BankEntityId);
         var identity = ReconciliationLogicalBreakIdentity.Create(
             match.CheckId,
             bankEntityId,
@@ -137,7 +137,7 @@ internal static class ReconciliationRunContinuity
         ReconciliationRunSummary summary)
     {
         var correlationKeys = EnsureRunCorrelation(breakItem.CorrelationKeys, summary.RunId);
-        var bankEntityId = ResolveBankEntity(breakItem.CheckId, breakItem.BankEntityId, summary.BankEntityId);
+        var bankEntityId = ResolveBankEntity(breakItem.CheckId, breakItem.SourceScope, breakItem.BankEntityId, summary.BankEntityId);
         var identity = ReconciliationLogicalBreakIdentity.Create(
             breakItem.CheckId,
             bankEntityId,
@@ -165,11 +165,13 @@ internal static class ReconciliationRunContinuity
         return correlationKeys with { RunId = runId };
     }
 
-    private static Guid? ResolveBankEntity(string checkId, Guid? itemBankEntityId, Guid? runBankEntityId) =>
-        IsBankScopedCheck(checkId) ? runBankEntityId ?? itemBankEntityId : itemBankEntityId;
-
-    private static bool IsBankScopedCheck(string checkId) =>
-        checkId.StartsWith("bank-", StringComparison.OrdinalIgnoreCase);
+    private static Guid? ResolveBankEntity(string checkId, string? scope, Guid? itemBankEntityId, Guid? runBankEntityId)
+    {
+        var isBank = string.IsNullOrWhiteSpace(scope)
+            ? ReconciliationCheckMetadata.ForRetainedId(checkId).CountsAsBankBreak
+            : string.Equals(scope.Trim(), "bank", StringComparison.OrdinalIgnoreCase);
+        return isBank ? runBankEntityId ?? itemBankEntityId : itemBankEntityId;
+    }
 
     /// <summary>Trims to null and lower-cases.</summary>
     /// <remarks>

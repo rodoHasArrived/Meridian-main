@@ -13,7 +13,8 @@ A difference in current behavior is worth recording even when the next change wi
 
 The [Phase 1 registration comparison](modularity-registration.md) records the new
 shared-action behavior and exact-version lookup. The original observations below
-remain the baseline for the migration.
+remain the baseline for the migration. The [domain guide](modularity-domain.md) records the
+mandatory reconciliation checks, conditional conflict writer and retired Polygon exception.
 
 ## F1 · Where to make a change
 
@@ -189,7 +190,6 @@ when the import disappears. Moving it, making it global or adding a different im
 | [EdgarIngestOrchestrator.cs](../../src/Meridian.Application/SecurityMaster/EdgarIngestOrchestrator.cs) | Edgar | When filer ingestion and fact mapping use an adapter contract |
 | [NullSecurityMasterServices.cs](../../src/Meridian.Application/SecurityMaster/NullSecurityMasterServices.cs) | Polygon | When the unused directive is removed |
 | [PolygonAdmission.cs](../../src/Meridian.Application/SecurityMaster/PolygonAdmission.cs) | Polygon | When provider mapping stays inside the adapter |
-| [SecurityMasterService.cs](../../src/Meridian.Application/SecurityMaster/SecurityMasterService.cs) | Polygon | When the corporate action fetcher uses a provider-neutral contract |
 
 After the F2 builds, run the boundary checks from the repository root. The negative
 fixtures create their own violations. No edits to production projects are needed.

@@ -19,7 +19,6 @@ public sealed class BusinessAdapterBoundaryTests
         "Meridian.Application/SecurityMaster/EdgarIngestOrchestrator.cs: using Meridian.Infrastructure.Adapters.Edgar;",
         "Meridian.Application/SecurityMaster/NullSecurityMasterServices.cs: using Meridian.Infrastructure.Adapters.Polygon;",
         "Meridian.Application/SecurityMaster/PolygonAdmission.cs: using Meridian.Infrastructure.Adapters.Polygon;",
-        "Meridian.Application/SecurityMaster/SecurityMasterService.cs: using Meridian.Infrastructure.Adapters.Polygon;",
     ];
 
     private static readonly string[] ApplicationFeatures =

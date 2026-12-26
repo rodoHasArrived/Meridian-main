@@ -40,6 +40,7 @@ internal static class SecurityMasterServiceRegistration
             IdentifierHistoryMigrationWritersStopped = configuration.GetBoolean("MERIDIAN_SECURITY_MASTER_IDENTIFIER_HISTORY_WRITERS_STOPPED", false),
             IdentifierHistoryMigrationLegacyWritersRetired = configuration.GetBoolean("MERIDIAN_SECURITY_MASTER_IDENTIFIER_HISTORY_LEGACY_WRITERS_RETIRED", false),
             TermsFormatBackfillLegacyWritersRetired = configuration.GetBoolean("MERIDIAN_SECURITY_MASTER_TERMS_FORMAT_BACKFILL_LEGACY_WRITERS_RETIRED", false),
+            EnableCorporateActionRefresh = configuration.GetBoolean("MERIDIAN_SECURITY_MASTER_CORPORATE_ACTION_REFRESH", true),
             ProjectionCacheNotificationsEnabled = configuration.GetBoolean("MERIDIAN_SECURITY_MASTER_PROJECTION_NOTIFICATIONS", true),
             EnableSinglePrincipalCashDividendAttestations = configuration.GetBoolean("SinglePrincipalAttestation:EnableCashDividends", false)
         };
@@ -222,6 +223,14 @@ internal static class SecurityMasterServiceRegistration
         if (options.EnableHttpClientFactory)
         {
             services.AddSingleton<IPolygonCorporateActionFetcher, PolygonCorporateActionFetcher>();
+            // Request-driven refresh has an owned lifetime in each opted-in host. The scheduled
+            // full backfill below remains exclusive to the process-wide worker.
+            if (securityMasterOptions.EnableCorporateActionRefresh)
+            {
+                services.TryAddSingleton<ICorporateActionRefreshAdapter, PolygonCorporateActionRefreshAdapter>();
+                services.TryAddSingleton<ICorporateActionRefreshQueue, CorporateActionRefreshQueue>();
+            }
+
             services.AddSingleton<PolygonCorporateActionFetcher>(
                 sp => (PolygonCorporateActionFetcher)sp.GetRequiredService<IPolygonCorporateActionFetcher>());
             if (options.EnableProcessWideHostedServices)

@@ -11,6 +11,8 @@ last_reviewed: 2026-12-10
 
 # src/Meridian.Application
 
+The [domain guide](../../docs/architecture/modularity-domain.md) covers conditional conflict resolution, corporate action refresh and bond composition.
+
 The [registration guide](../../docs/architecture/modularity-registration.md) documents the
 ordered host plan and database setting precedence. The composition adapters in
 `Composition/Features/SecurityMasterServiceRegistration.cs` and

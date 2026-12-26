@@ -16,6 +16,7 @@ using Meridian.Strategies.Services;
 using Meridian.Ui.Shared.Endpoints;
 using Microsoft.AspNetCore.Http;
 using static Meridian.Contracts.Text.TextPrimitives;
+using static Meridian.Ui.Shared.Services.SecurityMasterDownstreamImpactReader;
 
 namespace Meridian.Ui.Shared.Services;
 
@@ -95,8 +96,8 @@ public sealed partial class SecurityMasterWorkbenchQueryService
         // Tenant isolation (SEC-005): withhold a foreign fund's lots — treat as no scoped runs so the
         // unscoped/empty read model is returned and no cross-tenant lots are materialized.
         IReadOnlyList<StrategyRunEntry> relatedRuns =
-            await IsFundAccessibleToCurrentTenantAsync(scopedFundProfileId, ct).ConfigureAwait(false)
-                ? await LoadFundRunsAsync(scopedFundProfileId, ct).ConfigureAwait(false)
+            await _impactReader.IsFundAccessibleToCurrentTenantAsync(scopedFundProfileId, ct).ConfigureAwait(false)
+                ? await _impactReader.LoadFundRunsAsync(scopedFundProfileId, ct).ConfigureAwait(false)
                 : [];
         if (relatedRuns.Count == 0)
         {

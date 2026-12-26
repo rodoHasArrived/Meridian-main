@@ -15,12 +15,73 @@ using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Models;
 using Meridian.Strategies.Services;
 using Meridian.Strategies.Storage;
+using Meridian.Tests.Strategies;
+using static Meridian.Ui.Shared.Services.StrategyReconciliationRegistration;
+using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 
 namespace Meridian.Tests.Application;
 
 public sealed class ReconciliationRunServiceTests
 {
+    [Fact]
+    public async Task RegisteredPortfolioCheck_RetainsItsDeclaredScopeDespiteALegacyBankPrefix()
+    {
+        const string runId = "synthetic-portfolio";
+        var store = new StrategyRunStore();
+        await store.RecordRunAsync(TestRunFactory.BuildReconciliationReadyRun(runId));
+        var repository = new InMemoryReconciliationRunRepository();
+        var projection = new ReconciliationProjectionService(
+            [.. ReconciliationProjectionService.BuiltIns, new SyntheticBankCheck("bank-reserve", ReconciliationCheckScope.PortfolioLedger)]);
+        var service = CreateService(store, repository, null, null, projection: projection);
+        var request = new ReconciliationRunRequest(runId, BankEntityId: Guid.NewGuid());
+
+        var first = (await service.RunAsync(request))!;
+        var original = first.Breaks.Single(row => row.CheckId == "bank-reserve");
+        var next = (await service.RunAsync(request with { BankEntityId = Guid.NewGuid() }))!;
+        var retained = (await service.GetLatestForRunAsync(runId))!.Breaks.Single(row => row.CheckId == "bank-reserve");
+
+        first.Summary.BankBreakCount.Should().Be(0);
+        next.Summary.BankBreakCount.Should().Be(0);
+        retained.SourceScope.Should().Be("portfolio-ledger");
+        retained.BankEntityId.Should().BeNull();
+        retained.LogicalBreakIdentity.Should().Be(original.LogicalBreakIdentity);
+    }
+
+    [Fact]
+    public async Task RegisteredCheck_ContributesABankBreakWithoutAConventionalId()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IReconciliationCheckContributor>(new SyntheticBankCheck());
+        services.AddStrategyReconciliationChecks();
+        using var provider = services.BuildServiceProvider();
+
+        const string runId = "synthetic-sweep";
+        var entity = Guid.Parse("3879d913-5889-4be4-9325-e5ac0a001101");
+        var store = new StrategyRunStore();
+        await store.RecordRunAsync(TestRunFactory.BuildReconciliationReadyRun(runId));
+        var repository = new InMemoryReconciliationRunRepository();
+        var service = CreateService(store, repository, null, null,
+            projection: provider.GetRequiredService<ReconciliationProjectionService>());
+        var request = new ReconciliationRunRequest(runId, BankEntityId: entity);
+
+        var first = (await service.RunAsync(request))!;
+        var check = first.Breaks.Single(item => item.CheckId == "sweep-difference");
+        first.Summary.BankBreakCount.Should().Be(1);
+        check.BankEntityId.Should().Be(entity);
+        check.SourceScope.Should().Be("bank");
+        check.Category.Should().Be(ReconciliationBreakCategory.CashMismatch);
+        check.Variance.Should().Be(-40m);
+        var identity = ReconciliationLogicalBreakIdentity.Create(check.CheckId, entity, "bank",
+            new OperationsContinuityCorrelationKeysDto(RunId: runId));
+        check.LogicalBreakIdentity.Should().Be(identity);
+        var accepted = (await service.RunAsync(request with { AmountTolerance = 0.5m }))!;
+        accepted.Summary.BankBreakCount.Should().Be(0);
+        accepted.Matches.Single(item => item.CheckId == check.CheckId).LogicalBreakIdentity.Should().Be(identity);
+        var other = (await service.RunAsync(request with { BankEntityId = Guid.NewGuid() }))!;
+        other.Breaks.Single(item => item.CheckId == check.CheckId).LogicalBreakIdentity.Should().NotBe(identity);
+    }
+
     [Fact]
     public async Task RunAsync_ShouldReturnNull_WhenRunDoesNotExist()
     {
@@ -2017,6 +2078,30 @@ public sealed class ReconciliationRunServiceTests
     }
 
     [Fact]
+    public async Task ExternalStatement_UncoveredZeroNet_DoesNotClearTheOriginalObservation()
+    {
+        const string runId = "run-uncovered-statement";
+        var firstAt = new DateTimeOffset(2026, 8, 3, 8, 0, 0, TimeSpan.Zero);
+        var clock = new MutableTimeProvider(firstAt);
+        var store = new StrategyRunStore();
+        var repository = new InMemoryReconciliationRunRepository();
+        await store.RecordRunAsync(TestRunFactory.BuildReconciliationReadyRun(runId));
+
+        foreach (var (offset, amount) in new[] { (0, 10m), (1, 0m), (2, 20m) })
+        {
+            clock.SetUtcNow(firstAt.AddHours(offset));
+            var service = CreateService(store, repository, securityReferenceLookup: null, bankTransactionSource: null,
+                externalStatementAdapter: new StaticExternalStatementAdapter(
+                    [new("a", 10m, null, "file"), new("b", amount - 10m, null, "file")]), timeProvider: clock);
+            var result = await service.RunAsync(new ReconciliationRunRequest(runId));
+            var item = result!.Breaks.Single(row => row.CheckId == "external-statement-vs-internal-cash");
+            item.FirstObservedAt.Should().Be(firstAt);
+            item.Category.Should().Be(amount == 0m
+                ? ReconciliationBreakCategory.MissingCashCoverage : ReconciliationBreakCategory.CashMismatch);
+        }
+    }
+
+    [Fact]
     public async Task RunAsync_ExternalStatementSourceSetsUseUnambiguousLogicalIdentity()
     {
         var firstAt = new DateTimeOffset(2026, 8, 3, 8, 0, 0, TimeSpan.Zero);
@@ -2057,6 +2142,9 @@ public sealed class ReconciliationRunServiceTests
         var secondBreak = second!.Breaks.Single(item =>
             item.CheckId == "external-statement-vs-internal-cash");
 
+        first.Summary.BankBreakCount.Should().Be(0);
+        firstBreak.Category.Should().Be(ReconciliationBreakCategory.CashMismatch);
+        firstBreak.SourceScope.Should().Be("external-statement:|3:a,b|1:c");
         firstBreak.SourceScope.Should().NotBe(secondBreak.SourceScope);
         firstBreak.LogicalBreakIdentity.Should().NotBe(secondBreak.LogicalBreakIdentity);
         secondBreak.FirstObservedAt.Should().Be(secondAt);
@@ -2189,7 +2277,8 @@ public sealed class ReconciliationRunServiceTests
         ISecurityMasterAccountingEventSourceAdapter? securityMasterAccountingEventSourceAdapter = null,
         IExternalStatementReconciliationSourceAdapter? externalStatementAdapter = null,
         TimeProvider? timeProvider = null,
-        IStrategyLedgerReconciliationSourceAdapter? ledgerAdapter = null)
+        IStrategyLedgerReconciliationSourceAdapter? ledgerAdapter = null,
+        ReconciliationProjectionService? projection = null)
     {
         IStrategyRepository strategyRepository = store;
         var portfolioReadService = securityReferenceLookup is null
@@ -2203,7 +2292,7 @@ public sealed class ReconciliationRunServiceTests
         {
             return new ReconciliationRunService(
                 runReadService: runReadService,
-                projectionService: new ReconciliationProjectionService(),
+                projectionService: projection ?? new ReconciliationProjectionService(),
                 repository: repository,
                 bankTransactionSource: bankTransactionSource,
                 ledgerAdapter: ledgerAdapter,
@@ -2215,7 +2304,7 @@ public sealed class ReconciliationRunServiceTests
 
         return new ReconciliationRunService(
             runReadService: runReadService,
-            projectionService: new ReconciliationProjectionService(),
+            projectionService: projection ?? new ReconciliationProjectionService(),
             repository: repository,
             bankTransactionSource: bankTransactionSource,
             ledgerAdapter: ledgerAdapter,

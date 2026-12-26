@@ -2,8 +2,6 @@ using Meridian.Application.DirectLending;
 using Meridian.Application.SecurityMaster;
 using Meridian.Application.SecurityMaster.CashFlow;
 using Meridian.Contracts.AssetOperations;
-using Meridian.Contracts.Calendars;
-using Meridian.Contracts.FixedIncome;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.FinancialOperations.Ledger;
 using Meridian.Instruments.AssetOperations;
@@ -13,7 +11,6 @@ using Meridian.Instruments.CryptoCurrency;
 using Meridian.Instruments.Deposits;
 using Meridian.Instruments.Derivatives;
 using Meridian.Instruments.Equity;
-using Meridian.Instruments.FixedIncome;
 using Meridian.Instruments.Futures;
 using Meridian.Instruments.FxSpot;
 using Meridian.Instruments.MoneyMarketFunds;
@@ -35,9 +32,8 @@ internal static class InstrumentServiceRegistration
 {
     internal static void AddCashFlowEvidence(IServiceCollection services)
     {
-        services.TryAddSingleton<FileBondExerciseNoticeStore>();
-        services.TryAddSingleton<Meridian.Contracts.CashFlows.IBondExerciseNoticeStore>(sp => sp.GetRequiredService<FileBondExerciseNoticeStore>());
-        services.TryAddSingleton<Meridian.Contracts.CashFlows.IExerciseNoticeVerifier>(sp => sp.GetRequiredService<FileBondExerciseNoticeStore>());
+        BondInstrumentRegistration.AddCalculation(services);
+        services.TryAddSingleton<InstrumentProjectionRegistry>();
         services.TryAddScoped<Meridian.Contracts.CashFlows.IContractualCashFlowPreviewService, ContractualCashFlowPreviewService>();
         services.TryAddScoped<Meridian.Application.SecurityMaster.CashFlow.IFinancialArrangementWorkbenchService, Meridian.Application.SecurityMaster.CashFlow.FinancialArrangementWorkbenchService>();
         // Review B1: read-only shadow comparison of the legacy and contractual cash-flow engines.
@@ -47,7 +43,7 @@ internal static class InstrumentServiceRegistration
 
     internal static void AddProjectionStores(IServiceCollection services)
     {
-        services.AddSingleton<IBondReferenceProjectionStore, PostgresBondReferenceProjectionStore>();
+        BondInstrumentRegistration.AddProjectionStore(services);
         services.AddSingleton<IOptionReferenceProjectionStore, PostgresOptionReferenceProjectionStore>();
         services.AddSingleton<IEquityReferenceProjectionStore, PostgresEquityReferenceProjectionStore>();
         services.AddSingleton<IFutureReferenceProjectionStore, PostgresFutureReferenceProjectionStore>();
@@ -64,7 +60,7 @@ internal static class InstrumentServiceRegistration
 
     internal static void AddReferenceServices(IServiceCollection services)
     {
-        services.AddSingleton<IBondReferenceService, BondProjectionService>();
+        BondInstrumentRegistration.AddReference(services);
         services.AddSingleton<IOptionReferenceService, OptionProjectionService>();
         services.AddSingleton<IOptionChainImportService>(sp => (OptionProjectionService)sp.GetRequiredService<IOptionReferenceService>());
         services.AddSingleton<IEquityReferenceService, EquityProjectionService>();
@@ -82,24 +78,7 @@ internal static class InstrumentServiceRegistration
 
     internal static void AddReferenceDefaults(IServiceCollection services)
     {
-        services.TryAddSingleton<IBondReferenceService, NullBondReferenceService>();
-        // Opt-in per request (independentCheck=true); never changes or blocks the Meridian figures.
-        services.TryAddSingleton<IBondPricingIndependentCheck, Meridian.Instruments.FixedIncome.Verification.QlNetBondPricingCheck>();
-        services.TryAddSingleton<IBondScheduleIndependentCheck, Meridian.Instruments.FixedIncome.Verification.QlNetBondScheduleCheck>();
-        services.TryAddSingleton<IBondAnalyticsService, BondAnalyticsService>();
-        services.TryAddSingleton<IBondObservedFixingStore, FileBondObservedFixingStore>();
-        services.TryAddSingleton<IBondSettlementConsiderationService, BondSettlementConsiderationService>();
-        services.TryAddSingleton<FileBondCalculationPolicy>(sp => new FileBondCalculationPolicy(
-            Path.Combine(sp.GetRequiredService<StorageOptions>().RootPath, "bonds", "cutover.json"),
-            sp.GetService<IBusinessDayCalendarSource>()));
-        services.TryAddSingleton<IBondCalculationPolicy>(sp => sp.GetRequiredService<FileBondCalculationPolicy>());
-        services.TryAddSingleton<ISecurityCashFlowReceiptStore>(sp => new FileSecurityCashFlowReceiptStore(
-            Path.Combine(sp.GetRequiredService<StorageOptions>().RootPath, "bonds", "calculations")));
-        services.TryAddSingleton<IBondMigrationService>(sp =>
-            sp.GetService<ISecurityMasterStore>() is { } store
-                ? new BondMigrationService(store, sp.GetRequiredService<ISecurityMasterCashFlowService>(),
-                    sp.GetRequiredService<FileBondCalculationPolicy>(), sp.GetService<IBusinessDayCalendarSource>())
-                : new UnavailableBondMigrationService());
+        BondInstrumentRegistration.AddDefaults(services);
         services.TryAddSingleton<IOptionReferenceService, NullOptionReferenceService>();
         services.TryAddSingleton<IOptionChainImportService, NullOptionChainImportService>();
         services.TryAddSingleton<IEquityReferenceService, NullEquityReferenceService>();

@@ -165,8 +165,15 @@ public sealed class PostgresSecurityMasterConflictService : ISecurityMasterConfl
         return await reader.ReadAsync(ct).ConfigureAwait(false) ? MapConflict(reader) : null;
     }
 
-    public async Task<SecurityMasterConflict?> ResolveAsync(ResolveConflictRequest request, CancellationToken ct)
+    public Task<SecurityMasterConflict?> ResolveAsync(ResolveConflictRequest request, CancellationToken ct)
+        => ResolveCoreAsync(request, null, ct);
+
+    public Task<SecurityMasterConflict?> ResolveAssessedAsync(SecurityMasterConflict expected, ResolveConflictRequest request, CancellationToken ct)
+        => ResolveCoreAsync(request, expected ?? throw new ArgumentNullException(nameof(expected)), ct);
+
+    private async Task<SecurityMasterConflict?> ResolveCoreAsync(ResolveConflictRequest request, SecurityMasterConflict? expected, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         var newStatus = "Dismiss".Equals(request.Resolution, StringComparison.OrdinalIgnoreCase)
             ? "Dismissed"
             : "Resolved";
@@ -192,7 +199,7 @@ public sealed class PostgresSecurityMasterConflictService : ISecurityMasterConfl
             openConflict = await reader.ReadAsync(ct).ConfigureAwait(false) ? MapConflict(reader) : null;
         }
 
-        if (openConflict is null)
+        if (openConflict is null || (expected is not null && openConflict != expected))
         {
             return null;
         }
