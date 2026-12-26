@@ -493,7 +493,12 @@ public sealed partial class AccountingSystemIntegrationService
         RefreshRetainedState();
         request ??= new AccountingSystemImportRequestDto();
         var provider = await ResolveProviderAsync(request.ProviderId, ct).ConfigureAwait(false);
+        var connection = await ConnectionIdAsync(provider, ct).ConfigureAwait(false);
         var detail = await provider.ImportAsync(request, ct).ConfigureAwait(false);
+        if (detail.Summary.State == AccountingSystemImportStateDto.Failed
+            || connection != await ConnectionIdAsync(provider, ct).ConfigureAwait(false))
+            throw new InvalidOperationException("The provider import failed or its company changed during the read.");
+        detail = detail with { Summary = detail.Summary with { SourceConnectionId = connection } };
         var tenantId = NormalizeOptional(request.TenantId);
         var companyId = NormalizeOptional(request.CompanyId);
         detail = NormalizeImportedDetail(provider, request, detail, tenantId, companyId);

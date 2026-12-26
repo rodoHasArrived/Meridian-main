@@ -1325,6 +1325,10 @@ public sealed record AccountingSystemImportSummaryDto(
     string? CompanyId = null,
     string? ContentHash = null)
 {
+    /// <summary>Opaque identity of the provider environment and company observed at import.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? SourceConnectionId { get; init; }
+
     /// <summary>Report balance scope, independent of the requested journal/export activity period.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public AccountingSystemTrialBalanceBasisDto? TrialBalanceBasis { get; init; }
