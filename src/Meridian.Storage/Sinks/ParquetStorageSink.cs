@@ -70,7 +70,7 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink
         new DataField<string>("Source")
     );
 
-    // Quote event schema
+    // Quote event schema v3. A one-sided quote has no spread; earlier files store it as zero.
     private static readonly ParquetSchema QuoteSchema = new(
         new DataField<DateTime>("Timestamp"),
         new DataField<string>("Symbol"),
@@ -78,19 +78,19 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink
         new DataField<long>("BidSize"),
         new DataField<decimal>("AskPrice"),
         new DataField<long>("AskSize"),
-        new DataField<decimal>("Spread"),
+        new DataField<decimal?>("Spread"),
         new DataField<long>("SequenceNumber"),
         new DataField<string>("Source")
     );
 
-    // L2 Snapshot schema
+    // L2 snapshot schema v3. An empty side has no best price; earlier files store it as zero.
     private static readonly ParquetSchema L2Schema = new(
         new DataField<DateTime>("Timestamp"),
         new DataField<string>("Symbol"),
         new DataField<int>("BidLevels"),
         new DataField<int>("AskLevels"),
-        new DataField<decimal>("BestBid"),
-        new DataField<decimal>("BestAsk"),
+        new DataField<decimal?>("BestBid"),
+        new DataField<decimal?>("BestAsk"),
         new DataField<decimal?>("Spread"),
         new DataField<long>("SequenceNumber"),
         new DataField<string>("Source"),
@@ -434,7 +434,7 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink
         var bidSizes = new long[count];
         var askPrices = new decimal[count];
         var askSizes = new long[count];
-        var spreads = new decimal[count];
+        var spreads = new decimal?[count];
         var sequences = new long[count];
         var sources = new string[count];
 
@@ -450,7 +450,7 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink
             bidSizes[idx] = quote.BidSize;
             askPrices[idx] = quote.AskPrice;
             askSizes[idx] = quote.AskSize;
-            spreads[idx] = quote.Spread ?? 0m;
+            spreads[idx] = quote.Spread;
             sequences[idx] = quote.SequenceNumber;
             sources[idx] = evt.Source;
             idx++;
@@ -486,8 +486,8 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink
         var symbols = new string[count];
         var bidCounts = new int[count];
         var askCounts = new int[count];
-        var bestBids = new decimal[count];
-        var bestAsks = new decimal[count];
+        var bestBids = new decimal?[count];
+        var bestAsks = new decimal?[count];
         var spreads = new decimal?[count];
         var seqNums = new long[count];
         var sources = new string[count];
@@ -501,8 +501,8 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink
             symbols[i] = evt.EffectiveSymbol;
             bidCounts[i] = snap.Bids?.Count ?? 0;
             askCounts[i] = snap.Asks?.Count ?? 0;
-            bestBids[i] = snap.Bids is { Count: > 0 } bids ? bids[0].Price : 0m;
-            bestAsks[i] = snap.Asks is { Count: > 0 } asks ? asks[0].Price : 0m;
+            bestBids[i] = snap.Bids is { Count: > 0 } bids ? bids[0].Price : null;
+            bestAsks[i] = snap.Asks is { Count: > 0 } asks ? asks[0].Price : null;
             spreads[i] = ComputeSpread(snap);
             seqNums[i] = seq;
             sources[i] = evt.Source;
@@ -840,9 +840,16 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink
     private string GetFilePath(MarketEvent evt)
     {
         var date = evt.Timestamp.UtcDateTime.Date;
-        var typeName = evt.Type == MarketEventType.HistoricalBar
-            ? (RetainEnvelope(evt) ? "historicalbar_v3" : "historicalbar_v2")
-            : evt.Type.ToString().ToLowerInvariant() + (RetainEnvelope(evt) ? "_v2" : string.Empty);
+        var version = evt.Type switch
+        {
+            MarketEventType.HistoricalBar => RetainEnvelope(evt) ? "_v3" : "_v2",
+            // Version 2 of a quote is the envelope file. A changed typed schema needs a name of its
+            // own: under the old one, the day's file would be quarantined as incompatible.
+            MarketEventType.BboQuote => RetainEnvelope(evt) ? "_v2" : "_v3",
+            MarketEventType.L2Snapshot => "_v3",
+            _ => RetainEnvelope(evt) ? "_v2" : string.Empty
+        };
+        var typeName = evt.Type.ToString().ToLowerInvariant() + version;
         // Encode the symbol as a single safe path segment: a raw "BRK/B" would create a
         // subfolder and "../" could escape the storage root. Plain ASCII symbols keep their
         // existing spelling; case is preserved so existing file names do not change.
