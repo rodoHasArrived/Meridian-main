@@ -1325,9 +1325,17 @@ public sealed record AccountingSystemImportSummaryDto(
     string? CompanyId = null,
     string? ContentHash = null)
 {
+    /// <summary>Unresolved import defects, excluding informational provider scope notices. Null is unclassified.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? ReviewWarnings { get; init; }
+
     /// <summary>Opaque identity of the provider environment and company observed at import.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? SourceConnectionId { get; init; }
+
+    /// <summary>Server-side retry receipt for a selected multi-period provider read.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ReviewOperationId { get; init; }
 
     /// <summary>Report balance scope, independent of the requested journal/export activity period.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -1368,7 +1376,11 @@ public sealed record AccountingSystemJournalLineDto(
     decimal Debit,
     decimal Credit,
     string Currency,
-    string? EvidenceRef = null);
+    string? EvidenceRef = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyDictionary<string, string>? ProviderDimensions { get; init; }
+}
 
 public sealed record AccountingSystemTrialBalanceLineDto(
     string ExternalAccountId,

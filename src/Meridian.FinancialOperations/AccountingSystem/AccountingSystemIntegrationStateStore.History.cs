@@ -144,12 +144,21 @@ public sealed partial class AccountingSystemIntegrationStateStore
 
     // The in-process gate orders readers and writers. This exclusive handle also prevents
     // two local processes from validating and replacing the same index concurrently.
-    private FileStream BeginLocalWrite()
+    internal FileStream BeginReviewRun(string runId)
+    {
+        if (!Sha256Digest.IsCanonical(runId))
+            throw new ArgumentException("Invalid review run.");
+        return AcquireFile(".run-" + runId + ".lock");
+    }
+
+    private FileStream BeginLocalWrite() => AcquireFile(".review.lock");
+
+    private FileStream AcquireFile(string file)
     {
         Directory.CreateDirectory(_directory);
         try
         {
-            return new FileStream(Path.Combine(_directory, ".review.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            return new FileStream(Path.Combine(_directory, file), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         }
         catch (IOException ex)
         {

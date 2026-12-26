@@ -104,6 +104,8 @@ public sealed class XeroAccountingProvider(IProviderCredentialStore store, HttpC
         {
             Summary = detail.Summary with
             {
+                // These notices describe the supported scope. Invalid provider rows throw during ingestion.
+                ReviewWarnings = [],
                 TrialBalanceBasis = new(incomeStart, incomeCodes,
             retainedIds.Length == 1 ? accountLookup[retainedIds[0]].AccountCode : null)
             }

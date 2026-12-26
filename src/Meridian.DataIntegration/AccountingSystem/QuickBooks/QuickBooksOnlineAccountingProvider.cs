@@ -164,7 +164,10 @@ public sealed class QuickBooksOnlineAccountingProvider :
                 evidence.JournalEntries.Count,
                 evidence.TrialBalance.Count,
                 evidence.EvidenceReferences,
-                BuildReadOnlyWarnings(connection, token.Warnings.Concat(evidence.Warnings)));
+                BuildReadOnlyWarnings(connection, token.Warnings.Concat(evidence.Warnings)))
+            {
+                ReviewWarnings = [.. token.Warnings, .. evidence.Warnings]
+            };
 
             return new AccountingSystemImportDetailDto(
                 summary,

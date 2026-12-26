@@ -192,6 +192,8 @@ public sealed class NetSuiteAccountingProvider(IProviderCredentialStore store, H
         {
             Summary = detail.Summary with
             {
+                // These notices describe the supported scope. Invalid provider rows throw during ingestion.
+                ReviewWarnings = [],
                 TrialBalanceBasis = new(new(request.PeriodEnd!.Value.Year, 1, 1),
             accounts.Where(IsIncomeStatement).Select(a => a.AccountCode).ToArray(), lookup[retainedId].AccountCode)
             }

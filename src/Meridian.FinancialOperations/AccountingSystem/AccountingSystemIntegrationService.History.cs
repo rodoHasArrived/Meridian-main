@@ -1,3 +1,4 @@
+using static Meridian.Contracts.Text.TextPrimitives;
 using System.Text.Json;
 using Meridian.Contracts.AccountingSystem;
 using Meridian.Contracts.Integrity;
@@ -117,4 +118,38 @@ public sealed partial class AccountingSystemIntegrationService
                     e.PeriodStart, e.PeriodEnd, e.ReconciliationSnapshotHash, e.Certification?.Actor ?? e.CreatedBy), Export: e);
         }
     }
+
+    internal async Task<AccountingSystemImportDetailDto> ImportForReviewAsync(
+        AccountingSystemImportRequestDto request, string? operation, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        RefreshRetainedState();
+        request ??= new AccountingSystemImportRequestDto();
+        var provider = await ResolveProviderAsync(request.ProviderId, ct).ConfigureAwait(false);
+        var expected = request.PersistPreview && !string.IsNullOrWhiteSpace(request.FundProfileId)
+            ? AccountingSystemIntegrationStateStore.Capture(_latestImports, ImportKey(provider.ProviderId, request.FundProfileId,
+                request.LedgerBookId, NormalizeOptional(request.TenantId), NormalizeOptional(request.CompanyId)), JsonOptions) : null;
+        var connection = await ConnectionIdAsync(provider, ct).ConfigureAwait(false);
+        var detail = await provider.ImportAsync(request, ct).ConfigureAwait(false);
+        if (detail.Summary.State == AccountingSystemImportStateDto.Failed
+            || connection != await ConnectionIdAsync(provider, ct).ConfigureAwait(false))
+            throw new InvalidOperationException("The provider import failed or its company changed during the read.");
+        detail = detail with { Summary = detail.Summary with { SourceConnectionId = connection, ReviewOperationId = operation } };
+        var tenantId = NormalizeOptional(request.TenantId);
+        var companyId = NormalizeOptional(request.CompanyId);
+        detail = NormalizeImportedDetail(provider, request, detail, tenantId, companyId);
+
+        if (request.PersistPreview)
+        {
+            await RetainAsync(
+                ImportsCollection,
+                _latestImports,
+                ImportKey(detail.Summary.ProviderId, detail.Summary.FundProfileId, detail.Summary.LedgerBookId, tenantId, companyId),
+                detail,
+                ct, expected).ConfigureAwait(false);
+        }
+
+        return detail;
+    }
+
 }

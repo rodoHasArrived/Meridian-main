@@ -485,36 +485,9 @@ public sealed partial class AccountingSystemIntegrationService
         return Task.FromResult<IReadOnlyList<ExternalGlExportPackageDto>>(rows);
     }
 
-    public async Task<AccountingSystemImportDetailDto> ImportAsync(
-        AccountingSystemImportRequestDto request,
-        CancellationToken ct = default)
-    {
-        ct.ThrowIfCancellationRequested();
-        RefreshRetainedState();
-        request ??= new AccountingSystemImportRequestDto();
-        var provider = await ResolveProviderAsync(request.ProviderId, ct).ConfigureAwait(false);
-        var connection = await ConnectionIdAsync(provider, ct).ConfigureAwait(false);
-        var detail = await provider.ImportAsync(request, ct).ConfigureAwait(false);
-        if (detail.Summary.State == AccountingSystemImportStateDto.Failed
-            || connection != await ConnectionIdAsync(provider, ct).ConfigureAwait(false))
-            throw new InvalidOperationException("The provider import failed or its company changed during the read.");
-        detail = detail with { Summary = detail.Summary with { SourceConnectionId = connection } };
-        var tenantId = NormalizeOptional(request.TenantId);
-        var companyId = NormalizeOptional(request.CompanyId);
-        detail = NormalizeImportedDetail(provider, request, detail, tenantId, companyId);
-
-        if (request.PersistPreview)
-        {
-            await RetainAsync(
-                ImportsCollection,
-                _latestImports,
-                ImportKey(detail.Summary.ProviderId, detail.Summary.FundProfileId, detail.Summary.LedgerBookId, tenantId, companyId),
-                detail,
-                ct).ConfigureAwait(false);
-        }
-
-        return detail;
-    }
+    public Task<AccountingSystemImportDetailDto> ImportAsync(
+        AccountingSystemImportRequestDto request, CancellationToken ct = default)
+        => ImportForReviewAsync(request, null, ct);
 
     /// <summary>
     /// Returns the latest persisted import for the scope. When none has been persisted, an
@@ -1545,6 +1518,10 @@ public sealed partial class AccountingSystemIntegrationService
         if (summary.TrialBalanceBasis is { } basis)
             payload += $"|balance-basis:{basis.IncomeStatementPeriodStart:yyyy-MM-dd}:{basis.RetainedEarningsAccountCode}:" +
                 string.Join(",", basis.IncomeStatementAccountCodes.Order(StringComparer.OrdinalIgnoreCase));
+        if (journalEntries.Any(j => j.Lines.Any(l => l.ProviderDimensions is { Count: > 0 })))
+            payload += "|provider-dimensions:" + JsonSerializer.Serialize(journalEntries.OrderBy(j => j.ExternalJournalEntryId, StringComparer.Ordinal)
+                .SelectMany(j => j.Lines.OrderBy(l => l.ExternalLineId, StringComparer.Ordinal).Select(l =>
+                    new { j.ExternalJournalEntryId, l.ExternalLineId, Dimensions = l.ProviderDimensions?.OrderBy(p => p.Key, StringComparer.Ordinal) })));
         return Sha256Digest.ComputeUtf8(payload);
     }
 
