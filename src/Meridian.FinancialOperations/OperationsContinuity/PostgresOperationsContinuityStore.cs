@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Data;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Meridian.Contracts.Tenancy;
@@ -196,17 +197,18 @@ public sealed class PostgresOperationsContinuityStore :
             $"""
             select audit_json::text
             from {Qualified("operations_continuity_audit")}
-            where workflow_id = @workflow_id
-            order by occurred_at_utc, audit_id;
+            where workflow_id = @workflow_id;
             """;
         command.Parameters.AddWithValue("workflow_id", workflowId);
 
-        var results = new List<OperationsWorkflowAuditDto>();
+        var retained = new List<OperationsWorkflowAuditDto>();
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
-            results.Add(DeserializeAudit(reader.GetString(0), workflowId));
+            retained.Add(DeserializeAudit(reader.GetString(0), workflowId));
         }
+
+        var results = OperationsWorkflowAuditHashing.InChainOrder(retained);
 
         if (results.Any(entry => entry.WorkflowId != workflowId))
         {
@@ -315,8 +317,8 @@ public sealed class PostgresOperationsContinuityStore :
     {
         await EnsureRetainedWorkflowAuthorityAsync(connection, transaction, draft.WorkflowId, false, ct).ConfigureAwait(false);
         await AcquireWorkflowAuditLockAsync(connection, transaction, draft.WorkflowId, ct).ConfigureAwait(false);
-        var previousHash = await LoadPreviousAuditHashAsync(connection, transaction, draft.WorkflowId, ct).ConfigureAwait(false);
-        var audit = OperationsWorkflowAuditHashing.Create(draft, previousHash, DateTimeOffset.UtcNow);
+        var (previousHash, previousOccurredAt) = await LoadPreviousAuditAsync(connection, transaction, draft.WorkflowId, ct).ConfigureAwait(false);
+        var audit = OperationsWorkflowAuditHashing.CreateNext(draft, previousHash, previousOccurredAt, DateTimeOffset.UtcNow);
 
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
@@ -402,7 +404,9 @@ public sealed class PostgresOperationsContinuityStore :
         return BinaryPrimitives.ReadInt64BigEndian(hash.AsSpan(0, sizeof(long)));
     }
 
-    private async Task<string?> LoadPreviousAuditHashAsync(
+    // The last event is the one no other event follows. The latest timestamp is not proof: a clock set
+    // back dates a later event earlier, and linking to the wrong event is refused by the unique index.
+    private async Task<(string? Hash, DateTimeOffset? OccurredAtUtc)> LoadPreviousAuditAsync(
         NpgsqlConnection connection,
         NpgsqlTransaction transaction,
         Guid workflowId,
@@ -412,16 +416,23 @@ public sealed class PostgresOperationsContinuityStore :
         command.Transaction = transaction;
         command.CommandText =
             $"""
-            select current_hash
-            from {Qualified("operations_continuity_audit")}
-            where workflow_id = @workflow_id
-            order by occurred_at_utc desc, audit_id desc
+            select latest.current_hash, latest.audit_json ->> 'occurredAtUtc'
+            from {Qualified("operations_continuity_audit")} latest
+            where latest.workflow_id = @workflow_id
+              and not exists (
+                  select 1 from {Qualified("operations_continuity_audit")} successor
+                  where successor.workflow_id = latest.workflow_id
+                    and successor.previous_hash = latest.current_hash)
+            order by latest.occurred_at_utc desc, latest.audit_id desc
             limit 1
-            for update;
+            for update of latest;
             """;
         command.Parameters.AddWithValue("workflow_id", workflowId);
 
-        return await command.ExecuteScalarAsync(ct).ConfigureAwait(false) as string;
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        return await reader.ReadAsync(ct).ConfigureAwait(false)
+            ? (reader.GetString(0), DateTimeOffset.Parse(reader.GetString(1), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind))
+            : (null, null);
     }
 
     private async Task UpsertWorkflowAsync(
