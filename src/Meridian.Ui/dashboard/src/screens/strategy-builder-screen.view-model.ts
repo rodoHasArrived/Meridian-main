@@ -855,6 +855,8 @@ export interface BacktestForm {
   regimeSeries: string;
   /** Sealed research working set the run must read; blank reads the live data root. */
   workingSetId: string;
+  /** Instant (ISO, UTC) after which received data is ignored; blank reads everything stored. */
+  dataReceivedThrough: string;
 }
 
 export const CORPORATE_ACTION_OPTIONS: ReadonlyArray<{ value: StrategyBuilderCorporateActionSource; label: string; hint: string }> = [
@@ -906,7 +908,8 @@ export function createBacktestForm(): BacktestForm {
     requireSecurityMaster: false,
     useStoredDividends: true,
     regimeSeries: "",
-    workingSetId: ""
+    workingSetId: "",
+    dataReceivedThrough: ""
   };
 }
 
@@ -984,6 +987,11 @@ export function buildBacktestRequest(definition: StrategyDefinition, form: Backt
     errors.workingSetId = "Choose a working set from the list, or the live data root.";
   }
 
+  const dataReceivedThroughUtc = (form.dataReceivedThrough ?? "").trim();
+  if (dataReceivedThroughUtc && Number.isNaN(Date.parse(dataReceivedThroughUtc))) {
+    errors.dataReceivedThrough = "Enter a date and time, or leave it blank.";
+  }
+
   if (Object.keys(errors).length > 0) return { ok: false, errors };
   return {
     ok: true,
@@ -1001,7 +1009,8 @@ export function buildBacktestRequest(definition: StrategyDefinition, form: Backt
       ...(form.requireSecurityMaster ? { requireSecurityMaster: true } : {}),
       ...(cashEvents.length > 0 ? { cashEvents } : {}),
       ...(regimeSeries ? { regimeSeries } : {}),
-      ...(workingSetId ? { workingSetId } : {})
+      ...(workingSetId ? { workingSetId } : {}),
+      ...(dataReceivedThroughUtc ? { dataReceivedThroughUtc } : {})
     }
   };
 }

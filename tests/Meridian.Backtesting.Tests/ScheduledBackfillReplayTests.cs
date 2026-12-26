@@ -216,6 +216,47 @@ public sealed class ScheduledBackfillReplayTests : IDisposable
         (await RunAsync(root)).Error.Should().Contain("series download record");
     }
 
+    [Theory]
+    [InlineData(HistoricalPriceBasis.Raw, 1)]
+    [InlineData(HistoricalPriceBasis.SplitAdjusted, 0)]
+    public async Task BarVersions_ListChangedSessions_AndMarkTheVersionARunReads(HistoricalPriceBasis basis, int used)
+    {
+        var root = Root("bar-versions");
+        var original = Bars().Select(bar => Restate(bar, basis, 1m)).ToArray();
+        await WriteScheduledAsync(root, original);
+        var before = DateTimeOffset.UtcNow;
+        await WriteScheduledAsync(root, original.Take(2).Select(bar => Restate(bar, basis, 0.5m)));
+        var service = new StrategyBuilderBarVersionService(root);
+
+        var listed = await service.ListAsync(["SPY"], First, First.AddDays(60), null);
+        var atCutoff = await service.ListAsync(["SPY"], First, First.AddDays(60), before);
+
+        listed.Error.Should().BeNull();
+        listed.ChangedSessions.Should().Be(2);
+        listed.Bars.Select(row => row.Session).Should().Equal(original[1].SessionDate, original[0].SessionDate);
+        var row = listed.Bars[1];
+        row.Should().BeEquivalentTo(new { Symbol = "SPY", Source = "STOOQ", PriceBasis = basis });
+        row.Versions.Select(version => version.Close).Should().Equal(original[0].Close, original[0].Close / 2);
+        row.Versions.Select(version => version.Used).Should().Equal(used == 0, used == 1);
+        atCutoff.Bars[1].Versions.Select(version => (version.Used, version.AfterCutoff)).Should().Equal((true, false), (false, true));
+    }
+
+    [Fact]
+    public async Task BarVersions_AfterAWholeSeriesIsReplaced_MarkTheNewValues()
+    {
+        var root = Root("bar-versions-series");
+        var original = Bars().Select(bar => Restate(bar, HistoricalPriceBasis.SplitAdjusted, 1m)).ToArray();
+        var restated = original.Select(bar => Restate(bar, HistoricalPriceBasis.SplitAdjusted, 0.5m)).ToArray();
+        await WriteScheduledAsync(root, original);
+        await WriteScheduledAsync(root, restated);
+        await RecordAsync(root, restated, First);
+
+        var listed = await new StrategyBuilderBarVersionService(root).ListAsync(["SPY"], First, First.AddDays(60), null);
+
+        listed.ChangedSessions.Should().Be(Sessions);
+        listed.Bars.Should().OnlyContain(row => !row.Versions[0].Used && row.Versions[1].Used);
+    }
+
     private static Task RecordAsync(string root, IReadOnlyList<HistoricalBar> bars, DateOnly from) =>
         new JsonlBackfillBarWriter(root).RecordDownloadAsync(
             "job-1", from, DateOnly.FromDateTime(DateTime.UtcNow), bars, "stooq");
