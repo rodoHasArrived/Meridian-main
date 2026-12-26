@@ -4,6 +4,26 @@ public sealed partial class StatementImportService
 {
     internal StatementIngressLimits Limits => _ingressLimits;
 
+    internal async Task<IReadOnlyList<FinancialImportFinding>> ChangedMappingsAsync(
+        IReadOnlyList<StagedFinancialSegment> staged, CancellationToken ct)
+    {
+        var profiles = (await catalog.ListAsync(ct).ConfigureAwait(false))
+            .ToDictionary(p => p.ProfileId, StringComparer.OrdinalIgnoreCase);
+        var findings = new List<FinancialImportFinding>();
+        foreach (var (segment, evidence) in staged)
+        {
+            if (string.IsNullOrWhiteSpace(segment.MappingProfileId)
+                || segment.MappingRevision == StatementMappingExecutionEvidence.ForBuiltIn(segment.ConnectorId))
+                continue;
+            if (!profiles.TryGetValue(segment.MappingProfileId, out var profile)
+                || StatementMappingExecutionEvidence.ForProfile(segment.ConnectorId, profile) != segment.MappingRevision
+                || StatementMappingProfileCatalog.CheckDrift(profile, evidence.Parse.Fingerprint) != null)
+                findings.Add(new("MappingChanged", $"The mapping for {segment.Name} changed. Review the profile and replace this segment.",
+                    SegmentId: segment.Id));
+        }
+        return findings;
+    }
+
     /// <summary>
     /// Stage through the same connector, account, currency and envelope gates used by
     /// the whole-period import. Only this call uses a segment's own declared dates.

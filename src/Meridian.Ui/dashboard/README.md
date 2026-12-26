@@ -34,6 +34,12 @@ shortcuts stay within the accounting queue. See the [operator procedure](../../.
 
 Trading → Positions offers [decision studies](../../../docs/reference/decision-studies.md#connected-workstations) for the selected account. Changing inputs clears the result and any outstanding confirmation in the browser.
 
+**Import statement → Period batches** supports scoped source inspection, duplicate review,
+exact decimal control inputs and publication into reconciliation. The scheduled fetch view
+shows retained retry progress. See the [operator procedure](../../../docs/operators/reconciliation-operations.md#reconcile-a-period-from-multiple-deliveries).
+Run `node scripts/e2e-financial-batches.mjs` with `MERIDIAN_CHROMIUM_PATH` set to a local
+Chromium executable for the synthetic HTTP-edge browser exercise.
+
 The [reconciliation workflow](../../../docs/operators/reconciliation-operations.md#work-an-open-break)
 uses scoped case commands for assignment, review and sign-off. The Match page records settlement
 groups separately from the original statement evidence. Re-running the automatic matcher returns

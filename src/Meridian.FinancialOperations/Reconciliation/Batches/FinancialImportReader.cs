@@ -14,7 +14,7 @@ public sealed class FinancialImportReader(IFinancialImportStore store)
     public async Task<IReadOnlyList<AcceptedFinancialTransaction>> ReadAcceptedAsync(string tenantId, string companyId,
         CloseReadinessScopeDto scope, CancellationToken ct = default)
     {
-        var batches = await ReadAsync(tenantId, companyId, scope, ct).ConfigureAwait(false);
+        var (batches, _) = await ReadAsync(tenantId, companyId, scope, ct).ConfigureAwait(false);
         var results = new List<AcceptedFinancialTransaction>();
         foreach (var batch in batches.Where(b => b.Status == FinancialBatchStatus.Accepted))
         {
@@ -32,11 +32,12 @@ public sealed class FinancialImportReader(IFinancialImportStore store)
             return null;
         if (string.IsNullOrWhiteSpace(tenantId) || string.IsNullOrWhiteSpace(companyId))
             return new("Unavailable", DateTimeOffset.UtcNow, [], "Verify the company and account before checking statement completeness.");
-        var batches = await ReadAsync(tenantId, companyId, scope, ct).ConfigureAwait(false);
+        var (batches, journal) = await ReadAsync(tenantId, companyId, scope, ct).ConfigureAwait(false);
         if (batches.Length == 0)
             return null;
         var ids = new List<string>();
         var pending = 0;
+        var continuityChanged = false;
         foreach (var batch in batches)
         {
             ids.Add($"batch/{batch.BatchId:D}/{batch.Version}/{batch.Status}");
@@ -49,7 +50,21 @@ public sealed class FinancialImportReader(IFinancialImportStore store)
             ids.Add($"population/{batch.Assessment!.PopulationId}");
             ids.Add($"assessment/{batch.History.Last(h => h.Action == "Assess").Evidence}");
             ids.Add($"run/{batch.Receipt!.RunId}");
+            if (FinancialImportBatchService.PreviousPeriod(journal, batch) is { } previous)
+            {
+                await FinancialImportBatchService.ReadSelectionAsync(store, previous, ct).ConfigureAwait(false);
+                ids.Add($"prior/{previous.BatchId:D}/{previous.History.Last(h => h.Action == "Assess").Evidence}");
+                foreach (var closing in previous.Assessment!.Controls)
+                {
+                    var current = batch.Assessment.Controls.SingleOrDefault(c => c.Currency == closing.Currency && c.Symbol == closing.Symbol);
+                    if ((current?.Opening ?? 0m) != closing.Closing)
+                        continuityChanged = true;
+                }
+            }
         }
+        if (continuityChanged)
+            return new("Blocked", DateTimeOffset.UtcNow, ids,
+                "The previous statement close changed. Replace this batch and verify its opening balances.");
         return pending == 0 ? new("Ready", DateTimeOffset.UtcNow, ids)
             : new("Blocked", DateTimeOffset.UtcNow, ids, $"{pending} statement batch(es) still need review or publication.");
     }
@@ -81,7 +96,7 @@ public sealed class FinancialImportReader(IFinancialImportStore store)
         return await FinancialImportBatchService.ReadSelectionAsync(store, batch, ct).ConfigureAwait(false);
     }
 
-    private async Task<FinancialImportBatch[]> ReadAsync(string tenantId, string companyId,
+    private async Task<(FinancialImportBatch[] Batches, FinancialImportJournal Journal)> ReadAsync(string tenantId, string companyId,
         CloseReadinessScopeDto scope, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
@@ -91,13 +106,13 @@ public sealed class FinancialImportReader(IFinancialImportStore store)
         var key = FinancialImportSubject.AccountKeyFor(tenantId, companyId, account);
         var journal = await FinancialImportBatchService.ReadAsync(store, key, ct).ConfigureAwait(false);
         if (journal.Batches.Length == 0)
-            return [];
+            return ([], journal);
         if (scope.LedgerBookId is null || !Guid.TryParse(scope.FundProfileId, out var fund) || !Guid.TryParse(scope.EntityId, out var entity)
             || !Guid.TryParse(scope.PeriodId, out var period))
             throw new InvalidDataException("A complete financial scope is required.");
         var normalized = new CloseReadinessScopeDto(fund.ToString("D"), scope.LedgerBookId, account, entity.ToString("D"), period.ToString("D"));
-        return journal.Batches.Where(b => b.Subject.Scope == normalized
+        return (journal.Batches.Where(b => b.Subject.Scope == normalized
             && b.Status is not (FinancialBatchStatus.Cancelled or FinancialBatchStatus.Superseded))
-            .OrderBy(b => b.BatchId).ToArray();
+            .OrderBy(b => b.BatchId).ToArray(), journal);
     }
 }

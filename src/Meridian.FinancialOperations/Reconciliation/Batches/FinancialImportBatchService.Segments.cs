@@ -95,8 +95,13 @@ public sealed partial class FinancialImportBatchService
         await store.RetainAsync(owner.AccountKey, source, ct).ConfigureAwait(false);
         var canonicalDigest = await store.RetainAsync(owner.AccountKey, content, ct).ConfigureAwait(false);
         var cursors = parse.ActivityCursors ?? [];
-        var segment = new FinancialImportSegment(segmentId, Path.GetFileName(document.FileName), parse.ConnectorId,
-            parse.ProfileId, mapping, FinancialImportJournal.Hash(new { parse.Fingerprint.NormalizedColumns, parse.Fingerprint.Delimiter }),
+        var layout = FinancialImportJournal.Hash(new
+        {
+            Columns = parse.Fingerprint.NormalizedColumns.Select(c => c.Trim().ToUpperInvariant()).Distinct().Order(StringComparer.Ordinal),
+            parse.Fingerprint.Delimiter
+        });
+        var segment = new FinancialImportSegment(segmentId, Path.GetFileName(document.FileName.Replace('\\', '/')), parse.ConnectorId,
+            parse.ProfileId, mapping, layout,
             start, end, sourceDigest, canonicalDigest,
             parse.Records.Count, parse.TotalRetainedRows, cursors.Sum(c => c.PageCount), cursors.LastOrDefault()?.LastEventId,
             DateTimeOffset.UtcNow, Provider: provider);

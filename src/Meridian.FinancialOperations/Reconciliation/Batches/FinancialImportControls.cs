@@ -3,6 +3,8 @@ using Meridian.FinancialOperations.Reconciliation.Connectors;
 
 namespace Meridian.FinancialOperations.Reconciliation;
 
+internal sealed record FinancialOpening(string Currency, string? Symbol, decimal Amount);
+
 /// <summary>
 /// Reconciles signed net cash separately from signed instrument quantities. A position's
 /// market value is not cash, and net cash already reflects any included commission.
@@ -28,7 +30,7 @@ internal static class FinancialImportControls
     }
 
     internal static FinancialImportControlResult[] Compare(FinancialPopulation population,
-        IEnumerable<StatementCanonicalRecord> opening, FinancialImportControl[] controls,
+        IEnumerable<FinancialOpening> opening, FinancialImportControl[] controls,
         List<FinancialImportFinding> findings)
     {
         var balances = new Dictionary<(string Currency, string? Symbol), Balance>();
@@ -41,7 +43,7 @@ internal static class FinancialImportControls
         }
 
         foreach (var entry in opening)
-            Get(entry.Currency!).Opening.Add(entry.CashAmount);
+            Get(entry.Currency, entry.Symbol).Opening.Add(entry.Amount);
         foreach (var selected in population.Rows)
         {
             var row = selected.Record;
@@ -90,7 +92,7 @@ internal static class FinancialImportControls
                 { Control: null } => "Provide independent opening and closing controls.",
                 { Count: 0 } when closingValue == null || control!.Count != 0 =>
                     "No activity requires a dated closing observation and an explicit zero count.",
-                _ when openingValue.HasValue && openingValue != control!.Opening => "Opening balance differs from the statement.",
+                _ when openingValue.HasValue && openingValue != control!.Opening => "Opening differs from the statement or the previous period close.",
                 _ when closingValue.HasValue && closingValue != control!.Closing => "Closing balance differs from the statement.",
                 _ when control!.Count is { } count && count != balance.Count => "Activity count differs from the independent control.",
                 _ when control!.GrossIncrease is { } inc && inc != balance.Increase => "Gross increase differs from the independent control.",

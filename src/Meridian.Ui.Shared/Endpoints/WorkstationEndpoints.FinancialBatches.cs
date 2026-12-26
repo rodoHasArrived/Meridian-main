@@ -111,6 +111,9 @@ public static partial class WorkstationEndpoints
             return Results.BadRequest("Choose a valid account, source and accounting period.");
         try
         {
+            if (action.Action is "Create" or "Publish"
+                && await DescribeUnknownToleranceProfileAsync(context, source.ToleranceProfileId).ConfigureAwait(false) is { } toleranceIssue)
+                return Results.BadRequest(toleranceIssue);
             var accounting = await intake.ResolveAccountingScopeAsync(new(tenant.TenantId, tenant.CompanyId,
                 source.FundAccountId.ToString("D"), source.ExternalAccountId, source.SourceInstitution, source.PeriodStart,
                 source.PeriodEnd), ct).ConfigureAwait(false);
