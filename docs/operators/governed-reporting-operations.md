@@ -326,6 +326,45 @@ specialist review. **Unmodeled** means no supported estimate was produced for th
 using it for a decision. A preview writes only retained analysis and the rebuildable dependency
 cache. It never posts or approves a correction, reopens a period or releases a report.
 
+## Review affected publications and restatements
+
+A reporting manager can open a review for a retained preview. Use a stable correction reference
+from the adjustment workflow, name an owner and describe the required action. Registration
+discovers the latest affected release of each accessible series. It checks the original source,
+release manifest, scope and permissions before writing any review. Review the discovery gaps as
+well. A report outside the caller's access requires a separately authorized review.
+
+1. Submit `simulationId`, `correctionReference`, `owner` and `requiredAction` to
+   `POST /api/fund-structure/reporting/impact/register`. An exact retry reuses the original receipt.
+2. Read `GET /api/fund-structure/reporting/impact/register/{runId}`. Each history retains its
+   publication revision, original artifact hashes, journal, proposal, actor, note, evidence and
+   predecessor hash. Use the actions offered for the latest version.
+3. Submit `runId` of the **affected publication**, `impactId`, `expectedVersion`, `decision`
+   and `note` to `POST /api/fund-structure/reporting/impact/register/decisions`.
+   Use `Confirm`, then `Remediate`. Correct the ledger through the normal approval workflow,
+   obtain any required close authority and prepare an approved replacement report.
+4. Use `SubmitReview` with `replacementRunId` for the approved next revision. An independent
+   approver checks that exact snapshot and can `Complete` or `Return` it. Completion permits
+   the ordinary release authority to proceed if every other release check also passes.
+5. When a current preview fully models this exact publication, the maker may instead use
+   `SubmitDisposition` from Potential or Confirmed. The server applies the configured scope,
+   template and currency policy. Every changed measure needs a matching threshold, with the
+   statement as grid ID and the exact label as column. Missing thresholds, uncertain effects,
+   an undefined relative change or a stale preview require investigation. An independent
+   reviewer must `Document` the disposition or `Return` it for further action.
+
+On a concurrent update, reload the register before retrying. If the evidence, checkpoint,
+replacement or materiality policy changed, use `Reassess` with the retained `simulationId`
+for the same original journal and source run. This opens a new potential-impact revision
+and clears obsolete review approvals. A superseded publication retains its full history.
+Repeated restatements advance one revision at a time.
+
+Apply reporting migration `016_reporting_financial_impact_register.sql` before enabling this
+workflow. Check the readiness result for governance, including the impact table, key and
+append-only trigger. Restore the **entire** history alongside its original governance, artifact
+and preview evidence after failure. A missing, damaged or unresolved register must be
+investigated before releasing a replacement. Never clear reviews to bypass the release gate.
+
 ## Canonical statement-to-delivery handoff
 
 The [Statement Reconciliation Report](./statement-reconciliation-report-operations.md) is the

@@ -50,7 +50,8 @@ public sealed partial class PostgresReportingGovernanceRepository : IReportingGo
             transaction,
             _runsTable,
             _restatementTable,
-            _auditTable);
+            _auditTable,
+            $"{QuoteIdentifier(_options.Schema)}.\"reporting_financial_impact_revisions\"");
 
         try
         {
@@ -78,19 +79,22 @@ public sealed partial class PostgresReportingGovernanceRepository : IReportingGo
         private readonly string _runsTable;
         private readonly string _restatementTable;
         private readonly string _auditTable;
+        private readonly string _impactTable;
 
         public PostgresReportingGovernanceTransaction(
             NpgsqlConnection connection,
             NpgsqlTransaction transaction,
             string runsTable,
             string restatementTable,
-            string auditTable)
+            string auditTable,
+            string impactTable)
         {
             _connection = connection;
             _transaction = transaction;
             _runsTable = runsTable;
             _restatementTable = restatementTable;
             _auditTable = auditTable;
+            _impactTable = impactTable;
         }
 
         public async ValueTask<IReadOnlyList<ReportingGovernancePersistenceStatus>> ListPersistenceStatusAsync(

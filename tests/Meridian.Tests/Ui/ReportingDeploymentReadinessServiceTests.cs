@@ -16,6 +16,7 @@ public sealed class ReportingDeploymentReadinessServiceTests
 {
     [Theory]
     [InlineData("governance", "reporting_restatement_requests")]
+    [InlineData("governance", "reporting_financial_impact_revisions")]
     [InlineData("artifacts", "reporting_artifact_packages")]
     [InlineData("reconciliation-evidence", "reporting_reconciliation_evidence_v2")]
     [InlineData(
@@ -43,6 +44,7 @@ public sealed class ReportingDeploymentReadinessServiceTests
 
     [Theory]
     [InlineData("governance", "trg_reporting_governance_audit_immutable")]
+    [InlineData("governance", "trg_reporting_financial_impact_guard")]
     [InlineData("artifacts", "trg_reporting_artifact_audit_append_guard")]
     [InlineData("reconciliation-evidence", "reporting_reconciliation_evidence_v2_append")]
     [InlineData(
@@ -112,6 +114,7 @@ public sealed class ReportingDeploymentReadinessServiceTests
 
     [Theory]
     [InlineData("governance", "reporting_governed_runs(tenant_id,run_id)")]
+    [InlineData("governance", "reporting_financial_impact_revisions(tenant_id,impact_id,version)")]
     [InlineData("artifacts", "reporting_artifact_blobs(tenant_id,content_hash_sha256)")]
     [InlineData("reconciliation-evidence", "reporting_reconciliation_evidence_v2(tenant_id,receipt_key_sha256)")]
     [InlineData("runs", "reporting_run_snapshots(tenant_id,run_id_key)")]

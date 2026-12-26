@@ -18,6 +18,7 @@ public static partial class FundStructureEndpoints
         var json = FinancialDependencyJsonContext.Default;
         var group = app.MapGroup("/api/fund-structure/reporting/impact")
             .WithTags("Reporting Impact").RequireWorkstationTenantScope();
+        MapFinancialImpactRegister(group);
         group.MapPost("/simulations", (FinancialCorrectionRequestDto request, HttpContext context) =>
             HasReportingWorkflowPermission(context) || HasReportingApprovalPermission(context)
                 ? FinancialImpactResult(context, FinancialCorrectionJsonContext.Default.FinancialCorrectionSimulationDto,
