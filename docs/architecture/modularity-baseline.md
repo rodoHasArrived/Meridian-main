@@ -1,10 +1,10 @@
 # Modularity baseline for five Meridian workflows
 
-**Status** · Active reference for Phase 0 (F1–F3)
+**Status:** Active
+**Owner:** Core Team
+**Reviewed:** 2026-12-26
 
-**Owner** · Engineering
-
-**Measured** · 2026-12-26 at `2fde9d3f911081dae78ee075598feb839a82ec45`, .NET SDK 10.0.100 on Linux x64
+Phase 0 (F1–F3) · Measured at `2fde9d3f911081dae78ee075598feb839a82ec45` with .NET SDK 10.0.100 on Linux x64.
 
 Use these traces to compare the cost and behavior of a change before extracting a module.
 They describe the revision above. The [module map](module-map.md) and
@@ -79,7 +79,9 @@ selects the Security Master and bond store implementations.
 - **Decision and edit sites.** Both trust preview and [bulk resolution](../../src/Meridian.Ui.Shared/Services/SecurityMasterWorkbenchQueryService.cs)
   use [AssessConflict](../../src/Meridian.Ui.Shared/Services/SecurityMasterWorkbenchQueryService.Conflicts.cs).
   A change to automatic eligibility must account for winning source, open state and
-  scoped impact. A differing identifier requiring manual review must stay unresolved.
+  scoped impact. The fixture's nonblank `BRK-B` and `MSFT` values produce
+  `PreserveWinner`. Bulk resolution skips this ID with the current message
+  `Impact severity is None.` and leaves the conflict open.
 - **Persistence.** Despite the query interface name, the bulk path calls **Application**'s
   `ISecurityMasterConflictService.ResolveAsync` for eligible IDs. Storage composition selects
   `PostgresSecurityMasterConflictService` when configured and a null fallback otherwise.
@@ -140,6 +142,61 @@ for config in Debug Release; do
     dotnet test "$project" --no-build -c "$config" --filter 'Category=ModularityBaseline'
   done
 done
+```
+
+## F3 · Architecture checks
+
+[ModuleMapDependencyDirectionTests](../../tests/Meridian.Tests/Architecture/ModuleMapDependencyDirectionTests.cs)
+evaluates every source project in Debug and Release. Returning to any project on the
+current path with the same effective properties and toolset is a cycle. This includes
+cycles enabled only by properties passed to a child. Only `Meridian`,
+`Meridian.Ui.Shared`, `Meridian.Ui.Services` and `Meridian.Wpf`
+may reach those four projects. The scan prepares project references without resolving
+package assets so it also works for projects outside the test restore.
+[LayerBoundaryTests](../../tests/Meridian.Tests/Architecture/LayerBoundaryTests.cs)
+checks the compiled Application, Strategies, FinancialOperations and Instruments
+assemblies for references to those binaries, including the Windows assembly
+`Meridian.Desktop`. Workstation.Abstractions remains available to both sides.
+
+[ProjectReferenceGraphTests](../../tests/Meridian.Tests/Architecture/ProjectReferenceGraphTests.cs)
+creates temporary source-free projects. An imported, configuration-specific reference
+from Application through an intermediate project to a UI adapter must fail even with
+`ReferenceOutputAssembly="false"`. Adding the reverse edge must then report the cycle.
+The reverse edge alone is allowed. A separate fixture checks an inherited property
+that activates a cycle between two descendants.
+
+[BusinessAdapterBoundaryTests](../../tests/Meridian.Tests/Architecture/BusinessAdapterBoundaryTests.cs)
+uses evaluated C# files, compilation symbols and global imports. It checks Instruments,
+Strategies, FinancialOperations, the Application project root and its Accounting,
+DirectLending, EntityMaster, FixedIncome, FundStructure, Reconciliation and
+SecurityMaster features. Composition can
+wire concrete providers. A global import affects every feature, so it is checked throughout
+Application. Shared `Meridian.Infrastructure.Adapters.Core` contracts and their nested
+namespaces are allowed. The detector covers aliases, relative names, static imports,
+fully qualified references and unused directives.
+
+The following ordinary namespace imports are the complete set of exceptions under
+[`src/Meridian.Application/SecurityMaster`](../../src/Meridian.Application/SecurityMaster).
+The test compares exact file and directive pairs, including multiplicity. Remove an entry
+when the import disappears. Moving it, making it global or adding a different import fails.
+
+| File | Namespace after `Meridian.Infrastructure.Adapters.` | When to remove |
+|---|---|---|
+| [EdgarIngestOrchestrator.cs](../../src/Meridian.Application/SecurityMaster/EdgarIngestOrchestrator.cs) | Edgar | When filer ingestion and fact mapping use an adapter contract |
+| [NullSecurityMasterServices.cs](../../src/Meridian.Application/SecurityMaster/NullSecurityMasterServices.cs) | Polygon | When the unused directive is removed |
+| [PolygonAdmission.cs](../../src/Meridian.Application/SecurityMaster/PolygonAdmission.cs) | Polygon | When provider mapping stays inside the adapter |
+| [SecurityMasterService.cs](../../src/Meridian.Application/SecurityMaster/SecurityMasterService.cs) | Polygon | When the corporate action fetcher uses a provider-neutral contract |
+
+After the F2 builds, run the boundary checks from the repository root. The negative
+fixtures create their own violations. No edits to production projects are needed.
+
+```bash
+set -e
+filter='FullyQualifiedName~ModuleMapDependencyDirectionTests|FullyQualifiedName~ProjectReferenceGraphTests|FullyQualifiedName~BusinessAdapterBoundaryTests|FullyQualifiedName~LayerBoundaryTests'
+for config in Debug Release; do
+  dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --no-build -c "$config" --filter "$filter"
+done
+python build/scripts/ci/check-file-size.py
 ```
 
 ## Direct project dependencies at the baseline

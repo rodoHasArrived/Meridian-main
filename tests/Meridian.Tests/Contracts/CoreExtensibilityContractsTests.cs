@@ -43,7 +43,9 @@ public sealed class CoreExtensibilityContractsTests
         library.Workflows.Select(workflow => workflow.WorkflowId)
             .Should().Equal(workflows.Select(workflow => workflow.WorkflowId));
         library.Actions.Should().ContainSingle().Which.Label.Should().Be("paper-trading-readiness");
-        registry.ResolveAction(id)!.TargetPageTag.Should().Be("EvidenceWorkbench");
+        var resolved = registry.ResolveAction(id);
+        resolved!.Label.Should().Be("paper-trading-readiness");
+        resolved.TargetPageTag.Should().Be("EvidenceWorkbench");
         metadata.DisplayName.Should().Be("accounting-reconciliation-review");
         metadata.TemplateIds.Should().Equal("accounting-reconciliation-review", id);
     }
