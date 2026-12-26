@@ -1816,6 +1816,8 @@ public abstract class FundAccountServiceContractTests
                 [MakeBankLine(batch, owner.AccountId, date, 90m) with { ClosingBalance = 90m }], "ops"));
             await service.ReconcileAccountAsync(new(owner.AccountId, date, "ops"));
         }
+        (await ((Meridian.PortfolioRecords.Accounts.IAccountQueryService)service).ListOpenBreaksAsync())
+            .Select(item => item.AccountId).Should().Contain([account.AccountId, other.AccountId]);
         var original = (await service.GetReconciliationRunsAsync(account.AccountId)).Single();
         await service.RecordBalanceSnapshotAsync(MakeSnapshotRequest(account.AccountId, date, 90m));
         await service.ReconcileAccountAsync(new(account.AccountId, date, "ops"));
@@ -1826,6 +1828,8 @@ public abstract class FundAccountServiceContractTests
         (await service.GetReconciliationResultsForAccountsAsync([account.AccountId], openOnly: true)).Should().BeEmpty();
         var both = await service.GetReconciliationResultsForAccountsAsync([account.AccountId, other.AccountId], openOnly: true);
         both.Should().ContainSingle();
+        (await ((Meridian.PortfolioRecords.Accounts.IAccountQueryService)service).ListOpenBreaksAsync())
+            .Select(item => item.AccountId).Should().Contain(other.AccountId).And.NotContain(account.AccountId);
         both.Single().ReconciliationRunId.Should().NotBe(original.ReconciliationRunId);
         (await service.GetReconciliationResultsForAccountsAsync([])).Should().BeEmpty();
         (await service.GetReconciliationResultsAsync(original.ReconciliationRunId)).Single().IsMatch.Should().BeFalse();
