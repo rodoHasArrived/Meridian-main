@@ -11,6 +11,11 @@ last_reviewed: 2026-12-14
 
 # src/Meridian.Ui
 
+The hosted Designer includes the trend rotation template. Operators can edit the
+universe, entry and hold conditions, rank, exposure and sizing in one draft, create
+a variant and inspect order submissions alongside retained run evidence. See
+[Designer replay](../../docs/architecture/strategy-builder-integration.md#executable-rules).
+
 Run the [Phase 0 validation suite](../../scripts/dev/phase0/README.md) to exercise the built
 workstation with synthetic financial evidence and intercepted commands. The suite checks
 routing, confirmation, recovery, accessibility and financial presentation across workspaces.

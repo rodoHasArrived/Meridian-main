@@ -114,11 +114,13 @@ public sealed class DesignerExpressionTests
     {
         var cold = () => DesignerExpression.Parse("MOMENTUM_63D > 0", Fields).Evaluate(Values(("PRICE", 1m)));
         var divide = () => DesignerExpression.Parse("PRICE / (PRICE - 1)", Fields).Evaluate(Values(("PRICE", 1m)));
-        var overflow = () => DesignerExpression.Parse("PRICE * PRICE", Fields).Evaluate(Values(("PRICE", decimal.MaxValue)));
+        var overflow = () => DesignerExpression.Parse("PRICE * 2", Fields).Evaluate(Values(("PRICE", decimal.MaxValue)));
 
         cold.Should().Throw<DesignerExpressionException>().WithMessage("*no value for this symbol yet*");
         divide.Should().Throw<DesignerExpressionException>().WithMessage("*Division by zero*");
         overflow.Should().Throw<DesignerExpressionException>().WithMessage("*overflow*");
+        FluentActions.Invoking(() => DesignerExpression.Parse("PRICE * PRICE", Fields))
+            .Should().Throw<DesignerExpressionException>().WithMessage("*Incompatible financial units*");
     }
 
     [Fact]

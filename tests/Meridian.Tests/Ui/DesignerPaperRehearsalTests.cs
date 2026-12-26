@@ -264,7 +264,21 @@ public sealed class DesignerPaperRehearsalTests
         sessions.GetSession(session.SessionId)!.Portfolio!.Cash.Should().Be(100_000m - 10m * 102m - 1m);
     }
 
-    private static async Task RehearseAsync(string root)
+    [Fact]
+    public async Task ScopedRulesReplay_RetainsRankedNextBarFillsAndRejectsIncompleteInputs()
+    {
+        var root = Directory.CreateTempSubdirectory("meridian-ranked-replay-");
+        try
+        {
+            await RehearseAsync(root.FullName, rules: true);
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    private static async Task RehearseAsync(string root, bool rules = false)
     {
         var from = new DateOnly(2024, 1, 2);
         await WriteBarsAsync(root, from);
@@ -273,8 +287,9 @@ public sealed class DesignerPaperRehearsalTests
         var designs = new ScopedStrategyDesignStore(history);
         var artifacts = new StrategyArtifactRegistry(root);
         var designService = new StrategyDesignService();
-        var template = designService.GetTemplates().Single(item => item.TemplateId == "equity-price-filter");
-        var document = template.Document with { Universe = [Symbol] };
+        var template = designService.GetTemplates().Single(item =>
+            item.TemplateId == (rules ? "trend-rotation" : "equity-price-filter"));
+        var document = template.Document with { Universe = rules ? [Symbol, "OTHER"] : [Symbol] };
         var evidence = new FileEvidenceArtifactStore(root, NullLogger<FileEvidenceArtifactStore>.Instance);
         var sourceEvidence = await evidence.WriteManifestAsync(
             new EvidencePacketDto(new EvidenceSubjectDto(document.DocumentId, "strategy", document.Name, "Strategy", null, "Strategy"),
@@ -292,6 +307,8 @@ public sealed class DesignerPaperRehearsalTests
         var promotion = new PromotionService(repository, promoter, reviews, NullLogger<PromotionService>.Instance,
             scopedDesigns: designs);
         var securities = BuildSecurities();
+        if (rules)
+            RegisterEquity(securities, "OTHER", Guid.Parse("746f6eab-5f77-4a93-b16e-36a110cccecf"));
         var actions = Substitute.For<ISecurityCorporateActionsQueryService>();
         actions.GetCorporateActionsAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<CorporateActionDto>>([]));
@@ -424,6 +441,48 @@ public sealed class DesignerPaperRehearsalTests
             OperatorAcceptanceCriteria = ["Buy ten shares at the next available bar after price exceeds 100."],
             RetainedEvidenceReferences = [reference]
         };
+        if (rules)
+        {
+            var dates = Enumerable.Range(0, 14).Select(from.AddDays).Where(day => new TradingCalendar().IsTradingDay(day)).Take(9).ToArray();
+            await WriteBarsAsync(root, from, dates: dates, series: [100, 100, 100, 100, 100, 110, 111, 90, 89]);
+            request = request with
+            {
+                To = dates[^1],
+                Parameters = new Dictionary<string, string> { ["initialCash"] = "10000" },
+                OperatorAcceptanceCriteria = ["Enter the breakout on the next bar and exit on a loss."]
+            };
+            const string route = $"{designer}/run-backtest";
+            (await client.PostAsJsonAsync(route, request, Json)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            await WriteBarsAsync(root, from, dates: dates, series: Enumerable.Repeat(100m, 9).ToArray(), symbol: "OTHER");
+            (await client.PostAsJsonAsync(route, request with { Parameters = null }, Json)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            (await client.PostAsJsonAsync(route, request with { To = dates[1] }, Json)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            var response = await client.PostAsJsonAsync(route, request, Json);
+            await AssertSuccessAsync(response);
+            var result = (await response.Content.ReadFromJsonAsync<StrategyDesignRunBacktestResponse>(Json))!;
+            result.Metrics["Fill count"].Should().Be("2");
+            result.Metrics["Unresolved orders"].Should().Be("0");
+            result.DataProvenanceToken.Should().Be("simulated");
+            var submissions = result.Trace.Where(row => row.Status == "submitted").ToArray();
+            submissions.Select(row => row.Label).Should().Equal("Entry", "Exit");
+            var run = (await repository.GetRunByIdAsync(result.RunId!))!;
+            run.ParameterSet!["initialCash"].Should().Be("10000");
+            run.ParameterSet["symbols"].Should().Be($"{Symbol},OTHER");
+            run.Metrics!.Fills.Select(fill => fill.FilledQuantity).Should().Equal(18L, -18L);
+            run.Metrics.Fills[0].FilledAt.Should().BeAfter(submissions[0].OccurredAt!.Value);
+            run.Metrics.Metrics.NetPnl.Should().BeNegative();
+            File.Exists(run.Metrics.Request.DataRoot).Should().BeTrue();
+            var repeated = await client.PostAsJsonAsync(route, request, Json);
+            await AssertSuccessAsync(repeated);
+            (await repeated.Content.ReadFromJsonAsync<StrategyDesignRunBacktestResponse>(Json))!
+                .DataSnapshotSha256.Should().Be(result.DataSnapshotSha256);
+            await WriteBarsAsync(root, from, dates: dates, series: Enumerable.Repeat(101m, 9).ToArray(), symbol: "OTHER");
+            var variant = await client.PostAsJsonAsync(route, request, Json);
+            await AssertSuccessAsync(variant);
+            (await variant.Content.ReadFromJsonAsync<StrategyDesignRunBacktestResponse>(Json))!
+                .DataSnapshotSha256.Should().NotBe(result.DataSnapshotSha256);
+            return;
+        }
+
         (await client.PostAsJsonAsync($"{designer}/run-backtest", request with { To = from.AddDays(6) }, Json))
             .StatusCode.Should().Be(HttpStatusCode.BadRequest);
         var runResponse = await client.PostAsJsonAsync($"{designer}/run-backtest", request, Json);
@@ -714,34 +773,38 @@ public sealed class DesignerPaperRehearsalTests
 
     private static async Task WriteBarsAsync(string root, DateOnly from,
         HistoricalPriceBasis priceBasis = HistoricalPriceBasis.Raw, bool? legacyAdjusted = null,
-        IReadOnlyList<DateOnly>? dates = null)
+        IReadOnlyList<DateOnly>? dates = null, decimal[]? series = null, string symbol = Symbol)
     {
-        var directory = Directory.CreateDirectory(Path.Combine(root, Symbol));
-        var prices = new[] { 99m, 101m, 102m, 104m };
+        var directory = Directory.CreateDirectory(Path.Combine(root, symbol));
+        var prices = series ?? new[] { 99m, 101m, 102m, 104m };
         dates ??= prices.Select((_, index) => from.AddDays(index)).ToArray();
         var lines = prices.Take(dates.Count).Select((price, index) =>
         {
-            var bar = new HistoricalBar(Symbol, dates[index], price, price, price, price,
+            var bar = new HistoricalBar(symbol, dates[index], price, price, price, price,
                 1_000_000, "synthetic-fixture", index + 1, IsAdjusted: legacyAdjusted, PriceBasis: priceBasis);
-            return JsonSerializer.Serialize(MarketEvent.HistoricalBar(bar.ToTimestampUtc(), Symbol, bar,
+            return JsonSerializer.Serialize(MarketEvent.HistoricalBar(bar.ToTimestampUtc(), symbol, bar,
                 "synthetic-fixture", index + 1), MarketDataJsonContext.HighPerformanceOptions);
         });
-        await File.WriteAllLinesAsync(Path.Combine(directory.FullName, $"{Symbol}_bars_{from:yyyy-MM-dd}.jsonl"), lines);
+        await File.WriteAllLinesAsync(Path.Combine(directory.FullName, $"{symbol}_bars_{from:yyyy-MM-dd}.jsonl"), lines);
     }
 
     private static ISecurityIdentityQueryService BuildSecurities()
     {
         var securities = Substitute.For<ISecurityIdentityQueryService>();
-        var securityId = Guid.Parse("8d3dce19-5a0f-4e97-a6db-50b9f46fb71c");
-        securities.FindTickerOwnersAsync(Symbol, Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+        RegisterEquity(securities, Symbol, Guid.Parse("8d3dce19-5a0f-4e97-a6db-50b9f46fb71c"));
+        return securities;
+    }
+
+    private static void RegisterEquity(ISecurityIdentityQueryService securities, string symbol, Guid securityId)
+    {
+        securities.FindTickerOwnersAsync(symbol, Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<SecurityIdentityClaim>?>([new(securityId, true)]));
-        securities.GetByIdentifierAsync(SecurityIdentifierKind.Ticker, Symbol, Arg.Any<string?>(),
+        securities.GetByIdentifierAsync(SecurityIdentifierKind.Ticker, symbol, Arg.Any<string?>(),
                 Arg.Any<CancellationToken>(), Arg.Any<DateTimeOffset?>())
             .Returns(Task.FromResult<SecurityDetailDto?>(new SecurityDetailDto(
                 securityId, "Equity", SecurityStatusDto.Active,
                 "Synthetic equity", "USD", JsonSerializer.SerializeToElement(new { }),
                 JsonSerializer.SerializeToElement(new { }), [], [], 1, DateTimeOffset.UnixEpoch, null)));
-        return securities;
     }
 
     private static IAccountQueryService BuildAccountQuery()
