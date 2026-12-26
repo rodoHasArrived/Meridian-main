@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Workstation;
@@ -24,7 +25,7 @@ internal sealed class CloseReadinessProjection(CloseReadinessScopeDto scope, Dat
         if (_financialChecks.Count == 0)
             return null;
         var proof = new StringBuilder("financial-close-v1");
-        void Add(string? text) => proof.Append('|').Append(text?.Length ?? -1).Append(':').Append(text);
+        void Add(string? text) => proof.Append('|').Append((text?.Length ?? -1).ToString(CultureInfo.InvariantCulture)).Append(':').Append(text);
         Add(scope.FundProfileId);
         Add(scope.LedgerBookId?.ToString("D"));
         Add(scope.FundAccountId?.ToString("D"));
@@ -34,7 +35,7 @@ internal sealed class CloseReadinessProjection(CloseReadinessScopeDto scope, Dat
         {
             Add(check.ContributorId);
             Add(check.Status);
-            proof.Append('#').Append(check.RecordIds.Count);
+            proof.Append('#').Append(check.RecordIds.Count.ToString(CultureInfo.InvariantCulture));
             foreach (var record in check.RecordIds)
                 Add(record);
         }

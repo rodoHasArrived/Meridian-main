@@ -63,7 +63,7 @@ public sealed class LedgerPeriodCloseControlTests
         var result = await CheckAsync(Control(Summary(), draft));
         result.Status.Should().Be(expected);
         if (expected == "Blocked")
-            result.RecordIds.Should().Equal(draft.JournalEntryId.ToString("D"));
+            result.RecordIds.Should().Equal($"draft:{draft.JournalEntryId:D}");
         (await CheckAsync(Control(Summary(), draft with { AccountingDate = Date.AddDays(1) }))).Status.Should().Be("Ready");
     }
 }

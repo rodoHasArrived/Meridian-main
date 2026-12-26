@@ -20,6 +20,7 @@ public static partial class WorkstationServiceCollectionExtensions
     {
         services.TryAddSingleton(sp => StatementReconciliationIntakeAuthority.CoverageSourceAuthorization(
             sp.GetRequiredService<IStatementReconciliationIntakeAuthority>()));
+        services.TryAddSingleton<OperationsCloseSubjectReader>();
         services.TryAddSingleton<StatementCoverageService>();
         services.TryAddSingleton<ISourceCoverageReader>(sp => sp.GetRequiredService<StatementCoverageService>());
         services.TryAddSingleton<ICloseReadinessSubjectSource, CloseReadinessSubjectSource>();

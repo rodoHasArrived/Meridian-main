@@ -33,7 +33,7 @@ public sealed class LedgerPeriodCloseControl(
                 (MatchesPeriod(draft.PeriodId, period) || draft.AccountingDate >= period.StartDate && draft.AccountingDate <= period.EndDate)
                 && draft.Status is not (ManualJournalEntryStatusDto.Posted or ManualJournalEntryStatusDto.CloseLocked
                     or ManualJournalEntryStatusDto.Reversed or ManualJournalEntryStatusDto.Rebooked or ManualJournalEntryStatusDto.Rejected))
-            .Select(draft => draft.JournalEntryId.ToString("D")).Distinct().Order(StringComparer.Ordinal).ToArray();
+            .Select(draft => $"draft:{draft.JournalEntryId:D}").Distinct().Order(StringComparer.Ordinal).ToArray();
         if (pending.Length > 0)
             return new("Blocked", now, pending, $"Review {pending.Length} unposted journal(s) before locking this period.");
 
