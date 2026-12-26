@@ -11,6 +11,11 @@ last_reviewed: 2026-12-22
 
 # src/Meridian.FinancialOperations
 
+`AccountingClassification` evaluates accepted statement activity against effective-dated
+rule revisions and explicit operator decisions. The PostgreSQL decision log retains review
+evidence, source revisions and original journal reservations. See
+[statement accounting](../../docs/operators/statement-accounting.md).
+
 `BrokerStatementCashService` verifies completed statement artifacts and consumes scoped
 broker observations. `FileBrokerStatementCashStore` retains comparisons and claims.
 `BrokerStatementCashMatcher` pairs statement transactions with a single broker cash delivery.
