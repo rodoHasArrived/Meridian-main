@@ -2839,7 +2839,11 @@ canonical content hash), the `ISecurityCurveStore` contract (including `GetVersi
 pinned version), and `SecurityCurveRules`, the pure
 rules and arithmetic every store and model shares (normalization, `ContentSha256`, `ValueAt`,
 `DiscountFactorAt`, and `ToForwardCurve`, which adapts a Forward version to `SecurityForwardCurve`
-with the key, version and hash prefix in its source). `SecurityValuation.cs` is the valuation seam:
+with the key, version and hash prefix in its source). `ValueAt` finds the same interpolation
+neighbours in one scan of stable array/list inputs, without sorting or allocating per payment.
+It preserves decimal operation order and raw duplicate-date behavior; it does not cache or mutate
+curve versions. See the [valuation measurements and regression evidence](../../docs/engineering/runtime-curve-performance-2026-12-25.md).
+`SecurityValuation.cs` is the valuation seam:
 `SecurityValuationRequest` (security, economic as-of, knowledge cutoff, account, quantity, pinned
 curves, model override), `SecurityValuationResult` (price with unit, present value, market value,
 observed as-of as the oldest market input, observability, inputs, diagnostics, blockers; blocked
