@@ -23,6 +23,7 @@ public static class IncomeStrategy
         var decisions = new List<IncomeDecision>();
         var cash = study.Budget;
         var positions = 0;
+        var reserve = new IncomeCashReserve(study.AsOf, study.Horizon, cash, study.Withdrawals);
         foreach (var decision in ranked)
         {
             var candidate = decision.Candidate;
@@ -34,6 +35,13 @@ public static class IncomeStrategy
                 : units == 0 ? "InsufficientAllocation" : "Selected";
             if (reason == "Selected")
             {
+                units = reserve.Allocate(units, candidate.UnitCost, candidate.BaseRun,
+                    candidate.StressRun ?? candidate.BaseRun, decision.BasePerUnit.FundingCost, decision.StressPerUnit.FundingCost);
+                if (units == 0)
+                    reason = "CashReserve";
+            }
+            if (reason == "Selected")
+            {
                 cash -= units * candidate.UnitCost;
                 positions++;
             }
@@ -41,7 +49,8 @@ public static class IncomeStrategy
                 units = 0;
             decisions.Add(decision with { Units = units, Reason = reason });
         }
-        return new(study, decisions, cash, Aggregate(study, decisions, false), Aggregate(study, decisions, true));
+        return new(study, decisions, cash, Aggregate(study, decisions, false), Aggregate(study, decisions, true))
+        { Coverage = reserve.Coverage };
     }
 
     private static IncomeDecision Score(IncomeStudy study, IncomeCandidate candidate)

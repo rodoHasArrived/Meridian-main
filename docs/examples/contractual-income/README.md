@@ -62,3 +62,27 @@ The retained-run comparer verifies both packets and reports their full-life, per
 The study rejects invalid evidence across the entire universe, including truncated runs, changed stress terms, conflicting rate specifications, uncovered discount tenors, mixed currencies and multi-leg contracts. A valid study can hold only cash. Only the supplied stream is valued. Use candidates whose entire economics fit that representation.
 
 See [executable financial checks](../../../tests/Meridian.Backtesting.Tests/IncomeStrategyTests.cs) for same-price coupon reversals, put and prepayment scenarios, floating resets, PIK, allocation limits and evidence failures.
+
+## Match dated cash needs
+
+Add `"withdrawals": { "2026-07-01": 100 }` inside `study` in the example JSON.
+The 8% bond leaves 50 uninvested and pays 40 on July 1 under continuation.
+The possible call would provide enough cash, but continuation leaves only 90.
+The study skips the bond with reason `CashReserve` and selects the loan, which
+leaves 100 uninvested and pays 10 that day. Inspect `coverage` for the 10 remaining
+after withdrawal. Move the withdrawal to January 1, 2027 to allow the bond's
+final repayment to fund it.
+
+Each date must be after the as-of date through the horizon, with one positive amount
+per date in study currency. Total needs cannot exceed the budget, so cash alone
+is always feasible. Omit the schedule to keep the original allocation rule.
+For each ranked candidate, the study limits whole units so cumulative cash after
+withdrawals stays nonnegative at every deadline in both paths. Same-day receipts
+settle before withdrawals. Funding is paid at the horizon. Unsold marks, unearned
+coupons and subsequent repayments cannot cover earlier payments.
+
+Coverage includes the horizon even without a payment due then. Its closing cash
+equals scenario ending cash less cumulative withdrawals. The existing portfolio
+returns and ending values measure investment results before external withdrawals.
+The rule preserves rank order and does not search for an optimal combination or
+revisit previously rejected candidates.

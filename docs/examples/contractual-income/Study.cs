@@ -12,6 +12,7 @@ var json = new JsonSerializerOptions(JsonSerializerDefaults.Web)
     WriteIndented = true,
     RespectRequiredConstructorParameters = true,
     RespectNullableAnnotations = true,
+    AllowDuplicateProperties = false,
     UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
     Converters = { new JsonStringEnumConverter<IncomeObjective>() }
 };
@@ -36,6 +37,7 @@ try
         result.Study.Objective,
         result.IsPostable,
         result.Uninvested,
+        result.Coverage,
         Decisions = result.Decisions.Select(d => new
         {
             d.Candidate.BaseRun.SubjectKind,
