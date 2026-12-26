@@ -36,6 +36,23 @@ public sealed class StrategyDesignerWorkstationEndpointsTests
     };
 
     [Fact]
+    public async Task DesignerReplay_UsesCatalogDocumentAndReturnsExecutableTrace()
+    {
+        await using var app = await CreateAppAsync();
+        var client = app.GetTestClient();
+        var templates = await client.GetFromJsonAsync<StrategyDesignTemplate[]>("/api/workstation/strategy/designer/templates");
+        var document = templates!.Single(t => t.TemplateId == "staged-rotation").Document;
+        var request = new DesignerReplayRequest(document, 10000,
+            [new(new(2026, 1, 5), new Dictionary<string, decimal> { ["AAA"] = 100, ["BBB"] = 50 })]);
+        var response = await client.PostAsJsonAsync("/api/workstation/strategy/designer/replay", request);
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        var replay = await response.Content.ReadFromJsonAsync<DesignerReplayResult>();
+        replay!.Rows.Single().Decisions.Should().Contain(d => d.CellId == "enter" && d.Outcome.Contains("HIGH_5D"));
+        var invalid = await client.PostAsJsonAsync("/api/workstation/strategy/designer/replay", request with { Sessions = [] });
+        invalid.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
     public async Task MapWorkstationEndpoints_StrategyDesignerCatalog_ShouldExposeTemplatesAndDisabledAmxFields()
     {
         await using var app = await CreateAppAsync();

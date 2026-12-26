@@ -15,6 +15,13 @@ namespace Meridian.Strategies.Live.Designer;
 /// </remarks>
 internal static class DesignerLiveFields
 {
+    public const string PriorClose = "PRIOR_CLOSE";
+    public const string Average5 = "SMA_5D";
+    public const string High5 = "HIGH_5D";
+
+    public static bool IsSessionField(string field) =>
+        field.ToUpperInvariant() is PriorClose or Average5 or High5 or Momentum63D or Volatility20D;
+
     public const string Price = "PRICE";
     public const string Momentum63D = "MOMENTUM_63D";
     public const string Volatility20D = "VOLATILITY_20D";
@@ -24,7 +31,7 @@ internal static class DesignerLiveFields
     public static readonly IReadOnlySet<string> Supported =
         new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            Price,
+            PriorClose, Average5, High5, Price,
             Momentum63D,
             Volatility20D,
             PortfolioWeight
@@ -261,6 +268,21 @@ internal static class DesignerLiveFields
         {
             switch (field.ToUpperInvariant())
             {
+                case PriorClose:
+                case Average5:
+                case High5:
+                    var length = field.Equals(PriorClose, StringComparison.OrdinalIgnoreCase) ? 1 : 5;
+                    value = 0m;
+                    if (_sessionCloses.Count <= length)
+                    {
+                        return false;
+                    }
+
+                    var closes = CompletedCloses().TakeLast(length);
+                    value = field.Equals(Average5, StringComparison.OrdinalIgnoreCase)
+                        ? closes.Average()
+                        : closes.Max();
+                    return true;
                 case Price:
                     value = LastPrice;
                     return LastPrice > 0m;

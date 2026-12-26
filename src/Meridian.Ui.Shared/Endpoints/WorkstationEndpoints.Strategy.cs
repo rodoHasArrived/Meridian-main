@@ -209,6 +209,25 @@ public static partial class WorkstationEndpoints
         .Produces(400)
         .Produces(501);
 
+        group.MapPost(WorkstationSubroute(UiApiRoutes.WorkstationStrategyDesignerReplay), (
+            DesignerReplayRequest request, HttpContext context, CancellationToken ct) =>
+        {
+            var service = context.RequestServices.GetService<StrategyDesignService>();
+            if (service is null)
+            {
+                return StrategyDesignerUnavailable(jsonOptions);
+            }
+
+            var replay = DesignerReplay.Run(service, request, ct);
+            return Results.Json(replay, jsonOptions, statusCode: replay.Error is null ? 200 : 400);
+        })
+        .WithName("ReplayStrategyDesignerDocument")
+        .DeclareNonMutating("Evaluates supplied observations in memory without persisting runs or submitting orders.")
+        .RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
+        .Produces<DesignerReplayResult>(200)
+        .Produces<DesignerReplayResult>(400)
+        .Produces(501);
+
         group.MapPost(WorkstationSubroute(UiApiRoutes.WorkstationStrategyDesignerRunBacktest), async (
             StrategyDesignRunBacktestRequest? request,
             HttpContext context,
@@ -261,6 +280,11 @@ public static partial class WorkstationEndpoints
                     CreateBacktestResponse(document, preview, null, new Dictionary<string, string>(), "Validation failed."),
                     jsonOptions,
                     statusCode: StatusCodes.Status400BadRequest);
+            }
+
+            if (document.Cells.Any(c => c.Kind is "entry-rule" or "hold-rule"))
+            {
+                return Results.BadRequest(new { error = "Staged rules require Designer observation replay. QuantScript proof cannot execute them." });
             }
 
             var runner = context.RequestServices.GetService<IScriptRunner>();

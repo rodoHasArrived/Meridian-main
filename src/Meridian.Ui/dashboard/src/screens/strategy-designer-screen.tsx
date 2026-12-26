@@ -1,4 +1,5 @@
 import { ChartEvidenceMark, ChartEvidenceView, type ChartEvidence, type ChartInspection, type ChartMarkGeometry } from "@/components/charts/chart-evidence";
+import { DesignerReplayPanel } from "./designer-replay-panel";
 import { ArrowRightLeft, CircleDot, Database, Eye, FlaskConical, GitBranch, Layers, Network, PlayCircle, Save, Search, ShieldCheck, Sparkles, Workflow } from "lucide-react";
 import { StatusBadge } from "@/design-system/status";
 import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
@@ -102,6 +103,8 @@ export function StrategyDesignerScreen({ fundAccountId }: { fundAccountId?: stri
           <InspectorPanel vm={vm.workbench} />
         </div>
       </div>
+
+      <DesignerReplayPanel />
 
       <details open={hosted.supportedTemplate || undefined} className="rounded-lg border border-border/70 bg-secondary/15 px-4 py-3">
         <summary className="cursor-pointer font-semibold text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40">

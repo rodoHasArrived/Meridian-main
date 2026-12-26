@@ -1603,6 +1603,28 @@ public sealed class DesignerDocumentLiveSourceTests
         ["sizingValue"] = "10"
     };
 
+    [Fact]
+    public void Partial_entry_losing_its_signal_cancels_only_the_unfilled_remainder()
+    {
+        var document = TradableDocument();
+        var strategy = Activate(document with
+        {
+            Cells = [.. document.Cells,
+                new("enter", "Enter", "entry-rule", "filter", "PRICE > 100", []),
+                new("hold", "Hold", "hold-rule", "filter", "PRICE > 80", [])]
+        });
+        var ctx = new RecordingContext(["SPY"], portfolioValue: 100_000m, lastPrice: 110m);
+        strategy.Initialize(ctx);
+        strategy.OnBar(Bar("SPY", close: 110m, volume: 1L, day: 5), ctx);
+        strategy.OnOrderFill(Fill("SPY", 4L), ctx);
+        ctx.SetHolding("SPY", 4L);
+        strategy.OnBar(Bar("SPY", close: 90m, volume: 1L, day: 5), ctx);
+        ctx.Cancelled.Should().Equal(ctx.OrderIds.Single());
+        ((ILiveOrderOutcomeObserver)strategy).OnOrderTerminated(ctx.OrderIds.Single(), LiveOrderOutcome.Cancelled);
+        strategy.OnBar(Bar("SPY", close: 90m, volume: 1L, day: 5), ctx);
+        ctx.Orders.Should().ContainSingle();
+    }
+
     private static StrategyDesignDocument TradableDocument() => DocumentWithGate("PRICE > 20");
 
     private static StrategyDesignDocument DocumentWithGate(string gateSource) => new(
@@ -1812,8 +1834,12 @@ public sealed class DesignerDocumentLiveSourceTests
         public Guid PlaceStopLimitOrder(string symbol, long quantity, decimal stopPrice, decimal limitPrice, string accountId) =>
             Guid.NewGuid();
 
+        public List<Guid> Cancelled { get; } = [];
+        public void SetHolding(string symbol, long quantity) => _positions[symbol] = new(symbol, quantity, 110m, 0, 0);
+
         public void CancelOrder(Guid orderId)
         {
+            Cancelled.Add(orderId);
         }
 
         public void CancelContingentOrders(Guid parentOrderId)
