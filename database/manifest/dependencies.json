@@ -88980,6 +88980,30 @@
     {
       "kind": "normal",
       "label": "",
+      "source": "database:security_master.ck_journal_entry_status_code on security_master.journal_entry",
+      "target": "database:security_master.journal_entry.status"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:security_master.ck_journal_line_currency_code on security_master.journal_line",
+      "target": "database:security_master.journal_line.currency"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:security_master.ck_loan_contract_base_currency_code on security_master.loan_contract",
+      "target": "database:security_master.loan_contract.base_currency"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:security_master.ck_loan_contract_status_code on security_master.loan_contract",
+      "target": "database:security_master.loan_contract.status"
+    },
+    {
+      "kind": "normal",
+      "label": "",
       "source": "database:security_master.ck_loan_index_fixing_index_name on security_master.loan_index_fixing",
       "target": "database:security_master.loan_index_fixing.index_name"
     },
@@ -89016,6 +89040,18 @@
     {
       "kind": "normal",
       "label": "",
+      "source": "database:security_master.ck_loan_servicing_projection_status_code on security_master.loan_servicing_projection",
+      "target": "database:security_master.loan_servicing_projection.status"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:security_master.ck_loan_terms_version_base_currency_code on security_master.loan_terms_version",
+      "target": "database:security_master.loan_terms_version.base_currency"
+    },
+    {
+      "kind": "normal",
+      "label": "",
       "source": "database:security_master.ck_operations_workflow_audit_event_type on security_master.operations_workflow_audit",
       "target": "database:security_master.operations_workflow_audit.event_type"
     },
@@ -89030,6 +89066,18 @@
       "label": "",
       "source": "database:security_master.ck_otc_master_agreements_entity_link_requires_lei on security_master.otc_master_agreements",
       "target": "database:security_master.otc_master_agreements.counterparty_lei"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:security_master.ck_projected_cash_flow_currency_code on security_master.projected_cash_flow",
+      "target": "database:security_master.projected_cash_flow.currency"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:security_master.ck_projection_run_status_code on security_master.projection_run",
+      "target": "database:security_master.projection_run.status"
     },
     {
       "kind": "normal",
@@ -135097,6 +135145,26 @@
       "label": "security_master.ck_corporate_actions_economic_fingerprint on security_master.corporate_actions"
     },
     {
+      "id": "database:security_master.ck_journal_entry_status_code on security_master.journal_entry",
+      "kind": "database-object",
+      "label": "security_master.ck_journal_entry_status_code on security_master.journal_entry"
+    },
+    {
+      "id": "database:security_master.ck_journal_line_currency_code on security_master.journal_line",
+      "kind": "database-object",
+      "label": "security_master.ck_journal_line_currency_code on security_master.journal_line"
+    },
+    {
+      "id": "database:security_master.ck_loan_contract_base_currency_code on security_master.loan_contract",
+      "kind": "database-object",
+      "label": "security_master.ck_loan_contract_base_currency_code on security_master.loan_contract"
+    },
+    {
+      "id": "database:security_master.ck_loan_contract_status_code on security_master.loan_contract",
+      "kind": "database-object",
+      "label": "security_master.ck_loan_contract_status_code on security_master.loan_contract"
+    },
+    {
       "id": "database:security_master.ck_loan_index_fixing_index_name on security_master.loan_index_fixing",
       "kind": "database-object",
       "label": "security_master.ck_loan_index_fixing_index_name on security_master.loan_index_fixing"
@@ -135122,6 +135190,16 @@
       "label": "security_master.ck_loan_rate_reset_projection_kind on security_master.loan_rate_reset_projection"
     },
     {
+      "id": "database:security_master.ck_loan_servicing_projection_status_code on security_master.loan_servicing_projection",
+      "kind": "database-object",
+      "label": "security_master.ck_loan_servicing_projection_status_code on security_master.loan_servicing_projection"
+    },
+    {
+      "id": "database:security_master.ck_loan_terms_version_base_currency_code on security_master.loan_terms_version",
+      "kind": "database-object",
+      "label": "security_master.ck_loan_terms_version_base_currency_code on security_master.loan_terms_version"
+    },
+    {
       "id": "database:security_master.ck_operations_workflow_audit_event_type on security_master.operations_workflow_audit",
       "kind": "database-object",
       "label": "security_master.ck_operations_workflow_audit_event_type on security_master.operations_workflow_audit"
@@ -135130,6 +135208,16 @@
       "id": "database:security_master.ck_otc_master_agreements_entity_link_requires_lei on security_master.otc_master_agreements",
       "kind": "database-object",
       "label": "security_master.ck_otc_master_agreements_entity_link_requires_lei on security_master.otc_master_agreements"
+    },
+    {
+      "id": "database:security_master.ck_projected_cash_flow_currency_code on security_master.projected_cash_flow",
+      "kind": "database-object",
+      "label": "security_master.ck_projected_cash_flow_currency_code on security_master.projected_cash_flow"
+    },
+    {
+      "id": "database:security_master.ck_projection_run_status_code on security_master.projection_run",
+      "kind": "database-object",
+      "label": "security_master.ck_projection_run_status_code on security_master.projection_run"
     },
     {
       "id": "database:security_master.ck_securities_terms_format on security_master.securities",
@@ -135976,6 +136064,11 @@
       "label": "security_master.journal_entry.journal_entry_id"
     },
     {
+      "id": "database:security_master.journal_entry.status",
+      "kind": "database-object",
+      "label": "security_master.journal_entry.status"
+    },
+    {
       "id": "database:security_master.journal_entry_loan_id_fkey on security_master.journal_entry",
       "kind": "database-object",
       "label": "security_master.journal_entry_loan_id_fkey on security_master.journal_entry"
@@ -135997,6 +136090,11 @@
       "schema": "security_master"
     },
     {
+      "id": "database:security_master.journal_line.currency",
+      "kind": "database-object",
+      "label": "security_master.journal_line.currency"
+    },
+    {
       "id": "database:security_master.journal_line_journal_entry_id_fkey on security_master.journal_line",
       "kind": "database-object",
       "label": "security_master.journal_line_journal_entry_id_fkey on security_master.journal_line"
@@ -136008,9 +136106,19 @@
       "schema": "security_master"
     },
     {
+      "id": "database:security_master.loan_contract.base_currency",
+      "kind": "database-object",
+      "label": "security_master.loan_contract.base_currency"
+    },
+    {
       "id": "database:security_master.loan_contract.loan_id",
       "kind": "database-object",
       "label": "security_master.loan_contract.loan_id"
+    },
+    {
+      "id": "database:security_master.loan_contract.status",
+      "kind": "database-object",
+      "label": "security_master.loan_contract.status"
     },
     {
       "id": "database:security_master.loan_contract_pkey",
@@ -136100,6 +136208,11 @@
       "schema": "security_master"
     },
     {
+      "id": "database:security_master.loan_servicing_projection.status",
+      "kind": "database-object",
+      "label": "security_master.loan_servicing_projection.status"
+    },
+    {
       "id": "database:security_master.loan_snapshot",
       "kind": "database-table",
       "label": "security_master.loan_snapshot",
@@ -136116,6 +136229,11 @@
       "kind": "database-table",
       "label": "security_master.loan_terms_version",
       "schema": "security_master"
+    },
+    {
+      "id": "database:security_master.loan_terms_version.base_currency",
+      "kind": "database-object",
+      "label": "security_master.loan_terms_version.base_currency"
     },
     {
       "id": "database:security_master.money_market_fund_projection",
@@ -136734,6 +136852,11 @@
       "schema": "security_master"
     },
     {
+      "id": "database:security_master.projected_cash_flow.currency",
+      "kind": "database-object",
+      "label": "security_master.projected_cash_flow.currency"
+    },
+    {
       "id": "database:security_master.projected_cash_flow.projected_flow_id",
       "kind": "database-object",
       "label": "security_master.projected_cash_flow.projected_flow_id"
@@ -136769,6 +136892,11 @@
       "id": "database:security_master.projection_run.projection_run_id",
       "kind": "database-object",
       "label": "security_master.projection_run.projection_run_id"
+    },
+    {
+      "id": "database:security_master.projection_run.status",
+      "kind": "database-object",
+      "label": "security_master.projection_run.status"
     },
     {
       "id": "database:security_master.projection_run_loan_id_fkey on security_master.projection_run",

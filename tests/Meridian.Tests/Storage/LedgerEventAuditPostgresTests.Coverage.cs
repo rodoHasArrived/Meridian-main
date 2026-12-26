@@ -118,7 +118,7 @@ public sealed partial class LedgerEventAuditPostgresTests
         }, ct);
         (await database.JournalStore.VerifyLedgerEventAuditAsync(ct)).ChainedEvents.Should().Be(2);
 
-        await SqlAsync(database, "update {schema}.ledger_event_audit_events set fact_snapshot = overlay(fact_snapshot placing 'x' from length(fact_snapshot) - 9 for 1) where chain_sequence = 2", ct);
+        await SqlAsync(database, "alter table {schema}.ledger_event_audit_events disable trigger user; update {schema}.ledger_event_audit_events set fact_snapshot = overlay(fact_snapshot placing 'x' from length(fact_snapshot) - 9 for 1) where chain_sequence = 2", ct);
         var verify = () => database.JournalStore.VerifyLedgerEventAuditAsync(ct);
         await verify.Should().ThrowAsync<LedgerValidationException>().WithMessage("*event 2 has been mutated*");
     }
