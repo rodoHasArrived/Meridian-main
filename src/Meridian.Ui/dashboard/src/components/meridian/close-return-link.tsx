@@ -13,5 +13,9 @@ export function CloseReturnLink() {
     if (values.length !== 1 || !values[0]?.trim()) return null;
     query.set(key, values[0]);
   }
+  // Legacy workflows retain a period label. Remediation works with the canonical ledger ID.
+  const workflowPeriod = source.getAll("workflowPeriodId");
+  if (workflowPeriod.length > 1 || (workflowPeriod.length && !workflowPeriod[0]?.trim())) return null;
+  if (workflowPeriod.length) query.set("periodId", workflowPeriod[0]);
   return <Link to={routes.accountingClose + "?" + query} className="text-sm underline">Return to period close and refresh evidence</Link>;
 }

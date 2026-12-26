@@ -14,6 +14,7 @@ public sealed partial class ManualJournalEntryWorkbenchService
     private async Task ValidateCurrentConsolidationDraftAsync(ManualJournalEntryDraftDto draft, CancellationToken ct)
     {
         await ValidateCurrentIntercompanyDraftAsync(draft, ct).ConfigureAwait(false);
+        await ValidateStatementAccountingAsync(draft, ct).ConfigureAwait(false);
         if (!IsConsolidationDraft(draft))
             return;
         if (string.IsNullOrWhiteSpace(draft.ConsolidationEvidenceJson) ||
@@ -47,7 +48,7 @@ public sealed partial class ManualJournalEntryWorkbenchService
         foreach (var intent in pending.Where(item => PendingMatchesScope(item, scope, journalEntryId)))
         {
             var source = intent.Before.OfType<ManualJournalEntryDraftDto>()
-                .Concat(intent.After).FirstOrDefault(IsConsolidationDraft);
+                .Concat(intent.After).FirstOrDefault(item => IsConsolidationDraft(item) || ClassificationEvidence.IsProtected(item));
             if (source is null || await VerifyCommittedPostingAsync(intent, requirePresent: false, ct).ConfigureAwait(false))
                 continue;
             if (intent.Posting is not null || intent.After.Any(item => item.Status is

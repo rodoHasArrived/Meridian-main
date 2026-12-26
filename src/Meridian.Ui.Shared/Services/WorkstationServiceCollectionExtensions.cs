@@ -1447,7 +1447,8 @@ public static partial class WorkstationServiceCollectionExtensions
                 intercompanyFxAuthority: sp.GetService<IConsolidationFxAuthority>(),
                 intercompanyPostingAuthority: sp.GetService<IntercompanyLedgerPostingAuthority>(),
                 unitRegister: sp.GetService<Meridian.FinancialOperations.PrivateCapital.FundUnitRegisterService>(),
-                accountQueriesFactory: () => sp.GetService<IAccountQueryService>()));
+                accountQueriesFactory: () => sp.GetService<IAccountQueryService>(),
+                classificationGuard: () => sp.GetService<IStatementClassificationDraftGuard>()));
         services.TryAddSingleton<ManualJournalEntryWorkbenchService>(sp =>
             sp.GetRequiredService<IManualJournalEntryWorkbenchService>() as ManualJournalEntryWorkbenchService ?? null!);
         services.TryAddSingleton<IEntityTimelineAccessAuthority, HttpContextEntityTimelineAccessAuthority>();
@@ -1543,6 +1544,7 @@ public static partial class WorkstationServiceCollectionExtensions
                         sp.GetService<Meridian.Contracts.SecurityMaster.ISecurityResolver>())
                     : null));
         services.AddHoldingsMigrationExchangeServices();
+        services.AddStatementAccountingServices();
         services.TryAddSingleton(AutomatedJournalEvidencePolicy.Default);
         services.TryAddSingleton(sp =>
             new AutomatedJournalDraftIntakeService(

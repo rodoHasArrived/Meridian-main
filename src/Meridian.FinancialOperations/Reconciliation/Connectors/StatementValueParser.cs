@@ -26,7 +26,7 @@ internal static class StatementValueParser
         }
 
         var trimmed = value.Trim();
-        if (requireInvariantNumbers
+        if (requireInvariantNumbers || profile.ProfileId == StatementBuiltInProfiles.ClassifiedCsvV1ProfileId
             || string.Equals(profile.ProfileId, StatementMappingProfileRegistry.CanonicalCsvV1ProfileId, StringComparison.OrdinalIgnoreCase))
         {
             return decimal.TryParse(trimmed, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,

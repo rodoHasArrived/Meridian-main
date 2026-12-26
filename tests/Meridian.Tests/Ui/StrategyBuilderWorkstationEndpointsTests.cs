@@ -1038,6 +1038,25 @@ public sealed class StrategyBuilderWorkstationEndpointsTests : IDisposable
     }
 
     [Fact]
+    public async Task BarVersions_ReadsStoredBars_AndRefusesABadRequest()
+    {
+        var sessions = await ImportScanUniverseAsync();
+        await using var app = await CreateAppAsync(UserPermission.ViewStrategies);
+        var client = app.GetTestClient();
+        var window = $"from={sessions[0]:yyyy-MM-dd}&to={sessions[^1]:yyyy-MM-dd}";
+
+        var unchanged = await client.GetFromJsonAsync<StrategyBuilderBarVersionsResponse>(
+            $"{Base}/bar-versions?symbols=ANCHOR,WILD&{window}&receivedThrough=2026-12-25T10:00:00Z", Json);
+        var noSymbols = await client.GetAsync($"{Base}/bar-versions?symbols=,&{window}");
+        var badSymbol = await client.GetAsync($"{Base}/bar-versions?symbols=../etc&{window}");
+
+        unchanged!.Error.Should().BeNull();
+        unchanged.ChangedSessions.Should().Be(0);
+        noSymbols.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        badSymbol.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
     public async Task UniverseScan_GeneratesEveryPairFromStoredSymbols()
     {
         var sessions = await ImportScanUniverseAsync();
@@ -1584,6 +1603,7 @@ public sealed class StrategyBuilderWorkstationEndpointsTests : IDisposable
             new StrategyBuilderReferenceService(securityMaster),
             new StrategyBuilderDividendStore(_dataRoot)));
         builder.Services.AddSingleton(new StrategyBuilderDividendStore(_dataRoot));
+        builder.Services.AddSingleton(new StrategyBuilderBarVersionService(_dataRoot));
         builder.Services.AddSingleton(sp => new StrategyBuilderResearchService(sp.GetRequiredService<StrategyBuilderBacktestService>()));
         builder.Services.AddSingleton(new StrategyBuilderSavedScanStore(_dataRoot));
         builder.Services.AddSingleton(sp => new StrategyBuilderScanService(sp.GetRequiredService<StrategyBuilderBacktestService>(), _dataRoot));

@@ -1,6 +1,7 @@
 import { Link, useLocation } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { VALUE_STATE_LABELS } from "@/lib/format";
 import { WORKSTATION_ROUTE_CATALOG as routes } from "@/lib/workspace";
 import type { CloseReadinessProjection, OperationsContinuityWorkflow } from "@/types";
 import { formatDate, formatDateOnly } from "./operations-continuity-screen.date-format";
@@ -22,7 +23,7 @@ function subjectParams(workflow: Workflow, subject: Subject) {
 export function selectCloseWorkflow(search: string, workflowId: string): string {
   const query = new URLSearchParams(search);
   if (query.get("workflowId") !== workflowId) {
-    for (const key of [...fields, "workflowVersion", "asOfDate", "recordScope"]) query.delete(key);
+    for (const key of [...fields, "workflowVersion", "asOfDate", "recordScope", "workflowPeriodId", "closeReturn", "closePeriodId"]) query.delete(key);
   }
   query.delete("closeTasks");
   query.delete("reconciliationBreak");
@@ -30,9 +31,13 @@ export function selectCloseWorkflow(search: string, workflowId: string): string 
   return query.toString();
 }
 
-function actionFor(blocker: Blocker, context: URLSearchParams) {
+function actionFor(blocker: Blocker, context: URLSearchParams, canonicalPeriodId?: string) {
   const query = new URLSearchParams(context);
   query.set("closeReturn", "1");
+  if (canonicalPeriodId && canonicalPeriodId !== context.get("periodId")) {
+    query.set("workflowPeriodId", context.get("periodId")!);
+    query.set("periodId", canonicalPeriodId);
+  }
   switch (blocker.contributorId) {
     case "source-coverage":
     case "source-coverage-snapshot":
@@ -76,7 +81,7 @@ function requirements(readiness: CloseReadinessProjection | null, ids: string[])
   if (!readiness) return "Awaiting verification";
   const controls = readiness.contributors.filter(control => ids.includes(control.contributorId));
   const first = controls.find(control => control.status !== "Ready");
-  return first?.status ?? (controls.length ? "Ready" : "Unavailable");
+  return first?.status ?? (controls.length ? "Ready" : VALUE_STATE_LABELS.unavailable);
 }
 
 export function PeriodCloseWorkspace({ workflow, readiness, refresh }: {
@@ -138,7 +143,7 @@ export function PeriodCloseWorkspace({ workflow, readiness, refresh }: {
         <summary className="cursor-pointer font-semibold">{blockers.length} close {blockers.length === 1 ? "requirement" : "requirements"} to resolve</summary>
         <ul className="max-h-56 divide-y divide-border overflow-auto" aria-label="Financial close blockers">
           {blockers.map(blocker => {
-            const action = actionFor(blocker, query);
+            const action = actionFor(blocker, query, subject.canonicalPeriodId);
             return <li key={blocker.code} className="grid grid-cols-[minmax(8rem,1fr)_minmax(12rem,4fr)_auto] items-center gap-3 py-2">
               <span><strong>{blocker.severity}</strong> · {blocker.owner}</span>
               <span>{blocker.message}</span>

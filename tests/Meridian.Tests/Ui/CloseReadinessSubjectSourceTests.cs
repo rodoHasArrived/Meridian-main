@@ -111,16 +111,26 @@ public sealed class CloseReadinessSubjectSourceTests
         var verified = await Read();
         verified!.Scope.EntityId.Should().Be(account.EntityId!.Value.ToString("D"));
         verified.LedgerStatus.Should().Be(LedgerPeriodStatusDto.SoftClosed);
+        verified.CanonicalPeriodId.Should().Be(period.PeriodId);
+        (await Read(company: "COMPANY")).Should().NotBeNull();
         verified.Certification.Should().BeNull();
         books.ListPeriodsAsync(Arg.Any<LedgerPeriodQuery>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<LedgerPeriodDto>>([period, period with { PeriodId = Guid.NewGuid() }]));
         (await Read()).Should().BeNull();
     }
 
-    private static (CloseReadinessSubjectSource Service, CloseReadinessScopeDto Scope) Create(
-        AccountSummaryDto account, FundStructureNodeKindDto kind, Guid nodeId)
+    [Fact]
+    public async Task AnEntityBookCannotAcceptAnAccountFromAnotherFund()
     {
-        var book = new LedgerBookDto(Guid.NewGuid(), "named-fund", nodeId, kind, "Primary", "USD",
+        var account = Account();
+        var (service, scope) = Create(account, FundStructureNodeKindDto.Entity, account.EntityId!.Value, Guid.NewGuid().ToString("D"));
+        (await service.GetSubjectAsync(scope))!.Status.Should().Be("ScopeMismatch");
+    }
+
+    private static (CloseReadinessSubjectSource Service, CloseReadinessScopeDto Scope) Create(
+        AccountSummaryDto account, FundStructureNodeKindDto kind, Guid nodeId, string fund = "named-fund")
+    {
+        var book = new LedgerBookDto(Guid.NewGuid(), fund, nodeId, kind, "Primary", "USD",
             DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
         var accounts = Substitute.For<IAccountQueryService>();
         accounts.GetAccountAsync(account.AccountId, Arg.Any<CancellationToken>()).Returns(account);

@@ -82,4 +82,10 @@ public enum AutomatedJournalEventKind
 
     /// <summary>Payment of a redemption or unit distribution already recognised as a payable.</summary>
     FundCapitalPaid,
+
+    /// <summary>Cash-paid commission or withholding supported by an admitted financial transaction.</summary>
+    StatementCashPayment,
+
+    /// <summary>One transfer between two verified accounts in the same ledger book.</summary>
+    InternalCashTransfer,
 }

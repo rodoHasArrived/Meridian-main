@@ -143,6 +143,11 @@ public static class EvidenceWorkflowServiceCollectionExtensions
                 sp.GetService<ILogger<StatementReconciliationReportWorkflowService>>(),
                 sp.GetService<Meridian.Strategies.Services.IReconciliationBreakQueueRepository>(),
                 sp.GetRequiredService<Meridian.Ui.Shared.Services.IStatementReconciliationIntakeAuthority>()));
+            if (services.Any(d => d.ServiceType == typeof(Meridian.Storage.Reconciliation.IFinancialImportStore)))
+            {
+                services.TryAddSingleton<StatementFetchCheckpointService>();
+                services.TryAddSingleton<Meridian.FinancialOperations.Reconciliation.FinancialImportBatchService>();
+            }
             services.TryAddSingleton<IStatementFetchIngestionAuthority>(sp =>
                 new StatementReconciliationReportFetchIngestionAuthority(
                     sp.GetRequiredService<StatementReconciliationReportWorkflowService>(),

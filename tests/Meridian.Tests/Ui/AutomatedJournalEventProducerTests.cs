@@ -888,6 +888,22 @@ public sealed class AutomatedJournalEventProducerTests
     }
 
     [Fact]
+    public async Task PeriodClose_HoldsTheSameDraftWriterLeaseThroughTheLockAndReleasesIt()
+    {
+        var fixture = CreateIntakeFixture();
+        var workbench = (ManualJournalEntryWorkbenchService)fixture.Workbench;
+        var writes = ManualJournalEntryWorkbenchService.DefaultMutationRecoveryFor(fixture.DraftStore);
+        var book = LedgerBookServiceWithClosedPeriod();
+        var period = (await book.ListPeriodsAsync(new LedgerPeriodQuery(LedgerBookId: BookId))).Single();
+        var lease = await workbench.FreezeForPeriodCloseAsync(period, "fund-alpha", null, null, CancellationToken.None);
+        var writer = writes.OpenSessionAsync();
+        writer.IsCompleted.Should().BeFalse();
+        await lease.DisposeAsync();
+        await using var resumed = await writer.WaitAsync(TimeSpan.FromSeconds(5));
+        (await resumed.ListPendingAsync(CancellationToken.None)).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task ClosePostingBridge_FinalizeHardClose_UsesCanonicalPeriodFenceThenRechecksPostingGate()
     {
         var fixture = CreateIntakeFixture();

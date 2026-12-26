@@ -392,7 +392,14 @@ public sealed record StatementFetchScheduleDto(
     DateOnly? PeriodEnd = null,
     StatementReconciliationAccountingScopeDto? AccountingScope = null,
     /// <summary>The schedule moves to the next open ledger period once its current one has settled and been fetched.</summary>
-    bool RollForward = false);
+    bool RollForward = false)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public StatementFetchProgressDto? Progress { get; init; }
+}
+
+public sealed record StatementFetchProgressDto(long Version, string Status, int Attempt, DateTimeOffset AttemptedAt,
+    DateTimeOffset? RetrievedAt, DateTimeOffset? ImportedAt, int Pages, int Records, string? RunId, bool HasRetainedDocument);
 
 public sealed record StatementFetchScheduleUpsertRequestDto(
     string? ScheduleId,

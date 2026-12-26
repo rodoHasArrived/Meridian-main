@@ -24724,6 +24724,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.FinancialCloseCheckDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.FinancialOperationsCloseSupportDecisionDto"
     },
     {
@@ -25685,6 +25691,18 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.IDailyValuationScheduleStatusSource"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.IFinancialCloseContributor"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.IFinancialCloseEvidenceVerifier"
     },
     {
       "kind": "contract-set-member",
@@ -26927,6 +26945,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.OperationsCloseReadinessDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.OperationsCloseSubjectDto"
     },
     {
       "kind": "contract-set-member",
@@ -30232,6 +30256,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StatementCloseHandoffDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StatementColumnConfidenceDto"
     },
     {
@@ -30245,6 +30275,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StatementConnectorDescriptorDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StatementFetchProgressDto"
     },
     {
       "kind": "contract-set-member",
@@ -73155,6 +73191,24 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.OperationsCloseSubjectDto",
+      "target": "contract:Meridian.Contracts.Ledger.AccountingCertificationStateDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.OperationsCloseSubjectDto",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerPeriodStatusDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.OperationsCloseSubjectDto",
+      "target": "contract:Meridian.Contracts.Workstation.CloseReadinessScopeDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.OperationsCloseWorkflowRequestDto",
       "target": "contract:Meridian.Contracts.Workstation.CloseReadinessScopeDto"
     },
@@ -73241,6 +73295,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.OperationsContinuityWorkflowDto",
       "target": "contract:Meridian.Contracts.Workstation.OperationsCloseReadinessDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.OperationsContinuityWorkflowDto",
+      "target": "contract:Meridian.Contracts.Workstation.OperationsCloseSubjectDto"
     },
     {
       "kind": "contract-reference",
@@ -77446,6 +77506,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StatementFetchScheduleDto",
+      "target": "contract:Meridian.Contracts.Workstation.StatementFetchProgressDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StatementFetchScheduleDto",
       "target": "contract:Meridian.Contracts.Workstation.StatementReconciliationAccountingScopeDto"
     },
     {
@@ -77459,6 +77525,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StatementImportCommitResultDto",
       "target": "contract:Meridian.Contracts.Workstation.EvidenceVaultIdentityDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StatementImportCommitResultDto",
+      "target": "contract:Meridian.Contracts.Workstation.StatementCloseHandoffDto"
     },
     {
       "kind": "contract-reference",
@@ -117999,6 +118071,12 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.FinancialCloseCheckDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.FinancialCloseCheckDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.FinancialOperationsCloseSupportDecisionDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.FinancialOperationsCloseSupportDecisionDto"
@@ -118962,6 +119040,18 @@
       "id": "contract:Meridian.Contracts.Workstation.IDailyValuationScheduleStatusSource",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.IDailyValuationScheduleStatusSource"
+    },
+    {
+      "classification": "service_contract",
+      "id": "contract:Meridian.Contracts.Workstation.IFinancialCloseContributor",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.IFinancialCloseContributor"
+    },
+    {
+      "classification": "service_contract",
+      "id": "contract:Meridian.Contracts.Workstation.IFinancialCloseEvidenceVerifier",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.IFinancialCloseEvidenceVerifier"
     },
     {
       "classification": "service_contract",
@@ -120204,6 +120294,12 @@
       "id": "contract:Meridian.Contracts.Workstation.OperationsCloseReadinessDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.OperationsCloseReadinessDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.OperationsCloseSubjectDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.OperationsCloseSubjectDto"
     },
     {
       "classification": "dto",
@@ -123506,6 +123602,12 @@
       "label": "Meridian.Contracts.Workstation.StatementChoiceDto"
     },
     {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StatementCloseHandoffDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StatementCloseHandoffDto"
+    },
+    {
       "classification": "enum",
       "id": "contract:Meridian.Contracts.Workstation.StatementColumnConfidenceDto",
       "kind": "contract-type",
@@ -123522,6 +123624,12 @@
       "id": "contract:Meridian.Contracts.Workstation.StatementConnectorDescriptorDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.StatementConnectorDescriptorDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StatementFetchProgressDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StatementFetchProgressDto"
     },
     {
       "classification": "dto",

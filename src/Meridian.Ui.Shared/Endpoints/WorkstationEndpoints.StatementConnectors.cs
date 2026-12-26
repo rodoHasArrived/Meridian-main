@@ -28,6 +28,7 @@ public static partial class WorkstationEndpoints
     private static void MapStatementConnectorEndpoints(RouteGroupBuilder group, JsonSerializerOptions jsonOptions)
     {
         MapSourceCoverageEndpoints(group);
+        MapFinancialImportBatchEndpoints(group);
         group.MapGet(WorkstationSubroute(UiApiRoutes.ReconciliationMarginControl), async (
             HttpContext context,
             [FromServices] Meridian.Ui.Shared.Services.MarginControlCenterReadService? marginControl) =>
@@ -586,7 +587,22 @@ public static partial class WorkstationEndpoints
             var schedules = (await scheduleStore.ListAsync(context.RequestAborted).ConfigureAwait(false))
                 .Where(schedule => IsStatementFetchScheduleOwnedBy(schedule, tenant))
                 .ToArray();
-            return Results.Json(schedules.Select(ToScheduleDto).ToArray(), jsonOptions);
+            var checkpoints = context.RequestServices.GetService<StatementFetchCheckpointService>();
+            var result = new List<StatementFetchScheduleDto>();
+            foreach (var schedule in schedules)
+            {
+                var dto = ToScheduleDto(schedule);
+                if (checkpoints != null && await checkpoints.ProgressAsync(schedule, context.RequestAborted)
+                        .ConfigureAwait(false) is { } progress)
+                    dto = dto with
+                    {
+                        Progress = new(progress.Version, progress.Status, progress.Attempt, progress.AttemptedAt,
+                            progress.RetrievedAt, progress.ImportedAt, progress.Pages, progress.Records,
+                            progress.RunId, progress.HasRetainedDocument)
+                    };
+                result.Add(dto);
+            }
+            return Results.Json(result, jsonOptions);
         })
         .WithName("ListStatementFetchSchedules").RequireAnyPermission(UserPermission.ViewDirectLending, UserPermission.ViewSecurityMaster, UserPermission.ManageDirectLending, UserPermission.ModifySecurityMaster, UserPermission.AdminMaintenance)
         .Produces<IReadOnlyList<StatementFetchScheduleDto>>(200);

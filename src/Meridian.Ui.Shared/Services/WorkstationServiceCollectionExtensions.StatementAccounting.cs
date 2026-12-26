@@ -1,0 +1,44 @@
+using Meridian.Contracts.Ledger;
+using Meridian.Contracts.SecurityMaster;
+using Meridian.Contracts.Workstation;
+using Meridian.DataIntegration.Reconciliation;
+using Meridian.FinancialOperations.AccountingClassification;
+using Meridian.FinancialOperations.Reconciliation;
+using Meridian.Storage.Ledger;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+
+namespace Meridian.Ui.Shared.Services;
+
+public static partial class WorkstationServiceCollectionExtensions
+{
+    private static void AddStatementAccountingServices(this IServiceCollection services)
+    {
+        services.TryAddSingleton<IClassificationStore>(sp => sp.GetService<LedgerJournalStoreOptions>() is { } options
+            && !string.IsNullOrWhiteSpace(options.ConnectionString) ? new PostgresClassificationStore(options) : null!);
+        services.TryAddSingleton<IClassificationPopulationSource>(sp =>
+            sp.GetService<IClassificationStore>() is not null && sp.GetService<ILedgerJournalStore>() is not null
+                ? ActivatorUtilities.CreateInstance<ClassificationPopulationSource>(sp) : null!);
+        services.TryAddSingleton<ClassificationProjectionService>(sp =>
+        {
+            if (sp.GetService<IClassificationPopulationSource>() is not { } source)
+                return null!;
+            var securityMaster = sp.GetService<ISecurityMasterQueryService>();
+            var drafts = sp.GetRequiredService<IManualJournalEntryDraftStore>();
+            return new(sp.GetRequiredService<ILedgerJournalStore>(), sp.GetRequiredService<IAccountingConfigurationService>(),
+                drafts, source, sp.GetService<IAutomatedJournalDividendPositionResolver>(),
+                securityMaster is null ? null : new CorporateActionDividendEventProducer(securityMaster),
+                DividendSettlementEventProducer.CreateOrNull(drafts, securityMaster));
+        });
+        services.TryAddSingleton<ClassificationDraftGuard>(sp => sp.GetService<IClassificationPopulationSource>() is { } source
+            ? new(source, sp.GetRequiredService<ClassificationProjectionService>(), sp.GetRequiredService<TimeProvider>()) : null!);
+        services.TryAddSingleton<IStatementClassificationDraftGuard>(sp => sp.GetService<ClassificationDraftGuard>()!);
+        services.TryAddSingleton<StatementAccountingService>(sp => sp.GetService<IClassificationPopulationSource>() is not null
+            ? ActivatorUtilities.CreateInstance<StatementAccountingService>(sp) : null!);
+        services.AddSingleton<IFinancialCloseContributor>(sp => new ClassificationCloseContributor(
+            sp.GetService<IClassificationPopulationSource>(), sp.GetService<ILedgerJournalStore>(),
+            sp.GetService<IManualJournalEntryDraftStore>(), sp.GetService<ICanonicalStatementStore>(),
+            sp.GetService<IAcceptedFinancialPopulationReader>(), sp.GetService<IClassificationStore>() is not null,
+            sp.GetRequiredService<TimeProvider>()));
+    }
+}

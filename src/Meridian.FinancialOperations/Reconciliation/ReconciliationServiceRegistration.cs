@@ -1,4 +1,5 @@
 using Meridian.Storage.Archival;
+using Meridian.Storage.Reconciliation;
 using Meridian.Core.IO;
 using Meridian.Domain.Reconciliation;
 using Meridian.FinancialOperations.Reconciliation.Connectors;
@@ -162,7 +163,8 @@ public static class ReconciliationServiceRegistration
             sp.GetRequiredService<IStatementRunWorkflowService>(),
             resolveDataRoot(sp),
             sp.GetRequiredService<StatementIngressLimits>(),
-            sp.GetService<IStatementPublicationSink>()));
+            sp.GetService<IStatementPublicationSink>(),
+            sp.GetService<IFinancialImportStore>()));
         services.TryAddSingleton<IStatementImportCommitService>(sp =>
             sp.GetRequiredService<StatementImportService>());
 
