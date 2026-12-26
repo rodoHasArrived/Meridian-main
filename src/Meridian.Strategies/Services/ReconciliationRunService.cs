@@ -241,6 +241,7 @@ public sealed class ReconciliationRunService : IReconciliationRunService
             securityMasterAccountingResult?.Issues.Count > 0)
         {
             BankEntityId = request.BankEntityId,
+            HasExplicitCheckScopes = true,
             StrictHistoricalPreview = request.StrictHistoricalPreview,
             UnsupportedHistoricalPreviewCount = securityMasterAccountingResult?.UnsupportedHistoricalPreviewCount ?? 0
         };
