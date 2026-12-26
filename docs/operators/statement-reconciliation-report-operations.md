@@ -769,6 +769,32 @@ Re-create or re-save the known schedule with the same connector/account identity
 so the server can bind current authority; do not edit the schedule file or infer a period from the
 last-run timestamp.
 
+### Review period controls and return from a blocker
+
+1. In **Accounting → Close**, confirm the account, book, period end and workflow version.
+   **Change account or period** clears the previous selection. If a saved link has a different
+   date or workflow version, review the current details before choosing **Use verified account and period**.
+2. Review source completeness, reconciliation cases, outstanding journals, readiness, ledger
+   status and report certification separately. A missing control is unverified. A journal can
+   block the period by its accounting date even when its period reference is missing.
+3. Open the blocker link to review its underlying record. Review each pending journal, resolve
+   its validation issues, and follow the existing approval and posting workflow. Reject an
+   invalid draft with a reason. Do not post a balancing plug to remove a discrepancy.
+4. Choose **Return to period close and refresh evidence**. After a workflow mutation, review
+   the new version. Compare total debits and credits with the gross totals of the period trial
+   balance, including when temporary account balances are zero. Use the ledger's soft close
+   before requesting the governed lock.
+5. Hard close checks the retained control revisions again after the reconciliation freeze.
+   If the population changed, the uncommitted freeze is released. Refresh the controls and
+   repeat affected reviews. If the ledger already shows **Hard closed** and report evidence
+   retention failed, retry the original command to recover the receipt. Do not reopen the
+   book solely to reproduce a receipt.
+
+The Operations package retains a server-calculated `close-controls:` reference. It identifies
+the reviewed financial evidence for the selected scope. Package publication, hard close,
+report certification, release and delivery have separate authorities. Inspect **Check report
+release history** to confirm the actual release and delivery status.
+
 ## Interpret status
 
 | Status | Operator action |
