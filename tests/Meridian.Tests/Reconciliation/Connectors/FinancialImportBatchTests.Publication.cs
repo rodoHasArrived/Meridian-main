@@ -3,11 +3,51 @@ using Meridian.Contracts.Workstation;
 using Meridian.FinancialOperations.Reconciliation;
 using Meridian.FinancialOperations.Reconciliation.Connectors;
 using Meridian.Storage.Reconciliation;
+using Meridian.Domain.Reconciliation;
+using Meridian.Ui.Shared.Evidence;
+using Meridian.Ui.Shared.Services;
+using NSubstitute;
 
 namespace Meridian.Tests.Reconciliation.Connectors;
 
 public sealed partial class FinancialImportBatchTests
 {
+    [Fact]
+    public async Task RealReportWorkflowPreservesTheBatchManifestAndClosesTheOperationsHandoff()
+    {
+        var runs = CreateRuns();
+        var imports = Connectors(store: new FileFinancialImportStore(_root), runs: runs);
+        var retention = Substitute.For<IStatementImportEvidenceRetainer>();
+        retention.RetainAsync(Arg.Any<StatementImportCommitResultDto>(), Arg.Any<StatementImportEvidenceBridgeRequest>(),
+            Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            var result = call.Arg<StatementImportCommitResultDto>();
+            return result with
+            {
+                EvidenceVaultIdentity = new EvidenceVaultIdentityDto("batch-vault", "statement-run", result.RunId,
+                    "evidence/manifest.json", "/api/workstation/evidence/batch-vault", DateTimeOffset.UtcNow, new string('a', 64), 1, "File")
+            };
+        });
+        var intake = Substitute.For<IStatementReconciliationIntakeAuthority>();
+        var scope = _subject.Authorization().AccountingScope;
+        var operations = Guid.NewGuid();
+        var handoff = new StatementCloseHandoffDto(_subject.Scope.FundAccountId!.Value, Guid.Parse(_subject.Scope.EntityId!), 5);
+        intake.ResolveAccountingScopeAsync(Arg.Any<StatementReconciliationIntakeScopeRequest>(), Arg.Any<CancellationToken>())
+            .Returns(scope);
+        intake.PublishAsync(Arg.Any<string>(), Arg.Any<StatementImportCommitResultDto>(), scope, "alpha", "finance",
+            "supervisor", _subject.Institution, Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
+            .Returns(new StatementReconciliationIntakeReceipt(scope, operations, 0, []) { CloseHandoff = handoff });
+        var workflow = new StatementReconciliationReportWorkflowService(imports, retention, runs, _root, null, null, intake);
+        var adapter = new StatementReconciliationReportFetchIngestionAuthority(workflow, intake);
+        _authority.Ingestion = adapter.IngestAsync;
+        var accepted = await Publish(await FeeBatch(4));
+        accepted.Receipt!.OperationsWorkflowId.Should().Be(operations);
+        accepted.Receipt.CloseHandoff.Should().Be(handoff);
+        var run = await runs.GetAsync(accepted.Receipt.RunId);
+        run!.Import.AccountingScope.Should().Be(scope);
+        (await workflow.GetAsync(accepted.Receipt.ReportingWorkflowId!, "alpha", "finance"))!.OperationsWorkflowId.Should().Be(operations);
+    }
+
     private readonly List<StatementImportCommitRequest> _attempts = [];
     private async Task<StatementImportCommitResultDto> Commit(StatementFetchIngestionCommand command, CancellationToken ct)
     {

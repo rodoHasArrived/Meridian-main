@@ -99,7 +99,8 @@ public sealed record FinancialImportAssessment(string SelectionDigest, string Po
     FinancialImportControl[] Controls);
 
 public sealed record FinancialImportReceipt(string RunId, Guid OperationsWorkflowId,
-    string? ReportingWorkflowId, string? ReconciliationRoute, DateTimeOffset AcceptedAt);
+    string? ReportingWorkflowId, string? ReconciliationRoute, DateTimeOffset AcceptedAt,
+    StatementCloseHandoffDto? CloseHandoff = null);
 
 public sealed record FinancialImportBatch(Guid BatchId, FinancialImportSubject Subject, long Version,
     FinancialBatchStatus Status, FinancialImportSegment[] Segments, FinancialRowReview[] Reviews,

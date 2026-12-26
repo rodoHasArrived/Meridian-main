@@ -21,7 +21,7 @@ public sealed partial class FinancialImportBatchTests
     private static DateOnly June(int day) => new(2026, 6, day);
 
     private StatementImportService Connectors(StatementIngressLimits? limits = null, IFinancialImportStore? store = null,
-        IFetchingStatementConnector? provider = null)
+        IFetchingStatementConnector? provider = null, IStatementRunWorkflowService? runs = null)
     {
         var catalog = new StatementMappingProfileCatalog(new FileStatementMappingProfileStore(_root));
         var registry = new StatementConnectorRegistry(
@@ -31,13 +31,17 @@ public sealed partial class FinancialImportBatchTests
             new AlpacaActivityStatementConnector(catalog, [], []),
             .. (provider is null ? Array.Empty<IStatementConnector>() : [provider])
         ]);
+        return new StatementImportService(registry, catalog, runs ?? CreateRuns(), _root, limits, financialImports: store);
+    }
+
+    private IStatementRunWorkflowService CreateRuns()
+    {
         var statements = new JsonCanonicalStatementStore(_root, new AtomicFileWriterAdapter());
-        var runs = StatementRunWorkflowService.CreateEphemeralForTesting(statements,
+        return StatementRunWorkflowService.CreateEphemeralForTesting(statements,
             new JsonReconciliationCaseStore(_root, new AtomicFileWriterAdapter()),
             new JsonReconciliationBreakStore(_root, new AtomicFileWriterAdapter()),
             new CsvBrokerStatementService(statements),
             new StatementReconciliationContextAdapter(new StatementReconciliationService()));
-        return new StatementImportService(registry, catalog, runs, _root, limits, financialImports: store);
     }
 
     private FinancialImportBatchService OpenBatch(IFinancialImportStore? store = null, StatementIngressLimits? limits = null) =>

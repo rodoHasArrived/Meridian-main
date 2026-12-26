@@ -85,7 +85,7 @@ public sealed partial class FinancialImportBatchService
             || string.IsNullOrWhiteSpace(result.StatementReconciliationReportWorkflowId) || string.IsNullOrWhiteSpace(result.RunId)
             || result.RecordCount != pending.Assessment!.Included || result.QuarantinedRows.Count != 0)
             throw new InvalidDataException("The statement workflow did not confirm the full period selection and Operations receipt.");
-        return new(result.RunId, operations, result.StatementReconciliationReportWorkflowId, result.ReconciliationRoute, DateTimeOffset.UtcNow);
+        return new(result.RunId, operations, result.StatementReconciliationReportWorkflowId, result.ReconciliationRoute, DateTimeOffset.UtcNow, result.CloseHandoff);
     }
 
     private async Task<FinancialImportBatch> FinishAsync(FinancialImportBatch reservation,

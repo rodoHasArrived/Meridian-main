@@ -86,13 +86,16 @@ public sealed class FinancialImportReader(IFinancialImportStore store)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
         ArgumentException.ThrowIfNullOrWhiteSpace(companyId);
-        if (scope.FundAccountId is not { } account || account == Guid.Empty || scope.LedgerBookId is null
-            || !Guid.TryParse(scope.FundProfileId, out var fund) || !Guid.TryParse(scope.EntityId, out var entity)
+        if (scope.FundAccountId is not { } account || account == Guid.Empty)
+            throw new InvalidDataException("A financial account is required.");
+        var key = FinancialImportSubject.AccountKeyFor(tenantId, companyId, account);
+        var journal = await FinancialImportBatchService.ReadAsync(store, key, ct).ConfigureAwait(false);
+        if (journal.Batches.Length == 0)
+            return [];
+        if (scope.LedgerBookId is null || !Guid.TryParse(scope.FundProfileId, out var fund) || !Guid.TryParse(scope.EntityId, out var entity)
             || !Guid.TryParse(scope.PeriodId, out var period))
             throw new InvalidDataException("A complete financial scope is required.");
         var normalized = new CloseReadinessScopeDto(fund.ToString("D"), scope.LedgerBookId, account, entity.ToString("D"), period.ToString("D"));
-        var key = FinancialImportSubject.AccountKeyFor(tenantId, companyId, account);
-        var journal = await FinancialImportBatchService.ReadAsync(store, key, ct).ConfigureAwait(false);
         return journal.Batches.Where(b => b.Subject.Scope == normalized
             && b.Status is not (FinancialBatchStatus.Cancelled or FinancialBatchStatus.Superseded))
             .OrderBy(b => b.BatchId).ToArray();

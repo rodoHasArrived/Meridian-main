@@ -139,7 +139,7 @@ public sealed class StatementFetchCheckpointService(IFinancialImportStore store,
             || result.RecordCount != claim.Delivery?.Records || result.QuarantinedRows.Count != 0)
             throw new InvalidDataException("Import did not confirm every retrieved row and its accounting workflow.");
         var receipt = new FinancialImportReceipt(result.RunId, operations, result.StatementReconciliationReportWorkflowId,
-            result.ReconciliationRoute, DateTimeOffset.UtcNow);
+            result.ReconciliationRoute, DateTimeOffset.UtcNow, result.CloseHandoff);
         await SaveAsync(claim, claim with { Status = "Imported", Receipt = receipt, ReservedUntil = null }, ct)
             .ConfigureAwait(false);
     }
