@@ -5850,6 +5850,37 @@
         }
       ],
       "comment": null,
+      "definition_hash": "bb3feef3bdd4f24cd8f199fc9b1a14a9f586b4860a78464553ff09ccf5ec6640",
+      "fingerprint": "dea85a864b5b8aaadc2505c20e1a93b8e520a512b4c1f72113fb48ccb58424db",
+      "kind": "function",
+      "language": "plpgsql",
+      "name": "refuse_loan_event_rewrite",
+      "owner": "meridian",
+      "parallel_safety": "unsafe",
+      "result_type": "trigger",
+      "schema": "security_master",
+      "security_definer": false,
+      "security_labels": [],
+      "signature": "refuse_loan_event_rewrite()",
+      "strict": false,
+      "volatility": "volatile"
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "PUBLIC",
+          "grantor": "meridian",
+          "privilege": "execute"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "execute"
+        }
+      ],
+      "comment": null,
       "definition_hash": "7ab64d9150aed8c1a471c1664a45663e064f1b46b08309a100fe581bc4350c72",
       "fingerprint": "90fa5c4cd199058391785424968576d30f93f6768a7f76a7273a3741e8390008",
       "kind": "function",
@@ -27224,7 +27255,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "53e53a6452d84752d04f1920c546a2c02bef7a6483dac9837446f0b54069b1ec",
+      "fingerprint": "6b3ab1907f907d03b5913d29c6c4ce00cb0421da0ae0c7006aac7671a5fe0cce",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -27355,7 +27386,43 @@
       "schema": "security_master",
       "security_labels": [],
       "sequence": null,
-      "triggers": []
+      "triggers": [
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_loan_event_immutable BEFORE DELETE OR UPDATE ON security_master.loan_event FOR EACH ROW EXECUTE FUNCTION security_master.refuse_loan_event_rewrite()",
+          "definition_hash": "674d7f18eeb6fdd1b1087aed1456d0b37fd01098c43dcc82bad1738bbb028f28",
+          "enabled": "origin",
+          "events": [
+            "delete",
+            "update"
+          ],
+          "fingerprint": "35bde027a011c614992e87afaa2cb4850788c172c5e398ffd182ef560378dabd",
+          "function_schema": "security_master",
+          "function_signature": "refuse_loan_event_rewrite()",
+          "level": "row",
+          "name": "tr_loan_event_immutable",
+          "relation": "loan_event",
+          "schema": "security_master",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_loan_event_no_truncate BEFORE TRUNCATE ON security_master.loan_event FOR EACH STATEMENT EXECUTE FUNCTION security_master.refuse_loan_event_rewrite()",
+          "definition_hash": "c6d2e5bbc6b8da1e04178782e9a3e7ff30cc96ce1d2ed111daec1379d7bc50fc",
+          "enabled": "origin",
+          "events": [
+            "truncate"
+          ],
+          "fingerprint": "9209c3202a39fadc7a6d548ccc191d1f7a9adb6fc1e574bd61a3422b4f63fecf",
+          "function_schema": "security_master",
+          "function_signature": "refuse_loan_event_rewrite()",
+          "level": "statement",
+          "name": "tr_loan_event_no_truncate",
+          "relation": "loan_event",
+          "schema": "security_master",
+          "timing": "before"
+        }
+      ]
     },
     {
       "acl": [
@@ -83388,7 +83455,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "53e53a6452d84752d04f1920c546a2c02bef7a6483dac9837446f0b54069b1ec",
+      "fingerprint": "6b3ab1907f907d03b5913d29c6c4ce00cb0421da0ae0c7006aac7671a5fe0cce",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -83519,7 +83586,43 @@
       "schema": "security_master",
       "security_labels": [],
       "sequence": null,
-      "triggers": []
+      "triggers": [
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_loan_event_immutable BEFORE DELETE OR UPDATE ON security_master.loan_event FOR EACH ROW EXECUTE FUNCTION security_master.refuse_loan_event_rewrite()",
+          "definition_hash": "674d7f18eeb6fdd1b1087aed1456d0b37fd01098c43dcc82bad1738bbb028f28",
+          "enabled": "origin",
+          "events": [
+            "delete",
+            "update"
+          ],
+          "fingerprint": "35bde027a011c614992e87afaa2cb4850788c172c5e398ffd182ef560378dabd",
+          "function_schema": "security_master",
+          "function_signature": "refuse_loan_event_rewrite()",
+          "level": "row",
+          "name": "tr_loan_event_immutable",
+          "relation": "loan_event",
+          "schema": "security_master",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_loan_event_no_truncate BEFORE TRUNCATE ON security_master.loan_event FOR EACH STATEMENT EXECUTE FUNCTION security_master.refuse_loan_event_rewrite()",
+          "definition_hash": "c6d2e5bbc6b8da1e04178782e9a3e7ff30cc96ce1d2ed111daec1379d7bc50fc",
+          "enabled": "origin",
+          "events": [
+            "truncate"
+          ],
+          "fingerprint": "9209c3202a39fadc7a6d548ccc191d1f7a9adb6fc1e574bd61a3422b4f63fecf",
+          "function_schema": "security_master",
+          "function_signature": "refuse_loan_event_rewrite()",
+          "level": "statement",
+          "name": "tr_loan_event_no_truncate",
+          "relation": "loan_event",
+          "schema": "security_master",
+          "timing": "before"
+        }
+      ]
     },
     {
       "acl": [
@@ -116481,6 +116584,41 @@
       "level": "statement",
       "name": "corporate_actions_no_truncate",
       "relation": "corporate_actions",
+      "schema": "security_master",
+      "timing": "before"
+    },
+    {
+      "comment": null,
+      "definition": "CREATE TRIGGER tr_loan_event_immutable BEFORE DELETE OR UPDATE ON security_master.loan_event FOR EACH ROW EXECUTE FUNCTION security_master.refuse_loan_event_rewrite()",
+      "definition_hash": "674d7f18eeb6fdd1b1087aed1456d0b37fd01098c43dcc82bad1738bbb028f28",
+      "enabled": "origin",
+      "events": [
+        "delete",
+        "update"
+      ],
+      "fingerprint": "35bde027a011c614992e87afaa2cb4850788c172c5e398ffd182ef560378dabd",
+      "function_schema": "security_master",
+      "function_signature": "refuse_loan_event_rewrite()",
+      "level": "row",
+      "name": "tr_loan_event_immutable",
+      "relation": "loan_event",
+      "schema": "security_master",
+      "timing": "before"
+    },
+    {
+      "comment": null,
+      "definition": "CREATE TRIGGER tr_loan_event_no_truncate BEFORE TRUNCATE ON security_master.loan_event FOR EACH STATEMENT EXECUTE FUNCTION security_master.refuse_loan_event_rewrite()",
+      "definition_hash": "c6d2e5bbc6b8da1e04178782e9a3e7ff30cc96ce1d2ed111daec1379d7bc50fc",
+      "enabled": "origin",
+      "events": [
+        "truncate"
+      ],
+      "fingerprint": "9209c3202a39fadc7a6d548ccc191d1f7a9adb6fc1e574bd61a3422b4f63fecf",
+      "function_schema": "security_master",
+      "function_signature": "refuse_loan_event_rewrite()",
+      "level": "statement",
+      "name": "tr_loan_event_no_truncate",
+      "relation": "loan_event",
       "schema": "security_master",
       "timing": "before"
     },
