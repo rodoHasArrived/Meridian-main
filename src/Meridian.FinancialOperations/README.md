@@ -11,6 +11,9 @@ last_reviewed: 2026-12-22
 
 # src/Meridian.FinancialOperations
 
+[Statement ingestion](../../docs/architecture/modularity-ingestion.md) describes how a file
+gets its parser, when a mapping becomes effective and how to retry interrupted imports.
+
 `AccountingClassification` evaluates accepted statement activity against effective-dated
 rule revisions and explicit operator decisions. The PostgreSQL decision log retains review
 evidence, source revisions and original journal reservations. See
