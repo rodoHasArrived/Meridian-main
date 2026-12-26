@@ -1212,6 +1212,9 @@ public static class UiApiRoutes
     public const string ReconciliationSourceCoverageExpectations = "/api/workstation/reconciliation/source-coverage/expectations";
     public const string ReconciliationSourceCoverageAccept = "/api/workstation/reconciliation/source-coverage/accept";
     public const string ReconciliationSourceCoverageBackfill = "/api/workstation/reconciliation/source-coverage/backfill";
+    public const string ReconciliationFinancialBatches = "/api/workstation/reconciliation/financial-batches";
+    public const string ReconciliationFinancialSegments = "/api/workstation/reconciliation/financial-batches/segments";
+    public const string ReconciliationStatementFetchRelease = "/api/workstation/reconciliation/statement-fetch-schedules/release";
     public const string ReconciliationStatementFetchSchedules = "/api/workstation/reconciliation/statement-fetch-schedules";
     public const string ReconciliationStatementFetchScheduleById = "/api/workstation/reconciliation/statement-fetch-schedules/{scheduleId}";
     public const string ReconciliationStatementFetchScheduleRun = "/api/workstation/reconciliation/statement-fetch-schedules/{scheduleId}/run";
@@ -1555,6 +1558,7 @@ public static class UiApiRoutes
     public const string WorkstationStrategyBuilderDefinitions = "/api/workstation/strategy/builder/definitions";
     public const string WorkstationStrategyBuilderDefinitionById = "/api/workstation/strategy/builder/definitions/{definitionId}";
     public const string WorkstationStrategyBuilderRunBacktest = "/api/workstation/strategy/builder/run-backtest";
+    public const string WorkstationStrategyBuilderBarVersions = "/api/workstation/strategy/builder/bar-versions";
     public const string WorkstationStrategyBuilderSweep = "/api/workstation/strategy/builder/sweep";
     public const string WorkstationStrategyBuilderWalkForward = "/api/workstation/strategy/builder/walk-forward";
     public const string WorkstationStrategyBuilderCostSensitivity = "/api/workstation/strategy/builder/cost-sensitivity";

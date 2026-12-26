@@ -517,6 +517,7 @@ public sealed partial class StatementReconciliationReportWorkflowService
                 ValidateIntakeReceipt(accountingScope, intake);
                 snapshot = snapshot with
                 {
+                    ImportResult = retainedImport with { CloseHandoff = intake.CloseHandoff },
                     Workflow = snapshot.Workflow with
                     {
                         AccountingScope = ToDto(intake.AccountingScope),

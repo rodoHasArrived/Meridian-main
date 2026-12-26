@@ -26,6 +26,29 @@ public sealed partial class ManualJournalEntryWorkbenchService
 
     private sealed record MutationCommand(string Key, string RequestHash, string ScopeKey, Guid JournalEntryId, bool OperationIsLifecycle);
 
+    // The final ledger mutation shares the same lease as draft saves, lifecycle changes
+    // and crash recovery. Do not run a lifecycle command while this lease is held.
+    internal async Task<IAsyncDisposable> FreezeForPeriodCloseAsync(LedgerPeriodDto period, string fund,
+        string? tenant, string? company, CancellationToken ct)
+    {
+        var session = await _mutationRecovery.OpenSessionAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var scope = RecoveryScope(fund, tenant, company);
+            var pending = await session.ListPendingAsync(ct).ConfigureAwait(false);
+            if (pending.Any(intent => intent.ScopeKey == scope &&
+                (intent.After.Any(d => LedgerPeriodCloseControl.BelongsToPeriod(d, period))
+                 || intent.Before.Any(d => d is not null && LedgerPeriodCloseControl.BelongsToPeriod(d, period)))))
+                throw new InvalidOperationException("Recover pending journal work for this period before ledger lock.");
+            return session;
+        }
+        catch
+        {
+            await session.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+    }
+
     private static string RecoveryScope(string fund, string? tenant, string? company)
         => JsonSerializer.Serialize(new[]
         {

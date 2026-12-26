@@ -22,8 +22,8 @@ public static class FinancialEventIdentity
         return Sha256Digest.Compute(JsonSerializer.SerializeToUtf8Bytes(new
         {
             Schema = "financial-provider-id-v1",
-            tenantId,
-            companyId,
+            tenantId = tenantId.Trim().ToLowerInvariant(),
+            companyId = companyId.Trim().ToLowerInvariant(),
             accountId,
             Institution = institution.Trim().ToUpperInvariant(),
             Account = record.Account.Trim().ToUpperInvariant(),

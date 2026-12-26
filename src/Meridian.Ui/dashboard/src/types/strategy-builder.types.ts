@@ -277,6 +277,11 @@ export interface StrategyBuilderBacktestRequest {
    */
   workingSetId?: string | null;
   /**
+   * Read only data received up to this instant. Pass an earlier run's `dataReceivedThroughUtc` to repeat it
+   * after bars were downloaded again.
+   */
+  dataReceivedThroughUtc?: string | null;
+  /**
    * Name of one of the definition's series to split trades by: those entered while it was above
    * zero against those entered while it was not. A name that is not a series is refused with 400.
    */
@@ -535,6 +540,8 @@ export interface StrategyBuilderBacktestResponse {
   dataSources?: StrategyBuilderDataSource[] | null;
   /** The sealed research working set the run read; null when it read the data root as is. */
   workingSet?: ResearchWorkingSetEvidence | null;
+  /** The run read data received up to this instant; absent from a service that predates it. */
+  dataReceivedThroughUtc?: string | null;
 }
 
 /** The sealed research working set a run read, verified immediately before replay. */

@@ -23,6 +23,12 @@ It compares original signed amounts within currency, preserves ambiguous and unm
 and separates trade, settlement and UTC posting dates. It never creates an accounting instruction.
 See the [matching rules](../../docs/operators/reconciliation-operations.md#broker-cash-against-a-statement).
 
+`FinancialImportBatchService` assembles bounded statement deliveries, checks independent cash and
+position controls and publishes the selected period through the statement report workflow.
+`FinancialImportReader` supplies the same accepted activity to recognition and close checks.
+`StatementFetchCheckpointService` retains complete provider documents for a scoped retry.
+See [period batches and recovery](../../docs/operators/reconciliation-operations.md#reconcile-a-period-from-multiple-deliveries).
+
 Rule-generated journals keep the rule that produced them. `AccountingPostingCandidatePostService` stores
 `PostingRuleEvidenceDto` (rule version, definition digest and whether the rule was activated) on first
 posting, and `PostingRuleActivationOptions` can refuse rules nobody has activated. `PostedJournalRuleLineageReader`
