@@ -2,6 +2,7 @@ using System.Text.Json;
 using FluentAssertions;
 using Meridian.Contracts.Accounting.Lots;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.Contracts.Workstation;
 using Meridian.Ledger;
 using Meridian.Reporting;
 using Meridian.Storage.Ledger;
@@ -12,6 +13,41 @@ namespace Meridian.Tests.Ui;
 
 public sealed partial class ReportLedgerAmountProvenanceTests
 {
+    [Fact]
+    public async Task CorrectionAuthority_RequiresTheCurrentPeriodAndMatchingCaptureScope()
+    {
+        using var fixture = new Fixture();
+        await fixture.CaptureAsync();
+        var manifest = fixture.Manifest;
+        var checkpoint = manifest.AuthoritativeSource!;
+        var source = Substitute.For<IReportingAuthoritativeSource>();
+        var authority = new ReportingFinancialCorrectionAuthority(source, fixture.LiveJournals);
+        var unavailable = new FinancialCorrectionAuthorityDto(null, null, "Unavailable");
+        (await authority.ReadAsync(manifest, fixture.Access with { CompanyId = "foreign" })).Should().Be(unavailable);
+        source.ReceivedCalls().Should().BeEmpty();
+        fixture.LiveJournals.ReceivedCalls().Should().BeEmpty();
+
+        var period = new LedgerAccountingPeriod(fixture.Scope.PeriodId, fixture.Scope.LedgerBookId, 2026, 10,
+            "Oct 2026", new(2026, 10, 1), new(2026, 10, 31), "Open", DateTimeOffset.UtcNow, null, 7);
+        source.CaptureAsync(manifest.ResolvedParameters!, fixture.Access,
+            Arg.Is<ReportingAuthoritativeSourceCaptureIntent>(intent => intent.TemplateId == manifest.TemplateId),
+            Arg.Any<CancellationToken>()).Returns(_ =>
+                ValueTask.FromResult(new ReportingAuthoritativeSourceCapture(checkpoint, [])));
+        fixture.LiveJournals.GetPeriodAsync(fixture.Scope.PeriodId, Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromResult<LedgerAccountingPeriod?>(period));
+
+        (await authority.ReadAsync(manifest, fixture.Access)).Should()
+            .Be(new FinancialCorrectionAuthorityDto(checkpoint.CheckpointHash, 7, "Open"));
+        period = period with { Version = 8, Status = "HardClosed", ClosedAt = DateTimeOffset.UtcNow };
+        (await authority.ReadAsync(manifest, fixture.Access)).Should()
+            .Be(new FinancialCorrectionAuthorityDto(checkpoint.CheckpointHash, 8, "HardClosed"));
+        checkpoint = checkpoint with { LedgerBookId = Guid.NewGuid().ToString("D") };
+        (await authority.ReadAsync(manifest, fixture.Access)).Should().Be(unavailable);
+        checkpoint = manifest.AuthoritativeSource!;
+        period = period with { LedgerBookId = Guid.NewGuid() };
+        (await authority.ReadAsync(manifest, fixture.Access)).Should().Be(unavailable);
+    }
+
     [Fact]
     public void FinancialCorrection_ProposalRequiresCanonicalDecimalTextAndRetainsItsPrecision()
     {
