@@ -1,9 +1,8 @@
 using Meridian.Contracts.Ledger;
-using Meridian.FinancialOperations.AccountingClassification;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
 
-namespace Meridian.Ui.Shared.Services;
+namespace Meridian.FinancialOperations.AccountingClassification;
 
 /// <summary>Read-only evidence used by preview, preparation, resumption and the workbench posting guard.</summary>
 internal sealed record ClassificationLedger(
@@ -54,13 +53,12 @@ internal sealed record ClassificationLedger(
 
 /// <summary>Both legs of a transfer are reserved with one workbench identity before intake.</summary>
 internal sealed record StatementProjection(
-    AutomatedJournalPreparedDraftIntakeRequest Request, StatementRecognition Claim,
+    StatementDraftRequest Request, StatementRecognition Claim,
     ClassificationPopulation? Destination = null, StatementRecognition? DestinationClaim = null);
 
-internal sealed partial class ClassificationProjectionService(
+public sealed partial class ClassificationProjectionService(
     ILedgerJournalStore ledger, IAccountingConfigurationService configuration, IManualJournalEntryDraftStore drafts,
-    IClassificationPopulationSource populations, IAutomatedJournalDividendPositionResolver? positions = null,
-    CorporateActionDividendEventProducer? dividends = null, DividendSettlementEventProducer? settlements = null)
+    IClassificationPopulationSource populations, IStatementJournalPreview journal)
 {
     internal async Task<ClassificationLedger> ReadAsync(ClassificationPopulation population, CancellationToken ct)
     {
@@ -162,10 +160,8 @@ internal sealed partial class ClassificationProjectionService(
                 (l.debit == 0) == (l.credit == 0) ||
                 LedgerCurrencyRounding.RoundCurrency(l.debit + l.credit, book.BaseCurrency) != l.debit + l.credit))
             throw new InvalidOperationException("The projected date, amount, currency precision or journal balance is invalid.");
-        var request = new AutomatedJournalPreparedDraftIntakeRequest(s.FundProfileId, book.BaseCurrency,
-            [draft], actor, s.LedgerBookId, period.PeriodId.ToString("D"), s.EntityId.ToString("D"),
-            s.TenantId, s.CompanyId, assessments, AccountingBasis: book.AccountingBasis);
-        var preview = AutomatedJournalDraftIntakeService.PreviewPreparedDraft(request, current.Workspace.ChartOfAccounts);
+        var request = new StatementDraftRequest(s, period.PeriodId, book.BaseCurrency, book.AccountingBasis, draft, actor, assessments);
+        var preview = journal.Preview(request, current.Workspace.ChartOfAccounts);
         var lines = draft.Lines.Select((l, i) => current.RequirePath(l.account, l.debit, l.credit, preview.Lines[i].AccountPath)).ToArray();
         var claim = new StatementRecognition(period.PeriodId, decision.Source, treatment,
             decision.Rule?.RuleId, decision.Rule?.Revision, draft.Event.IdempotencyKey!, preview.JournalEntryId, lines,

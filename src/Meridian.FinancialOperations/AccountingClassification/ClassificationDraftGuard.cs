@@ -1,8 +1,7 @@
 using Meridian.Contracts.Ledger;
-using Meridian.FinancialOperations.AccountingClassification;
 using Meridian.Storage.Ledger;
 
-namespace Meridian.Ui.Shared.Services;
+namespace Meridian.FinancialOperations.AccountingClassification;
 
 public interface IStatementClassificationDraftGuard
 {
@@ -10,7 +9,7 @@ public interface IStatementClassificationDraftGuard
 }
 
 /// <summary>The original reservation and the current trusted projection must agree before any forward transition.</summary>
-internal sealed class ClassificationDraftGuard(IClassificationPopulationSource source, ClassificationProjectionService projector,
+public sealed class ClassificationDraftGuard(IClassificationPopulationSource source, ClassificationProjectionService projector,
     TimeProvider clock) : IStatementClassificationDraftGuard
 {
     public async Task ValidateAsync(ManualJournalEntryDraftDto draft, CancellationToken ct)

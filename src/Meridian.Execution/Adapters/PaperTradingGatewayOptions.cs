@@ -10,6 +10,12 @@ public sealed class PaperTradingGatewayOptions
     public const string SectionKey = "PaperTrading:Gateway";
 
     /// <summary>
+    /// Share each displayed BBO across native orders, allowing partial executions.
+    /// Feed sizes must be in order units. Mutually exclusive with RequireDisplayedMarketSize.
+    /// </summary>
+    public bool ShareDisplayedLiquidity { get; set; }
+
+    /// <summary>
     /// For feeds reporting size in order units, require a two-sided, uncrossed quote
     /// covering each native market ticket. This per-ticket check does not reserve depth.
     /// </summary>

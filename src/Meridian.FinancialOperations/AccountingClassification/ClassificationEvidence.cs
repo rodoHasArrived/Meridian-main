@@ -1,21 +1,20 @@
 using Meridian.Contracts.Ledger;
-using Meridian.FinancialOperations.AccountingClassification;
 using Meridian.FinancialOperations.Reconciliation;
 using Meridian.Ledger;
 
-namespace Meridian.Ui.Shared.Services;
+namespace Meridian.FinancialOperations.AccountingClassification;
 
 /// <summary>Canonical evidence shared by the workbench and certified reporting dependency index.</summary>
-internal static class ClassificationEvidence
+public static class ClassificationEvidence
 {
     internal const string Prefix = "meridian://classification/";
     internal const string KeyPrefix = "statement-classification|";
 
-    internal static bool IsProtected(ManualJournalEntryDraftDto? draft) =>
+    public static bool IsProtected(ManualJournalEntryDraftDto? draft) =>
         draft?.TreasuryContext?.IdempotencyKey?.Trim().StartsWith(KeyPrefix, StringComparison.OrdinalIgnoreCase) == true ||
         draft?.EvidenceLinks?.Any(IsLink) == true || draft?.Lines?.Any(l => IsLink(l.EvidenceLink)) == true;
 
-    internal static bool IsLink(string? link) => link?.Trim().StartsWith(Prefix, StringComparison.OrdinalIgnoreCase) == true;
+    public static bool IsLink(string? link) => link?.Trim().StartsWith(Prefix, StringComparison.OrdinalIgnoreCase) == true;
 
     internal static string Link(string type, string id) => $"{Prefix}{type}/{Uri.EscapeDataString(id)}";
 
@@ -36,7 +35,7 @@ internal static class ClassificationEvidence
         }
     }
 
-    internal static JournalEvidenceReference Reference(string link, DateTimeOffset at, string actor)
+    public static JournalEvidenceReference Reference(string link, DateTimeOffset at, string actor)
     {
         var parts = link[Prefix.Length..].Split('/', 2);
         if (parts.Length != 2 || string.IsNullOrWhiteSpace(parts[0]) || string.IsNullOrWhiteSpace(parts[1]))

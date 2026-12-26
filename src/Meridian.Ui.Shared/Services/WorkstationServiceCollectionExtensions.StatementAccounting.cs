@@ -26,13 +26,14 @@ public static partial class WorkstationServiceCollectionExtensions
             var securityMaster = sp.GetService<ISecurityMasterQueryService>();
             var drafts = sp.GetRequiredService<IManualJournalEntryDraftStore>();
             return new(sp.GetRequiredService<ILedgerJournalStore>(), sp.GetRequiredService<IAccountingConfigurationService>(),
-                drafts, source, sp.GetService<IAutomatedJournalDividendPositionResolver>(),
+                drafts, source, new StatementJournalPreview(sp.GetService<IAutomatedJournalDividendPositionResolver>(),
                 securityMaster is null ? null : new CorporateActionDividendEventProducer(securityMaster),
-                DividendSettlementEventProducer.CreateOrNull(drafts, securityMaster));
+                DividendSettlementEventProducer.CreateOrNull(drafts, securityMaster)));
         });
         services.TryAddSingleton<ClassificationDraftGuard>(sp => sp.GetService<IClassificationPopulationSource>() is { } source
             ? new(source, sp.GetRequiredService<ClassificationProjectionService>(), sp.GetRequiredService<TimeProvider>()) : null!);
         services.TryAddSingleton<IStatementClassificationDraftGuard>(sp => sp.GetService<ClassificationDraftGuard>()!);
+        services.TryAddSingleton<IStatementDraftIntake, StatementDraftIntake>();
         services.TryAddSingleton<StatementAccountingService>(sp => sp.GetService<IClassificationPopulationSource>() is not null
             ? ActivatorUtilities.CreateInstance<StatementAccountingService>(sp) : null!);
         services.AddSingleton<IFinancialCloseContributor>(sp => new ClassificationCloseContributor(
