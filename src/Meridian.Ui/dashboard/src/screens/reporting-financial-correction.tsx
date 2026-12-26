@@ -1,3 +1,4 @@
+import { VALUE_STATE_LABELS } from "@/lib/format";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -144,7 +145,7 @@ function CorrectionResult({ preview }: { preview: CorrectionSimulation }) {
       <p>Report · <ReportLink runId={proposal.runId} /> · journal {proposal.journalEntryId}</p>
       <p>Method · {preview.methodVersion} · period {preview.periodId} · version {authority.periodVersion ?? "Unknown"}</p>
       <p>Snapshot · {preview.snapshotHash}</p>
-      <p>Checkpoint · {authority.checkpointHash ?? "Unavailable"}</p>
+      <p>Checkpoint · {authority.checkpointHash ?? VALUE_STATE_LABELS.unavailable}</p>
       <p>Population · {preview.populationHash}</p>
     </TechnicalDetails>
   </section>;
