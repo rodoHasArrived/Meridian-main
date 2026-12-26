@@ -136,6 +136,7 @@ public static class BacktestingServiceCollectionExtensions
         services.TryAddSingleton(sp => new FileFredEconomicDatasetStore(resolveDataRoot(sp)));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyDefinitionStore(resolveDataRoot(sp)));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderDividendStore(resolveDataRoot(sp)));
+        services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderBarVersionService(resolveDataRoot(sp)));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderReferenceService(sp.GetService<ISecurityMasterQueryService>()));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderBacktestService(
             sp.GetRequiredService<Func<BacktestRequest, BacktestEngine>>(),
