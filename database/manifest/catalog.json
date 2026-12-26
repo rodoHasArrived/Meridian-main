@@ -42930,7 +42930,7 @@
       "object": "function:ledger.acquire_journal_entry_integrity_lock(schema_name text, journal_entry_id uuid)"
     },
     {
-      "fingerprint": "950938772a09aabbf21584b01d24cbd2b1fdf9c5d431dcf62d54ebcc8450bfd3",
+      "fingerprint": "6e3fe7deeb6a81520c9afe8d86c1c3b44a7aa6ab5ba34b86da60d3febccfe55f",
       "object": "function:ledger.enforce_journal_entry_balance()"
     },
     {
@@ -122993,8 +122993,8 @@
             }
           ],
           "comment": null,
-          "definition_hash": "c8febf5dc1ce5615848e7c949efa065e0f0a88ad8cd8fdbd3aae9643ff6e20f0",
-          "fingerprint": "950938772a09aabbf21584b01d24cbd2b1fdf9c5d431dcf62d54ebcc8450bfd3",
+          "definition_hash": "450c4eae00bf476dddef9e232c9b0904d2dee47f7f473fdba6750fe36588ff52",
+          "fingerprint": "6e3fe7deeb6a81520c9afe8d86c1c3b44a7aa6ab5ba34b86da60d3febccfe55f",
           "kind": "function",
           "language": "plpgsql",
           "name": "enforce_journal_entry_balance",
