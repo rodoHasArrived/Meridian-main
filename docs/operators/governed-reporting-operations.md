@@ -360,8 +360,9 @@ and clears obsolete review approvals. A superseded publication retains its full 
 Repeated restatements advance one revision at a time.
 
 Apply reporting migration `016_reporting_financial_impact_register.sql` before enabling this
-workflow. Check the readiness result for governance, including the impact table, key and
-append-only trigger. Restore the **entire** history alongside its original governance, artifact
+workflow. Check the readiness result for governance, including the impact table, key,
+scope policy and append-only trigger. If the policy is missing or row-level security was
+disabled during a restore, the probe reports the impact table as unavailable and release stops. Restore the **entire** history alongside its original governance, artifact
 and preview evidence after failure. A missing, damaged or unresolved register must be
 investigated before releasing a replacement. Never clear reviews to bypass the release gate.
 

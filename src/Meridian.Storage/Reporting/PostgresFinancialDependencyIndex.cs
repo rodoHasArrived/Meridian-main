@@ -35,7 +35,7 @@ public sealed class PostgresFinancialDependencyIndex : IFinancialDependencyIndex
         await using var connection = new NpgsqlConnection(_options.ConnectionString);
         await connection.OpenAsync(ct).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
-        await ReportingFinancialScope.BindAsync(connection, transaction, scope.TenantId, scope.CompanyId, null, ct).ConfigureAwait(false);
+        await ReportingFinancialScope.BindAsync(connection, transaction, _options.Schema, scope.TenantId, scope.CompanyId, null, ct).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = $"""
@@ -79,7 +79,7 @@ public sealed class PostgresFinancialDependencyIndex : IFinancialDependencyIndex
         await using var connection = new NpgsqlConnection(_options.ConnectionString);
         await connection.OpenAsync(ct).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
-        await ReportingFinancialScope.BindAsync(connection, transaction, membership.Key.TenantId, membership.Key.CompanyId, null, ct)
+        await ReportingFinancialScope.BindAsync(connection, transaction, _options.Schema, membership.Key.TenantId, membership.Key.CompanyId, null, ct)
             .ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;

@@ -488,13 +488,15 @@ public sealed class PostgresReportingDeploymentProbe : IReportingDeploymentProbe
                 .ToArray());
 
     internal const string ProbeCommandText =
-        """
+        $$"""
         select required.table_name
         from unnest(@required_tables::text[]) as required(table_name)
         left join pg_catalog.pg_tables existing
           on existing.schemaname = @schema
          and existing.tablename = required.table_name
         where existing.tablename is null
+           or (required.table_name = 'reporting_financial_impact_revisions'
+               and not {{ReportingFinancialScope.ImpactPolicyPresent}})
         order by required.table_name;
 
         select required.trigger_name

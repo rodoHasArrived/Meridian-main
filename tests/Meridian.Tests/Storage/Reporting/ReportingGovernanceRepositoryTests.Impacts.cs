@@ -56,6 +56,29 @@ public sealed partial class ReportingGovernanceRepositoryTests
     }
 
     [ReportingDatabaseFact]
+    public async Task FinancialRestatement_MissingScopePolicyCannotHideUnresolvedReviewsAfterRestore()
+    {
+        var scenario = NewScenario();
+        var service = NewService(_database.Repository);
+        var original = await CreateReleasedRunAsync(service, scenario);
+        await Register(service, original, Correction(original, scenario.Creator), scenario.Creator);
+        var next = await ApprovedReplacement(service, original, scenario, 'f');
+        await using var connection = new NpgsqlConnection(_database.Options.ConnectionString);
+        await connection.OpenAsync();
+        await using var damage = new NpgsqlCommand($"""
+            drop policy reporting_financial_impact_revisions_scope
+                on "{_database.Options.Schema}".reporting_financial_impact_revisions
+            """, connection);
+        await damage.ExecuteNonQueryAsync();
+
+        new PostgresReportingDeploymentProbe(_database.Options).Probe()
+            .HasTable("reporting_financial_impact_revisions").Should().BeFalse();
+        Func<Task> release = () => ReleaseReplacement(service, next, scenario);
+        await release.Should().ThrowAsync<ReportingGovernanceException>().WithMessage("*scope policy*");
+        (await LoadRunAsync(_database.Repository, scenario.TenantId, next.RunId))!.Release.Should().BeNull();
+    }
+
+    [ReportingDatabaseFact]
     public async Task FinancialRestatement_ConcurrentDecisionsRejectStaleOrCrossTenantWritersAndProtectHistory()
     {
         var scenario = NewScenario();

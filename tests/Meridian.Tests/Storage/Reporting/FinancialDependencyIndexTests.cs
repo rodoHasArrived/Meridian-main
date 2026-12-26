@@ -43,7 +43,7 @@ public sealed class FinancialDependencyIndexTests(ReportingArtifactDatabaseFixtu
         async Task CorruptAsync(string sql)
         {
             await using var transaction = await connection.BeginTransactionAsync();
-            await ReportingFinancialScope.BindAsync(connection, transaction, key.TenantId, key.CompanyId, null, default);
+            await ReportingFinancialScope.BindAsync(connection, transaction, options.Schema, key.TenantId, key.CompanyId, null, default);
             await using var command = new NpgsqlCommand(sql, connection, transaction);
             (await command.ExecuteNonQueryAsync()).Should().BePositive();
             await transaction.CommitAsync();
@@ -75,14 +75,14 @@ public sealed class FinancialDependencyIndexTests(ReportingArtifactDatabaseFixtu
         {
             await RestrictAsync(tx);
             (await HasRowsAsync(tx)).Should().BeFalse();
-            await ReportingFinancialScope.BindAsync(connection, tx, tenant, company, series, default);
+            await ReportingFinancialScope.BindAsync(connection, tx, options.Schema, tenant, company, series, default);
             (await HasRowsAsync(tx)).Should().BeTrue();
-            await ReportingFinancialScope.BindAsync(connection, tx, "another-tenant", company, series, default);
+            await ReportingFinancialScope.BindAsync(connection, tx, options.Schema, "another-tenant", company, series, default);
             (await HasRowsAsync(tx)).Should().BeFalse();
-            await ReportingFinancialScope.BindAsync(connection, tx, tenant, company is null ? null : "wrong-company",
+            await ReportingFinancialScope.BindAsync(connection, tx, options.Schema, tenant, company is null ? null : "wrong-company",
                 series is null ? null : "wrong-series", default);
             (await HasRowsAsync(tx)).Should().BeFalse();
-            await ReportingFinancialScope.BindAsync(connection, tx, tenant, company, series, default);
+            await ReportingFinancialScope.BindAsync(connection, tx, options.Schema, tenant, company, series, default);
             await tx.CommitAsync();
         }
 
