@@ -30280,6 +30280,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StatementFetchProgressDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StatementFetchScheduleDto"
     },
     {
@@ -77500,6 +77506,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StatementFetchScheduleDto",
+      "target": "contract:Meridian.Contracts.Workstation.StatementFetchProgressDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StatementFetchScheduleDto",
       "target": "contract:Meridian.Contracts.Workstation.StatementReconciliationAccountingScopeDto"
     },
     {
@@ -123612,6 +123624,12 @@
       "id": "contract:Meridian.Contracts.Workstation.StatementConnectorDescriptorDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.StatementConnectorDescriptorDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StatementFetchProgressDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StatementFetchProgressDto"
     },
     {
       "classification": "dto",

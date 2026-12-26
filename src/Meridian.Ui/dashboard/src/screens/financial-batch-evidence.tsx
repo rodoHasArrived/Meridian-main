@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { describeApiError } from "@/lib/api-errors";
 import { financialBatchApi, type BatchRow, type BatchRows, type BatchSource, type FinancialBatch } from "@/lib/api/financial-batches.api";
-import { formatTimestamp } from "@/lib/format";
+import { formatTimestamp, VALUE_STATE_LABELS } from "@/lib/format";
 
 export function FinancialBatchEvidence({ source, batch }: { source: BatchSource; batch: FinancialBatch }) {
   const [page, setPage] = useState<BatchRows>();
@@ -62,7 +62,7 @@ export function FinancialBatchEvidence({ source, batch }: { source: BatchSource;
           { id: "date", label: "Date", render: r => r.record.tradeDate, exportValue: r => r.record.tradeDate },
           { id: "type", label: "Activity", render: r => r.record.activityType, exportValue: r => r.record.activityType },
           { id: "cash", label: "Net cash", render: r => `${r.record.cashAmount} ${r.record.currency}`, exportValue: r => `${r.record.cashAmount} ${r.record.currency}` },
-          { id: "quantity", label: "Quantity", render: r => r.record.symbol ? `${r.record.quantity} ${r.record.symbol}` : "—", exportValue: r => r.record.quantity },
+          { id: "quantity", label: "Quantity", render: r => r.record.symbol ? `${r.record.quantity} ${r.record.symbol}` : VALUE_STATE_LABELS.notApplicable, exportValue: r => r.record.quantity },
           { id: "id", label: "Provider and lineage", render: r => <details className="max-w-72 whitespace-normal break-all">
             <summary className="cursor-pointer">{r.record.externalTransactionId || "No provider ID"}</summary>
             <p>{r.record.description || "No description"}</p>

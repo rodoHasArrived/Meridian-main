@@ -1,3 +1,4 @@
+import { VALUE_STATE_LABELS } from "@/lib/format";
 import { useState } from "react";
 import { TableWorkbench } from "@/components/meridian/table-workbench";
 import { Button } from "@/components/ui/button";
@@ -43,8 +44,8 @@ function ControlTotals({ assessment, id }: { assessment: Assessment; id: string 
       { id: "count", label: "Count", render: t => t.count, exportValue: t => t.count },
       { id: "increase", label: "Increase", render: t => t.increase, exportValue: t => t.increase },
       { id: "decrease", label: "Decrease", render: t => t.decrease, exportValue: t => t.decrease },
-      { id: "open", label: "Source opening", render: t => t.reportedOpening ?? "Unavailable", exportValue: t => t.reportedOpening },
-      { id: "close", label: "Source closing", render: t => t.reportedClosing ?? "Unavailable", exportValue: t => t.reportedClosing },
+      { id: "open", label: "Source opening", render: t => t.reportedOpening ?? VALUE_STATE_LABELS.unavailable, exportValue: t => t.reportedOpening },
+      { id: "close", label: "Source closing", render: t => t.reportedClosing ?? VALUE_STATE_LABELS.unavailable, exportValue: t => t.reportedClosing },
       { id: "variance", label: "Residual", render: t => t.residual ?? "Unchecked", exportValue: t => t.residual },
       { id: "status", label: "Result", render: t => <span className="whitespace-normal">{t.issue ?? "Balanced"}</span>, exportValue: t => t.issue ?? "Balanced" }
     ]} />;
