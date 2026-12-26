@@ -62,12 +62,13 @@ public sealed class DuplicateIndexMigrationTests
     {
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync();
+        // The schema is read first: other tests drop theirs meanwhile, and a definition can then no longer be read.
         var duplicates = $"""
+            with own as materialized (select tablename, indexname, indexdef from pg_indexes where schemaname = '{schema}')
             select coalesce(string_agg(a.indexname || '=' || b.indexname, ', '), '')
-            from pg_indexes a
-            join pg_indexes b on b.schemaname = a.schemaname and b.tablename = a.tablename and b.indexname > a.indexname
+            from own a
+            join own b on b.tablename = a.tablename and b.indexname > a.indexname
                 and substring(b.indexdef from ' ON .*') = substring(a.indexdef from ' ON .*')
-            where a.schemaname = '{schema}'
             """;
         var definitions = $"""
             select string_agg(indexdef, E'\n' order by indexname) || (
