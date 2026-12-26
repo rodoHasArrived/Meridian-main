@@ -13393,6 +13393,54 @@
       "target_schema": "security_master"
     },
     {
+      "fingerprint": "944500230ecac65f34f616db1d3a70472acfcc8e690705bde3a0f3d762c32d88",
+      "kind": "normal",
+      "source": "security_master.ck_journal_entry_status_code on security_master.journal_entry",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "security_master",
+      "target": "security_master.journal_entry.status",
+      "target_kind": "table column",
+      "target_name": "journal_entry",
+      "target_schema": "security_master"
+    },
+    {
+      "fingerprint": "29794b61f5347abd7a7f9649cafe95ab5d2c07d7e14434e61b195e51209ae1f1",
+      "kind": "normal",
+      "source": "security_master.ck_journal_line_currency_code on security_master.journal_line",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "security_master",
+      "target": "security_master.journal_line.currency",
+      "target_kind": "table column",
+      "target_name": "journal_line",
+      "target_schema": "security_master"
+    },
+    {
+      "fingerprint": "f452b9235562596ff6ffe41d896fb44897700f3e0f378cbcff5306435d432f65",
+      "kind": "normal",
+      "source": "security_master.ck_loan_contract_base_currency_code on security_master.loan_contract",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "security_master",
+      "target": "security_master.loan_contract.base_currency",
+      "target_kind": "table column",
+      "target_name": "loan_contract",
+      "target_schema": "security_master"
+    },
+    {
+      "fingerprint": "be4ee1c25a78d544e5d3e45006de73c2a38fb2b9d46dc4358c48bcdb44133812",
+      "kind": "normal",
+      "source": "security_master.ck_loan_contract_status_code on security_master.loan_contract",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "security_master",
+      "target": "security_master.loan_contract.status",
+      "target_kind": "table column",
+      "target_name": "loan_contract",
+      "target_schema": "security_master"
+    },
+    {
       "fingerprint": "2e8527d27f9236ee524efbb90d072c43b435f6af7a82f4b6d13a22bf9174d39f",
       "kind": "normal",
       "source": "security_master.ck_loan_index_fixing_index_name on security_master.loan_index_fixing",
@@ -13465,6 +13513,30 @@
       "target_schema": "security_master"
     },
     {
+      "fingerprint": "91d1d57a0b630302b9d15cfbbbc486790afbfec83ce3f32a97eafa25c3491e15",
+      "kind": "normal",
+      "source": "security_master.ck_loan_servicing_projection_status_code on security_master.loan_servicing_projection",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "security_master",
+      "target": "security_master.loan_servicing_projection.status",
+      "target_kind": "table column",
+      "target_name": "loan_servicing_projection",
+      "target_schema": "security_master"
+    },
+    {
+      "fingerprint": "1e88c850648f926fb7f86d24026ffcf947462ecd75040f2b01efa0c2235ab4b5",
+      "kind": "normal",
+      "source": "security_master.ck_loan_terms_version_base_currency_code on security_master.loan_terms_version",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "security_master",
+      "target": "security_master.loan_terms_version.base_currency",
+      "target_kind": "table column",
+      "target_name": "loan_terms_version",
+      "target_schema": "security_master"
+    },
+    {
       "fingerprint": "3151f7a25893a37324ccc0d56fb94532c2275e173601b59bf8c712ccbf5d4857",
       "kind": "normal",
       "source": "security_master.ck_operations_workflow_audit_event_type on security_master.operations_workflow_audit",
@@ -13498,6 +13570,30 @@
       "target": "security_master.otc_master_agreements.counterparty_lei",
       "target_kind": "table column",
       "target_name": "otc_master_agreements",
+      "target_schema": "security_master"
+    },
+    {
+      "fingerprint": "f2480618d8ef297030492689c0c27371f4777037967bb49d3df724c97b633437",
+      "kind": "normal",
+      "source": "security_master.ck_projected_cash_flow_currency_code on security_master.projected_cash_flow",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "security_master",
+      "target": "security_master.projected_cash_flow.currency",
+      "target_kind": "table column",
+      "target_name": "projected_cash_flow",
+      "target_schema": "security_master"
+    },
+    {
+      "fingerprint": "423d76964650aa5dcbf062553675b01a61dec866807e046b6f610a45c7c64618",
+      "kind": "normal",
+      "source": "security_master.ck_projection_run_status_code on security_master.projection_run",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "security_master",
+      "target": "security_master.projection_run.status",
+      "target_kind": "table column",
+      "target_name": "projection_run",
       "target_schema": "security_master"
     },
     {
@@ -36166,6 +36262,10 @@
       "object": "constraint:security_master.investment_fund_projection.investment_fund_projection_pkey"
     },
     {
+      "fingerprint": "125d4e5226190b498afa05ec2203bc5e990e2a3fecbd8aacfb62ee552712c0dd",
+      "object": "constraint:security_master.journal_entry.ck_journal_entry_status_code"
+    },
+    {
       "fingerprint": "2d574b8ce4ebef7af953e7990dd69ef05122bce46b979bdc8b15642ac47de33b",
       "object": "constraint:security_master.journal_entry.journal_entry_loan_id_fkey"
     },
@@ -36178,6 +36278,10 @@
       "object": "constraint:security_master.journal_entry.journal_entry_source_event_id_fkey"
     },
     {
+      "fingerprint": "e921e87b4f8f85415ec13a3ea45df04f176be304510ac5d87fdb1ff72829dcb2",
+      "object": "constraint:security_master.journal_line.ck_journal_line_currency_code"
+    },
+    {
       "fingerprint": "d00c20572ba93173dac2f3b11b8cecd589b91e45e1e35839746fc03bc04d5599",
       "object": "constraint:security_master.journal_line.journal_line_journal_entry_id_fkey"
     },
@@ -36188,6 +36292,14 @@
     {
       "fingerprint": "1715f27085fb150969cd0221da256f56de3553ea6e4ab4dd372dab290f0f5ec7",
       "object": "constraint:security_master.journal_line.journal_line_pkey"
+    },
+    {
+      "fingerprint": "d89d8ec09f7ef985cda81fd7e2257ea1038fda1550223622e6e5cb9b69356d29",
+      "object": "constraint:security_master.loan_contract.ck_loan_contract_base_currency_code"
+    },
+    {
+      "fingerprint": "85a5e6d82d36e0d4960a1a28a3fad9d4e3eda7aa016d82c22a39957664b7dc42",
+      "object": "constraint:security_master.loan_contract.ck_loan_contract_status_code"
     },
     {
       "fingerprint": "ab3172b447668e149f190e79a8cd6d988e22162650a7abe00d3fdbebed639263",
@@ -36234,6 +36346,10 @@
       "object": "constraint:security_master.loan_rate_reset_projection.pk_loan_rate_reset_projection"
     },
     {
+      "fingerprint": "b0d3d41b6f23827f8989d2c88af0f6ddc9a9ecc5094c08ad32ab909ea2e20daa",
+      "object": "constraint:security_master.loan_servicing_projection.ck_loan_servicing_projection_status_code"
+    },
+    {
       "fingerprint": "513fc0343246e110f47381c3f077c8de748a6a49b1ae4a7e9bf3e28b1079111f",
       "object": "constraint:security_master.loan_servicing_projection.loan_servicing_projection_pkey"
     },
@@ -36244,6 +36360,10 @@
     {
       "fingerprint": "e6a9258a10d5d5f8d9f851e288799e2903372c646d1c8181881bee543229ff3d",
       "object": "constraint:security_master.loan_state.loan_state_pkey"
+    },
+    {
+      "fingerprint": "9ee6472349a01b4e0e893b04db8e0acdfbb5a7c0e0476a969b0e9ae0f8368da6",
+      "object": "constraint:security_master.loan_terms_version.ck_loan_terms_version_base_currency_code"
     },
     {
       "fingerprint": "87168cbd7b9030ba91535bf963fc58882604079175f34b69634054ae082c50bc",
@@ -36538,6 +36658,10 @@
       "object": "constraint:security_master.private_fund_interest_projection.private_fund_interest_projection_pkey"
     },
     {
+      "fingerprint": "ac482c7c27b4dbe417be85cdd1a63743832be5dd8de63a2c84d54b9b1ecc4c50",
+      "object": "constraint:security_master.projected_cash_flow.ck_projected_cash_flow_currency_code"
+    },
+    {
       "fingerprint": "dcb3d4b6157f62c9dcf6a769f0a548eed7009d7388c75913dbfee5a1ea9f0a7f",
       "object": "constraint:security_master.projected_cash_flow.projected_cash_flow_loan_id_fkey"
     },
@@ -36556,6 +36680,10 @@
     {
       "fingerprint": "91117ab97c7e6c06b011e3a5d690e27ba90b3df7eaf6c5b8adff91f50d024903",
       "object": "constraint:security_master.projection_checkpoint.projection_checkpoint_pkey"
+    },
+    {
+      "fingerprint": "f7380f6e3e27052698d99dd0e8353f5c8f659ac69bd967c88c6fa2118f9e004b",
+      "object": "constraint:security_master.projection_run.ck_projection_run_status_code"
     },
     {
       "fingerprint": "84bd7d0041452fc5dfd3f8ef73b2c4e8804e583e3e6bbe3ee6c5983c8b871e59",
@@ -41642,6 +41770,22 @@
       "object": "dependency:security_master.ck_corporate_actions_economic_fingerprint on security_master.corporate_actions->security_master.corporate_actions.economic_fingerprint:normal"
     },
     {
+      "fingerprint": "944500230ecac65f34f616db1d3a70472acfcc8e690705bde3a0f3d762c32d88",
+      "object": "dependency:security_master.ck_journal_entry_status_code on security_master.journal_entry->security_master.journal_entry.status:normal"
+    },
+    {
+      "fingerprint": "29794b61f5347abd7a7f9649cafe95ab5d2c07d7e14434e61b195e51209ae1f1",
+      "object": "dependency:security_master.ck_journal_line_currency_code on security_master.journal_line->security_master.journal_line.currency:normal"
+    },
+    {
+      "fingerprint": "f452b9235562596ff6ffe41d896fb44897700f3e0f378cbcff5306435d432f65",
+      "object": "dependency:security_master.ck_loan_contract_base_currency_code on security_master.loan_contract->security_master.loan_contract.base_currency:normal"
+    },
+    {
+      "fingerprint": "be4ee1c25a78d544e5d3e45006de73c2a38fb2b9d46dc4358c48bcdb44133812",
+      "object": "dependency:security_master.ck_loan_contract_status_code on security_master.loan_contract->security_master.loan_contract.status:normal"
+    },
+    {
       "fingerprint": "2e8527d27f9236ee524efbb90d072c43b435f6af7a82f4b6d13a22bf9174d39f",
       "object": "dependency:security_master.ck_loan_index_fixing_index_name on security_master.loan_index_fixing->security_master.loan_index_fixing.index_name:normal"
     },
@@ -41666,6 +41810,14 @@
       "object": "dependency:security_master.ck_loan_rate_reset_projection_kind on security_master.loan_rate_reset_projection->security_master.loan_rate_reset_projection.reset_kind:normal"
     },
     {
+      "fingerprint": "91d1d57a0b630302b9d15cfbbbc486790afbfec83ce3f32a97eafa25c3491e15",
+      "object": "dependency:security_master.ck_loan_servicing_projection_status_code on security_master.loan_servicing_projection->security_master.loan_servicing_projection.status:normal"
+    },
+    {
+      "fingerprint": "1e88c850648f926fb7f86d24026ffcf947462ecd75040f2b01efa0c2235ab4b5",
+      "object": "dependency:security_master.ck_loan_terms_version_base_currency_code on security_master.loan_terms_version->security_master.loan_terms_version.base_currency:normal"
+    },
+    {
       "fingerprint": "3151f7a25893a37324ccc0d56fb94532c2275e173601b59bf8c712ccbf5d4857",
       "object": "dependency:security_master.ck_operations_workflow_audit_event_type on security_master.operations_workflow_audit->security_master.operations_workflow_audit.event_type:normal"
     },
@@ -41676,6 +41828,14 @@
     {
       "fingerprint": "f1b3814e873bec0cf6845f2093f415cb85586f0579925f41ca470a64ee942bf7",
       "object": "dependency:security_master.ck_otc_master_agreements_entity_link_requires_lei on security_master.otc_master_agreements->security_master.otc_master_agreements.counterparty_lei:normal"
+    },
+    {
+      "fingerprint": "f2480618d8ef297030492689c0c27371f4777037967bb49d3df724c97b633437",
+      "object": "dependency:security_master.ck_projected_cash_flow_currency_code on security_master.projected_cash_flow->security_master.projected_cash_flow.currency:normal"
+    },
+    {
+      "fingerprint": "423d76964650aa5dcbf062553675b01a61dec866807e046b6f610a45c7c64618",
+      "object": "dependency:security_master.ck_projection_run_status_code on security_master.projection_run->security_master.projection_run.status:normal"
     },
     {
       "fingerprint": "164ebd39be706eb9056a6881f4e39926436cb287d1097d28de563ac93231ca5e",
@@ -49142,15 +49302,15 @@
       "object": "table:security_master.investment_fund_projection"
     },
     {
-      "fingerprint": "97f56dfe82375d4f8d1b1c4b21dba4532b16625f27f2d124e7c3831a93bf5b37",
+      "fingerprint": "2d3655a5f59926cd657b469a0171cedeaf3db2a976ea57e1fd239f27b46ab483",
       "object": "table:security_master.journal_entry"
     },
     {
-      "fingerprint": "3d462ad1fa33889428e59bbce3a2ad4b86f2a104ecb2485e9574798256d19ba8",
+      "fingerprint": "8a39e68b8d74cf46810875c420e5daec38719d917a02cf59012121ec717862d8",
       "object": "table:security_master.journal_line"
     },
     {
-      "fingerprint": "f9dce8c8ccea138bc621ebee23a25553d261705979b898d389c94921fa666efd",
+      "fingerprint": "152aec3ac897fda7d1b7e28328d933c3d5b00c8fc85768470892e06e199acf65",
       "object": "table:security_master.loan_contract"
     },
     {
@@ -49170,7 +49330,7 @@
       "object": "table:security_master.loan_rate_reset_projection"
     },
     {
-      "fingerprint": "d92f3df958a0fff27d71fc9b361629604427dedbc6f527dff2e28ada03598b2f",
+      "fingerprint": "2ada89f456493afd05ad1f91bfdfe2eeedd2dfb35164405c24428b944abe403f",
       "object": "table:security_master.loan_servicing_projection"
     },
     {
@@ -49182,7 +49342,7 @@
       "object": "table:security_master.loan_state"
     },
     {
-      "fingerprint": "96ee43b84a3d0468e719cdbfd407b872da50815a82fbd5fcc1ac57c498362449",
+      "fingerprint": "2e80ab0bba12ff6fc69ea59431630c4955aea0671c089d4b5e5a656c83593418",
       "object": "table:security_master.loan_terms_version"
     },
     {
@@ -49266,7 +49426,7 @@
       "object": "table:security_master.private_fund_interest_projection"
     },
     {
-      "fingerprint": "8c04366590d6e04477a80e152e03d0bdaa74bf3650d02290b3464da5a4b00745",
+      "fingerprint": "7cd5103c81330eb620ef1fb8c87e9e37d2f1e8ce27bc2e62b7627fae2e7c6ac5",
       "object": "table:security_master.projected_cash_flow"
     },
     {
@@ -49274,7 +49434,7 @@
       "object": "table:security_master.projection_checkpoint"
     },
     {
-      "fingerprint": "ed0074bdf9cd26a180d298b3d50e4687eef64bfae7aec636f29d9d412f1af18a",
+      "fingerprint": "2e21b1287dc70a22b5742906fee4e4c74ae0e3b6c9061f579045602f66be6c33",
       "object": "table:security_master.projection_run"
     },
     {
@@ -228132,6 +228292,54 @@
           "target_schema": "security_master"
         },
         {
+          "fingerprint": "944500230ecac65f34f616db1d3a70472acfcc8e690705bde3a0f3d762c32d88",
+          "kind": "normal",
+          "source": "security_master.ck_journal_entry_status_code on security_master.journal_entry",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "security_master",
+          "target": "security_master.journal_entry.status",
+          "target_kind": "table column",
+          "target_name": "journal_entry",
+          "target_schema": "security_master"
+        },
+        {
+          "fingerprint": "29794b61f5347abd7a7f9649cafe95ab5d2c07d7e14434e61b195e51209ae1f1",
+          "kind": "normal",
+          "source": "security_master.ck_journal_line_currency_code on security_master.journal_line",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "security_master",
+          "target": "security_master.journal_line.currency",
+          "target_kind": "table column",
+          "target_name": "journal_line",
+          "target_schema": "security_master"
+        },
+        {
+          "fingerprint": "f452b9235562596ff6ffe41d896fb44897700f3e0f378cbcff5306435d432f65",
+          "kind": "normal",
+          "source": "security_master.ck_loan_contract_base_currency_code on security_master.loan_contract",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "security_master",
+          "target": "security_master.loan_contract.base_currency",
+          "target_kind": "table column",
+          "target_name": "loan_contract",
+          "target_schema": "security_master"
+        },
+        {
+          "fingerprint": "be4ee1c25a78d544e5d3e45006de73c2a38fb2b9d46dc4358c48bcdb44133812",
+          "kind": "normal",
+          "source": "security_master.ck_loan_contract_status_code on security_master.loan_contract",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "security_master",
+          "target": "security_master.loan_contract.status",
+          "target_kind": "table column",
+          "target_name": "loan_contract",
+          "target_schema": "security_master"
+        },
+        {
           "fingerprint": "2e8527d27f9236ee524efbb90d072c43b435f6af7a82f4b6d13a22bf9174d39f",
           "kind": "normal",
           "source": "security_master.ck_loan_index_fixing_index_name on security_master.loan_index_fixing",
@@ -228204,6 +228412,30 @@
           "target_schema": "security_master"
         },
         {
+          "fingerprint": "91d1d57a0b630302b9d15cfbbbc486790afbfec83ce3f32a97eafa25c3491e15",
+          "kind": "normal",
+          "source": "security_master.ck_loan_servicing_projection_status_code on security_master.loan_servicing_projection",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "security_master",
+          "target": "security_master.loan_servicing_projection.status",
+          "target_kind": "table column",
+          "target_name": "loan_servicing_projection",
+          "target_schema": "security_master"
+        },
+        {
+          "fingerprint": "1e88c850648f926fb7f86d24026ffcf947462ecd75040f2b01efa0c2235ab4b5",
+          "kind": "normal",
+          "source": "security_master.ck_loan_terms_version_base_currency_code on security_master.loan_terms_version",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "security_master",
+          "target": "security_master.loan_terms_version.base_currency",
+          "target_kind": "table column",
+          "target_name": "loan_terms_version",
+          "target_schema": "security_master"
+        },
+        {
           "fingerprint": "3151f7a25893a37324ccc0d56fb94532c2275e173601b59bf8c712ccbf5d4857",
           "kind": "normal",
           "source": "security_master.ck_operations_workflow_audit_event_type on security_master.operations_workflow_audit",
@@ -228237,6 +228469,30 @@
           "target": "security_master.otc_master_agreements.counterparty_lei",
           "target_kind": "table column",
           "target_name": "otc_master_agreements",
+          "target_schema": "security_master"
+        },
+        {
+          "fingerprint": "f2480618d8ef297030492689c0c27371f4777037967bb49d3df724c97b633437",
+          "kind": "normal",
+          "source": "security_master.ck_projected_cash_flow_currency_code on security_master.projected_cash_flow",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "security_master",
+          "target": "security_master.projected_cash_flow.currency",
+          "target_kind": "table column",
+          "target_name": "projected_cash_flow",
+          "target_schema": "security_master"
+        },
+        {
+          "fingerprint": "423d76964650aa5dcbf062553675b01a61dec866807e046b6f610a45c7c64618",
+          "kind": "normal",
+          "source": "security_master.ck_projection_run_status_code on security_master.projection_run",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "security_master",
+          "target": "security_master.projection_run.status",
+          "target_kind": "table column",
+          "target_name": "projection_run",
           "target_schema": "security_master"
         },
         {
@@ -252392,6 +252648,26 @@
           "constraints": [
             {
               "columns": [
+                "status"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (status = ANY (ARRAY['Draft'::text, 'Posted'::text, 'Failed'::text]))",
+              "delete_action": null,
+              "fingerprint": "125d4e5226190b498afa05ec2203bc5e990e2a3fecbd8aacfb62ee552712c0dd",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_journal_entry_status_code",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
                 "loan_id"
               ],
               "comment": null,
@@ -252457,7 +252733,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "97f56dfe82375d4f8d1b1c4b21dba4532b16625f27f2d124e7c3831a93bf5b37",
+          "fingerprint": "2d3655a5f59926cd657b469a0171cedeaf3db2a976ea57e1fd239f27b46ab483",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -252717,6 +252993,26 @@
           "constraints": [
             {
               "columns": [
+                "currency"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (currency = ANY (ARRAY['USD'::text, 'EUR'::text, 'GBP'::text, 'JPY'::text, 'Other'::text]))",
+              "delete_action": null,
+              "fingerprint": "e921e87b4f8f85415ec13a3ea45df04f176be304510ac5d87fdb1ff72829dcb2",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_journal_line_currency_code",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
                 "journal_entry_id"
               ],
               "comment": null,
@@ -252781,7 +253077,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "3d462ad1fa33889428e59bbce3a2ad4b86f2a104ecb2485e9574798256d19ba8",
+          "fingerprint": "8a39e68b8d74cf46810875c420e5daec38719d917a02cf59012121ec717862d8",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -253105,6 +253401,46 @@
           "constraints": [
             {
               "columns": [
+                "base_currency"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (base_currency = ANY (ARRAY['USD'::text, 'EUR'::text, 'GBP'::text, 'JPY'::text, 'Other'::text]))",
+              "delete_action": null,
+              "fingerprint": "d89d8ec09f7ef985cda81fd7e2257ea1038fda1550223622e6e5cb9b69356d29",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_loan_contract_base_currency_code",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "status"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (status = ANY (ARRAY['Draft'::text, 'Approved'::text, 'Active'::text, 'Suspended'::text, 'Matured'::text, 'Closed'::text, 'Defaulted'::text, 'NonPerforming'::text, 'Workout'::text]))",
+              "delete_action": null,
+              "fingerprint": "85a5e6d82d36e0d4960a1a28a3fad9d4e3eda7aa016d82c22a39957664b7dc42",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_loan_contract_status_code",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
                 "loan_id"
               ],
               "comment": null,
@@ -253126,7 +253462,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "f9dce8c8ccea138bc621ebee23a25553d261705979b898d389c94921fa666efd",
+          "fingerprint": "152aec3ac897fda7d1b7e28328d933c3d5b00c8fc85768470892e06e199acf65",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -255079,6 +255415,26 @@
           "constraints": [
             {
               "columns": [
+                "status"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (status = ANY (ARRAY['Draft'::text, 'Approved'::text, 'Active'::text, 'Suspended'::text, 'Matured'::text, 'Closed'::text, 'Defaulted'::text, 'NonPerforming'::text, 'Workout'::text]))",
+              "delete_action": null,
+              "fingerprint": "b0d3d41b6f23827f8989d2c88af0f6ddc9a9ecc5094c08ad32ab909ea2e20daa",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_loan_servicing_projection_status_code",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
                 "loan_id"
               ],
               "comment": null,
@@ -255100,7 +255456,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "d92f3df958a0fff27d71fc9b361629604427dedbc6f527dff2e28ada03598b2f",
+          "fingerprint": "2ada89f456493afd05ad1f91bfdfe2eeedd2dfb35164405c24428b944abe403f",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -256102,6 +256458,26 @@
           "constraints": [
             {
               "columns": [
+                "base_currency"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (base_currency = ANY (ARRAY['USD'::text, 'EUR'::text, 'GBP'::text, 'JPY'::text, 'Other'::text]))",
+              "delete_action": null,
+              "fingerprint": "9ee6472349a01b4e0e893b04db8e0acdfbb5a7c0e0476a969b0e9ae0f8368da6",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_loan_terms_version_base_currency_code",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
                 "loan_id",
                 "terms_version"
               ],
@@ -256124,7 +256500,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "96ee43b84a3d0468e719cdbfd407b872da50815a82fbd5fcc1ac57c498362449",
+          "fingerprint": "2e80ab0bba12ff6fc69ea59431630c4955aea0671c089d4b5e5a656c83593418",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -264763,6 +265139,26 @@
           "constraints": [
             {
               "columns": [
+                "currency"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (currency = ANY (ARRAY['USD'::text, 'EUR'::text, 'GBP'::text, 'JPY'::text, 'Other'::text]))",
+              "delete_action": null,
+              "fingerprint": "ac482c7c27b4dbe417be85cdd1a63743832be5dd8de63a2c84d54b9b1ecc4c50",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_projected_cash_flow_currency_code",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
                 "loan_id"
               ],
               "comment": null,
@@ -264849,7 +265245,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "8c04366590d6e04477a80e152e03d0bdaa74bf3650d02290b3464da5a4b00745",
+          "fingerprint": "7cd5103c81330eb620ef1fb8c87e9e37d2f1e8ce27bc2e62b7627fae2e7c6ac5",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -265376,6 +265772,26 @@
           "constraints": [
             {
               "columns": [
+                "status"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (status = ANY (ARRAY['Requested'::text, 'Completed'::text, 'Failed'::text, 'Superseded'::text]))",
+              "delete_action": null,
+              "fingerprint": "f7380f6e3e27052698d99dd0e8353f5c8f659ac69bd967c88c6fa2118f9e004b",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_projection_run_status_code",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
                 "loan_id"
               ],
               "comment": null,
@@ -265463,7 +265879,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "ed0074bdf9cd26a180d298b3d50e4687eef64bfae7aec636f29d9d412f1af18a",
+          "fingerprint": "2e21b1287dc70a22b5742906fee4e4c74ae0e3b6c9061f579045602f66be6c33",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -308592,6 +309008,26 @@
           "constraints": [
             {
               "columns": [
+                "status"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (status = ANY (ARRAY['Draft'::text, 'Posted'::text, 'Failed'::text]))",
+              "delete_action": null,
+              "fingerprint": "125d4e5226190b498afa05ec2203bc5e990e2a3fecbd8aacfb62ee552712c0dd",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_journal_entry_status_code",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
                 "loan_id"
               ],
               "comment": null,
@@ -308657,7 +309093,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "97f56dfe82375d4f8d1b1c4b21dba4532b16625f27f2d124e7c3831a93bf5b37",
+          "fingerprint": "2d3655a5f59926cd657b469a0171cedeaf3db2a976ea57e1fd239f27b46ab483",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -308917,6 +309353,26 @@
           "constraints": [
             {
               "columns": [
+                "currency"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (currency = ANY (ARRAY['USD'::text, 'EUR'::text, 'GBP'::text, 'JPY'::text, 'Other'::text]))",
+              "delete_action": null,
+              "fingerprint": "e921e87b4f8f85415ec13a3ea45df04f176be304510ac5d87fdb1ff72829dcb2",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_journal_line_currency_code",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
                 "journal_entry_id"
               ],
               "comment": null,
@@ -308981,7 +309437,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "3d462ad1fa33889428e59bbce3a2ad4b86f2a104ecb2485e9574798256d19ba8",
+          "fingerprint": "8a39e68b8d74cf46810875c420e5daec38719d917a02cf59012121ec717862d8",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -309305,6 +309761,46 @@
           "constraints": [
             {
               "columns": [
+                "base_currency"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (base_currency = ANY (ARRAY['USD'::text, 'EUR'::text, 'GBP'::text, 'JPY'::text, 'Other'::text]))",
+              "delete_action": null,
+              "fingerprint": "d89d8ec09f7ef985cda81fd7e2257ea1038fda1550223622e6e5cb9b69356d29",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_loan_contract_base_currency_code",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "status"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (status = ANY (ARRAY['Draft'::text, 'Approved'::text, 'Active'::text, 'Suspended'::text, 'Matured'::text, 'Closed'::text, 'Defaulted'::text, 'NonPerforming'::text, 'Workout'::text]))",
+              "delete_action": null,
+              "fingerprint": "85a5e6d82d36e0d4960a1a28a3fad9d4e3eda7aa016d82c22a39957664b7dc42",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_loan_contract_status_code",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
                 "loan_id"
               ],
               "comment": null,
@@ -309326,7 +309822,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "f9dce8c8ccea138bc621ebee23a25553d261705979b898d389c94921fa666efd",
+          "fingerprint": "152aec3ac897fda7d1b7e28328d933c3d5b00c8fc85768470892e06e199acf65",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -311173,6 +311669,26 @@
           "constraints": [
             {
               "columns": [
+                "status"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (status = ANY (ARRAY['Draft'::text, 'Approved'::text, 'Active'::text, 'Suspended'::text, 'Matured'::text, 'Closed'::text, 'Defaulted'::text, 'NonPerforming'::text, 'Workout'::text]))",
+              "delete_action": null,
+              "fingerprint": "b0d3d41b6f23827f8989d2c88af0f6ddc9a9ecc5094c08ad32ab909ea2e20daa",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_loan_servicing_projection_status_code",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
                 "loan_id"
               ],
               "comment": null,
@@ -311194,7 +311710,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "d92f3df958a0fff27d71fc9b361629604427dedbc6f527dff2e28ada03598b2f",
+          "fingerprint": "2ada89f456493afd05ad1f91bfdfe2eeedd2dfb35164405c24428b944abe403f",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -312196,6 +312712,26 @@
           "constraints": [
             {
               "columns": [
+                "base_currency"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (base_currency = ANY (ARRAY['USD'::text, 'EUR'::text, 'GBP'::text, 'JPY'::text, 'Other'::text]))",
+              "delete_action": null,
+              "fingerprint": "9ee6472349a01b4e0e893b04db8e0acdfbb5a7c0e0476a969b0e9ae0f8368da6",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_loan_terms_version_base_currency_code",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
                 "loan_id",
                 "terms_version"
               ],
@@ -312218,7 +312754,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "96ee43b84a3d0468e719cdbfd407b872da50815a82fbd5fcc1ac57c498362449",
+          "fingerprint": "2e80ab0bba12ff6fc69ea59431630c4955aea0671c089d4b5e5a656c83593418",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -320857,6 +321393,26 @@
           "constraints": [
             {
               "columns": [
+                "currency"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (currency = ANY (ARRAY['USD'::text, 'EUR'::text, 'GBP'::text, 'JPY'::text, 'Other'::text]))",
+              "delete_action": null,
+              "fingerprint": "ac482c7c27b4dbe417be85cdd1a63743832be5dd8de63a2c84d54b9b1ecc4c50",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_projected_cash_flow_currency_code",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
                 "loan_id"
               ],
               "comment": null,
@@ -320943,7 +321499,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "8c04366590d6e04477a80e152e03d0bdaa74bf3650d02290b3464da5a4b00745",
+          "fingerprint": "7cd5103c81330eb620ef1fb8c87e9e37d2f1e8ce27bc2e62b7627fae2e7c6ac5",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -321470,6 +322026,26 @@
           "constraints": [
             {
               "columns": [
+                "status"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (status = ANY (ARRAY['Requested'::text, 'Completed'::text, 'Failed'::text, 'Superseded'::text]))",
+              "delete_action": null,
+              "fingerprint": "f7380f6e3e27052698d99dd0e8353f5c8f659ac69bd967c88c6fa2118f9e004b",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_projection_run_status_code",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
                 "loan_id"
               ],
               "comment": null,
@@ -321557,7 +322133,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "ed0074bdf9cd26a180d298b3d50e4687eef64bfae7aec636f29d9d412f1af18a",
+          "fingerprint": "2e21b1287dc70a22b5742906fee4e4c74ae0e3b6c9061f579045602f66be6c33",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
