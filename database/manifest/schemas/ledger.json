@@ -6258,8 +6258,8 @@
         }
       ],
       "comment": null,
-      "definition_hash": "c8febf5dc1ce5615848e7c949efa065e0f0a88ad8cd8fdbd3aae9643ff6e20f0",
-      "fingerprint": "950938772a09aabbf21584b01d24cbd2b1fdf9c5d431dcf62d54ebcc8450bfd3",
+      "definition_hash": "450c4eae00bf476dddef9e232c9b0904d2dee47f7f473fdba6750fe36588ff52",
+      "fingerprint": "6e3fe7deeb6a81520c9afe8d86c1c3b44a7aa6ab5ba34b86da60d3febccfe55f",
       "kind": "function",
       "language": "plpgsql",
       "name": "enforce_journal_entry_balance",
@@ -7169,6 +7169,37 @@
       "security_definer": false,
       "security_labels": [],
       "signature": "refuse_ledger_audit_check_rewrite()",
+      "strict": false,
+      "volatility": "volatile"
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "PUBLIC",
+          "grantor": "meridian",
+          "privilege": "execute"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "execute"
+        }
+      ],
+      "comment": null,
+      "definition_hash": "c5fe4cc91f2c8aba3aa7efdad37c2c52860344ef89369bf11e4223671f5b75fb",
+      "fingerprint": "cb01b15762ee93b7f93b51fda9c1eed75910d91f86d60dbde800d2033f91a2c8",
+      "kind": "function",
+      "language": "plpgsql",
+      "name": "refuse_ledger_history_rewrite",
+      "owner": "meridian",
+      "parallel_safety": "unsafe",
+      "result_type": "trigger",
+      "schema": "ledger",
+      "security_definer": false,
+      "security_labels": [],
+      "signature": "refuse_ledger_history_rewrite()",
       "strict": false,
       "volatility": "volatile"
     },
@@ -31193,7 +31224,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "2874ffb9352cf1c05a1cc1663d0400ace6350540c530a919a742792d77945ce5",
+      "fingerprint": "5aa6cb9681e3e6844b4a0175cc628ddbac9f962d2fd756ee45a16b4a8564f58b",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -31303,7 +31334,43 @@
       "schema": "ledger",
       "security_labels": [],
       "sequence": null,
-      "triggers": []
+      "triggers": [
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_ledger_event_audit_events_immutable BEFORE DELETE OR UPDATE ON ledger.ledger_event_audit_events FOR EACH ROW EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+          "definition_hash": "c19d6af9a0aa796b717528d80b8c38c7eeae038705269224a50635c16fc7a311",
+          "enabled": "origin",
+          "events": [
+            "delete",
+            "update"
+          ],
+          "fingerprint": "c08226cc4d5ced669a8e00dc6f12c6ceb064cc75964e42e2c4786c232eb61935",
+          "function_schema": "ledger",
+          "function_signature": "refuse_ledger_history_rewrite()",
+          "level": "row",
+          "name": "tr_ledger_event_audit_events_immutable",
+          "relation": "ledger_event_audit_events",
+          "schema": "ledger",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_ledger_event_audit_events_no_truncate BEFORE TRUNCATE ON ledger.ledger_event_audit_events FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+          "definition_hash": "8573c985dfe838642d504a3d1c3478832d931806d8a703264cbf2433cb06747d",
+          "enabled": "origin",
+          "events": [
+            "truncate"
+          ],
+          "fingerprint": "2636c45c4ea228abf4c554f11847aef0af6bc6a23490bf50d1d99f95ed614f5b",
+          "function_schema": "ledger",
+          "function_signature": "refuse_ledger_history_rewrite()",
+          "level": "statement",
+          "name": "tr_ledger_event_audit_events_no_truncate",
+          "relation": "ledger_event_audit_events",
+          "schema": "ledger",
+          "timing": "before"
+        }
+      ]
     },
     {
       "acl": [
@@ -31446,7 +31513,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "08daa29af9628f2845990012ca0792761f436b2f952f6a13f84590a202778f8a",
+      "fingerprint": "18ae52d1fb7e26d2fa623f2f6e62f9ccc672314caddb5bd2d64f29572ffb03cf",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -31487,7 +31554,43 @@
       "schema": "ledger",
       "security_labels": [],
       "sequence": null,
-      "triggers": []
+      "triggers": [
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_ledger_event_audit_genesis_immutable BEFORE DELETE OR UPDATE ON ledger.ledger_event_audit_genesis FOR EACH ROW EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+          "definition_hash": "44feb843834408370596dabf38c846a3d48472e6a59e66d8e19f96242f23daa7",
+          "enabled": "origin",
+          "events": [
+            "delete",
+            "update"
+          ],
+          "fingerprint": "2878c33eea503c0bb713efd697a8c339b54d9f25fc6861eb40aeffd52bf59f55",
+          "function_schema": "ledger",
+          "function_signature": "refuse_ledger_history_rewrite()",
+          "level": "row",
+          "name": "tr_ledger_event_audit_genesis_immutable",
+          "relation": "ledger_event_audit_genesis",
+          "schema": "ledger",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_ledger_event_audit_genesis_no_truncate BEFORE TRUNCATE ON ledger.ledger_event_audit_genesis FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+          "definition_hash": "1381d9231204745f0687f63e10914f5a6819183b6f05adb273b011fed41e8496",
+          "enabled": "origin",
+          "events": [
+            "truncate"
+          ],
+          "fingerprint": "f34c57145eb3e87826a7cce7ca40373f3da60c77420f2139cc631a4dd2d78d26",
+          "function_schema": "ledger",
+          "function_signature": "refuse_ledger_history_rewrite()",
+          "level": "statement",
+          "name": "tr_ledger_event_audit_genesis_no_truncate",
+          "relation": "ledger_event_audit_genesis",
+          "schema": "ledger",
+          "timing": "before"
+        }
+      ]
     },
     {
       "acl": [
@@ -36440,7 +36543,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "c0d70f12d6e17a71449aa8bce6bd1bb43597712898d4083138fea4e77d6cd8af",
+      "fingerprint": "8a69d0a659f4312108636d485a93b5cc70abdad4892c45d212f3f8b202497225",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -36503,7 +36606,43 @@
       "schema": "ledger",
       "security_labels": [],
       "sequence": null,
-      "triggers": []
+      "triggers": [
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_period_close_events_immutable BEFORE DELETE OR UPDATE ON ledger.period_close_events FOR EACH ROW EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+          "definition_hash": "ea05d8c2e836a87da233c34bdc46787256c726f96578376fbb9dcf9bf20010c9",
+          "enabled": "origin",
+          "events": [
+            "delete",
+            "update"
+          ],
+          "fingerprint": "84775dedfcea004283b478e9ec2c52ee1cada2e634ce39913700f6d2e4a53bb4",
+          "function_schema": "ledger",
+          "function_signature": "refuse_ledger_history_rewrite()",
+          "level": "row",
+          "name": "tr_period_close_events_immutable",
+          "relation": "period_close_events",
+          "schema": "ledger",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_period_close_events_no_truncate BEFORE TRUNCATE ON ledger.period_close_events FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+          "definition_hash": "862dd3905952e9b361d905e918799c047918b472734cd95d96389e2e36802849",
+          "enabled": "origin",
+          "events": [
+            "truncate"
+          ],
+          "fingerprint": "58569a87e911f404d74031d17ee9f42644e1b251431b1f75552984c1aabbdab5",
+          "function_schema": "ledger",
+          "function_signature": "refuse_ledger_history_rewrite()",
+          "level": "statement",
+          "name": "tr_period_close_events_no_truncate",
+          "relation": "period_close_events",
+          "schema": "ledger",
+          "timing": "before"
+        }
+      ]
     },
     {
       "acl": [
@@ -65785,7 +65924,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "2874ffb9352cf1c05a1cc1663d0400ace6350540c530a919a742792d77945ce5",
+      "fingerprint": "5aa6cb9681e3e6844b4a0175cc628ddbac9f962d2fd756ee45a16b4a8564f58b",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -65895,7 +66034,43 @@
       "schema": "ledger",
       "security_labels": [],
       "sequence": null,
-      "triggers": []
+      "triggers": [
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_ledger_event_audit_events_immutable BEFORE DELETE OR UPDATE ON ledger.ledger_event_audit_events FOR EACH ROW EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+          "definition_hash": "c19d6af9a0aa796b717528d80b8c38c7eeae038705269224a50635c16fc7a311",
+          "enabled": "origin",
+          "events": [
+            "delete",
+            "update"
+          ],
+          "fingerprint": "c08226cc4d5ced669a8e00dc6f12c6ceb064cc75964e42e2c4786c232eb61935",
+          "function_schema": "ledger",
+          "function_signature": "refuse_ledger_history_rewrite()",
+          "level": "row",
+          "name": "tr_ledger_event_audit_events_immutable",
+          "relation": "ledger_event_audit_events",
+          "schema": "ledger",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_ledger_event_audit_events_no_truncate BEFORE TRUNCATE ON ledger.ledger_event_audit_events FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+          "definition_hash": "8573c985dfe838642d504a3d1c3478832d931806d8a703264cbf2433cb06747d",
+          "enabled": "origin",
+          "events": [
+            "truncate"
+          ],
+          "fingerprint": "2636c45c4ea228abf4c554f11847aef0af6bc6a23490bf50d1d99f95ed614f5b",
+          "function_schema": "ledger",
+          "function_signature": "refuse_ledger_history_rewrite()",
+          "level": "statement",
+          "name": "tr_ledger_event_audit_events_no_truncate",
+          "relation": "ledger_event_audit_events",
+          "schema": "ledger",
+          "timing": "before"
+        }
+      ]
     },
     {
       "acl": [
@@ -66038,7 +66213,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "08daa29af9628f2845990012ca0792761f436b2f952f6a13f84590a202778f8a",
+      "fingerprint": "18ae52d1fb7e26d2fa623f2f6e62f9ccc672314caddb5bd2d64f29572ffb03cf",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -66079,7 +66254,43 @@
       "schema": "ledger",
       "security_labels": [],
       "sequence": null,
-      "triggers": []
+      "triggers": [
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_ledger_event_audit_genesis_immutable BEFORE DELETE OR UPDATE ON ledger.ledger_event_audit_genesis FOR EACH ROW EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+          "definition_hash": "44feb843834408370596dabf38c846a3d48472e6a59e66d8e19f96242f23daa7",
+          "enabled": "origin",
+          "events": [
+            "delete",
+            "update"
+          ],
+          "fingerprint": "2878c33eea503c0bb713efd697a8c339b54d9f25fc6861eb40aeffd52bf59f55",
+          "function_schema": "ledger",
+          "function_signature": "refuse_ledger_history_rewrite()",
+          "level": "row",
+          "name": "tr_ledger_event_audit_genesis_immutable",
+          "relation": "ledger_event_audit_genesis",
+          "schema": "ledger",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_ledger_event_audit_genesis_no_truncate BEFORE TRUNCATE ON ledger.ledger_event_audit_genesis FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+          "definition_hash": "1381d9231204745f0687f63e10914f5a6819183b6f05adb273b011fed41e8496",
+          "enabled": "origin",
+          "events": [
+            "truncate"
+          ],
+          "fingerprint": "f34c57145eb3e87826a7cce7ca40373f3da60c77420f2139cc631a4dd2d78d26",
+          "function_schema": "ledger",
+          "function_signature": "refuse_ledger_history_rewrite()",
+          "level": "statement",
+          "name": "tr_ledger_event_audit_genesis_no_truncate",
+          "relation": "ledger_event_audit_genesis",
+          "schema": "ledger",
+          "timing": "before"
+        }
+      ]
     },
     {
       "acl": [
@@ -71032,7 +71243,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "c0d70f12d6e17a71449aa8bce6bd1bb43597712898d4083138fea4e77d6cd8af",
+      "fingerprint": "8a69d0a659f4312108636d485a93b5cc70abdad4892c45d212f3f8b202497225",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -71095,7 +71306,43 @@
       "schema": "ledger",
       "security_labels": [],
       "sequence": null,
-      "triggers": []
+      "triggers": [
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_period_close_events_immutable BEFORE DELETE OR UPDATE ON ledger.period_close_events FOR EACH ROW EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+          "definition_hash": "ea05d8c2e836a87da233c34bdc46787256c726f96578376fbb9dcf9bf20010c9",
+          "enabled": "origin",
+          "events": [
+            "delete",
+            "update"
+          ],
+          "fingerprint": "84775dedfcea004283b478e9ec2c52ee1cada2e634ce39913700f6d2e4a53bb4",
+          "function_schema": "ledger",
+          "function_signature": "refuse_ledger_history_rewrite()",
+          "level": "row",
+          "name": "tr_period_close_events_immutable",
+          "relation": "period_close_events",
+          "schema": "ledger",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_period_close_events_no_truncate BEFORE TRUNCATE ON ledger.period_close_events FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+          "definition_hash": "862dd3905952e9b361d905e918799c047918b472734cd95d96389e2e36802849",
+          "enabled": "origin",
+          "events": [
+            "truncate"
+          ],
+          "fingerprint": "58569a87e911f404d74031d17ee9f42644e1b251431b1f75552984c1aabbdab5",
+          "function_schema": "ledger",
+          "function_signature": "refuse_ledger_history_rewrite()",
+          "level": "statement",
+          "name": "tr_period_close_events_no_truncate",
+          "relation": "period_close_events",
+          "schema": "ledger",
+          "timing": "before"
+        }
+      ]
     },
     {
       "acl": [
@@ -77714,6 +77961,76 @@
     },
     {
       "comment": null,
+      "definition": "CREATE TRIGGER tr_ledger_event_audit_events_immutable BEFORE DELETE OR UPDATE ON ledger.ledger_event_audit_events FOR EACH ROW EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+      "definition_hash": "c19d6af9a0aa796b717528d80b8c38c7eeae038705269224a50635c16fc7a311",
+      "enabled": "origin",
+      "events": [
+        "delete",
+        "update"
+      ],
+      "fingerprint": "c08226cc4d5ced669a8e00dc6f12c6ceb064cc75964e42e2c4786c232eb61935",
+      "function_schema": "ledger",
+      "function_signature": "refuse_ledger_history_rewrite()",
+      "level": "row",
+      "name": "tr_ledger_event_audit_events_immutable",
+      "relation": "ledger_event_audit_events",
+      "schema": "ledger",
+      "timing": "before"
+    },
+    {
+      "comment": null,
+      "definition": "CREATE TRIGGER tr_ledger_event_audit_events_no_truncate BEFORE TRUNCATE ON ledger.ledger_event_audit_events FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+      "definition_hash": "8573c985dfe838642d504a3d1c3478832d931806d8a703264cbf2433cb06747d",
+      "enabled": "origin",
+      "events": [
+        "truncate"
+      ],
+      "fingerprint": "2636c45c4ea228abf4c554f11847aef0af6bc6a23490bf50d1d99f95ed614f5b",
+      "function_schema": "ledger",
+      "function_signature": "refuse_ledger_history_rewrite()",
+      "level": "statement",
+      "name": "tr_ledger_event_audit_events_no_truncate",
+      "relation": "ledger_event_audit_events",
+      "schema": "ledger",
+      "timing": "before"
+    },
+    {
+      "comment": null,
+      "definition": "CREATE TRIGGER tr_ledger_event_audit_genesis_immutable BEFORE DELETE OR UPDATE ON ledger.ledger_event_audit_genesis FOR EACH ROW EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+      "definition_hash": "44feb843834408370596dabf38c846a3d48472e6a59e66d8e19f96242f23daa7",
+      "enabled": "origin",
+      "events": [
+        "delete",
+        "update"
+      ],
+      "fingerprint": "2878c33eea503c0bb713efd697a8c339b54d9f25fc6861eb40aeffd52bf59f55",
+      "function_schema": "ledger",
+      "function_signature": "refuse_ledger_history_rewrite()",
+      "level": "row",
+      "name": "tr_ledger_event_audit_genesis_immutable",
+      "relation": "ledger_event_audit_genesis",
+      "schema": "ledger",
+      "timing": "before"
+    },
+    {
+      "comment": null,
+      "definition": "CREATE TRIGGER tr_ledger_event_audit_genesis_no_truncate BEFORE TRUNCATE ON ledger.ledger_event_audit_genesis FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+      "definition_hash": "1381d9231204745f0687f63e10914f5a6819183b6f05adb273b011fed41e8496",
+      "enabled": "origin",
+      "events": [
+        "truncate"
+      ],
+      "fingerprint": "f34c57145eb3e87826a7cce7ca40373f3da60c77420f2139cc631a4dd2d78d26",
+      "function_schema": "ledger",
+      "function_signature": "refuse_ledger_history_rewrite()",
+      "level": "statement",
+      "name": "tr_ledger_event_audit_genesis_no_truncate",
+      "relation": "ledger_event_audit_genesis",
+      "schema": "ledger",
+      "timing": "before"
+    },
+    {
+      "comment": null,
       "definition": "CREATE TRIGGER tr_legacy_intercompany_attribution_immutable BEFORE DELETE OR UPDATE ON ledger.legacy_intercompany_attributions FOR EACH ROW EXECUTE FUNCTION ledger.refuse_legacy_intercompany_attribution_rewrite()",
       "definition_hash": "ac4fe26e02bf08abda2bb1b74e78e4686ce1685b70985ee54c587d7ada85b0f2",
       "enabled": "origin",
@@ -77885,6 +78202,41 @@
       "level": "row",
       "name": "operations_workflow_subject_immutable",
       "relation": "operations_continuity_workflows",
+      "schema": "ledger",
+      "timing": "before"
+    },
+    {
+      "comment": null,
+      "definition": "CREATE TRIGGER tr_period_close_events_immutable BEFORE DELETE OR UPDATE ON ledger.period_close_events FOR EACH ROW EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+      "definition_hash": "ea05d8c2e836a87da233c34bdc46787256c726f96578376fbb9dcf9bf20010c9",
+      "enabled": "origin",
+      "events": [
+        "delete",
+        "update"
+      ],
+      "fingerprint": "84775dedfcea004283b478e9ec2c52ee1cada2e634ce39913700f6d2e4a53bb4",
+      "function_schema": "ledger",
+      "function_signature": "refuse_ledger_history_rewrite()",
+      "level": "row",
+      "name": "tr_period_close_events_immutable",
+      "relation": "period_close_events",
+      "schema": "ledger",
+      "timing": "before"
+    },
+    {
+      "comment": null,
+      "definition": "CREATE TRIGGER tr_period_close_events_no_truncate BEFORE TRUNCATE ON ledger.period_close_events FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+      "definition_hash": "862dd3905952e9b361d905e918799c047918b472734cd95d96389e2e36802849",
+      "enabled": "origin",
+      "events": [
+        "truncate"
+      ],
+      "fingerprint": "58569a87e911f404d74031d17ee9f42644e1b251431b1f75552984c1aabbdab5",
+      "function_schema": "ledger",
+      "function_signature": "refuse_ledger_history_rewrite()",
+      "level": "statement",
+      "name": "tr_period_close_events_no_truncate",
+      "relation": "period_close_events",
       "schema": "ledger",
       "timing": "before"
     },

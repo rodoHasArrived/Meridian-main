@@ -2,7 +2,9 @@ using FluentAssertions;
 using Meridian.Contracts.Domain.Enums;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Domain.Events;
+using Meridian.Storage;
 using Meridian.Storage.Interfaces;
+using Meridian.Storage.Policies;
 using Meridian.Storage.Sinks;
 using Xunit;
 
@@ -314,6 +316,92 @@ public sealed class CompositeSinkBacklogTests : IDisposable
         stored.Should().Equal(1, 2, 3);
     }
 
+    [Fact]
+    public async Task WhenJsonlCannotWrite_ItsEventsAreStoredOnce_AlthoughItWritesItsBufferAtShutdown()
+    {
+        var options = new StorageOptions { RootPath = Path.Combine(_root, "data") };
+        var down = true;
+        JsonlStorageSink CreateJsonl() => new(options, new JsonlStoragePolicy(options), JsonlBatchOptions.Default,
+            (_, events, _) => down
+                ? Task.FromException(new IOException("synthetic full disk"))
+                : File.AppendAllLinesAsync(Path.Combine(_root, "stored.txt"), events.Select(evt => evt.Sequence.ToString())));
+
+        await using (var composite = Create(new MemorySink(), CreateJsonl()))
+        {
+            await AppendAsync(composite, 1, 3);
+            await composite.FlushAsync();
+            composite.GetSinkHealthReport()[1].UndeliveredEvents.Should().Be(3);
+            down = false; // space is freed just before the host stops
+        }
+
+        await using (var restarted = Create(new MemorySink(), CreateJsonl()))
+            await restarted.RecoverAsync();
+
+        (await File.ReadAllLinesAsync(Path.Combine(_root, "stored.txt"))).Should().Equal("1", "2", "3");
+    }
+
+    [Fact]
+    public async Task WhenJsonlCannotConfirmAWrite_TheEventsStayRecorded_AlthoughTheNextSyncSucceeds()
+    {
+        var options = new StorageOptions { RootPath = Path.Combine(_root, "data") };
+        var failures = 1;
+        var jsonl = new JsonlStorageSink(options, new JsonlStoragePolicy(options), JsonlBatchOptions.Default)
+        {
+            FsyncFault = () =>
+            {
+                if (failures-- > 0)
+                    throw new IOException("synthetic I/O error");
+            }
+        };
+        await using var composite = Create(new MemorySink(), jsonl);
+        await AppendAsync(composite, 1, 2);
+
+        await composite.FlushAsync();
+
+        composite.GetSinkHealthReport()[1].UndeliveredEvents.Should().Be(2, "the disk may have dropped them");
+    }
+
+    [Fact]
+    public async Task WhenJsonlLosesItsFileHandle_WritesStillOwedASyncAreNotReportedAsStored()
+    {
+        var options = new StorageOptions { RootPath = Path.Combine(_root, "data") };
+        await using var jsonl = new JsonlStorageSink(options, new JsonlStoragePolicy(options),
+            new JsonlBatchOptions { BatchSize = 1, FlushInterval = TimeSpan.FromHours(1) });
+        await jsonl.AppendAsync(CreateTrade(1)); // written, not yet synced
+        var file = Directory.GetFiles(options.RootPath, "*.jsonl", SearchOption.AllDirectories).Single();
+        File.Move(file, file + ".moved");
+        Directory.CreateDirectory(file); // the path cannot be opened as a file any more
+        await jsonl.AppendAsync(CreateTrade(2));
+        var handedBack = new List<long>();
+
+        var restIsStored = await jsonl.ReclaimUnflushedAsync((evt, _) =>
+        {
+            handedBack.Add(evt.Sequence);
+            return Task.CompletedTask;
+        });
+
+        handedBack.Should().Equal(2);
+        restIsStored.Should().BeFalse("event 1 was never confirmed on disk");
+        Directory.Delete(file);
+    }
+
+    [Fact]
+    public async Task EventsWrittenButNotConfirmedOnDisk_StayRecordedUntilAGoodFlush()
+    {
+        var stored = new List<long>();
+        var child = new ShutdownWritingSink(stored) { WrittenButUnconfirmed = true };
+        await using var composite = Create(new MemorySink(), child);
+        await AppendAsync(composite, 1, 2);
+        await composite.FlushAsync();
+        composite.GetSinkHealthReport()[1].UndeliveredEvents.Should().Be(2, "a power loss could still take them");
+
+        child.WrittenButUnconfirmed = false;
+        _clock.Advance(CircuitReset);
+        await composite.FlushAsync();
+        composite.GetSinkHealthReport()[1].UndeliveredEvents.Should().Be(0);
+        stored.Should().Equal(1, 2);
+    }
+
     private CompositeSink Create(IStorageSink healthy, IStorageSink flaky, int maxConsecutiveFailures = 1) =>
         new([healthy, flaky], maxConsecutiveFailures: maxConsecutiveFailures, circuitResetTimeout: CircuitReset,
             timeProvider: _clock, backlogDirectory: Path.Combine(_root, "backlog"));
@@ -403,6 +491,9 @@ public sealed class CompositeSinkBacklogTests : IDisposable
 
         public long Unstorable { get; init; }
 
+        /// <summary>The first flush writes its events but cannot confirm them, as when fsync fails.</summary>
+        public bool WrittenButUnconfirmed { get; set; }
+
         public int ReclaimLimit { get; init; } = int.MaxValue;
 
         public bool Down { get; set; }
@@ -425,10 +516,12 @@ public sealed class CompositeSinkBacklogTests : IDisposable
             }
 
             Store();
+            if (WrittenButUnconfirmed)
+                throw new IOException("synthetic fsync failure");
             return _buffered.Count == 0 ? Task.CompletedTask : throw new IOException("synthetic unwritable file");
         }
 
-        public async Task ReclaimUnflushedAsync(Func<MarketEvent, CancellationToken, Task> takeOver, CancellationToken ct = default)
+        public async Task<bool> ReclaimUnflushedAsync(Func<MarketEvent, CancellationToken, Task> takeOver, CancellationToken ct = default)
         {
             for (var taken = 0; _buffered.Count > 0; taken++)
             {
@@ -437,6 +530,8 @@ public sealed class CompositeSinkBacklogTests : IDisposable
                 await takeOver(_buffered[0], ct);
                 _buffered.RemoveAt(0);
             }
+
+            return !WrittenButUnconfirmed;
         }
 
         public ValueTask DisposeAsync()

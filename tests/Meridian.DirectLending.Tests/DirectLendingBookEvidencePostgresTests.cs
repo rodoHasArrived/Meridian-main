@@ -59,7 +59,11 @@ public sealed class DirectLendingBookEvidencePostgresTests
             return;
         var readable = await CreateServicedLoanAsync(db, "readable");
         var unreadable = await CreateServicedLoanAsync(db, "unreadable");
-        await ExecuteAsync(db, $"update {db.Schema}.loan_contract set status = 'NotAStatus' where loan_id = @loan_id;", unreadable);
+        // Such a row can only predate the check on the column, so the check is dropped to store it.
+        await ExecuteAsync(db, $"""
+            alter table {db.Schema}.loan_contract drop constraint ck_loan_contract_status_code;
+            update {db.Schema}.loan_contract set status = 'NotAStatus' where loan_id = @loan_id;
+            """, unreadable);
 
         var agenda = await LoanObligationAgendaReader.ReadAsync(db.Service, AsOf, 400, 7, DateTimeOffset.UnixEpoch);
 
