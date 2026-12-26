@@ -1289,6 +1289,10 @@ posting that waits at the head has already fixed its snapshot and would be refus
 the barriers of their own book, so a book held up by a dividend entitlement does not hold up the others. They repeat all of it, at most eight attempts with a short random delay, when a concurrent posting makes PostgreSQL
 roll it back (`40001` or `40P01`); the last conflict still reaches the caller. Callers that pass their
 own transaction retain the existing whole-transaction retry requirement.
+A posting's entity, structure and agreement checks open further connections from the same pool. So each
+process lets at most one posting per eight connections of the pool (`Maximum Pool Size`, 100 by default)
+connect at once (`LedgerPostingAdmission`); the others wait, for at most 30 seconds, without holding a
+connection. Loan saves with journals and workflow postings share the limit.
 Each append scans all prior events and covered facts: N new writes recheck at least N(N-1)/2
 prior events, in addition to existing history. This requires volume validation before production
 acceptance. The hashed genesis inventory identifies pre-upgrade facts without claiming their old

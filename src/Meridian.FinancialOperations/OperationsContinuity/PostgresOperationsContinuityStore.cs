@@ -291,6 +291,8 @@ public sealed class PostgresOperationsContinuityStore :
         if (workflow.WorkflowId != auditDraft.WorkflowId)
             throw new ArgumentException("Workflow and audit draft identities must match.", nameof(auditDraft));
 
+        using var admission = await LedgerPostingAdmission
+            .EnterAsync(_options.ConnectionString, LedgerPostingAdmission.LongestWait, ct).ConfigureAwait(false);
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.Serializable, ct).ConfigureAwait(false);
 
