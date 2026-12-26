@@ -5,7 +5,10 @@ using FluentAssertions;
 using Meridian.Application.Composition;
 using Meridian.Application.Composition.Startup;
 using Meridian.Contracts.Lifecycle;
+using Meridian.Reporting;
 using Meridian.Storage;
+using Meridian.Storage.Reconciliation;
+using Meridian.Strategies.Services;
 using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting.Server;
@@ -31,6 +34,9 @@ public sealed class SupportedPostureStartupIntegrationTests
     [Fact]
     public async Task UiServer_LocalWorkstationPosture_StartsServesAndFormatsEmptyApiFailures()
     {
+        using var ambient = new EnvironmentVariableScope()
+            .Set("MERIDIAN_REPORTING_CONNECTION_STRING", "postgres://[invalid")
+            .Set(ReconciliationBreakQueueServiceCollectionExtensions.ConnectionStringSetting, "postgres://[invalid");
         using var environment = UiServerDevelopmentEnvironmentScope.Enable();
         var root = CreateTempRoot();
         var configPath = WriteMinimalConfig(root);
@@ -41,6 +47,10 @@ public sealed class SupportedPostureStartupIntegrationTests
             using var startTimeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
 
             var app = GetServerApp(server);
+            app.Services.GetRequiredService<IReportingRunStore>().Should().BeOfType<FileReportingRunStore>();
+            app.Services.GetRequiredService<IReportingScheduleStore>().Should().BeOfType<FileReportingScheduleStore>();
+            app.Services.GetRequiredService<IReconciliationBreakQueueRepository>().Should().BeOfType<FileReconciliationBreakQueueRepository>();
+            app.Services.GetRequiredService<IFinancialImportStore>().Should().BeOfType<FileFinancialImportStore>();
             var endpoints = ((IEndpointRouteBuilder)app).DataSources
                 .SelectMany(source => source.Endpoints).ToArray();
             endpoints.Should().NotBeEmpty("the real host must compose its complete workstation endpoint graph");
@@ -581,6 +591,7 @@ public sealed class SupportedPostureStartupIntegrationTests
                 .Set("DOTNET_ENVIRONMENT", Environments.Development)
                 .Set(MeridianDatabaseEnvironment.UnifiedVariable, null)
                 .Set("MERIDIAN_REPORTING_CONNECTION_STRING", null)
+                .Set(ReconciliationBreakQueueServiceCollectionExtensions.ConnectionStringSetting, null)
                 .Set("MERIDIAN_DIRECT_LENDING_CONNECTION_STRING", null);
             foreach (var name in MeridianDatabaseEnvironment.PropagatedConnectionStringVariables)
                 _settings.Set(name, null);
