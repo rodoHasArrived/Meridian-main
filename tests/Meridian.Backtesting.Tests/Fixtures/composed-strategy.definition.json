@@ -1,0 +1,284 @@
+{
+  "name": "Composition fixture",
+  "description": "Monthly: holds the strongest sectors by momentum per unit of volatility, sized by inverse volatility.",
+  "version": "1",
+  "instruments": [
+    {
+      "alias": "Market",
+      "symbol": "SPY",
+      "constants": {}
+    },
+    {
+      "alias": "S1",
+      "symbol": "XLK",
+      "constants": {}
+    },
+    {
+      "alias": "S2",
+      "symbol": "XLF",
+      "constants": {}
+    },
+    {
+      "alias": "S3",
+      "symbol": "XLE",
+      "constants": {}
+    },
+    {
+      "alias": "X",
+      "symbol": "QQQ",
+      "constants": {}
+    }
+  ],
+  "parameters": {
+    "momentum_days": 126,
+    "volatility_days": 60,
+    "trend_days": 200,
+    "held": 3,
+    "invested": 0.95,
+    "breakout_days": 55,
+    "exit_days": 20,
+    "stage_size": 0.3,
+    "add_step": 0.03,
+    "target": 0.15,
+    "giveback": 0.08
+  },
+  "series": [
+    {
+      "name": "market_up",
+      "expression": "Market.close \u003E mean(Market.close, trend_days, trend_days)"
+    },
+    {
+      "name": "momentum",
+      "expression": "pct_change(member.close, momentum_days)",
+      "forEach": "sectors"
+    },
+    {
+      "name": "volatility",
+      "expression": "annual_volatility(member, volatility_days)",
+      "forEach": "sectors"
+    },
+    {
+      "name": "breadth",
+      "expression": "cs_mean(sectors, member.momentum \u003E 0)"
+    },
+    {
+      "name": "ceiling",
+      "expression": "highest(lag(X.close, 1), breakout_days, breakout_days)"
+    },
+    {
+      "name": "floor_price",
+      "expression": "lowest(lag(X.close, 1), exit_days, exit_days)"
+    },
+    {
+      "name": "breakout",
+      "expression": "X.close \u003E ceiling"
+    },
+    {
+      "name": "in_regime",
+      "expression": "latch(breakout, X.close \u003C floor_price)"
+    }
+  ],
+  "baseAllocations": [],
+  "rules": [
+    {
+      "name": "breakout",
+      "entry": "breakout",
+      "filters": [],
+      "notional": "stage_size * portfolio_value",
+      "legs": [
+        {
+          "instrument": "X",
+          "side": "Buy",
+          "weight": 1
+        }
+      ],
+      "exits": [
+        {
+          "reason": "regime_ended",
+          "when": "!in_regime"
+        },
+        {
+          "reason": "trailing_stop",
+          "when": "trade_giveback \u003C= -giveback"
+        }
+      ],
+      "scaleIns": [
+        {
+          "reason": "first_add",
+          "when": "trade_return \u003E= add_step",
+          "notional": "stage_size * portfolio_value"
+        },
+        {
+          "reason": "second_add",
+          "when": "scale_ins_done == 1 \u0026\u0026 trade_return \u003E= 2 * add_step",
+          "notional": "stage_size * portfolio_value"
+        }
+      ],
+      "scaleOuts": [
+        {
+          "reason": "target",
+          "when": "trade_return \u003E= target",
+          "fraction": "0.5"
+        }
+      ],
+      "entryOrderWorkingDays": 3,
+      "cooldownDays": 5,
+      "balanceLegs": false,
+      "entryOrder": {
+        "type": "Market",
+        "limitOffsetBps": 0
+      },
+      "exitOrder": {
+        "type": "Market",
+        "limitOffsetBps": 0
+      }
+    }
+  ],
+  "rebalances": [],
+  "halts": [],
+  "allowShort": true,
+  "data": {
+    "maxStaleDays": 3,
+    "resetWindowsOnGap": true,
+    "requireFreshPrices": false
+  },
+  "maxOpenTrades": 1,
+  "groups": [
+    {
+      "name": "sectors",
+      "members": [
+        {
+          "instrument": "S1",
+          "to": "2024-06-28"
+        },
+        {
+          "instrument": "S2"
+        },
+        {
+          "instrument": "S3",
+          "from": "2019-01-02"
+        }
+      ]
+    }
+  ],
+  "components": [
+    {
+      "name": "annual_volatility",
+      "description": "Annualised standard deviation of an instrument\u0027s daily returns.",
+      "parameters": [
+        "instrument",
+        "days"
+      ],
+      "expression": "stdev(pct_change(instrument.close, 1), days, days) * sqrt(252)"
+    }
+  ],
+  "selections": [
+    {
+      "name": "monthly_rotation",
+      "group": "sectors",
+      "when": "new_month",
+      "everyDays": 0,
+      "eligible": "member.momentum \u003E 0",
+      "score": "member.momentum / member.volatility",
+      "prefer": "Highest",
+      "count": "held",
+      "keepWithin": "held \u002B 1",
+      "shortCount": "1",
+      "weightBy": "1 / member.volatility",
+      "exposure": "if(market_up, invested, invested / 2)",
+      "shortExposure": "invested / 4",
+      "maxWeight": "0.5",
+      "unfilled": "Cash",
+      "minimumMembers": 1,
+      "tolerance": 0.02,
+      "order": {
+        "type": "Market",
+        "limitOffsetBps": 0
+      }
+    }
+  ],
+  "parameterSpecifications": {
+    "momentum_days": {
+      "description": "Look-back of the momentum score.",
+      "min": 20,
+      "max": 252,
+      "wholeNumber": true
+    },
+    "volatility_days": {
+      "description": "Window volatility is measured over.",
+      "min": 10,
+      "max": 252,
+      "wholeNumber": true
+    },
+    "trend_days": {
+      "description": "Length of the market\u0027s trend average.",
+      "min": 20,
+      "max": 300,
+      "wholeNumber": true
+    },
+    "held": {
+      "description": "Sectors held at once.",
+      "unit": "ratio",
+      "min": 1,
+      "max": 3,
+      "wholeNumber": true
+    },
+    "invested": {
+      "description": "Share of the portfolio invested in an uptrend.",
+      "unit": "ratio",
+      "min": 0,
+      "max": 1
+    },
+    "breakout_days": {
+      "description": "Days whose highest close must be exceeded.",
+      "min": 5,
+      "max": 250,
+      "wholeNumber": true
+    },
+    "exit_days": {
+      "description": "Days whose lowest close ends the regime.",
+      "min": 2,
+      "max": 250,
+      "wholeNumber": true
+    },
+    "stage_size": {
+      "description": "Share of the portfolio bought at each stage.",
+      "unit": "ratio",
+      "min": 0.01,
+      "max": 0.33
+    },
+    "add_step": {
+      "description": "Gain that earns each addition.",
+      "unit": "ratio",
+      "min": 0.005,
+      "max": 0.5
+    },
+    "target": {
+      "description": "Gain at which half is sold.",
+      "unit": "ratio",
+      "min": 0.01,
+      "max": 5
+    },
+    "giveback": {
+      "description": "Return given back from the best close before exiting.",
+      "unit": "ratio",
+      "min": 0.005,
+      "max": 1
+    }
+  },
+  "parameterConstraints": [
+    {
+      "reason": "volatility is measured inside the momentum look-back",
+      "require": "volatility_days \u003C= momentum_days"
+    },
+    {
+      "reason": "the exit channel is shorter than the entry channel",
+      "require": "exit_days \u003C breakout_days"
+    },
+    {
+      "reason": "both additions come before the profit target",
+      "require": "2 * add_step \u003C target"
+    }
+  ],
+  "strictUnits": true
+}

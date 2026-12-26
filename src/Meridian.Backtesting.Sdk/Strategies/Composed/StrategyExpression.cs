@@ -182,6 +182,17 @@ public sealed class StrategyExpression
         }
     }
 
+    private sealed class CrossSectionCall(CrossSectionalStrategyFunction function, Node[] arguments) : Node
+    {
+        public override double? Evaluate(StrategyEvaluationContext context)
+        {
+            var values = new double?[arguments.Length];
+            for (var i = 0; i < arguments.Length; i++)
+                values[i] = arguments[i].Evaluate(context);
+            return function.Invoke(values);
+        }
+    }
+
     /// <summary>
     /// One use of a stateful function. The strategy advances it exactly once per trading day, in
     /// declaration order, and it reports that day's cached value whenever it is read, so how the
@@ -370,6 +381,14 @@ public sealed class StrategyExpression
 
             if (!scope.Extensions.TryGetFunction(name, out var function))
                 throw Error($"unknown function '{name}'");
+
+            // Over a group it was expanded to one argument per member, so any number is allowed here.
+            if (function is CrossSectionalStrategyFunction crossSection)
+            {
+                return arguments.Count >= (crossSection.ComparesOne ? 2 : 1)
+                    ? new CrossSectionCall(crossSection, [.. arguments])
+                    : throw Error($"'{function.Signature}' was given {arguments.Count} argument(s)");
+            }
 
             var required = function.Parameters.Count(parameter => !parameter.Optional);
             var maximum = function.Variadic ? int.MaxValue : function.Parameters.Count;

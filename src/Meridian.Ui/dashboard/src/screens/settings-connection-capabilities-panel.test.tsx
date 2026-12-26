@@ -265,13 +265,13 @@ describe("connection capabilities panel", () => {
   it("says when the broker reported margin, and that a provider which does not read it does not offer it", async () => {
     const load = vi.fn().mockResolvedValue([report({
       capabilities: [
-        row({ capability: "MarginAndFinancing", support: "DeclaredByAdapter", state: "ReportedOnly", enabledBindingCount: 0, accountScopedBindingCount: 0 }),
+        row({ capability: "MarginRequirements", support: "DeclaredByAdapter", state: "ReportedOnly", enabledBindingCount: 0, accountScopedBindingCount: 0 }),
         row({ capability: "SettlementStatus", support: "NotSupported", state: "NotOffered", enabledBindingCount: 0, accountScopedBindingCount: 0 })
       ]
     })]);
     const institution = vi.fn().mockResolvedValue([entitlements({
       capabilities: [
-        entitlement({ capability: "MarginAndFinancing", entitlement: "Reported", lastAnsweredAt: "2026-12-14T04:12:30-05:00", entitlementReason: "The institution reported maintenance margin." }),
+        entitlement({ capability: "MarginRequirements", entitlement: "Reported", lastAnsweredAt: "2026-12-14T04:12:30-05:00", entitlementReason: "The institution reported maintenance margin." }),
         entitlement({ capability: "SettlementStatus", support: "NotSupported", entitlement: "NotOffered", entitlementReason: "This connection does not read it." })
       ]
     })]);
@@ -280,11 +280,28 @@ describe("connection capabilities panel", () => {
     open();
 
     const table = within(await screen.findByRole("table", { name: "Capabilities of Broker A" }));
-    const margin = table.getByRole("row", { name: /Margin and financing/ });
+    const margin = table.getByRole("row", { name: /Margin requirements/ });
     await waitFor(() => expect(margin).toHaveTextContent("Reported by broker at 2026-12-14 09:12 UTC"));
     expect(margin).toHaveTextContent("Reported only");
     const settlement = table.getByRole("row", { name: /Settlement status/ });
     expect(within(settlement).getAllByText("Not offered")).toHaveLength(3);
+  });
+
+  it("says when the vendor last refused history that is set up here, apart from a broker block", async () => {
+    const reason = "The last request for daily bars was refused at 2026-12-14 09:12 UTC: the vendor said the plan does not include it.";
+    const load = vi.fn().mockResolvedValue([report({ capabilities: [row({ capability: "HistoricalBars" })] })]);
+    const institution = vi.fn().mockResolvedValue([entitlements({
+      capabilities: [entitlement({ capability: "HistoricalBars", entitlement: "VendorRefused", entitlementReason: reason, conflict: true })]
+    })]);
+    render(<ConnectionCapabilitiesPanel displayName="Tiingo" connection={connection("broker-a")}
+      api={{ load, loadBrokerReports, loadEntitlements: institution }} />);
+    open();
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Historical bars is set up here, but the vendor last refused it");
+    expect(alert).toHaveTextContent("Check the plan and the key with the vendor.");
+    expect(alert).not.toHaveTextContent("institution");
+    expect(screen.getByText("Vendor last refused")).toBeInTheDocument();
   });
 
   it("shows an unreported permission as not reported, never as allowed", async () => {

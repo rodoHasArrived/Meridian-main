@@ -87,6 +87,9 @@ What a definition can contain:
 - **Halts**: conditions such as a daily loss or drawdown limit that stop new positions for a
   number of days or for the rest of the run, optionally closing open trades.
 - `allowShort` lets a sell leg open a short that the trade's exit buys back.
+- **Groups**, **components**, **selections**, trade stages (`scaleIns`, `scaleOuts`) and parameter
+  rules: ranking and holding the best of a set of instruments, reusable expressions, and trades
+  built and reduced in steps. See [Strategy composition](../../docs/engineering/strategy-composition.md).
 
 How it is put together:
 
@@ -101,8 +104,10 @@ How it is put together:
 
 Built-in functions include `mean`, `stdev`, `zscore`, `median`, `sum`, `highest`, `lowest`,
 `count`, `percent_rank`, `slope`, `half_life`, `lag`, `change`, `pct_change`, `corr`, `beta`, `ema`,
-`rsi`, `atr`, `cross_above`, `cross_below`, `days_since`, and common math. Variables include
-`portfolio_value`, `cash`, `daily_return`, `drawdown`, and calendar parts.
+`rsi`, `atr`, `cross_above`, `cross_below`, `days_since`, `latch`, `streak`, `cs_rank`, `cs_mean`,
+`levered_carry`, `yield_to_redemption`, and common math. Variables include `portfolio_value`, `cash`,
+`daily_return`, `drawdown`, `new_month`, and calendar parts. Fields, variables and functions carry a
+financial unit where one is known, which the validator uses to find expressions that mix them.
 
 **Reference data.** A definition can be compiled with a `StrategyReferenceData`: recorded terms
 and dividend history per instrument, normally supplied from the Security Master by
@@ -142,7 +147,7 @@ satisfies a filter. Prices carry forward for `data.maxStaleDays`; a longer gap d
 rolling window.
 
 Limits: daily bars only, market or limit orders decided at the close and filled from the next
-bar, and no option legs. `StrategyDefinitionExamples` holds three starting points; tests hold the
+bar, and no option legs. `StrategyDefinitionExamples` holds the starting points; tests hold the
 preferred rotation definition to the same orders and fills as the hand-written class below.
 
 The workstation exposes definitions through `src/Meridian.Backtesting/StrategyBuilder`

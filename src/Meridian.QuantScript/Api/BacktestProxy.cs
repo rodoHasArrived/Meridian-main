@@ -1,5 +1,6 @@
 using Meridian.Backtesting.Engine;
 using Meridian.Backtesting.Sdk;
+using Meridian.Backtesting.Sdk.Strategies;
 using Meridian.Contracts.Domain.Models;
 
 namespace Meridian.QuantScript.Api;
@@ -28,6 +29,7 @@ public sealed class BacktestProxy
     private decimal _commissionMinimum = 1.00m;
     private decimal _commissionMaximum = decimal.MaxValue;
     private decimal _slippageBasisPoints = 5m;
+    private decimal _slippageVolatilityMultiplier = BacktestDefaults.SlippageVolatilityMultiplier;
     private decimal _maxParticipationRate = BacktestDefaults.MaxParticipationRate;
     private decimal _marketImpactCoefficient = 0.1m;
     private decimal _orderBookQueueAheadFraction;
@@ -141,6 +143,17 @@ public sealed class BacktestProxy
     {
         ArgumentOutOfRangeException.ThrowIfNegative(basisPoints);
         _slippageBasisPoints = basisPoints;
+        return this;
+    }
+
+    /// <summary>
+    /// Sets how strongly bar fills scale the stated slippage with each bar's range (default 50: a 2%
+    /// range doubles it). Zero charges exactly the stated basis points.
+    /// </summary>
+    public BacktestProxy WithSlippageVolatilityMultiplier(decimal multiplier)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(multiplier);
+        _slippageVolatilityMultiplier = multiplier;
         return this;
     }
 
@@ -260,6 +273,9 @@ public sealed class BacktestProxy
         _strategy.SetOnFill(strategy.OnOrderFill);
         _strategy.SetOnDayEnd(strategy.OnDayEnd);
         _strategy.SetOnFinished((ctx, _) => strategy.OnFinished(ctx));
+        // Without this a strategy that tracks its working orders waits forever for one the engine
+        // has ended, and trades differently here than in the Strategy Builder.
+        _strategy.SetOnOrderTerminated(strategy is IBacktestOrderTerminationObserver observer ? observer.OnOrderTerminated : null);
         return this;
     }
 
@@ -340,7 +356,8 @@ public sealed class BacktestProxy
         CorporateActions = _corporateActions ?? CorporateActionInformation.EndOfPeriodRestated,
         ApplyStoredCorporateActions = _corporateActions is null,
         OrderBookReplay = _orderBookReplay,
-        CorporateActionMode = _corporateActionMode
+        CorporateActionMode = _corporateActionMode,
+        SlippageVolatilityMultiplier = _slippageVolatilityMultiplier
     };
 
     /// <summary>

@@ -12,4 +12,8 @@
     <ProjectReference Include="..\Meridian.Ledger\Meridian.Ledger.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Meridian.Backtesting.Tests" />
+  </ItemGroup>
+
 </Project>

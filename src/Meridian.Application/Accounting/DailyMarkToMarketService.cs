@@ -341,6 +341,8 @@ public sealed class DailyMarkToMarketService
         var rejected = new List<MarkPriceRejection>();
         var stalePriced = new List<string>();
         var excluded = new List<DailyValuationExcludedHoldingDto>();
+        // A sold holding without an admissible price is reported but does not hold up the others.
+        var blocked = false;
 
         var positionKeys = request.Positions
             .Select(MarkToMarketCarryingValueKey.FromPosition)
@@ -381,11 +383,15 @@ public sealed class DailyMarkToMarketService
             ct.ThrowIfCancellationRequested();
             var position = request.Positions[positionIndex];
             var carryingValue = carryingValues[positionKeys[positionIndex]];
+            // A zero quantity releases what earlier marks left behind on a sold holding.
+            var isClosed = position.Quantity == 0m;
+            if (isClosed && (carryingValue.Amount ?? 0m) == 0m)
+                continue;
 
             var instrumentRefusal = DailyMarkInstrumentSupport.RefusalFor(position.InstrumentType, position.ContractMultiplier);
             var exclusion = request.Exclusions.FirstOrDefault(item => item.SecurityId == position.SecurityId
                 && (item.FinancialAccountId is null || string.Equals(item.FinancialAccountId, position.FinancialAccountId, StringComparison.OrdinalIgnoreCase)));
-            if (exclusion is not null && instrumentRefusal is not null)
+            if (exclusion is not null && instrumentRefusal is not null && !isClosed)
             {
                 excluded.Add(new DailyValuationExcludedHoldingDto(position.Symbol, exclusion.SecurityId, position.FinancialAccountId,
                     position.InstrumentType, position.Quantity, instrumentRefusal, exclusion.Rationale, exclusion.EvidenceReference,
@@ -398,7 +404,15 @@ public sealed class DailyMarkToMarketService
             var quote = await _priceSource.GetMarkPriceAsync(position.Symbol, asOfDate, ct).ConfigureAwait(false);
             var assessment = freshnessPolicy.Assess(position.Symbol, position.SecurityId,
                 position.FinancialAccountId, asOfDate, quote?.PriceAsOf, quote?.Confidence, quote?.Price);
-            if (instrumentRefusal is not null)
+            // Zero units are worth zero at any price, so every class of sold holding can be released here.
+            // One that another method values may still be released there, so it is left for review.
+            if (isClosed && exclusion is not null)
+                assessment = assessment with
+                {
+                    Status = "ReviewRequired",
+                    BlockReason = "It is no longer held but still carries a value, and the valuation schedule excludes it as valued elsewhere. Release it by that method, or remove the exclusion so that this run releases it."
+                };
+            else if (instrumentRefusal is not null && !isClosed)
                 assessment = assessment with
                 {
                     Status = "ReviewRequired",
@@ -415,6 +429,7 @@ public sealed class DailyMarkToMarketService
             {
                 rejected.Add(new MarkPriceRejection(position.Symbol, rejectionReason, quote?.PriceAsOf,
                     quote?.Confidence, quote?.EvidenceReference));
+                blocked |= !isClosed;
                 if (assessment.AgeDays is { } age && (age < 0 || age > freshnessPolicy.MaximumAgeDays))
                     stalePriced.Add(position.Symbol);
                 continue;
@@ -468,7 +483,7 @@ public sealed class DailyMarkToMarketService
         if (previewOnly)
             return new DailyMarkToMarketRun(null, null, unpriced, rejected) { MarkFreshness = assessments, ExcludedHoldings = excluded };
 
-        if (rejected.Count > 0)
+        if (blocked)
         {
             _log.Warning(
                 "Daily mark-to-market run for fund {FundId} period {PeriodId} blocked because {RejectedCount} marks failed completeness policy",

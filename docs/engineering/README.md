@@ -63,6 +63,7 @@ Use the source-module registry and source README workflow before changing code:
 - [Investment strategy lifecycle assessment](strategy-lifecycle-assessment.md) (run evidence, authority boundaries and transition gaps)
 - [Live trading engine](live-trading-engine.md) *(promotion → execution loop: feed tap, strategy sessions, OMS routing)*
 - [Strategy builder research evidence](strategy-builder-research-evidence.md) *(thesis, revision-bound retained research, re-runs and the readiness review)*
+- [Strategy composition](strategy-composition.md) *(groups, ranking and selection, reusable components, staged trades, parameter rules and unit checks in Strategy Builder definitions)*
 - [Strategy builder discovery](strategy-builder-discovery.md) *(point-in-time screens, explained rankings, saved screens and frozen research populations)*
 - [ETL execution ownership](etl-execution-ownership.md) *(single-run admission, guarded publication, takeover, and commit ordering)*
 - [Open-source acquisition: FIX drop copy](open-source-financial-technology-assessment-2026-12-08-fix-drop-copy.md) *(QuickFIX/n read-only drop copy, carried-forward 78-row register and 52 ranked opportunities)*
@@ -436,8 +437,8 @@ for evidence paths and local working-tree details.
 
 The [machine-readable migration reservation register](../../database/migration-reservations.json)
 owns pending ordinal claims; the [blueprint table](blueprints/README.md#ledger-migration-ordinals)
-is generated from it and existing SQL filenames. `new-migration` advances past the highest on-disk
-ordinal and skips reservations and retired ordinals. An explicit `--ordinal N` also refuses occupied,
+is generated from it and existing SQL filenames. `new-migration` advances past the highest
+ordinal on disk, on current `main` and in open pull requests, and skips reservations and retired ordinals. An explicit `--ordinal N` also refuses occupied,
 reserved, or retired numbers (Security Master `061` and `063` are retired and never reused).
 Release a pending claim before scaffolding its implementation, and run
 `python build/scripts/schema-control.py generate-migration-docs` after editing reservations.

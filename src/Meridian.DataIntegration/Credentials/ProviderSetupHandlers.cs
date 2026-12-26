@@ -273,6 +273,6 @@ public static class DefaultProviderSetupHandlers
             new GenericReadOnlyDataProviderSetupHandler("openfigi", aliases: ["open-figi", "openfigi-api"]),
             new GenericReadOnlyDataProviderSetupHandler("stooq"),
             new GenericReadOnlyDataProviderSetupHandler("yahoo", DataSourceKind.Yahoo, ["yahoo-finance", "yahoofinance"]),
-            new GenericReadOnlyDataProviderSetupHandler("synthetic", DataSourceKind.Synthetic, ["custom"])
+            new GenericReadOnlyDataProviderSetupHandler("synthetic", DataSourceKind.Synthetic)
         ];
 }

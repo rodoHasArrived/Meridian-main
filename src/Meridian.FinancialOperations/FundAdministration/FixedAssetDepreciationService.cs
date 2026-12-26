@@ -64,7 +64,7 @@ public sealed class FixedAssetDepreciationService(
 
         var amounts = new Dictionary<string, (Guid Asset, DateOnly PeriodEnd, decimal Amount)>(StringComparer.Ordinal);
         foreach (var entry in entries)
-            foreach (var (periodEnd, amount, key) in FixedAssetDepreciationPlanner.Periods(scope, entry.Asset))
+            foreach (var (periodEnd, amount, key) in FixedAssetDepreciationPlanner.Periods(scope, entry))
                 amounts[key] = (entry.Asset.AssetId, periodEnd, amount);
 
         var charged = new List<(Guid Asset, DateOnly PeriodEnd, decimal Amount, string? Status)>();
@@ -253,7 +253,7 @@ public sealed class FixedAssetDepreciationService(
         // A rejected, reversed or rebooked charge no longer stands as drafted, so it is neither posted nor awaiting posting.
         static bool IsWithdrawn(string? status) => status is nameof(ManualJournalEntryStatusDto.Rejected)
             or nameof(ManualJournalEntryStatusDto.Reversed) or nameof(ManualJournalEntryStatusDto.Rebooked);
-        var recorded = FixedAssetDepreciationPlanner.Periods(scope, asset).Where(period => period.PeriodEnd <= entry.DepreciatedThrough).Sum(static period => period.Amount);
+        var recorded = FixedAssetDepreciationPlanner.Periods(scope, entry).Where(period => period.PeriodEnd <= entry.DepreciatedThrough).Sum(static period => period.Amount);
         var posted = Sum(IsPosted);
         var withdrawn = Sum(IsWithdrawn);
         var awaiting = Sum(static status => !IsPosted(status) && !IsWithdrawn(status));

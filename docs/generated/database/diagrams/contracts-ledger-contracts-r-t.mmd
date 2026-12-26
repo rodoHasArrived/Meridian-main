@@ -1,0 +1,415 @@
+classDiagram
+    %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_AccountingSystem_TrialBalanceFileAcceptRequestDto["TrialBalanceFileAcceptRequestDto"] {
+        +string Actor
+        +TrialBalanceFileRequestDto File
+        +string PreviewToken
+    }
+    class Meridian_Contracts_AccountingSystem_TrialBalanceFileAcceptResultDto["TrialBalanceFileAcceptResultDto"] {
+        +bool AlreadyAccepted
+        +AccountingSystemImportDetailDto Import
+        +TrialBalanceFileReceiptDto Receipt
+    }
+    class Meridian_Contracts_AccountingSystem_TrialBalanceFileBalanceScopeDto["TrialBalanceFileBalanceScopeDto"] {
+    }
+    class Meridian_Contracts_AccountingSystem_TrialBalanceFileClassificationDto["TrialBalanceFileClassificationDto"] {
+    }
+    class Meridian_Contracts_AccountingSystem_TrialBalanceFileCurrencyTotalDto["TrialBalanceFileCurrencyTotalDto"] {
+        +bool Balanced
+        +decimal Credit
+        +string Currency
+        +decimal Debit
+        +decimal Difference
+        +int RowCount
+    }
+    class Meridian_Contracts_AccountingSystem_TrialBalanceFileExportDto["TrialBalanceFileExportDto"] {
+        +TrialBalanceFileBalanceScopeDto BalanceScope
+        +string Content
+        +string ContentSha256
+        +string Currency
+        +IReadOnlyList~TrialBalanceFileCurrencyTotalDto~ CurrencyTotals
+        +string FileName
+        +string FundProfileId
+        +Guid LedgerBookId
+        +IReadOnlyList~string~ Limitations
+        +TrialBalanceFileParquetDto? Parquet
+        +DateOnly PeriodEnd
+        +DateOnly PeriodStart
+    }
+    class Meridian_Contracts_AccountingSystem_TrialBalanceFileExportRequestDto["TrialBalanceFileExportRequestDto"] {
+        +TrialBalanceFileBalanceScopeDto BalanceScope
+        +string? CompanyId
+        +DateOnly? FiscalYearStart
+        +string FundProfileId
+        +bool IncludeParquet
+        +Guid LedgerBookId
+        +DateOnly PeriodEnd
+        +DateOnly PeriodStart
+        +string? RetainedEarningsAccountCode
+        +string? TenantId
+    }
+    class Meridian_Contracts_AccountingSystem_TrialBalanceFileIssueDto["TrialBalanceFileIssueDto"] {
+        +string Code
+        +string? Field
+        +string Message
+        +int? RowNumber
+        +TrialBalanceFileIssueSeverityDto Severity
+    }
+    class Meridian_Contracts_AccountingSystem_TrialBalanceFileIssueSeverityDto["TrialBalanceFileIssueSeverityDto"] {
+    }
+    class Meridian_Contracts_AccountingSystem_TrialBalanceFileParquetDto["TrialBalanceFileParquetDto"] {
+        +string ContentBase64
+        +string ContentSha256
+        +string FileName
+    }
+    class Meridian_Contracts_AccountingSystem_TrialBalanceFilePreviewDto["TrialBalanceFilePreviewDto"] {
+        +TrialBalanceFileBalanceScopeDto BalanceScope
+        +bool CanAccept
+        +TrialBalanceFileClassificationDto Classification
+        +string ContentSha256
+        +IReadOnlyList~TrialBalanceFileCurrencyTotalDto~ CurrencyTotals
+        +string FundProfileId
+        +string InterpretationSha256
+        +IReadOnlyList~TrialBalanceFileIssueDto~ Issues
+        +Guid? LedgerBookId
+        +DateOnly PeriodEnd
+        +DateOnly PeriodStart
+        +string PreviewToken
+    }
+    class Meridian_Contracts_AccountingSystem_TrialBalanceFileReceiptDto["TrialBalanceFileReceiptDto"] {
+        +DateTimeOffset AcceptedAtUtc
+        +string Actor
+        +TrialBalanceFileBalanceScopeDto BalanceScope
+        +TrialBalanceFileClassificationDto Classification
+        +IReadOnlyDictionary~string__string~? ColumnMap
+        +string? CompanyId
+        +string ContentSha256
+        +IReadOnlyList~TrialBalanceFileCurrencyTotalDto~ CurrencyTotals
+        +string FileName
+        +DateOnly? FiscalYearStart
+        +string FundProfileId
+        +string ImportId
+    }
+    class Meridian_Contracts_AccountingSystem_TrialBalanceFileRequestDto["TrialBalanceFileRequestDto"] {
+        +TrialBalanceFileBalanceScopeDto BalanceScope
+        +IReadOnlyDictionary~string__string~? ColumnMap
+        +string? CompanyId
+        +string Content
+        +string FileName
+        +DateOnly? FiscalYearStart
+        +string FundProfileId
+        +Guid? LedgerBookId
+        +DateOnly PeriodEnd
+        +DateOnly PeriodStart
+        +string? RetainedEarningsAccountCode
+        +TrialBalanceFileSignConventionDto SignConvention
+    }
+    class Meridian_Contracts_AccountingSystem_TrialBalanceFileRowDto["TrialBalanceFileRowDto"] {
+        +string AccountCode
+        +string AccountName
+        +string AccountType
+        +decimal Credit
+        +string Currency
+        +decimal Debit
+        +string ExternalAccountId
+        +int RowNumber
+        +string? SourceRecordId
+    }
+    class Meridian_Contracts_AccountingSystem_TrialBalanceFileSchema["TrialBalanceFileSchema"] {
+    }
+    class Meridian_Contracts_AccountingSystem_TrialBalanceFileSignConventionDto["TrialBalanceFileSignConventionDto"] {
+    }
+    class Meridian_Contracts_Ledger_RealizedGainLossReportDto["RealizedGainLossReportDto"] {
+        +AccountingCertificationStateDto CertificationState
+        +string Currency
+        +LedgerDimensionSetDto Dimensions
+        +IReadOnlyList~string~ EvidenceLinks
+        +string FundProfileId
+        +Guid? LedgerBookId
+        +string PeriodId
+        +decimal RealizedGainLoss
+        +string ReportId
+    }
+    class Meridian_Contracts_Ledger_RefreshIntercompanyProposalRequest["RefreshIntercompanyProposalRequest"] {
+        +int ExpectedDraftVersion
+        +string PreviewFingerprint
+        +string Reason
+        +Guid RequestId
+    }
+    class Meridian_Contracts_Ledger_RejectedIntercompanyDraftEvidenceDto["RejectedIntercompanyDraftEvidenceDto"] {
+        +Guid JournalEntryId
+        +Guid LedgerBookId
+        +Guid ProposalId
+        +string SourceDigest
+        +int Version
+    }
+    class Meridian_Contracts_Ledger_ReopenClosePeriodRequestDto["ReopenClosePeriodRequestDto"] {
+        +OperationsActionOriginDto ActionOrigin
+        +string Actor
+        +string ApprovalReference
+        +string? CorrelationId
+        +IReadOnlyList~string~ EvidenceLinks
+        +long ExpectedWorkflowVersion
+        +string ImpactSummary
+        +string IncidentId
+        +string Justification
+        +string Rationale
+        +string Role
+        +Guid WorkflowId
+    }
+    class Meridian_Contracts_Ledger_ReopenLedgerPeriodRequest["ReopenLedgerPeriodRequest"] {
+        +OperationsActionOriginDto ActionOrigin
+        +string ApprovalReference
+        +IReadOnlyList~string~ EvidenceLinks
+        +string Reason
+        +string ReopenedBy
+        +string Role
+    }
+    class Meridian_Contracts_Ledger_ReportCertificationDto["ReportCertificationDto"] {
+        +string Actor
+        +string CertificationId
+        +IReadOnlyList~string~ EvidenceLinks
+        +DateTimeOffset RecordedAtUtc
+        +AccountingCertificationStateDto State
+        +string Summary
+    }
+    class Meridian_Contracts_Ledger_ReportDimensionScopeDto["ReportDimensionScopeDto"] {
+        +string CertificationEvidenceToken
+        +LedgerDimensionSetDto Dimensions
+        +bool HasExplicitScope
+        +Guid? LedgerBookId
+        +IReadOnlyList~string~ ScopedDimensionKeys
+        +string ScopeHash
+    }
+    class Meridian_Contracts_Ledger_ReportExportArtifactDto["ReportExportArtifactDto"] {
+        +string ArtifactId
+        +string ArtifactKind
+        +AccountingCertificationStateDto CertificationState
+        +string ContentHash
+        +LedgerDimensionSetDto Dimensions
+        +ReportDimensionScopeDto? DimensionScope
+        +string DisplayName
+        +IReadOnlyList~string~ EvidenceLinks
+        +string Format
+        +DateTimeOffset GeneratedAtUtc
+        +Guid? LedgerBookId
+        +string Route
+    }
+    class Meridian_Contracts_Ledger_ReportExportArtifactManifestDto["ReportExportArtifactManifestDto"] {
+        +string ArtifactId
+        +string ArtifactKind
+        +AccountingCertificationStateDto CertificationState
+        +string ContentHash
+        +string ContentType
+        +LedgerDimensionSetDto Dimensions
+        +ReportDimensionScopeDto? DimensionScope
+        +string DisplayName
+        +IReadOnlyList~string~ EvidenceLinks
+        +bool ExternalPostingAllowed
+        +string FileName
+        +string Format
+    }
+    class Meridian_Contracts_Ledger_ReportLineProvenanceDto["ReportLineProvenanceDto"] {
+        +decimal Amount
+        +string Currency
+        +LedgerDimensionSetDto Dimensions
+        +IReadOnlyList~string~ EvidenceLinks
+        +string LineId
+        +string LineLabel
+        +string SourceKind
+        +string StatementId
+    }
+    class Meridian_Contracts_Ledger_RestatementWorkflowDto["RestatementWorkflowDto"] {
+        +ManualJournalEntryStatusDto ApprovalState
+        +IReadOnlyList~string~ EvidenceLinks
+        +string PriorPackageId
+        +string ReasonCode
+        +DateTimeOffset RequestedAtUtc
+        +string RequestedBy
+        +string RestatementId
+    }
+    class Meridian_Contracts_Ledger_RetainBookFxSettlementSetRequestDto["RetainBookFxSettlementSetRequestDto"] {
+        +Guid CashBookId
+        +decimal CashRelievedBasis
+        +BookFxSettlementJournalDto CashSettlement
+        +string EvidenceReference
+        +string FinancialAccountId
+        +Guid GaapBookId
+        +decimal GaapCostBasis
+        +BookFxSettlementJournalDto GaapSettlement
+        +BookFxSettlementJournalDto GaapTrade
+        +decimal GrossProceeds
+        +Guid RateSetId
+        +int RateSetRevision
+    }
+    class Meridian_Contracts_Ledger_RetainPrivateCapitalCallRequest["RetainPrivateCapitalCallRequest"] {
+        +string ExpectedPlanHash
+        +PreviewPrivateCapitalCallRequest Preview
+    }
+    class Meridian_Contracts_Ledger_RetryIntercompanyProposalRequest["RetryIntercompanyProposalRequest"] {
+        +string Reason
+        +Guid RequestId
+    }
+    class Meridian_Contracts_Ledger_ReviewCloseEvidenceRequestDto["ReviewCloseEvidenceRequestDto"] {
+        +OperationsActionOriginDto ActionOrigin
+        +string Actor
+        +string? CorrelationId
+        +IReadOnlyList~string~ EvidenceLinks
+        +string IssueCode
+        +string Notes
+        +string? TargetId
+        +Guid WorkflowId
+    }
+    class Meridian_Contracts_Ledger_ReviewLateAdjustmentRequestDto["ReviewLateAdjustmentRequestDto"] {
+        +OperationsActionOriginDto ActionOrigin
+        +string Actor
+        +string? CorrelationId
+        +ManualJournalEntryStatusDto Decision
+        +IReadOnlyList~string~ EvidenceLinks
+        +string Notes
+        +string RequestId
+        +Guid WorkflowId
+    }
+    class Meridian_Contracts_Ledger_ReviewedPostingRuleDto["ReviewedPostingRuleDto"] {
+        +string RuleDefinitionDigest
+        +string RuleId
+        +string RuleVersion
+    }
+    class Meridian_Contracts_Ledger_ReviseLedgerBookPolicyRequestDto["ReviseLedgerBookPolicyRequestDto"] {
+        +DateOnly EffectiveFrom
+        +string ExpectedPolicyId
+        +string ExpectedPolicyVersion
+        +string PolicyId
+        +string PolicyVersion
+        +string Reason
+    }
+    class Meridian_Contracts_Ledger_RevokeAutomatedPostingGrantRequest["RevokeAutomatedPostingGrantRequest"] {
+        +OperationsActionOriginDto ActionOrigin
+        +long ExpectedVersion
+    }
+    class Meridian_Contracts_Ledger_RuleDryRunRequestDto["RuleDryRunRequestDto"] {
+        +string Actor
+        +string? CompanyId
+        +string? CorrelationId
+        +string? CounterpartyId
+        +string Currency
+        +LedgerDimensionSetDto? Dimensions
+        +IReadOnlyDictionary~string__decimal~? EconomicComponents
+        +string? EconomicComponentSource
+        +DateOnly EffectiveDate
+        +decimal EventAmount
+        +string FundProfileId
+        +bool IncludeRuleEvidence
+    }
+    class Meridian_Contracts_Ledger_RuleDryRunResultDto["RuleDryRunResultDto"] {
+        +string Currency
+        +DateOnly EffectiveDate
+        +decimal EventAmount
+        +string FundProfileId
+        +IReadOnlyList~AccountingJournalPreviewLineDto~ GeneratedLines
+        +IReadOnlyList~GeneratedPostingLineDto~ GeneratedPostingLines
+        +bool IsPostingBalanced
+        +Guid? LedgerBookId
+        +PostingRuleEvidenceDto? RuleEvidence
+        +IReadOnlyList~AccountingRuleDryRunMatchDto~ RuleMatches
+        +string? SelectedRuleId
+        +string SourceEventType
+    }
+    class Meridian_Contracts_Ledger_RulePromotionApprovalDto["RulePromotionApprovalDto"] {
+        +string ApprovalId
+        +ManualJournalEntryStatusDto ApprovalState
+        +DateTimeOffset? ApprovedAtUtc
+        +string? ApprovedBy
+        +IReadOnlyList~string~ EvidenceLinks
+        +string? Notes
+        +DateTimeOffset RequestedAtUtc
+        +string RequestedBy
+    }
+    class Meridian_Contracts_Ledger_RulePromotionApproverSeparationDto["RulePromotionApproverSeparationDto"] {
+        +string Approver
+        +bool CanApprove
+        +string? Reason
+    }
+    class Meridian_Contracts_Ledger_RunIntercompanyNettingRequest["RunIntercompanyNettingRequest"] {
+        +IReadOnlyList~Guid~ AccountingArrangementIds
+        +DateOnly AsOf
+        +IReadOnlyList~IntercompanyNettingClearingAccountDto~ ClearingAccounts
+        +Guid RequestId
+        +DateOnly SettlementDate
+    }
+    class Meridian_Contracts_Ledger_SaveJournalFileImportProfileRequestDto["SaveJournalFileImportProfileRequestDto"] {
+        +string? Actor
+        +int ExpectedRevision
+        +string FundProfileId
+        +JournalFileImportProfileDto Profile
+    }
+    class Meridian_Contracts_Ledger_SaveManualJournalEntryDraftRequest["SaveManualJournalEntryDraftRequest"] {
+        +string Actor
+        +string? CompanyId
+        +string? CorrelationId
+        +ManualJournalEntryDraftDto Draft
+        +IReadOnlyList~string~? EvidenceLinks
+        +Guid? LedgerBookId
+        +bool PeriodIsLocked
+        +IReadOnlyList~string~? ReportGroupPrincipalIds
+        +string? TenantId
+    }
+    class Meridian_Contracts_Ledger_SignOffCloseTaskRequestDto["SignOffCloseTaskRequestDto"] {
+        +OperationsActionOriginDto ActionOrigin
+        +string Actor
+        +string? CorrelationId
+        +ManualJournalEntryStatusDto Decision
+        +IReadOnlyList~string~ EvidenceLinks
+        +string Notes
+        +string Role
+        +string TaskId
+        +Guid WorkflowId
+    }
+    class Meridian_Contracts_Ledger_SubmitManualJournalEntryApprovalRequest["SubmitManualJournalEntryApprovalRequest"] {
+        +OperationsActionOriginDto ActionOrigin
+        +string Actor
+        +string? CompanyId
+        +string? CorrelationId
+        +IReadOnlyList~string~? EvidenceLinks
+        +string FundProfileId
+        +Guid JournalEntryId
+        +Guid? LedgerBookId
+        +string? Notes
+        +bool PeriodIsLocked
+        +IReadOnlyList~string~? ReportGroupPrincipalIds
+        +string? TenantId
+    }
+    class Meridian_Contracts_Ledger_TreasuryLedgerContextDto["TreasuryLedgerContextDto"] {
+        +string? BatchCorrelationId
+        +string? CapitalAccountId
+        +DateOnly? EffectiveDate
+        +string? FundEventId
+        +string? FundEventType
+        +string? IdempotencyKey
+        +string? InvestorId
+        +string? PaymentIntentId
+        +string? SettlementReference
+    }
+    Meridian_Contracts_AccountingSystem_TrialBalanceFileAcceptRequestDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileRequestDto
+    Meridian_Contracts_AccountingSystem_TrialBalanceFileAcceptResultDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileReceiptDto
+    Meridian_Contracts_AccountingSystem_TrialBalanceFileExportDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileBalanceScopeDto
+    Meridian_Contracts_AccountingSystem_TrialBalanceFileExportDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileCurrencyTotalDto
+    Meridian_Contracts_AccountingSystem_TrialBalanceFileExportDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileParquetDto
+    Meridian_Contracts_AccountingSystem_TrialBalanceFileExportRequestDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileBalanceScopeDto
+    Meridian_Contracts_AccountingSystem_TrialBalanceFileIssueDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileIssueSeverityDto
+    Meridian_Contracts_AccountingSystem_TrialBalanceFilePreviewDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileBalanceScopeDto
+    Meridian_Contracts_AccountingSystem_TrialBalanceFilePreviewDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileClassificationDto
+    Meridian_Contracts_AccountingSystem_TrialBalanceFilePreviewDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileCurrencyTotalDto
+    Meridian_Contracts_AccountingSystem_TrialBalanceFilePreviewDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileIssueDto
+    Meridian_Contracts_AccountingSystem_TrialBalanceFilePreviewDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileRowDto
+    Meridian_Contracts_AccountingSystem_TrialBalanceFilePreviewDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileSignConventionDto
+    Meridian_Contracts_AccountingSystem_TrialBalanceFileReceiptDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileBalanceScopeDto
+    Meridian_Contracts_AccountingSystem_TrialBalanceFileReceiptDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileClassificationDto
+    Meridian_Contracts_AccountingSystem_TrialBalanceFileReceiptDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileCurrencyTotalDto
+    Meridian_Contracts_AccountingSystem_TrialBalanceFileReceiptDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileIssueDto
+    Meridian_Contracts_AccountingSystem_TrialBalanceFileReceiptDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileRowDto
+    Meridian_Contracts_AccountingSystem_TrialBalanceFileReceiptDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileSignConventionDto
+    Meridian_Contracts_AccountingSystem_TrialBalanceFileRequestDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileBalanceScopeDto
+    Meridian_Contracts_AccountingSystem_TrialBalanceFileRequestDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileSignConventionDto
+    Meridian_Contracts_Ledger_ReportExportArtifactDto --> Meridian_Contracts_Ledger_ReportDimensionScopeDto
+    Meridian_Contracts_Ledger_ReportExportArtifactManifestDto --> Meridian_Contracts_Ledger_ReportDimensionScopeDto

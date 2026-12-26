@@ -16,7 +16,7 @@ namespace Meridian.Application.ProviderRouting;
 /// Three statements are kept apart for every capability: the adapter declares it (this build has
 /// code for it), configuration would route it (a binding, a policy and a mode allow it), and the
 /// institution reported on it. An unreported flag stays unreported: it is never taken as
-/// "allowed" or "not blocked". For the reported-only facts (settlement, margin, stock borrow) the
+/// "allowed" or "not blocked". For the reported-only facts (settlement, margin, financing, stock borrow, collateral) the
 /// report says whether the last read of each account carried them, and when.
 /// </remarks>
 public static class ProviderConnectionEntitlementReportBuilder
@@ -37,6 +37,15 @@ public static class ProviderConnectionEntitlementReportBuilder
     /// <summary>The provider's adapters do not read the fact, so nothing about it can be reported.</summary>
     public const string NotOffered = "NotOffered";
 
+    /// <summary>The vendor's last word on every kind of historical request made with this connection's key was an answer.</summary>
+    public const string VendorAnswered = "VendorAnswered";
+
+    /// <summary>The vendor's last word on every kind of historical request made with this connection's key was a refusal.</summary>
+    public const string VendorRefused = "VendorRefused";
+
+    /// <summary>The vendor last refused some kinds of historical request and answered others.</summary>
+    public const string VendorRefusedSome = "VendorRefusedSome";
+
     internal const string ScopeNote =
         "What the institution reported is read from the last retained account sync. It may have changed since, and nothing here contacts the institution.";
 
@@ -50,12 +59,15 @@ public static class ProviderConnectionEntitlementReportBuilder
     /// Builds one entitlement report per capability report. <paramref name="accountStates"/> must
     /// already be limited to the fund accounts the caller may see. A state that names no connection,
     /// or a connection outside <paramref name="capabilityReports"/>, is ignored.
+    /// <paramref name="historicalAccess"/> gives what the vendor last said to historical requests made
+    /// with a connection's own key; leave it out where the host keeps no such evidence.
     /// </summary>
     public static IReadOnlyList<ProviderConnectionEntitlementReportDto> Build(
         IReadOnlyList<ProviderConnectionCapabilityReportDto> capabilityReports,
         IReadOnlyList<BrokerReportedAccountStateDto> accountStates,
         DateTimeOffset generatedAt,
-        TimeSpan staleAfter)
+        TimeSpan staleAfter,
+        Func<ProviderConnectionCapabilityReportDto, IReadOnlyList<HistoricalAccessObservation>>? historicalAccess = null)
     {
         ArgumentNullException.ThrowIfNull(capabilityReports);
         ArgumentNullException.ThrowIfNull(accountStates);
@@ -76,7 +88,8 @@ public static class ProviderConnectionEntitlementReportBuilder
                 // Account sync names routed connections. A manifest connection with the same identifier is another connection.
                 report.Source is null && statesByConnection.TryGetValue(report.ConnectionId, out var states) ? states : [],
                 generatedAt,
-                staleAfter))
+                staleAfter,
+                report.Source is null ? historicalAccess?.Invoke(report) : null))
             .ToArray();
     }
 
@@ -84,7 +97,8 @@ public static class ProviderConnectionEntitlementReportBuilder
         ProviderConnectionCapabilityReportDto report,
         IReadOnlyList<BrokerReportedAccountStateDto> states,
         DateTimeOffset generatedAt,
-        TimeSpan staleAfter)
+        TimeSpan staleAfter,
+        IReadOnlyList<HistoricalAccessObservation>? historicalAccess)
     {
         var accounts = new List<ProviderConnectionAccountEntitlementDto>();
         var matchedStates = new List<BrokerReportedAccountStateDto>();
@@ -121,7 +135,7 @@ public static class ProviderConnectionEntitlementReportBuilder
         }
 
         var capabilities = report.Capabilities
-            .Select(row => BuildCapability(row, accounts, matchedStates))
+            .Select(row => BuildCapability(row, accounts, matchedStates, historicalAccess, generatedAt))
             .ToArray();
 
         var notes = new List<string> { ScopeNote, AuthorityNote };
@@ -191,7 +205,9 @@ public static class ProviderConnectionEntitlementReportBuilder
     private static ProviderConnectionCapabilityEntitlementDto BuildCapability(
         ProviderConnectionCapabilityRowDto row,
         IReadOnlyList<ProviderConnectionAccountEntitlementDto> accounts,
-        IReadOnlyList<BrokerReportedAccountStateDto> states)
+        IReadOnlyList<BrokerReportedAccountStateDto> states,
+        IReadOnlyList<HistoricalAccessObservation>? historicalAccess,
+        DateTimeOffset now)
     {
         string entitlement;
         string reason;
@@ -208,6 +224,11 @@ public static class ProviderConnectionEntitlementReportBuilder
                 .ToArray();
             staleEvidence = stale.Length > 0;
             reason += DescribeStale(stale);
+        }
+        else if (historicalAccess is not null
+            && Enum.TryParse<ProviderCapabilityKind>(row.Capability, out var history) && ProviderHistoricalAccessVerdict.Covers(history))
+        {
+            (entitlement, reason, lastAnswered, staleEvidence) = ProviderHistoricalAccessVerdict.Describe(history, historicalAccess, now);
         }
         else if (Enum.TryParse<ProviderCapabilityKind>(row.Capability, out var kind) && ProviderSafetyModes.IsReportedOnly(kind))
         {
@@ -241,7 +262,7 @@ public static class ProviderConnectionEntitlementReportBuilder
             entitlement,
             reason,
             lastAnswered,
-            Conflict: row.State == "Configured" && entitlement is ReportedBlocked or ReportedMixed)
+            Conflict: row.State == "Configured" && entitlement is ReportedBlocked or ReportedMixed or VendorRefused or VendorRefusedSome)
         {
             StaleEvidence = staleEvidence
         };
@@ -326,12 +347,20 @@ public static class ProviderConnectionEntitlementReportBuilder
                 // An adapter can conclude "no loan" from the cash balance alone, so a zero loan by
                 // itself does not show that the institution reported on margin.
                 Add(state.MarginDebit is not null and not 0m, "a margin loan");
+                break;
+            case ProviderCapabilityKind.MarginRequirements:
                 Add(state.InitialMargin is not null, "initial margin");
                 Add(state.MaintenanceMargin is not null, "maintenance margin");
                 Add(state.ExcessLiquidity is not null, "excess liquidity");
                 break;
             case ProviderCapabilityKind.SecuritiesBorrow:
                 Add(state.BorrowTermsReported, "stock-borrow terms");
+                break;
+            case ProviderCapabilityKind.BorrowAvailability:
+                Add(state.BorrowAvailabilityReported, "a quantity available to borrow");
+                break;
+            case ProviderCapabilityKind.CollateralHoldings:
+                Add(state.CollateralReported, "collateral against securities borrowed or lent");
                 break;
         }
 

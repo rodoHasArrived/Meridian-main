@@ -11,4 +11,12 @@ public sealed partial record StrategyRunEntry
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? LastActivationId { get; init; }
+
+    /// <summary>
+    /// The fall at which this run was last paused for passing its loss tolerance, or null when it
+    /// never was. Whoever resumes the run accepts that fall, so only a larger one pauses it again.
+    /// Not part of the run's inputs or their hash.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? LossTolerancePausedAtFall { get; init; }
 }

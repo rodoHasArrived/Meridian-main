@@ -94,6 +94,22 @@ public sealed record WorkstationBrokerageAccountDto(
 {
     /// <summary>The connection whose login listed the account; name it when linking. Null when the read is not tied to a connection.</summary>
     public string? ConnectionId { get; init; }
+
+    /// <summary>
+    /// The name the connection holds for this account; link with it. A broker can name one
+    /// account twice, as Alpaca does by number and UUID, and a sync accepts only the name the connection
+    /// holds. Null when the read is not tied to a named account.
+    /// </summary>
+    public string? ConfiguredAccountId { get; init; }
+
+    /// <summary>
+    /// Every name the broker gave for this account, when it gave more than one. An existing link under
+    /// any of them is a link to this account. Null when <see cref="AccountId"/> is the only name.
+    /// </summary>
+    public IReadOnlyList<string>? AccountIds { get; init; }
+
+    /// <summary>The environment the login reads, such as <c>paper</c> or <c>live</c>. Null when the read does not say.</summary>
+    public string? Environment { get; init; }
 }
 
 public sealed record WorkstationBrokerageAccountLinkDto(
@@ -582,10 +598,26 @@ public sealed record BrokerReportedAccountStateDto(
 
     /// <summary>
     /// True when the read carried stock-borrow or lending terms for this account: a borrow status,
-    /// rate, cost, availability, collateral or recall date. A short position alone is not a borrow
-    /// term. False means none was reported, or the view predates this field; never "nothing borrowed".
+    /// rate, cost or recall date. A short position alone is not a borrow term. False means none was
+    /// reported, or the view predates this field; never "nothing borrowed".
     /// </summary>
+    /// <remarks>
+    /// A view retained before <see cref="BorrowAvailabilityReported"/> existed may be true because of an
+    /// availability or collateral figure alone. The next sync replaces it.
+    /// </remarks>
     public bool BorrowTermsReported { get; init; }
+
+    /// <summary>
+    /// True when the read stated a quantity available to borrow, zero included. False means none was
+    /// reported, or the view predates this field; never "none available".
+    /// </summary>
+    public bool BorrowAvailabilityReported { get; init; }
+
+    /// <summary>
+    /// True when the read stated collateral against securities borrowed or lent, zero included. False
+    /// means none was reported, or the view predates this field; never "nothing pledged".
+    /// </summary>
+    public bool CollateralReported { get; init; }
 }
 
 public sealed record BrokerageAmountPassportSnapshotDto(

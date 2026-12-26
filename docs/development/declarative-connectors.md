@@ -14,8 +14,10 @@ and restart. Each instance becomes an ordinary `IHistoricalDataProvider`, so bac
 failover, coverage resume and every downstream consumer use it unchanged.
 
 A definition declares only the capabilities its provider has. One that publishes exchange-rate
-fixings and no prices declares [`fxFixings`](#5c-exchange-rate-fixings-through-configuration) alone
-and is never offered as a price source.
+fixings and no prices declares [`fxFixings`](#5c-exchange-rate-fixings-through-configuration) alone,
+one that publishes interest-rate fixings declares
+[`rateFixings`](#5d-interest-rate-fixings-through-configuration) alone, and neither is ever offered
+as a price source.
 
 | Concept | Where it lives | Example |
 | --- | --- | --- |
@@ -718,8 +720,87 @@ Preview a definition offline by sending `currencies`, `from` and `to` instead of
 `POST /api/providers/declarative-connectors/preview`; admitted fixings are returned in `fxFixings`.
 
 Not supported: pagination (the response must hold the whole window), CSV, intraday or forward rates,
-interest-rate fixings, and acquisition receipts. Because no receipt is written, instance health does
-not cover fixings.
+and acquisition receipts. Because no receipt is written, instance health does not cover fixings.
+Interest-rate fixings are a separate capability, described next.
+
+## 5d. Interest-rate fixings through configuration
+
+`rateFixings` describes a publisher that sets reference interest rates once per publishing day: an
+overnight index, a term rate, a policy rate. Each configured instance is published as an ordinary
+`ISecurityRateObservationProvider`, beside the built-in New York Fed source. The loan index review
+(`GET /api/loans/index-fixings/published`), observed bond fixings, Security Master rate
+observations and `GET /api/reference-rates/sources` use it with no provider-specific code. A
+complete example is `config/connectors/example-rest-rate-fixings.json`.
+
+```json
+{
+  "rateFixings": {
+    "path": "/v1/rates/{{series}}",
+    "query": { "from": "{{startDate}}", "to": "{{endDate}}" },
+    "rowsPath": "$.observations",
+    "fields": { "date": "$.date", "value": "$.rate", "series": "$.code" },
+    "series": {
+      "SONIA": { "code": "IUDSOIA", "unit": "percent", "currency": "GBP", "description": "Sterling Overnight Index Average" }
+    },
+    "semantics": {
+      "observation": "publishedFixing",
+      "authority": "administrator",
+      "dateMeaning": "effectiveDate",
+      "publicationLagBusinessDays": 1,
+      "description": "Published at 09:00 London on the next business day"
+    }
+  }
+}
+```
+
+| Declaration | Rule |
+| --- | --- |
+| `series` | Required, 1-100 entries keyed by the name Meridian users ask for. Names ignore case. Only declared series can be requested. |
+| `series.<name>.unit` | Required. `percent` (5.25), `fraction` (0.0525) or `basisPoints` (525). A rate's size never decides this. Index levels are not rates and are refused. |
+| `series.<name>.currency` | Required ISO 4217 code. Consumers refuse a fixing whose currency differs from the loan's or bond's. |
+| `series.<name>.code` | The provider's own code, sent as `{{series}}`. Defaults to the series name. |
+| `semantics.observation` | Must be `publishedFixing`. Forecasts, quotes, yields and economic statistics are refused. |
+| `semantics.authority` | Required. `administrator`: the source is the rate's own publisher of record. `distributor`: it redistributes another publisher's rate. See **Authority** below. |
+| `semantics.dateMeaning` | Must be `effectiveDate`: each row is dated by the day the rate applies to. A source dated by publication day is refused, because moving it back needs the publisher's calendar. |
+| `semantics.publicationLagBusinessDays` | Optional, 0-5. Shown to operators so a missing latest date is understood. No date is moved by it. |
+| `semantics.description` | Required. What the publisher fixes and when. |
+| Request window | `{{startDate}}` and `{{endDate}}` are both required. `semantics.maxWindowDays` (1-366, default 366) is the longest window sent. |
+| `{{series}}` | Required when more than one series is declared, so each request asks for one of them. |
+| `fields.series` | Optional. When mapped, every row must carry the requested code; a row for another series refuses the response. |
+
+Admission is all-or-nothing. A response with an unreadable date, a rate that is missing or not a
+number, two different rates for one date, a date stated both as a rate and as null, a row for
+another series, or a rate dated more than one day after today is refused with nothing accepted. An
+explicit null is a date the publisher did not fix: it is absent from the result, is never zero, and
+no other date's rate is used for it. A rate may be negative or zero.
+
+**Entitlement.** Fixings set accrual rates, so the instance must list `valuation` in
+`PermittedUses`. Without it nothing is sent and the source's notes say why.
+
+**Authority.** Reading and comparing are always allowed. Recording a fixing as a loan index fixing
+or retaining it as a bond's observed fixing is refused for a source declared `distributor`, with the
+reason. `authority` is the statement of the operator who writes the definition; Meridian cannot
+check it against the publisher. It is part of the definition, so it is covered by the retained
+revision each fixing cites. Recording still needs its own permission and the operator's selection of
+dates; a configured source records nothing by being connected.
+
+**Provenance.** Each observation's transformation text is
+`none (publisher value as published); <instance>@<instance revision>`, its original text is kept
+beside the parsed value, and the instance revision is retained before a fixing is returned. If it
+cannot be retained, no fixing is returned.
+
+**Names.** A source is addressed by its instance ID. Discovery refuses an instance that takes a
+built-in provider's name (such as `nyfed` or `fred`) or repeats another instance's, so a configured
+source never answers under another source's name. A series name starts with a letter or digit, and
+neither it nor `code` may contain `..`, so a code can never address another path of the host.
+
+Preview a definition offline by sending `rateSeries`, `from` and `to` instead of `symbol` to
+`POST /api/providers/declarative-connectors/preview`; admitted fixings are returned in
+`rateFixings`, with the count of dates the publisher did not fix.
+
+Not supported: pagination, CSV, a publication timestamp per row, vintages and revisions (a changed
+value is simply what the publisher now states), several series in one response, yield curves, and
+acquisition receipts. Because no receipt is written, instance health does not cover fixings.
 
 ## Conformance kit for daily-bar providers
 
@@ -737,7 +818,7 @@ CSV instance and Stooq (compiled CSV).
 
 - HTTPS only. Plain HTTP is accepted only for a loopback host with `AllowPrivateNetwork`.
 - No credentials, query or fragment in `baseUrl`; no `..`, `//`, `?`, `#`, `%`, `@` or scheme in
-  `path`; only `{{symbol}}`, `{{startDate}}`, `{{endDate}}` placeholders; all substituted values are
+  `path`; only the placeholders each capability declares (`{{symbol}}`, `{{startDate}}`, `{{endDate}}`, and `{{currency}}`, `{{currencies}}` or `{{series}}` for fixings); all substituted values are
   URL-encoded; symbols that could escape the endpoint (`..`, `/`, `?`, `#`) are refused.
 - Requests are confined to the definition's host and path prefix. Redirects are never followed.
   Pagination sends a cursor as a query parameter; next-page URLs are never followed.

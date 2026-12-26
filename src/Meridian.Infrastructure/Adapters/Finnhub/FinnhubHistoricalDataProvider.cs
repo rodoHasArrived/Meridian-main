@@ -358,7 +358,7 @@ public sealed class FinnhubHistoricalDataProvider : BaseHistoricalDataProvider
 
         try
         {
-            using var response = await ExecuteGetAsync(url, symbol, "history", ct).ConfigureAwait(false);
+            using var response = await ExecuteGetAsync(url, symbol, "earnings", ct).ConfigureAwait(false);
 
             if (!response.IsSuccessStatusCode)
             {
@@ -395,7 +395,7 @@ public sealed class FinnhubHistoricalDataProvider : BaseHistoricalDataProvider
 
         try
         {
-            using var response = await ExecuteGetAsync(url, symbol, "history", ct).ConfigureAwait(false);
+            using var response = await ExecuteGetAsync(url, symbol, "company profile", ct).ConfigureAwait(false);
 
             if (!response.IsSuccessStatusCode)
             {

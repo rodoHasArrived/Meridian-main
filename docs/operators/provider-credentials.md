@@ -299,7 +299,8 @@ editing for an existing connection still starts from the explicit connection sel
 Both clients call the shared `/api/provider-routing/templates` routes, which require
 `ManageCredentials`, `ManageProviders`, and `ModifyConfig` and a server-resolved tenant.
 
-1. Choose a template. Built-ins cover paper brokerage (Alpaca paper), historical equities (Tiingo),
+1. Choose a template. Built-ins cover paper brokerage (Alpaca paper), a real Alpaca
+   account read without orders (live, `ReadOnly`), historical equities (Tiingo),
    options chains (Polygon), reference data (OpenFIGI), and research-only backfill (Stooq).
 2. Review the settings, required capabilities, expected data semantics, suggested binding priority,
    and verification checklist. If the template changes after review, setup refuses to continue;
@@ -326,6 +327,47 @@ each incompatible field. **Save as template** copies an owned connection's porta
 binding recommendation; it requires a new template name and a portable scope and never copies
 secrets. See [provider connection templates](../../src/Meridian.Ui.Shared/README.md#provider-connection-templates)
 for the contract detail.
+
+#### When a saved connection is not routed
+
+Saving a connection adds no binding, so the router never selects it. After you save one, and whenever you
+select it in **Settings**, Meridian says which of these applies:
+
+| State | Meaning |
+| --- | --- |
+| Bound | At least one capability is bound to it. If other connections are bound for the same capability, they are named, because a request may use one of them first. |
+| Saved, not routed | No binding routes anything to it. |
+| Backup only | It can stand in for another of your connections, and the policy allows it. |
+| Bound, but unusable | It has bindings, but none can be used as configured. |
+| Nothing to route | It offers no capability that needs routing. |
+
+Choose the capabilities you want and select **Route to this connection**. In the desktop app, load the owned
+connections under **Ownership administration** and select one; the button there routes everything offered.
+
+- A new binding ranks after the ones a capability already has. If the connection is limited to a fund
+  or account, its binding has the same limit, and is preferred for requests within it.
+- Order capabilities are never offered here.
+- **Reconciliation feed** is offered only when the connection is limited to one fund account. A wider one would
+  report other accounts as covered.
+- Account capabilities and the reconciliation feed are not offered while the connection syncs more than one
+  account, because the binding cannot say which one it is for.
+- The binding records who added it. A binding for account data also records which external account it is for. If
+  you turn on a second account later, the binding still means the first; if you turn the first one off, the
+  binding is skipped.
+- An account capability is offered only when the connection is limited to one fund account, unless the policy
+  allows a wider binding.
+- A capability served by the host's default data source is not offered, because the binding would replace
+  that default.
+- Account sync does not use bindings. A brokerage connection can show **Saved, not routed** and still sync
+  its linked fund accounts.
+- Routing does not change which connection the running host uses.
+
+To undo a binding, find it under **Current bindings**, select **Remove…**, read what will serve those requests
+instead, and confirm. In the desktop app, select the binding, read the same text below it, then select **Remove
+binding**. Removing the last binding for a capability lets the host's default data source serve it again, if there
+is one. Order bindings are listed but not removed here, because open orders may depend on them.
+
+Adding or removing a binding needs credential, provider and configuration administration.
 
 ## Certification and production readiness
 
@@ -380,8 +422,8 @@ Each row is one capability:
 | Binding skipped | A binding names a capability the connection does not offer. |
 | Binding skipped: account not available | Every binding for the capability names one account, and the connection does not list it or has it turned off. Turn the account on, or correct the binding. Order capabilities accept only the connection's own account. |
 | Connection disabled | Nothing is routed to a disabled connection. |
-| Reported only | Settlement status, margin and financing, or securities borrow: read together with the account's balances. Nothing is routed by it, so it needs no binding and a template cannot request it. |
-| Not offered | The provider's adapter does not read that settlement, margin or borrow fact. This is not a statement that there is none. |
+| Reported only | One of the [financing and settlement facts](#financing-and-settlement-facts) below: read together with the account's balances. Nothing is routed by it, so it needs no binding and a template cannot request it. |
+| Not offered | The provider's adapter does not read that settlement or financing fact. This is not a statement that there is none. |
 
 **Offered because** says where the capability comes from. *Declared by the provider adapter*
 means the provider's code in this build implements it; for an account capability the row names the
@@ -395,9 +437,7 @@ the adapter does not implement is not offered, whatever the connection's type. A
 Brokers Flex connection reads statements and never offers order execution; Plaid offers balances,
 cash transactions, bank lines and the reconciliation feed, and no positions, execution history or
 orders. The Interactive Brokers gateway offers no cash transactions: it reads executions only, and
-Flex statements are the source for its cash activity. Margin and financing is declared for Alpaca,
-Interactive Brokers, Robinhood and Flex; settlement status for the same providers except Alpaca;
-securities borrow for Robinhood and Flex only. A short position alone is not a borrow term. The connection's type is still a ceiling on
+Flex statements are the source for its cash activity. The connection's type is still a ceiling on
 any declaration: a data-vendor connection offers no account capability, only a brokerage connection
 offers order execution, a bank connection offers no positions or execution history, and a custodian
 connection offers no balances or cash transactions. A provider with no declaration keeps the
@@ -418,10 +458,18 @@ the caller may see):
 | Reported blocked on some accounts | Linked accounts disagree, or one is blocked and another unreported. |
 | Not reported | An account is linked but the institution did not say, or said "not blocked" in a read that was not complete. This is never read as permission. |
 | No linked account observed | No linked account that you may see has a sync naming this connection. An account outside your access, or one linked before connections were recorded, is not included. |
-| Reported by broker at *time* | For settlement status, margin and financing, and securities borrow: the last retained read of every linked account carried at least one such figure. The reason names the figures. It does not say that there is a loan or a borrow, or that one is permitted. |
+| Reported by broker at *time* | For a financing or settlement fact: the last retained read of every linked account carried at least one such figure. The reason names the figures. It does not say that there is a loan or a borrow, or that one is permitted. |
 | Reported by broker for some accounts at *time* | As above, for some linked accounts. The others are named and are unknown, not zero. |
-| Not offered | The connection does not read that settlement, margin or borrow fact, so nothing about it is known. |
+| Not offered | The connection does not read that settlement or financing fact, so nothing about it is known. |
+| Vendor last answered | For historical bars, quotes and trades: the last request of each kind made with this connection's key was answered. |
+| Vendor last refused | The last request of each kind was refused: the key was not accepted, the plan does not include the data, or the request was not permitted. The reason gives the time and when it was last answered. |
+| Vendor refused some requests | As above, for some kinds of request. The reason names each one. |
 | No permission reported for this capability | Institutions report no permission flag for it. Balances, positions and the reconciliation feed show when an account read was last answered instead. |
+
+A "not permitted" refusal (HTTP 403) can be the plan, the symbol or the dates asked for; the vendor does not say
+which. A rate limit is not counted as a refusal. This is separate from provider health: a refused request still
+counts as an error there. The record covers only requests made with this connection's own key since the host
+started, and is marked stale after 24 hours. After you change the key or the plan, it updates with the next request.
 
 A verdict for order execution also says **Stale: last said, not current** when any linked account's
 report is older than the account sync's staleness limit (30 minutes by default) or dated more than
@@ -591,8 +639,15 @@ If the accounts cannot be read, the panel says why and offers no new account:
 A save is refused if someone else changed the list after you opened it. Find the accounts again and
 choose again. Finding and saving need credential, provider and configuration administration.
 
-The desktop app has no account list screen yet. To save the list without the browser, send it with the
-connection to `POST /api/provider-routing/connections`:
+In the desktop app, open the credential page, load the owned connections under **Ownership
+administration**, select one and open **Accounts this login reaches**. Add, name or remove accounts, turn
+**Sync** on or off, then save. The desktop app does not ask the provider for accounts, so type each number
+exactly as the provider reports it. If the list changed first, load the connections and edit again.
+
+If a binding names an account you turn off or remove, routes that depend on it can be refused.
+
+To save the list without either screen, send it with the connection to
+`POST /api/provider-routing/connections`:
 
 ```json
 {
@@ -708,6 +763,24 @@ orders must be in `Paper` or `Live` mode. Setup from a paper, sandbox, live or p
 environment already selects those modes; a brokerage connection created with no environment is
 `ReadOnly`.
 
+### Financing and settlement facts
+
+These rows say what financing data a connection gives, apart from its balances. Each figure belongs to one
+row. They are read only: nothing here borrows, repays or moves collateral.
+
+| Row | Figures | Read by |
+| --- | --- | --- |
+| Settlement status | Settled or unsettled cash. | Interactive Brokers, Robinhood, Flex |
+| Margin loan | The amount owed on margin. | Alpaca, Interactive Brokers, Robinhood, Flex |
+| Margin requirements | Initial margin, maintenance margin, excess liquidity. | Alpaca, Interactive Brokers, Robinhood, Flex |
+| Securities borrow | Status, rate, cost or recall date of stock borrowed or lent. A short position alone is not a borrow term. | Robinhood, Flex |
+| Borrow availability | The quantity the broker says can be borrowed. It is not a locate. | Robinhood, Flex |
+| Collateral holdings | Collateral against securities borrowed or lent. | Robinhood, Flex |
+| Financing terms | A loan's or facility's limit, rate basis or maturity. | None yet |
+
+"Read by" means the adapter carries the figure when the institution sends it. After an upgrade, borrow
+availability and collateral show **Not reported** until the account's next sync.
+
 ## Institutions and same-institution backups
 
 One institution is often reached through more than one connection: a trading gateway and a
@@ -782,8 +855,46 @@ only when a response is never paged.
 
 Meridian cannot tell how a source really pages. An endpoint that declares cursor paging against a
 source that pages some other way returns no cursor, is read to its first page, and reads as complete.
-Imported OpenAPI definitions and the built-in templates declare cursor paging by default, so check
-the paging declaration against the provider's documentation before relying on a custom REST source.
+The built-in templates declare cursor paging by default, so check the paging declaration against the
+provider's documentation before relying on a custom REST source.
+
+An OpenAPI import declares cursor paging only when the description shows both a cursor query parameter
+and a next-cursor response field. Otherwise it warns with `openapi.pagination.unconfirmed` and leaves
+the cursor blank, so the endpoint cannot run until you state how it pages. Manifests imported earlier
+kept a guessed `$.nextCursor`; check those by hand. A path in the description's server address, such
+as `https://api.example.com/v2`, is now added to each endpoint path that does not already carry it.
+
+### Signing in to a custom REST source
+
+A manifest connection names its secret in `credentialSecretRef`. The host supplies the value; the
+manifest, its evidence and the logs never hold it. For the reference `acme-key`, set all three variables
+on the host process:
+
+| Variable | Value |
+| --- | --- |
+| `MERIDIAN_INTEGRATION_SECRET__ACME_KEY` | The secret |
+| `MERIDIAN_INTEGRATION_SECRET__ACME_KEY_ORIGIN` | The HTTPS origin it may be sent to, for example `https://api.example.com` |
+| `MERIDIAN_INTEGRATION_SECRET__ACME_KEY_TENANT` | The ID of the one tenant whose connections may use it. Case and surrounding spaces do not matter |
+
+The name is the reference upper-cased, with every character other than a letter or digit replaced by
+`_`. A reference cannot end in `-origin` or `-tenant`, or in the same word after `_`, `.`, `:` or `/`. The
+secret is sent only to that origin and only for that tenant, because a manifest is tenant-written: it
+could otherwise name another connection's secret and a different address, or read another tenant's data
+at the same address. To give two tenants a key at one provider, use two references.
+
+If any of the three is missing, or the tenant is not yours, no credential is sent. The reason names the
+variables to set. It is the same in each case, so it does not show whether another tenant uses the
+reference.
+
+| Manifest auth type | Sent as |
+| --- | --- |
+| `BearerToken` | `Authorization: Bearer <secret>` |
+| `Basic` | `Authorization: Basic`, from a secret written `user:password` |
+| `ApiKey`, `CustomHeader` | The header named in auth metadata `headerName` |
+| `OAuth2`, `ClientCredentials`, `Certificate` | Not supported; no credential is sent |
+
+A header the manifest already declares is not replaced. When no credential could be sent and the source
+answers 401 or 403, the run's issue says why.
 
 ## Quick credential validation checklist
 

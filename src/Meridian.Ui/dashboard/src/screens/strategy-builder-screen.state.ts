@@ -556,7 +556,7 @@ export function useStrategyBuilder({ offline = false }: { offline?: boolean } = 
   return {
     definition, dirty, identity, origin, aliases, fingerprint,
     catalog, catalogError, examples, examplesError, saved, savedError,
-    summary, diagnostics, instrumentCards, securityMasterUnavailable,
+    summary, diagnostics, expandedSeries: validation?.expandedSeries ?? null, instrumentCards, securityMasterUnavailable,
     busy, notice, conflict,
     backtestForm, backtestFormErrors, backtestError,
     backtestResult: backtest?.response ?? null,

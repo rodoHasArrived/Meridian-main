@@ -55,7 +55,7 @@ public sealed partial class PostgresLedgerJournalStore
         if (retainedPeriod.LedgerBookId != write.LedgerBookId || write.LedgerBookId is not { } bookId)
             throw new LedgerValidationException("Agreement posting recovery requires the original ledger book.");
         await ReadAgreementPostingBookTenantAsync(connection, transaction, bookId, ct).ConfigureAwait(false);
-        _ = await LockAndVerifyLedgerAuditAsync(connection, transaction, ct).ConfigureAwait(false);
+        _ = await LockAndCheckLedgerAuditForPostingAsync(connection, transaction, ct).ConfigureAwait(false);
         return true;
     }
 

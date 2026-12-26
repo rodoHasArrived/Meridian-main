@@ -5,7 +5,9 @@ using Meridian.Backtesting.Sdk.Strategies.Composed;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.Domain.Events;
 using Meridian.Storage;
+using Meridian.Storage.Backfill;
 using Meridian.Storage.Replay;
 using Meridian.Storage.Services;
 
@@ -654,7 +656,14 @@ public sealed partial class StrategyBuilderDiscoveryService(
                     root = directory;
             }
             var replayer = new JsonlReplayer(root, new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { [symbol] = 0 });
+            var downloads = new SeriesDownloads(dataRoot, DateTimeOffset.UtcNow);
+            var daily = new List<MarketEvent>();
             await foreach (var evt in replayer.ReadEventsAsync(ct).ConfigureAwait(false))
+            {
+                if (evt.Payload is HistoricalBar)
+                    daily.Add(evt);
+            }
+            foreach (var evt in await HistoricalBarVersions.SelectAsync(daily, downloads, ct).ConfigureAwait(false))
             {
                 if (evt.Payload is HistoricalBar bar && bar.Symbol.Equals(symbol, StringComparison.OrdinalIgnoreCase) && bar.SessionDate <= asOf)
                     stored.Add(bar);

@@ -47,8 +47,9 @@ public sealed class ConfigStore
         var snapshot = ProviderConfigurationCredentialGuard.Prepare(cfg, ApiWritePolicy);
         return _core.UpdateAsync(current =>
         {
-            UiConfigurationSaveGuard.Validate(current, snapshot, confirmDataSemantics: false, wholeDocument: true);
-            return snapshot;
+            var next = Meridian.Core.Config.NewInstallationDefaults.KeepExecution(snapshot, current);
+            UiConfigurationSaveGuard.Validate(current, next, confirmDataSemantics: false, wholeDocument: true);
+            return next;
         }, ct);
     }
 

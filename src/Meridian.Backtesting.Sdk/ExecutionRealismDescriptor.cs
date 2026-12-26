@@ -96,6 +96,17 @@ public sealed record ExecutionRealismDescriptor(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? RandomSeed { get; init; }
 
+    /// <summary><see cref="BacktestRequest.DataReceivedThroughUtc"/> when the request set one; null when it read everything stored.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? DataReceivedThroughUtc { get; init; }
+
+    /// <summary>
+    /// <see cref="BacktestRequest.SlippageVolatilityMultiplier"/> when it is not the default; null for
+    /// the default, which every descriptor retained before the setting existed used.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? SlippageVolatilityMultiplier { get; init; }
+
     /// <summary>
     /// Field-order-stable canonical form used for hashing and for human-readable disclosure.
     /// Each field is emitted with its name so that adding a field in a future revision cannot
@@ -125,12 +136,17 @@ public sealed record ExecutionRealismDescriptor(
         if (CommissionScheduleVersion is not null)
             Append(builder, nameof(CommissionScheduleVersion), CommissionScheduleVersion);
         Append(builder, nameof(SlippageBasisPoints), Canonical(SlippageBasisPoints));
+        // Emitted only when it is not the default, so earlier fingerprints are unchanged.
+        if (SlippageVolatilityMultiplier is { } multiplier && multiplier != BacktestDefaults.SlippageVolatilityMultiplier)
+            Append(builder, nameof(SlippageVolatilityMultiplier), Canonical(multiplier));
         Append(builder, nameof(MaxParticipationRate), Canonical(MaxParticipationRate));
         // Emitted only when present so descriptors retained before warm-up existed keep their form.
         if (WarmupFrom is { } warmup)
             Append(builder, nameof(WarmupFrom), warmup.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
         if (RandomSeed is { } seed)
             Append(builder, nameof(RandomSeed), seed.ToString(CultureInfo.InvariantCulture));
+        if (DataReceivedThroughUtc is { } received)
+            Append(builder, nameof(DataReceivedThroughUtc), received.UtcTicks.ToString(CultureInfo.InvariantCulture));
         Append(builder, nameof(MarketImpactCoefficient), Canonical(MarketImpactCoefficient));
         Append(builder, nameof(OrderBookQueueAheadFraction), Canonical(OrderBookQueueAheadFraction));
         if (OrderBookReplay is { } book)

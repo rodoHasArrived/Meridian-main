@@ -204,6 +204,7 @@ public sealed class DeclarativeConnectorDocumentTests
     [Theory]
     [InlineData("example-rest-daily-bars.json")]
     [InlineData("example-rest-fx-fixings.json")]
+    [InlineData("example-rest-rate-fixings.json")]
     public void ShippedExampleDefinition_IsValid(string file)
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);

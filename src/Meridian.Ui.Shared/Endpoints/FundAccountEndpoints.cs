@@ -7,6 +7,7 @@ using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Services;
 using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
+using Meridian.Storage.FundAccounts;
 using Meridian.Ui.Shared.Services;
 using Meridian.Contracts.Reconciliation;
 using Microsoft.AspNetCore.Builder;
@@ -413,11 +414,13 @@ public static partial class FundAccountEndpoints
                 .ConfigureAwait(false);
             var clock = context.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
             var result = Meridian.Application.ProviderRouting.ProviderConnectionEntitlementReportBuilder.Build(
-                reports, states, clock.GetUtcNow(), sync.StaleAfter);
+                reports, states, clock.GetUtcNow(), sync.StaleAfter,
+                report => Meridian.Application.ProviderRouting.ProviderHistoricalAccessVerdict.Read(
+                    Meridian.Infrastructure.Adapters.Core.ProviderHistoricalAccessLog.Shared, tenant.TenantId!, report.ProviderFamilyId, report.ConnectionId));
             return Results.Json(result, jsonOptions);
         })
         .WithName("GetProviderRoutingConnectionEntitlements").RequirePermission(UserPermission.ManageCredentials)
-        .WithDescription("Returns, for each connection the tenant owns, what its adapter declares, what configuration would route, and what the institution last reported about the linked accounts (blocks, permissions). Retained evidence only; no institution is contacted and nothing is authorized.")
+        .WithDescription("Returns, for each connection the tenant owns, what its adapter declares, what configuration would route, and what the institution last reported about the linked accounts (blocks, permissions), and whether the vendor last answered or refused historical requests made with the connection's own key. Retained evidence only; no institution is contacted and nothing is authorized.")
         .Produces<Meridian.Contracts.Api.ProviderConnectionEntitlementReportDto[]>(StatusCodes.Status200OK)
         .Produces(StatusCodes.Status501NotImplemented)
         .RequireWorkstationTenantCompanyScope();
@@ -947,8 +950,9 @@ public static partial class FundAccountEndpoints
                 var history = await query.GetBalanceTimelineAsync(accountId, null, reviewDate, ct).ConfigureAwait(false);
                 snapshot = BankBalanceEvidence.LatestEligibleSnapshot(history, reviewDate);
             }
-            var lines = await query.GetBankStatementLinesAsync(accountId, null, null, ct).ConfigureAwait(false);
-            return Results.Json(BankBalanceEvidence.Build(account, snapshot, lines, reviewDate), jsonOptions);
+            var evidence = await query.GetBankStatementEvidenceAsync(accountId,
+                new BankStatementEvidenceScope.Review(snapshot?.AsOfDate, reviewDate, account.BaseCurrency), ct).ConfigureAwait(false);
+            return Results.Json(BankBalanceEvidence.Build(account, snapshot, evidence.Lines, reviewDate), jsonOptions);
         })
         .WithName("GetFundAccountBankBalanceReview").RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageDirectLending)
         .Produces<BankBalanceReviewDto>(StatusCodes.Status200OK)

@@ -60,7 +60,8 @@ public sealed class ProviderLedgerDailyReconciliationWorker : BackgroundService
         : this(options, clock, logger, async (target, operationId, ct) =>
         {
             using var scope = scopes.CreateScope();
-            return await RunTargetAsync(scope.ServiceProvider, target, operationId, ct);
+            return await RunTargetAsync(scope.ServiceProvider, target, operationId, ct,
+                canRetryToday: CanRetryToday(clock.GetUtcNow(), options.RetryMinutes), logger: logger);
         }, async (now, ct) =>
         {
             using var scope = scopes.CreateScope();
@@ -91,8 +92,16 @@ public sealed class ProviderLedgerDailyReconciliationWorker : BackgroundService
         _runPaper = runPaper;
     }
 
+    /// <summary>
+    /// Whether another attempt will still run this UTC day. The timer ticks once a minute and a tick can
+    /// arrive just before the retry is due, so a retry due in the last two minutes may never run.
+    /// </summary>
+    internal static bool CanRetryToday(DateTimeOffset now, int retryMinutes)
+        => now.UtcDateTime.AddMinutes(retryMinutes + 2).Date == now.UtcDateTime.Date;
+
     internal static async Task<OperationTerminalState> RunTargetAsync(IServiceProvider services,
-        ProviderLedgerDailyReconciliationTarget target, string operationId, CancellationToken ct)
+        ProviderLedgerDailyReconciliationTarget target, string operationId, CancellationToken ct,
+        bool canRetryToday = false, ILogger? logger = null)
     {
         var owner = await services.GetRequiredService<IFundProfileTenancyRegistry>().ResolveAsync(target.FundProfileId, ct);
         if (owner is null || !owner.IsHeldBy(target.TenantId)
@@ -102,6 +111,9 @@ public sealed class ProviderLedgerDailyReconciliationWorker : BackgroundService
         var account = await services.GetRequiredService<IFundAccountService>().GetAccountAsync(target.AccountId, ct);
         if (account is null || !Guid.TryParse(target.FundProfileId, out var fundId) || account.FundId != fundId || !account.IsActive)
             throw new UnauthorizedAccessException("Daily reconciliation account does not belong to the configured active fund.");
+        if (services.GetService<BrokeragePortfolioSyncService>() is { } brokerage
+            && !await RefreshBrokerAsync(brokerage, target, owner.TenantId, owner.CompanyId!, logger, ct) && canRetryToday)
+            return OperationTerminalState.Failed;
         var result = await services.GetRequiredService<ProviderLedgerReconciliationService>().RunScheduledAsync(target.AccountId,
             new ReconciliationBreakQueueScope(owner.TenantId, owner.CompanyId!),
             new ProviderLedgerReconciliationRequestDto(target.AmountTolerance, target.ProviderStaleAfterMinutes,
@@ -111,6 +123,46 @@ public sealed class ProviderLedgerDailyReconciliationWorker : BackgroundService
             || outcome.Issues.Any(static issue => issue.Code == ProviderLedgerReconciliationService.AuthorityUnavailableCode)
                 ? OperationTerminalState.Failed
                 : outcome.State;
+    }
+
+    /// <summary>
+    /// Reads the linked broker account when its retained report is older than the target allows, so an
+    /// unattended comparison does not depend on someone syncing shortly before it. False means the
+    /// report is still old: the caller retries while the day allows and otherwise compares what is
+    /// retained, which then shows as stale. An account with no saved broker link that never synced has
+    /// nothing to refresh: its status names a guessed broker account. A report without a portfolio is
+    /// read again however new it is, because it holds no balance or positions to compare, unless the
+    /// provider never reports one: its activity is then all there is to refresh.
+    /// </summary>
+    internal static async Task<bool> RefreshBrokerAsync(BrokeragePortfolioSyncService brokerage,
+        ProviderLedgerDailyReconciliationTarget target, string tenantId, string companyId, ILogger? logger, CancellationToken ct)
+    {
+        var retained = await brokerage.GetStatusAsync(target.AccountId, ct).ConfigureAwait(false);
+        var activityOnly = !brokerage.CanReadPortfolio(retained.ProviderId);
+        if (!retained.IsLinked
+            || retained.LastSuccessfulSyncAt is null && !brokerage.HasSavedLink(target.AccountId)
+            || !retained.IsStale && (activityOnly || retained.PortfolioReceived is not false) && retained.LastSuccessfulSyncAt is { } last
+                && brokerage.Now - last <= TimeSpan.FromMinutes(target.ProviderStaleAfterMinutes))
+            return true;
+
+        string outcome;
+        try
+        {
+            var status = await brokerage.RunSyncAsync(target.AccountId, new WorkstationBrokerageSyncRunRequestDto(
+                RequestedBy: "daily-provider-ledger-reconciliation"), ct, tenantId, companyId).ConfigureAwait(false);
+            if (status.PortfolioReceived == true || activityOnly && status.ActivityReceived == true)
+                return true;
+            outcome = status.Health.ToString();
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (Exception exception)
+        {
+            outcome = exception.GetType().Name;
+        }
+        // The sync's own text can carry the broker account number, so only its outcome is logged.
+        logger?.LogWarning("Broker refresh before the daily comparison of account {AccountId} ended {Outcome}; its retained broker report was not updated.",
+            target.AccountId, outcome);
+        return false;
     }
 
     internal async Task RunDueAsync(DateTimeOffset now, CancellationToken ct = default)

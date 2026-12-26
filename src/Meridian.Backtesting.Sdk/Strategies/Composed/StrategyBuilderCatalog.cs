@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Meridian.Backtesting.Sdk.Strategies.Composed;
 
 /// <summary>
@@ -47,10 +49,11 @@ public sealed record StrategyBuilderCatalog(
 
         return new StrategyBuilderCatalog(
             functions,
-            [.. extensions.Fields.OrderBy(f => f.Name, StringComparer.Ordinal).Select(f => new StrategyCatalogName(f.Name, f.Description))],
+            [.. extensions.Fields.OrderBy(f => f.Name, StringComparer.Ordinal).Select(f => new StrategyCatalogName(f.Name, f.Description, f.Unit?.Name))],
             [.. extensions.Variables.OrderBy(v => v.Name, StringComparer.Ordinal).Select(v => new StrategyCatalogName(
                 v.Name,
-                v.Scope == StrategyVariableScope.ExitConditions ? $"{v.Description} Exit conditions only." : v.Description))],
+                v.Scope == StrategyVariableScope.ExitConditions ? $"{v.Description} Exit conditions only." : v.Description,
+                v.Unit?.Name))],
             [
                 new("||", "Either condition holds."),
                 new("&&", "Both conditions hold."),
@@ -88,4 +91,8 @@ public sealed record StrategyCatalogParameter(string Name, string Description, b
 /// <summary>A named item with its description.</summary>
 /// <param name="Name">Name as written in an expression.</param>
 /// <param name="Description">One-line description.</param>
-public sealed record StrategyCatalogName(string Name, string Description);
+/// <param name="Unit">Its financial unit, when it has a known one: ratio, money, shares, price, or days.</param>
+public sealed record StrategyCatalogName(
+    string Name,
+    string Description,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Unit = null);

@@ -128,8 +128,9 @@ public sealed partial class BacktestEngine
         [EnumeratorCancellation] CancellationToken ct)
     {
         if (studyInputs is not null &&
-            await studyInputs.FindAsync(root, symbols, from, to, verifiedPartitions, ct).ConfigureAwait(false) is { } capture)
+            await studyInputs.FindAsync(root, symbols, from, to, verifiedPartitions, ct).ConfigureAwait(false) is { Bars: { } capture } shared)
         {
+            inputEvidence?.RecordSharedRead(shared.ReadAt);
             foreach (var evt in capture.Read(from, to))
                 yield return evt;
             inputEvidence?.RecordExcluded(capture.Excluded(from, to));

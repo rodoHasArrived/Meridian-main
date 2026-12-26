@@ -495,7 +495,7 @@ public static partial class LedgerEndpoints
                     var resolved = await positions.ResolveConfiguredAsync(schedule, request.AsOf, context.RequestAborted).ConfigureAwait(false);
                     if (!resolved.IsReady)
                         return ApiProblemDetails.Conflict(context, string.Join(" ", resolved.Blockers));
-                    request = request with { Positions = resolved.Positions, Exclusions = schedule.Exclusions };
+                    request = request with { Positions = resolved.Positions, Exclusions = schedule.Exclusions, PositionsResolvedBySchedule = true };
                 }
                 var result = await runner.PreviewDailyMarkToMarketAsync(request with
                 {

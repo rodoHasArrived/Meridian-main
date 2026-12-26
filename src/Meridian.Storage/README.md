@@ -416,6 +416,17 @@ interior holes. Backtests retain the consumed revision links and expose incomple
 coverage in the run disclosure.
 
 `JsonlBackfillBarWriter` gives every granularity its own file prefix (`bar_4hour`, `bar_weekly`, `bar_monthly` alongside the existing ones) and throws for an unknown granularity instead of writing it as `bar_daily`.
+It skips a daily, weekly or monthly bar that repeats its source's last values, stores other values as a
+version with `ReceivedAtUtc`, and extends a compressed partition through `PublishedJsonlArchive`, the routine
+the live sink uses. `HistoricalBarVersions` holds the one rule for choosing a version on read.
+As-traded bars use the version received last. Adjusted bars keep the original until one download has fetched
+the whole series again: `SeriesDownloads` keeps what each refreshing download returned under
+`_status/series-downloads`, and a reader uses it for every session or for none. The download must cover the
+series from the reader's first day to the day it ran. A session it did not return is left out with a warning,
+because it is still on the old price scale.
+A backtest records the receipt time its data reached (`DataReceivedThroughUtc`). Running it again with that
+cutoff leaves out everything received later, so it reads the versions the first run read. Data without a
+receipt time is still read, with a warning. The cutoff does not cover Security Master records.
 
 It writes each bar as a `MarketEvent`, the record replay reads, naming the bar's own source (the
 provider when the bar names none or only an aggregator). Versions before December 2026 stored the
@@ -1552,7 +1563,8 @@ lookup paths, and evidence trails those layers rely on.
 - `Interfaces/` and `Sinks/` - contracts and implementations that receive data to be saved.
 - `Store/WriteOnceJsonStore.cs` - keeps analysis records that must never be rewritten, one durable JSON
   file per id. Of several writers racing for an id exactly one succeeds. Margin stress runs and kept
-  holdings scenarios use it.
+  holdings scenarios and replays use it. `ListAsync` returns whole records; `ProjectAsync` keeps only what
+  its caller makes of each, for records too large to hold together.
 - `Store/`, `Policies/`, and `Replay/` - JSONL market-data storage, rules for using it, and readers
   that can play saved data back. `JsonlReplayer` external-sorts physical partitions by full UTC
   timestamp with ordinal file and physical-line tie-breakers, or explicit symbol ranks for grouped

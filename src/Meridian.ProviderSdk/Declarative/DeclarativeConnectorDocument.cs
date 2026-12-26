@@ -96,6 +96,8 @@ public sealed record DeclarativeConnectorSpec
     public DeclarativeHistoricalBarsSpec? HistoricalBars { get; init; }
     /// <summary>Reference exchange-rate fixing capability, when the definition declares one.</summary>
     public DeclarativeFxFixingsSpec? FxFixings { get; init; }
+    /// <summary>Interest-rate fixing capability, when the definition declares one.</summary>
+    public DeclarativeRateFixingsSpec? RateFixings { get; init; }
     /// <summary>Declared basis of historical bars; unknown when the definition declares no bars.</summary>
     public HistoricalPriceBasis PriceBasis => HistoricalBars?.PriceBasis ?? HistoricalPriceBasis.Unknown;
     /// <summary>Declared currency of historical bars, or the base currency of a definition that only publishes fixings.</summary>
@@ -107,7 +109,8 @@ public sealed record DeclarativeConnectorSpec
     [
         .. HistoricalBars is null ? Array.Empty<string>() : ["historicalBars"],
         .. CorporateActions is null ? Array.Empty<string>() : ["corporateActions"],
-        .. FxFixings is null ? Array.Empty<string>() : ["fxFixings"]
+        .. FxFixings is null ? Array.Empty<string>() : ["fxFixings"],
+        .. RateFixings is null ? Array.Empty<string>() : ["rateFixings"]
     ];
     /// <summary>
     /// Upstream source this provider redistributes; the connector ID unless the definition declares
@@ -310,8 +313,9 @@ public static partial class DeclarativeConnectorDocument
         var corporateActions = definition.CorporateActions is null ? null : ValidateCorporateActions(definition.CorporateActions, d);
         var bars = definition.HistoricalBars is null ? null : ValidateBars(definition.HistoricalBars, d);
         var fixings = definition.FxFixings is null ? null : ValidateFxFixings(definition.FxFixings, d);
-        if (definition.HistoricalBars is null && definition.FxFixings is null)
-            Add("historicalBars", "required", "A definition must declare at least one of historicalBars or fxFixings.");
+        var rateFixings = definition.RateFixings is null ? null : ValidateRateFixings(definition.RateFixings, d);
+        if (definition.HistoricalBars is null && definition.FxFixings is null && definition.RateFixings is null)
+            Add("historicalBars", "required", "A definition must declare at least one of historicalBars, fxFixings or rateFixings.");
         else if (definition.HistoricalBars is null && definition.CorporateActions is not null)
             Add("historicalBars", "required", "corporateActions requires the historicalBars capability of the same connection.");
 
@@ -338,7 +342,8 @@ public static partial class DeclarativeConnectorDocument
             UpstreamLineage = definition.UpstreamLineage ?? definition.ConnectorId!.Trim(),
             HistoricalBars = bars,
             CorporateActions = corporateActions,
-            FxFixings = fixings
+            FxFixings = fixings,
+            RateFixings = rateFixings
         }, d);
     }
 

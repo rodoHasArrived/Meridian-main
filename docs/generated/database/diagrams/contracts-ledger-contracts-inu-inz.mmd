@@ -1,0 +1,16 @@
+classDiagram
+    %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_InvestorCapitalStatementDto["InvestorCapitalStatementDto"] {
+        +decimal BeginningCapital
+        +string CapitalAccountId
+        +AccountingCertificationStateDto CertificationState
+        +decimal Contributions
+        +string Currency
+        +LedgerDimensionSetDto Dimensions
+        +decimal Distributions
+        +decimal EndingCapital
+        +IReadOnlyList~string~ EvidenceLinks
+        +string FundProfileId
+        +string? InvestorId
+        +Guid? LedgerBookId
+    }

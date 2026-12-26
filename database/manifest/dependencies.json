@@ -1366,6 +1366,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.BindProviderConnectionCapabilitiesRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Api.BindProviderRuntimeCredentialRequest"
     },
     {
@@ -1978,6 +1984,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.ProviderConnectionBindingDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Api.ProviderConnectionCapabilityEntitlementDto"
     },
     {
@@ -2027,6 +2039,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Api.ProviderConnectionHealthSnapshotDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.ProviderConnectionRoutingDto"
     },
     {
       "kind": "contract-set-member",
@@ -9406,6 +9424,36 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondMarketCsvImportRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondMarketCsvImportResult"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondMarketCsvIssueDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondMarketCsvRowDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondMarketCsvRowStatus"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.FixedIncome.BondMarketDataJsonContext"
     },
     {
@@ -14734,6 +14782,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.ILedgerAuditCheckStore"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.ILedgerBookService"
     },
     {
@@ -15695,6 +15749,42 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.LedgerAgreementDimensions"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckProgress"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckResult"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckResultDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckSchedule"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckStatusDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckTrigger"
     },
     {
       "kind": "contract-set-member",
@@ -17986,6 +18076,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.BankLoanCashSource"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Reconciliation.BankMovementCategoryCount"
     },
     {
@@ -18004,7 +18100,19 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.BankPayableSource"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Reconciliation.BankReconciliationReview"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.BankSettlementOption"
     },
     {
       "kind": "contract-set-member",
@@ -18322,6 +18430,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.ReferenceRates.IRateFixingAuthorityDeclaration"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.ReferenceRates.IReferenceFxFixingSource"
     },
     {
@@ -18329,6 +18443,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.ReferenceRates.IReferenceRateSourceDescriptor"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.ReferenceRates.RateFixingAuthority"
     },
     {
       "kind": "contract-set-member",
@@ -39250,6 +39370,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.ILedgerAuditCheckStore"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.ILedgerBookService"
     },
     {
@@ -40211,6 +40337,42 @@
       "label": "",
       "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.LedgerAgreementDimensions"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckProgress"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckResult"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckResultDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckSchedule"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckStatusDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckTrigger"
     },
     {
       "kind": "contract-set-member",
@@ -48004,6 +48166,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Api.ProviderConnectionCapabilityReportDto",
+      "target": "contract:Meridian.Contracts.Api.ProviderConnectionBindingDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.ProviderConnectionCapabilityReportDto",
       "target": "contract:Meridian.Contracts.Api.ProviderConnectionCapabilityRowDto"
     },
     {
@@ -48011,6 +48179,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Api.ProviderConnectionCapabilityReportDto",
       "target": "contract:Meridian.Contracts.Api.ProviderConnectionCertificationSummaryDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.ProviderConnectionCapabilityReportDto",
+      "target": "contract:Meridian.Contracts.Api.ProviderConnectionRoutingDto"
     },
     {
       "kind": "contract-reference",
@@ -55437,6 +55611,36 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondMarketCsvImportResult",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondMarketCsvIssueDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondMarketCsvImportResult",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondMarketCsvRowDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondMarketCsvRowDto",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondMarketCsvRowStatus"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondMarketCsvRowDto",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondMarketObservationKind"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondMarketCsvRowDto",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondMarketValueUnit"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.FixedIncome.BondMarketDataQuery",
       "target": "contract:Meridian.Contracts.FixedIncome.BondMarketObservationKind"
     },
@@ -62349,6 +62553,24 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckProgress",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckResult"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckResult",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckTrigger"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckStatusDto",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckResultDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Ledger.LedgerBasisBridgeSectionDto",
       "target": "contract:Meridian.Contracts.Ledger.LedgerBasisBridgeSectionKindDto"
     },
@@ -65134,7 +65356,25 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Reconciliation.BankJournalProposal",
+      "target": "contract:Meridian.Contracts.Reconciliation.BankSettlementOption"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.BankJournalProposal",
       "target": "contract:Meridian.Contracts.Reconciliation.BankTransferCounterpart"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.BankMovementJournalSource",
+      "target": "contract:Meridian.Contracts.Reconciliation.BankLoanCashSource"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.BankMovementJournalSource",
+      "target": "contract:Meridian.Contracts.Reconciliation.BankPayableSource"
     },
     {
       "kind": "contract-reference",
@@ -81056,6 +81296,18 @@
     {
       "kind": "normal",
       "label": "",
+      "source": "database:banking.ck_pending_payments_amount_positive on banking.pending_payments",
+      "target": "database:banking.pending_payments.amount"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:banking.ck_pending_payments_amount_positive on banking.pending_payments",
+      "target": "database:banking.pending_payments.status"
+    },
+    {
+      "kind": "normal",
+      "label": "",
       "source": "database:banking.ck_pending_payments_book_binding on banking.pending_payments",
       "target": "database:banking.pending_payments.company_id"
     },
@@ -83529,6 +83781,18 @@
     {
       "kind": "normal",
       "label": "",
+      "source": "database:ledger.ck_atomic_tax_lot_batch_proceeds_decimals on ledger.atomic_tax_lot_posting_batches",
+      "target": "database:ledger.atomic_tax_lot_posting_batches.mutation_kind"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ck_atomic_tax_lot_batch_proceeds_decimals on ledger.atomic_tax_lot_posting_batches",
+      "target": "database:ledger.atomic_tax_lot_posting_batches.proceeds_decimals"
+    },
+    {
+      "kind": "normal",
+      "label": "",
       "source": "database:ledger.ck_atomic_tax_lot_capital_return_instruction on ledger.atomic_tax_lot_posting_batches",
       "target": "database:ledger.atomic_tax_lot_posting_batches.capital_return_instruction"
     },
@@ -85274,6 +85538,60 @@
       "label": "journal_entry_id",
       "source": "database:ledger.journal_legs",
       "target": "database:ledger.journal_entries"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ledger_audit_checks_chained_events_check on ledger.ledger_audit_checks",
+      "target": "database:ledger.ledger_audit_checks.chained_events"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ledger_audit_checks_check on ledger.ledger_audit_checks",
+      "target": "database:ledger.ledger_audit_checks.detail"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ledger_audit_checks_check on ledger.ledger_audit_checks",
+      "target": "database:ledger.ledger_audit_checks.succeeded"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ledger_audit_checks_check1 on ledger.ledger_audit_checks",
+      "target": "database:ledger.ledger_audit_checks.failed_sequence"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ledger_audit_checks_check1 on ledger.ledger_audit_checks",
+      "target": "database:ledger.ledger_audit_checks.failure_kind"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ledger_audit_checks_check1 on ledger.ledger_audit_checks",
+      "target": "database:ledger.ledger_audit_checks.succeeded"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ledger_audit_checks_failed_sequence_check on ledger.ledger_audit_checks",
+      "target": "database:ledger.ledger_audit_checks.failed_sequence"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ledger_audit_checks_requested_by_check on ledger.ledger_audit_checks",
+      "target": "database:ledger.ledger_audit_checks.requested_by"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ledger_audit_checks_trigger_kind_check on ledger.ledger_audit_checks",
+      "target": "database:ledger.ledger_audit_checks.trigger_kind"
     },
     {
       "constraint": "ledger_balance_checkpoint_rows_checkpoint_id_fkey",
@@ -92143,6 +92461,18 @@
       "kind": "contains",
       "label": "",
       "source": "schema:ledger",
+      "target": "database:ledger.ledger_audit_checks"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:ledger",
+      "target": "database:ledger.ledger_audit_checks_check_id_seq"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:ledger",
       "target": "database:ledger.ledger_balance_checkpoint_rows"
     },
     {
@@ -94941,6 +95271,12 @@
     },
     {
       "classification": "request",
+      "id": "contract:Meridian.Contracts.Api.BindProviderConnectionCapabilitiesRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.BindProviderConnectionCapabilitiesRequest"
+    },
+    {
+      "classification": "request",
       "id": "contract:Meridian.Contracts.Api.BindProviderRuntimeCredentialRequest",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Api.BindProviderRuntimeCredentialRequest"
@@ -95553,6 +95889,12 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Api.ProviderConnectionBindingDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.ProviderConnectionBindingDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Api.ProviderConnectionCapabilityEntitlementDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Api.ProviderConnectionCapabilityEntitlementDto"
@@ -95604,6 +95946,12 @@
       "id": "contract:Meridian.Contracts.Api.ProviderConnectionHealthSnapshotDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Api.ProviderConnectionHealthSnapshotDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Api.ProviderConnectionRoutingDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.ProviderConnectionRoutingDto"
     },
     {
       "classification": "dto",
@@ -102980,6 +103328,36 @@
       "label": "Meridian.Contracts.FixedIncome.BondLifecycleStat"
     },
     {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondMarketCsvImportRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondMarketCsvImportRequest"
+    },
+    {
+      "classification": "result",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondMarketCsvImportResult",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondMarketCsvImportResult"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondMarketCsvIssueDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondMarketCsvIssueDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondMarketCsvRowDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondMarketCsvRowDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondMarketCsvRowStatus",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondMarketCsvRowStatus"
+    },
+    {
       "classification": "class",
       "id": "contract:Meridian.Contracts.FixedIncome.BondMarketDataJsonContext",
       "kind": "contract-type",
@@ -108309,6 +108687,12 @@
     },
     {
       "classification": "service_contract",
+      "id": "contract:Meridian.Contracts.Ledger.ILedgerAuditCheckStore",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.ILedgerAuditCheckStore"
+    },
+    {
+      "classification": "service_contract",
       "id": "contract:Meridian.Contracts.Ledger.ILedgerBookService",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.ILedgerBookService"
@@ -109272,6 +109656,42 @@
       "id": "contract:Meridian.Contracts.Ledger.LedgerAgreementDimensions",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.LedgerAgreementDimensions"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckProgress",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.LedgerAuditCheckProgress"
+    },
+    {
+      "classification": "result",
+      "id": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckResult",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.LedgerAuditCheckResult"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckResultDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.LedgerAuditCheckResultDto"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckSchedule",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.LedgerAuditCheckSchedule"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckStatusDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.LedgerAuditCheckStatusDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Ledger.LedgerAuditCheckTrigger",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.LedgerAuditCheckTrigger"
     },
     {
       "classification": "dto",
@@ -111561,6 +111981,12 @@
     },
     {
       "classification": "record",
+      "id": "contract:Meridian.Contracts.Reconciliation.BankLoanCashSource",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.BankLoanCashSource"
+    },
+    {
+      "classification": "record",
       "id": "contract:Meridian.Contracts.Reconciliation.BankMovementCategoryCount",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Reconciliation.BankMovementCategoryCount"
@@ -111579,9 +112005,21 @@
     },
     {
       "classification": "record",
+      "id": "contract:Meridian.Contracts.Reconciliation.BankPayableSource",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.BankPayableSource"
+    },
+    {
+      "classification": "record",
       "id": "contract:Meridian.Contracts.Reconciliation.BankReconciliationReview",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Reconciliation.BankReconciliationReview"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Reconciliation.BankSettlementOption",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.BankSettlementOption"
     },
     {
       "classification": "record",
@@ -111897,6 +112335,12 @@
     },
     {
       "classification": "service_contract",
+      "id": "contract:Meridian.Contracts.ReferenceRates.IRateFixingAuthorityDeclaration",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.ReferenceRates.IRateFixingAuthorityDeclaration"
+    },
+    {
+      "classification": "service_contract",
       "id": "contract:Meridian.Contracts.ReferenceRates.IReferenceFxFixingSource",
       "kind": "contract-type",
       "label": "Meridian.Contracts.ReferenceRates.IReferenceFxFixingSource"
@@ -111906,6 +112350,12 @@
       "id": "contract:Meridian.Contracts.ReferenceRates.IReferenceRateSourceDescriptor",
       "kind": "contract-type",
       "label": "Meridian.Contracts.ReferenceRates.IReferenceRateSourceDescriptor"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.ReferenceRates.RateFixingAuthority",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.ReferenceRates.RateFixingAuthority"
     },
     {
       "classification": "record",
@@ -127053,6 +127503,11 @@
       "label": "banking.ck_bank_transactions_payment_evidence on banking.bank_transactions"
     },
     {
+      "id": "database:banking.ck_pending_payments_amount_positive on banking.pending_payments",
+      "kind": "database-object",
+      "label": "banking.ck_pending_payments_amount_positive on banking.pending_payments"
+    },
+    {
       "id": "database:banking.ck_pending_payments_book_binding on banking.pending_payments",
       "kind": "database-object",
       "label": "banking.ck_pending_payments_book_binding on banking.pending_payments"
@@ -127082,6 +127537,11 @@
       "kind": "database-table",
       "label": "banking.pending_payments",
       "schema": "banking"
+    },
+    {
+      "id": "database:banking.pending_payments.amount",
+      "kind": "database-object",
+      "label": "banking.pending_payments.amount"
     },
     {
       "id": "database:banking.pending_payments.company_id",
@@ -127127,6 +127587,11 @@
       "id": "database:banking.pending_payments.pending_payment_id",
       "kind": "database-object",
       "label": "banking.pending_payments.pending_payment_id"
+    },
+    {
+      "id": "database:banking.pending_payments.status",
+      "kind": "database-object",
+      "label": "banking.pending_payments.status"
     },
     {
       "id": "database:banking.pending_payments.tenant_id",
@@ -128972,6 +129437,11 @@
       "label": "ledger.atomic_tax_lot_posting_batches.proceeds_allocation_version"
     },
     {
+      "id": "database:ledger.atomic_tax_lot_posting_batches.proceeds_decimals",
+      "kind": "database-object",
+      "label": "ledger.atomic_tax_lot_posting_batches.proceeds_decimals"
+    },
+    {
       "id": "database:ledger.atomic_tax_lot_posting_batches.retained_evidence",
       "kind": "database-object",
       "label": "ledger.atomic_tax_lot_posting_batches.retained_evidence"
@@ -129335,6 +129805,11 @@
       "id": "database:ledger.ck_atomic_tax_lot_batch_proceeds_allocation on ledger.atomic_tax_lot_posting_batches",
       "kind": "database-object",
       "label": "ledger.ck_atomic_tax_lot_batch_proceeds_allocation on ledger.atomic_tax_lot_posting_batches"
+    },
+    {
+      "id": "database:ledger.ck_atomic_tax_lot_batch_proceeds_decimals on ledger.atomic_tax_lot_posting_batches",
+      "kind": "database-object",
+      "label": "ledger.ck_atomic_tax_lot_batch_proceeds_decimals on ledger.atomic_tax_lot_posting_batches"
     },
     {
       "id": "database:ledger.ck_atomic_tax_lot_capital_return_instruction on ledger.atomic_tax_lot_posting_batches",
@@ -130707,6 +131182,83 @@
       "id": "database:ledger.journal_legs.transaction_debit",
       "kind": "database-object",
       "label": "ledger.journal_legs.transaction_debit"
+    },
+    {
+      "id": "database:ledger.ledger_audit_checks",
+      "kind": "database-table",
+      "label": "ledger.ledger_audit_checks",
+      "schema": "ledger"
+    },
+    {
+      "id": "database:ledger.ledger_audit_checks.chained_events",
+      "kind": "database-object",
+      "label": "ledger.ledger_audit_checks.chained_events"
+    },
+    {
+      "id": "database:ledger.ledger_audit_checks.detail",
+      "kind": "database-object",
+      "label": "ledger.ledger_audit_checks.detail"
+    },
+    {
+      "id": "database:ledger.ledger_audit_checks.failed_sequence",
+      "kind": "database-object",
+      "label": "ledger.ledger_audit_checks.failed_sequence"
+    },
+    {
+      "id": "database:ledger.ledger_audit_checks.failure_kind",
+      "kind": "database-object",
+      "label": "ledger.ledger_audit_checks.failure_kind"
+    },
+    {
+      "id": "database:ledger.ledger_audit_checks.requested_by",
+      "kind": "database-object",
+      "label": "ledger.ledger_audit_checks.requested_by"
+    },
+    {
+      "id": "database:ledger.ledger_audit_checks.succeeded",
+      "kind": "database-object",
+      "label": "ledger.ledger_audit_checks.succeeded"
+    },
+    {
+      "id": "database:ledger.ledger_audit_checks.trigger_kind",
+      "kind": "database-object",
+      "label": "ledger.ledger_audit_checks.trigger_kind"
+    },
+    {
+      "id": "database:ledger.ledger_audit_checks_chained_events_check on ledger.ledger_audit_checks",
+      "kind": "database-object",
+      "label": "ledger.ledger_audit_checks_chained_events_check on ledger.ledger_audit_checks"
+    },
+    {
+      "id": "database:ledger.ledger_audit_checks_check on ledger.ledger_audit_checks",
+      "kind": "database-object",
+      "label": "ledger.ledger_audit_checks_check on ledger.ledger_audit_checks"
+    },
+    {
+      "id": "database:ledger.ledger_audit_checks_check1 on ledger.ledger_audit_checks",
+      "kind": "database-object",
+      "label": "ledger.ledger_audit_checks_check1 on ledger.ledger_audit_checks"
+    },
+    {
+      "id": "database:ledger.ledger_audit_checks_check_id_seq",
+      "kind": "database-sequence",
+      "label": "ledger.ledger_audit_checks_check_id_seq",
+      "schema": "ledger"
+    },
+    {
+      "id": "database:ledger.ledger_audit_checks_failed_sequence_check on ledger.ledger_audit_checks",
+      "kind": "database-object",
+      "label": "ledger.ledger_audit_checks_failed_sequence_check on ledger.ledger_audit_checks"
+    },
+    {
+      "id": "database:ledger.ledger_audit_checks_requested_by_check on ledger.ledger_audit_checks",
+      "kind": "database-object",
+      "label": "ledger.ledger_audit_checks_requested_by_check on ledger.ledger_audit_checks"
+    },
+    {
+      "id": "database:ledger.ledger_audit_checks_trigger_kind_check on ledger.ledger_audit_checks",
+      "kind": "database-object",
+      "label": "ledger.ledger_audit_checks_trigger_kind_check on ledger.ledger_audit_checks"
     },
     {
       "id": "database:ledger.ledger_balance_checkpoint_rows",

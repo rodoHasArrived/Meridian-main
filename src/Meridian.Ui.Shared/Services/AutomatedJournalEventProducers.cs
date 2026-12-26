@@ -474,7 +474,7 @@ public sealed class CorporateActionDividendEventProducer
 /// Request to produce period fee accruals from fund fee terms. Amount conventions match
 /// <see cref="PartnershipInvestorAccountingProjector"/>: the management fee is the period
 /// rate applied to beginning NAV; the performance fee applies to the high-water-mark
-/// excess net of the management fee.
+/// excess net of the management fee. Both round to the minor unit of <paramref name="Currency"/>.
 /// </summary>
 public sealed record FeeScheduleAccrualRequest(
     string FundId,
@@ -484,7 +484,8 @@ public sealed record FeeScheduleAccrualRequest(
     decimal EndingNavBeforeFees,
     decimal HighWaterMark,
     decimal ManagementFeeRate,
-    decimal PerformanceFeeRate);
+    decimal PerformanceFeeRate,
+    string Currency);
 
 /// <summary>
 /// Produces <see cref="AutomatedJournalEventKind.ManagementFeeAccrued"/> and
@@ -500,6 +501,8 @@ public sealed class FeeScheduleAccrualEventProducer
             throw new ArgumentException("Fund identifier is required.", nameof(request));
         if (string.IsNullOrWhiteSpace(request.PeriodId))
             throw new ArgumentException("Period identifier is required.", nameof(request));
+        if (string.IsNullOrWhiteSpace(request.Currency))
+            throw new ArgumentException("Currency is required.", nameof(request));
         if (request.BeginningNav < 0m || request.EndingNavBeforeFees < 0m || request.HighWaterMark < 0m)
             throw new ArgumentOutOfRangeException(nameof(request), "NAV figures cannot be negative.");
         if (request.ManagementFeeRate is < 0m or > 1m)
@@ -510,9 +513,9 @@ public sealed class FeeScheduleAccrualEventProducer
         var fundId = request.FundId.Trim();
         var periodId = request.PeriodId.Trim();
         var effectiveDate = DateOnly.FromDateTime(request.AsOf.UtcDateTime);
-        var managementFee = RoundCurrency(request.BeginningNav * request.ManagementFeeRate);
+        var managementFee = RoundCurrency(request.BeginningNav * request.ManagementFeeRate, request.Currency);
         var incentiveBase = Math.Max(0m, request.EndingNavBeforeFees - request.HighWaterMark - managementFee);
-        var performanceFee = RoundCurrency(incentiveBase * request.PerformanceFeeRate);
+        var performanceFee = RoundCurrency(incentiveBase * request.PerformanceFeeRate, request.Currency);
 
         var events = new List<AutomatedJournalEvent>(2);
         if (managementFee > 0m)

@@ -368,7 +368,7 @@ public abstract class BaseHistoricalDataProvider : IHistoricalDataProvider, IRat
 
         // This pipeline is the sole retry owner. Reserve quota inside its callback so
         // every send, including retries, consumes a slot. Factory retry handlers opt out.
-        return await ResiliencePipeline.ExecuteAsync(async token =>
+        var final = await ResiliencePipeline.ExecuteAsync(async token =>
         {
             await WaitForRateLimitSlotAsync(token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
@@ -407,7 +407,25 @@ public abstract class BaseHistoricalDataProvider : IHistoricalDataProvider, IRat
             }
             return response;
         }, cancellation.Token).ConfigureAwait(false);
+        if (ProviderHistoricalAccessLog.RefusalOf(final.StatusCode) is { } refusal)
+            RecordHistoricalAccess(dataType, refusal);
+        else if (final.IsSuccessStatusCode && !RefusesInResponseBody)
+            RecordHistoricalAccess(dataType, refusal: null);
+        return final;
     }
+
+    /// <summary>
+    /// True when the vendor can refuse a request with a success status and a message in the body. Such a
+    /// provider calls <see cref="RecordHistoricalAccess"/> itself once it has read the body.
+    /// </summary>
+    protected virtual bool RefusesInResponseBody => false;
+
+    /// <summary>
+    /// Keeps the vendor's last answer or refusal for the connection this adapter was built from. It is
+    /// separate from failure tracking: errors are still raised, counted and retried as before.
+    /// </summary>
+    protected void RecordHistoricalAccess(string dataType, HistoricalAccessRefusal? refusal)
+        => ProviderHistoricalAccessLog.Shared.Record(this, dataType, refusal, _timeProvider.GetUtcNow());
 
     private void ObserveThrottleResponse(HttpResponseMessage response, TimeSpan? retryAfter)
     {

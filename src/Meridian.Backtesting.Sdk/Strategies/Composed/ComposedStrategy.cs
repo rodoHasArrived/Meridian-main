@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Json.Serialization;
 using Meridian.Contracts.ReferenceRates;
 
 namespace Meridian.Backtesting.Sdk.Strategies.Composed;
@@ -26,11 +27,20 @@ public enum ComposedStrategyAction
     Halt,
 
     /// <summary>A timed halt ended.</summary>
-    Resume
+    Resume,
+
+    /// <summary>A selection ranked its group and changed what it holds.</summary>
+    Select,
+
+    /// <summary>A rule added to its open trade.</summary>
+    ScaleIn,
+
+    /// <summary>A rule closed part of its open trade.</summary>
+    ScaleOut
 }
 
 /// <summary>One decision recorded in the journal.</summary>
-/// <param name="Rule">Rule or rebalance that decided; <c>null</c> for the base allocation and for halts.</param>
+/// <param name="Rule">Rule, rebalance or selection that decided; <c>null</c> for the base allocation and for halts.</param>
 /// <param name="Action">What happened.</param>
 /// <param name="Reason">The filter that blocked an entry, the exit condition that fired, or the halt reason.</param>
 /// <param name="Notional">Dollar size ordered.</param>
@@ -38,7 +48,12 @@ public sealed record ComposedStrategyEvent(
     string? Rule,
     ComposedStrategyAction Action,
     string? Reason = null,
-    decimal? Notional = null);
+    decimal? Notional = null)
+{
+    /// <summary>For a selection, every member it holds or has just dropped, with its rank and score.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ComposedSelectionMember>? Members { get; init; }
+}
 
 /// <summary>
 /// One trading day of a <see cref="ComposedStrategy"/> run: every series value and every
@@ -59,7 +74,7 @@ public sealed record ComposedStrategyObservation(
 /// <para>
 /// Each trading day, at day end, the strategy rolls every instrument forward, evaluates the
 /// series in order, checks the halt conditions, buys the base allocation once every base
-/// instrument has a price, and then lets each trade rule and each rebalance act.
+/// instrument has a price, and then lets each trade rule, rebalance and selection act.
 /// </para>
 /// <para>
 /// Orders are good-til-cancelled and are filled by the engine from the next bar. Legs are sized
@@ -89,6 +104,7 @@ public sealed partial class ComposedStrategy : BacktestStrategyBase, IBacktestOr
     private readonly List<OpenTrade> _trades = [];
     private readonly InstrumentCoverage[] _coverage;
     private int _daysWithCarriedPrice;
+    private bool _hasDate;
     private bool _baseOrdered;
     private int? _haltedUntilDay;
     private bool _haltedForGood;
@@ -120,6 +136,7 @@ public sealed partial class ComposedStrategy : BacktestStrategyBase, IBacktestOr
             _symbolIndex[_instruments[i].Symbol] = i;
         _rules = [.. _compiled.Rules.Select(rule => new TradeRuleState(rule))];
         _rebalances = [.. _compiled.Rebalances.Select(rebalance => new RebalanceState(rebalance))];
+        _selections = [.. _compiled.Selections.Select(selection => new SelectionState(selection))];
         _context = new StrategyEvaluationContext(_instruments, _compiled.Series.Length);
         _coverage = [.. _instruments.Select(_ => new InstrumentCoverage())];
     }
@@ -129,6 +146,12 @@ public sealed partial class ComposedStrategy : BacktestStrategyBase, IBacktestOr
 
     /// <summary>The definition this strategy runs.</summary>
     public StrategyDefinition Definition => _definition;
+
+    /// <summary>
+    /// The definition as it runs: components written out and a per-member series replaced by one
+    /// series per member. The same as <see cref="Definition"/> when it uses neither.
+    /// </summary>
+    public StrategyDefinition ExpandedDefinition => _compiled.Expanded;
 
     /// <summary>Warnings found when the definition was compiled.</summary>
     public IReadOnlyList<StrategyDefinitionDiagnostic> Diagnostics => _compiled.Diagnostics;
@@ -281,6 +304,12 @@ public sealed partial class ComposedStrategy : BacktestStrategyBase, IBacktestOr
                 if (Rebalance(rebalance, ctx) is { } decision)
                     events.Add(decision);
             }
+
+            foreach (var selection in _selections)
+            {
+                if (Select(selection, ctx) is { } decision)
+                    events.Add(decision);
+            }
         }
 
         var values = new Dictionary<string, double?>(_compiled.Series.Length, StringComparer.OrdinalIgnoreCase);
@@ -305,15 +334,22 @@ public sealed partial class ComposedStrategy : BacktestStrategyBase, IBacktestOr
     /// </summary>
     private void WarmUpDay(DateOnly date)
     {
-        _context.Date = date;
+        MoveTo(date);
         foreach (var instrument in _instruments)
             instrument.CloseDay(instrument.PendingBarDate == date);
         EvaluateSeries();
     }
 
+    private void MoveTo(DateOnly date)
+    {
+        _context.PreviousDate = _hasDate ? _context.Date : null;
+        _context.Date = date;
+        _hasDate = true;
+    }
+
     private void BeginDay(DateOnly date, IBacktestContext ctx)
     {
-        _context.Date = date;
+        MoveTo(date);
         _context.TradingDay++;
         _context.PortfolioValue = ctx.PortfolioValue;
         _context.Cash = ctx.Cash;
@@ -418,9 +454,14 @@ public sealed partial class ComposedStrategy : BacktestStrategyBase, IBacktestOr
             {
                 _context.HoldingDays = _context.TradingDay - trade.EntryTradingDay;
                 _context.TradeReturn = TradeReturn(trade);
+                if (_context.TradeReturn is { } current)
+                    trade.PeakReturn = Math.Max(trade.PeakReturn, current);
+                _context.PeakTradeReturn = trade.PeakReturn;
+                _context.ScaleInsDone = trade.ScaleInsDone.Count;
+                _context.ScaleOutsDone = trade.ScaleOutsDone.Count;
                 var reason = rule.Exits.FirstOrDefault(exit => exit.When.IsTrue(_context)).Reason;
                 if (reason is null)
-                    return null;
+                    return RunStage(state, trade, ctx);
 
                 Unwind(state, ctx, reason);
                 return new ComposedStrategyEvent(rule.Name, ComposedStrategyAction.Exit, reason);
@@ -453,6 +494,9 @@ public sealed partial class ComposedStrategy : BacktestStrategyBase, IBacktestOr
         {
             _context.HoldingDays = null;
             _context.TradeReturn = null;
+            _context.PeakTradeReturn = null;
+            _context.ScaleInsDone = null;
+            _context.ScaleOutsDone = null;
             _context.DaysSinceExit = null;
         }
     }
@@ -476,7 +520,44 @@ public sealed partial class ComposedStrategy : BacktestStrategyBase, IBacktestOr
     private decimal? Enter(TradeRuleState state, IBacktestContext ctx)
     {
         var rule = state.Rule;
-        if (rule.Notional.Evaluate(_context) is not { } requested || requested <= 0d || requested > (double)decimal.MaxValue / 2)
+        if (PlanLegs(rule, rule.Notional.Evaluate(_context), out var buyBudget) is not { } planned)
+            return null;
+
+        var trade = new OpenTrade(rule.Name, _context.TradingDay, _context.Date)
+        {
+            BalanceLegs = rule.BalanceLegs && rule.Legs.Any(leg => leg.Side == TradeLegSide.Sell)
+        };
+        state.Open = trade;
+        _trades.Add(trade);
+        foreach (var (leg, quantity) in planned)
+        {
+            var filled = new FilledLeg(leg);
+            trade.Legs.Add(filled);
+            PlaceEntry(state, trade, filled, quantity, ctx);
+        }
+
+        return buyBudget;
+    }
+
+    /// <summary>Orders one leg of an entry or addition.</summary>
+    private void PlaceEntry(TradeRuleState state, OpenTrade trade, FilledLeg leg, long quantity, IBacktestContext ctx)
+    {
+        if (trade.BalanceLegs && leg.Leg.Side == TradeLegSide.Buy)
+            return; // bought as the sells fill, with what they raise
+
+        Place(
+            ctx, leg.Leg.Instrument, leg.Leg.Side == TradeLegSide.Sell ? -quantity : quantity,
+            state.Rule.EntryOrder, state, leg, expires: state.Rule.EntryOrderWorkingDays > 0);
+    }
+
+    /// <summary>
+    /// Shares of each leg for a trade of the requested dollar size, or <c>null</c> when the size is
+    /// not usable or a leg rounds to nothing. <paramref name="buyBudget"/> is what the buys spend.
+    /// </summary>
+    private List<(CompiledLeg Leg, long Quantity)>? PlanLegs(CompiledTradeRule rule, double? size, out decimal buyBudget)
+    {
+        buyBudget = 0m;
+        if (size is not { } requested || requested <= 0d || requested > (double)decimal.MaxValue / 2)
             return null;
         if (rule.Legs.Any(leg => _instruments[leg.Instrument].Close is null))
             return null;
@@ -501,7 +582,7 @@ public sealed partial class ComposedStrategy : BacktestStrategyBase, IBacktestOr
 
         // With sell legs the buys spend what the sells are expected to raise, so the trade
         // funds itself even when a sell is capped by the shares held.
-        var buyBudget = sells.Length > 0 ? sellValue : notional;
+        buyBudget = sells.Length > 0 ? sellValue : notional;
         var buyWeight = buys.Sum(leg => leg.Weight);
         foreach (var leg in buys)
         {
@@ -509,28 +590,7 @@ public sealed partial class ComposedStrategy : BacktestStrategyBase, IBacktestOr
             planned.Add((leg, (long)Math.Floor(buyBudget * leg.Weight / buyWeight / price)));
         }
 
-        if (planned.Any(plan => plan.Quantity < 1))
-            return null;
-
-        var trade = new OpenTrade(rule.Name, _context.TradingDay, _context.Date)
-        {
-            BalanceLegs = rule.BalanceLegs && sells.Length > 0
-        };
-        state.Open = trade;
-        _trades.Add(trade);
-        foreach (var (leg, quantity) in planned)
-        {
-            var filled = new FilledLeg(leg);
-            trade.Legs.Add(filled);
-            if (trade.BalanceLegs && leg.Side == TradeLegSide.Buy)
-                continue; // bought as the sells fill, with what they raise
-
-            Place(
-                ctx, leg.Instrument, leg.Side == TradeLegSide.Sell ? -quantity : quantity,
-                rule.EntryOrder, state, filled, expires: rule.EntryOrderWorkingDays > 0);
-        }
-
-        return buyBudget;
+        return planned.Any(plan => plan.Quantity < 1) ? null : planned;
     }
 
     /// <summary>
@@ -583,7 +643,7 @@ public sealed partial class ComposedStrategy : BacktestStrategyBase, IBacktestOr
         {
             if (_instruments[leg.Leg.Instrument].LastBar is not { } bar)
                 return null;
-            var value = leg.FilledQuantity * bar.Close;
+            var value = (leg.FilledQuantity - leg.ExitQuantity) * bar.Close + leg.ExitNotional;
             if (leg.Leg.Side == TradeLegSide.Buy)
             {
                 bought += leg.FilledNotional;
@@ -601,64 +661,19 @@ public sealed partial class ComposedStrategy : BacktestStrategyBase, IBacktestOr
     }
 
     /// <summary>
-    /// Reverses whatever part of the trade filled. Long-only: sells what was bought and buys
-    /// back what was sold with those proceeds less whatever the entry drew from cash, so an entry
-    /// that cost more than its sale raised is repaid here. With short selling allowed, each leg is simply
-    /// reversed share for share, which also covers any short the entry opened.
+    /// Reverses whatever part of the trade filled and has not been closed already
+    /// (see <see cref="CloseShares"/>).
     /// </summary>
     private void Unwind(TradeRuleState state, IBacktestContext ctx, string reason)
     {
-        var rule = state.Rule;
         var trade = state.Open!;
         state.Open = null;
         state.LastExitDay = _context.TradingDay;
         trade.ExitTradingDay = _context.TradingDay;
         trade.ExitDate = _context.Date;
         trade.ExitReason = reason;
-        foreach (var (orderId, order) in _orders.ToArray())
-        {
-            if (order.EntryLeg is not null && order.Owner == state)
-            {
-                ctx.CancelOrder(orderId);
-                _orders.Remove(orderId);
-            }
-        }
-
-        var proceeds = 0m;
-        foreach (var leg in trade.Legs.Where(leg => leg.Leg.Side == TradeLegSide.Buy))
-        {
-            var instrument = _instruments[leg.Leg.Instrument];
-            var quantity = _definition.AllowShort
-                ? leg.FilledQuantity
-                : Math.Min(leg.FilledQuantity, Math.Max(0L, instrument.Position));
-            if (quantity <= 0 || instrument.LastBar is not { } bar)
-                continue;
-            Place(ctx, leg.Leg.Instrument, -quantity, rule.ExitOrder, state, entryLeg: null, expires: false, exitLeg: leg);
-            proceeds += quantity * bar.Close;
-        }
-
-        var sold = trade.Legs.Where(leg => leg.Leg.Side == TradeLegSide.Sell).ToArray();
-        var soldNotional = sold.Sum(leg => leg.FilledNotional);
-        if (soldNotional <= 0m)
-            return;
-
-        var boughtNotional = trade.Legs.Where(leg => leg.Leg.Side == TradeLegSide.Buy).Sum(leg => leg.FilledNotional);
-        // Legs can fill unevenly (a thin sell leg beside a liquid buy leg). Whatever the entry
-        // spent beyond what its sales raised came out of cash and goes back to cash, so only the
-        // remainder buys back the sold legs; an entry that raised more than it spent redeploys that too.
-        var redeploy = Math.Max(0m, Math.Min(
-            proceeds + soldNotional - boughtNotional,
-            proceeds + _context.Cash));
-        foreach (var leg in sold)
-        {
-            if (_instruments[leg.Leg.Instrument].LastBar is not { } bar)
-                continue;
-            var quantity = _definition.AllowShort
-                ? leg.FilledQuantity
-                : (long)Math.Floor(redeploy * leg.FilledNotional / soldNotional / bar.Close);
-            if (quantity > 0)
-                Place(ctx, leg.Leg.Instrument, quantity, rule.ExitOrder, state, entryLeg: null, expires: false, exitLeg: leg);
-        }
+        CancelOrders(ctx, order => (order.EntryLeg is not null && order.Owner == state) || (order.ExitLeg is { } leg && trade.Legs.Contains(leg)));
+        CloseShares(state, trade, ctx, fraction: 1m);
     }
 
     // ------------------------------------------------------------------ //
@@ -807,26 +822,15 @@ public sealed partial class ComposedStrategy : BacktestStrategyBase, IBacktestOr
         if (!rebalance.When.IsTrue(_context))
             return null;
 
-        var portfolioValue = _context.PortfolioValue;
-        var planned = new List<(int Instrument, long Quantity, decimal Value)>();
+        var planned = new List<PlannedOrder>();
         foreach (var (index, weightExpression) in rebalance.Targets)
         {
-            var instrument = _instruments[index];
-            if (instrument.Close is not { } price)
+            if (_instruments[index].Close is not { } price)
                 return new ComposedStrategyEvent(rebalance.Name, ComposedStrategyAction.Blocked, "missing_price");
             if (weightExpression.Evaluate(_context) is not { } weight || Math.Abs(weight) > 10d)
                 return new ComposedStrategyEvent(rebalance.Name, ComposedStrategyAction.Blocked, "missing_weight");
-
-            var target = (decimal)(_definition.AllowShort ? weight : Math.Max(0d, weight)) * portfolioValue;
-            var difference = target - instrument.Position * price;
-            if (Math.Abs(difference) < rebalance.Tolerance * portfolioValue)
-                continue;
-
-            var quantity = (long)Math.Truncate(difference / price);
-            if (!_definition.AllowShort && quantity < 0)
-                quantity = Math.Max(quantity, -Math.Max(0L, instrument.Position));
-            if (quantity != 0)
-                planned.Add((index, quantity, Math.Abs(quantity) * price));
+            if (PlanTowards(index, price, (decimal)weight, rebalance.Tolerance) is { } order)
+                planned.Add(order);
         }
 
         state.LastDay = _context.TradingDay;
@@ -834,19 +838,8 @@ public sealed partial class ComposedStrategy : BacktestStrategyBase, IBacktestOr
             return null;
 
         // A rebalance replaces whatever its previous pass left working.
-        foreach (var (orderId, order) in _orders.ToArray())
-        {
-            if (order.Owner == state)
-            {
-                ctx.CancelOrder(orderId);
-                _orders.Remove(orderId);
-            }
-        }
-
-        // Sells first, so the buys they fund are not placed against cash that is not there yet.
-        foreach (var (index, quantity, _) in planned.OrderBy(plan => plan.Quantity))
-            Place(ctx, index, quantity, rebalance.Order, state, entryLeg: null, expires: false);
-
+        CancelOrders(ctx, order => order.Owner == state);
+        PlacePlan(ctx, state, planned, rebalance.Order);
         return new ComposedStrategyEvent(
             rebalance.Name, ComposedStrategyAction.Rebalance, Notional: planned.Sum(plan => plan.Value));
     }
@@ -921,6 +914,15 @@ public sealed partial class ComposedStrategy : BacktestStrategyBase, IBacktestOr
         public string? ExitReason { get; set; }
         public DateOnly? ClosedDate { get; set; }
         public decimal? FinalPnl { get; set; }
+
+        /// <summary>Highest return at any close since entry, never below zero.</summary>
+        public double PeakReturn { get; set; }
+
+        /// <summary>Positions of the additions already made.</summary>
+        public HashSet<int> ScaleInsDone { get; } = [];
+
+        /// <summary>Positions of the partial closes already made.</summary>
+        public HashSet<int> ScaleOutsDone { get; } = [];
 
         /// <summary>True when buys wait for the sells to fill and spend only what they raised.</summary>
         public bool BalanceLegs { get; set; }

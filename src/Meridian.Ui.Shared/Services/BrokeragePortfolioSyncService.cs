@@ -56,6 +56,8 @@ public sealed partial class BrokeragePortfolioSyncService
     /// <summary>How old a broker observation may be before this service treats it as stale.</summary>
     public TimeSpan StaleAfter => _options.StaleAfter;
 
+    internal DateTimeOffset Now => _timeProvider.GetUtcNow();
+
     private readonly BrokeragePortfolioSyncOptions _options;
     private readonly IReadOnlyDictionary<string, IBrokerageAccountCatalog> _catalogs;
     private readonly IReadOnlyDictionary<string, IBrokeragePortfolioSync> _portfolioAdapters;

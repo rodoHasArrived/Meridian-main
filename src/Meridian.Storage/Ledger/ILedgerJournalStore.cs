@@ -350,6 +350,12 @@ public sealed record LedgerJournalEntryQuery(
     Guid? SourceJournalEntryId = null)
 {
     public string? JournalEntryIdPrefix { get; init; }
+
+    /// <summary>Journals with a line on one of these financial accounts. With an account name, the same line must match both.</summary>
+    public IReadOnlyCollection<string>? FinancialAccountIds { get; init; }
+
+    /// <summary>Journals posted under one of these rules.</summary>
+    public IReadOnlyCollection<string>? RuleIds { get; init; }
 }
 
 public sealed record LedgerJournalEntryRecord(

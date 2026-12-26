@@ -3,7 +3,7 @@ using Meridian.Backtesting.Sdk.Strategies.PreferredRotation;
 namespace Meridian.Backtesting.Sdk.Strategies.Composed;
 
 /// <summary>The functions, instrument fields, and variables every definition can use.</summary>
-internal static class BuiltInStrategyVocabulary
+internal static partial class BuiltInStrategyVocabulary
 {
     private static readonly StrategyFunctionParameter Value = new("value", "Value to measure, evaluated each trading day.");
     private static readonly StrategyFunctionParameter Window = new("window", "Number of trading days, including today.", Constant: true);
@@ -18,6 +18,7 @@ internal static class BuiltInStrategyVocabulary
         RegisterFields(extensions);
         RegisterReferenceFields(extensions);
         RegisterVariables(extensions);
+        RegisterComposition(extensions);
     }
 
     // ------------------------------------------------------------------ //

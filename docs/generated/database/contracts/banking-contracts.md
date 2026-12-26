@@ -5,7 +5,6 @@
 This is an explicit module association, not a claim that a DTO is identical to a table.
 
 Mapped physical schemas: `banking`.
-Catalogued objects: 22.
 
 ```mermaid
 classDiagram
@@ -102,6 +101,7 @@ classDiagram
         +string? ExternalRef
         +Guid? LedgerBookId
         +string? Notes
+        +string? RequestKey
     }
     class Meridian_Contracts_Banking_PaymentApprovalStatus["PaymentApprovalStatus"] {
     }
