@@ -209,7 +209,7 @@ public sealed class LedgerReconciliationContractCompatibilityTests
             "MaxAsOfDriftMinutes", "SecurityIssueCount", "HasSecurityCoverageIssues",
             "BankTransactionCount", "BankBreakCount", "ExpectedAccountingEventCount",
             "ExpectedJournalPreviewCount", "SecurityMasterAccountingIssueCount", "HasSecurityMasterAccountingIssues",
-            "BankEntityId", "StrictHistoricalPreview", "UnsupportedHistoricalPreviewCount");
+            "BankEntityId", "HasExplicitCheckScopes", "StrictHistoricalPreview", "UnsupportedHistoricalPreviewCount");
 
         AssertMembers(typeof(StrategyRunContinuityDto),
             "Run", "Lineage", "CashFlow", "Reconciliation", "ContinuityStatus");
