@@ -33,7 +33,8 @@ public sealed class BusinessAdapterBoundaryTests
     public async Task BusinessFeatures_DoNotAcquireNewVendorDependencies(string configuration)
     {
         var source = ProjectReferenceGraph.SourceDirectory;
-        var actual = new List<string>();
+        var stale = ExistingImports.ToList();
+        var violations = new List<string>();
         foreach (var project in new[] { "Meridian.Application", "Meridian.Instruments", "Meridian.Strategies", "Meridian.FinancialOperations" })
         {
             var projectFile = Path.Combine(source, project, project + ".csproj");
@@ -42,11 +43,19 @@ public sealed class BusinessAdapterBoundaryTests
             var options = CSharpParseOptions.Default.WithPreprocessorSymbols(inputs.Symbols);
             var trees = inputs.Files.Select(file => CSharpSyntaxTree.ParseText(
                 File.ReadAllText(file), options, Path.GetRelativePath(source, file).Replace('\\', '/')));
-            actual.AddRange(VendorReferences(trees.Append(
-                CSharpSyntaxTree.ParseText(inputs.GlobalUsings, options, $"{project}/{project}.csproj"))));
+            var globals = CSharpSyntaxTree.ParseText(inputs.GlobalUsings, options, $"{project}/{project}.csproj");
+            foreach (var reference in VendorReferences(trees.Append(globals)))
+            {
+                // Consume each exception once. A duplicate is still a new dependency.
+                if (!stale.Remove(reference))
+                    violations.Add($"New vendor dependency in {reference}");
+            }
         }
 
-        Assert.Equal(ExistingImports, actual.Order(StringComparer.Ordinal));
+        violations.AddRange(stale.Select(reference => $"Remove stale exception for {reference}"));
+        if (violations.Count > 0)
+            Assert.Fail($"Vendor imports ({configuration}){Environment.NewLine}" +
+                string.Join(Environment.NewLine, violations.Order(StringComparer.Ordinal)));
     }
 
     [Theory]
