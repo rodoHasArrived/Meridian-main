@@ -113,7 +113,7 @@ public sealed record FinancialImportBatch(Guid BatchId, FinancialImportSubject S
         var allowed = (Status, status) switch
         {
             (FinancialBatchStatus.Accepted, FinancialBatchStatus.Superseded) => true,
-            (FinancialBatchStatus.Publishing, FinancialBatchStatus.Accepted or FinancialBatchStatus.Interrupted) => true,
+            (FinancialBatchStatus.Publishing, FinancialBatchStatus.Accepted or FinancialBatchStatus.Interrupted or FinancialBatchStatus.Publishing) => true,
             (FinancialBatchStatus.Interrupted, FinancialBatchStatus.Publishing) => true,
             (FinancialBatchStatus.Complete, FinancialBatchStatus.Publishing) => true,
             (FinancialBatchStatus.Publishing or FinancialBatchStatus.Interrupted

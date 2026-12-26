@@ -54,6 +54,23 @@ public sealed class FinancialImportReader(IFinancialImportStore store)
             : new("Blocked", DateTimeOffset.UtcNow, ids, $"{pending} statement batch(es) still need review or publication.");
     }
 
+    // The ordinary statement store keeps every run forever. Coverage can count
+    // only the active admitted batch, including a replacement that reused a run.
+    internal async Task<FinancialImportBatch?> ActiveRunAsync(CoverageExpectation expectation, string runId, CancellationToken ct)
+    {
+        var period = expectation.Period;
+        var source = expectation.Source;
+        var key = FinancialImportSubject.AccountKeyFor(period.TenantId, period.CompanyId, source.AccountId);
+        var journal = await FinancialImportBatchService.ReadAsync(store, key, ct).ConfigureAwait(false);
+        var batch = journal.Batches.SingleOrDefault(b => b.Status == FinancialBatchStatus.Accepted
+            && b.Receipt?.RunId == runId && b.Subject.Authorization().AccountingScope == period.Scope
+            && string.Equals(b.Subject.Institution, source.Institution, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(b.Subject.ExternalAccountId, source.ExternalAccountId, StringComparison.OrdinalIgnoreCase));
+        if (batch != null)
+            await ReadAcceptedSelectionAsync(batch, ct).ConfigureAwait(false);
+        return batch;
+    }
+
     private async Task<FinancialPopulation> ReadAcceptedSelectionAsync(FinancialImportBatch batch, CancellationToken ct)
     {
         if (batch.Assessment is not { Findings.Length: 0, Included: > 0, Totals.Length: > 0 }

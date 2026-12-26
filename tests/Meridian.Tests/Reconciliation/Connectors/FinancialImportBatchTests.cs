@@ -23,6 +23,7 @@ public sealed partial class FinancialImportBatchTests : IDisposable
     private sealed class TestAuthority : IStatementFetchIngestionAuthority, ICloseReadinessSubjectSource
     {
         public bool Bound { get; set; } = true;
+        public Func<StatementFetchIngestionCommand, CancellationToken, Task<StatementImportCommitResultDto>>? Ingestion { get; set; }
 
         public Task<StatementAccountingScope> AuthorizeAsync(StatementFetchAuthorizationCommand command, CancellationToken ct = default) =>
             command.TenantId == "alpha" && command.CompanyId == "finance"
@@ -32,7 +33,7 @@ public sealed partial class FinancialImportBatchTests : IDisposable
             Task.FromResult<CloseReadinessSubjectDto?>(new(scope, Bound ? "Ready" : "ScopeMismatch", DateTimeOffset.UtcNow, "v1", []));
 
         public Task<StatementImportCommitResultDto> IngestAsync(StatementFetchIngestionCommand command, CancellationToken ct = default)
-            => throw new InvalidOperationException("A staged batch must not call publication.");
+            => Ingestion?.Invoke(command, ct) ?? throw new InvalidOperationException("A staged batch must not call publication.");
     }
 
     [Fact]

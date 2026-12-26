@@ -84,6 +84,8 @@ public sealed class StatementReconciliationReportFetchIngestionAuthority(
                         command.ToleranceProfileId,
                         command.ImportedBy)
                     {
+                        TenantId = command.TenantId,
+                        CompanyId = command.CompanyId,
                         AccountingScope = accountingScope
                     },
                     command.TenantId,
