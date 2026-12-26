@@ -88,7 +88,7 @@ import { SecurityRateRepairQueueRegion } from "@/screens/security-master-rate-re
 import { SecurityFactorDriftPanel } from "@/components/meridian/security-factor-drift-panel";
 import { AccountingConfigurationPanel } from "@/screens/accounting-screen.configuration-panel";
 import { ManualJournalEntryWorkbenchPanel } from "@/screens/accounting-screen.manual-journal-panel";
-import { StatementAccountingPanel } from "@/components/accounting/statement-accounting/statement-accounting-panel";
+import { StatementAccountingPanel } from "@/screens/statement-accounting/statement-accounting-panel";
 import { JournalFileImportPanel } from "@/screens/accounting-screen.journal-file-import";
 import { AccountingApprovalsWorkstream } from "@/screens/accounting-screen.approvals-workstream";
 import { AccountingValue } from "@/screens/accounting-screen.accounting-value";
