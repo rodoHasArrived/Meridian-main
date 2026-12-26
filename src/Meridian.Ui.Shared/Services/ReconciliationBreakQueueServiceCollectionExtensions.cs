@@ -1,4 +1,6 @@
 using Meridian.Application.Composition;
+using Meridian.Contracts.Workstation;
+using Meridian.FinancialOperations.Reconciliation;
 using Meridian.Storage;
 using Meridian.Storage.Reconciliation;
 using Meridian.Strategies.Services;
@@ -28,6 +30,11 @@ public static class ReconciliationBreakQueueServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(configuration);
         ArgumentNullException.ThrowIfNull(resolveDataDirectory);
+
+        services.TryAddSingleton<FinancialImportBatchService>();
+        services.TryAddSingleton<FinancialImportReader>();
+        services.TryAddSingleton<IAcceptedFinancialPopulationReader>(sp => sp.GetRequiredService<FinancialImportReader>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IFinancialCloseContributor, FinancialImportReader>());
 
         var connectionString = configuration[ConnectionStringSetting];
         if (!string.IsNullOrWhiteSpace(connectionString))

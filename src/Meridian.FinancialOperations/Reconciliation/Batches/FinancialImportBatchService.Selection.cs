@@ -53,6 +53,10 @@ public sealed partial class FinancialImportBatchService
         FinancialImportBatch batch, CancellationToken ct)
     {
         var assessment = batch.Assessment ?? throw new InvalidDataException("The validated population is missing.");
+        var check = batch.History.LastOrDefault(h => h.Action == "Assess")?.Evidence;
+        if (check is null || FinancialImportJournal.Hash(new FinancialAssessmentEvidence(assessment, batch.Reviews)) != check)
+            throw new InvalidDataException("The batch review and control history no longer match.");
+        await store.EvidenceAsync(batch.Subject.AccountKey, check, ct).ConfigureAwait(false);
         var bytes = await store.EvidenceAsync(batch.Subject.AccountKey, assessment.SelectionDigest, ct).ConfigureAwait(false);
         var selection = JsonSerializer.Deserialize<FinancialPopulation>(bytes);
         if (selection == null || selection.Rows.Length != assessment.Included

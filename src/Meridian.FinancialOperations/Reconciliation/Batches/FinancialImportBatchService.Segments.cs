@@ -1,11 +1,14 @@
 using System.Text.Json;
 using Meridian.Contracts.Integrity;
 using Meridian.FinancialOperations.Reconciliation.Connectors;
+using Meridian.FinancialOperations.Reconciliation.Connectors.Bai2;
+using Meridian.FinancialOperations.Reconciliation.Connectors.Camt;
 using Meridian.Storage.Reconciliation;
 
 namespace Meridian.FinancialOperations.Reconciliation;
 
-internal sealed record FinancialSegmentEvidence(StatementParseResult Parse, int[] SourceRows);
+internal sealed record FinancialSegmentEvidence(StatementParseResult Parse, int[] SourceRows,
+    StatementCanonicalRecord[]? OpeningBalances = null);
 internal sealed record StagedFinancialSegment(FinancialImportSegment Segment, FinancialSegmentEvidence Evidence);
 
 public sealed partial class FinancialImportBatchService
@@ -54,7 +57,9 @@ public sealed partial class FinancialImportBatchService
         var receiving = batch.Next(FinancialBatchStatus.Receiving, actor, replace is null ? "Receive" : "Replace", replace);
         var rowNumbers = parse.CsvSourceLines.Count == parse.Records.Count
             ? parse.CsvSourceLines.ToArray() : Enumerable.Range(1, parse.Records.Count).ToArray();
-        var content = JsonSerializer.SerializeToUtf8Bytes(new FinancialSegmentEvidence(parse, rowNumbers));
+        var opening = await ReadOpeningAsync(parse.ConnectorId, captured with { ExternalAccountId = owner.ExternalAccountId }, ct)
+            .ConfigureAwait(false);
+        var content = JsonSerializer.SerializeToUtf8Bytes(new FinancialSegmentEvidence(parse, rowNumbers, opening));
         await store.RetainAsync(owner.AccountKey, source, ct).ConfigureAwait(false);
         var canonicalDigest = await store.RetainAsync(owner.AccountKey, content, ct).ConfigureAwait(false);
         var cursors = parse.ActivityCursors ?? [];
@@ -72,6 +77,22 @@ public sealed partial class FinancialImportBatchService
             Reviews = []
         };
         return await SaveAsync(journal, next, ct).ConfigureAwait(false);
+    }
+
+    private async Task<StatementCanonicalRecord[]> ReadOpeningAsync(string connector,
+        StatementSourceDocument document, CancellationToken ct)
+    {
+        IStatementConnector? reader = connector switch
+        {
+            Camt053StatementConnector.ConnectorId => new Camt053StatementConnector(imports.Limits, StatementBalanceRole.Opening),
+            Bai2StatementConnector.ConnectorId => new Bai2StatementConnector(imports.Limits, StatementBalanceRole.Opening),
+            _ => null
+        };
+        if (reader is null)
+            return [];
+        var opening = await reader.ParseAsync(document, ct).ConfigureAwait(false);
+        return opening.Records.Where(r => r.Kind == StatementRecordKind.CashBalance
+            && string.Equals(r.Account, document.ExternalAccountId, StringComparison.OrdinalIgnoreCase)).ToArray();
     }
 
     internal static async Task<StagedFinancialSegment[]> ReadSegmentsAsync(IFinancialImportStore source,

@@ -16,7 +16,12 @@ public sealed record FinancialImportSubject(string TenantId, string CompanyId, C
     public string AccountKey => AccountKeyFor(TenantId, CompanyId, Scope.FundAccountId!.Value);
 
     internal static string AccountKeyFor(string tenant, string company, Guid account) =>
-        FinancialImportJournal.Hash(new { tenant, company, account });
+        FinancialImportJournal.Hash(new
+        {
+            tenant = tenant.Trim().ToLowerInvariant(),
+            company = company.Trim().ToLowerInvariant(),
+            account
+        });
 
     internal FinancialImportSubject Normalize()
     {
@@ -36,6 +41,8 @@ public sealed record FinancialImportSubject(string TenantId, string CompanyId, C
             throw new ArgumentException("Select the exact fund, entity, account, ledger book and accounting period.");
         return this with
         {
+            TenantId = TenantId.Trim().ToLowerInvariant(),
+            CompanyId = CompanyId.Trim().ToLowerInvariant(),
             Scope = new(fund.ToString("D"), book, account, entity.ToString("D"), period.ToString("D")),
             Institution = Institution.Trim(),
             ExternalAccountId = ExternalAccountId.Trim(),
@@ -73,7 +80,7 @@ public sealed record FinancialImportControl(string Currency, string? Symbol, dec
     string Evidence, decimal? GrossIncrease = null, decimal? GrossDecrease = null, int? Count = null);
 
 public sealed record FinancialImportControlResult(string Currency, string? Symbol, decimal Increase, decimal Decrease,
-    int Count, decimal? ReportedClosing, decimal? Residual, string? Issue);
+    int Count, decimal? ReportedClosing, decimal? Residual, string? Issue, decimal? ReportedOpening = null);
 
 public sealed record FinancialRowDecision(string CandidateId, string Decision, string Rationale);
 public sealed record FinancialRowReview(string CandidateId, string Decision, string Rationale, string Actor,

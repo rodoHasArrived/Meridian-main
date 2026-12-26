@@ -1,0 +1,83 @@
+using Meridian.Contracts.Workstation;
+using Meridian.FinancialOperations.Reconciliation.Connectors;
+using Meridian.Storage.Reconciliation;
+
+namespace Meridian.FinancialOperations.Reconciliation;
+
+/// <summary>Both close and recognition read the same current, period-scoped selection.</summary>
+public sealed class FinancialImportReader(IFinancialImportStore store)
+    : IAcceptedFinancialPopulationReader, IFinancialCloseContributor
+{
+    public string ContributorId => "import-completeness";
+    public string Owner => "Statement operations";
+
+    public async Task<IReadOnlyList<AcceptedFinancialTransaction>> ReadAcceptedAsync(string tenantId, string companyId,
+        CloseReadinessScopeDto scope, CancellationToken ct = default)
+    {
+        var batches = await ReadAsync(tenantId, companyId, scope, ct).ConfigureAwait(false);
+        var results = new List<AcceptedFinancialTransaction>();
+        foreach (var batch in batches.Where(b => b.Status == FinancialBatchStatus.Accepted))
+        {
+            var selection = await ReadAcceptedSelectionAsync(batch, ct).ConfigureAwait(false);
+            foreach (var item in selection.Rows.Where(r => StatementTransactionLineage.IsActivity(r.Record.Kind)))
+                results.Add(new(item.EconomicId, item.RevisionId, batch.Receipt!.RunId, batch.Subject.Institution, batch.BatchId, item.Record));
+        }
+        return results;
+    }
+
+    public async Task<FinancialCloseCheckDto?> EvaluateAsync(CloseReadinessScopeDto scope,
+        string? tenantId, string? companyId, CancellationToken ct)
+    {
+        if (scope.FundAccountId is null)
+            return null;
+        if (string.IsNullOrWhiteSpace(tenantId) || string.IsNullOrWhiteSpace(companyId))
+            return new("Unavailable", DateTimeOffset.UtcNow, [], "Verify the company and account before checking statement completeness.");
+        var batches = await ReadAsync(tenantId, companyId, scope, ct).ConfigureAwait(false);
+        if (batches.Length == 0)
+            return null;
+        var ids = new List<string>();
+        var pending = 0;
+        foreach (var batch in batches)
+        {
+            ids.Add($"batch/{batch.BatchId:D}/{batch.Version}/{batch.Status}");
+            if (batch.Status != FinancialBatchStatus.Accepted)
+            {
+                pending++;
+                continue;
+            }
+            await ReadAcceptedSelectionAsync(batch, ct).ConfigureAwait(false);
+            ids.Add($"population/{batch.Assessment!.PopulationId}");
+            ids.Add($"assessment/{batch.History.Last(h => h.Action == "Assess").Evidence}");
+            ids.Add($"run/{batch.Receipt!.RunId}");
+        }
+        return pending == 0 ? new("Ready", DateTimeOffset.UtcNow, ids)
+            : new("Blocked", DateTimeOffset.UtcNow, ids, $"{pending} statement batch(es) still need review or publication.");
+    }
+
+    private async Task<FinancialPopulation> ReadAcceptedSelectionAsync(FinancialImportBatch batch, CancellationToken ct)
+    {
+        if (batch.Assessment is not { Findings.Length: 0, Included: > 0, Totals.Length: > 0 }
+            || batch.Assessment.Totals.Any(t => t.Issue != null || t.Residual != 0)
+            || batch.Receipt == null || string.IsNullOrWhiteSpace(batch.Receipt.RunId) || batch.Receipt.OperationsWorkflowId == Guid.Empty)
+            throw new InvalidDataException("Accepted batch has an incomplete or unbalanced receipt.");
+        await FinancialImportBatchService.ReadSegmentsAsync(store, batch, ct).ConfigureAwait(false);
+        return await FinancialImportBatchService.ReadSelectionAsync(store, batch, ct).ConfigureAwait(false);
+    }
+
+    private async Task<FinancialImportBatch[]> ReadAsync(string tenantId, string companyId,
+        CloseReadinessScopeDto scope, CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(companyId);
+        if (scope.FundAccountId is not { } account || account == Guid.Empty || scope.LedgerBookId is null
+            || !Guid.TryParse(scope.FundProfileId, out var fund) || !Guid.TryParse(scope.EntityId, out var entity)
+            || !Guid.TryParse(scope.PeriodId, out var period))
+            throw new InvalidDataException("A complete financial scope is required.");
+        var normalized = new CloseReadinessScopeDto(fund.ToString("D"), scope.LedgerBookId, account, entity.ToString("D"), period.ToString("D"));
+        var key = FinancialImportSubject.AccountKeyFor(tenantId, companyId, account);
+        var journal = await FinancialImportBatchService.ReadAsync(store, key, ct).ConfigureAwait(false);
+        return journal.Batches.Where(b => b.Subject.Scope == normalized
+            && b.Status is not (FinancialBatchStatus.Cancelled or FinancialBatchStatus.Superseded))
+            .OrderBy(b => b.BatchId).ToArray();
+    }
+}
