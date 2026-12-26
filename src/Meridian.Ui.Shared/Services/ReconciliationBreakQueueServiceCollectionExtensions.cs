@@ -1,5 +1,6 @@
 using Meridian.Application.Composition;
 using Meridian.Storage;
+using Meridian.Storage.Reconciliation;
 using Meridian.Strategies.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -36,6 +37,8 @@ public static class ReconciliationBreakQueueServiceCollectionExtensions
                 ConnectionString = MeridianDatabaseEnvironment.NormalizeToConnectionString(connectionString),
                 Schema = configuration.GetSchema(SchemaSetting, ReconciliationBreakQueueStoreOptions.DefaultSchema)
             };
+            services.TryAddSingleton<IFinancialImportStore>(_ =>
+                new PostgresFinancialImportStore(options.ConnectionString, options.Schema));
             services.TryAddSingleton<IReconciliationBreakQueueRepository>(sp =>
                 new PostgresReconciliationBreakQueueRepository(
                     options,
@@ -46,6 +49,7 @@ public static class ReconciliationBreakQueueServiceCollectionExtensions
             return services;
         }
 
+        services.TryAddSingleton<IFinancialImportStore>(sp => new FileFinancialImportStore(resolveDataDirectory(sp)));
         services.TryAddSingleton<IReconciliationBreakQueueRepository>(sp =>
             new FileReconciliationBreakQueueRepository(
                 resolveDataDirectory(sp),
