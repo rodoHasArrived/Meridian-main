@@ -11,6 +11,11 @@ last_reviewed: 2026-12-14
 
 # src/Meridian.Ui.Shared
 
+The scoped Designer backtest binds saved rules to the selected account, evidence
+and next-bar costs. Multi-equity runs retain a manifest of ordered per-symbol
+snapshots and report submissions separately from fills. Replay remains simulated. See
+[Designer replay](../../docs/architecture/strategy-builder-integration.md#executable-rules).
+
 Margin stress execution accepts an optional retained source run and exposes a comparison POST
 through `WorkstationEndpoints.MarginStress.cs`. Both use the existing margin read permissions,
 tenant/company context, current owner registry and calculation rate limit. The Risk service owns

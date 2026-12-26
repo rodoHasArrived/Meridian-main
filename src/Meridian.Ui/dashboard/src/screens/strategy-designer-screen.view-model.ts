@@ -238,14 +238,14 @@ export interface UniverseBuilderCellParameters {
 
 export type TradeCellInstrumentType = "Equity" | "Option" | "Future" | "ETF";
 export type TradeCellDirection = "Buy" | "Sell" | "SellShort" | "BuyToCover";
-export type TradeCellSizingMethod = "FixedShares" | "FixedNotional" | "PercentAUM" | "EqualWeight";
+export type TradeCellSizingMethod = "FixedShares" | "FixedNotional" | "PercentAUM" | "VolatilityBudget" | "EqualWeight";
 
 const FIELD_TOKEN_REGEX = /\b[A-Z][A-Z0-9_]{2,}\b/g;
 const CONCURRENT_CELL_SEMANTICS: ConcurrentCellSemantics[] = ["all-pass", "any-pass", "first-wins"];
 const TRADE_CELL_INSTRUMENTS: TradeCellInstrumentType[] = ["Equity", "Option", "Future", "ETF"];
 const TRADE_CELL_DIRECTIONS: TradeCellDirection[] = ["Buy", "Sell", "SellShort", "BuyToCover"];
-const TRADE_CELL_SIZING_METHODS: TradeCellSizingMethod[] = ["FixedShares", "FixedNotional", "PercentAUM", "EqualWeight"];
-const TRADE_CELL_SIZING_VALUE_REQUIRED_METHODS: TradeCellSizingMethod[] = ["FixedShares", "FixedNotional", "PercentAUM"];
+const TRADE_CELL_SIZING_METHODS: TradeCellSizingMethod[] = ["FixedShares", "FixedNotional", "PercentAUM", "VolatilityBudget", "EqualWeight"];
+const TRADE_CELL_SIZING_VALUE_REQUIRED_METHODS: TradeCellSizingMethod[] = ["FixedShares", "FixedNotional", "PercentAUM", "VolatilityBudget"];
 
 export interface TradeCellParameters {
   instrument: TradeCellInstrumentType;
@@ -565,6 +565,17 @@ const STRATEGY_BUILDER_FIELD_CATALOG: StrategyBuilderFieldCatalogItem[] = [
     disabledReason: null,
     synonyms: ["close", "last", "bar.close"]
   },
+  ...[
+    ["PREVIOUS_CLOSE", "Previous close", "Last completed observed close."],
+    ["SMA_5D", "Five-session average", "Mean of the five latest completed closes."],
+    ["RETURN_1D", "One-session return", "Fractional change between completed closes."],
+    ["POSITION_OPEN", "Position open", "One when holding shares, otherwise zero."],
+    ["POSITION_RETURN", "Position return", "Signed return from average cost. Unavailable when flat."]
+  ].map(([fieldId, label, description]) => ({
+    fieldId, label, description, typeName: "decimal", isEnabled: true, disabledReason: null, synonyms: [],
+    source: fieldId.startsWith("POSITION_") ? "Portfolio/run data" : "Completed sessions",
+    dataSet: fieldId.startsWith("POSITION_") ? "portfolio" : "market-data"
+  })),
   {
     fieldId: "MOMENTUM_63D",
     label: "63-day momentum",
@@ -1354,7 +1365,7 @@ function validateCellKindParameters(cell: StrategyBuilderCell, cellIds: Readonly
       messages.push({ code: "TradeCellDirectionRequired", severity: "error", targetId: cell.cellId, message: `${label} (trade) direction must be Buy, Sell, SellShort, or BuyToCover.` });
     }
     if (!sizing) {
-      messages.push({ code: "TradeCellSizingRequired", severity: "error", targetId: cell.cellId, message: `${label} (trade) sizingMethod must be FixedShares, FixedNotional, PercentAUM, or EqualWeight.` });
+      messages.push({ code: "TradeCellSizingRequired", severity: "error", targetId: cell.cellId, message: `${label} (trade) sizingMethod must be FixedShares, FixedNotional, PercentAUM, VolatilityBudget, or EqualWeight.` });
     } else if (TRADE_CELL_SIZING_VALUE_REQUIRED_METHODS.includes(sizing)) {
       const sizingValue = getTrimmedParameter(cell.parameters, "sizingValue");
       if (!sizingValue || !Number.isFinite(Number(sizingValue))) {

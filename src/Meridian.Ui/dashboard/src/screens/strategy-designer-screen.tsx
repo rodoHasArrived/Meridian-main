@@ -591,6 +591,15 @@ function TemplateGallery({ vm, hosted }: { vm: StrategyBuilderWorkbenchViewModel
             </Button>
           </div>
         ) : null}
+        {hosted.rotation && (
+          <div className="space-y-2 rounded-md border border-border/70 p-3">
+            <h3 className="text-sm font-semibold">{hosted.rotation.name}</h3>
+            <p className="text-xs text-muted-foreground">{hosted.rotation.description}</p>
+            <Button type="button" variant="outline" disabled={hosted.busy !== null} onClick={hosted.newRotationDraft}>
+              New trend rotation draft
+            </Button>
+          </div>
+        )}
         {vm.templates.map((template) => (
           <TemplateCard key={template.templateId} template={template} disabled={hosted.busy !== null}
             onLoad={templateId => {
@@ -652,19 +661,23 @@ function BacktestProofPanel({ vm, hosted }: { vm: StrategyBuilderWorkbenchViewMo
       <CardContent className="space-y-4">
         {hosted.supportedTemplate ? (
           <fieldset disabled={hosted.busy !== null} className="grid gap-3 sm:grid-cols-2">
-            <label className="grid gap-1 text-sm">
-              Equity ticker
-              <Input value={vm.document.universe[0] ?? ""} onChange={event => hosted.edit("symbol", event.target.value)} />
-            </label>
-            <label className="grid gap-1 text-sm">
-              Entry expression
-              <Input value={hosted.priceFilter?.source ?? ""} onChange={event => hosted.edit("condition", event.target.value)} />
-            </label>
-            <label className="grid gap-1 text-sm">
-              Share quantity
-              <Input inputMode="numeric" value={hosted.fixedShares?.parameters?.sizingValue ?? ""}
-                onChange={event => hosted.edit("shares", event.target.value)} />
-            </label>
+            {hosted.rules ? <RulesFields vm={vm} hosted={hosted} /> : (
+              <>
+                <label className="grid gap-1 text-sm">
+                  Equity ticker
+                  <Input value={vm.document.universe[0] ?? ""} onChange={event => hosted.edit("symbol", event.target.value)} />
+                </label>
+                <label className="grid gap-1 text-sm">
+                  Entry expression
+                  <Input value={hosted.priceFilter?.source ?? ""} onChange={event => hosted.edit("condition", event.target.value)} />
+                </label>
+                <label className="grid gap-1 text-sm">
+                  Share quantity
+                  <Input inputMode="numeric" value={hosted.fixedShares?.parameters?.sizingValue ?? ""}
+                    onChange={event => hosted.edit("shares", event.target.value)} />
+                </label>
+              </>
+            )}
             <div className="grid content-start gap-1 text-sm">
               Execution account
               <span className="break-all text-xs text-muted-foreground">{hosted.account ?? "Choose a workspace account"}</span>
@@ -715,6 +728,15 @@ function BacktestProofPanel({ vm, hosted }: { vm: StrategyBuilderWorkbenchViewMo
                 <div key={label}><dt>{label}</dt><dd className="tabular-nums">{value}</dd></div>
               ))}
             </dl>
+            {hosted.rules && (
+              <details>
+                <summary className="cursor-pointer">Recent order submissions and executable JSON</summary>
+                {run.trace.filter(row => row.status === "submitted").map(row => (
+                  <p key={row.stepId}>{row.occurredAt} · {row.label} · {row.detail}</p>
+                ))}
+                <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all text-xs">{run.compiled.source}</pre>
+              </details>
+            )}
             <Link className="text-sm text-primary underline" to={evidenceWorkbenchPath("strategy-run", run.runId)}>
               Open run evidence
             </Link>
@@ -1036,5 +1058,57 @@ function ParticipationRow({ slice, markProps }: { slice: ParticipationSliceViewM
       </button>
       <div id={`${payoffInputsId}-${slice.legId}`} tabIndex={-1} className="text-xs text-muted-foreground">{slice.detail}</div>
     </li>
+  );
+}
+
+function RulesFields({ vm, hosted }: { vm: StrategyBuilderWorkbenchViewModel; hosted: HostedDesigner }) {
+  const document = vm.document;
+  function change(id: string, value: string, parameter?: string) {
+    hosted.editRules({ cells: document.cells.map(cell => {
+      if (cell.cellId !== id) return cell;
+      if (parameter) return { ...cell, parameters: { ...cell.parameters, [parameter]: value } };
+      return { ...cell, source: value, fieldRefs: [] };
+    }) });
+  }
+
+  return (
+    <>
+      <p className="text-xs text-muted-foreground sm:col-span-2">
+        Historical replay only. Use active USD equities and a next-bar preset. Include five completed sessions for the trend average.
+      </p>
+      <label className="grid gap-1 text-sm">Strategy name
+        <Input value={document.name} onChange={e => hosted.editRules({ name: e.target.value })} />
+      </label>
+      <label className="grid gap-1 text-sm">Equity tickers in tie-break order
+        <Input value={document.universe.join(",")} onChange={e => hosted.editRules({ universe: e.target.value.split(",") })} />
+      </label>
+      {document.cells.map(cell => (
+        <fieldset className="grid gap-2 sm:col-span-2" key={cell.cellId}>
+          <legend className="text-sm font-medium">{cell.label}</legend>
+          {cell.parameters && Object.keys(cell.parameters).length ? (
+            <div className="grid gap-2 sm:grid-cols-2">
+              {Object.entries(cell.parameters).map(([key, value]) => (
+                <label key={key} className="grid gap-1 text-xs">{key}
+                  {key === "sizingMethod" ? (
+                    <Select value={value} onChange={e => change(cell.cellId, e.target.value, key)}>
+                      {["FixedShares", "FixedNotional", "PercentAUM", "VolatilityBudget"].map(method =>
+                        <option key={method}>{method}</option>)}
+                    </Select>
+                  ) : <Input value={value} onChange={e => change(cell.cellId, e.target.value, key)} />}
+                </label>
+              ))}
+            </div>
+          ) : <textarea aria-label={cell.label} rows={2}
+            className="w-full rounded-md border border-input bg-background p-2 font-mono text-sm"
+            value={cell.source} onChange={e => change(cell.cellId, e.target.value)} />}
+        </fieldset>
+      ))}
+      <label className="grid gap-1 text-sm">Initial cash (USD)
+        <Input inputMode="decimal" value={hosted.initialCash} onChange={e => hosted.setInitialCash(e.target.value)} />
+      </label>
+      {document.revision && !document.dirty && (
+        <Button type="button" variant="outline" onClick={hosted.saveVariant}>New variant from saved rules</Button>
+      )}
+    </>
   );
 }
